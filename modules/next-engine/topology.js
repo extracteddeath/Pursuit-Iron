@@ -1,5 +1,5 @@
 import { createExerciseMap } from './exercise-db.js';
-import { publicSplitName } from './method-policy.js';
+import { publicSplitName, publicLiftName } from './method-policy.js';
 import { NOVICE_FULL_BODY_PATTERN_EXPOSURES } from './config.js';
 export const INTENT_MUSCLES = {
     upper: ['chest', 'back', 'side_delts', 'rear_delts', 'biceps', 'triceps', 'front_delts', 'traps', 'forearms', 'neck'],
@@ -629,7 +629,7 @@ function buildCandidate(seed, request, allocations) {
         const baseLabel = seed.family === 'full_body' ? `Full Body ${String.fromCharCode(65 + i)}` : (INTENT_LABELS[s.intent] ?? `Session ${i + 1}`);
         s.name = primaryBench ? `${baseLabel} — Bench Focus`
             : volumeBench ? `${baseLabel} — Bench Volume`
-                : primaryOther ? `${baseLabel} — ${primaryOther.lift.replace('_', ' ')}`
+                : primaryOther ? `${baseLabel} — ${publicLiftName(primaryOther.lift)}`
                     : baseLabel;
     });
     return { seed, sessions, summary: scoreStructure(seed, sessions, request) };

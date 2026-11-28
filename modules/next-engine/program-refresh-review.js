@@ -99,7 +99,7 @@ export function previewStandaloneProgramRefresh({ source, sourceWeek, legacyExer
         refuse('This program has no supported refresh request or contains custom catalog entries.');
     const config = clone(source.config);
     if (request.equipment?.loading) config.loadingInventory = clone(request.equipment.loading);
-    const result = generateNextProgramForShell({ config, legacyExercises, seed, makeId,
+    const result = generateNextProgramForShell({ config, refreshSource:source, legacyExercises, seed, makeId,
         banned: [...new Set([...banned, ...(request.preferences?.avoidedExercises ?? [])])] });
     return { candidate: result.program, review: compareProgramRefresh({ source, candidate: result.program,
         sourceWeek, legacyExercises }) };

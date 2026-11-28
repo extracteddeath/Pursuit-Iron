@@ -163,6 +163,21 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         totalWeeks(source) !== totalWeeks(candidate))
         refuse('Refresh must retain the current phase and week calendar and use an independently generated candidate.');
     assertRefreshBoundary(source, firstWeek, history, issuance);
+    const sourceRequest = normalizeRequest(source.nextEngine.request);
+    const proposedRequest = normalizeRequest(candidate.nextEngine.request);
+    // Refresh optimizes the prescription, not the athlete's chosen goal,
+    // physical inventory, equipment restrictions or training schedule.
+    const dayPolicy = req => req.schedule.days.map(d => [d.day,d.maxMinutes,d.maxBarbellMovements ?? null]);
+    const settings = ['goal','experience','days','split','session','unit','progression','progressionStyle',
+        'strengthPreferences','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload'];
+    if (settings.some(key => !same(source.config?.[key],candidate.config?.[key])) ||
+        !same(sourceRequest.goal,proposedRequest.goal) ||
+        !same(sourceRequest.equipment,proposedRequest.equipment) ||
+        !same(sourceRequest.restrictions,proposedRequest.restrictions) ||
+        !same(dayPolicy(sourceRequest),dayPolicy(proposedRequest)) ||
+        !same(source.schedule ?? null,candidate.schedule ?? null) ||
+        (sourceRequest.preferences.avoidedExercises ?? []).some(id => !proposedRequest.preferences.avoidedExercises?.includes(id)))
+        refuse('The refreshed candidate changes the saved training preferences, schedule, or gym restrictions.');
     const protectedCandidate = protectManual
         ? protectRemainingPrescriptions(source, candidate, firstWeek, legacyExercises)
         : clone(candidate);
@@ -194,12 +209,13 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
     }
     return { candidate:protectedCandidate, weeks, firstWeek, scope:'remaining', mode:'optimize', protectManual,
         sourceEvidence:JSON.stringify({source,history:history.filter(h=>h.programId===source.id),issuance}),
-        reviewOnly:true };
+        candidateEvidence:JSON.stringify(protectedCandidate), reviewOnly:true };
 }
 
 // Recheck before any eventual save. The application transaction must still
 // own the calendar, physical load continuity, historical roster and undo.
 export function remainingRefreshIsCurrent(review, {source,history,issuance}) {
     if (!review?.sourceEvidence || !source || !Array.isArray(history) || !issuance) return false;
-    return review.sourceEvidence === JSON.stringify({source,history:history.filter(h=>h.programId===source.id),issuance});
+    return review.candidateEvidence === JSON.stringify(review.candidate) &&
+        review.sourceEvidence === JSON.stringify({source,history:history.filter(h=>h.programId===source.id),issuance});
 }

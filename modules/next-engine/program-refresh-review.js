@@ -1,9 +1,11 @@
 // Read-only presentation of audited cycle/program data. Never issues a workout
 // or rewrites an authored program, active cycle, or training history.
 import { captureShellVolumeSnapshot } from './volume-repair.js';
-import { getNextShellCell, NextShellAdapterError } from './shell-projection.js';
+import { getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError } from './shell-projection.js';
 import { generateNextProgramForShell } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
+import { normalizeRequest } from './prescription.js';
+import { auditProgram } from './arbiter.js';
 const clone = value => JSON.parse(JSON.stringify(value));
 const refuse = message => { throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', message); };
 
@@ -45,7 +47,10 @@ function reviewWeek(program, week, legacyExercises) {
             const count = (occurrences.get(ex.exerciseId) ?? 0) + 1;
             occurrences.set(ex.exerciseId, count);
             const cell = getNextShellCell(program, day, ex.shellSlot, week);
+            if (!cell || cell.missing) refuse('A training prescription is missing or invalid.');
             return { key: JSON.stringify([s.day, ex.exerciseId, count]), exerciseId: ex.exerciseId,
+                shellDayId: day.id, slot: ex.shellSlot, role: cell.role, effortProfile: cell.effortProfile ?? null,
+                rawTechnique: cell.tech ?? null,
                 name: ex.name, sets: ex.sets, reps: ex.prescription.reps, rir: ex.prescription.rir,
                 restSeconds: ex.prescription.restSeconds, progressionStyle: ex.progressionStyle ?? null,
                 technique: ex.advancedTechnique?.type ?? null,
@@ -67,7 +72,7 @@ export function compareProgramRefresh({ source, candidate, sourceWeek, candidate
     const after = reviewWeek(candidate, candidateWeek, legacyExercises);
     const old = new Map(before.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
     const next = new Map(after.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
-    const fields = ['sets','reps','rir','restSeconds','progressionStyle','technique'];
+    const fields = ['sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile'];
     const changes = [];
     for (const [key, ex] of old) {
         const newer = next.get(key);
@@ -75,7 +80,7 @@ export function compareProgramRefresh({ source, candidate, sourceWeek, candidate
         else {
             const changedFields = fields.filter(f => JSON.stringify(ex[f]) !== JSON.stringify(newer[f]));
             if (changedFields.length) changes.push({ kind: 'changed', before: ex, after: newer, changedFields,
-                affectsUserOwned: changedFields.some(f => ex.userOwnedFields.includes(f === 'restSeconds' ? 'rest' : f === 'technique' ? 'tech' : f)) });
+                affectsUserOwned: changedFields.some(f => ex.userOwnedFields.includes(f === 'restSeconds' ? 'rest' : ['technique','rawTechnique'].includes(f) ? 'tech' : f === 'effortProfile' ? 'rir' : f)) });
         }
     }
     for (const [key, ex] of next) if (!old.has(key)) changes.push({ kind: 'added', before: null, after: ex, affectsUserOwned: false });
@@ -98,4 +103,103 @@ export function previewStandaloneProgramRefresh({ source, sourceWeek, legacyExer
         banned: [...new Set([...banned, ...(request.preferences?.avoidedExercises ?? [])])] });
     return { candidate: result.program, review: compareProgramRefresh({ source, candidate: result.program,
         sourceWeek, legacyExercises }) };
+}
+
+// A remaining-workout refresh may only begin at a caller-confirmed wholly
+// unissued week. Partial-week/mid-session revision needs the app's calendar
+// and issued-workout authority; a history row alone cannot prove non-issuance.
+const totalWeeks = p => Number(p?.config?.weeks ?? p?.weeks) + (p?.config?.deload ? 1 : 0);
+const cellsByIdentity = view => new Map(view.sessions.flatMap(day => day.exercises.map(ex => [ex.key, ex])));
+const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+
+function assertRefreshBoundary(source, firstWeek, history, issuance) {
+    if (!Array.isArray(history) || !issuance || !Array.isArray(issuance.issuedWeeks) ||
+        typeof issuance.inProgress !== 'boolean' || !Number.isInteger(firstWeek) ||
+        firstWeek < 1 || firstWeek > totalWeeks(source))
+        refuse('Choose the first wholly unissued training week and verify workout issuance.');
+    if (issuance.inProgress || issuance.issuedWeeks.some(w => !Number.isInteger(w) || w >= firstWeek))
+        refuse('Finish the current workout or choose a later unissued week.');
+    if (history.some(h => h.programId === source.id && (!Number.isInteger(h.weekIndex) || h.weekIndex >= firstWeek)))
+        refuse('A logged workout overlaps the proposed refresh. Choose a later week.');
+}
+
+// Carry explicit prescription ownership using canonical identity, never slot
+// index alone. If an optimized roster removes a protected exercise or a lock
+// cannot be represented without changing its values, decline the candidate.
+function protectRemainingPrescriptions(source, candidate, firstWeek, legacyExercises) {
+    const protectedCandidate = clone(candidate);
+    const desired = new Map();
+    for (let week = firstWeek; week <= totalWeeks(source); week++) {
+        const before = cellsByIdentity(reviewWeek(source, week, legacyExercises));
+        const after = cellsByIdentity(reviewWeek(protectedCandidate, week, legacyExercises));
+        for (const [identity, ex] of before) {
+            if (!ex.userOwnedFields.length) continue;
+            const match = after.get(identity);
+            if (!match) refuse('The proposed roster removes a manually customized exercise: ' + ex.name + '.');
+            const sourceDay = source.days.find(d => d.id === ex.shellDayId);
+            const cell = getNextShellCell(source, sourceDay, ex.slot, week);
+            const slotKey = match.shellDayId + ':' + match.slot;
+            for (const field of ex.userOwnedFields) {
+                const value = cell[field] ?? null;
+                const key = JSON.stringify([slotKey, field]);
+                if (desired.has(key) && !same(desired.get(key), value))
+                    refuse('A manual prescription varies by week and cannot safely be carried to this roster.');
+                desired.set(key, value);
+                protectedCandidate.overrides[slotKey] = markUserPrescriptionOverride(
+                    protectedCandidate.overrides[slotKey], field, clone(value));
+            }
+        }
+    }
+    return protectedCandidate;
+}
+
+// The existing week projection and independent arbiter validate the actual
+// post-lock prescriptions. No fallback silently removes a manual lock.
+export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
+    protectManual = true }) {
+    if (!source?.id || !candidate?.id || source.id === candidate.id ||
+        source.nextEngine?.program?.phase !== candidate.nextEngine?.program?.phase ||
+        candidate.nextEngine?.program?.audit?.result !== 'pass' ||
+        totalWeeks(source) !== totalWeeks(candidate))
+        refuse('Refresh must retain the current phase and week calendar and use an independently generated candidate.');
+    assertRefreshBoundary(source, firstWeek, history, issuance);
+    const protectedCandidate = protectManual
+        ? protectRemainingPrescriptions(source, candidate, firstWeek, legacyExercises)
+        : clone(candidate);
+    const request = normalizeRequest(protectedCandidate.nextEngine.request);
+    const weeks = [];
+    for (let week = firstWeek; week <= totalWeeks(source); week++) {
+        const review = compareProgramRefresh({source, candidate:protectedCandidate, sourceWeek:week, candidateWeek:week, legacyExercises});
+        if (protectManual && review.changesUserOwnedFields)
+            refuse('The proposed refresh changes a protected manual prescription.');
+        if (protectManual) {
+            const after = cellsByIdentity(review.after);
+            for (const ex of cellsByIdentity(review.before).values()) {
+                if (ex.userOwnedFields.some(f => !after.get(ex.key)?.userOwnedFields.includes(f)))
+                    refuse('The proposed refresh cannot retain manual ownership.');
+            }
+        }
+        const snap = captureShellVolumeSnapshot(protectedCandidate, week, legacyExercises);
+        if (!snap || snap.missing || snap.sessions.some(s => s.estimatedMinutes > s.maxMinutes))
+            refuse('The refreshed week cannot satisfy the current session capacity.');
+        // The authored recovery week is already generated as recovery, not an
+        // ordinary accumulation week. It remains a preview only and requires
+        // its own phase-aware application gate.
+        if (source.config?.deload && week === totalWeeks(source))
+            refuse('A remaining refresh including a separate deload week requires recovery-specific review.');
+        const audit = auditProgram({...protectedCandidate.nextEngine.program, sessions:snap.sessions,
+            events:snap.events, muscleLedger:snap.muscleLedger}, request, {skipRecoveryRealization:true});
+        if (audit.result !== 'pass') refuse('The protected refresh could not pass the training audit for week ' + week + '.');
+        weeks.push(review);
+    }
+    return { candidate:protectedCandidate, weeks, firstWeek, scope:'remaining', mode:'optimize', protectManual,
+        sourceEvidence:JSON.stringify({source,history:history.filter(h=>h.programId===source.id),issuance}),
+        reviewOnly:true };
+}
+
+// Recheck before any eventual save. The application transaction must still
+// own the calendar, physical load continuity, historical roster and undo.
+export function remainingRefreshIsCurrent(review, {source,history,issuance}) {
+    if (!review?.sourceEvidence || !source || !Array.isArray(history) || !issuance) return false;
+    return review.sourceEvidence === JSON.stringify({source,history:history.filter(h=>h.programId===source.id),issuance});
 }

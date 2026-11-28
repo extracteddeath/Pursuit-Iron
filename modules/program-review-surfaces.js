@@ -2,7 +2,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo } from 'react';
 import { UiAction, UiSheetClose, UiSheetHeading } from './ui-primitives.js';
-import { fmtSets, programChangeLabels } from './engine-api.js';
+import { fmtSets, programChangeLabels, PROG_STYLES } from './engine-api.js';
 import { reviewProgramChanges } from './program-review.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
@@ -35,7 +35,7 @@ function RemainingRefreshDetails({refresh}) {
             }),
             ...week.changes.map((change,i)=>_jsxs("article",{className:"wpb-program-review-row",children:[
                 _jsx("strong",{children:(change.after??change.before).name}),
-                _jsx("small",{children:`${change.kind==='added'?'Added':change.kind==='removed'?'Removed':'Updated'} · ${(change.after??change.before).shellDayId}`}),
+                _jsx("small",{children:`${change.kind==='added'?'Added':change.kind==='removed'?'Removed':'Updated'} · ${[...week.after.sessions,...week.before.sessions].find(d=>d.exercises.some(e=>e.key===(change.after??change.before).key))?.label??'Training day'}`}),
                 _jsx("div",{className:"wpb-program-review-columns",children:[
                     _jsxs("div",{children:[_jsx("h4",{children:"Before"}),_jsx("p",{children:value(change.before)})]}),
                     _jsxs("div",{children:[_jsx("h4",{children:"After"}),_jsx("p",{children:value(change.after)})]})]})

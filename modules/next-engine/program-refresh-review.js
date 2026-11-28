@@ -219,3 +219,46 @@ export function remainingRefreshIsCurrent(review, {source,history,issuance}) {
     return review.candidateEvidence === JSON.stringify(review.candidate) &&
         review.sourceEvidence === JSON.stringify({source,history:history.filter(h=>h.programId===source.id),issuance});
 }
+
+// Prepare a limited in-place revision only when the whole roster and shared
+// slot metadata are unchanged. Older week cells and the saved source identity
+// stay byte-for-byte intact. A roster-changing revision needs the app's
+// historical-layout routing, not this same-roster fast path.
+export function stageRemainingRefreshRevision(review, {source,history,issuance,legacyExercises}) {
+    if (!review?.protectManual || review.scope !== 'remaining' || !remainingRefreshIsCurrent(review,{source,history,issuance}))
+        refuse('The reviewed refresh is stale or does not protect manual prescriptions.');
+    assertRefreshBoundary(source,review.firstWeek,history,issuance);
+    const candidate = review.candidate;
+    const roster = p => p.days.map(d=>[d.id,d.type,d.focus,d.primaryIndex,d.exercises]);
+    if (!same(roster(source),roster(candidate)) ||
+        !same(source.ss ?? {},candidate.ss ?? {}) ||
+        !same(source.pairs ?? {},candidate.pairs ?? {}) ||
+        !same(source.rounds ?? {},candidate.rounds ?? {}))
+        refuse('The proposed exercise layout changed. A roster-aware revision is needed before applying it.');
+    const staged = clone(source);
+    for (const day of source.days) for (let slot=0;slot<day.exercises.length;slot++) {
+        const key = day.id + ':' + slot;
+        if (!staged.nextWeekPrescriptions?.[key] || !candidate.nextWeekPrescriptions?.[key])
+            refuse('A saved prescription slot is missing.');
+        for (let week=review.firstWeek;week<=totalWeeks(source);week++) {
+            const original = getNextShellCell(source,day,slot,week);
+            const proposed = getNextShellCell(candidate,candidate.days.find(d=>d.id===day.id),slot,week);
+            if (!original || !proposed || original.role !== proposed.role)
+                refuse('The proposed strength or accessory role changed. Review a roster-aware revision.');
+            staged.nextWeekPrescriptions[key][week] = clone(candidate.nextWeekPrescriptions[key][week]);
+        }
+    }
+    const request = normalizeRequest(staged.nextEngine.request);
+    for (let week=review.firstWeek;week<=totalWeeks(source);week++) {
+        const expected = reviewWeek(candidate,week,legacyExercises);
+        const actual = reviewWeek(staged,week,legacyExercises);
+        if (!same(actual,expected))
+            refuse('The staged revision differs from the reviewed executable week.');
+        const snap = captureShellVolumeSnapshot(staged,week,legacyExercises);
+        if (!snap || snap.missing || snap.sessions.some(s=>s.estimatedMinutes>s.maxMinutes) ||
+            auditProgram({...staged.nextEngine.program,sessions:snap.sessions,events:snap.events,
+                muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
+            refuse('The staged revision no longer passes the source program training audit.');
+    }
+    return staged;
+}

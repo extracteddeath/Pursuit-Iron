@@ -8225,7 +8225,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                         { k: "dupe", icon: Copy, label: "Duplicate day", on: () => copyDay(day.id) },
                         ...(program.days.length > 1 ? [{ k: "del", icon: Trash2, label: "Delete day", danger: true, on: () => setConfirmDeleteDay(day.id) }] : [])
                     ] });
-            })(), _jsx(Exit, { when: planInfo, children: planInfo && (_jsx(ProgramReferenceSheet, { onClose: () => setPlanInfo(false), sheetDragRef: sheetDragRef, children: [onRefreshProgramming && isSaved && !hasDraft && program.engineSource === "pursuit-next" && !program.config?.endless && !program.cycleId && _jsx(UiAction,{onClick:()=>{setPlanInfo(false);onRefreshProgramming();},children:"Refresh programming"}), _jsxs("details", { className: "wpb-program-edit-scope", children: [_jsx("summary", { children: "Where do my edits apply?" }), _jsxs("p", { children: ["Edits here change this saved plan, not past workout logs.", program.cycleId ? " Exercise changes also carry to linked cycle blocks while retaining each block’s prescriptions." : " Future sessions use the edited plan.", " For a one-workout replacement, use Swap inside your workout and choose Just this workout."] })] }), (program.engineV || 1) < ENGINE_V && (program.engineDeclined || 0) >= ENGINE_V && !program.quick && (_jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, background: C.card, borderRadius: 12, padding: "11px 12px", marginBottom: 12 }, children: [_jsxs("div", { className: "wpb-layout-grow-min", children: [_jsxs("div", { className: "wpb-type-strong-label", children: ["Built on ", publicTrainingCopy(engineInfo(program.engineV || 1).label).toLowerCase()] }), _jsx("div", { style: { fontSize: 11, color: C.faint, lineHeight: 1.45, marginTop: 2 }, children: "You chose to keep this program as it is. You can still update it." })] }), _jsx("button", { onClick: () => { setPlanInfo(false); setProgram(p => { const { engineDeclined, ...rest } = p; return rest; }); }, "aria-label": "Show the program update again", className: "pressable", style: { flexShrink: 0, padding: "8px 12px", borderRadius: 12, background: C.bg2, border: `1px solid ${C.border}`, color: C.text, fontSize: 14, fontWeight: 600, cursor: "pointer" }, children: "Review" })] })), _jsx(SetupCard, { chips: programSetupChips(program), open: showSetup, onToggle: () => setShowSetup(v => !v) }), _jsx(ProgressionCard, { program: program, open: showProg, onToggle: () => setShowProg(v => !v) }), _jsx(VolumeCard, { history: history, volume: wkVol, subVolume: wkSubVol, program: program, onApplyFix: applyVolumeFix, fixFeedback: volumeFixFeedback, open: showVol, onToggle: () => setShowVol(v => !v), week: activeWeek }), _jsx(ProgramLayoutHistory, { program, onRestore: revision => { setPlanInfo(false); onReviewProgram({ before: program, after: revision.program, title: "Restore earlier layout", label: "Before restoring an earlier layout", message: "Restore these saved exercises, settings and prescriptions. Your workout history stays available." }); } }), (() => {
+            })(), _jsx(Exit, { when: planInfo, children: planInfo && (_jsx(ProgramReferenceSheet, { onClose: () => setPlanInfo(false), sheetDragRef: sheetDragRef, children: [onRefreshProgramming && isSaved && !hasDraft && program.engineSource === "pursuit-next" && !program.config?.endless && _jsx(UiAction,{onClick:()=>{setPlanInfo(false);onRefreshProgramming();},children:"Refresh programming"}), _jsxs("details", { className: "wpb-program-edit-scope", children: [_jsx("summary", { children: "Where do my edits apply?" }), _jsxs("p", { children: ["Edits here change this saved plan, not past workout logs.", program.cycleId ? " Exercise changes also carry to linked cycle blocks while retaining each block’s prescriptions." : " Future sessions use the edited plan.", " For a one-workout replacement, use Swap inside your workout and choose Just this workout."] })] }), (program.engineV || 1) < ENGINE_V && (program.engineDeclined || 0) >= ENGINE_V && !program.quick && (_jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, background: C.card, borderRadius: 12, padding: "11px 12px", marginBottom: 12 }, children: [_jsxs("div", { className: "wpb-layout-grow-min", children: [_jsxs("div", { className: "wpb-type-strong-label", children: ["Built on ", publicTrainingCopy(engineInfo(program.engineV || 1).label).toLowerCase()] }), _jsx("div", { style: { fontSize: 11, color: C.faint, lineHeight: 1.45, marginTop: 2 }, children: "You chose to keep this program as it is. You can still update it." })] }), _jsx("button", { onClick: () => { setPlanInfo(false); setProgram(p => { const { engineDeclined, ...rest } = p; return rest; }); }, "aria-label": "Show the program update again", className: "pressable", style: { flexShrink: 0, padding: "8px 12px", borderRadius: 12, background: C.bg2, border: `1px solid ${C.border}`, color: C.text, fontSize: 14, fontWeight: 600, cursor: "pointer" }, children: "Review" })] })), _jsx(SetupCard, { chips: programSetupChips(program), open: showSetup, onToggle: () => setShowSetup(v => !v) }), _jsx(ProgressionCard, { program: program, open: showProg, onToggle: () => setShowProg(v => !v) }), _jsx(VolumeCard, { history: history, volume: wkVol, subVolume: wkSubVol, program: program, onApplyFix: applyVolumeFix, fixFeedback: volumeFixFeedback, open: showVol, onToggle: () => setShowVol(v => !v), week: activeWeek }), _jsx(ProgramLayoutHistory, { program, onRestore: revision => { setPlanInfo(false); onReviewProgram({ before: program, after: revision.program, title: "Restore earlier layout", label: "Before restoring an earlier layout", message: "Restore these saved exercises, settings and prescriptions. Your workout history stays available." }); } }), (() => {
                                 const plan = blockPlan;
                                 if (!plan)
                                     return null;
@@ -20404,27 +20404,37 @@ function App() {
         let live;
         try { live=JSON.parse(localStorage.getItem(LIVE_KEY)||'null'); }
         catch { return {issuedWeeks:[],inProgress:true}; }
-        return {issuedWeeks:[...new Set(history.filter(h=>h.programId===source.id).map(h=>h.weekIndex))].sort((a,b)=>a-b),inProgress:!!live||!!liveSession};
+        const owner=source.cycleId?cycles.find(c=>c.id===source.cycleId):null;
+        if(source.cycleId&&(!owner||owner.done||owner.blockIds[owner.activeBlock]!==source.id))
+            throw new Error('Refresh the active cycle block only. Future blocks use the cycle preview workflow.');
+        const firstWeek=nextSessionCursor(source,history).weekIndex;
+        const rows=history.filter(h=>h.programId===source.id);
+        if(!Number.isInteger(firstWeek)||firstWeek<1||rows.some(h=>!Number.isInteger(h.weekIndex)||h.weekIndex<1||h.weekIndex>firstWeek))
+            throw new Error('The workout calendar cannot be verified for this program.');
+        const issuedWeeks=[...new Set(rows.filter(h=>h.weekIndex<firstWeek).map(h=>h.weekIndex))].sort((a,b)=>a-b);
+        const issuedSessions=[...new Set(rows.filter(h=>h.weekIndex===firstWeek).map(h=>h.dayId))]
+            .map(dayId=>({dayId,weekIndex:firstWeek}));
+        return {firstWeek,issuedWeeks,issuedSessions,inProgress:!!live||!!liveSession,cycle:owner};
     };
     const previewRemainingProgramming = async () => {
         const source=program;
         try {
-            if(!source || source.cycleId || source.config?.endless || source.engineSource!=='pursuit-next' || !sameProgramContent(source,saved.find(p=>p.id===source.id)))
-                throw new Error('Save your current standalone program before refreshing its remaining workouts.');
+            if(!source || source.config?.endless || source.engineSource!=='pursuit-next' || !sameProgramContent(source,saved.find(p=>p.id===source.id)))
+                throw new Error('Save your current program before refreshing its remaining workouts.');
             const issuance=readRefreshIssuance(source);
             if(issuance.inProgress)throw new Error('Finish or discard the workout in progress before reviewing a refresh.');
             if(issuance.issuedWeeks.some(w=>!Number.isInteger(w)||w<1))throw new Error('The workout calendar cannot be verified for this program.');
-            const firstWeek=Math.max(0,...issuance.issuedWeeks)+1;
-            if(firstWeek>programWorkingWeeks(source))throw new Error('There are no wholly unissued work weeks left in this block.');
-            const request=source.nextEngine?.baseRequest??source.nextEngine?.request;
+            const firstWeek=issuance.firstWeek;
+            if(firstWeek>programWorkingWeeks(source))throw new Error('There are no remaining work weeks in this block.');
+            const request=source.nextEngine?.request;
             if(!request||Object.keys(request.customExercises??{}).length)throw new Error('This program contains custom catalog entries or has no saved generation request.');
             const config={...source.config,...(request.equipment?.loading?{loadingInventory:request.equipment.loading}:{})};
-            const result=await runGeneration('program',{config,banned:[...new Set([...banned,...(request.preferences?.avoidedExercises??[])])],legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Optimizing remaining programming');
+            const result=await runGeneration('program',{config,refreshSource:source,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Optimizing remaining programming');
             const refresh=reviewRemainingProgramRefresh({source,candidate:result.program,firstWeek,history,issuance,legacyExercises:EXERCISES});
             let after=null,readOnlyReason='';
             try {after=stageRemainingRefreshRevision(refresh,{source,history,issuance,legacyExercises:EXERCISES});}
             catch(error){readOnlyReason=error.message;}
-            stageProgramReview({before:source,after:after??refresh.candidate,title:'Refresh remaining programming',label:'Before programming refresh',message:'Only wholly unissued weeks are eligible. Manual prescriptions and the existing training schedule are protected.',remainingRefresh:refresh,readOnly:!after,readOnlyReason});
+            stageProgramReview({before:source,after:after??refresh.candidate,title:'Refresh remaining programming',label:'Before programming refresh',message:'Only unissued sessions are eligible. Completed sessions, manual prescriptions and the existing training schedule are protected.',remainingRefresh:refresh,readOnly:!after,readOnlyReason});
         }catch(error){if(error?.name!=='AbortError')setAppToast({msg:String(error?.message||'Could not review the refresh. Nothing changed.')});}
     };
     const applyProgramReview = async () => {
@@ -20443,7 +20453,7 @@ function App() {
             try{
                 const current=saved.find(p=>p.id===program.id);
                 const after=stageRemainingRefreshRevision(review.remainingRefresh,{source:current,history,issuance:readRefreshIssuance(current),legacyExercises:EXERCISES});
-                const next=withProgramRevision(current,after,review.label);
+                const next={...withProgramRevision(current,after,review.label),updatedAt:Date.now()};
                 const nextSaved=saved.map(p=>p.id===next.id?next:p);
                 if(!await persistAppStore({saved:nextSaved}))throw new Error('Could not save the reviewed refresh. Nothing changed.');
                 setSavedRaw(nextSaved);setProgram(next);setPendingProgramReview(null);

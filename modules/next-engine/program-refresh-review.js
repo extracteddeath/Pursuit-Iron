@@ -273,7 +273,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
         !same(source.ss ?? {},candidate.ss ?? {}) ||
         !same(source.pairs ?? {},candidate.pairs ?? {}) ||
         !same(source.rounds ?? {},candidate.rounds ?? {}))
-        refuse('The proposed exercise layout changed. A roster-aware revision is needed before applying it.');
+        return stageUnissuedRosterRefresh(review,{source,history,issuance,legacyExercises});
     const staged = clone(source);
     for (const day of source.days) for (let slot=0;slot<day.exercises.length;slot++) {
         const key = day.id + ':' + slot;
@@ -315,4 +315,44 @@ export function refreshUndoAllowed(program, boundary, history, inProgress) {
     const protectedIds=new Set(boundary.protectedDayIds);
     return !history.some(h=>h.programId===program.id&&(!Number.isInteger(h.weekIndex)||
         h.weekIndex>boundary.firstWeek||(h.weekIndex===boundary.firstWeek&&!protectedIds.has(h.dayId))));
+}
+
+// No completed/issued day has ever used this program identity. The existing
+// revision mechanism can replace the roster without ambiguous history. Keep
+// athlete-owned program metadata and verify the exact candidate; unsupported
+// slot-attached customizations fail closed instead of migrating by index.
+function stageUnissuedRosterRefresh(review,{source,history,issuance,legacyExercises}) {
+    if(source.cycleId||review.firstWeek!==1||issuance.issuedWeeks.length||
+        (issuance.issuedSessions??[]).length||history.some(h=>h.programId===source.id))
+        refuse('Exercise replacements in a started program or linked cycle need historical roster routing.');
+    const candidate=review.candidate;
+    const slotMetadata=['pairs','rounds','slotBias','autoVolume','progStyle','progStyleLifter'];
+    if(slotMetadata.some(field=>Object.keys(source[field]??{}).length) ||
+        Object.values(source.overrides??{}).some(o=>Object.keys(o??{}).some(k=>
+            !['nextEngine','nextExerciseId','legacyExerciseId','prescriptionOwners','sets','reps','rir','rest','techOverride','role','progressionStyle'].includes(k))))
+        refuse('This roster contains custom slot metadata that cannot be migrated safely.');
+    const staged={...clone(source),
+        days:candidate.days.map(d=>{
+            const prior=source.days.find(x=>x.id===d.id);
+            if(!prior)refuse('The candidate changes saved day identities.');
+            return {...clone(prior),...clone(d),label:prior.label};
+        }),
+        overrides:clone(candidate.overrides),ss:clone(candidate.ss??{}),
+        nextWeekPrescriptions:clone(candidate.nextWeekPrescriptions),
+        nextEngine:{...clone(candidate.nextEngine),baseRequest:clone(source.nextEngine.baseRequest??source.nextEngine.request),
+            cycleState:clone(source.nextEngine.cycleState??candidate.nextEngine.cycleState)},
+        engineSourceVersion:candidate.engineSourceVersion
+    };
+    const req=normalizeRequest(staged.nextEngine.request);
+    for(let week=1;week<=totalWeeks(source);week++){
+        // Authored labels do not affect training; all executable slots must match.
+        const normalizedView=p=>reviewWeek(p,week,legacyExercises).sessions.map(s=>({...s,label:undefined}));
+        if(!same(normalizedView(staged),normalizedView(candidate)))
+            refuse('The revised roster differs from the reviewed prescriptions.');
+        const snap=captureShellVolumeSnapshot(staged,week,legacyExercises);
+        if(!snap||snap.missing||snap.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+            auditProgram({...staged.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},req,{skipRecoveryRealization:true}).result!=='pass')
+            refuse('The revised roster does not pass the training audit.');
+    }
+    return staged;
 }

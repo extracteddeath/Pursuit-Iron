@@ -99,3 +99,15 @@ assert.equal(refreshUndoAllowed(manual,undoBoundary,partialHistory,true),false);
 assert.equal(refreshUndoAllowed(manual,undoBoundary,[...partialHistory,{programId:manual.id,weekIndex:3,dayId:manual.days[1].id}],false),false);
 assert.equal(refreshUndoAllowed(manual,undoBoundary,[...partialHistory,{programId:manual.id,weekIndex:4,dayId:manual.days[0].id}],false),false);
 console.log('PASS guarded refresh undo');
+
+for(const variant of ['barbell_bench','inc-bb-bench']){
+    const strengthConfig={...config,goal:'strength',equipment:[...new Set([...config.equipment,'inclinebench'])],
+        strengthPreferences:{bench_press:{priority:'primary',frequency:2,secondaryExerciseId:variant},
+            back_squat:{priority:'primary',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}};
+    const builtVariant=generateNextProgramForShell({config:strengthConfig,legacyExercises:EXERCISES,seed:265265,makeId:ids('press-'+variant)}).program;
+    const sessions=builtVariant.nextEngine.program.sessions;
+    assert.equal(sessions.filter(s=>s.exercises.some(e=>e.role==='secondary_strength'&&e.exerciseId===variant)).length,1);
+    assert.ok(!sessions.some(s=>s.exercises.some(e=>['primary_strength','secondary_strength'].includes(e.role)&&e.exerciseId==='barbell_ohp')));
+    assert.equal(builtVariant.nextEngine.request.goal.liftFrequency.bench_press,2);
+}
+console.log('PASS explicit flat and incline barbell secondary practice');

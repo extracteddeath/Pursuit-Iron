@@ -302,3 +302,17 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
     }
     return staged;
 }
+
+// A revision can be undone only while its changed sessions remain unissued.
+// The revision metadata contains identities, not copied history or load data.
+export function refreshUndoBoundary(review) {
+    const protectedSessions=JSON.parse(review.sourceEvidence).issuance.issuedSessions ?? [];
+    return {firstWeek:review.firstWeek,protectedDayIds:protectedSessions.filter(s=>s.weekIndex===review.firstWeek).map(s=>s.dayId)};
+}
+export function refreshUndoAllowed(program, boundary, history, inProgress) {
+    if(!program?.id||!Number.isInteger(boundary?.firstWeek)||!Array.isArray(boundary.protectedDayIds)||
+        !Array.isArray(history)||inProgress!==false)return false;
+    const protectedIds=new Set(boundary.protectedDayIds);
+    return !history.some(h=>h.programId===program.id&&(!Number.isInteger(h.weekIndex)||
+        h.weekIndex>boundary.firstWeek||(h.weekIndex===boundary.firstWeek&&!protectedIds.has(h.dayId))));
+}

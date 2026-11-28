@@ -112,15 +112,48 @@ const totalWeeks = p => Number(p?.config?.weeks ?? p?.weeks) + (p?.config?.deloa
 const cellsByIdentity = view => new Map(view.sessions.flatMap(day => day.exercises.map(ex => [ex.key, ex])));
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 
+function protectedDayIds(issuance, week) {
+    return new Set((issuance.issuedSessions ?? []).filter(s=>s.weekIndex===week).map(s=>s.dayId));
+}
 function assertRefreshBoundary(source, firstWeek, history, issuance) {
     if (!Array.isArray(history) || !issuance || !Array.isArray(issuance.issuedWeeks) ||
         typeof issuance.inProgress !== 'boolean' || !Number.isInteger(firstWeek) ||
         firstWeek < 1 || firstWeek > totalWeeks(source))
-        refuse('Choose the first wholly unissued training week and verify workout issuance.');
-    if (issuance.inProgress || issuance.issuedWeeks.some(w => !Number.isInteger(w) || w >= firstWeek))
+        refuse('Choose the first unissued training session and verify workout issuance.');
+    const days=new Set(source.days.map(d=>d.id));
+    const sessions=issuance.issuedSessions ?? [];
+    if (!Array.isArray(sessions) || sessions.some(s=>!Number.isInteger(s.weekIndex)||s.weekIndex<1||s.weekIndex>firstWeek||!days.has(s.dayId)))
+        refuse('A workout cannot be assigned to an exact saved day and week.');
+    if (issuance.inProgress || issuance.issuedWeeks.some(w => !Number.isInteger(w) || w < 1 || w >= firstWeek))
         refuse('Finish the current workout or choose a later unissued week.');
-    if (history.some(h => h.programId === source.id && (!Number.isInteger(h.weekIndex) || h.weekIndex >= firstWeek)))
-        refuse('A logged workout overlaps the proposed refresh. Choose a later week.');
+    const covered=protectedDayIds(issuance,firstWeek);
+    if (covered.size===days.size) refuse('All sessions in this week are already protected. Choose the next week.');
+    if (history.some(h => h.programId === source.id && (!Number.isInteger(h.weekIndex) ||
+        h.weekIndex > firstWeek || (h.weekIndex===firstWeek&&!covered.has(h.dayId)))))
+        refuse('A logged workout overlaps the proposed refresh. Verify its saved day and week.');
+}
+
+// A partial week is reviewed as the actual hybrid of protected source
+// sessions and proposed unissued sessions, never as an entirely new week.
+function preserveIssuedSessions(source, candidate, firstWeek, issuance) {
+    const covered=protectedDayIds(issuance,firstWeek);
+    if(!covered.size)return candidate;
+    const out=clone(candidate);
+    for(const id of covered){
+        const prior=source.days.find(d=>d.id===id), next=out.days.find(d=>d.id===id);
+        if(!next||!same(prior.exercises,next.exercises)||prior.primaryIndex!==next.primaryIndex||
+            prior.type!==next.type||prior.focus!==next.focus)
+            refuse('The proposed roster changes an already issued session in the current week.');
+        for(let slot=0;slot<prior.exercises.length;slot++){
+            const key=id+':'+slot;
+            for(const field of ['ss','pairs','rounds'])if(!same(source[field]?.[key],out[field]?.[key]))
+                refuse('The proposed layout changes shared metadata on an issued session.');
+            if(!source.nextWeekPrescriptions?.[key]?.[firstWeek]||!out.nextWeekPrescriptions?.[key])
+                refuse('A protected session is missing a saved prescription.');
+            out.nextWeekPrescriptions[key][firstWeek]=clone(source.nextWeekPrescriptions[key][firstWeek]);
+        }
+    }
+    return out;
 }
 
 // Carry explicit prescription ownership using canonical identity, never slot
@@ -178,13 +211,19 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         !same(source.schedule ?? null,candidate.schedule ?? null) ||
         (sourceRequest.preferences.avoidedExercises ?? []).some(id => !proposedRequest.preferences.avoidedExercises?.includes(id)))
         refuse('The refreshed candidate changes the saved training preferences, schedule, or gym restrictions.');
-    const protectedCandidate = protectManual
+    const protectedCandidate = preserveIssuedSessions(source, protectManual
         ? protectRemainingPrescriptions(source, candidate, firstWeek, legacyExercises)
-        : clone(candidate);
+        : clone(candidate), firstWeek, issuance);
     const request = normalizeRequest(protectedCandidate.nextEngine.request);
     const weeks = [];
     for (let week = firstWeek; week <= totalWeeks(source); week++) {
         const review = compareProgramRefresh({source, candidate:protectedCandidate, sourceWeek:week, candidateWeek:week, legacyExercises});
+        const covered=protectedDayIds(issuance,week);
+        for(const id of covered){
+            const before=review.before.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
+            const after=review.after.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
+            if(!before||!same(before,after))refuse('A protected workout would change in the reviewed week.');
+        }
         if (protectManual && review.changesUserOwnedFields)
             refuse('The proposed refresh changes a protected manual prescription.');
         if (protectManual) {
@@ -241,6 +280,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
         if (!staged.nextWeekPrescriptions?.[key] || !candidate.nextWeekPrescriptions?.[key])
             refuse('A saved prescription slot is missing.');
         for (let week=review.firstWeek;week<=totalWeeks(source);week++) {
+            if(protectedDayIds(issuance,week).has(day.id))continue;
             const original = getNextShellCell(source,day,slot,week);
             const proposed = getNextShellCell(candidate,candidate.days.find(d=>d.id===day.id),slot,week);
             if (!original || !proposed || original.role !== proposed.role)

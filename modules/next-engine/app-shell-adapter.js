@@ -476,16 +476,31 @@ function rejectionRecovery(result, request) {
 }
 
 export function generateNextProgramForShell(options) {
-    const originalRequest = shellConfigToNextRequest(
+    // Refresh uses the saved, phase-specific request rather than reconstructing
+    // a cycle block from the standalone goal. The same generator and capacity
+    // finalizer still own all decisions.
+    const source = options.refreshSource;
+    if (source && (!source.nextEngine?.request || !source.nextEngine?.program?.phase))
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', 'The saved phase request is unavailable.');
+    const originalRequest = source ? {
+        ...JSON.parse(JSON.stringify(source.nextEngine.request)),
+        seed: options.seed ?? source.seed,
+        preferences: {
+            ...source.nextEngine.request.preferences,
+            avoidedExercises: [...new Set([...(source.nextEngine.request.preferences?.avoidedExercises ?? []),
+                ...(options.banned ?? [])])]
+        }
+    } : shellConfigToNextRequest(
         options.config,
         options.banned ?? [],
         options.legacyExercises,
         options.seed
     );
+    const genOptions = {...generationOptions(options.config), ...(source ? {phase:source.nextEngine.program.phase} : {})};
     const first = firstPassingCapacityProgram(
         originalRequest,
         options.config,
-        generationOptions(options.config)
+        genOptions
     );
     if (first.result.program.audit.result !== 'pass') {
         throw new NextShellAdapterError(
@@ -545,7 +560,7 @@ export function generateNextProgramForShell(options) {
     // or dose requirements and never consume IDs for discarded candidates.
     for (const seed of alternateSeedCandidates(first.request,5)) {
         const request={...first.request,seed};
-        const result=generateProgram(request,generationOptions(options.config));
+        const result=generateProgram(request,genOptions);
         if(result.program.audit.result!=='pass')continue;
         try{return finish(materialize({...first,request,result,adjusted:true,effectiveSeed:seed}));}
         catch(error){if(!['NEXT_GENERATED_WEEK_REJECTED','NEXT_WEEK_CAPACITY_EXCEEDED'].includes(error.code))throw error;}

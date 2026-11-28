@@ -488,7 +488,7 @@ export function generateNextProgramForShell(options) {
         preferences: {
             ...source.nextEngine.request.preferences,
             avoidedExercises: [...new Set([...(source.nextEngine.request.preferences?.avoidedExercises ?? []),
-                ...(options.banned ?? [])])]
+                ...mapBanned(options.banned ?? [], options.legacyExercises ?? [])])]
         }
     } : shellConfigToNextRequest(
         options.config,

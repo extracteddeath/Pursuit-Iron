@@ -5639,7 +5639,7 @@ function WizardReviewPane({ config, cycleMode, modeChosen, selectedCycle, cycleA
             ["Phase exercise changes", cycleAdapt ? "Allowed" : "Keep core lifts"],
             ["Training split changes", cycleAdaptSplit ? "Goal-optimized" : "Manual only"]);
     }
-    if (selectedCycle?.id === "auto_coach" && config.goal !== "hypertrophy" && config.strengthPreferences) rows.push(["Strength lifts",Object.entries(config.strengthPreferences).filter(([,r])=>r.priority!=="excluded").map(([id,r])=>`${id.replace(/_/g," ")}${r.frequency?` · ${r.frequency}×/wk`:""}`).join(", ")||"None selected"]);
+    if (selectedCycle?.id === "auto_coach" && config.goal !== "hypertrophy" && config.strengthPreferences) rows.push(["Strength lifts",Object.entries(config.strengthPreferences).filter(([,r])=>r.priority!=="excluded").map(([id,r])=>`${({bench_press:"Bench Press",back_squat:"Back Squat",deadlift:"Deadlift",overhead_press:"Overhead Press"})[id]||id}${r.frequency?` · ${r.frequency}×/wk`:""}${r.secondaryExerciseId?` · ${NEXT_EXERCISE_MAP.get(r.secondaryExerciseId)?.name||"Selected variation"}`:""}`).join(", ")||"None selected"]);
     if (focus) rows.push(["Emphasize", focus]);
     if (reduced) rows.push(["Reduce", reduced]);
     return (_jsxs("aside", { className: "wpb-wizard-review", "data-expanded": expanded, "aria-label": "Live training setup summary",
@@ -6211,7 +6211,7 @@ function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, com
     }
     if (stepKey === "strengthPreferences") {
         const selected = config.strengthPreferences;
-        const lifts = [["bench_press","Bench press"],["back_squat","Squat"],["deadlift","Deadlift"],["overhead_press","Overhead press"]];
+        const lifts = [["bench_press","Bench Press"],["back_squat","Back Squat"],["deadlift","Deadlift"],["overhead_press","Overhead Press"]];
         const change = (id, patch) => set({strengthPreferences:{...selected,[id]:{...selected[id],...patch}}});
         return _jsxs(_Fragment,{children:[_jsx(Heading,{sub:"Optional. Choose the lifts you want to improve. An excluded lift is not a strength target; muscle training still continues.",children:"Strength priorities"}),
             _jsx(OptionCard,{icon:Wand2,label:"Coach selects",sub:"Use goal-based defaults",selected:!selected,onClick:()=>set({strengthPreferences:undefined})}),
@@ -6219,7 +6219,7 @@ function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, com
             selected && _jsx(Col,{children:lifts.map(([id,name])=>_jsxs(UiCard,{className:"wpb-ui-stack",children:[_jsx("strong",{children:name}),
                 _jsxs("label",{children:["Priority",_jsx("select",{"aria-label":name+" priority",value:selected[id]?.priority||"excluded",onChange:e=>change(id,e.target.value==="excluded"?{priority:"excluded",frequency:undefined,secondaryExerciseId:undefined}:{priority:e.target.value}),children:[["primary","Primary"],["high","High"],["normal","Normal"],["excluded","Not a strength target"]].map(([v,t])=>_jsx("option",{value:v,children:t},v))})]}),
                 selected[id]?.priority!=="excluded"&&_jsxs("label",{children:["Weekly exposures in strength phases",_jsx("select",{"aria-label":name+" weekly exposures",value:selected[id]?.frequency||"",onChange:e=>change(id,{frequency:Number(e.target.value)||undefined}),children:[_jsx("option",{value:"",children:"Coach selects"}),...[1,2,3].filter(n=>n<=config.days).map(n=>_jsx("option",{value:n,children:n},n))]})]}),
-                id==="bench_press"&&selected[id]?.priority!=="excluded"&&_jsxs("label",{children:["Secondary bench preference",_jsx("select",{"aria-label":"Secondary bench preference",value:selected[id]?.secondaryExerciseId||"",onChange:e=>change(id,{secondaryExerciseId:e.target.value||undefined}),children:[["","Coach selects"],["paused_bench","Paused bench"],["incline_smith","Incline Smith press"],["incline_db_press","Incline dumbbell press"]].map(([v,t])=>_jsx("option",{value:v,children:t},v))})]})]},id))})]});
+                id==="bench_press"&&selected[id]?.priority!=="excluded"&&_jsxs("label",{children:["Secondary bench preference",_jsx("select",{"aria-label":"Secondary bench preference",value:selected[id]?.secondaryExerciseId||"",onChange:e=>change(id,{secondaryExerciseId:e.target.value||undefined}),children:[["","Coach selects"],["barbell_bench","Flat Barbell Bench Press"],["inc-bb-bench","Incline Barbell Press"],["paused_bench","Paused Bench Press"],["incline_smith","Incline Smith Press"],["incline_db_press","Incline Dumbbell Press"]].map(([v,t])=>_jsx("option",{value:v,children:t},v))})]})]},id))})]});
     }
     if (stepKey === "split") {
         const rec = recommendedSplit(config, nextRecommendedSplit);

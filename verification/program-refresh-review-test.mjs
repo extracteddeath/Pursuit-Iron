@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EXERCISES, generateNextProgramForShell, generateNextCycleForShell, queueAutoCoachNextRoundSettings,
     autoCoachNextRoundSettings, cycleRoadmapForReview, compareProgramRefresh, previewStandaloneProgramRefresh,
-    markUserPrescriptionOverride, getNextShellCell, reviewRemainingProgramRefresh, remainingRefreshIsCurrent } from '../modules/engine-api.js';
+    markUserPrescriptionOverride, getNextShellCell, reviewRemainingProgramRefresh, remainingRefreshIsCurrent, stageRemainingRefreshRevision } from '../modules/engine-api.js';
 import { config, ids } from './m265-generation-fixture.mjs';
 const options = { config, legacyExercises: EXERCISES, seed: 265265 };
 const original = generateNextProgramForShell({...options, makeId: ids('refresh-original')}).program;
@@ -38,8 +38,8 @@ console.log('PASS read-only roadmap and refresh review');
 const issued = {issuedWeeks:[1,2],inProgress:false};
 const history = [{id:'logged-week-2',programId:original.id,weekIndex:2}];
 const manual = {...original,overrides:{...original.overrides,
-    [key]:markUserPrescriptionOverride(original.overrides[key],'reps',
-        getNextShellCell(original,original.days[0],0,3).reps)}};
+    [key]:markUserPrescriptionOverride(original.overrides[key],'rest',
+        getNextShellCell(original,original.days[0],0,3).rest)}};
 const candidateBefore = JSON.stringify(candidate);
 const remaining = reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,
     history,issuance:issued,legacyExercises:EXERCISES});
@@ -48,7 +48,7 @@ assert.equal(remaining.protectManual,true);
 assert.deepEqual(remaining.weeks.map(w=>w.before.week),[3,4,5,6]);
 assert.equal(JSON.stringify(candidate),candidateBefore);
 assert.ok(remaining.weeks.every(w=>!w.changesUserOwnedFields));
-assert.ok(remaining.weeks.every(w=>w.after.sessions[0].exercises[0].userOwnedFields.includes('reps')));
+assert.ok(remaining.weeks.every(w=>w.after.sessions[0].exercises[0].userOwnedFields.includes('rest')));
 assert.equal(remainingRefreshIsCurrent(remaining,{source:manual,history,issuance:issued}),true);
 assert.equal(remainingRefreshIsCurrent(remaining,{source:manual,history:[...history,{id:'later',programId:manual.id,weekIndex:3}],issuance:issued}),false);
 assert.equal(remainingRefreshIsCurrent(remaining,{source:manual,history,issuance:{...issued,inProgress:true}}),false);
@@ -61,3 +61,16 @@ for (const input of [
 ]) assert.throws(()=>reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,history,
     issuance:issued,legacyExercises:EXERCISES,...input}));
 console.log('PASS remaining refresh protection and freshness');
+
+const stage = stageRemainingRefreshRevision(remaining,{source:manual,history,issuance:issued,legacyExercises:EXERCISES});
+assert.equal(stage.id,manual.id);
+assert.deepEqual(stage.days,manual.days);
+assert.deepEqual(stage.overrides,manual.overrides);
+assert.deepEqual(stage.nextEngine,manual.nextEngine);
+for (const slot of Object.keys(manual.nextWeekPrescriptions))
+    for (const week of [1,2]) assert.deepEqual(stage.nextWeekPrescriptions[slot][week],manual.nextWeekPrescriptions[slot][week]);
+assert.throws(()=>stageRemainingRefreshRevision(remaining,{source:manual,history,issuance:{...issued,inProgress:true},legacyExercises:EXERCISES}));
+const tampered = {...remaining,candidate:{...remaining.candidate,name:'unreviewed change'}};
+assert.equal(remainingRefreshIsCurrent(tampered,{source:manual,history,issuance:issued}),false);
+assert.throws(()=>stageRemainingRefreshRevision(tampered,{source:manual,history,issuance:issued,legacyExercises:EXERCISES}));
+console.log('PASS same-roster revision staging, earlier weeks and candidate integrity');

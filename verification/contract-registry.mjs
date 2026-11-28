@@ -39,6 +39,7 @@ export const contractGroups = Object.freeze({
         'r16-auto-coach-settings-test.mjs',
         'r18-auto-coach-preference-rollover-test.mjs',
         'program-refresh-review-test.mjs',
+        'public-training-display-labels-test.mjs',
         'r19-auto-coach-chronology-test.mjs',
         'm235-engine-verification-test.mjs',
         'm234-candidate-optimization-test.mjs',

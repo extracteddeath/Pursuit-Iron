@@ -38,8 +38,6 @@ export const contractGroups = Object.freeze({
         'r16-auto-coach-matrix-test.mjs',
         'r16-auto-coach-settings-test.mjs',
         'r18-auto-coach-preference-rollover-test.mjs',
-        'program-refresh-review-test.mjs',
-        'public-training-display-labels-test.mjs',
         'r19-auto-coach-chronology-test.mjs',
         'm235-engine-verification-test.mjs',
         'm234-candidate-optimization-test.mjs',
@@ -90,6 +88,8 @@ export const contractGroups = Object.freeze({
     ]),
     integration: Object.freeze([
         // Draft PRs run this group, so approved fixes receive early runnable evidence.
+        'program-refresh-review-test.mjs',
+        'public-training-display-labels-test.mjs',
         'm378-web-approved-regressions-test.mjs',
         'machine-instances-test.mjs',
         'b1012-machine-ab-discoverability-test.mjs',

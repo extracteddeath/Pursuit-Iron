@@ -74,3 +74,21 @@ const tampered = {...remaining,candidate:{...remaining.candidate,name:'unreviewe
 assert.equal(remainingRefreshIsCurrent(tampered,{source:manual,history,issuance:issued}),false);
 assert.throws(()=>stageRemainingRefreshRevision(tampered,{source:manual,history,issuance:issued,legacyExercises:EXERCISES}));
 console.log('PASS same-roster revision staging, earlier weeks and candidate integrity');
+
+const partialDay=manual.days[0].id;
+const partialHistory=[...history,{id:'logged-week-3-first',programId:manual.id,weekIndex:3,dayId:partialDay}];
+const partialIssued={issuedWeeks:[1,2],issuedSessions:[{weekIndex:3,dayId:partialDay}],inProgress:false};
+const partial=reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,
+    history:partialHistory,issuance:partialIssued,legacyExercises:EXERCISES});
+const partialStage=stageRemainingRefreshRevision(partial,{source:manual,history:partialHistory,issuance:partialIssued,legacyExercises:EXERCISES});
+assert.deepEqual(partial.weeks[0].before.sessions[0],partial.weeks[0].after.sessions[0]);
+for(const slot of Object.keys(manual.nextWeekPrescriptions).filter(k=>k.startsWith(partialDay+':')))
+    assert.deepEqual(partialStage.nextWeekPrescriptions[slot][3],manual.nextWeekPrescriptions[slot][3]);
+assert.throws(()=>reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,
+    history:partialHistory,issuance:{...partialIssued,issuedSessions:[]},legacyExercises:EXERCISES}));
+const phaseSource=built.blocks[1];
+const phaseCandidate=generateNextProgramForShell({config:phaseSource.config,refreshSource:phaseSource,
+    legacyExercises:EXERCISES,seed:phaseSource.seed,makeId:ids('phase-refresh')}).program;
+assert.equal(phaseCandidate.nextEngine.program.phase,phaseSource.nextEngine.program.phase);
+assert.deepEqual(phaseCandidate.nextEngine.request.goal,phaseSource.nextEngine.request.goal);
+console.log('PASS partial-week protected session and saved-phase generation');

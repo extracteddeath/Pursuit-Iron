@@ -48,6 +48,37 @@ const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
 const MRV_GRAIN = 0.5;
 
+// Review binds the candidate to the current authored cycle and exact training evidence.
+// A correction, program edit or new workout invalidates the preview. The same
+// canonical store transaction remains the sole writer; no persistent review store.
+export function autoCoachAdvanceSource(cycle,saved,history) {
+    if(cycle?.nextEngineCycle?.autoCoach?.version!==1||cycle.done||!Array.isArray(cycle.blockIds))return null;
+    const blocks=cycle.blockIds.map(id=>saved.find(p=>p.id===id));
+    if(blocks.some(p=>!p))return null;
+    return JSON.stringify({cycle,blocks,history:history.filter(e=>cycle.blockIds.includes(e.programId))});
+}
+// Stage the complete looping-cycle transaction before committing it with the
+// existing app store writer. Never rebuild a coached successor from its template.
+export function prepareCycleRolloverRecords({cycle, completed, successor, saved, cycles, history = [], now = Date.now()}) {
+    const fail = () => { const e = new Error('The new cycle could not be assembled safely. Nothing changed.'); e.code='NEXT_CYCLE_INCOMPLETE'; throw e; };
+    const live=cycles.find(c=>c.id===cycle.id), next=successor?.cycle, blocks=successor?.blocks;
+    if (!live || live.done || live.activeBlock!==cycle.activeBlock || JSON.stringify(live.blockIds)!==JSON.stringify(cycle.blockIds)
+        || cycles.some(c=>c.continuedFrom===cycle.id) || completed?.id!==cycle.id || !completed.done
+        || !Array.isArray(cycle.blockIds) || JSON.stringify(completed.blockIds)!==JSON.stringify(cycle.blockIds)
+        || !next?.id || next.done || next.activeBlock!==0 || !Array.isArray(blocks) || !blocks.length
+        || !Array.isArray(next.blockIds) || !Array.isArray(next.blockMeta)
+        || next.blockIds.length!==blocks.length || next.blockMeta.length!==blocks.length) fail();
+    const occupied=new Set([...saved.map(p=>p.id),...cycles.map(c=>c.id),...history.map(e=>e.programId)]);
+    const ids=[next.id,...next.blockIds];
+    if(ids.some(id=>typeof id!=='string'||!id||occupied.has(id)) || new Set(ids).size!==ids.length
+        || blocks.some((b,i)=>!b||b.id!==next.blockIds[i]||b.cycleId!==next.id||b.cycleIndex!==i||next.blockMeta[i]?.id!==b.id)) fail();
+    if(cycle.nextEngineCycle?.autoCoach?.version===1 && (JSON.stringify(live)!==JSON.stringify(cycle) || next.continuedFrom!==cycle.id || next.onComplete!=='loop'
+        || next.nextEngineCycle?.autoCoach?.version!==1 || next.nextEngineCycle.autoCoach.round!==cycle.nextEngineCycle.autoCoach.round+1)) fail();
+    const nextCycle={...next,onComplete:'loop',continuedFrom:cycle.id,startedAt:now,updatedAt:now};
+    const nextBlocks=blocks.map(b=>({...b,updatedAt:now}));
+    return {saved:[...saved,...nextBlocks],cycles:[...cycles.map(c=>c.id===cycle.id?{...completed,updatedAt:now}:c),nextCycle],pinnedId:nextBlocks[0].id,program:nextBlocks[0]};
+}
+
 function normalizeCycleLinks(saved, cycles) {
     if (!Array.isArray(saved) || !saved.length)
         return Array.isArray(saved) ? saved : [];

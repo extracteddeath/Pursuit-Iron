@@ -6,6 +6,15 @@ import { deriveMuscleLedger } from './ledgers.js';
 import { historyDecision, withBlockReviewExplainability, withProgramExplainability } from './explainability.js';
 import { progressionInstruction, reselectProgressionStyle, continuationProgressionStyle } from './progression-style.js';
 import { evaluateExerciseTransfer } from './semantic-exercise-graph.js';
+import { createMusclePrescriptions, strengthContinuityDose } from './prescription.js';
+import { phasePolicyFor } from './phase-policy.js';
+import { avoidableExerciseOverlap } from './exercise-economy.js';
+import { INTENT_MUSCLES } from './topology.js';
+import { primaryMuscle } from './realizer-ranking.js';
+import { assessWeeklyRecovery } from './weekly-recovery.js';
+import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicMevLedger } from './public-mev.js';
+import { restForExercise, makePlanned } from './realizer-prescriptions.js';
+import { estimateSessionMinutes } from './realizer-time-budget.js';
 
 
 
@@ -24,17 +33,28 @@ function isCompatibleReplacement(previous, candidate, day, request, context) {
         return false;
     if (previous.role !== candidate.role && !(['hypertrophy_compound', 'hypertrophy_isolation'].includes(previous.role)
         && ['hypertrophy_compound', 'hypertrophy_isolation'].includes(candidate.role))) return false;
+    const [low, high] = candidate.prescription.reps;
+    if (low < priorDef.practicalReps[0] || high > priorDef.practicalReps[1]) return false;
+    if (candidate.role === 'primary_strength' || candidate.role === 'secondary_strength') {
+        for (const [lift, variant] of Object.entries(request.preferences?.preferredStrengthVariants ?? {}))
+            if (candidate.role === 'secondary_strength' && candidate.exerciseId === variant &&
+                (candidateDef.liftSpecificity?.[lift] ?? 0) > .45 && previous.exerciseId !== variant) return false;
+        if (candidate.role === 'primary_strength' && Object.entries(candidateDef.liftSpecificity ?? {}).some(([lift, specificity]) =>
+            specificity >= .85 && (priorDef.liftSpecificity?.[lift] ?? 0) + .001 < specificity)) return false;
+    }
     return evaluateExerciseTransfer(priorDef, candidateDef, { role: candidate.role, request, day }).allowed;
 }
 
-function sessionsWithExercise(program, sessionId, candidateId, previous) {
-    return program.sessions.map(session => session.id !== sessionId ? session : {
-        ...session,
-        exercises: session.exercises.map(ex => ex.exerciseId !== candidateId ? ex : {
-            ...ex,
-            exerciseId: previous.exerciseId,
-            name: previous.name
-        })
+function sessionsWithExercise(program, sessionId, candidateId, previous, context) {
+    return program.sessions.map(session => {
+        if (session.id !== sessionId) return session;
+        const def = context.exerciseById(previous.exerciseId);
+        const exercises = session.exercises.map(ex => ex.exerciseId !== candidateId ? ex : {
+            ...ex, exerciseId: previous.exerciseId, name: previous.name,
+            prescription: { ...ex.prescription, restSeconds: Math.max(ex.prescription.restSeconds, restForExercise(ex.role, def)) },
+            advancedTechnique: undefined
+        });
+        return { ...session, exercises, estimatedMinutes: estimateSessionMinutes(exercises) };
     });
 }
 
@@ -205,7 +225,7 @@ export function transitionProgramPhase(previous, request, target, evidence) {
     // violates Full Body coverage even though a nearby capacity candidate passes the normal arbiter.
     const priorVariety = previous?.phase === 'hypertrophy_accumulation'
         && target === 'strength_accumulation'
-        && (previous.sessions ?? []).some(session => session.exercises.length >= 6);
+        && (previous.sessions ?? []).some(session => session.exercises.some(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)));
     const generation = firstPassingCapacityProgram(request, evidence?.capacityConfig, {
         phase: target,
         preservePriorExerciseVariety: priorVariety,
@@ -248,7 +268,7 @@ export function transitionProgramPhase(previous, request, target, evidence) {
                 .filter(ex => isCompatibleReplacement(ex, candidate, session.day, effectiveRequest, context))
                 .sort((a, b) => Number(protectedIds.has(b.exerciseId)) - Number(protectedIds.has(a.exerciseId)) || a.exerciseId.localeCompare(b.exerciseId));
             for (const previousExercise of alternatives) {
-                const proposedSessions = sessionsWithExercise(program, session.id, candidate.exerciseId, previousExercise);
+                const proposedSessions = sessionsWithExercise(program, session.id, candidate.exerciseId, previousExercise, context);
                 const checked = transaction.evaluate(proposedSessions);
                 if (checked.audit.result === 'pass') {
                     program = { ...checked.base, audit: checked.audit, rationale: [...program.rationale, `${previousExercise.name} was retained across the phase transition because recent performance supported continuity and the target-phase program still passed audit.`] };
@@ -257,6 +277,65 @@ export function transitionProgramPhase(previous, request, target, evidence) {
                     break;
                 }
             }
+        }
+    }
+
+    // Preserve established productive accessory coverage when moving to strength.
+    // This is deliberately source-bounded: neither exercise count nor unused clock time is a target.
+    if (priorVariety && effectiveRequest.preferences.volumeApproach !== 'minimalist') {
+        const prescriptions = createMusclePrescriptions(effectiveRequest, target);
+        const priorRegions = publicMevLedger(previous.sessions, context.exerciseMap);
+        const policy = {...phasePolicyFor(target), blockWeeks: nextBlockWeeks,
+            requestedProgressionStyle: effectiveRequest.preferences.progressionStyle};
+        const targets = prescriptions.map(p => ({...p, ...strengthContinuityDose(p, previous.muscleLedger[p.muscle], effectiveRequest.preferences)}));
+        const weight = p => ({primary:3,specialization:2.6,high:1.9,normal:1,maintenance:0}[p] ?? 1);
+        const regionalTarget = Object.fromEntries(PUBLIC_MEV_REGIONS.map(region=>{
+            const p=targets.find(p=>p.muscle===PUBLIC_REGION_MUSCLE[region]);
+            return [region, Math.min((priorRegions[region]??0)*.65, (p?.target??0)*(p?.muscle==='back'?.5:1))];
+        }));
+        const gap = (a,b,t)=>Math.max(0,Math.min(b,t)-Math.min(a,t));
+        for (let step=0;step<previous.sessions.length*2;step++) {
+            const recovery = assessWeeklyRecovery(program.sessions,effectiveRequest);
+            const beforeRegions=publicMevLedger(program.sessions,context.exerciseMap);
+            let best=null;
+            for (const [si,session] of program.sessions.entries()) {
+                const prior=previousByTargetSession.get(session.id);
+                if (!prior || prior.intent!==session.intent) continue;
+                for (const old of prior.exercises) {
+                    if (!['hypertrophy_compound','hypertrophy_isolation'].includes(old.role) || replaceIds.has(old.exerciseId)
+                        || !successful.has(old.exerciseId) || evidence.fatigueLimitedExerciseIds?.includes(old.exerciseId) || evidence.techniqueLimitedExerciseIds?.includes(old.exerciseId) || session.exercises.some(e=>e.exerciseId===old.exerciseId)) continue;
+                    const def=context.exerciseById(old.exerciseId),muscle=def&&primaryMuscle(def);
+                    // A prior verified, low-fatigue arm/delt isolation on an upper-body
+                    // day is not newly invented spillover. Retain it when its weekly dose
+                    // is still useful. Never broaden this to lower days or compounds.
+                    const priorUpperAccessory = def && !def.flags.compound && ['push','pull','chest','back_day','upper','shoulders','arms','chest_back','shoulders_arms','torso'].includes(session.intent)
+                        && ['biceps','triceps','side_delts','rear_delts','forearms'].includes(muscle);
+                    if (!def || !muscle || (!(INTENT_MUSCLES[session.intent]??INTENT_MUSCLES.full).includes(muscle) && !priorUpperAccessory)
+                        || !context.equipmentEligible(def,session.day) || def.fatigue.systemic>4 || def.fatigue.lowerBack>2) continue;
+                    if (avoidableExerciseOverlap(def,old.role,session.exercises.map(e=>({def:context.exerciseById(e.exerciseId),role:e.role})),{priority:effectiveRequest.goal.musclePriorities[muscle]})) continue;
+                    const maxSets=Math.min(4,old.sets,old.workingSetCap??Infinity);
+                    for (let sets=2; sets<=maxSets;sets++) {
+                        const addition=makePlanned(def,old.role,sets,policy,effectiveRequest.athlete.experience);
+                        const exercises=[...session.exercises,addition];
+                        const minutes=estimateSessionMinutes(exercises);
+                        if(minutes>session.maxMinutes)continue;
+                        const sessions=program.sessions.map((s,i)=>i===si?{...s,exercises,estimatedMinutes:minutes}:s);
+                        const afterRecovery=assessWeeklyRecovery(sessions,effectiveRequest);
+                        if(afterRecovery.hardCollisions>recovery.hardCollisions)continue;
+                        const checked=transaction.evaluate(sessions);
+                        if(checked.audit.result!=='pass')continue;
+                        if(targets.some(p=>checked.base.muscleLedger[p.muscle].fractionalSets>Math.max(p.upper,program.muscleLedger[p.muscle].fractionalSets)+.001))continue;
+                        const afterRegions=publicMevLedger(sessions,context.exerciseMap);
+                        const gain=targets.reduce((n,p)=>n+weight(p.priority)*(gap(program.muscleLedger[p.muscle].fractionalSets,checked.base.muscleLedger[p.muscle].fractionalSets,p.target)+gap(program.muscleLedger[p.muscle].directSets,checked.base.muscleLedger[p.muscle].directSets,p.directTarget)),0)
+                            +PUBLIC_MEV_REGIONS.reduce((n,r)=>n+weight(effectiveRequest.goal.musclePriorities[PUBLIC_REGION_MUSCLE[r]])*gap(beforeRegions[r],afterRegions[r],regionalTarget[r]),0);
+                        if(gain<=.05)continue;
+                        const score=gain/(Math.max(1,minutes-session.estimatedMinutes))-.02*Math.max(0,afterRecovery.score-recovery.score);
+                        if(!best||score>best.score+.0001)best={checked,score,name:addition.name};
+                    }
+                }
+            }
+            if(!best)break;
+            program={...best.checked.base,audit:best.checked.audit,rationale:[...program.rationale,`${best.name} retained for productive strength-phase accessory coverage.`]};
         }
     }
 

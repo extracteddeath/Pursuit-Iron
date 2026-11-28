@@ -6,7 +6,7 @@ import { repairMajorArmCoverage as run_repairMajorArmCoverage } from './realizer
 import { diversifySparseSessions as run_diversifySparseSessions, expandProductiveCapacity as run_expandProductiveCapacity, fillSessionCapacity as run_fillSessionCapacity, redistributeFullBodyAccessories as run_redistributeFullBodyAccessories, scheduleAdvancedTechniques as run_scheduleAdvancedTechniques, usefulTarget as run_usefulTarget } from './realizer-capacity-repair.js';
 import { currentDirect as run_currentDirect, currentFractional as run_currentFractional, directTotalsWithSessionProposal as run_directTotalsWithSessionProposal, totalsWithSessionProposal as run_totalsWithSessionProposal } from './realizer-dose-ledger.js';
 import { enforceFinalTimeLimits as run_enforceFinalTimeLimits, fitPreferredDosage as run_fitPreferredDosage, fitProposalBySafeDosage as run_fitProposalBySafeDosage, reconcileAllocationTargets as run_reconcileAllocationTargets, repairMinimumFloors as run_repairMinimumFloors, satisfyDedicatedIntentFloors as run_satisfyDedicatedIntentFloors, satisfyDirectFloors as run_satisfyDirectFloors, satisfySmallMuscleFloors as run_satisfySmallMuscleFloors } from './realizer-dose-repair.js';
-import { consolidateCompoundFragments as run_consolidateCompoundFragments, consolidateOneSetDuplicates as run_consolidateOneSetDuplicates, consolidateRedundantAccessoryFamilies as run_consolidateRedundantAccessoryFamilies, pruneCompactOneSetFragments as run_pruneCompactOneSetFragments, pruneFinalCompactFragments as run_pruneFinalCompactFragments, rebalanceOneSetFragmentsBySwap as run_rebalanceOneSetFragmentsBySwap } from './realizer-fragment-repair.js';
+import { consolidateNoviceStrengthFragments, consolidateCompoundFragments as run_consolidateCompoundFragments, consolidateOneSetDuplicates as run_consolidateOneSetDuplicates, consolidateRedundantAccessoryFamilies as run_consolidateRedundantAccessoryFamilies, pruneCompactOneSetFragments as run_pruneCompactOneSetFragments, pruneFinalCompactFragments as run_pruneFinalCompactFragments, rebalanceOneSetFragmentsBySwap as run_rebalanceOneSetFragmentsBySwap } from './realizer-fragment-repair.js';
 import { realizeDirectIsolations as run_realizeDirectIsolations, realizeMajorMuscles as run_realizeMajorMuscles } from './realizer-hypertrophy.js';
 import { assignAccessorySupersets } from './realizer-pairing.js';
 import { reconcilePublicDose as run_reconcilePublicDose } from './realizer-public-dose-repair.js';
@@ -272,8 +272,13 @@ export function realizeSessions(plans, request, targetDose = {}, directTargetDos
     // anatomical repair. This is the invariant boundary: no late pass may silently reintroduce an
     // avoidable same-slot accessory pairing that initial candidate selection correctly filtered.
     consolidateRedundantAccessoryFamilies();
+    // A late arm/structure repair can reintroduce a clock overflow. Run the
+    // existing floor-aware fitter once at the actual finalization boundary.
+    run_enforceFinalTimeLimits(context);
     for (let i = 0; i < realized.length; i++)
         realized[i] = assignAccessorySupersets(realized[i], exerciseMap, request.restrictions.allowSupersets);
+    consolidateNoviceStrengthFragments(context);
+    if (request.athlete.experience === 'novice' && phase === 'strength_accumulation') pruneCompactOneSetFragments();
     // Final coach-like sequencing pass. Repairs above may add or move exercises late in realization,
     // so ordering belongs at the true end of the pipeline. It changes no dose, prescription, or time
     // budget: it only protects high-value work from avoidable local pre-fatigue and makes supersets

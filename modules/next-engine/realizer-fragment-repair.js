@@ -1,9 +1,10 @@
 // M230 canonical fragment-repair stage. Stage context is local to one realization.
-import { exerciseEconomyCluster } from './exercise-economy.js';
-import { publicMevContractApplies } from './public-mev.js';
+import { avoidableExerciseOverlap, exerciseEconomyCluster } from './exercise-economy.js';
+import { PUBLIC_MEV_REGIONS, publicRegionContribution, publicMevContractApplies } from './public-mev.js';
 import { assignAccessorySupersets } from './realizer-pairing.js';
 import { equipmentEligible, intentAcceptsMuscle, primaryMuscle } from './realizer-ranking.js';
 import { estimateMinutes } from './realizer-time-budget.js';
+import { makePlanned } from './realizer-prescriptions.js';
 
 export function consolidateOneSetDuplicates(context, ...args) {
 const { exerciseMap, finalStructureValid, realized, request } = context;
@@ -414,4 +415,68 @@ if (!publicMevContractApplies(request, phase))
         pruneCompactOneSetFragments();
 /* M230:PRESERVE:stage.pruneFinalCompactFragments:END */
 
+}
+
+// Novice strength sessions need repeatable working sets, not a sampler of
+// single-set accessories. Use spare time for a second useful set before
+// removing surplus work; respect the same modeled dose and hard clock.
+export function consolidateNoviceStrengthFragments(context) {
+    const {request, phase, realized, exerciseMap, capacityPrescriptions, totalsWithSessionProposal} = context;
+    if (request.athlete.experience !== 'novice' || phase !== 'strength_accumulation') return;
+    for (const session of realized) {
+        while (session.exercises.filter(ex=>ex.sets===1).length>2) {
+            const options = [];
+            for (const [index, ex] of session.exercises.entries()) {
+                if (ex.sets!==1 || ['primary_strength','secondary_strength','strength_support','specialization'].includes(ex.role) || ex.advancedTechnique || (ex.workingSetCap??Infinity)<2) continue;
+                const def=exerciseMap.get(ex.exerciseId);
+                if (!def) continue;
+                const proposal=session.exercises.map((e,i)=>i===index?{...e,sets:2}:e);
+                const totals=totalsWithSessionProposal(session.id,proposal);
+                if (capacityPrescriptions.some(p=>(def.muscles[p.muscle]?.credit??0)>0 && totals[p.muscle]>p.upper+.001)) continue;
+                const gain=capacityPrescriptions.reduce((sum,p)=>sum+Math.min(def.muscles[p.muscle]?.credit??0,Math.max(0,p.preferred-totals[p.muscle]+(def.muscles[p.muscle]?.credit??0))),0);
+                if (gain<=.001) continue;
+                const candidate=assignAccessorySupersets({...session,exercises:proposal,estimatedMinutes:0},exerciseMap,request.restrictions.allowSupersets);
+                if (candidate.estimatedMinutes<=session.maxMinutes) options.push({candidate,gain,index});
+            }
+            options.sort((a,b)=>b.gain-a.gain || a.candidate.estimatedMinutes-b.candidate.estimatedMinutes || a.index-b.index);
+            if (!options.length) break;
+            Object.assign(session,options[0].candidate);
+        }
+    }
+}
+
+// Late floor repairs can overload a single shared station despite the
+// selection-time preference. Replace only an equivalent ordinary accessory
+// in an unissued compact novice session; keep exact dose and no extra fatigue.
+export function spreadCompactNoviceStations(context) {
+    const {request,realized,exerciseMap,exerciseCatalog,policy}=context;
+    if(request.athlete.experience!=='novice')return;
+    const shared=['cable','smith'];
+    const equalDose=(a,b)=>[...new Set([...Object.keys(a.muscles),...Object.keys(b.muscles)])].every(m=>(a.muscles[m]?.credit??0)===(b.muscles[m]?.credit??0)) && PUBLIC_MEV_REGIONS.every(r=>publicRegionContribution(a,r)===publicRegionContribution(b,r));
+    for(const session of realized){
+        if(session.maxMinutes>90)continue;
+        const cap=session.maxMinutes<=60?3:4;
+        const count=(items,station)=>items.filter(e=>exerciseMap.get(e.exerciseId)?.equipment.includes(station)).length;
+        for(const station of shared){
+            while(count(session.exercises,station)>cap || (session.exercises.length>=4&&count(session.exercises,station)===session.exercises.length)){
+                let best;
+                for(const [i,ex] of session.exercises.entries()){
+                    const def=exerciseMap.get(ex.exerciseId), muscle=def&&primaryMuscle(def);
+                    if(!def?.equipment.includes(station)||ex.role!=='hypertrophy_isolation'||ex.advancedTechnique||['high','specialization','primary'].includes(request.goal.musclePriorities[muscle])||request.preferences.preferredExercises?.includes(def.id))continue;
+                    const others=session.exercises.filter((_,j)=>j!==i);
+                    for(const alternative of exerciseCatalog){
+                        if(alternative.flags.compound||alternative.flags.barbell||alternative.equipment.some(t=>shared.includes(t))||exerciseEconomyCluster(alternative)!==exerciseEconomyCluster(def)||!equalDose(def,alternative)||!equipmentEligible(alternative,session,request)||request.preferences.avoidedExercises?.includes(alternative.id)||others.some(e=>e.exerciseId===alternative.id)||avoidableExerciseOverlap(alternative,ex.role,others.map(e=>({def:exerciseMap.get(e.exerciseId),role:e.role})).filter(x=>x.def),{priority:request.goal.musclePriorities[muscle]??'normal'}))continue;
+                        if(Object.keys(def.fatigue).some(key=>key!=='grip' && (alternative.fatigue[key]??0)>(def.fatigue[key]??0)))continue;
+                        const replacement={...makePlanned(alternative,ex.role,ex.sets,policy,request.athlete.experience),...(ex.workingSetCap!==undefined?{workingSetCap:ex.workingSetCap}:{})};
+                        const candidate=assignAccessorySupersets({...session,exercises:session.exercises.map((e,j)=>j===i?replacement:e),estimatedMinutes:0},exerciseMap,request.restrictions.allowSupersets);
+                        if(candidate.estimatedMinutes>session.maxMinutes)continue;
+                        const score=alternative.suitability.hypertrophy+alternative.stability*.1-alternative.setupCost*.1;
+                        if(!best||score>best.score)best={candidate,score};
+                    }
+                }
+                if(!best)break;
+                Object.assign(session,best.candidate);
+            }
+        }
+    }
 }

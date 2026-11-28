@@ -58,6 +58,13 @@ export function publicRegionPriority(request, region) {
 export function publicMevRequired(request, region) {
     return publicRegionPriority(request, region) !== 'maintenance';
 }
+/** One phase/capacity-aware regional floor for realization and executable-week review. */
+export function publicRegionMinimum(request, phase, region, prescription) {
+    if (!publicMevRequired(request, region)) return 0;
+    const modeled = prescription.minimum * (prescription.muscle === 'back' ? .5 : 1);
+    return publicMevContractApplies(request, phase)
+        ? Math.max(modeled, publicMevForExperience(region, request.athlete.experience)) : modeled;
+}
 /**
  * Base-program reserve required for the shell's week-level set modulation.
  * Hypertrophy accumulation can consolidate the final week to 82% of base sets; mixed accumulation
@@ -161,4 +168,18 @@ export function publicMevLedger(sessions, exerciseMap) {
         }
     }
     return out;
+}
+
+// Shared ranking/review target for a regular strength transition.
+// This is not a physiological minimum and cannot override capacity or recovery.
+export function strengthRegionalCarryoverTarget(region, prior, prescription, priority) {
+    if (priority === 'maintenance' || !Number.isFinite(prior) || prior < 2) return 0;
+    const focused = ['primary','specialization','high'].includes(priority);
+    const fraction = PUBLIC_REGION_MUSCLE[region] === 'back' ? (focused ? .6 : .5) : 1;
+    // Preserve more of a previously tolerated, focused regional dose where
+    // the strength-phase envelope permits it. This remains a preference,
+    // not an authorization to exceed recovery, time or modeled upper bounds.
+    const preferred = prescription?.preferred ?? 0, upper = Math.max(preferred,prescription?.upper ?? preferred);
+    const target = Math.min(prior * (focused ? .7 : .5), (preferred + (upper-preferred)*(focused?.25:0)) * fraction);
+    return target >= .25 ? target : 0;
 }

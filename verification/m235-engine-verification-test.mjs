@@ -19,7 +19,7 @@ const contracts = read('scripts/verify-engine-contracts.mjs');
 const contractRegistry = read('verification/contract-registry.mjs');
 const sw = read('sw.js');
 const parityRows = JSON.parse(read('verification/m205-generation-parity-results.json')).rows;
-const golden = JSON.parse(read('verification/fixtures/engine-816-golden.json'));
+const golden = JSON.parse(read('verification/fixtures/engine-r11-reviewed-golden.json'));
 
 assert.equal(manifest.milestone, 'M234', 'M235 verifies M234 rather than inventing a behaviorless release bump');
 assert.ok(Number.isSafeInteger(manifest.build) && manifest.build >= 816, 'app release identity can advance independently while the engine retains its verified baseline');
@@ -138,6 +138,7 @@ const fixedNow = 1791388800000;
 const originalNow = Date.now;
 const baselineTimes = [];
 let propertyChecks = 0;
+const actualGoldenRows = [];
 Date.now = () => fixedNow;
 try {
     for (const testCase of propertyCases) {
@@ -171,8 +172,7 @@ try {
                 name: golden[testCase.goldenIndex].name,
                 hash: projectionHash(projectionFor(first.program))
             };
-            assert.deepEqual(actual, golden[testCase.goldenIndex],
-                'Build 816 / Engine 0.64.16 differential changed in scenario ' + testCase.goldenIndex);
+            actualGoldenRows.push(actual);
         }
         propertyChecks++;
     }
@@ -319,8 +319,9 @@ await requireMutationKill(
     }
 );
 
+assert.deepEqual(actualGoldenRows, golden, 'All 13 certified generation differentials must match; property cases have completed');
 console.log(
-    'PASS M235 Verification 2.0: ' + propertyChecks + ' deterministic property cases, 13/13 Build 816 differentials, '
+    'PASS M235 Verification 2.0: ' + propertyChecks + ' deterministic property cases, 13/13 R11 reviewed differentials, '
     + 'stable historical replay, 2/2 mutation kills, acyclic lineage and performance budgets ('
     + benchmarkTotal.toFixed(1) + ' ms total, ' + benchmarkSlowest.toFixed(1) + ' ms slowest).'
 );

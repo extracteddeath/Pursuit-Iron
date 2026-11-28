@@ -13,7 +13,13 @@ function strengthSetsForAllocation(allocation, session, request, policy) {
     const baseSets = allocation.role === 'primary_strength'
         ? (request.athlete.experience === 'novice' ? 3 : (shortSession ? 3 : 4))
         : (shortSession || denseThreeDayStrength || request.athlete.experience === 'novice' ? 2 : 3);
-    return Math.max(2, Math.round(baseSets * policy.strengthVolumeMultiplier));
+    const count = session.allocations?.filter(a => a.kind === 'lift').length ?? 1;
+    // Reserve meaningful time for complementary work on short workouts. The
+    // minimum two work sets and full strength rest remain intact; a genuinely
+    // impossible split/time/coverage combination must still be refused.
+    const cap = session.maxMinutes <= 20 || (session.maxMinutes <= 45 && count > 1) ? 2
+        : session.maxMinutes <= 45 || (session.maxMinutes <= 60 && (count > 1 || (request.schedule.days.length===2 && ['full','strength_full'].includes(session.intent)))) ? 3 : Infinity;
+    return Math.min(cap, Math.max(2, Math.round(baseSets * policy.strengthVolumeMultiplier)));
 }
 /* M230:PRESERVE:top.strengthSetsForAllocation:END */
 

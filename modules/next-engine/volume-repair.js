@@ -1,17 +1,19 @@
 import { createExerciseMap } from './exercise-db.js';
 import { getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
 import { advancedTechniqueFromCell } from './workout-runtime.js';
-import { normalizeRequest, createMusclePrescriptions } from './prescription.js';
-import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicMevContractApplies, publicMevForExperience, publicMevRequired, publicMevInternalSafetyCeiling, publicRegionContribution, publicMevLedger } from './public-mev.js';
+import { normalizeRequest, createMusclePrescriptions, strengthContinuityDose } from './prescription.js';
+import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicRegionMinimum, publicMevInternalSafetyCeiling, publicRegionContribution, publicMevLedger, strengthRegionalCarryoverTarget } from './public-mev.js';
 import { createTrainingSetEvents } from './events.js';
 import { deriveMuscleLedger } from './ledgers.js';
 import { deriveArmCoverage } from './arm-coverage.js';
 import { createEngineContext } from './engine-context.js';
 import { auditProgram } from './arbiter.js';
+import { assessWeeklyRecovery } from './weekly-recovery.js';
 import { buildProgramExplainability } from './explainability.js';
 import { estimateSessionMinutes, repsForPhase, rirForPhase, restForExercise, progressionForExercise, progressionStyleForExercise } from './realizer.js';
 import { prescriptionForSimulationWeek } from './simulation.js';
 import { phasePolicyFor } from './phase-policy.js';
+import { pruneGeneratedTechniques } from './techniques.js';
 import { avoidableExerciseOverlap } from './exercise-economy.js';
 import { INTENT_MUSCLES } from './topology.js';
 
@@ -61,6 +63,7 @@ function projectShellSession(program, day, di, week, context) {
             prescription: { ...original?.prescription,
                 reps: engineRange(cell.reps, original?.prescription?.reps),
                 rir: engineRange(cell.rir, original?.prescription?.rir),
+                effortProfile: cell.effortProfile,
                 restSeconds: cell.rest != null && cell.rest !== '' && Number.isFinite(Number(cell.rest)) && Number(cell.rest) >= 0 ? Number(cell.rest) : 90 },
             advancedTechnique: advancedTechniqueFromCell(cell, original?.advancedTechnique),
             supersetGroup: undefined,
@@ -120,13 +123,10 @@ export function captureShellVolumeSnapshot(program, week, legacyExercises = [], 
 export function shellVolumeTargets(program, normalizedRequest = null) {
     const request = normalizedRequest ?? requestOf(program), phase = phaseOf(program);
     const prescriptions = createMusclePrescriptions(request, phase);
-    const contract = publicMevContractApplies(request, phase);
     return PUBLIC_MEV_REGIONS.map(region => {
         const p = prescriptions.find(p => p.muscle === PUBLIC_REGION_MUSCLE[region]);
         const splitBack = p.muscle === 'back' ? .5 : 1;
-        const mev = publicMevRequired(request, region)
-            ? contract ? Math.max(p.minimum * splitBack, publicMevForExperience(region, request.athlete.experience)) : p.minimum * splitBack
-            : 0;
+        const mev = publicRegionMinimum(request, phase, region, p);
         const mav = Math.max(mev, p.preferred * splitBack);
         const mrv = Math.max(mav, publicMevInternalSafetyCeiling(request, phase, p.muscle, p.upper) * 1.2);
         return { part: region === 'core' ? 'abs' : region, region, muscle: p.muscle, label: label(region), mev, mav, mrv, priority: p.priority };
@@ -177,8 +177,10 @@ export function auditShellVolume(program, legacyExercises = []) {
             fix: status === 'under' ? 'Add useful sets to existing movements first; rebalance other work if the session is full.' : 'Reduce accessory sets while protecting the rest of the plan.' });
     }
     issues.sort((a, b) => (a.status === 'under' ? 0 : 1) - (b.status === 'under' ? 0 : 1) || b.need - a.need);
+    const timeIssues = weeks.flatMap((w, wi) => w.sessions.filter(s => s.estimatedMinutes > s.maxMinutes)
+        .map(s => ({ week: wi + 1, dayId: s.shellDayId, minutes: s.estimatedMinutes, maximum: s.maxMinutes })));
     return { issues, volBias: Object.fromEntries(issues.map(i => [i.part, i.status === 'under' ? Math.ceil(i.need) : -Math.ceil(i.need)])),
-        targets, weeks, missing: weeks.some(w => w.missing) };
+        targets, weeks, timeIssues, missing: weeks.some(w => w.missing) };
 }
 
 function baseSessions(program, legacyExercises, snapshot = null) {
@@ -309,6 +311,9 @@ function rebuild(program, changes, legacyExercises, addition = null, options = {
                 const deload = w > workWeeks(next);
                 const generated = prescriptionForSimulationWeek(session, deload ? 'recovery' : phaseOf(next), deload ? 1 : w, deload ? 1 : workWeeks(next), { experience: request.athlete.experience }).exercises[slot];
                 const prior = cells[w];
+                // A roster edit can move a key without changing its issued strength prescription.
+                // Accessory repair must not silently re-round protected strength work.
+                if (prior && STRENGTH.has(e.role)) continue;
                 cells[w] = { ...prior, sets: generated.sets,
                     ...(prior ? {} : { reps: generated.prescription.reps.join('-'), rir: generated.prescription.rir.join('-'),
                         rest: generated.prescription.restSeconds, role: generated.role, progressionStyle: generated.progressionStyle, tech: null }) };
@@ -414,7 +419,7 @@ export function reconcileLockedCycleWeekOverflows(program, legacyExercises = [])
 /** Finalize exact executable weeks, rather than increasing the entire base block to repair one
  * rounded week. Moves keep the roster, protected strength work, explicit edits, phase methods,
  * regional and focused-muscle envelopes, and session clock. Lookup context is shared for the pass. */
-export function reconcileShellWeekDose(program, legacyExercises = []) {
+export function reconcileShellWeekDose(program, legacyExercises = [], options = {}) {
     if (!program?.nextEngine?.program || !program.nextEngine.request || !Array.isArray(program.days))
         return { program, after: auditShellVolume(program, legacyExercises), timeIssues: [],
             changes: [], changed: false, status: 'unable' };
@@ -423,6 +428,7 @@ export function reconcileShellWeekDose(program, legacyExercises = []) {
     const prescriptions = createMusclePrescriptions(request, phaseOf(program));
     const objective = snapshot => targets.reduce((sum, t) => sum + Math.max(0, t.mev - snapshot.regions[t.region])
         + Math.max(0, snapshot.regions[t.region] - t.mrv), 0)
+        + prescriptions.reduce((sum,p)=>sum + (p.muscle==='front_delts'?0:Math.max(0,p.minimum*.85-snapshot.muscleLedger[p.muscle].fractionalSets))*4,0)
         + snapshot.sessions.reduce((sum, s) => sum + Math.max(0, s.estimatedMinutes - s.maxMinutes) * 4, 0);
     const weekAudit = snapshot => auditProgram({ ...program.nextEngine.program,
         sessions: snapshot.sessions, events: snapshot.events, muscleLedger: snapshot.muscleLedger }, request);
@@ -432,17 +438,25 @@ export function reconcileShellWeekDose(program, legacyExercises = []) {
         let before = captureShellVolumeSnapshot(current, week, legacyExercises, null, context);
         if (!before || before.missing) continue;
         for (let guard = 0; guard < 32 && objective(before) > EPS; guard++) {
-            const slots = before.sessions.flatMap(s => s.exercises.map(e => ({ s, e,
-                def: context.exerciseMap.get(e.exerciseId) }))).filter(x => x.def && !STRENGTH.has(x.e.role)
+            const allSlots = before.sessions.flatMap(s => s.exercises.map(e => ({ s, e,
+                def: context.exerciseMap.get(e.exerciseId) }))).filter(x => x.def
                 && shellPrescriptionFieldOwner(current, current.overrides?.[x.e.shellKey] ?? {}, 'sets') !== 'user');
+            const slots = allSlots.filter(x=>!STRENGTH.has(x.e.role));
+            // Fresh accumulation only: if the final rounding cut an existing
+            // strength anchor below its audited base and that is the only
+            // source of a missing muscle floor, restore the lost set, never
+            // exceed the base. No authored work, intensification or peak change.
+            const anchorRestorations = options.restoreRoundedAnchors && phaseOf(program)==='hypertrophy_accumulation'
+                ? allSlots.filter(x=>STRENGTH.has(x.e.role) && x.e.sets < (program.nextEngine.program.sessions.find(s=>s.id===x.s.id)?.exercises.find(e=>e.exerciseId===x.e.exerciseId)?.sets??0)) : [];
             const proposals = [];
             const propose = operations => {
                 const cells = { ...current.nextWeekPrescriptions };
                 for (const { key, delta } of operations) {
                     const prior = cells[key]?.[week];
-                    const slot = slots.find(x => x.e.shellKey === key);
+                    const slot = allSlots.find(x => x.e.shellKey === key);
                     if (!slot || !prior || !Number.isFinite(prior.sets) || prior.sets + delta < 1
                         || (delta > 0 && prior.sets + delta > repairSetCap(request, slot.e))) return;
+                    if (STRENGTH.has(slot.e.role) && (delta!==1 || !anchorRestorations.includes(slot))) return;
                     cells[key] = { ...cells[key], [week]: { ...prior, sets: prior.sets + delta } };
                 }
                 const candidate = { ...current, nextWeekPrescriptions: cells };
@@ -469,7 +483,8 @@ export function reconcileShellWeekDose(program, legacyExercises = []) {
             };
             const under = targets.filter(t => before.regions[t.region] < t.mev - EPS);
             const donors = slots.filter(x => x.e.sets > 1);
-            const recipients = slots.filter(x => x.e.sets < repairSetCap(request, x.e) && under.some(t => publicRegionContribution(x.def, t.region) > 0));
+            const internalUnder=prescriptions.filter(p=>p.muscle!=='front_delts' && before.muscleLedger[p.muscle].fractionalSets+EPS<p.minimum*.85);
+            const recipients = slots.filter(x => x.e.sets < repairSetCap(request, x.e) && (under.some(t => publicRegionContribution(x.def, t.region) > 0) || internalUnder.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0)));
             for (const x of recipients) propose([{ key: x.e.shellKey, delta: 1 }]);
             for (const x of donors) propose([{ key: x.e.shellKey, delta: -1 }]);
             const baselineCounts = auditCounts(weekAudit(before));
@@ -488,14 +503,19 @@ export function reconcileShellWeekDose(program, legacyExercises = []) {
                             propose([{ key: r.e.shellKey, delta: 1 }, { key: d.e.shellKey, delta: -n }]);
                 best = selectBest();
             }
+            if (!best) {
+                // Only restore a rounded anchor for a genuine floor shortfall.
+                for (const x of anchorRestorations) if (internalUnder.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0))
+                    propose([{key:x.e.shellKey,delta:1}]);
+                best=selectBest();
+            }
             if (!best) break;
             current = best.candidate; before = best.after;
             changes.push({ week, sets: best.operations });
         }
     }
     const after = auditShellVolume(current, legacyExercises);
-    const timeIssues = after.weeks.flatMap((w, wi) => w.sessions.filter(s => s.estimatedMinutes > s.maxMinutes)
-        .map(s => ({ week: wi + 1, dayId: s.shellDayId, minutes: s.estimatedMinutes, maximum: s.maxMinutes })));
+    const timeIssues = after.timeIssues ?? [];
     return { program: current, after, timeIssues, changes, changed: current !== program,
         status: !after.missing && !after.issues.length && !timeIssues.length ? (changes.length ? 'success' : 'unchanged')
             : changes.length ? 'partial' : 'unable' };
@@ -506,6 +526,28 @@ export function reconcileShellWeekDose(program, legacyExercises = []) {
 export function enforceShellWeekCapacity(program, legacyExercises = []) {
     let current = program;
     const changes = [];
+    const context = snapshotContext(program, legacyExercises);
+    const targets = shellVolumeTargets(program, context.request);
+    const prescriptions = createMusclePrescriptions(context.request, phaseOf(program));
+    // Hard capacity still wins when all options are costly. Prefer trims
+    // that lose no additional necessary stimulus; consider both the public
+    // regional ledger and the internal muscle ledger, not only clock time.
+    const increasedGap = (before, after, floor) =>
+        Math.max(0, Math.max(0, floor - after) - Math.max(0, floor - before));
+    // Protect direct dose as well as fractional coverage; do not exchange an
+    // explicitly targeted isolation for incidental compound credit when trimming.
+    const priorityWeight = priority => ({primary:3,specialization:2.6,high:1.9,normal:1,maintenance:.12}[priority] ?? 1);
+    const loss = (before, after) => ({
+        minimum: targets.reduce((n, t) => n + increasedGap(before.regions[t.region], after.regions[t.region], t.mev), 0)
+            + prescriptions.reduce((n, p) => n + increasedGap(before.muscleLedger[p.muscle].fractionalSets,
+                after.muscleLedger[p.muscle].fractionalSets, p.minimum)
+                + increasedGap(before.muscleLedger[p.muscle].directSets,
+                    after.muscleLedger[p.muscle].directSets, p.directMinimum), 0),
+        preferred: targets.reduce((n, t) => n + priorityWeight(t.priority) * increasedGap(before.regions[t.region], after.regions[t.region], t.mav), 0)
+            + prescriptions.reduce((n, p) => n + priorityWeight(p.priority) * (
+                increasedGap(before.muscleLedger[p.muscle].fractionalSets, after.muscleLedger[p.muscle].fractionalSets, p.preferred)
+                + increasedGap(before.muscleLedger[p.muscle].directSets, after.muscleLedger[p.muscle].directSets, p.directPreferred)), 0)
+    });
     for (let week = 1; week <= workWeeks(program); week++) {
         for (let guard = 0; guard < 400; guard++) {
             const before = captureShellVolumeSnapshot(current, week, legacyExercises);
@@ -519,12 +561,16 @@ export function enforceShellWeekCapacity(program, legacyExercises = []) {
                     || shellPrescriptionFieldOwner(current, current.overrides?.[key] ?? {}, 'sets') === 'user') continue;
                 const candidate = { ...current, nextWeekPrescriptions: { ...current.nextWeekPrescriptions,
                     [key]: { ...current.nextWeekPrescriptions[key], [week]: { ...prior, sets: exercise.sets - 1 } } } };
-                const after = captureShellVolumeSnapshot(candidate, week, legacyExercises);
+                const after = captureShellVolumeSnapshot(candidate, week, legacyExercises, null, context);
+                if (!after || after.missing) continue;
                 const next = after.sessions.find(s => s.shellDayId === session.shellDayId);
+                if (!next) continue;
                 const saved = session.estimatedMinutes - next.estimatedMinutes;
-                if (saved >= 0) proposals.push({ candidate, key, saved: saved || .01, dayId: session.shellDayId });
+                if (saved >= 0) proposals.push({ candidate, key, saved: saved || .01,
+                    dayId: session.shellDayId, ...loss(before, after) });
             }
-            const best = proposals.sort((a, b) => b.saved - a.saved || a.key.localeCompare(b.key))[0];
+            const best = proposals.sort((a, b) => a.minimum - b.minimum || a.preferred - b.preferred
+                || b.saved - a.saved || a.key.localeCompare(b.key))[0];
             if (!best) {
                 const error = new NextShellAdapterError('NEXT_WEEK_CAPACITY_EXCEEDED', 'The final weekly prescription cannot fit the session limit while preserving strength work and user-owned sets. Increase session time or reduce the requested work.',
                     { suggestions: [{ code: 'increase_time', title: 'Choose a longer session' }, { code: 'reduce_work', title: 'Reduce requested work' }] });
@@ -534,6 +580,14 @@ export function enforceShellWeekCapacity(program, legacyExercises = []) {
             current = best.candidate;
             changes.push({ week, sets: [{ key: best.key, delta: -1 }], reason: 'session_capacity' });
         }
+    }
+    // The bounded trim loop cannot certify an unfinished or incomplete week.
+    const final = auditShellVolume(current, legacyExercises);
+    if (final.missing || final.timeIssues.length) {
+        const error = new NextShellAdapterError('NEXT_WEEK_CAPACITY_EXCEEDED',
+            'The final weekly prescription could not be verified within the session limit. Review the requested work before accepting this program.');
+        error.details = { sessions: final.timeIssues };
+        throw error;
     }
     return { program: current, changes };
 }
@@ -671,6 +725,17 @@ export function rebalanceFocusedStrengthEntry(previous, program, legacyExercises
             comparison: 'last_hypertrophy_week_to_first_strength_week' } } };
 }
 
+// Strength accumulation retains productive work; it is not a peak/taper. An
+// already-large hypertrophy week may reduce fatigue, but never silently lose
+// half its working sets. Return a typed refusal when the approved session
+// duration/equipment constraints cannot safely support this continuity.
+export function strengthEntryMinimumSets(previousSets) {
+    if (!Number.isFinite(previousSets) || previousSets < 16) return 0;
+    // Monotone envelope of the prior thresholds. This is a review floor,
+    // not authority to add nonproductive sets or override recovery/time caps.
+    return previousSets < 68 ? Math.ceil(previousSets * .7)
+        : Math.max(Math.ceil(67 * .7), Math.ceil(previousSets * .5));
+}
 // Preserve executable strength-week continuity using spare accessory capacity.
 // Only engine-owned cells are eligible. Each single-set addition must preserve
 // regional/muscle ceilings, session time and the complete engine audit vector.
@@ -680,11 +745,22 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
     const prior = priorSnapshot ?? captureShellVolumeSnapshot(previous, workWeeks(previous), legacyExercises);
     if (!prior || prior.missing) return program;
     const count = view => view.sessions.reduce((n, s) => n + s.exercises.reduce((m, e) => m + e.sets, 0), 0);
-    const previousSets = count(prior), floor = Math.ceil(previousSets * .5);
-    if (previousSets < 16) return program;
+    const previousSets = count(prior), floor = strengthEntryMinimumSets(previousSets);
+    if (!floor) return program;
     const context = snapshotContext(program, legacyExercises);
     const targets = shellVolumeTargets(program, context.request);
-    const prescriptions = createMusclePrescriptions(context.request, 'strength_accumulation');
+    // Legacy authored exits supply the real roster and regional ledger, but
+    // may predate internal muscle snapshots. Derive missing evidence from
+    // that same roster rather than treating prior productive dose as zero.
+    const priorMuscleLedger = prior.muscleLedger ?? deriveMuscleLedger(createTrainingSetEvents(prior.sessions, context.request.customExercises));
+    const prescriptions = createMusclePrescriptions(context.request, 'strength_accumulation').map(p => ({...p,
+        ...strengthContinuityDose(p, priorMuscleLedger[p.muscle], context.request.preferences)}));
+    const continuityRegionTargets = Object.fromEntries(targets.map(t=>[t.region,
+        strengthRegionalCarryoverTarget(t.region, prior.regions[t.region], prescriptions.find(p=>p.muscle===t.muscle), t.priority)]));
+    const regionTargets = Object.fromEntries(targets.map(t=>{
+        const p=prescriptions.find(p=>p.muscle===t.muscle);
+        return [t.region, Math.max(t.mav, continuityRegionTargets[t.region], Math.min((prior.regions[t.region]??0)*.65, (p?.target??0)*(t.muscle==='back'?.5:1)))];
+    }));
     const audit = view => auditCounts(auditProgram({ ...program.nextEngine.program,
         sessions: view.sessions, events: view.events, muscleLedger: view.muscleLedger }, context.request));
     let current = program;
@@ -692,12 +768,22 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
     for (let week = 1; week <= workWeeks(program); week++) {
         let before = captureShellVolumeSnapshot(current, week, legacyExercises, null, context);
         if (!before || before.missing) continue;
-        // Adding at most the deficit is bounded and cannot overshoot the floor.
-        for (let deficit = floor - count(before); deficit > 0; deficit--) {
+        // Restore regional continuity even when the aggregate floor is met. Only
+        // independently productive work may fill a set-count shortfall.
+        const stepLimit=Math.max(0,floor-count(before))+targets.length*3;
+        for (let step=0; step<stepLimit; step++) {
+            const belowFloor = count(before)<floor;
+            const regionShortfall = targets.some(t => before.regions[t.region]+EPS<continuityRegionTargets[t.region]);
+            const focusedShortfall=prescriptions.some(p=>['high','specialization','primary'].includes(p.priority)
+                && (before.muscleLedger[p.muscle].fractionalSets+EPS<p.target || before.muscleLedger[p.muscle].directSets+EPS<p.directTarget));
+            if (!belowFloor && !regionShortfall && !focusedShortfall) break;
             const baseline = audit(before);
+            const recoveryBefore=assessWeeklyRecovery(before.sessions,context.request);
             let accepted = null;
+            const priorityWeight = priority => ({primary:3,specialization:2.6,high:1.9,normal:1,maintenance:.12}[priority] ?? 1);
+            const gain = (before, after, target) => Math.max(0, Math.min(after,target)-Math.min(before,target));
             const slots = before.sessions.flatMap(s => s.exercises)
-                .filter(e => !STRENGTH.has(e.role) && e.sets < 5
+                .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
                     && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user')
                 .sort((a, b) => a.sets - b.sets || a.shellKey.localeCompare(b.shellKey));
             for (const exercise of slots) {
@@ -712,9 +798,24 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 if (prescriptions.some(p => after.muscleLedger[p.muscle].fractionalSets > Math.max(
                     publicMevInternalSafetyCeiling(context.request, 'strength_accumulation', p.muscle, p.upper) * 1.2,
                     before.muscleLedger[p.muscle].fractionalSets) + EPS)) continue;
+                if (assessWeeklyRecovery(after.sessions,context.request).hardCollisions>recoveryBefore.hardCollisions) continue;
                 if (Object.entries(audit(after)).some(([key, n]) => n > (baseline[key] || 0))) continue;
-                accepted = { candidate, after, key };
-                break;
+                const regionalGain = targets.reduce((n,t)=>n+priorityWeight(t.priority)*gain(before.regions[t.region],after.regions[t.region],continuityRegionTargets[t.region]),0);
+                const focusedGain=prescriptions.filter(p=>['high','specialization','primary'].includes(p.priority)).reduce((n,p)=>n+
+                    gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.target)
+                    +gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directTarget),0);
+                if(!belowFloor && regionalGain<=EPS && focusedGain<=EPS)continue;
+                const minimumGain = targets.reduce((n,t)=>n+gain(before.regions[t.region],after.regions[t.region],t.mev),0)
+                    + prescriptions.reduce((n,p)=>n+gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.minimum)
+                        + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directMinimum),0);
+                const preferredGain = targets.reduce((n,t)=>n+priorityWeight(t.priority)*gain(before.regions[t.region],after.regions[t.region],regionTargets[t.region]),0)
+                    + prescriptions.reduce((n,p)=>n+priorityWeight(p.priority)*(gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,Math.max(p.preferred,p.target))
+                        + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,Math.max(p.directPreferred,p.directTarget))),0);
+                // Rank productive additions; a continuity floor is not a license for filler.
+                if (minimumGain <= EPS && preferredGain <= EPS) continue;
+                if (!accepted || minimumGain > accepted.minimumGain + EPS
+                    || (Math.abs(minimumGain-accepted.minimumGain)<=EPS && preferredGain>accepted.preferredGain+EPS))
+                    accepted = { candidate, after, key, minimumGain, preferredGain };
             }
             if (!accepted) break; // The caller rejects an unrepairable finalist.
             current = accepted.candidate;
@@ -731,20 +832,85 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
     ]);
 }
 
-export function finalizeGeneratedShellVolume(program, legacyExercises = []) {
+export function finalizeGeneratedShellVolume(program, legacyExercises = [], options = {}) {
     if (!program?.nextEngine?.program || !program.nextEngine.request) return program;
-    const result = reconcileShellWeekDose(program, legacyExercises);
+    program = pruneGeneratedShellTechniques(program, legacyExercises);
+    const result = reconcileShellWeekDose(program, legacyExercises, options);
     const capacity = enforceShellWeekCapacity(result.program, legacyExercises);
     const changes = [...result.changes, ...capacity.changes];
     return attachRegionalDose(capacity.program, legacyExercises, changes);
 }
+// A new standalone program may still repair its roster before it is issued.
+// Once issued, the normal user-owned repair path remains separate.
+export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
+    let current = finalizeGeneratedShellVolume(program, legacyExercises, {restoreRoundedAnchors:true});
+    const context = snapshotContext(current, legacyExercises);
+    const before = auditShellVolume(current, legacyExercises);
+    const strengthFingerprint = view => JSON.stringify(view.sessions.flatMap(s=>s.exercises.filter(e=>STRENGTH.has(e.role))
+        .map(e=>[s.id,e.exerciseId,e.role,e.sets,e.prescription.reps,e.prescription.rir,e.prescription.restSeconds,e.progressionStyle])));
+    const auditWeek = (candidate, view) => auditProgram({...candidate.nextEngine.program,sessions:view.sessions,
+        events:view.events,muscleLedger:view.muscleLedger},context.request,{skipRecoveryRealization:true});
+    if (!before.missing && before.issues.length) {
+        const repaired = repairShellVolume(current, legacyExercises, {freshGeneration:true});
+        if(repaired.changed) {
+            const proposed=pruneGeneratedShellTechniques(repaired.program,legacyExercises);
+            const after=auditShellVolume(proposed,legacyExercises);
+            if(!after.missing && deficit(after)<deficit(before)-EPS && !after.timeIssues.length && after.weeks.every((w,i)=>
+                before.targets.every(t=>w.regions[t.region]>=Math.min(t.mev,before.weeks[i].regions[t.region])-EPS && w.regions[t.region]<=Math.max(t.mrv,before.weeks[i].regions[t.region])+EPS) &&
+                auditWeek(proposed,w).result==='pass' && strengthFingerprint(w)===strengthFingerprint(before.weeks[i]) &&
+                assessWeeklyRecovery(w.sessions,context.request).hardCollisions<=assessWeeklyRecovery(before.weeks[i].sessions,context.request).hardCollisions)) {
+                current=attachRegionalDose(proposed,legacyExercises,[...(current.nextEngine.regionalDose?.changes??[]),...repaired.program.nextEngine.volumeRepair.changes]);
+            }
+        }
+    }
+    const final=auditShellVolume(current,legacyExercises);
+    if(final.missing)throw new NextShellAdapterError('NEXT_GENERATED_WEEK_MISSING','The generated program has incomplete saved work-week prescriptions.');
+    for(const [i,w] of final.weeks.entries()) {
+        const audit=auditWeek(current,w);
+        if(audit.result!=='pass'){
+            const error=new NextShellAdapterError('NEXT_GENERATED_WEEK_REJECTED',`Saved week ${i+1} cannot meet the training requirements within the selected constraints.`,
+                {suggestions:[{code:'increase_time',title:'Choose a longer session'},{code:'reduce_work',title:'Review the requested training work'}]});
+            error.details={week:i+1,findings:audit.findings.filter(f=>f.severity==='critical'||f.severity==='major')};
+            throw error;
+        }
+    }
+    return current;
+}
+function pruneGeneratedShellTechniques(program, legacyExercises) {
+    const context=snapshotContext(program,legacyExercises), policy=phasePolicyFor(phaseOf(program));
+    let cells=program.nextWeekPrescriptions;
+    const suppressed=[];
+    for(let week=1;week<=workWeeks(program);week++) {
+        const view=captureShellVolumeSnapshot(program,week,legacyExercises,null,context);
+        if (!view || view.missing) continue; // existing audit rejects missing cells
+        const owned=ex=>shellPrescriptionFieldOwner(program,program.overrides?.[ex.shellKey]??{},'tech')==='user';
+        let remaining=Math.max(0,policy.advancedTechniqueBudget-view.sessions.flatMap(s=>s.exercises).filter(ex=>ex.advancedTechnique&&owned(ex)).length);
+        for(const session of view.sessions) {
+            const protectedCount=session.exercises.filter(ex=>ex.advancedTechnique&&owned(ex)).length;
+            const checked=pruneGeneratedTechniques(session.exercises,context.exerciseMap,context.request.athlete.experience,remaining+protectedCount,owned);
+            remaining-=checked.filter(ex=>ex.advancedTechnique&&!owned(ex)).length;
+            session.exercises.forEach((ex,i)=>{
+                if(!ex.advancedTechnique || checked[i].advancedTechnique || owned(ex))return;
+                const key=ex.shellKey,cell=cells?.[key]?.[week];
+                if(cell){
+                    cells={...cells,[key]:{...cells[key],[week]:{...cell,tech:null}}};
+                    suppressed.push({week,key,exerciseId:ex.exerciseId,type:ex.advancedTechnique.type,reason:'generated_amplifier_review'});
+                }
+            });
+        }
+    }
+    return cells===program.nextWeekPrescriptions?program:{...program,nextWeekPrescriptions:cells,nextEngine:{...program.nextEngine,
+        generatedTechniqueReview:[...(program.nextEngine.generatedTechniqueReview??[]),...suppressed]}};
+}
 function attachRegionalDose(program, legacyExercises, changes) {
+    program=pruneGeneratedShellTechniques(program,legacyExercises);
     const after = auditShellVolume(program, legacyExercises);
     return { ...program, nextEngine: { ...program.nextEngine,
-        regionalDose: { status: after.issues.length ? 'partial' : changes.length ? 'success' : 'unchanged',
+        regionalDose: { status: after.missing || after.issues.length || after.timeIssues.length
+                ? 'partial' : changes.length ? 'success' : 'unchanged',
             changed: changes.length > 0, changes,
             remaining: after.issues.map(i => ({ region: i.region, status: i.status, actual: i.v,
-                minimum: i.mev, upper: i.mrv, week: i.week })), timeIssues: [] } } };
+                minimum: i.mev, upper: i.mrv, week: i.week })), timeIssues: after.timeIssues } } };
 }
 
 /** Verified transaction: existing set allocation, then reallocation, then one compatible new
@@ -777,6 +943,7 @@ export function repairShellVolume(program, legacyExercises = [], options = {}) {
             const keys = new Set(ops.map(op => `${op.dayId}:${op.slot}`));
             if (addition) keys.add(`${addition.dayId}:${current.days.find(d => d.id === addition.dayId).exercises.length}`);
             if (!safeImprovement(audit, after, candidate, initialEngineAudit, keys)) return;
+            if(options.freshGeneration && after.weeks.some((w,i)=>assessWeeklyRecovery(w.sessions,request).hardCollisions>assessWeeklyRecovery(audit.weeks[i].sessions,request).hardCollisions))return;
             const score = deficit(audit) - deficit(after);
             if (!best || score > best.score + EPS) best = { candidate, after, ops, addition, score };
         };
@@ -818,7 +985,10 @@ export function repairShellVolume(program, legacyExercises = [], options = {}) {
                     // Do not let a UI compatibility sibling silently change the selected movement's stimulus.
                     if (!legacy || nextExerciseIdForShellExercise(legacy) !== def.id) continue;
                     const role = def.flags.compound ? 'hypertrophy_compound' : 'hypertrophy_isolation', policy = phasePolicyFor(phase);
-                    const exercise = { exerciseId: def.id, name: def.name, role, sets: 3,
+                    // Try the smallest useful dose as well as the normal accessory visit.
+                    // A 0.5–1 set regional gap should not require three extra sets or a long session.
+                    for (const sets of (options.freshGeneration ? [2, 1, 3] : [3])) {
+                    const exercise = { exerciseId: def.id, name: def.name, role, sets,
                         ...(request.preferences.volumeApproach === 'minimalist' ? { workingSetCap: 3 } : {}), prescription: {
                         reps: repsForPhase(def, role, policy), rir: rirForPhase(role, policy), restSeconds: restForExercise(role, def) },
                         progression: progressionForExercise(def, role, policy, request.athlete.experience), progressionStyle: progressionStyleForExercise(def, role, policy, request.athlete.experience) };
@@ -828,6 +998,7 @@ export function repairShellVolume(program, legacyExercises = [], options = {}) {
                         consider([{ dayId: d.dayId, slot: d.slot, remove: true }], addition);
                     if (!best) for (const d of donors.filter(d => d.dayId === s.shellDayId))
                         for (let n = 1; n <= Math.min(3, d.e.sets - 2); n++) consider([{ dayId: d.dayId, slot: d.slot, delta: -n }], addition);
+                    }
                 }
             }
         }

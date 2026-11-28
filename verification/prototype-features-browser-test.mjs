@@ -127,9 +127,26 @@ try {
     await clickText(page, '[data-pain-check] button', 'Next');
     const plan = await page.$eval('.wpb-pain-plan', p => p.innerText);
     assert.match(plan, /half of/);
-    const footer = await page.evaluate(() => { const b = document.querySelector('.wpb-pain-next').getBoundingClientRect();
-      return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('.wpb-pain-next') != null; });
-    assert.ok(footer, 'The apply button is not covered by the workout footer');
+    // Preserve the immediate hit-test gate; capture the actual obstruction instead
+    // of allowing retries to hide clipping, scroll or stacking-context failures.
+    const footer = await page.evaluate(() => {
+      const button = document.querySelector('.wpb-pain-next'), b = button.getBoundingClientRect();
+      const x = b.left + b.width / 2, y = b.top + b.height / 2;
+      const describe = el => { if (!el) return null; const css = getComputedStyle(el), rect = el.getBoundingClientRect();
+        return { tag: el.tagName, className: String(el.className?.baseVal ?? el.className ?? ''), rect: rect.toJSON(),
+          zIndex: css.zIndex, position: css.position, overflow: css.overflow, transform: css.transform, pointerEvents: css.pointerEvents }; };
+      return { reachable: !!document.elementFromPoint(x,y)?.closest('.wpb-pain-next'), x,y,
+        viewport: { width: innerWidth, height: innerHeight, visualHeight: visualViewport?.height, visualTop: visualViewport?.offsetTop },
+        button: describe(button), panel: describe(button.closest('.wpb-ui-modal-sheet-panel')),
+        backdrop: describe(button.closest('[data-pain-check]')), workoutFooter: describe(document.querySelector('.wpb-workout-footer')),
+        hitStack: document.elementsFromPoint(x,y).slice(0,12).map(describe) };
+    });
+    if (!footer.reachable) {
+      console.error('PAIN_CHECK_HIT_TEST ' + JSON.stringify(footer));
+      try { await page.screenshot({path:path.join(root,'verification/prototype-pain-apply-failure-phone.png')}); }
+      catch (error) { console.error('Pain check screenshot unavailable: ' + error.message); }
+    }
+    assert.ok(footer.reachable, 'The apply button is not covered by the workout footer: ' + JSON.stringify(footer));
     await page.click('.wpb-pain-next');
     await page.waitForSelector('.wpb-pain-banner');
     assert.match(await page.$eval('.wpb-pain-banner', b => b.innerText), new RegExp('Protecting your ' + area.toLowerCase().split(' ')[0]));

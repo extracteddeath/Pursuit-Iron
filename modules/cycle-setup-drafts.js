@@ -18,6 +18,14 @@ export function normalizeCycleSetupDraft(value, signature) {
         if (Array.isArray(value.config?.[key])) config[key] = value.config[key].filter(x => typeof x === 'string').slice(0, 80);
     if (value.config?.focus && typeof value.config.focus === 'object' && !Array.isArray(value.config.focus))
         config.focus = Object.fromEntries(Object.entries(value.config.focus).filter(([k,v]) => /^[a-z_]+$/.test(k) && Number.isInteger(v) && v >= 0 && v <= 2));
+    if (value.config?.strengthPreferences && typeof value.config.strengthPreferences === 'object' && !Array.isArray(value.config.strengthPreferences)) {
+        const entries = Object.entries(value.config.strengthPreferences);
+        if (entries.length && entries.every(([lift,row]) => ['bench_press','back_squat','deadlift','overhead_press'].includes(lift) && row && ['primary','high','normal','excluded'].includes(row.priority))) {
+            config.strengthPreferences = Object.fromEntries(entries.map(([lift,row])=>[lift,{priority:row.priority,
+                ...(row.priority!=='excluded' && Number.isInteger(row.frequency) && row.frequency>=1 && row.frequency<=3 ? {frequency:row.frequency}:{}),
+                ...(row.priority!=='excluded' && typeof row.secondaryExerciseId==='string' && /^[a-z_0-9-]{1,80}$/.test(row.secondaryExerciseId) ? {secondaryExerciseId:row.secondaryExerciseId}:{})}]));
+        }
+    }
     const blocks = Array.isArray(value.blocks) && value.blocks.length >= 1 && value.blocks.length <= 8
         && value.blocks.every(b => b && phases.has(b.phase) && ['string','number'].includes(typeof b.weeks) && String(b.weeks).length <= 16)
         ? value.blocks.map(b => ({
@@ -33,7 +41,7 @@ export function normalizeCycleSetupDraft(value, signature) {
         templateId: typeof value.templateId === 'string' ? value.templateId.slice(0, 50) : '',
         name: typeof value.name === 'string' ? value.name.slice(0, 60) : '',
         adapt: typeof value.adapt === 'boolean' ? value.adapt : false,
-        adaptSplit: typeof value.adaptSplit === 'boolean' ? value.adaptSplit : true,
+        adaptSplit: typeof value.adaptSplit === 'boolean' ? value.adaptSplit : value.templateId !== 'auto_coach',
         cycleMode: value.cycleMode === true, choseMode: value.choseMode === true };
 }
 function readAll(storage) {

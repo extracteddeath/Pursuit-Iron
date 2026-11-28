@@ -12,11 +12,15 @@ import { proposeFunctionalCoverageRepairs } from './functional-coverage-repair.j
 import { createEngineContext, createTransactionalEvaluator, auditVector, compareCandidateQuality } from './engine-context.js';
 import { armCoverageBias, evaluateArmCoverage } from './arm-coverage.js';
 import { INTENT_MUSCLES, solveTopology } from './topology.js';
-import { auditProgram } from './arbiter.js';
+import { auditProgram, needsMixedStrengthPractice } from './arbiter.js';
 import { assessWeeklyRecovery, optimizeWeeklyRecovery } from './weekly-recovery.js';
 import { proposeRecoveryRedistributions } from './recovery-realization.js';
 import { buildProgramExplainability } from './explainability.js';
 import { reconcileRecoverableDose } from './dose-reconciliation.js';
+import { spreadCompactNoviceStations } from './realizer-fragment-repair.js';
+import { makePlanned } from './realizer-prescriptions.js';
+import { avoidableExerciseOverlap } from './exercise-economy.js';
+import { PUBLIC_REGION_MUSCLE, publicRegionMinimum, publicMevLedger, publicMevRequired, publicRegionContribution } from './public-mev.js';
 /* Station spread (realizer-ranking sharedStationCrowding) is a preference: it moves a lift off a crowded cable or
    Smith station, which costs a changeover. When that tips a tight session over its time limit, build the plan again
    without it rather than refuse a plan that fits (measured: full gym, 2-day full body, 60 min). */
@@ -478,6 +482,276 @@ function generateProgramOnce(requestInput, options) {
                 addedForMuscle += 2;
             }
         }
+    }
+    // A late dose/structure pass can strand a one-exercise strength day or
+    // remove the final Full Body movement pattern. Before refusing, try a
+    // bounded dose-neutral redistribution using the existing finalized clock
+    // and complete audit. Required lifts and weekly stimulus never change.
+    const verifySessions = sessions => {
+        const events=createTrainingSetEvents(sessions,request.customExercises);
+        return auditProgram({...assembled.base,sessions,events,muscleLedger:deriveMuscleLedger(events)},request);
+    };
+    const assistance = e => ['hypertrophy_compound','hypertrophy_isolation'].includes(e.role) && !e.advancedTechnique;
+    const primary = e => Object.entries(exerciseMap.get(e.exerciseId)?.muscles??{}).find(([,c])=>c.role==='primary')?.[0];
+    const accepts = (e,s) => (INTENT_MUSCLES[s.intent]??INTENT_MUSCLES.full).includes(primary(e)) && context.equipmentEligible(e.exerciseId,s.day);
+    const finalize = (s,exercises) => optimizeSetupAwareSessionSequence(finalizePlannedSession({...s,exercises,estimatedMinutes:0},request),exerciseMap,request);
+    for(let step=0;step<request.schedule.days.length;step++) {
+        const audit=verifySessions(maintainedSessions);
+        if(audit.result==='pass')break;
+        const defects=audit.findings.filter(f=>f.severity==='critical'&&['SESSION_CAPACITY_MISS','FULL_BODY_INCOMPLETE'].includes(f.code));
+        if(!defects.length)break;
+        const baseline=auditVector(audit), recovery=assessWeeklyRecovery(maintainedSessions,request);
+        let best=null;
+        for(const defect of defects){
+            const ti=maintainedSessions.findIndex(s=>s.id===defect.sessionId), target=maintainedSessions[ti];
+            if(!target || (defect.code==='SESSION_CAPACITY_MISS'&&target.exercises.length!==1))continue;
+            const isFull=defect.code==='FULL_BODY_INCOMPLETE';
+            for(const [si,source] of maintainedSessions.entries()){
+                if(si===ti || source.exercises.length<3)continue;
+                for(const [ei,ex] of source.exercises.entries()){
+                    if(!assistance(ex)||!accepts(ex,target)||target.exercises.some(e=>e.exerciseId===ex.exerciseId))continue;
+                    const amounts=[ex.sets,...(ex.sets>=4?[2]:[])];
+                    for(const moved of amounts){
+                        const sourceRows=source.exercises.flatMap((e,i)=>i!==ei?[e]:moved===e.sets?[]:[{...e,sets:e.sets-moved}]);
+                        const returnOptions=[null,...(isFull?target.exercises.filter(e=>assistance(e)&&accepts(e,source)&&!sourceRows.some(x=>x.exerciseId===e.exerciseId)):[])];
+                        for(const giveBack of returnOptions){
+                            const a=finalize(source,[...sourceRows,...(giveBack?[giveBack]:[])]);
+                            const b=finalize(target,[...target.exercises.filter(e=>e!==giveBack),{...ex,sets:moved}]);
+                            if(a.estimatedMinutes>a.maxMinutes||b.estimatedMinutes>b.maxMinutes)continue;
+                            const sessions=maintainedSessions.map((s,i)=>i===si?a:i===ti?b:s);
+                            const nextRecovery=assessWeeklyRecovery(sessions,request);
+                            if(nextRecovery.hardCollisions>recovery.hardCollisions)continue;
+                            const checked=verifySessions(sessions), quality=auditVector(checked,nextRecovery.score);
+                            if(quality.critical>=baseline.critical||quality.major>baseline.major)continue;
+                            if(!best||compareCandidateQuality(quality,best.quality)<0)best={sessions,quality};
+                        }
+                    }
+                }
+            }
+        }
+        if(!best)break;
+        maintainedSessions=best.sessions;
+    }
+    // Rescue an unmet minimum after the normal realization stages, only on an otherwise
+    // structurally valid compact week. A saturated native day does not imply the entire
+    // week is saturated. Use small, stable isolation work on compatible noncompeting days.
+    // The hard audit and recovery comparison are authoritative; do not move strength work.
+    const floorPrescriptions=createMusclePrescriptions(request,phase);
+    const spillMuscles=new Set(['hamstrings','calves','side_delts','rear_delts']);
+    const rescueSpill=(muscle,session)=> {
+        if(intentAcceptsFloor(session,muscle))return true;
+        if(['hamstrings','calves'].includes(muscle))return ['upper','arms','shoulders_arms','shoulders','push','pull','torso','chest','back_day'].includes(session.intent);
+        return ['lower','legs','glute','limbs'].includes(session.intent);
+    };
+    const intentAcceptsFloor=(session,muscle)=>(INTENT_MUSCLES[session.intent]??INTENT_MUSCLES.full).includes(muscle);
+    const issueKey=f=>f.code+':'+(f.sessionId??'')+':'+(f.code==='MUSCLE_UNDER_MIN'?f.message.split(' receives ')[0]:f.message);
+    // Compact leg days sometimes have spare weekly capacity but no room locally. Move
+    // existing isolation work first; the weekly ledger and exact strength anchors stay intact.
+    if(request.schedule.days.every(d=>d.maxMinutes<=45))for(let step=0;step<4;step++){
+        const audit=verifySessions(maintainedSessions), recovery=assessWeeklyRecovery(maintainedSessions,request);
+        const overflow=rows=>rows.reduce((n,s)=>n+Math.max(0,s.estimatedMinutes-s.maxMinutes),0);
+        const initialOverflow=overflow(maintainedSessions);
+        if(!initialOverflow)break;
+        const blocking=new Set(audit.findings.filter(f=>['critical','major'].includes(f.severity)).map(issueKey));
+        let best=null;
+        for(const [si,source] of maintainedSessions.entries()){
+            if(source.estimatedMinutes<=source.maxMinutes)continue;
+            for(const [ei,ex] of source.exercises.entries()){
+                const def=exerciseMap.get(ex.exerciseId),muscle=primary(ex);
+                if(!def||!assistance(ex)||def.flags.compound||!['hamstrings','calves','side_delts','rear_delts'].includes(muscle))continue;
+                for(const [ti,dest] of maintainedSessions.entries()){
+                    if(si===ti||!rescueSpill(muscle,dest)||!context.equipmentEligible(def,dest.day)||dest.exercises.some(e=>e.exerciseId===ex.exerciseId))continue;
+                    if(!intentAcceptsFloor(dest,muscle)&&dest.exercises.filter(e=>!intentAcceptsFloor(dest,primary(e))).length>=2)continue;
+                    if(avoidableExerciseOverlap(def,ex.role,dest.exercises.map(e=>({def:exerciseMap.get(e.exerciseId),role:e.role})),{priority:request.goal.musclePriorities[muscle]}))continue;
+                    for(const moved of [...new Set([ex.sets,Math.min(2,ex.sets)])]){
+                        const a=finalize(source,source.exercises.flatMap((e,i)=>i!==ei?[e]:moved===ex.sets?[]:[{...e,sets:e.sets-moved}]));
+                        const b=finalize(dest,[...dest.exercises,{...ex,sets:moved,supersetGroup:undefined}]);
+                        if(a.exercises.length<2||b.estimatedMinutes>b.maxMinutes)continue;
+                        const next=maintainedSessions.map((s,i)=>i===si?a:i===ti?b:s), remaining=overflow(next);
+                        if(remaining>=initialOverflow)continue;
+                        const checked=verifySessions(next),nextRecovery=assessWeeklyRecovery(next,request);
+                        if(nextRecovery.hardCollisions>recovery.hardCollisions||checked.findings.some(f=>['major','critical'].includes(f.severity)&&f.code!=='TIME_LIMIT'&&!blocking.has(issueKey(f))))continue;
+                        if(!best||remaining<best.remaining||(remaining===best.remaining&&nextRecovery.score<best.score))best={next,remaining,score:nextRecovery.score};
+                    }
+                }
+            }
+        }
+        if(!best)break; maintainedSessions=best.next;
+    }
+    if(request.schedule.days.every(d=>d.maxMinutes<=60))for(let step=0;step<4;step++){
+        const beforeAudit=verifySessions(maintainedSessions);
+        if(beforeAudit.result==='pass'||beforeAudit.findings.some(f=>f.severity==='critical'))break;
+        const blocked=beforeAudit.findings.filter(f=>f.severity==='major');
+        const beforeKeys=new Set(blocked.map(issueKey));
+        const ledger=deriveMuscleLedger(createTrainingSetEvents(maintainedSessions,request.customExercises));
+        const beforeRecovery=assessWeeklyRecovery(maintainedSessions,request);
+        let best=null;
+        for(const p of floorPrescriptions.filter(p=>spillMuscles.has(p.muscle)&&ledger[p.muscle].fractionalSets+.001<p.minimum*.85)){
+            for(const [i,day] of maintainedSessions.entries()){
+                if(!rescueSpill(p.muscle,day))continue;
+                const offIntent=day.exercises.filter(e=>!intentAcceptsFloor(day,primary(e))).length;
+                if(!intentAcceptsFloor(day,p.muscle)&&offIntent>=2)continue;
+                const chosen=day.exercises.map(e=>({def:exerciseMap.get(e.exerciseId),role:e.role})).filter(x=>x.def);
+                const defs=context.candidatesForMuscle(p.muscle).filter(d=>!d.flags.compound&&!d.flags.barbell&&d.stability>=4&&
+                    (d.muscles[p.muscle]?.credit??0)>=1&&context.equipmentEligible(d,day.day)&&!context.isAvoided(d.id)&&
+                    !day.exercises.some(e=>e.exerciseId===d.id)&&!avoidableExerciseOverlap(d,'hypertrophy_isolation',chosen,{priority:p.priority}))
+                    .sort((a,b)=>a.fatigue.systemic-b.fatigue.systemic||b.stability-a.stability||a.id.localeCompare(b.id)).slice(0,5);
+                for(const def of defs){
+                    const sets=Math.max(1,Math.ceil((p.minimum*.85-ledger[p.muscle].fractionalSets)/(def.muscles[p.muscle].credit)));
+                    if(sets>3)continue;
+                    const added=makePlanned(def,'hypertrophy_isolation',sets,policy,request.athlete.experience);
+                    const nextDay=finalize(day,[...day.exercises,added]);
+                    if(nextDay.estimatedMinutes>nextDay.maxMinutes)continue;
+                    const sessions=maintainedSessions.map((s,j)=>i===j?nextDay:s);
+                    const nextRecovery=assessWeeklyRecovery(sessions,request);
+                    if(nextRecovery.hardCollisions>beforeRecovery.hardCollisions)continue;
+                    const checked=verifySessions(sessions), after=checked.findings.filter(f=>f.severity==='major');
+                    if(checked.findings.some(f=>f.severity==='critical')||after.length>=blocked.length||after.some(f=>!beforeKeys.has(issueKey(f))))continue;
+                    const quality=auditVector(checked,nextRecovery.score);
+                    if(!best||compareCandidateQuality(quality,best.quality)<0)best={sessions,quality};
+                }
+            }
+        }
+        if(!best)break;
+        maintainedSessions=best.sessions;
+    }
+    // If optional strength claims were declined, try a dose-neutral conversion
+    // of an existing specific compound into a real secondary strength slot.
+    // Only a severely time-limited plan may substitute another movement with
+    // the same primary stimulus; preserve strength rest and re-audit everything.
+    if (needsMixedStrengthPractice({...assembled.base,sessions:maintainedSessions},request,exerciseMap)) {
+        const lifts=Object.entries(request.goal.liftPriorities).filter(([,priority])=>priority!=='maintenance').map(([lift])=>lift);
+        const baselineRecovery=assessWeeklyRecovery(maintainedSessions,request);
+        const specificity=def=>Math.max(...lifts.map(lift=>def.liftSpecificity?.[lift]??0));
+        const slots=maintainedSessions.flatMap((session,i)=>session.exercises.map((ex,j)=>({session,i,ex,j,def:exerciseMap.get(ex.exerciseId)})));
+        const attempts=slots.filter(({ex,def})=>ex.role==='hypertrophy_compound' && ex.sets>=2 && !ex.advancedTechnique && def?.flags.compound && specificity(def)>.45)
+            .sort((a,b)=>specificity(b.def)-specificity(a.def)||a.i-b.i||a.j-b.j)
+            .map(x=>({...x,replacement:x.def,sets:x.ex.sets}));
+        if(request.schedule.days.every(d=>d.maxMinutes<=20)) {
+            // A short split can have the right muscle but no sufficiently specific
+            // lift (e.g. hack squat instead of squat). Use the existing slot rather
+            // than adding another setup. Prefer unchanged set counts and exact lift
+            // transfer; a two-set visit remains a meaningful minimum for this band.
+            const substitutions=[];
+            for(const slot of slots) {
+                const {session,ex,j,def}=slot, muscle=primary(ex);
+                if(!def||!muscle||!assistance(ex)||ex.sets<2||request.preferences.preferredExercises?.includes(ex.exerciseId))continue;
+                for(const lift of lifts)for(const candidate of context.candidatesForLift(lift)){
+                    if(!candidate.flags.compound || (candidate.muscles[muscle]?.credit??0)<1 || !context.equipmentEligible(candidate,session.day) || session.exercises.some((e,k)=>k!==j&&e.exerciseId===candidate.id))continue;
+                    const preferred=request.preferences.preferredStrengthVariants?.[lift];
+                    if(preferred&&candidate.id!==preferred)continue;
+                    for(const sets of [...new Set([ex.sets,2])]) {
+                        if(sets>(ex.workingSetCap??Infinity))continue;
+                        substitutions.push({...slot,replacement:candidate,sets});
+                    }
+                }
+            }
+            substitutions.sort((a,b)=>(a.ex.sets-a.sets)-(b.ex.sets-b.sets)||specificity(b.replacement)-specificity(a.replacement)||a.replacement.fatigue.systemic-b.replacement.fatigue.systemic||a.i-b.i||a.j-b.j||a.replacement.id.localeCompare(b.replacement.id));
+            attempts.push(...substitutions);
+        }
+        for(const {session,i,ex,j,replacement,sets} of attempts){
+            const promoted={...makePlanned(replacement,'secondary_strength',sets,policy,request.athlete.experience),...(ex.workingSetCap===undefined?{}:{workingSetCap:ex.workingSetCap})};
+            const exercises=session.exercises.map((e,index)=>index===j?promoted:e);
+            const finalized=finalize(session,exercises);
+            if(finalized.estimatedMinutes>session.maxMinutes) continue;
+            const next=maintainedSessions.map((s,index)=>index===i?finalized:s);
+            if(assessWeeklyRecovery(next,request).hardCollisions>baselineRecovery.hardCollisions) continue;
+            if(verifySessions(next).result!=='pass') continue;
+            maintainedSessions=next;
+            break;
+        }
+    }
+    // The internal back ledger pools width and thickness. Before publishing a new
+    // accumulation program, rebalance a genuinely deficient back region using
+    // the public ledger, without increasing the other region's required dose.
+    // Prefer a same-dose accessory substitution; only add a small stable row
+    // when the existing work cannot cover both regions. Preserve strength anchors.
+    if (['hypertrophy_accumulation','mixed_accumulation'].includes(phase) && publicMevRequired(request,'upper_back')) {
+        const back = floorPrescriptions.find(p=>p.muscle==='back');
+        const floor = publicRegionMinimum(request,phase,'upper_back',back);
+        const before=publicMevLedger(maintainedSessions,exerciseMap);
+        if(before.upper_back+.001<floor && verifySessions(maintainedSessions).result==='pass') {
+            const recovery=assessWeeklyRecovery(maintainedSessions,request);
+            const defs=context.candidatesForMuscle('back').filter(d=>publicRegionContribution(d,'upper_back')>=.999 && d.flags.compound && !d.flags.barbell && !d.flags.bodyweight && d.stability>=5 && d.fatigue.axial<=1 && d.fatigue.lowerBack<=1)
+                .sort((a,b)=>a.fatigue.systemic-b.fatigue.systemic||b.stability-a.stability||a.setupCost-b.setupCost||a.id.localeCompare(b.id));
+            let best=null;
+            const consider=(i,exercises,addedSets,compactSplit=false,removedSets=0)=>{
+                const s=maintainedSessions[i], finalized=finalize(s,exercises);
+                if(finalized.estimatedMinutes>s.maxMinutes) return;
+                const next=maintainedSessions.map((day,j)=>i===j?finalized:day), after=publicMevLedger(next,exerciseMap);
+                // Leave one set-equivalent of opposite-region rounding headroom for a
+                // substitution; do not exchange a base-program shortfall for a saved-week shortfall.
+                const latFloor=publicRegionMinimum(request,phase,'lats',back);
+                if(after.upper_back+.001<floor || after.lats+.001<Math.min(before.lats,latFloor+(compactSplit?0:1)))return;
+                // No regional floor or safety limit can deteriorate as a side effect.
+                for(const region of Object.keys(before)) {
+                    if(region==='upper_back'||region==='lats')continue;
+                    const regionalPrescription=floorPrescriptions.find(p=>p.muscle===PUBLIC_REGION_MUSCLE[region]);
+                    const min=regionalPrescription?publicRegionMinimum(request,phase,region,regionalPrescription):before[region];
+                    const protectedRegion=!['normal','maintenance'].includes(regionalPrescription?.priority??'normal');
+                    if(after[region]+.001<(compactSplit&&!protectedRegion?Math.min(before[region],min):before[region]))return;
+                }
+                const rec=assessWeeklyRecovery(next,request);
+                if(rec.hardCollisions>recovery.hardCollisions)return;
+                if(verifySessions(next).result!=='pass')return;
+                const score=(addedSets+removedSets)*100 + Math.max(0,after.upper_back-floor)*2 + rec.score + (finalized.estimatedMinutes-s.estimatedMinutes)*.1;
+                if(!best||score<best.score)best={next,score};
+            };
+            for(const [i,s] of maintainedSessions.entries()) {
+                const native=intentAcceptsFloor(s,'back');
+                if(!native)continue;
+                for(const d of defs){
+                    if(!context.equipmentEligible(d,s.day)||s.exercises.some(e=>e.exerciseId===d.id))continue;
+                    for(const [j,e] of s.exercises.entries()){
+                        if(!assistance(e)||request.preferences.preferredExercises?.includes(e.exerciseId)||publicRegionContribution(exerciseMap.get(e.exerciseId),'lats')<.9||publicRegionContribution(exerciseMap.get(e.exerciseId),'upper_back')>=.999)continue;
+                        consider(i,s.exercises.map((ex,k)=>j===k?{...makePlanned(d,'hypertrophy_compound',e.sets,policy,request.athlete.experience),...(e.workingSetCap===undefined?{}:{workingSetCap:e.workingSetCap})}:ex),0);
+                    }
+                }
+            }
+            // In a compact slot, divide existing vertical-pull work between vertical
+            // and horizontal pulling if it covers both back regions. For a two-set
+            // visit retain one set per slot; for four sets retain two per slot.
+            // If a supported row is unavailable, consider a modest bilateral row
+            // only under the full equipment, recovery and dose audits. Trading a
+            // surplus normal-priority isolation set is preferable to a missed floor.
+            if(!best && back.priority==='normal' && request.schedule.days.every(d=>d.maxMinutes<=20 || (request.schedule.days.length===2 && d.maxMinutes<=40)))for(const [i,s] of maintainedSessions.entries()) {
+                if(!intentAcceptsFloor(s,'back'))continue;
+                for(const [j,e] of s.exercises.entries()) {
+                    const original=exerciseMap.get(e.exerciseId);
+                    if(!assistance(e)||!(e.sets===2 || (s.maxMinutes>20 && e.sets===4))||original?.movementFamily!=='vertical_pull'||request.preferences.preferredExercises?.includes(e.exerciseId))continue;
+                    const compactDefs=context.candidatesForMuscle('back').filter(d=>publicRegionContribution(d,'upper_back')>=.999&&d.flags.compound&&!d.flags.unilateral&&!d.flags.bodyweight&&d.fatigue.systemic<=4&&d.fatigue.lowerBack<=5);
+                    for(const d of compactDefs) {
+                        if(!context.equipmentEligible(d,s.day)||s.exercises.some(ex=>ex.exerciseId===d.id))continue;
+                        const split=s.exercises.flatMap((ex,k)=>k===j?[{...ex,sets:e.sets/2},makePlanned(d,'hypertrophy_compound',e.sets/2,policy,request.athlete.experience)]:[ex]);
+                        consider(i,split,0,true);
+                        for(const [k,donor] of split.entries()) {
+                            if(donor.role!=='hypertrophy_isolation'||donor.sets<=2||request.preferences.preferredExercises?.includes(donor.exerciseId)||!['normal','maintenance'].includes(request.goal.musclePriorities[primary(donor)]??'normal'))continue;
+                            consider(i,split.map((ex,l)=>l===k?{...ex,sets:ex.sets-1}:ex),0,true,1);
+                        }
+                    }
+                }
+            }
+            if(!best)for(const [i,s] of maintainedSessions.entries()) {
+                const native=intentAcceptsFloor(s,'back');
+                // Glute-focused splits can retain a small supported pull on a
+                // glute day when their only upper session is saturated. Do not
+                // alter ordinary Lower/Legs identity or move any strength work.
+                if(!native&&s.intent!=='glute')continue;
+                for(const d of defs){
+                    if(!context.equipmentEligible(d,s.day)||s.exercises.some(e=>e.exerciseId===d.id))continue;
+                    const sets=Math.max(2,Math.ceil(floor-before.upper_back));
+                    if(sets>3)continue;
+                    consider(i,[...s.exercises,makePlanned(d,'hypertrophy_compound',sets,policy,request.athlete.experience)],sets);
+                }
+            }
+            if(best)maintainedSessions=best.next;
+        }
+    }
+    if(request.athlete.experience==='novice' && verifySessions(maintainedSessions).result==='pass') {
+        const candidate=maintainedSessions.map(s=>({...s,exercises:s.exercises.map(e=>({...e}))}));
+        spreadCompactNoviceStations({request,realized:candidate,exerciseMap,exerciseCatalog,policy:{...phasePolicyFor(phase),blockWeeks:options?.blockWeeks,requestedProgressionStyle:options?.requestedProgressionStyle}});
+        if(candidate.some((s,i)=>s.exercises.some((e,j)=>e.exerciseId!==maintainedSessions[i].exercises[j]?.exerciseId)) && verifySessions(candidate).result==='pass' && assessWeeklyRecovery(candidate,request).hardCollisions<=assessWeeklyRecovery(maintainedSessions,request).hardCollisions)
+            maintainedSessions=candidate.map(s=>optimizeSetupAwareSessionSequence(s,exerciseMap,request));
     }
     const orderedEvents = createTrainingSetEvents(maintainedSessions, request.customExercises);
     const finalBase = { ...assembled.base, sessions: maintainedSessions, events: orderedEvents, muscleLedger: deriveMuscleLedger(orderedEvents) };

@@ -1,3 +1,4 @@
+import { prescribedWorkingSetRir } from './realizer-prescriptions.js';
 import { createExerciseMap } from './exercise-db.js';
 export function createTrainingSetEvents(sessions, customExercises = []) {
     const exerciseMap = createExerciseMap(customExercises);
@@ -21,7 +22,7 @@ export function createTrainingSetEvents(sessions, customExercises = []) {
                     muscles,
                     fatigue: def.fatigue,
                     reps: exercise.prescription.reps,
-                    rir: exercise.prescription.rir,
+                    rir: prescribedWorkingSetRir(exercise,setIndex),
                     restSeconds: exercise.prescription.restSeconds,
                     advancedTechnique: setIndex === exercise.sets - 1 ? exercise.advancedTechnique?.type : undefined
                 });

@@ -4,7 +4,7 @@ import { assignAccessorySupersets } from './realizer-pairing.js';
 import { makePlanned } from './realizer-prescriptions.js';
 import { LARGE, SMALL, muscleCandidate, primaryMuscle } from './realizer-ranking.js';
 import { estimateMinutes } from './realizer-time-budget.js';
-import { chooseAdvancedTechnique } from './techniques.js';
+import { chooseAdvancedTechnique, generatedTechniqueEligible } from './techniques.js';
 import { INTENT_MUSCLES } from './topology.js';
 
 export function redistributeFullBodyAccessories(context) {
@@ -123,12 +123,11 @@ for (const session of realized) {
                 const target = phase === 'hypertrophy_accumulation' || phase === 'mixed_accumulation'
                     ? productiveTimeBandDoseTarget(request, p, phase)
                     : p.preferred;
-                return { m, p, target, deficit: p.preferred - totals[m], room: p.upper - totals[m] };
+                return { m, p, target, deficit: target - totals[m], room: p.upper - totals[m] };
             })
-                // targetExercises is a complexity/capacity reference, not an instruction to manufacture
-                // optional maintenance-region filler. For modeled muscles, spare slots may still buy marginal
-                // adaptive work above preferred when useful upper-region room remains, matching M50 behavior.
-                .filter(x => x.target > 0 && x.p.priority !== 'maintenance' && x.room >= 2)
+                // An exercise-count preference cannot override useful dose.
+                // Stop when no compatible muscle has a meaningful target gap.
+                .filter(x => x.target > 0 && x.p.priority !== 'maintenance' && x.deficit >= 1 && x.room >= 2)
                 .sort((a, b) => {
                 const av = (Math.max(0, a.deficit) + .35 * Math.max(0, a.room)) * priorityWeight[a.p.priority];
                 const bv = (Math.max(0, b.deficit) + .35 * Math.max(0, b.room)) * priorityWeight[b.p.priority];
@@ -168,7 +167,7 @@ for (const session of realized) {
 }
 
 export function scheduleAdvancedTechniques(context) {
-const { candidates, policy, realized, request } = context;
+const { candidates, policy, realized, request, exerciseMap } = context;
 let { techniquesUsed } = context;
 try {
 /* M230:PRESERVE:stage.scheduleAdvancedTechniques:BEGIN */
@@ -178,7 +177,7 @@ for (const candidate of candidates) {
         const session = realized[candidate.sessionIndex];
         const exercise = session.exercises[candidate.exerciseIndex];
         const technique = chooseAdvancedTechnique(candidate.def, exercise, request.athlete.experience, candidate.priority, techniquesUsed, policy.advancedTechniqueBudget);
-        if (!technique)
+        if (!technique || !generatedTechniqueEligible(session.exercises, candidate.exerciseIndex, exerciseMap, request.athlete.experience))
             continue;
         const proposed = { ...exercise, advancedTechnique: technique };
         const exercises = session.exercises.map((x, i) => i === candidate.exerciseIndex ? proposed : x);
@@ -199,6 +198,10 @@ const { accumulationFloorExpansion, latePhaseExpansion, phase, request } = conte
 return (
 /* M230:PRESERVE:helper.usefulTarget:BEGIN */
 (p) => {
+        // All optional clock-filling stages must honor the allocator's
+        // ordinary-muscle ceiling. Required coverage repair remains separate.
+        if (p.priority === 'normal' || p.priority === 'maintenance')
+            return Math.min(p.upper, p.preferred);
         if (phase === 'hypertrophy_accumulation' || phase === 'mixed_accumulation') {
             if (p.priority === 'maintenance' && p.minimum === 0 && p.preferred === 0)
                 return 0;

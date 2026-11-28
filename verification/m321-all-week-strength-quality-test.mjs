@@ -47,19 +47,25 @@ assert.equal(tied.executableWeakestPriorityLiftWeek,1);
 assert.throws(()=>summarizeStrengthWorkWeeks([]),
     error=>error?.code==='NEXT_CYCLE_REALIZED_WEEKS_MISSING');
 
+const { strengthEntryMinimumSets: repairFloor } = await import('../modules/next-engine/volume-repair.js');
+assert.equal(repairFloor, strengthEntryMinimumSets, 'Strength repair and acceptance use the same continuity rule');
+assert.equal(repairFloor(64),45, 'The reported regression requires 45, not 32 or 43 sets');
+assert.equal(findStrengthVolumeCliff(64,[{week:4,weeklySets:43}])?.week,4);
+assert.equal(findStrengthVolumeCliff(64,[{week:4,weeklySets:45}]),null);
 assert.equal(strengthEntryMinimumSets(60),42,'Normal strength entry preserves at least 70%');
-assert.equal(strengthEntryMinimumSets(82),42,
+assert.equal(strengthEntryMinimumSets(82),47,
     'Large weeks below the extreme capacity class retain more than half');
-assert.equal(strengthEntryMinimumSets(68),35,
+assert.equal(strengthEntryMinimumSets(68),47,
     'At the 68-set boundary, do not silently accept a half-volume strength block');
-assert.equal(strengthEntryMinimumSets(89),45,
+assert.equal(strengthEntryMinimumSets(89),47,
     'High but not extreme weeks must preserve strictly more than half');
-assert.equal(strengthEntryMinimumSets(90),45,
-    'At 90 working sets, a verified time-capped extreme week may retain half');
+assert.equal(strengthEntryMinimumSets(90),47,
+    'At 90 working sets the continuity floor must not decrease');
 assert.equal(strengthEntryMinimumSets(112),56,
     'A verified 112-set source may enter a capacity-limited 56-set strength week');
 assert.equal(findStrengthVolumeCliff(82,[{week:2,weeklySets:48}]),null);
 assert.equal(strengthEntryMinimumSets(15),0,'Small sessions skip aggregate floor');
+for(let n=16;n<=300;n++) assert.ok(strengthEntryMinimumSets(n)>=strengthEntryMinimumSets(n-1),'A larger prior dose cannot lower the review threshold');
 const volumeRows=[make(1,93,95,95),make(2,91,95,95),make(3,89,95,95),make(4,88,95,95)];
 volumeRows.forEach((row,i)=>{row.weeklySets=[52,50,24,53][i];});
 assert.equal(findStrengthVolumeCliff(60,volumeRows)?.week,3,

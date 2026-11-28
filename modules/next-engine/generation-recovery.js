@@ -15,6 +15,10 @@ function suggestionForFinding(finding, request) {
         case 'BODYWEIGHT_EXCLUDED': return [
             { code: 'allow_bodyweight', title: 'Allow bodyweight movements', detail: 'Allowing bodyweight work gives the engine another valid way to satisfy this training role.', priority: 95 }
         ];
+        case 'MIXED_STRENGTH_PRACTICE_MISSING': return [
+            { code: 'increase_time', title: 'Make room for strength practice', detail: 'A mixed-goal program needs dedicated strength work. Increase session time so specific work and full strength rest can fit.', priority: 100 },
+            { code: 'use_auto_split', title: 'Consider a different split', detail: 'A different split may make room for strength practice without removing necessary muscle coverage.', priority: 70 }
+        ];
         case 'LIFT_EXPOSURE_MISSING': return [
             { code: 'add_training_day', title: 'Create room for the priority lift', detail: 'Add time or another training day so the primary lift can receive two sufficiently specific exposures.', priority: 100 },
             { code: 'reduce_lift_priority', title: 'Lower this lift priority', detail: 'If two specific exposures are not essential, change the lift from Primary to High/Normal rather than silently under-serving it.', priority: 75 }

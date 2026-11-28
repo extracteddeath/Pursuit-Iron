@@ -16,7 +16,7 @@ export function chooseAdvancedTechnique(exercise, planned, experience, priority,
         return undefined;
     if (priority !== 'high' && priority !== 'specialization' && priority !== 'primary')
         return undefined;
-    if (planned.sets < 2)
+    if (planned.sets < 1 || planned.sets > 3)
         return undefined;
     const types = eligibleTypes(exercise);
     if (!types.length)
@@ -37,4 +37,38 @@ export function techniqueExtraSeconds(technique) {
     if (technique.type === 'drop_set')
         return 60;
     return 45;
+}
+
+export function generatedTechniqueEligible(exercises, index, defs, experience) {
+    const ex = exercises[index], def = defs.get(ex?.exerciseId);
+    if (!def || experience === 'novice' || ['primary_strength','secondary_strength','strength_support'].includes(ex.role)
+        || !Number.isInteger(ex.sets) || ex.sets < 1 || ex.sets > 3
+        || !Array.isArray(ex.prescription?.rir) || !Number.isFinite(ex.prescription.rir[0]) || ex.prescription.rir[0] > 2) return false;
+    if (!eligibleTypes(def).length || (ex.advancedTechnique && !eligibleTypes(def).includes(ex.advancedTechnique.type))) return false;
+    const affected = Object.keys(def.muscles ?? {}).filter(m => (def.muscles[m]?.credit ?? 0) >= .5);
+    if (!affected.length) return false;
+    // Provisional amplifier-only ceiling; never trim straight-set dose here.
+    return affected.every(m => {
+        let dose = 0;
+        for (let i=0;i<exercises.length;i++) {
+            const row = exercises[i], other = defs.get(row.exerciseId);
+            if (!other || !Number.isInteger(row.sets) || row.sets < 1) return false;
+            const credit = other.muscles?.[m]?.credit ?? 0;
+            dose += row.sets * credit;
+            if (i !== index && row.advancedTechnique && credit >= .5) return false;
+        }
+        return dose <= 4 + .001;
+    });
+}
+export function pruneGeneratedTechniques(exercises, defs, experience, budget, isUserOwned = () => false) {
+    const out = exercises.map((ex,i) => ex.advancedTechnique && !isUserOwned(ex,i) ? {...ex, advancedTechnique:undefined} : ex);
+    let used = out.filter(ex => ex.advancedTechnique).length;
+    for (let i=0;i<exercises.length;i++) {
+        const ex=exercises[i];
+        if (!ex.advancedTechnique || isUserOwned(ex,i) || used >= budget) continue;
+        const trial=out.map((row,j)=>i===j?ex:row);
+        if (!generatedTechniqueEligible(trial,i,defs,experience)) continue;
+        out[i]=ex; used++;
+    }
+    return out;
 }

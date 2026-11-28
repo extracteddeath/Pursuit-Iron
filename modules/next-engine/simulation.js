@@ -8,6 +8,7 @@ import { deriveMuscleLedger } from './ledgers.js';
 import { auditProgram } from './arbiter.js';
 import { estimateSessionMinutes, repsForPhase, rirForPhase, restForExercise } from './realizer.js';
 import { applyExperienceRirFloor } from './realizer-prescriptions.js';
+import { pruneGeneratedTechniques } from './techniques.js';
 import { transitionProgramPhase } from './phase-transition.js';
 import { evaluateWorkoutProgression } from './performance.js';
 import { resolveLoadingMode } from './loading.js';
@@ -559,13 +560,16 @@ export function weeklyProgressionStyle(ex, phase, week, totalWeeks) {
    exaggerated (the 0.82 consolidation week became -25%). Now the session's intended total (sum of ex.sets x factor) is rounded
    once and the sets are shared out by largest remainder (ties to the earlier exercise), minimums (2 for strength roles, else 1)
    still winning. The week's volume is what the phase policy says. */
-function allocateWeekSets(exercises, factors) {
+function allocateWeekSets(exercises, factors, protectStrengthDose = false) {
     const raw = exercises.map((ex, i) => ex.sets * Math.max(.25, factors[i]));
     const mins = exercises.map(ex => (ex.role === 'primary_strength' || ex.role === 'secondary_strength') ? 2 : 1);
     const caps = exercises.map((ex, i) => Math.max(mins[i], ex.workingSetCap ?? Infinity));
-    const out = raw.map((r, i) => Math.min(caps[i], Math.max(mins[i], Math.floor(r))));
-    let left = Math.round(raw.reduce((a, b) => a + b, 0)) - out.reduce((a, b) => a + b, 0);
-    const order = raw.map((r, i) => ({ i, frac: r - Math.floor(r) })).sort((a, b) => b.frac - a.frac || a.i - b.i);
+    // During strength/mixed accumulation, each anchor owns its phase-adjusted
+    // set count. Accessory rounding must neither remove nor add anchor sets.
+    const fixed = exercises.map(ex => protectStrengthDose && ['primary_strength','secondary_strength'].includes(ex.role));
+    const out = raw.map((r, i) => Math.min(caps[i], Math.max(mins[i], fixed[i] ? Math.round(r) : Math.floor(r))));
+    let left = Math.round(raw.reduce((a, b,i) => a + (fixed[i]?0:b), 0)) - out.reduce((a, b,i) => a + (fixed[i]?0:b), 0);
+    const order = raw.map((r, i) => ({ i, frac: r - Math.floor(r) })).filter(({i})=>!fixed[i]).sort((a, b) => b.frac - a.frac || a.i - b.i);
     while (left > 0) {
         const eligible = order.filter(({ i }) => out[i] < caps[i]);
         if (!eligible.length) break;
@@ -586,7 +590,7 @@ export function effortForSimulationWeek(base, role, phase, week, totalWeeks, exp
 export function prescriptionForSimulationWeek(session, phase, week, totalWeeks, options = {}) {
     const experience = options.experience ?? 'intermediate';
     const modifiers = session.exercises.map(ex => weekModifier(phase, week, totalWeeks, ex.role));
-    const weekSets = allocateWeekSets(session.exercises, modifiers.map(m => m.setFactor));
+    const weekSets = allocateWeekSets(session.exercises, modifiers.map(m => m.setFactor), ['strength_accumulation','mixed_accumulation'].includes(phase));
     const exercises = session.exercises.map((ex, idx) => {
         const modifier = modifiers[idx];
         const sets = weekSets[idx];
@@ -596,7 +600,8 @@ export function prescriptionForSimulationWeek(session, phase, week, totalWeeks, 
         const progression = progressionStyle && progressionStyle !== ex.progressionStyle && progressionStyle !== 'auto' ? progressionInstruction(progressionStyle) : ex.progression;
         return { ...ex, sets, prescription: { ...ex.prescription, reps, rir }, progressionStyle, progression };
     });
-    return { ...session, exercises, estimatedMinutes: estimateSessionMinutes(exercises) };
+    const checked = pruneGeneratedTechniques(exercises, options.exerciseMap ?? EXERCISE_MAP, experience, phasePolicyFor(phase).advancedTechniqueBudget);
+    return { ...session, exercises:checked, estimatedMinutes: estimateSessionMinutes(checked) };
 }
 function summarizeSimulationWeek(sessions) {
     const all = sessions.flatMap(s => s.exercises);
@@ -615,10 +620,11 @@ function simulateBlock(index, spec, program, request, profile, states) {
     const weeks = [];
     const totalActions = actionCounter();
     const forcedStalls = chooseSyntheticStall(program, profile, index);
+    const exerciseMap = createExerciseMap(request.customExercises);
     for (let week = 1; week <= spec.weeks; week++) {
         const workouts = [];
         const weekActions = actionCounter();
-        const weeklySessions = program.sessions.map(baseSession => prescriptionForSimulationWeek(baseSession, spec.phase, week, spec.weeks, { experience: request.athlete.experience }));
+        const weeklySessions = program.sessions.map(baseSession => prescriptionForSimulationWeek(baseSession, spec.phase, week, spec.weeks, { experience: request.athlete.experience, exerciseMap }));
         for (let sessionIndex = 0; sessionIndex < weeklySessions.length; sessionIndex++) {
             const session = weeklySessions[sessionIndex];
             const decisions = simulateSession(session, request, states, profile, forcedStalls);

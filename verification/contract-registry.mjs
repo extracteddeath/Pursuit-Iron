@@ -3,6 +3,11 @@ import path from 'node:path';
 
 export const contractGroups = Object.freeze({
     generation: Object.freeze([
+        'r7-strength-capacity-test.mjs',
+        'r8-continuity-evidence-test.mjs',
+        'r9-mixed-goal-fidelity-test.mjs',
+        'r10-regional-compact-test.mjs',
+        'r11-amplifier-execution-test.mjs',
         'm196-capacity-band-regression-test.mjs',
         'm197-capacity-monotonic-test.mjs',
         'm198-creation-audit.mjs',
@@ -26,6 +31,14 @@ export const contractGroups = Object.freeze({
         'm324-session-summary-test.mjs'
     ]),
     adaptation: Object.freeze([
+        'r11-issued-effort-test.mjs',
+        'r12-top-backoff-issuance-test.mjs',
+        'r14-auto-coach-test.mjs',
+        'r15-auto-coach-lifecycle-test.mjs',
+        'r16-auto-coach-matrix-test.mjs',
+        'r16-auto-coach-settings-test.mjs',
+        'r18-auto-coach-preference-rollover-test.mjs',
+        'r19-auto-coach-chronology-test.mjs',
         'm235-engine-verification-test.mjs',
         'm234-candidate-optimization-test.mjs',
         'm233-semantic-exercise-graph-test.mjs',
@@ -243,6 +256,7 @@ export const browserShards = Object.freeze({
         'b894-cycle-conversion-browser-test.mjs',
         'b893-custom-cycle-browser-test.mjs',
         'b890-cycle-browsing-browser-test.mjs',
+        'r19-auto-coach-consent-browser-test.mjs',
         'm324-session-summary-browser-test.mjs',
         'm199-volume-repair-browser-test.mjs',
         'm215-cycle-duration-browser-test.mjs',

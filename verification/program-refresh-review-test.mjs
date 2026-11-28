@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EXERCISES, generateNextProgramForShell, generateNextCycleForShell, queueAutoCoachNextRoundSettings,
     autoCoachNextRoundSettings, cycleRoadmapForReview, compareProgramRefresh, previewStandaloneProgramRefresh,
-    markUserPrescriptionOverride } from '../modules/engine-api.js';
+    markUserPrescriptionOverride, getNextShellCell, reviewRemainingProgramRefresh, remainingRefreshIsCurrent } from '../modules/engine-api.js';
 import { config, ids } from './m265-generation-fixture.mjs';
 const options = { config, legacyExercises: EXERCISES, seed: 265265 };
 const original = generateNextProgramForShell({...options, makeId: ids('refresh-original')}).program;
@@ -34,3 +34,30 @@ assert.deepEqual(roadmap.nextRoundSettings,cycle.nextEngineCycle.pendingPreferen
 assert.equal(JSON.stringify({cycle,blocks:built.blocks}),saved);
 assert.throws(()=>cycleRoadmapForReview(cycle,built.blocks.slice(1)));
 console.log('PASS read-only roadmap and refresh review');
+
+const issued = {issuedWeeks:[1,2],inProgress:false};
+const history = [{id:'logged-week-2',programId:original.id,weekIndex:2}];
+const manual = {...original,overrides:{...original.overrides,
+    [key]:markUserPrescriptionOverride(original.overrides[key],'reps',
+        getNextShellCell(original,original.days[0],0,3).reps)}};
+const candidateBefore = JSON.stringify(candidate);
+const remaining = reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,
+    history,issuance:issued,legacyExercises:EXERCISES});
+assert.equal(remaining.scope,'remaining');
+assert.equal(remaining.protectManual,true);
+assert.deepEqual(remaining.weeks.map(w=>w.before.week),[3,4,5,6]);
+assert.equal(JSON.stringify(candidate),candidateBefore);
+assert.ok(remaining.weeks.every(w=>!w.changesUserOwnedFields));
+assert.ok(remaining.weeks.every(w=>w.after.sessions[0].exercises[0].userOwnedFields.includes('reps')));
+assert.equal(remainingRefreshIsCurrent(remaining,{source:manual,history,issuance:issued}),true);
+assert.equal(remainingRefreshIsCurrent(remaining,{source:manual,history:[...history,{id:'later',programId:manual.id,weekIndex:3}],issuance:issued}),false);
+assert.equal(remainingRefreshIsCurrent(remaining,{source:manual,history,issuance:{...issued,inProgress:true}}),false);
+for (const input of [
+    {firstWeek:2},
+    {issuance:{...issued,inProgress:true}},
+    {issuance:{...issued,issuedWeeks:[1,2,3]}},
+    {history:[...history,{programId:manual.id,weekIndex:3}]},
+    {history:[{programId:manual.id}]}
+]) assert.throws(()=>reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,history,
+    issuance:issued,legacyExercises:EXERCISES,...input}));
+console.log('PASS remaining refresh protection and freshness');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EXERCISES, generateNextProgramForShell, generateNextCycleForShell, queueAutoCoachNextRoundSettings,
     autoCoachNextRoundSettings, cycleRoadmapForReview, compareProgramRefresh, previewStandaloneProgramRefresh,
-    markUserPrescriptionOverride, getNextShellCell, reviewRemainingProgramRefresh, remainingRefreshIsCurrent, stageRemainingRefreshRevision } from '../modules/engine-api.js';
+    markUserPrescriptionOverride, getNextShellCell, reviewRemainingProgramRefresh, remainingRefreshIsCurrent, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed } from '../modules/engine-api.js';
 import { config, ids } from './m265-generation-fixture.mjs';
 const options = { config, legacyExercises: EXERCISES, seed: 265265 };
 const original = generateNextProgramForShell({...options, makeId: ids('refresh-original')}).program;
@@ -92,3 +92,10 @@ const phaseCandidate=generateNextProgramForShell({config:phaseSource.config,refr
 assert.equal(phaseCandidate.nextEngine.program.phase,phaseSource.nextEngine.program.phase);
 assert.deepEqual(phaseCandidate.nextEngine.request.goal,phaseSource.nextEngine.request.goal);
 console.log('PASS partial-week protected session and saved-phase generation');
+
+const undoBoundary=refreshUndoBoundary(partial);
+assert.equal(refreshUndoAllowed(manual,undoBoundary,partialHistory,false),true);
+assert.equal(refreshUndoAllowed(manual,undoBoundary,partialHistory,true),false);
+assert.equal(refreshUndoAllowed(manual,undoBoundary,[...partialHistory,{programId:manual.id,weekIndex:3,dayId:manual.days[1].id}],false),false);
+assert.equal(refreshUndoAllowed(manual,undoBoundary,[...partialHistory,{programId:manual.id,weekIndex:4,dayId:manual.days[0].id}],false),false);
+console.log('PASS guarded refresh undo');

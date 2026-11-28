@@ -8,6 +8,7 @@ export { splitSupportsTrainingDays } from './next-engine/topology.js';
 export * from './next-engine/generate.js';
 export * from './next-engine/app-shell-adapter.js';
 export * from './next-engine/cycle-runtime-adapter.js';
+export * from './next-engine/program-refresh-review.js';
 export * from './next-engine/adaptive-cycle-upgrade.js';
 export * from './next-engine/workout-history-adapter.js';
 export * from './next-engine/workout-runtime.js';

@@ -192,7 +192,7 @@ export async function verifyWizardSteps(page, { width, height, theme, root, url 
         }
       }
       if(key==='cycletype'){
-        const cards=await page.$('.wpb-wizard-cycle-option');
+        const cards=await page.$$('.wpb-wizard-cycle-option');
         assert.ok(cards.length>1,'Cycle creation offers template choices');
         // Auto Coach is a distinct journey, not the first fixed preset.
         // Restore the actual default preset instead of relying on card order.

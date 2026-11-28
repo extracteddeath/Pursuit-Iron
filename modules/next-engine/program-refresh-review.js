@@ -111,6 +111,8 @@ export function previewStandaloneProgramRefresh({ source, sourceWeek, legacyExer
 const totalWeeks = p => Number(p?.config?.weeks ?? p?.weeks) + (p?.config?.deload ? 1 : 0);
 const cellsByIdentity = view => new Map(view.sessions.flatMap(day => day.exercises.map(ex => [ex.key, ex])));
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+const executableDay = ({label,...day}) => day;
+const executableWeek = ({sessions,...week}) => ({...week,sessions:sessions.map(executableDay)});
 
 function protectedDayIds(issuance, week) {
     return new Set((issuance.issuedSessions ?? []).filter(s=>s.weekIndex===week).map(s=>s.dayId));
@@ -222,7 +224,7 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         for(const id of covered){
             const before=review.before.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
             const after=review.after.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
-            if(!before||!same(before,after))refuse('A protected workout would change in the reviewed week.');
+            if(!before||!after||!same(executableDay(before),executableDay(after)))refuse('A protected workout would change in the reviewed week.');
         }
         if (protectManual && review.changesUserOwnedFields)
             refuse('The proposed refresh changes a protected manual prescription.');
@@ -292,7 +294,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
     for (let week=review.firstWeek;week<=totalWeeks(source);week++) {
         const expected = reviewWeek(candidate,week,legacyExercises);
         const actual = reviewWeek(staged,week,legacyExercises);
-        if (!same(actual,expected))
+        if (!same(executableWeek(actual),executableWeek(expected)))
             refuse('The staged revision differs from the reviewed executable week.');
         const snap = captureShellVolumeSnapshot(staged,week,legacyExercises);
         if (!snap || snap.missing || snap.sessions.some(s=>s.estimatedMinutes>s.maxMinutes) ||
@@ -346,7 +348,7 @@ function stageUnissuedRosterRefresh(review,{source,history,issuance,legacyExerci
     const req=normalizeRequest(staged.nextEngine.request);
     for(let week=1;week<=totalWeeks(source);week++){
         // Authored labels do not affect training; all executable slots must match.
-        const normalizedView=p=>reviewWeek(p,week,legacyExercises).sessions.map(s=>({...s,label:undefined}));
+        const normalizedView=p=>executableWeek(reviewWeek(p,week,legacyExercises));
         if(!same(normalizedView(staged),normalizedView(candidate)))
             refuse('The revised roster differs from the reviewed prescriptions.');
         const snap=captureShellVolumeSnapshot(staged,week,legacyExercises);

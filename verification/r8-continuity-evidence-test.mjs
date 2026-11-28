@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {strengthContinuityDose} from '../modules/next-engine/prescription.js';
+const p={muscle:'chest',priority:'specialization',preferred:8,upper:16,directPreferred:6};
+const prior={fractionalSets:18,directSets:16};
+const high=strengthContinuityDose(p,prior);assert.equal(high.target,12);assert.equal(high.directTarget,8.8);
+const limited=strengthContinuityDose(p,prior,{responseCapacityScale:.82});assert.deepEqual(limited,{target:8,directTarget:6});
+assert.deepEqual(strengthContinuityDose(p,prior,{athleteResponse:{muscles:{chest:{doseScale:.9}}}}),limited);
+assert.deepEqual(strengthContinuityDose(p,prior,{athleteResponse:{muscles:{back:{doseScale:.9}}}}),high);
+assert.deepEqual(strengthContinuityDose({...p,priority:'maintenance'},prior),{target:0,directTarget:0});
+assert.deepEqual(strengthContinuityDose(p,{fractionalSets:4,directSets:2}),{target:4,directTarget:2});
+assert.deepEqual(prior,{fractionalSets:18,directSets:16});
+console.log('PASS R8 continuity: source-bounded productive target, local fatigue, capacity limit and immutable prior.');

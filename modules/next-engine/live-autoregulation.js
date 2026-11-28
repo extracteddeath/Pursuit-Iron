@@ -6,6 +6,7 @@ const untouched = row => automatic(row) && !row.done && String(row.weight) === S
 // A session-local set type keeps automatic numeric ownership. It still represents
 // explicit intent, so failure/AMRAP/percentage work is not ordinary miss evidence.
 const authoredIntent = row => row?.typeOverride || row?.target?.failure || row?.target?.amrap
+    || row?.target?.decisionTrace?.mixedLoad || row?.target?.decisionTrace?.mixedLoadReference
     || row?.target?.nextAction === 'percentage';
 const hold = (sets, reasonCode) => ({ sets, decision: { schemaVersion: 1, action: 'hold', reasonCode, earnedProgression: false } });
 const observedSnapshot = (sets, index) => {

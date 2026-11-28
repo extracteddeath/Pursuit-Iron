@@ -194,6 +194,17 @@ export async function verifyWizardSteps(page, { width, height, theme, root, url 
       if(key==='cycletype'){
         const cards=await page.$$('.wpb-wizard-cycle-option');
         assert.ok(cards.length>1,'Cycle creation offers template choices');
+        // Auto Coach is a distinct journey, not the first fixed preset.
+        // Restore the actual default preset instead of relying on card order.
+        const preset=await page.$('.wpb-wizard-cycle-option[aria-pressed="true"]');
+        assert.ok(preset,'A default preset is selected');
+        assert.ok(await preset.evaluate(el=>!['Auto Coach','Custom cycle'].includes(el.querySelector('.wpb-wizard-cycle-name').textContent)),
+          'The default is a fixed preset');
+        const selectPreset=async()=>{
+          await preset.evaluate(el=>{el.scrollIntoView({block:'center'});el.focus();});
+          await page.keyboard.press('Enter');await settle();
+          assert.equal(await preset.evaluate(el=>el.getAttribute('aria-pressed')),'true','Keyboard restores the fixed preset');
+        };
         for(const card of cards){
           await card.evaluate(el=>{el.scrollIntoView({block:'center'});el.focus();});
           await page.keyboard.press('Enter');await settle();
@@ -212,7 +223,7 @@ export async function verifyWizardSteps(page, { width, height, theme, root, url 
         await page.waitForSelector(weeks);
         await page.$eval(weeks,el=>{el.focus();el.select();});
         await page.keyboard.type('7');await settle();
-        await activate('.wpb-wizard-cycle-option');
+        await selectPreset();
         await custom.asElement().evaluate(el=>{el.scrollIntoView({block:'center'});el.focus();});
         await page.keyboard.press('Enter');await settle();
         assert.equal(await page.$eval(weeks,el=>el.value),'7','Template changes preserve custom block weeks');
@@ -230,8 +241,9 @@ export async function verifyWizardSteps(page, { width, height, theme, root, url 
         await textSize(false);
         // Continue the existing preset-cycle journey: custom inserts its own
         // Goal step, while the original sequence deliberately tests presets.
-        await activate('.wpb-wizard-cycle-option');
+        await selectPreset();
         await custom.dispose();
+        await preset.dispose();
       }
 
       if(key==='equipment'){

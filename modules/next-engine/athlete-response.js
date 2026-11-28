@@ -1,3 +1,4 @@
+import { prescribedWorkingSetRir } from './realizer-prescriptions.js';
 import { createExerciseMap } from './exercise-db.js';
 import { evaluateObservedVolumeResponse } from './observed-volume-response.js';
 import { estimate1RM } from './history.js';
@@ -48,7 +49,7 @@ export function deriveAthleteResponse({ programId, workouts = [], customExercise
         const decision = (w.progression ?? []).find(d => d.exerciseId === planned.exerciseId);
         const sets = (w.performedSets ?? []).filter(s => s.exerciseId === planned.exerciseId);
         const flags = progressionExposureContext(sets, w);
-        if (!decision || limited.has(decision.outcome) || limitedReasons.has(decision.reasonCode) || flags.nonComparable || flags.interrupted || flags.badDay) { exclude('limited_exposure'); continue; }
+        if (!decision || decision.mixedLoadReview || limited.has(decision.outcome) || limitedReasons.has(decision.reasonCode) || flags.nonComparable || flags.interrupted || flags.badDay) { exclude('limited_exposure'); continue; }
         if (!Number.isInteger(planned.sets) || planned.sets < 1 || sets.length < planned.sets) { exclude('incomplete_exposure'); continue; }
         if (sets.some(s => !Number.isFinite(s.load) || !Number.isInteger(s.reps) || s.reps < 1 || (s.rir !== null && (!Number.isFinite(s.rir) || s.rir < 0 || s.rir > 10)))) { exclude('malformed_observation'); continue; }
         const def = exerciseMap.get(planned.exerciseId);
@@ -57,11 +58,11 @@ export function deriveAthleteResponse({ programId, workouts = [], customExercise
         const scores = observed.map(s => estimate1RM(convertHistoryLoad(s.load, w.unit ?? unit, unit), s.reps, s.rir)).filter(x => x !== null);
         const row = { at: Date.parse(w.completedAt), historyId: String(w.historyId), sessionId: String(w.session.id), exerciseId: planned.exerciseId,
             sets: sets.length, complete: sets.length === planned.sets,
-            protocolKey: JSON.stringify([planned.role, planned.prescription?.reps, planned.prescription?.rir, planned.progressionStyle]),
+            protocolKey: JSON.stringify([planned.role, planned.prescription?.reps, planned.prescription?.rir, planned.prescription?.restSeconds, planned.progressionStyle, planned.advancedTechnique ?? null, planned.prescription?.effortProfile ?? null]),
             effortCoverage: observed.length / sets.length, score: scores.length ? Math.max(...scores) : null,
             failure: decision.outcome === 'failure', success: ['success', 'success_blocked'].includes(decision.outcome),
             pain: sets.some(s => s.painFlag === true), poorTechnique: sets.some(s => s.techniqueQuality === 'poor'),
-            effortOvershoot: observed.length ? observed.filter(s => s.rir < (planned.prescription?.rir?.[0] ?? 0)).length / observed.length : null };
+            effortOvershoot: observed.length ? observed.filter(s => s.rir < (prescribedWorkingSetRir(planned,s.setIndex)?.[0] ?? 0)).length / observed.length : null };
         const key = slotKey(row.sessionId, row.exerciseId), list = slots.get(key) ?? [];
         list.push(row); slots.set(key, list.slice(-ATHLETE_RESPONSE_POLICY.maxExposuresPerSlot));
         for (const [muscle, contribution] of Object.entries(def.muscles)) if (contribution.credit >= .5) {
@@ -100,6 +101,7 @@ export function deriveAthleteResponse({ programId, workouts = [], customExercise
         muscles[muscle] = { sampleCount: rows.length, spanDays: Math.round(span * 100) / 100, effortCoverage: coverage,
             confidence: conf, doseScale, observedMeanSets: mean(rows.map(r => r.dose)), fatiguePressure: pressure,
             volumeReviewRequired, observedVolumeResponse,
+            volumeTrialReview: volumeTrialReview({ sampleCount:rows.length, spanDays:span, effortCoverage:coverage, confidence:conf, fatiguePressure:pressure, observedVolumeResponse }),
             reason: doseScale < 1 ? 'repeated_comparable_failures'
                 : volumeReviewRequired ? 'plateau_requires_dose_review' : 'retain_prior' };
         const gaps = rows.slice(1).map((r, i) => (r.at - rows[i].at) / dayMs).filter(x => x > 0);
@@ -153,4 +155,34 @@ export function requestWithAthleteResponse(request, response) {
     return { ...request, preferences: { ...(request.preferences ?? {}), athleteResponse: model,
         ...(learned.length ? { preferredExercises: [...new Set([...(request.preferences?.preferredExercises ?? []), ...learned])] } : {}),
         responseCapacityScale: Math.min(request.preferences?.responseCapacityScale ?? 1, model.fatigue.capacityScale) } };
+}
+
+export function volumeTrialReview(row) {
+    const v=row?.observedVolumeResponse;
+    if(!row||!['sampleCount','spanDays','effortCoverage','confidence','fatiguePressure'].every(k=>Number.isFinite(row[k]))
+        ||row.sampleCount<6||row.spanDays<14||row.effortCoverage<.9||row.confidence<.4
+        ||row.fatiguePressure!==0||v?.status!=='observed'||v.signal!=='improvement_associated'
+        ||!Number.isInteger(v.observations)||v.observations<6||!['higher_volume','lower_volume'].includes(v.direction)
+        ||!Number.isFinite(v.before?.weeklySets)||!Number.isFinite(v.after?.weeklySets)
+        ||v.before.weeklySets<=0||v.after.weeklySets<=0
+        ||(v.direction==='higher_volume'&&v.after.weeklySets<=v.before.weeklySets)
+        ||(v.direction==='lower_volume'&&v.after.weeklySets>=v.before.weeklySets))return null;
+    return {action:'review_retaining_observed_dose',observedWeeklySets:v.after.weeklySets,
+        direction:v.direction,autoApply:false,interpretation:'limited_observational_association'};
+}
+
+export function applyApprovedVolumeTrial(prescription,row,approval) {
+    const review=volumeTrialReview(row);
+    if(!review||approval?.approved!==true||approval.muscle!==prescription.muscle
+        ||approval.observedWeeklySets!==review.observedWeeklySets||prescription.priority==='maintenance'
+        ||!['minimum','preferred','upper','directMinimum','directPreferred'].every(k=>Number.isFinite(prescription[k])&&prescription[k]>=0)
+        ||prescription.minimum>prescription.preferred||prescription.preferred>prescription.upper
+        ||prescription.directMinimum>prescription.preferred||prescription.directPreferred<prescription.directMinimum
+        ||prescription.directPreferred>prescription.preferred)return prescription;
+    // Never raise the safety upper bound; modest preferred movement only.
+    const tested=review.observedWeeklySets,prior=prescription.preferred;
+    if((review.direction==='higher_volume'&&tested<prior)||(review.direction==='lower_volume'&&tested>prior))return prescription;
+    const step=1; const next=Math.max(prescription.minimum, prescription.directMinimum, Math.min(prescription.upper,Math.max(prior-step,Math.min(prior+step,tested))));
+    if(next===prior||next>prescription.upper)return prescription;
+    return {...prescription,preferred:next,directPreferred:Math.max(prescription.directMinimum,Math.min(next,prescription.directPreferred))};
 }

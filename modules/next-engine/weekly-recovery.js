@@ -9,7 +9,7 @@ function circularGap(a, b) {
     return Math.min(forward || 7, backward || 7);
 }
 function profileSession(session, defs) {
-    const region = {}, direct = {};
+    const region = {}, direct = {}, strength = {};
     const joints = { shoulder: 0, elbow: 0, knee: 0, lowerBack: 0, axial: 0 };
     let systemic = 0;
     for (const exercise of session.exercises) {
@@ -20,6 +20,8 @@ function profileSession(session, defs) {
             const credit = publicRegionContribution(def, publicRegion);
             if (credit > 0)
                 region[publicRegion] = (region[publicRegion] ?? 0) + exercise.sets * credit;
+            if (STRENGTH_ROLES.has(exercise.role) && credit >= .5)
+                strength[publicRegion] = (strength[publicRegion] ?? 0) + exercise.sets * credit;
             if (directlyTargetsPublicRegion(def, publicRegion))
                 direct[publicRegion] = (direct[publicRegion] ?? 0) + exercise.sets;
         }
@@ -34,7 +36,7 @@ function profileSession(session, defs) {
         joints.lowerBack += def.fatigue.lowerBack * factor;
         joints.axial += def.fatigue.axial * factor;
     }
-    return { region, direct, joints, systemic };
+    return { region, direct, joints, systemic, strength };
 }
 function pairAssessment(a, b, experience) {
     let score = 0, hard = 0;
@@ -144,6 +146,12 @@ function assignmentFeasible(assignment, sessions, days, request, defs) {
     }
     return true;
 }
+// Soft comparative preference, not a physiological recovery threshold.
+function preStrengthCost(previous, next) {
+    return PUBLIC_MEV_REGIONS.reduce((sum, region) => sum
+        + Math.max(0, (previous.region[region] ?? 0) - 2)
+            * Math.min(1, (next.strength[region] ?? 0) / 3), 0);
+}
 function assessmentForAssignment(assignment, days, profiles, request) {
     let score = 0, hardCollisions = 0, adjacentPairs = 0;
     for (let i = 0; i < assignment.length; i++)
@@ -152,7 +160,9 @@ function assessmentForAssignment(assignment, days, profiles, request) {
                 continue;
             adjacentPairs++;
             const pair = pairAssessment(profiles[assignment[i]], profiles[assignment[j]], request.athlete.experience);
-            score += pair.score;
+            const iBeforeJ = (dayIndex(days[j]) - dayIndex(days[i]) + 7) % 7 === 1;
+            const prior = profiles[assignment[iBeforeJ ? i : j]], next = profiles[assignment[iBeforeJ ? j : i]];
+            score += pair.score + preStrengthCost(prior, next);
             hardCollisions += pair.hard;
         }
     return { score: +score.toFixed(4), hardCollisions, adjacentPairs };
@@ -190,9 +200,9 @@ export function optimizeWeeklyRecovery(sessions, request) {
         if (!assignmentFeasible(candidate, sessions, days, request, defs))
             return;
         const current = assessmentForAssignment(candidate, days, profiles, request), move = movementCost(candidate);
-        if (current.score < best.score - .0001 ||
-            (Math.abs(current.score - best.score) <= .0001 && current.hardCollisions < best.hardCollisions) ||
-            (Math.abs(current.score - best.score) <= .0001 && current.hardCollisions === best.hardCollisions && move < bestMovement)) {
+        if (current.hardCollisions < best.hardCollisions ||
+            (current.hardCollisions === best.hardCollisions && (current.score < best.score - .0001 ||
+                (Math.abs(current.score - best.score) <= .0001 && move < bestMovement)))) {
             best = current;
             bestAssignment = [...candidate];
             bestMovement = move;
@@ -213,7 +223,7 @@ export function minimumWeeklyRecoveryScore(sessions, request) {
     const defs = createExerciseMap(request.customExercises), profiles = sessions.map(session => profileSession(session, defs)), days = sessions.map(session => session.day), identity = sessions.map((_, i) => i);
     let best = assessmentForAssignment(identity, days, profiles, request);
     eachPermutation(identity, candidate => { if (!assignmentFeasible(candidate, sessions, days, request, defs))
-        return; const current = assessmentForAssignment(candidate, days, profiles, request); if (current.score < best.score - .0001 || (Math.abs(current.score - best.score) <= .0001 && current.hardCollisions < best.hardCollisions))
+        return; const current = assessmentForAssignment(candidate, days, profiles, request); if (current.hardCollisions < best.hardCollisions || (current.hardCollisions === best.hardCollisions && current.score < best.score - .0001))
         best = current; });
     return best;
 }

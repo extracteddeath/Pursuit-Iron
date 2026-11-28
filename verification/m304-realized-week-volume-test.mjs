@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { EXERCISES } from '../modules/engine-api.js';
 
 import { generateNextProgramForShell } from '../modules/next-engine/app-shell-adapter.js';
-import { generateNextCycleForShell, convertProgramToNextCycleForShell, describeRegionalWorkingWeekChange } from '../modules/next-engine/cycle-runtime-adapter.js';
+import { generateNextCycleForShell, convertProgramToNextCycleForShell, describeRegionalWorkingWeekChange, scoreRegionalCarryover } from '../modules/next-engine/cycle-runtime-adapter.js';
 import { captureShellVolumeSnapshot } from '../modules/next-engine/volume-repair.js';
 
 // The executable Week 1 / later-week cells can differ from the engine's
@@ -21,7 +21,7 @@ const view=(p,week)=>{
 // ledger, when verifying the optimizer's reported coverage and lift frequency.
 const { createExerciseMap } = await import('../modules/next-engine/exercise-db.js');
 const { normalizeRequest, createMusclePrescriptions } = await import('../modules/next-engine/prescription.js');
-const { PUBLIC_MEV_REGIONS } = await import('../modules/next-engine/public-mev.js');
+const { PUBLIC_MEV_REGIONS, publicMevLedger } = await import('../modules/next-engine/public-mev.js');
 const verifyRealized=(program,decision)=>{
  const report=decision?.realizedQuality;
  assert.equal(report?.comparison,'ranked_engine_base_to_saved_executable_weeks');
@@ -127,8 +127,21 @@ for(const [row,seed] of [[2,30442],[3,30453]]){
    const core=transition.regions.find(r=>r.region==='core');
    assert.ok(core&&core.percentChange<0,
      'The explicit regional decrease remains visible even when new strength targets are met');
-   assert.equal(decision.regionalCarryoverPercent,100,
-     'Target coverage is not an absolute-volume retention percentage');
+   const request=normalizeRequest(after.nextEngine.request);
+   const catalog=createExerciseMap(request.customExercises);
+   const prescriptions=createMusclePrescriptions(request,after.nextEngine.program.phase);
+   const baseCarryover=scoreRegionalCarryover(publicMevLedger(before.nextEngine.program.sessions,catalog),
+     publicMevLedger(after.nextEngine.program.sessions,catalog),request.goal.musclePriorities,prescriptions);
+   assert.equal(decision.regionalCarryoverPercent,baseCarryover.percent,
+     'Base target coverage must reflect actual regional deficits, not assume perfect coverage');
+   assert.deepEqual(decision.regionalRiskRegions,baseCarryover.atRiskRegions);
+   const realizedScores=decision.realizedQuality.weeks.map(w=>scoreRegionalCarryover(hypertrophyEnd.regions,w.regionalSets,
+     request.goal.musclePriorities,prescriptions).percent);
+   if(decision.realizedSelection) {
+     assert.equal(decision.realizedSelection.executableCarryover,Math.min(...realizedScores),
+       'Weakest executable week must determine regional carryover');
+     assert.equal(decision.realizedSelection.executableCarryoverWeek,realizedScores.indexOf(Math.min(...realizedScores))+1);
+   }
  }
  decisions.push({config:fixtures[row].label,base:[baseBefore,baseAfter],
    firstWeek:[hypertrophyStart.weeklySets,strengthStart.weeklySets],

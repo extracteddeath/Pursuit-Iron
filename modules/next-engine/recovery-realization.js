@@ -1,5 +1,6 @@
 import { createExerciseMap } from './exercise-db.js';
 import { publicRegionContribution } from './public-mev.js';
+import { sameSemanticSlot } from './exercise-economy.js';
 import { finalizePlannedSession } from './realizer.js';
 import { equipmentEligible, maxBarbells, primaryMuscle } from './realizer-ranking.js';
 import { INTENT_MUSCLES } from './topology.js';
@@ -55,19 +56,15 @@ function sourceCanLose(source, index, movedSets, defs) {
 function mergeOrAdd(target, exercise, movedSets, def, defs) {
     const cloned = target.exercises.map(ex => ({ ...ex }));
     let exact = cloned.findIndex(ex => ex.exerciseId === exercise.exerciseId && ex.role === exercise.role);
-    // Interchangeable isolation variants are equivalent dose carriers for recovery redistribution.
-    // Prefer merging into an already-present movement family rather than creating two lateral raises,
-    // curls, calf raises, etc. in the same workout. Compounds remain exercise-specific.
-    if (exact < 0 && !def.flags.compound) {
-        const primary = primaryMuscle(def);
-        exact = cloned.findIndex(ex => {
-            const existing = defs.get(ex.exerciseId);
-            return !!existing && !existing.flags.compound && existing.movementFamily === def.movementFamily && primaryMuscle(existing) === primary && ex.role === exercise.role;
-        });
-    }
+    // Preserve exact exercise identities and their prescriptions.
     if (exact >= 0) {
         const existingDef = defs.get(cloned[exact].exerciseId) ?? def;
-        const cap = existingDef.flags.compound ? 5 : 6;
+        const existing = cloned[exact];
+        if (existing.advancedTechnique || exercise.advancedTechnique ||
+            JSON.stringify(existing.prescription) !== JSON.stringify(exercise.prescription) ||
+            existing.progressionStyle !== exercise.progressionStyle) return null;
+        const cap = Math.min(existingDef.flags.compound ? 5 : 6,
+            existing.workingSetCap ?? Infinity, exercise.workingSetCap ?? Infinity);
         if (cloned[exact].sets + movedSets > cap)
             return null;
         cloned[exact] = { ...cloned[exact], sets: cloned[exact].sets + movedSets };
@@ -75,8 +72,13 @@ function mergeOrAdd(target, exercise, movedSets, def, defs) {
     }
     // Do not manufacture a one-set fragment in another workout. A whole existing one-set movement can
     // move, but splitting work creates a new exercise only when at least two sets travel together.
-    if (movedSets < 2)
+    if (movedSets < 2 || movedSets > (exercise.workingSetCap ?? Infinity))
         return null;
+    // Do not introduce a near-duplicate isolation slot as a recovery repair.
+    if (!def.flags.compound && cloned.some(ex => {
+        const other = defs.get(ex.exerciseId);
+        return other && !other.flags.compound && sameSemanticSlot(other, def) && ex.role === exercise.role;
+    })) return null;
     const next = { ...exercise, sets: movedSets };
     delete next.supersetGroup;
     if (movedSets !== exercise.sets)

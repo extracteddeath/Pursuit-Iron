@@ -1,3 +1,4 @@
+import { prescribedWorkingSetRir } from './realizer-prescriptions.js';
 import { estimate1RM } from './history.js';
 const NON_COMPARABLE_OUTCOMES = new Set(['unobserved', 'non_comparable', 'context_limited', 'interrupted', 'incomplete']);
 const NON_COMPARABLE_REASON_CODES = new Set([
@@ -12,7 +13,7 @@ function lowRepOrEffortFailure(exercise, sets) {
         return false;
     const below = sets.filter(s => s.reps < exercise.prescription.reps[0]).length;
     const rir = sets.filter(s => s.rir !== null);
-    const overshot = rir.filter(s => s.rir < Math.max(0, Number(exercise.prescription.rir[0]) || 0)).length;
+    const overshot = rir.filter(s => s.rir < Math.max(0, Number(prescribedWorkingSetRir(exercise,s.setIndex)[0]) || 0)).length;
     return below >= Math.ceil(sets.length / 2) || (rir.length > 0 && overshot >= Math.ceil(rir.length / 2));
 }
 function clearlyUnderloaded(exercise, sets) {
@@ -23,7 +24,7 @@ function clearlyUnderloaded(exercise, sets) {
     const rir = sets.filter(s => s.rir !== null);
     if (rir.length < Math.ceil(sets.length / 2))
         return false;
-    return rir.filter(s => s.rir > exercise.prescription.rir[1]).length >= Math.ceil(rir.length / 2);
+    return rir.filter(s => s.rir > prescribedWorkingSetRir(exercise,s.setIndex)[1]).length >= Math.ceil(rir.length / 2);
 }
 function discomfortExposure(sets) {
     return sets.some(s => s.painFlag === true);
@@ -68,6 +69,7 @@ function evidenceExclusionReason(exposure) {
     const decision = exposure?.progression;
     if (!decision)
         return null; // Legacy history without M183 outcome metadata remains usable.
+    if (decision.mixedLoadReview) return 'mixed_load_review';
     if (NON_COMPARABLE_OUTCOMES.has(decision.outcome))
         return decision.outcome;
     if (NON_COMPARABLE_REASON_CODES.has(decision.reasonCode))

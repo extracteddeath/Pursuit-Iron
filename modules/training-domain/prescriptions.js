@@ -1,12 +1,14 @@
+import { workingSetRirRange, proposeStrengthSetScheme } from '../next-engine/realizer-prescriptions.js';
+import { LEGACY_MACHINE_ID, UNKNOWN_GYM_ID } from '../next-engine/machine-instances.js';
 import { canonicalRepRange, styleFor, engineWeekOneStyles } from '../next-engine/shell-projection.js';
 import { sessionPlanChange } from '../session-plan.js';
-import { loadingInventoryWithExerciseSteps } from '../next-engine/loading.js';
+import { loadingInventoryWithExerciseSteps, availableLoadAtOrBelow, resolveLoadingMode } from '../next-engine/loading.js';
 // Canonical prescriptions domain. Maintained production source; independent of React and browser APIs.
 import { EXERCISE_MAP as NEXT_EXERCISE_MAP } from "../next-engine/exercise-db.js";
 import { nextExerciseIdForShellExercise, resolveNextShellExerciseId, snapshotNextShellPrescription } from "../next-engine/app-shell-adapter.js";
 import { historyNumber, convertHistoryLoad, observedHistoryRIR, completedHistorySets, previousWorkoutSet, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, normalizeHistoryRevisions, validHistoryDate, resolveHistoryDayIndex, historyLoadReason } from '../next-engine/history-contract.js';
 import { percentageProtocolFor, adaptPercentageSetBudget, deriveTieredLinearState } from '../next-engine/percentage-protocols.js';
-import { buildRuntimeSetTargets, customProgramProgressionStyle, techniqueProtocolFromCell } from "../next-engine/workout-runtime.js";
+import { buildRuntimeSetTargets, customProgramProgressionStyle, techniqueProtocolFromCell, buildApprovedTopBackoffPreview, issuedMixedLoadReceipt } from "../next-engine/workout-runtime.js";
 import { nextWorkoutSuggestionForShell } from "../next-engine/workout-history-adapter.js";
 import { evaluateWorkoutProgression } from "../next-engine/performance.js";
 import { blockPhase, exerciseAt, cellRepRange, clamp, computeCell, effortBounds, isBarLike, isMachineLike, loadStep, loadStepIsUserSet, roundTo, secondaryOf, weeksOf } from './records.js';
@@ -718,6 +720,10 @@ function engineSessionSuggestion(program, day, slot, dayPerf, unit, weekIndex, h
        is snapped DOWN to a loadable weight here, whichever engine path produced it. */
     if (!s || !(Number(s.weight) > 0))
         return s;
+    if (s.mixedLoadReview) {
+        const valid=Array.isArray(s.setTargets)&&s.setTargets.every(t=>Number(t.weight)>0&&loadableAtOrBelow(ex,t.weight,unit)===t.weight);
+        return valid?s:{...s,weight:null,setTargets:undefined,referenceOnly:true};
+    }
     const eng = Number(s.weight);
     /* ⚠ DIRECTION MATTERS. An EARNED increase rounds UP to the next weight the equipment can make; everything else rounds DOWN
        (conservative). Rounding an increase down erased it: the engine said "Increase from 140 lb to 145 lb", the 10 lb machine stack
@@ -847,6 +853,8 @@ export function retainComparableWorkingTargets(suggestion, previous, count, rang
 // load/rep recommendation without changing the progression method or stored history.
 function sessionSuggestion(program, day, slot, dayPerf, unit, weekIndex, history, applyReviewChoice = true) {
     let suggestion = engineSessionSuggestion(program, day, slot, dayPerf, unit, weekIndex, history);
+    // Never reinterpret approved mixed-load history as ordinary progression.
+    if(suggestion?.mixedLoadReview)return suggestion;
     // Double progression advances REPS while load stays at its prior value.
     // With mixed-load history, preserve each position's actual working load:
     // copying the last/heaviest set to every row is not a legitimate hold.
@@ -1283,7 +1291,7 @@ function prescribeSets(program, day, ex, slot, weekIndex, unit, sug, dayPerf, pe
     const rirText = cell.rir ?? null;
     // Source -> evaluator decision -> loadable target. Captured after snapping
     // and before live user edits so the original automatic prefill is auditable.
-    const decisionTraceFor = (index, load, reps, origin = null) => {
+    const decisionTraceFor = (index, load, reps, origin = null, issuedRir = null) => {
         const previous = previousWorkoutSet(sug?.last, index);
         const priorUnit = sug?.lastUnit || sug?.unit || unit;
         const comparableLoad = previous?.w > 0
@@ -1308,8 +1316,14 @@ function prescribeSets(program, day, ex, slot, weekIndex, unit, sug, dayPerf, pe
                     : sug?.reasonCode || 'no_comparable_history',
                 ...(Array.isArray(sug?.traceAdjustments) && sug.traceAdjustments.length
                     ? { safeguards: [...sug.traceAdjustments] } : {}) },
-            target: { load: numeric(load), reps: numeric(reps), unit },
-            ownership: sug?.action === 'user_hold' ? 'user' : 'prescription'
+            target: { load: numeric(load), reps: numeric(reps), unit,
+                ...(cell.effortProfile && !percentage && issuedRir ? {rirRange:[...issuedRir]} : {}) },
+            ...(cell.effortProfile && !percentage && issuedRir ? {effortProfile:cell.effortProfile,
+                effortBaseRange:effortBounds(cell.rir),effortRole:cell.role} : {}),
+            ...(sug?.mixedLoadReview&&sug.mixedLoadSource&&sug.setTargets?.[index]?{mixedLoadReference:{
+                source:Object.fromEntries(['programId','dayId','exerciseId','slot','unit','gymId','machineInstanceId','loadingMode','occurrenceId'].map(k=>[k,sug.mixedLoadSource[k]])),
+                target:sug.setTargets[index]}}:{}),
+            ownership: sug?.action === 'user_hold' ? 'user' : 'prescription' 
         };
     };
     let workOrdinal = 0;
@@ -1328,9 +1342,9 @@ function prescribeSets(program, day, ex, slot, weekIndex, unit, sug, dayPerf, pe
                 sourceIndices: [], reasonCode: 'prior_session_fatigue' } } : {}),
         target: t.kind === "warmup"
             ? { w: t.weight == null ? "—" : String(t.weight), reps: String(t.reps), rir: null }
-            : { w: t.weight == null ? "—" : String(t.weight), reps: rangeText, rir: rirText, nextAction: estimate ? "estimate" : sug?.action || "initial", confidence: sug?.confidence || null, prefillReps: String(t.reps),
+            : { w: t.weight == null ? "—" : String(t.weight), reps: rangeText, rir: cell.effortProfile ? (t.rir[0] === t.rir[1] ? String(t.rir[0]) : t.rir.join('-')) : rirText, nextAction: estimate ? "estimate" : sug?.action || "initial", confidence: sug?.confidence || null, prefillReps: String(t.reps),
                 ...(estimate ? { estimate: { from: estimate.from, e1rm: Math.round(estimate.e1rm * 10) / 10 } } : {}),
-                decisionTrace: decisionTraceFor(workIndex, t.weight, t.reps) }
+                decisionTrace: decisionTraceFor(workIndex, t.weight, t.reps, null, t.rir) }
     })});
     if (percentage) {
         rows = [...rows.filter(r => r.warm), ...percentage.sets.map(t => ({
@@ -1391,6 +1405,100 @@ function prescribeSets(program, day, ex, slot, weekIndex, unit, sug, dayPerf, pe
     return rows;
 }
 
+/** Explicit per-occurrence opt-in, never an automatic progression increase.
+ * Reuse the current working rows, physical-load boundary, plan rep band, and
+ * the existing decision trace. Only untouched strength work can be converted.
+ */
+export function previewWorkoutTopBackoff({program,day,row,weekIndex,unit,occurrenceId,gymId,readiness}) {
+    if (program?.engineSource!=='pursuit-next'||!row||!day||!occurrenceId||row.added||row.exerciseSubstituted
+        ||day.sessionLengthPlan?.changed||program.config?.percentScheme||readiness?.factor<1
+        ||weekIndex>weeksOf(program)||program.config?.progression==='manual'||row.setCountEdited||row.injuryAdjusted) return null;
+    const ex=EX_BY_ID[row.id];
+    if (!ex||!Array.isArray(row.sets)||row.superset||exerciseAt(program,day,row.slot,weekIndex)!==row.id) return null;
+    const cell=computeCell(program,day,row.id,row.slot,weekIndex);
+    if (!cell||cell.missing||cell.role!=='primary_strength'||cell.tech||Number(cell.rest)<180
+        ||Object.values(cell.ownership||{}).includes('user'))return null;
+    const work=(row.sets||[]).filter(s=>s&&!s.warm&&!s.sub);
+    if (row.sets.some(s=>!s||s.done||s.sub||s.added||s.liveAdjustment||s.readinessFactor<1)
+        ||row.restCustom>0&&Number(row.restCustom)!==Number(cell.rest)
+        ||work.length!==Number(cell.sets)||work.some((s,i)=>{
+            const t=s.target?.decisionTrace;
+            return s.auto!==true||s.valueOwner!=='prescription'||s.weightOwner==='user'||s.repsOwner==='user'
+                ||s.planReviewHeld||s.loadAdvice||s.typeOverride||s.target?.amrap||s.target?.failure||s.actualRIR!=null||t?.mixedLoad||t?.schemaVersion!==1||t.ownership!=='prescription'
+                ||t.programId!==String(program.id)||t.dayId!==String(day.id)||t.exerciseId!==row.id||t.slot!==row.slot||t.weekIndex!==weekIndex
+                ||t.workingSetIndex!==i||t.issuedWorkingSetCount!==work.length||t.target?.unit!==unit
+                ||!(Number(s.weight)>0)||Number(s.weight)!==t.target.load||Number(s.reps)!==t.target.reps
+                ||String(s.weight)!==String(s.target.w)||String(s.reps)!==String(s.target.prefillReps);
+        })) return null;
+    const request=program.nextEngine.request;
+    const id=resolveNextShellExerciseId(program,day,row.slot,ex),def=NEXT_EXERCISE_MAP.get(id);
+    if (!def?.flags.compound||def.flags.bodyweight) return null;
+    const baseReps=cellRepRange(cell,program,ex,row.slot===day.primaryIndex), baseRir=effortBounds(cell.rir);
+    if (!Array.isArray(baseRir)||!baseRir.every(Number.isInteger)||baseRir[1]>5) return null;
+    const scheme=proposeStrengthSetScheme({phase:program.nextEngine.program.phase,
+        experience:program.config?.experience,role:cell.role,sets:work.length,progression:cell.progressionStyle,
+        practicalReps:[Math.max(baseReps[0],def.practicalReps[0]),Math.min(baseReps[1],def.practicalReps[1])]});
+    if (!scheme) return null;
+    scheme.groups.forEach(g=>{g.rir=[Math.max(g.rir[0],baseRir[0]),Math.max(g.rir[1],baseRir[1])];});
+    const inventory=loadingInventoryWithExerciseSteps(request.equipment.loading,unit,program.exLoadInc,{nativeDefaults:!program.config?.loadingInventory});
+    const shown=program.nextEngine.displayLoadingModes?.[id];
+    const loadingMode=inventory.exerciseOverrides?.[id]?.mode||shown||resolveLoadingMode(id,request.equipment.available,inventory);
+    const actualInventory={...inventory,exerciseOverrides:{...inventory.exerciseOverrides,[id]:{...inventory.exerciseOverrides?.[id],mode:loadingMode}}};
+    const exactAtOrBelow=value=>{
+        const shell=loadableAtOrBelow(ex,value,unit);
+        return availableLoadAtOrBelow(id,Math.min(value,shell),actualInventory,request.equipment.available);
+    };
+    let topLoad=Number(work[0].weight);
+    let backoffLoad=exactAtOrBelow(Math.min(topLoad*.9,...work.slice(1).map(s=>Number(s.weight))));
+    // Do not relabel an unintentional upward ramp or collapse independent DDP targets.
+    if (work.some(s=>Number(s.weight)>topLoad)||cell.progressionStyle==='dynamic')return null;
+    const scope={programId:String(program.id),dayId:String(day.id),exerciseId:row.id,weekIndex,slot:row.slot,unit,
+        occurrenceId:String(occurrenceId),gymId:gymId||UNKNOWN_GYM_ID,machineInstanceId:row.machineInstanceId||LEGACY_MACHINE_ID,loadingMode};
+    if (['machine_stack','cable_stack','smith_total'].includes(loadingMode)&&!gymId)return null;
+    const refs=work.map(s=>s.target.decisionTrace.mixedLoadReference);
+    const sameProtocol=refs.every((ref,i)=>{
+        const g=scheme.groups[i===0?0:1];
+        return ref?.source?.occurrenceId&&ref.target&&ref.source.occurrenceId!==scope.occurrenceId
+            &&['programId','dayId','exerciseId','slot','unit','gymId','machineInstanceId','loadingMode'].every(k=>ref.source[k]===scope[k])
+            &&ref.source.occurrenceId===refs[0].source.occurrenceId&&ref.target.setIndex===i&&ref.target.group===g.kind
+            &&ref.target.weight===Number(work[i].weight)&&JSON.stringify(ref.target.repRange)===JSON.stringify(g.reps)
+            &&JSON.stringify(ref.target.rir)===JSON.stringify(g.rir);
+    });
+    if(refs.some(Boolean)&&!sameProtocol)return null;
+    // Prior groups remain independent. A later workout may only increase a
+    // group using the verified same-protocol review and this explicit action.
+    if(sameProtocol){
+        const candidate=ref=>{const t=ref.target;return t.earnedNextLoad>t.weight
+            &&t.earnedNextLoad<=t.weight*1.10+1e-6&&exactAtOrBelow(t.earnedNextLoad)===t.earnedNextLoad?t.earnedNextLoad:t.weight;};
+        topLoad=candidate(refs[0]);
+        backoffLoad=candidate(refs[1]);
+        if(!refs.slice(1).every(r=>candidate(r)===backoffLoad)||backoffLoad>=topLoad)backoffLoad=refs[1].target.weight;
+    }
+    const preview=buildApprovedTopBackoffPreview({scheme,approval:{...scope,approved:true,topLoad,backoffLoad},context:scope,loadAtOrBelow:exactAtOrBelow});
+    if(!preview)return null;
+    if(sameProtocol)preview.targets=preview.targets.map((t,i)=>({...t,reps:t.weight===refs[i].target.weight
+        ?Math.max(t.repRange[0],Math.min(t.repRange[1],refs[i].target.reps)):t.repRange[0]}));
+    return {...preview,restSeconds:Number(cell.rest),baseReps,baseRir,progressionStyle:cell.progressionStyle};
+}
+export function approveWorkoutTopBackoff(args,shownPreview) {
+    const preview=previewWorkoutTopBackoff(args);
+    // The athlete approves the exact displayed proposal, never a stale one.
+    if (!preview||JSON.stringify(preview)!==JSON.stringify(shownPreview))return null;
+    const textRange=r=>r[0]===r[1]?String(r[0]):r.join('-');
+    let ordinal=0;
+    return {...args.row,sets:args.row.sets.map(row=>{
+        if(row.warm)return row;
+        const t=preview.targets[ordinal++], trace=row.target.decisionTrace;
+        const mixedLoad={kind:'top_backoff_v1',group:t.group,occurrenceId:preview.scope.occurrenceId,
+            gymId:preview.scope.gymId,machineInstanceId:preview.scope.machineInstanceId,loadingMode:preview.scope.loadingMode,
+            restSeconds:preview.restSeconds,baseReps:preview.baseReps,baseRir:preview.baseRir,progressionStyle:preview.progressionStyle};
+        return {...row,weight:String(t.weight),reps:String(t.reps),suggested:undefined,hint:undefined,
+            target:{...row.target,w:String(t.weight),reps:textRange(t.repRange),rir:textRange(t.rir),prefillReps:String(t.reps),nextAction:'approved_top_backoff',
+                decisionTrace:{...trace,mixedLoad,evaluation:{action:'approved_top_backoff',reasonCode:'explicit_session_approval'},
+                    target:{...trace.target,load:t.weight,reps:t.reps,repRange:[...t.repRange],rirRange:[...t.rir]}}}};
+    })};
+}
+
 /** Inspect the actual loggable rows, not a separately constructed evaluator fixture.
  * Release harnesses can require zero violations for every exercised workout slot.
  * Return diagnostics rather than throwing during a live workout. Legacy saved rows
@@ -1423,7 +1531,7 @@ export function auditSetDecisionTraces(rows) {
     return violations;
 }
 
-function loggedExercisePerformance(program, day, e, weekIndex, unit, perf, history) {
+function loggedExercisePerformance(program, day, e, weekIndex, unit, perf, history, occurrence = null) {
     // A session-only replacement does not represent a comparable exposure for the
     // programmed slot, but the other lifts in this workout are still comparable.
     // Derive this from the executable week (alternate-week slots included), not
@@ -1475,6 +1583,7 @@ function loggedExercisePerformance(program, day, e, weekIndex, unit, perf, histo
                 ...(x.machineInstanceId || e.machineInstanceId ? { machineInstanceId: x.machineInstanceId || e.machineInstanceId } : {}),
                 ...(!x.sub && workPosition.has(x) ? { workingSetIndex: workPosition.get(x) } : {}),
                 w: wv(x), r: parseInt(x.reps), ...(failedRows.includes(x) ? { failedAttempt: true } : {}), ...(r != null ? { rir: r, rirReported: x.actualRIR != null } : {}), ...(x.sub ? { sub: true, ...(x.kind ? { kind: x.kind } : {}) } : {}), ...(prescribedRIRof(x) != null ? { tr: prescribedRIRof(x) } : {}), ...(x.target?.amrap ? { amrap: true } : {}), ...(x.auto && pw > 0 ? { pw } : {}), ...(!x.target?.freestyle && pt ? { pt } : {}),
+                ...(x.target?.decisionTrace?.mixedLoad ? { ...(x.painFlag===true?{painFlag:true}:{}), ...(x.techniqueQuality?{techniqueQuality:x.techniqueQuality}:{}), ...(x.weightOwner?{weightOwner:x.weightOwner}:{}), ...(x.repsOwner?{repsOwner:x.repsOwner}:{}) } : {}),
                 ...(x.target?.decisionTrace?.schemaVersion === 1
                     ? { decisionTrace: { ...x.target.decisionTrace,
                         applied: { load: wv(x), reps: parseInt(x.reps),
@@ -1484,6 +1593,49 @@ function loggedExercisePerformance(program, day, e, weekIndex, unit, perf, histo
         });
         const prescription = snapshotNextShellPrescription(program, day, e.slot, EX_BY_ID[e.id], weekIndex)
             || { schemaVersion: 1, exerciseId: e.id, ...computeCell(program, day, e.id, e.slot, weekIndex) };
+        // The live workout's issued effort is authoritative, even if Plan was
+        // edited before Finish. Legacy rows must never inherit a new profile.
+        const workRows=e.sets.filter(x=>x&&!x.warm&&!x.sub&&!x.added);
+        const issued=workRows.map(x=>x.target?.decisionTrace);
+        const first=issued[0];
+        const hasProfile=issued.some(t=>t?.effortProfile==='progressive_rir_v1');
+        let effortReceiptInvalid=false;
+        delete prescription.effortProfile;
+        if(hasProfile) {
+            const base=first?.effortBaseRange;
+            const valid=first?.effortProfile==='progressive_rir_v1' && Array.isArray(base)
+                && base.length===2 && base.every(Number.isFinite) && base[0]>=0 && base[1]>=base[0] && base[1]<=6
+                && ['hypertrophy_compound','hypertrophy_isolation'].includes(first.effortRole)
+                && issued.length===first.issuedWorkingSetCount && issued.every((t,i)=>{
+                    const expected=workingSetRirRange(base,i,issued.length,first.effortProfile,first.effortRole);
+                    return t?.schemaVersion===1 && t.ownership==='prescription' && t.programId===String(program.id)
+                        && t.dayId===String(day.id) && t.exerciseId===e.id && t.slot===e.slot && t.weekIndex===weekIndex
+                        && t.workingSetIndex===i && t.issuedWorkingSetCount===issued.length
+                        && t.effortProfile===first.effortProfile && t.effortRole===first.effortRole
+                        && JSON.stringify(t.effortBaseRange)===JSON.stringify(base)
+                        && JSON.stringify(t.target?.rirRange)===JSON.stringify(expected)
+                        && JSON.stringify(effortBounds(workRows[i].target?.rir))===JSON.stringify(expected);
+                });
+            if(valid) Object.assign(prescription,{sets:issued.length,rir:base[0]===base[1]?String(base[0]):base.join('-'),role:first.effortRole,effortProfile:first.effortProfile});
+            else effortReceiptInvalid=true;
+        }
+        const hasMixedLoad=issued.some(t=>t?.mixedLoad);
+        if(!hasMixedLoad&&issued.some(t=>t?.mixedLoadReference)){prescription.mixedLoadStatus='unapproved';effortReceiptInvalid=true;}
+        if (hasMixedLoad) {
+            const scope={programId:String(program.id),dayId:String(day.id),exerciseId:e.id,slot:e.slot,weekIndex,unit,
+                occurrenceId:occurrence?.id,gymId:occurrence?.gymId||UNKNOWN_GYM_ID,machineInstanceId:e.machineInstanceId||LEGACY_MACHINE_ID};
+            const receipt=issuedMixedLoadReceipt(e.sets,scope);
+            // Even a damaged receipt must never fall through as ordinary double progression.
+            prescription.mixedLoadStatus=receipt?'issued':'invalid';
+            if(receipt){
+                if(e.injuryAdjusted||e.exerciseSubstituted||e.superset||e.restCustom>0&&Number(e.restCustom)!==receipt.restSeconds||e.setCountEdited||e.sets.some(r=>r.typeOverride))effortReceiptInvalid=true;
+                const textRange=r=>r[0]===r[1]?String(r[0]):r.join('-');
+                Object.assign(prescription,{mixedLoadReceipt:receipt,sets:receipt.targets.length,
+                    reps:textRange(receipt.baseReps),rir:textRange(receipt.baseRir),rest:receipt.restSeconds,
+                    role:'primary_strength',progressionStyle:receipt.progressionStyle,tech:null});
+            } else effortReceiptInvalid=true;
+            delete prescription.effortProfile;
+        }
         if (day.sessionLengthPlan) {
             const cell = computeCell(program, day, e.id, e.slot, weekIndex);
             Object.assign(prescription, { sets: cell.sets, tech: cell.tech });
@@ -1496,17 +1648,17 @@ function loggedExercisePerformance(program, day, e, weekIndex, unit, perf, histo
             rir: t.amrap ? 0 : parseRIRNum(prescription.rir)
         }));
         return { ...historyExposureContext(e), ...(exerciseSubstituted ? { exerciseSubstituted: true } : {}),
-            ...(day.sessionLengthPlan?.changed ? { prescriptionEdited: true } : {}), weight: s.weight, reps: s.reps, date: Date.now(), sets: logged, note, noteRepeat: e.noteRepeat || "none",
+            ...(day.sessionLengthPlan?.changed || effortReceiptInvalid ? { prescriptionEdited: true } : {}), weight: s.weight, reps: s.reps, date: Date.now(), sets: logged, note, noteRepeat: e.noteRepeat || "none",
             ...(prescription ? { prescription } : {}) };
     }
     return null;
 }
 
-function loggedWorkoutPerformance(program, day, data, weekIndex, unit, perf, history) {
+function loggedWorkoutPerformance(program, day, data, weekIndex, unit, perf, history, occurrence = null) {
     const out = {};
     const recordedSlots = new Map();
     for (const e of data) {
-        const logged = loggedExercisePerformance(program, day, e, weekIndex, unit, perf, history);
+        const logged = loggedExercisePerformance(program, day, e, weekIndex, unit, perf, history, occurrence);
         if (!logged) continue;
         const previous = out[e.id];
         if (!previous) {

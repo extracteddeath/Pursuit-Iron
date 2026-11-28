@@ -14,6 +14,18 @@ function equipmentEligible(ex, equipment, bodyweight) {
     const setups = [ex.equipment, ...(ex.equipmentAlternatives ?? [])];
     return setups.some(setup => setup.every(req => req === 'bodyweight' ? bodyweight !== 'exclude' : equipment.includes(req)));
 }
+// A mixed block cannot silently become a hypertrophy-only block when strength
+// claims are all optional. This is a minimum goal-fidelity gate, not a claim
+// that a single strength exposure is optimal.
+export function needsMixedStrengthPractice(program, request, exerciseMap) {
+    if (program.phase !== 'mixed_accumulation' || request.goal.type !== 'mixed') return false;
+    const lifts = Object.entries(request.goal.liftPriorities ?? {}).filter(([,priority]) => priority !== 'maintenance').map(([lift])=>lift);
+    if (!lifts.length) return false;
+    return !program.sessions.some(session => session.exercises.some(ex =>
+        ['primary_strength','secondary_strength'].includes(ex.role) && ex.sets >= 2 && !ex.advancedTechnique
+        && ex.prescription.restSeconds >= 180 && exerciseMap.get(ex.exerciseId)?.flags.compound
+        && lifts.some(lift => (exerciseMap.get(ex.exerciseId)?.liftSpecificity?.[lift] ?? 0) > .45)));
+}
 export function auditProgram(program, request, options) {
     const findings = [];
     const exerciseMap = createExerciseMap(request.customExercises);
@@ -41,7 +53,18 @@ export function auditProgram(program, request, options) {
             // target is availability; phase and fatigue adaptation may intentionally reduce it before
             // topology/realization. Comparing a 3-slot peak session against the original 7-slot tier creates
             // false warnings and obscures real capacity misses.
-            const floor = Math.max(2, sessionCapacity - 2);
+            // A selected 20-minute named lift session can legitimately contain
+            // just the primary lift, with warm-up and full rest. Do not force
+            // filler merely to reach two exercises. Weekly dose and required
+            // lift exposures remain independently audited. Full Body/Upper/etc.
+            // retain their ordinary structural and capacity contracts.
+            const namedLift = ({bench_focus:'bench_press',squat_focus:'back_squat',deadlift_focus:'deadlift',press_focus:'overhead_press'})[session.intent];
+            const only = session.exercises[0];
+            const microStrength = session.maxMinutes<=20 && namedLift && session.exercises.length===1
+                && ['strength_accumulation','mixed_accumulation','intensification','peak'].includes(program.phase)
+                && ['primary_strength','secondary_strength'].includes(only?.role) && only.sets>=2
+                && (exerciseMap.get(only.exerciseId)?.liftSpecificity?.[namedLift]??0)>.45;
+            const floor = microStrength ? 1 : Math.max(2, sessionCapacity - 2);
             if (session.exercises.length < floor) {
                 const intended = (INTENT_MUSCLES[session.intent] ?? INTENT_MUSCLES.full)
                     .filter(m => m !== 'front_delts')
@@ -176,22 +199,29 @@ export function auditProgram(program, request, options) {
     const techniqueBudget = phasePolicyFor(program.phase).advancedTechniqueBudget;
     if (techniqueCount > techniqueBudget)
         findings.push({ code: 'ADVANCED_TECHNIQUE_BUDGET', severity: 'major', message: `Program uses ${techniqueCount} advanced techniques but ${program.phase} permits ${techniqueBudget}.` });
-    const selectedStrengthClaims = selectStrengthClaimsForCapacity(request, createStrengthClaims(request));
+    // Audit the same phase and claims that drive generation. Incidental
+    // hypertrophy work cannot satisfy an explicit strength-practice contract.
+    const selectedStrengthClaims = selectStrengthClaimsForCapacity(request, createStrengthClaims(request, program.phase));
     const expectedLiftExposures = new Map();
-    for (const claim of selectedStrengthClaims)
-        expectedLiftExposures.set(claim.lift, (expectedLiftExposures.get(claim.lift) ?? 0) + 1);
-    for (const [lift, priority] of Object.entries(request.goal.liftPriorities)) {
-        if (priority !== 'primary' && priority !== 'high')
-            continue;
-        const exposureSessions = program.sessions.filter(session => session.exercises.some(ex => (exerciseMap.get(ex.exerciseId)?.liftSpecificity?.[lift] ?? 0) > .45));
-        const expected = expectedLiftExposures.get(lift) ?? 1;
-        if (exposureSessions.length < expected)
-            findings.push({
-                code: 'LIFT_EXPOSURE_MISSING',
-                severity: priority === 'primary' ? 'critical' : 'major',
-                message: `${lift.replace('_', ' ')} is ${priority} priority but only ${exposureSessions.length} sufficiently specific exposure${exposureSessions.length === 1 ? '' : 's'} were realized; ${expected} are expected after global and regional strength-capacity protection.`
-            });
+    for (const claim of selectedStrengthClaims) {
+        const row = expectedLiftExposures.get(claim.lift) ?? { count: 0, required: 0 };
+        row.count++;
+        if (claim.required) row.required++;
+        expectedLiftExposures.set(claim.lift, row);
     }
+    for (const [lift, row] of expectedLiftExposures) {
+        const exposureSessions = program.sessions.filter(session => session.exercises.some(ex =>
+            ['primary_strength','secondary_strength'].includes(ex.role)
+            && (exerciseMap.get(ex.exerciseId)?.liftSpecificity?.[lift] ?? 0) > .45));
+        if (exposureSessions.length < row.required)
+            findings.push({ code: 'LIFT_EXPOSURE_MISSING', severity: 'critical',
+                message: lift + ' misses required strength practice (' + exposureSessions.length + '/' + row.required + ').' });
+        else if (exposureSessions.length < row.count)
+            findings.push({ code: 'LIFT_EXPOSURE_MISSING', severity: 'warning',
+                message: lift + ' misses optional strength practice (' + exposureSessions.length + '/' + row.count + ').' });
+    }
+    if (needsMixedStrengthPractice(program, request, exerciseMap))
+        findings.push({code:'MIXED_STRENGTH_PRACTICE_MISSING',severity:'major',message:'The mixed-goal block contains no dedicated strength practice for a selected or inferred strength lift.'});
     for (const p of prescriptions) {
         const actual = program.muscleLedger[p.muscle].fractionalSets;
         if (p.muscle === 'front_delts')

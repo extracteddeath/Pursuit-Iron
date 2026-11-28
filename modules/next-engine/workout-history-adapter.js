@@ -1,5 +1,6 @@
+import { prescribedWorkingSetRir, validateMixedLoadReceipt, mixedLoadReceiptPreview, mixedLoadTraceMatches } from './realizer-prescriptions.js';
 import { canonicalRepRange } from './shell-projection.js';
-import { machineIdOfSet, historyForMachineRecommendation, LEGACY_MACHINE_ID } from './machine-instances.js';
+import { machineIdOfSet, historyForMachineRecommendation, LEGACY_MACHINE_ID, UNKNOWN_GYM_ID } from './machine-instances.js';
 import { historyNumber as numberOf, convertHistoryLoad as convertLoad, observedHistoryRIR, completedHistorySets, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, validHistoryDate, resolveHistoryDayIndex, historyLoadReason } from './history-contract.js';
 import { advanceCycleState, createInitialCycleState, startPhase } from './cycles.js';
 import { evaluateWorkoutProgression } from './performance.js';
@@ -95,16 +96,18 @@ function resolveNextExerciseId(program, day, slot, sourceSession, legacyMap) {
 function historicalShellCell(program, day, slot, week, perf, exerciseId) {
     const current = getNextShellCell(program, day, slot, week);
     const saved = perf?.prescription;
-    if (!current || saved?.schemaVersion !== 1 || saved.exerciseId !== exerciseId) return current;
+    if (!current || saved?.schemaVersion !== 1 || saved.exerciseId !== exerciseId)
+        return current?.effortProfile ? {...current,effortProfile:undefined} : current;
     const reps = canonicalRepRange(saved.reps), rir = rangeOf(saved.rir, null);
     if (!Number.isInteger(saved.sets) || saved.sets < 1 || saved.sets > 20
         || !reps || reps[0] <= 0 || !rir || rir[0] < 0 || rir[1] > 10
         || saved.rest == null || saved.rest === '' || !Number.isFinite(Number(saved.rest)) || Number(saved.rest) < 0)
-        return current;
+        return current?.effortProfile ? {...current,effortProfile:undefined} : current;
     const textRange = pair => pair[0] === pair[1] ? String(pair[0]) : pair.join('-');
     return { ...current, sets: saved.sets, reps: textRange(reps), rir: textRange(rir), rest: Number(saved.rest),
         role: saved.role ?? current.role, progressionStyle: saved.progressionStyle ?? current.progressionStyle,
         tech: saved.tech ?? null,
+        effortProfile: saved.effortProfile === 'progressive_rir_v1' && !saved.setTargets ? saved.effortProfile : undefined,
         setTargets: Array.isArray(saved.setTargets) && saved.setTargets.length === saved.sets
             && saved.setTargets.every(t => numberOf(t.reps) > 0 && numberOf(t.weight) >= 0)
             ? saved.setTargets : undefined };
@@ -147,6 +150,24 @@ function plannedSessionForEntry(program, entry, legacyExercises, unit, context) 
         if (legacyIds.includes(legacyId))
             continue;
         const role = (cell.role ?? sourceEx?.role ?? 'hypertrophy_isolation');
+        const perf=entry.perf?.[legacyId];
+        const saved=perf?.prescription;
+        const mixed=!!saved?.mixedLoadStatus||!!saved?.mixedLoadReceipt||perf?.sets?.some?.(r=>r?.decisionTrace?.mixedLoad);
+        let mixedLoad=null;
+        if(mixed){
+            const receipt=saved?.mixedLoadReceipt;
+            const scope={programId:String(program.id),dayId:String(day.id),exerciseId:legacyId,slot,weekIndex:week,
+                unit:entry.unit,gymId:entry.gymId||UNKNOWN_GYM_ID,occurrenceId:entry.id==null?null:String(entry.id),
+                machineInstanceId:machineIdOfSet(completedHistorySets(perf)[0],perf),loadingMode:receipt?.loadingMode};
+            const preview=mixedLoadReceiptPreview(receipt);
+            const verified=validateMixedLoadReceipt({scope,receipt,preview});
+            if(verified&&saved.mixedLoadStatus==='issued'&&saved.exerciseId===nextId&&receipt.targets.length===saved.sets
+                &&receipt.restSeconds===Number(saved.rest)&&receipt.restSeconds>=180&&saved.role==='primary_strength'
+                &&saved.progressionStyle===receipt.progressionStyle
+                &&JSON.stringify(receipt.baseReps)===JSON.stringify(canonicalRepRange(saved.reps))
+                &&JSON.stringify(receipt.baseRir)===JSON.stringify(rangeOf(saved.rir,null))
+                &&entry.unit===unit) mixedLoad={scope,receipt,preview};
+        }
         exercises.push({
             exerciseId: nextId,
             name: sourceEx?.exerciseId === nextId ? sourceEx.name : legacy?.name ?? legacyId,
@@ -155,6 +176,8 @@ function plannedSessionForEntry(program, entry, legacyExercises, unit, context) 
             prescription: {
                 reps: repBounds,
                 rir: rangeOf(cell.rir, sourceEx?.prescription.rir ?? [1, 3]),
+                ...(cell.effortProfile ? {effortProfile:cell.effortProfile} : {}),
+                ...(mixed?{mixedLoad}:{}),
                 ...(cell.setTargets ? { setTargets: cell.setTargets.map(t => ({ ...t, weight: convertLoad(t.weight, t.unit || entry.unit, programUnit(program, unit, entry.unit)) })) } : {}),
                 restSeconds: cell.rest != null && cell.rest !== '' && Number.isFinite(Number(cell.rest)) && Number(cell.rest) >= 0
                     ? Math.round(Number(cell.rest)) : sourceEx?.prescription.restSeconds ?? 90
@@ -204,7 +227,16 @@ function workoutFromEntry(program, entry, legacyExercises, unit, context) {
             const reps = intOf(raw.r), load0 = numberOf(raw.w);
             const observedRir = observedHistoryRIR(raw);
             const exposure = progressionExposureContext([perf, raw]);
+            const mixed=ex.prescription.mixedLoad;
+            const t=mixed?.receipt.targets[index];
+            const trace=raw.decisionTrace;
+            const validMixed=!!t&&mixedLoadTraceMatches(trace,mixed.scope,t,mixed.receipt.targets.length)
+                &&machineIdOfSet(raw,perf)===mixed.scope.machineInstanceId
+                &&['prescription','user'].includes(trace.applied?.owner)&&trace.applied.load===load0&&trace.applied.reps===reps
+                &&!trace.applied.liveReasonCode;
             performed.push({
+                ...(validMixed?{...mixed.scope,legacyExerciseId:mixed.scope.exerciseId,completed:true,kind:'work',group:t.group,mixedTraceVerified:true,
+                    weightOwner:raw.weightOwner,repsOwner:raw.repsOwner}:{}),
                 ...historyExposureContext(raw), exerciseId: ex.exerciseId, machineInstanceId: machineIdOfSet(raw, perf), setIndex: index, load: convertLoad(load0, entry.unit, targetUnit), reps,
                 badDay: exposure.badDay, interrupted: exposure.interrupted,
                 prescriptionEdited: exposure.nonComparable || repeatedIds.has(legacyId) || machineEvidenceUnscoped || mixedPhysicalMachines,
@@ -321,11 +353,14 @@ export function nextWorkoutSuggestionForShell(program, history, legacyExercises,
     const rawLast = lastEntry?.perf?.[legacyId] ?? null;
     const last = rawLast;
     const lastLoad = convertLoad(representativeShellLoad(last), lastEntry?.unit, evaluationUnit);
+    const mixedHistory=!!last?.prescription?.mixedLoadStatus||!!last?.prescription?.mixedLoadReceipt||last?.sets?.some?.(r=>r?.decisionTrace?.mixedLoad);
+    const mixedUnverified=()=>({unit:evaluationUnit,weight:null,dir:'hold',reason:'Review the mixed-load exposure before assigning new working loads.',reps,last,lastUnit:lastEntry?.unit||evaluationUnit,action:'review',reasonCode:'mixed_load_unverified',mixedLoadReview:true,referenceOnly:true});
     let analysis;
     try {
         analysis = analyzeShellHistoryForNextEngine(program, comparableHistory, legacyExercises, { normalizedHistory, unit: evaluationUnit, machineScoped:!!machineScoped });
     }
     catch {
+        if (mixedHistory) return mixedUnverified();
         if (last) return { unit: evaluationUnit, weight: lastLoad, dir: 'hold', reason: 'Hold the last logged load until the new engine has comparable completed-set evidence.', reps, last, lastUnit: lastEntry?.unit || evaluationUnit, action: 'initial' };
         const reference = referenceEntry?.perf?.[legacyId] ?? null;
         const referenceLoad = convertLoad(representativeShellLoad(reference), referenceEntry?.unit, evaluationUnit);
@@ -341,6 +376,7 @@ export function nextWorkoutSuggestionForShell(program, history, legacyExercises,
         .find(workout => workout.historyId === sourceHistoryId && workout.dayId === String(day.id))
         ?.progression.find(d => d.exerciseId === nextId && d.outcome !== 'unobserved');
     if (!decision) {
+        if (mixedHistory) return mixedUnverified();
         if (last) return { unit: evaluationUnit, weight: lastLoad, dir: 'hold', reason: 'Hold the last logged load until the new engine has comparable completed-set evidence.', reps, last, lastUnit: lastEntry?.unit || evaluationUnit, action: 'initial' };
         const reference = referenceEntry?.perf?.[legacyId] ?? null;
         const referenceLoad = convertLoad(representativeShellLoad(reference), referenceEntry?.unit, evaluationUnit);
@@ -351,6 +387,16 @@ export function nextWorkoutSuggestionForShell(program, history, legacyExercises,
         if (machineScoped) return null;
         return semanticStartingReferenceForShell(program, history, day, nextId, cell, { normalizedHistory, unit: evaluationUnit });
     }
+    if (decision.mixedLoadReview) {
+        const targets=decision.setTargets;
+        const scoped=lastEntry?.unit===evaluationUnit && Array.isArray(targets) && targets.length===Number(cell?.sets)
+            && targets.every(t=>Number.isFinite(t.weight)&&t.weight>0);
+        return {unit:evaluationUnit,weight:scoped?targets[0].weight:null,dir:'hold',reason:decision.reason,reps,
+            last,lastUnit:lastEntry?.unit||evaluationUnit,sourceEntryId:lastEntry?.id??null,action:'review',
+            reasonCode:decision.reasonCode,mixedLoadReview:true,referenceOnly:!scoped,
+            setTargets:scoped?targets:undefined,mixedLoadSource:scoped?last.prescription?.mixedLoadReceipt:undefined,confidence:decision.confidence};
+    }
+    if (mixedHistory) return mixedUnverified();
     const current = decision.currentLoad ?? lastLoad;
     /* ⚠ SUGGEST FOR THIS WEEK, NOT FOR THE WEEK THE LAST WORKOUT WAS LOGGED IN. `decision` was made when the last workout was
        analysed, against THAT workout's prescription; this function then only relabelled the rep range. Measured on a 6-week
@@ -361,6 +407,13 @@ export function nextWorkoutSuggestionForShell(program, history, legacyExercises,
 
     const lastCell = historicalShellCell(program, day, slot, Number(lastEntry?.weekIndex) || 1,
         lastEntry?.perf?.[legacyId], nextId);
+    // Changed effort profiles need a fresh comparable exposure; old effort
+    // targets cannot authorize a progression increase in the new protocol.
+    if(cell && lastCell && cell.effortProfile !== lastCell.effortProfile) {
+        const observed = completedHistorySets(rawLast);
+        const byIndex = new Map(observed.map((s,i)=>[Number.isInteger(s.workingSetIndex)?s.workingSetIndex:i,s]));
+        return {unit:evaluationUnit,weight:current,dir:'hold',reason:'Effort prescription changed; retain each known set load for a comparable exposure.',reps,last,lastUnit:lastEntry?.unit||evaluationUnit,action:'hold',reasonCode:'changed_effort_profile',confidence:'moderate',setTargets:Array.from({length:Number(cell.sets)},(_,i)=>({weight:convertLoad(byIndex.get(i)?.w,lastEntry?.unit,evaluationUnit),reps:pairOf(cell.reps)?.[0]??null}))};
+    }
     const changed = !!cell && !!lastCell && (String(cell.reps) !== String(lastCell.reps) || String(cell.rir) !== String(lastCell.rir) || cell.progressionStyle !== lastCell.progressionStyle);
     if (changed && !['unobserved', 'non_comparable', 'context_limited', 'interrupted', 'incomplete'].includes(decision.outcome)) {
         const shifted = represcribeForWeek(nextId, cell, lastCell, rawLast, snap?.request, lastEntry?.unit, evaluationUnit);
@@ -399,7 +452,10 @@ export function represcribeForWeek(exerciseId, cell, lastCell, last, request, fr
     let e1 = null;
     for (const set of completedHistorySets(last)) {
         const w = convertLoad(set?.w, fromUnit, toUnit), r = numberOf(set?.r), reported = observedHistoryRIR(set);
-        const est = estimate1RM(w, r ?? 0, reported ?? assumedRir);
+        const historicalRir = lastCell?.effortProfile && lastRir
+            ? prescribedWorkingSetRir({role:lastCell.role,sets:lastCell.sets,prescription:{rir:lastRir,effortProfile:lastCell.effortProfile}}, set.workingSetIndex)[0]
+            : assumedRir;
+        const est = estimate1RM(w, r ?? 0, reported ?? historicalRir);
         if (est !== null && (e1 === null || est > e1))
             e1 = est;
     }
@@ -439,14 +495,14 @@ export function represcribeForWeek(exerciseId, cell, lastCell, last, request, fr
     const range = reps[0] === reps[1] ? String(reps[0]) : `${reps[0]}–${reps[1]}`, reserve = rir ? (rir[0] === rir[1] ? String(rir[0]) : `${rir[0]}–${rir[1]}`) : null;
     return { weight, target: repsMid, reason: `This week's prescription changes to ${range} reps${reserve ? ` with ${reserve} in reserve` : ''}, so the load is re-set from your estimated max (about ${Math.round(e1)} ${toUnit || request?.equipment?.loading?.unit || 'lb'}) to land mid-range.${retainLast ? ' The tiny estimated decrease is below a meaningful change, so keep the last successfully completed load.' : ''}` };
 }
-export function nextWorkoutSuggestionFromPerformedShell(program, legacyExercises, day, slot, weekIndex, perf, unit) {
+export function nextWorkoutSuggestionFromPerformedShell(program, legacyExercises, day, slot, weekIndex, perf, unit, occurrence = {}) {
     if (program?.engineSource !== 'pursuit-next')
         return null;
     const legacyId = String(day?.exercises?.[slot] ?? '');
     if (!legacyId)
         return null;
     const evaluationUnit = programUnit(program, unit);
-    const workout = workoutFromEntry(program, { programId: String(program.id), dayId: String(day.id), weekIndex, date: Date.now(), unit, perf }, legacyExercises, evaluationUnit);
+    const workout = workoutFromEntry(program, { ...occurrence, programId: String(program.id), dayId: String(day.id), weekIndex, date: Date.now(), unit, perf }, legacyExercises, evaluationUnit);
     if (!workout)
         return null;
     const snap = sourceSnapshot(program, evaluationUnit);
@@ -467,6 +523,7 @@ export function nextWorkoutSuggestionFromPerformedShell(program, legacyExercises
     const last = perf?.[legacyId] ?? null;
     const cell = getNextShellCell(program, day, slot, weekIndex);
     const convert = value => convertLoad(value, evaluationUnit, unit);
+    if(decision.mixedLoadReview)return {weight:null,dir:'hold',reason:decision.reason,reps:String(cell?.reps??''),last,action:'review',reasonCode:decision.reasonCode,mixedLoadReview:true,confidence:decision.confidence};
     return {
         weight: convert(decision.suggestedLoad ?? decision.currentLoad) ?? representativeShellLoad(last),
         dir: decision.action === 'increase_load' ? 'up' : decision.action === 'decrease_load' ? 'down' : (decision.suggestedLoad != null && decision.currentLoad != null && decision.suggestedLoad < decision.currentLoad ? 'down' : 'hold'),

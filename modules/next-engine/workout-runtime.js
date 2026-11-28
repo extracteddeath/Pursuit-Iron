@@ -1,5 +1,7 @@
+import { validateMixedLoadReceipt, mixedLoadReceiptPreview, mixedLoadTraceMatches } from './realizer-prescriptions.js';
 import { reconcileRestoredLiveAdjustments } from './live-autoregulation.js';
 import { selectProgressionStyle } from './progression-style.js';
+import { workingSetRirRange } from './realizer-prescriptions.js';
 import { availableLoadAtOrBelow, resolveLoadingMode } from './loading.js';
 const numberPair = (value, fallback, minimum = 0) => {
     const valid = nums => nums.every(n => Number.isFinite(n) && n >= minimum);
@@ -95,7 +97,7 @@ export function buildRuntimeSetTargets(args) {
             : availableLoadAtOrBelow(exerciseId, rawWeight, loadingInventory, equipmentAvailable)) : null;
         const weight = Number.isFinite(snapped) && snapped > 0 ? snapped : null;
         const repTarget = Number.isFinite(target?.reps) ? Math.max(reps[0], Math.min(reps[1], Math.round(target.reps))) : workReps;
-        targets.push({ kind: 'work', weight, reps: repTarget, repRange: reps, rir });
+        targets.push({ kind: 'work', weight, reps: repTarget, repRange: reps, rir:workingSetRirRange(rir,i,count,cell.effortProfile,role,cell.ownership?.rir==='user') });
     }
     return targets;
 }
@@ -113,7 +115,7 @@ export function reconcilePendingRepTargets(sets, cell) {
     let changed = false;
     const out = sets.map(s => {
         const prescriptionOwned = s?.valueOwner != null ? s.valueOwner === 'prescription' : s?.auto === true;
-        if (!s || s.done || s.warm || s.sub || (s.target?.nextAction === 'percentage' && cell.ownership?.reps !== 'user') || !prescriptionOwned)
+        if (!s || s.done || s.warm || s.sub || s.target?.decisionTrace?.mixedLoad || s.target?.decisionTrace?.mixedLoadReference || (s.target?.nextAction === 'percentage' && cell.ownership?.reps !== 'user') || !prescriptionOwned)
             return s;
         const r = Number(s.reps);
         const reps = String(s.reps ?? '').trim() && Number.isFinite(r)
@@ -157,6 +159,8 @@ export function reconcileSurplusWorkingRows(sets, fresh) {
                 && (i === 0 || trace.workingSetIndex > work[i - 1].target.decisionTrace.workingSetIndex);
         });
     if (verified) return sets;
+    // A damaged mixed-load cohort is not authorization to discard a row.
+    if (work.some(row=>row.target?.decisionTrace?.mixedLoad||row.target?.decisionTrace?.mixedLoadReference)) return sets;
     const count = freshCount;
     let ordinal = 0;
     const kept = sets.filter(s => {
@@ -203,6 +207,7 @@ export function refreshPendingSetTargets(sets, fresh) {
     const out = sets.map(s => {
         if (!s || s.warm || s.sub || s.added) return s;
         const index = ordinal++;
+        if (s.target?.decisionTrace?.mixedLoad||s.target?.decisionTrace?.mixedLoadReference) return s;
         const repaired = repairUnearnedIssuedIncrease(s, index);
         if (repaired !== s) { changed = true; return repaired; }
         const target = work[index];
@@ -234,4 +239,71 @@ export function customProgramProgressionStyle(exercise, cell, requestedStyle, co
         requestedStyle, experience: config.experience,
         blockWeeks: config.weeks, prescription: { reps: numberPair(cell?.reps, [8,12], 1) }
     }).style;
+}
+
+export function buildApprovedTopBackoffPreview({scheme,approval,context,loadAtOrBelow}) {
+    if(scheme?.schemaVersion!==1||scheme.kind!=='top_backoff'||!Array.isArray(scheme.groups)||scheme.groups.length!==2
+        ||!Number.isInteger(scheme.workingSets)||scheme.workingSets<3||scheme.workingSets>6
+        ||!approval||approval.approved!==true||!context||context.existingSetTargets||context.userOwned||context.percentageLoading
+        ||!['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack'].includes(context.loadingMode)
+        ||typeof loadAtOrBelow!=='function')return null;
+    const fields=['programId','dayId','exerciseId','weekIndex','machineInstanceId','gymId','unit','slot','occurrenceId','loadingMode'];
+    if(fields.some(k=>context[k]==null||context[k]===''||approval[k]!==context[k])||!['lb','kg'].includes(context.unit)
+        ||!Number.isInteger(context.weekIndex)||context.weekIndex<1||!Number.isInteger(context.slot)||context.slot<0)return null;
+    const [top,back]=scheme.groups;
+    if(top.kind!=='top'||top.count!==1||back.kind!=='backoff'||back.count!==scheme.workingSets-1)return null;
+    const validBand=(r,lo,hi)=>Array.isArray(r)&&r.length===2&&r.every(Number.isInteger)&&r[0]>=lo&&r[1]>=r[0]&&r[1]<=hi;
+    if(!scheme.groups.every(g=>validBand(g.reps,1,12)&&validBand(g.rir,1,5)))return null;
+    const {topLoad,backoffLoad}=approval;
+    if(!Number.isFinite(topLoad)||!Number.isFinite(backoffLoad)||topLoad<=0||backoffLoad<=0||backoffLoad>=topLoad
+        ||loadAtOrBelow(topLoad)!==topLoad||loadAtOrBelow(backoffLoad)!==backoffLoad)return null;
+    return {previewOnly:true,mayIssueWorkout:false,scheme:'top_backoff_v1',scope:Object.fromEntries(fields.map(k=>[k,context[k]])),targets:scheme.groups.flatMap(g=>Array.from({length:g.count},()=>({
+        kind:'work',group:g.kind,weight:g.kind==='top'?topLoad:backoffLoad,reps:g.reps[0],repRange:[...g.reps],rir:[...g.rir]
+    }))).map((row,setIndex)=>({...row,setIndex}))};
+}
+
+export function assessMixedLoadResume({scope,receipt,preview,rows}) {
+    const refuse=reason=>({status:'review',reason,mayRegenerate:false,rows});
+    const verified=validateMixedLoadReceipt({scope,receipt,preview});
+    if(!verified||!Array.isArray(rows))return refuse('unverified_receipt');
+    const {fields,targets}=verified;
+    const work=rows.filter(r=>r&&!r.warm&&!r.sub&&!r.added);
+    if(work.length!==targets.length||new Set(work.map(r=>r.workingSetIndex)).size!==work.length)return refuse('missing_or_duplicate_positions');
+    for(const r of work){if(!Number.isInteger(r.workingSetIndex))return refuse('invalid_position');const t=targets[r.workingSetIndex];if(!t||r.schemeGroup!==t.group||fields.some(k=>r.issuedScope?.[k]!==scope[k])||r.issuedWeight!==t.weight||JSON.stringify(r.issuedRepRange)!==JSON.stringify(t.repRange)||JSON.stringify(r.issuedRir)!==JSON.stringify(t.rir))return refuse('mismatched_issued_target');}
+    return {status:'preserve',reason:'verified_issued_targets',mayRegenerate:false,rows};
+}
+
+// Live row traces own the approved work-set cohort. Reconstruct one receipt at
+// Finish from all issued rows (including uncompleted positions); never infer
+// a group from the observed weights or the mutable current Plan.
+export function issuedMixedLoadReceipt(rows, scope) {
+    if (!Array.isArray(rows)) return null;
+    const work=rows.filter(r=>r&&!r.warm&&!r.sub&&!r.added);
+    if (rows.some(r=>r?.sub||r?.added)) return null;
+    const first=work[0]?.target?.decisionTrace;
+    const meta=first?.mixedLoad;
+    if (!meta || !scope || !Number.isFinite(meta.restSeconds) || meta.restSeconds<180
+        || !Array.isArray(meta.baseReps)||!Array.isArray(meta.baseRir)
+        || meta.baseReps.length!==2||meta.baseRir.length!==2
+        || !meta.baseReps.every(Number.isInteger)||!meta.baseRir.every(Number.isInteger)
+        || meta.baseReps[0]<1||meta.baseReps[1]<meta.baseReps[0]
+        || meta.baseRir[0]<0||meta.baseRir[1]<meta.baseRir[0]||meta.baseRir[1]>6) return null;
+    const fullScope={...scope,loadingMode:meta.loadingMode};
+    const targets=work.map((row,i)=>{const trace=row.target?.decisionTrace;return {
+        kind:'work',setIndex:i,group:trace?.mixedLoad?.group,weight:trace?.target?.load,
+        reps:trace?.target?.reps,repRange:trace?.target?.repRange,rir:trace?.target?.rirRange};});
+    const receipt={schemaVersion:1,kind:'top_backoff_v1',approvalVerified:true,issuedRepTargets:true,...fullScope,targets,
+        restSeconds:meta.restSeconds,baseReps:meta.baseReps,baseRir:meta.baseRir,progressionStyle:meta.progressionStyle};
+    const verified=validateMixedLoadReceipt({scope:fullScope,receipt,preview:mixedLoadReceiptPreview(receipt)});
+    if(!verified||work.some((row,i)=>{
+        const trace=row.target?.decisionTrace,t=targets[i],m=trace?.mixedLoad;
+        return !mixedLoadTraceMatches(trace,fullScope,t,work.length)
+            || m.restSeconds!==meta.restSeconds || m.progressionStyle!==meta.progressionStyle
+            || JSON.stringify(m.baseReps)!==JSON.stringify(meta.baseReps)||JSON.stringify(m.baseRir)!==JSON.stringify(meta.baseRir)
+            || t.repRange[0]<meta.baseReps[0]||t.repRange[1]>meta.baseReps[1]||t.rir[0]<meta.baseRir[0]
+            || JSON.stringify(numberPair(row.target?.reps,null,1))!==JSON.stringify(t.repRange)
+            || JSON.stringify(numberPair(row.target?.rir,null))!==JSON.stringify(t.rir)
+            || (row.machineInstanceId!=null&&row.machineInstanceId!==fullScope.machineInstanceId);
+    }))return null;
+    return receipt;
 }

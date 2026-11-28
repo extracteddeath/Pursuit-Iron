@@ -168,8 +168,12 @@ console.log('PASS M307 prioritized back: independent width/thickness scoring wit
  assert.equal(neglected.weakestFocusedPercent,100,'Ordinary chest is not an explicit specialization');
  const recovered=scoreRegionalCarryover(before,{chest:4.5,quads:10,hamstrings:10},
    {chest:'normal',quads:'normal',hamstrings:'normal'},prescription);
- assert.equal(recovered.weakestSupportingPercent,100,
-   'Beneath-strength-target retention is rewarded until its phase-bounded useful target');
+ assert.equal(recovered.weakestSupportingPercent,90,
+   '4.5 of a 5-set continuity preference remains a visible shortfall, not a hard failure');
+ const fullyRetained=scoreRegionalCarryover(before,{chest:5,quads:10,hamstrings:10},
+   {chest:'normal',quads:'normal',hamstrings:'normal'},prescription);
+ assert.equal(fullyRetained.weakestSupportingPercent,100,
+   'Half of the previously productive normal-region dose meets this bounded preference');
  const reduced=scoreRegionalCarryover(before,{chest:0,quads:10,hamstrings:10},
    {chest:'maintenance',quads:'normal',hamstrings:'normal'},prescription);
  assert.equal(reduced.weakestSupportingPercent,100,

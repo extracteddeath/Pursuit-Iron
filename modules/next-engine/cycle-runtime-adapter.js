@@ -1,3 +1,5 @@
+import { loadingInventoryInUnit } from './loading.js';
+import { sequenceSessionExercises } from './realizer-sequence.js';
 import { auditProgram } from './arbiter.js';
 import { SUPPORTED_SPLIT_FAMILIES, splitSupportsTrainingDays } from './topology.js';
 import { createExerciseMap } from './exercise-db.js';
@@ -6,7 +8,7 @@ import { createEngineContext, createTransactionalEvaluator, auditVector, compare
 import { createTrainingSetEvents } from './events.js';
 import { deriveMuscleLedger } from './ledgers.js';
 import { phasePolicyFor, phaseLabel } from './phase-policy.js';
-import { normalizeRequest, createMusclePrescriptions } from './prescription.js';
+import { normalizeRequest, createMusclePrescriptions, createStrengthClaims, selectStrengthClaimsForCapacity } from './prescription.js';
 import { estimateSessionMinutes, repsForPhase, restForExercise, rirForPhase } from './realizer.js';
 import { progressionInstruction, selectProgressionStyle, continuationProgressionStyle } from './progression-style.js';
 import { blocksForCycleTemplate, cycleTemplates, goalForCycleTemplate } from './simulation.js';
@@ -14,10 +16,10 @@ import { transitionProgramPhase } from './phase-transition.js';
 import { historyDecision, withProgramExplainability } from './explainability.js';
 import { analyzeShellHistoryForNextEngine, carryForwardAvoidedExercises } from './workout-history-adapter.js';
 import { requestWithAthleteResponse } from './athlete-response.js';
-import { shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError } from './app-shell-adapter.js';
-import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity } from './volume-repair.js';
+import { shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
+import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets } from './volume-repair.js';
 import { firstPassingCapacityProgram } from './capacity-generation.js';
-import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicMevLedger } from './public-mev.js';
+import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicMevLedger, strengthRegionalCarryoverTarget } from './public-mev.js';
 const phaseGoal = (phase) => phase === 'hypertrophy_accumulation' ? 'hypertrophy' :
     (phase === 'strength_accumulation' || phase === 'intensification' || phase === 'peak') ? 'strength' : 'both';
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -27,8 +29,30 @@ function retargetStatic(previous, request, target, blockWeeks = 6) {
     const targetPolicy = phasePolicyFor(target);
     const context = createEngineContext(normalized);
     const exerciseMap = context.exerciseMap;
+    // Locked movement identities do not lock training roles.
+    const promotions = new Map();
+    const claims = selectStrengthClaimsForCapacity(normalized, createStrengthClaims(normalized, target));
+    for (const lift of new Set(claims.map(c=>c.lift))) {
+        const required=claims.filter(c=>c.lift===lift && c.required).length;
+        const counts=session=>session.exercises.some(ex=>['primary_strength','secondary_strength'].includes(ex.role) && (exerciseMap.get(ex.exerciseId)?.liftSpecificity?.[lift]??0)>.45);
+        let remaining=required-previous.sessions.filter(counts).length;
+        if (remaining<=0) continue;
+        const candidates=previous.sessions.filter(session=>!counts(session)).flatMap(session=>session.exercises.map((ex,index)=>({session,ex,index,def:exerciseMap.get(ex.exerciseId)})))
+            .filter(({session,ex,index,def})=>!['primary_strength','secondary_strength','specialization'].includes(ex.role) && !promotions.has(`${session.id}:${index}`) && (def?.liftSpecificity?.[lift]??0)>.45)
+            .sort((a,b)=> (b.def.liftSpecificity[lift]-a.def.liftSpecificity[lift]) || a.session.estimatedMinutes-b.session.estimatedMinutes);
+        const used=new Set();
+        for (const candidate of candidates) {
+            if(remaining<=0) break;
+            if(used.has(candidate.session.id)) continue;
+            used.add(candidate.session.id);
+            promotions.set(`${candidate.session.id}:${candidate.index}`,required===remaining?'primary_strength':'secondary_strength');
+            remaining--;
+        }
+    }
     const sessions = previous.sessions.map(session => {
-        const exercises = session.exercises.map(ex => {
+        const exercises = session.exercises.map((original,index) => {
+            const role=promotions.get(`${session.id}:${index}`);
+            const ex=role?{...original,role,advancedTechnique:undefined}:original;
             const def = exerciseMap.get(ex.exerciseId);
             if (!def)
                 throw new NextShellAdapterError('NEXT_CYCLE_STATIC_UNKNOWN_EXERCISE', `Cannot retarget unknown exercise ${ex.exerciseId}.`);
@@ -225,7 +249,7 @@ export function requestForBlock(baseRequest, baseConfig, spec, legacyExercises =
         const explicit = request.goal.liftFrequency ?? {};
         const targets = { bench_press: 2, back_squat: 2, deadlift: 1 };
         const practice = Object.fromEntries(Object.entries(targets)
-            .filter(([lift]) => available[lift] != null)
+            .filter(([lift]) => available[lift] != null && available[lift] !== 'maintenance')
             .map(([lift, frequency]) => [lift, explicit[lift] ?? frequency]));
         request.goal.liftFrequency = { ...explicit, ...practice };
         request.preferences = { ...request.preferences,
@@ -244,8 +268,11 @@ export function requestForBlock(baseRequest, baseConfig, spec, legacyExercises =
     request.preferences = { ...request.preferences,
         ...(spec.split ? { lockedSplit: spec.split, preferredSplit: spec.split } : {}) };
     if (spec.priorityLift) {
+        if (request.goal.explicitStrengthSelection === true &&
+            (!request.goal.liftPriorities?.[spec.priorityLift] || request.goal.liftPriorities[spec.priorityLift] === 'maintenance'))
+            throw new NextShellAdapterError('NEXT_CYCLE_EXCLUDED_LIFT', 'This block requests an excluded strength lift. Change the athlete strength preferences or the block focus.');
         request.goal.liftPriorities = { ...(request.goal.liftPriorities ?? {}), [spec.priorityLift]: 'primary' };
-        request.goal.liftFrequency = { [spec.priorityLift]: spec.frequency };
+        request.goal.liftFrequency = { ...(request.goal.liftFrequency ?? {}), [spec.priorityLift]: spec.frequency };
     } else if (!Object.keys(request.goal.liftFrequency ?? {}).length) {
         // This request is cloned from the cycle's original athlete input, not
         // the previous phase. Retain explicit athlete lift-frequency choices;
@@ -253,6 +280,25 @@ export function requestForBlock(baseRequest, baseConfig, spec, legacyExercises =
         delete request.goal.liftFrequency;
     }
     return request;
+}
+// Existing generated programs can predate the inferred two-exposure hybrid
+// defaults. If the athlete expressly locks that existing roster, distinguish
+// an inferred recommendation from a literal requested frequency. Preserve at
+// least one exposure for each selected lift; explicitly selected practice is
+// never lowered. Newly generated locked rosters use entry reservation instead.
+function requestForLockedConversion(request, baseRequest, previous, spec) {
+    if (spec?.priorityLift || baseRequest.goal?.explicitStrengthSelection || !request.preferences?.powerbuildingInclineVolume) return request;
+    const catalog=createExerciseMap(request.customExercises);
+    const frequency={...request.goal.liftFrequency}, limits=[];
+    for (const [lift, desired] of Object.entries(frequency)) {
+        if (baseRequest.goal?.liftFrequency?.[lift]!=null) continue;
+        const available=previous.sessions.filter(s=>s.exercises.some(e=>(catalog.get(e.exerciseId)?.liftSpecificity?.[lift]??0)>.45)).length;
+        if (available>0 && available<desired) {
+            frequency[lift]=available;
+            limits.push({lift,recommended:desired,lockedRoster:available,reason:'existing_exercise_roster_locked'});
+        }
+    }
+    return limits.length?{...request,goal:{...request.goal,liftFrequency:frequency,lockedRosterPracticeLimits:limits}}:request;
 }
 function checkRequestedPractice(program, spec, request) {
     if (!spec?.priorityLift) return;
@@ -266,22 +312,8 @@ function checkRequestedPractice(program, spec, request) {
 }
 const totalSets = program => program.sessions.reduce((n, session) =>
     n + session.exercises.reduce((sets, ex) => sets + (Number(ex.sets) || 0), 0), 0);
-// Strength accumulation retains productive work; it is not a peak/taper. An
-// already-large hypertrophy week may reduce fatigue, but never silently lose
-// half its working sets. Return a typed refusal when the approved session
-// duration/equipment constraints cannot safely support this continuity.
-export function strengthEntryMinimumSets(previousSets) {
-    if (!Number.isFinite(previousSets) || previousSets < 16) return 0;
-    // Moderate hypertrophy sources preserve >=70% across the strength
-    // transition. High-capacity weeks (68+ working sets) may not fit that
-    // proportion with strength-specific rest in the same approved session.
-    // Preserve >50% for 68–89 sets; truly exceptional weeks (90+ sets) may
-    // keep exactly 50% when the verified session limits cannot fit more.
-    // Peak is an explicit taper with a separate policy.
-    return previousSets >= 90 ? Math.ceil(previousSets * .5)
-        : previousSets >= 68 ? Math.floor(previousSets * .5) + 1
-        : Math.ceil(previousSets * .7);
-}
+// Compatibility export; the same policy now owns repair and verification.
+export { strengthEntryMinimumSets } from './volume-repair.js';
 // Split search adds a concrete split to every candidate, including the original split.
 // That is not itself a structural change. A roster-locked volume rescue is valid
 // when the executable schedule still matches and no new lift-frequency intent was
@@ -403,8 +435,10 @@ function protectStrengthEntry(previous, next, spec, request) {
                 return locked;
         } catch { /* The normal refusal below gives a useful adjustment route. */ }
     }
-    throw new NextShellAdapterError('NEXT_CYCLE_STRENGTH_VOLUME_CLIFF',
-        `Strength would fall from ${before} to ${totalSets(next)} weekly working sets. This is too large a reduction for a normal accumulation block. Change split or session capacity; a taper-sized drop belongs in Peak, not Strength.`);
+    // The engine-base set count is only an estimate. The actual work-week
+    // continuity check must run after shell projection and dose repair, also
+    // for fixed splits. Never certify this provisional candidate here.
+    return next;
 }
 // Automatic cycle topology is separate from exercise adaptation. Preserve explicit
 // block overrides, training days, session limits, equipment and athlete restrictions.
@@ -450,12 +484,8 @@ export function scoreRegionalCarryover(prior, current, musclePriorities, prescri
         // score perfect carryover solely by meeting reduced strength targets.
         // This is ranking-only, still bounded by previous productive dose and
         // never a hard requirement to add sets beyond session/recovery limits.
-        const backFraction = muscle === 'back' ? (focused ? .6 : .5) : 1;
-        const preferred = (Number(prescription?.preferred) || 0) * backFraction;
-        // Compare to *both* the previous dose and the phase's useful target.
-        // Very high hypertrophy volumes must not become an obligation in strength.
-        const target = Math.min(before * (focused ? .6 : .45), preferred);
-        if (target < .25) continue;
+        const target = strengthRegionalCarryoverTarget(region, before, prescription, priority);
+        if (target <= 0) continue;
         const weight = priority === 'primary' ? 3 : priority === 'specialization' ? 2.6
             : priority === 'high' ? 1.9 : 1;
         const actual = Math.max(0, Number(current?.[region]) || 0);
@@ -589,6 +619,11 @@ export function describeRealizedCycleQuality(program, legacyExercises = [], sele
             throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_WEEK_MISSING',
                 `The saved cycle has incomplete executable prescriptions in week ${week}.`);
         const practice = countSpecificLiftPractice(snapshot.sessions, catalog);
+        const missingPractice = ['strength_accumulation','intensification','peak','mixed_accumulation'].includes(phase)
+            ? Object.entries(request.goal.liftFrequency ?? {}).filter(([lift,n]) => (practice[lift] ?? 0) < n) : [];
+        if (missingPractice.length)
+            throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_LIFT_FREQUENCY',
+                'Saved week ' + week + ' misses requested strength practice: ' + missingPractice.map(([lift,n])=>lift+' '+(practice[lift]??0)+'/'+n).join(', '));
         const liftQuality = scoreLiftPractice(practice, request.goal.liftPriorities,
             request.goal.liftFrequency, phase);
         const coverage = scoreMuscleTargetCoverage(snapshot.muscleLedger,
@@ -673,6 +708,21 @@ export function describeRegionalWorkingWeekChange(previousProgram, currentProgra
         weeklyPercentChange: percentChange(previousWeeklySets, currentWeeklySets), regions,
         focusedVolumeReductions };
 }
+function finalizeStrengthContinuity(previous, program, legacyExercises, priorSnapshot = null) {
+    if (program?.nextEngine?.program?.phase !== 'strength_accumulation'
+        || (!priorSnapshot && previous?.nextEngine?.program?.phase !== 'hypertrophy_accumulation')) return program;
+    const before = priorSnapshot ?? captureShellVolumeSnapshot(previous,
+        Math.max(1, Number(previous.config?.weeks ?? previous.weeks) || 1), legacyExercises);
+    if (!before || before.missing) throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_PRIOR_MISSING',
+        'The preceding block has incomplete executable prescriptions.');
+    const previousSets = before.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
+    const repaired = preserveStrengthWeekContinuity(previous, program, legacyExercises, before);
+    const actual = describeRealizedCycleQuality(repaired, legacyExercises);
+    const cliff = findStrengthVolumeCliff(previousSets, actual.weeks);
+    if (cliff) throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
+        `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`);
+    return repaired;
+}
 function attachWorkingWeekTransition(previousProgram, currentProgram, decision, legacyExercises) {
     if (previousProgram?.nextEngine?.program?.phase !== 'hypertrophy_accumulation'
         || currentProgram?.nextEngine?.program?.phase !== 'strength_accumulation'
@@ -753,14 +803,17 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
             `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`);
     const normalized = normalizeRequest(request);
-    const carryover = scoreRegionalCarryover(preceding.regions, first.regionalSets,
-        normalized.goal.musclePriorities, createMusclePrescriptions(normalized, next.phase));
+    const carryovers = realized.weeks.map(week=>({week:week.week,...scoreRegionalCarryover(preceding.regions, week.regionalSets,
+        normalized.goal.musclePriorities, createMusclePrescriptions(normalized, next.phase))}));
+    const carryover = carryovers.reduce((a,b)=>b.percent<a.percent?b:a);
+    const weakestFocused = Math.min(...carryovers.map(c=>c.weakestFocusedPercent));
+    const weakestSupporting = Math.min(...carryovers.map(c=>c.weakestSupportingPercent));
     delta += 15 * (carryover.percent - (quality.regionalCarryoverPercent ?? 100)) / 100
-        + 12 * (carryover.weakestFocusedPercent - (quality.weakestFocusedRegionCoveragePercent ?? 100)) / 100
-        + 5 * (carryover.weakestSupportingPercent - (quality.weakestSupportingRegionCoveragePercent ?? 100)) / 100;
+        + 12 * (weakestFocused - (quality.weakestFocusedRegionCoveragePercent ?? 100)) / 100
+        + 5 * (weakestSupporting - (quality.weakestSupportingRegionCoveragePercent ?? 100)) / 100;
     const finalScore = Math.round((quality.score + delta) * 100) / 100;
     return { score: finalScore, baseScore: quality.score,
-        ...worst, executableCarryover: carryover.percent,
+        ...worst, executableCarryover: carryover.percent, executableCarryoverWeek: carryover.week,
         firstWeekSets: first.weeklySets, lastWeekSets: last.weeklySets };
 }
 function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realizedContext = null) {
@@ -859,7 +912,8 @@ function attachBlockContext(legacy, next, request, baseRequest, ctx) {
         cycleTemplate: clone(ctx)
     };
     legacy.blockLabel = ctx.label;
-    legacy.blockNote = ctx.note || '';
+    const limits=request.goal?.lockedRosterPracticeLimits??[];
+    legacy.blockNote = [ctx.note, ...limits.map(x=>`${x.lift.replaceAll('_',' ')}: ${x.lockedRoster} weekly exposure(s) with your locked exercise roster; ${x.recommended} recommended. Enable exercise adaptation to add practice.`)].filter(Boolean).join(' ');
     legacy.cycleIndex = ctx.blockIndex;
     return legacy;
 }
@@ -936,7 +990,119 @@ export function repeatCycleOptions(cycle) {
         adaptTrainingSplit: !!(snapshot.adaptTrainingSplit ?? cycle.adaptTrainingSplit)
     };
 }
+// A running round has immutable authored settings. Edits are explicit, next-round
+// preferences, never mutations of issued programs, previews or historical records.
+export function autoCoachNextRoundSettings(cycle) {
+    const snap = cycle?.nextEngineCycle;
+    if (snap?.autoCoach?.version !== 1 || !snap.baseConfig)
+        throw new NextShellAdapterError('NEXT_AUTO_COACH_SETTINGS','This is not an Auto Coach cycle.');
+    const cfg = snap.baseConfig;
+    return clone(snap.pendingPreferences ?? {
+        goal:cfg.goal, days:Number(cfg.days), split:cfg.split, session:cfg.session,
+        focus:cfg.focus ?? (cfg.focusList ?? []).reduce((out,k)=>({...out,[k]:(out[k]??0)+1}),{}), reduce:cfg.reduce ?? [], strengthPreferences:cfg.strengthPreferences ?? null,
+        adaptTrainingSplit:!!snap.adaptTrainingSplit
+    });
+}
+function autoCoachEditedRequest(cycle, input, legacyExercises) {
+    const snap=cycle.nextEngineCycle;
+    const invalid=message=>{throw new NextShellAdapterError('NEXT_AUTO_COACH_SETTINGS',message);};
+    if (!input || typeof input!=='object' || Array.isArray(input)) invalid('Choose valid next-round settings.');
+    const {goal,days,split,session,focus,reduce,strengthPreferences,adaptTrainingSplit}=input;
+    if (!['hypertrophy','strength','both'].includes(goal) || !Number.isInteger(days) || days<2 || days>6
+        || !SUPPORTED_SPLIT_FAMILIES.includes(split) || !splitSupportsTrainingDays(split,days)
+        || !['s20','s40','s60','s90','s120','s120p'].includes(session) || typeof adaptTrainingSplit!=='boolean')
+        invalid('Choose a compatible goal, weekly split, training frequency and session length.');
+    if (!focus || typeof focus!=='object' || Array.isArray(focus) || Object.entries(focus).some(([k,v])=>!muscleId(k)||!Number.isInteger(v)||v<0||v>2)
+        || Object.values(focus).reduce((a,b)=>a+b,0)>5 || !Array.isArray(reduce) || reduce.some(k=>!muscleId(k)))
+        invalid('Use at most five valid muscle focus points.');
+    const strengths=goal==='hypertrophy'?null:strengthPreferences ?? null;
+    if (strengths!==null && (typeof strengths!=='object'||Array.isArray(strengths)||!Object.values(strengths).some(row=>row?.priority && row.priority!=='excluded')))
+        invalid('Select at least one strength target or let Auto Coach choose.');
+    const settings=clone({goal,days,split,session,focus,reduce:[...new Set(reduce)].filter(k=>!focus[k]),strengthPreferences:strengths,adaptTrainingSplit});
+    const config={...snap.baseConfig,...settings,focusList:Object.entries(settings.focus).flatMap(([k,v])=>Array(v).fill(k)),cycleAdaptSplit:adaptTrainingSplit};
+    delete config.adaptTrainingSplit;
+    if(!strengths) delete config.strengthPreferences;
+    const generated=shellConfigToNextRequest(config,[],legacyExercises,snap.baseRequest.seed);
+    // Reuse the saved physical equipment and all previous avoidance restrictions.
+    // Only fields owned by the preference editor change; no load recalibration.
+    const preferences={...snap.baseRequest.preferences,...generated.preferences};
+    if(!strengths) delete preferences.preferredStrengthVariants;
+    preferences.avoidedExercises=[...new Set([...(snap.baseRequest.preferences?.avoidedExercises??[]),...(generated.preferences.avoidedExercises??[])])];
+    const request={...snap.baseRequest,goal:generated.goal,schedule:generated.schedule,preferences};
+    normalizeRequest(request);
+    return {settings,config,request};
+}
+export function queueAutoCoachNextRoundSettings(cycle,input,legacyExercises) {
+    if(cycle?.nextEngineCycle?.autoCoach?.version!==1 || cycle.done || cycle.onComplete!=='loop')
+        throw new NextShellAdapterError('NEXT_AUTO_COACH_SETTINGS','Only a running Auto Coach round can be edited.');
+    const snap=cycle.nextEngineCycle;
+    // null clears the explicitly queued edit; preserve the original baseline.
+    if(input===null) {const {pendingPreferences,...rest}=snap;return {...cycle,nextEngineCycle:rest};}
+    const {settings}=autoCoachEditedRequest(cycle,input,legacyExercises);
+    return {...cycle,nextEngineCycle:{...snap,pendingPreferences:settings}};
+}
+// Auto Coach is a mode of the existing cycle engine, not an alternate
+// generator. Each round keeps a finite preview and archives its completed
+// predecessor. Only the requested goal and training age select the plan.
+function autoCoachPlan(config, round) {
+    if (!['hypertrophy','strength','both'].includes(config?.goal))
+        throw new NextShellAdapterError('NEXT_AUTO_COACH_GOAL', 'Choose a training goal before starting Auto Coach.');
+    const novice = ['none','beginner'].includes(config.experience);
+    if (config.goal === 'hypertrophy') return { templateId:'hypertrophy_spec' };
+    if (config.goal === 'strength') return novice ? { templateId:'custom', blocks:[
+        {phase:'strength_accumulation',weeks:4,label:'Strength Base'},
+        {phase:'strength_accumulation',weeks:4,label:'Strength Progress'}
+    ] } : { templateId:'strength_peak' };
+    if (novice) return { templateId:'custom', blocks:[
+        {phase:round===1?'foundation':'hypertrophy_accumulation',weeks:4},
+        {phase:'mixed_accumulation',weeks:4}
+    ] };
+    return { templateId:'powerbuilding' };
+}
+// A one-set accessory in the base plan can become two sets in a later
+// executable week. Sequence fresh Auto Coach blocks before assigning shell
+// slot identities, then audit the actual saved weeks after all dose repairs.
+function sequenceAutoCoachBlock(program, request) {
+    const normalized = normalizeRequest(request);
+    const map = createExerciseMap(normalized.customExercises);
+    const sessions = program.sessions.map(s => sequenceSessionExercises(s, map));
+    const events = createTrainingSetEvents(sessions, normalized.customExercises);
+    const next = {...program,sessions,events,muscleLedger:deriveMuscleLedger(events)};
+    next.audit = auditProgram(next,normalized);
+    return next;
+}
+function assertAutoCoachWeeks(program, legacyExercises) {
+    const request=normalizeRequest(program.nextEngine.request);
+    for(let week=1;week<=program.config.weeks;week++) {
+        const view=captureShellVolumeSnapshot(program,week,legacyExercises);
+        if(!view||view.missing)throw new NextShellAdapterError('NEXT_GENERATED_WEEK_MISSING','Auto Coach has incomplete saved work-week prescriptions.');
+        const audit=auditProgram({...program.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},request);
+        if(audit.result!=='pass')throw new NextShellAdapterError('NEXT_GENERATED_WEEK_REJECTED',`Auto Coach week ${week} cannot meet the selected training requirements.`,{week,findings:audit.findings});
+    }
+    return program;
+}
+function buildAutoCoachCycle(options, continuation = null) {
+    const round = continuation ? continuation.cycle.nextEngineCycle.autoCoach.round + 1 : 1;
+    const plan = autoCoachPlan(options.config, round);
+    const config = {...options.config};
+    const days = Number(config.days);
+    if (!Number.isInteger(days) || days<2 || days>6)
+        throw new NextShellAdapterError('NEXT_AUTO_COACH_DAYS','Auto Coach needs 2–6 weekly training days.');
+    const selectEntrySplit = !config.split || config.split==='auto';
+    if (selectEntrySplit) config.split='full_body'; // existing bounded topology optimizer ranks compatible candidates
+    if (!splitSupportsTrainingDays(config.split,days))
+        throw new NextShellAdapterError('NEXT_CYCLE_SPLIT_DAYS_INCOMPATIBLE','The selected split cannot be scheduled on those days.');
+    const built = generateCycleCore({...options,...plan,config,adaptBetweenBlocks:true,
+        adaptTrainingSplit:options.adaptTrainingSplit===true,selectEntrySplit,autoCoachMode:true},continuation);
+    built.cycle.onComplete='loop';
+    built.cycle.nextEngineCycle.autoCoach={version:1,round,goal:config.goal};
+    if(continuation) built.cycle.continuedFrom=continuation.cycle.id;
+    return built;
+}
 export function generateNextCycleForShell(options) {
+    return options.templateId==='auto_coach' ? buildAutoCoachCycle(options) : generateCycleCore(options);
+}
+function generateCycleCore(options, continuation = null) {
     const templateId = options.templateId;
     const isCustom = templateId === 'custom';
     const template = isCustom ? { id: 'custom', name: 'Custom cycle' } : cycleTemplates().find(t => t.id === templateId);
@@ -952,7 +1118,9 @@ export function generateNextCycleForShell(options) {
         : goalForCycleTemplate(templateId);
     const seed = (options.seed ?? Math.max(1, Math.floor(Date.now() % 2147483647))) >>> 0;
     const cid = (options.makeId ?? (() => `next-cycle-${Math.random().toString(36).slice(2, 10)}`))();
-    let baseRequest = shellConfigToNextRequest({ ...options.config, goal: goal === 'mixed' ? 'both' : goal }, options.banned ?? [], options.legacyExercises, seed);
+    let baseRequest = continuation
+        ? {...clone(continuation.cycle.nextEngineCycle.baseRequest),seed}
+        : shellConfigToNextRequest({ ...options.config, goal: goal === 'mixed' ? 'both' : goal }, options.banned ?? [], options.legacyExercises, seed);
     baseRequest.goal = { ...baseRequest.goal, type: goal };
 
     // An existing custom program is a REAL source for the very first
@@ -977,8 +1145,36 @@ export function generateNextCycleForShell(options) {
     // already proves buildability with capacity-aware generation; bypassing it here made valid
     // 60–90 minute Full Body cycles fail even though the equivalent single program passed.
     const entrySpec = specs[0];
-    const entrySelection = chooseOptimizedCycleBlock(entrySpec, options.config, !!options.adaptTrainingSplit, candidateSpec => {
+    // Carry the actual completed block through the normal history-driven
+    // transition at rollover. Its issued prescriptions and historical identity
+    // remain immutable; the new entry receives a new program ID.
+    let adaptedEntry = null;
+    if (continuation) {
+        const sourceCycle={...continuation.cycle,nextEngineCycle:{...continuation.cycle.nextEngineCycle,baseRequest,baseConfig:options.config}};
+        adaptedEntry=buildAdaptedBlock(continuation.current,sourceCycle,entrySpec.phase,entrySpec.weeks,entrySpec.label,continuation.analysis,options.legacyExercises,options.makeId,undefined,entrySpec);
+    }
+    const entrySelection = adaptedEntry ? {
+        next:adaptedEntry.nextEngine.program,request:adaptedEntry.nextEngine.request,
+        spec:{...entrySpec,split:adaptedEntry.config.split},decision:adaptedEntry.nextEngine.cycleTemplate.splitDecision,
+        entryAttempt:{adjusted:false}
+    } : chooseOptimizedCycleBlock(entrySpec, options.config, !!(options.adaptTrainingSplit || options.selectEntrySplit), candidateSpec => {
         const request = requestForBlock(baseRequest, options.config, candidateSpec, options.legacyExercises);
+        // Reserve later required lift slots before locking a new roster.
+        if (!options.adaptBetweenBlocks && !options.adaptTrainingSplit) {
+            const frequency={...request.goal.liftFrequency};
+            const priorities={...request.goal.liftPriorities};
+            for (const future of specs.slice(1)) {
+                if (changesWeek(future)) break;
+                const later=normalizeRequest(requestForBlock(baseRequest,options.config,future,options.legacyExercises));
+                const claims=selectStrengthClaimsForCapacity(later,createStrengthClaims(later,future.phase));
+                for (const lift of new Set(claims.filter(c=>c.required).map(c=>c.lift))) {
+                    if (request.goal.explicitStrengthSelection===true && (!priorities[lift] || priorities[lift]==='maintenance')) continue;
+                    frequency[lift]=Math.max(frequency[lift]??0,claims.filter(c=>c.required&&c.lift===lift).length);
+                    if(!priorities[lift]) priorities[lift]='normal';
+                }
+            }
+            if(Object.keys(frequency).length) request.goal={...request.goal,liftFrequency:frequency,liftPriorities:priorities};
+        }
         const sourceContinuity = sourceHasVariety &&
             candidateSpec.phase === 'strength_accumulation';
         const exerciseMap = sourceContinuity ? createExerciseMap(request.customExercises) : null;
@@ -1012,6 +1208,14 @@ export function generateNextCycleForShell(options) {
         return { next: attempt.result.program, request: attempt.request, previous: null, entryAttempt: attempt };
     }, options.previousShell ? { previousShell: options.previousShell, previousVolumeSnapshot: options.previousVolumeSnapshot, legacyExercises: options.legacyExercises } : null);
     const entryAttempt = entrySelection.entryAttempt;
+    // An automatically selected entry split becomes the immutable baseline for
+    // later blocks. Only an explicit between-block split-adaptation choice may
+    // change it, never alternating weekly structures.
+    if (options.selectEntrySplit) {
+        const split=entrySelection.next.split.family;
+        options={...options,config:{...options.config,split}};
+        baseRequest={...baseRequest,preferences:{...baseRequest.preferences,lockedSplit:split,preferredSplit:split}};
+    }
     const blocks = [], selectedSpecs = [], splitDecisions = [];
     let previous;
     for (let i = 0; i < specs.length; i++) {
@@ -1037,14 +1241,22 @@ export function generateNextCycleForShell(options) {
             previousVolumeSnapshot: i === 1 && options.replaceEntryWithPreviousShell ? options.previousVolumeSnapshot : null,
             legacyExercises: options.legacyExercises } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
+        if(options.autoCoachMode && !(i===0 && adaptedEntry))next=sequenceAutoCoachBlock(next,targetRequest);
         selectedSpecs.push(selectedSpec);
         splitDecisions.push(decision);
         if (next.audit.result !== 'pass')
             throw new NextShellAdapterError('NEXT_CYCLE_BLOCK_REJECTED', `Pursuit Engine ${next.engineVersion} rejected ${spec.label}.`, next.audit);
         const cfg = legacyBlockConfig(blockConfigForSpec(options.config, selectedSpec), spec.phase, spec.weeks, `${options.config.name || cycleTemplates().find(t => t.id === templateId)?.name || 'Training Cycle'} · ${spec.label}`);
-        let legacy = nextProgramToShellProgram(next, cfg, options.legacyExercises, options.makeId);
+        let legacy = i===0 && adaptedEntry ? adaptedEntry : nextProgramToShellProgram(next, cfg, options.legacyExercises, options.makeId);
         legacy.cycleId = cid;
-        attachBlockContext(legacy, next, targetRequest, baseRequest, { templateId, plannedIndex: i, blockIndex: i, label: spec.label, weeks: spec.weeks, phase: spec.phase, preview: i > 0, adaptBetweenBlocks: !!(options.adaptBetweenBlocks || changesWeek(selectedSpec)), splitDecision: decision });
+        attachBlockContext(legacy, next, targetRequest, baseRequest, { templateId, plannedIndex: i, blockIndex: i, label: spec.label, weeks: spec.weeks, phase: spec.phase, preview: i > 0, adaptBetweenBlocks: !!(options.adaptBetweenBlocks || changesWeek(selectedSpec)), splitDecision: decision,
+            ...(i===0 && continuation ? {adaptedFrom:continuation.current.id} : {}) });
+        if(i===0 && adaptedEntry) {
+            // Already finalized and audited by buildAdaptedBlock; no second
+            // projection/repair can replace the history-conditioned first block.
+            if(options.autoCoachMode)assertAutoCoachWeeks(legacy,options.legacyExercises);
+            blocks.push(legacy); previous=legacy.nextEngine.program; continue;
+        }
         // Static cycles lock exercise identity across blocks, but phase retargeting is complete
         // before the shell expands base sets into exact work-week cells. Reconcile those exact public
         // regional doses after materialization without adding, removing, or swapping any movement.
@@ -1069,14 +1281,17 @@ export function generateNextCycleForShell(options) {
                 afterOver: []
             };
         }
-        legacy = finalizeGeneratedShellVolume(legacy, options.legacyExercises);
+        legacy = spec.phase==='peak' && (options.adaptBetweenBlocks || changesWeek(selectedSpec))
+            ? finalizeFreshGeneratedProgram(legacy, options.legacyExercises)
+            : finalizeGeneratedShellVolume(legacy, options.legacyExercises);
         const usesAuthoredExit = i === 0 || i === 1 && options.replaceEntryWithPreviousShell;
         const precedingShell = usesAuthoredExit ? options.previousShell : blocks[i - 1];
         const precedingSnapshot = usesAuthoredExit ? options.previousVolumeSnapshot : null;
         if (precedingShell) legacy = rebalanceFocusedStrengthEntry(precedingShell, legacy, options.legacyExercises, precedingSnapshot);
-        if (decision?.realizedSelection) legacy = preserveStrengthWeekContinuity(precedingShell, legacy, options.legacyExercises, precedingSnapshot);
+        if (precedingShell || precedingSnapshot) legacy = finalizeStrengthContinuity(precedingShell, legacy, options.legacyExercises, precedingSnapshot);
         if (i > 0) attachWorkingWeekTransition(blocks[i - 1], legacy, decision, options.legacyExercises);
         attachRealizedCycleQuality(legacy, decision, options.legacyExercises);
+        if(options.autoCoachMode)assertAutoCoachWeeks(legacy,options.legacyExercises);
         blocks.push(legacy);
         previous = legacy.nextEngine.program;
     }
@@ -1182,7 +1397,9 @@ export function convertProgramToNextCycleForShell(options) {
     for (let i = 1; i < planned.length; i++) {
         const spec = planned[i];
         const chosen = chooseOptimizedCycleBlock(spec, baseConfig, !!options.adaptTrainingSplit, candidateSpec => {
-            const request = requestForBlock(baseRequest, baseConfig, candidateSpec, options.legacyExercises);
+            let request = requestForBlock(baseRequest, baseConfig, candidateSpec, options.legacyExercises);
+            if (!requiresExerciseRebuild(previous,candidateSpec,!!options.adaptBetweenBlocks,baseConfig))
+                request=requestForLockedConversion(request,baseRequest,previous,candidateSpec);
             const normalized = normalizeRequest(request);
             let next;
             if (requiresExerciseRebuild(previous, candidateSpec, !!options.adaptBetweenBlocks, baseConfig)) {
@@ -1221,9 +1438,11 @@ export function convertProgramToNextCycleForShell(options) {
             splitDecision: decision,
             convertedFromStandalone: true
         });
-        legacy = finalizeGeneratedShellVolume(legacy, options.legacyExercises);
+        legacy = spec.phase==='peak' && (options.adaptBetweenBlocks || changesWeek(selectedSpec))
+            ? finalizeFreshGeneratedProgram(legacy, options.legacyExercises)
+            : finalizeGeneratedShellVolume(legacy, options.legacyExercises);
         if (i > 0) legacy = rebalanceFocusedStrengthEntry(blocks[i - 1], legacy, options.legacyExercises);
-        if (decision?.realizedSelection) legacy = preserveStrengthWeekContinuity(blocks[i - 1], legacy, options.legacyExercises);
+        if (i > 0) legacy = finalizeStrengthContinuity(blocks[i - 1], legacy, options.legacyExercises);
         if (i > 0) attachWorkingWeekTransition(blocks[i - 1], legacy, decision, options.legacyExercises);
         attachRealizedCycleQuality(legacy, decision, options.legacyExercises);
         blocks.push(legacy);
@@ -1289,7 +1508,7 @@ function requestForAdvance(cycle, current, target, weeks, analysis, spec) {
     let request = requestWithAthleteResponse(carryForwardAvoidedExercises(phaseRequest, current?.nextEngine?.request, analysis), analysis.athleteResponse);
     if (target === 'recovery' || analysis.classification === 'fatigue_limited' || analysis.recovery.status === 'deload_recommended') {
         request.schedule = { days: request.schedule.days.map(day => ({ ...day, targetExercises: day.targetExercises === undefined ? undefined : Math.max(2, day.targetExercises - Math.max(1, Math.ceil(day.targetExercises * .2))) })) };
-        request.preferences = { ...(request.preferences ?? {}), responseCapacityScale: target === 'recovery' ? .72 : .82 };
+        request.preferences = { ...(request.preferences ?? {}), responseCapacityScale: Math.min(request.preferences?.responseCapacityScale ?? 1, target === 'recovery' ? .72 : .82) };
     }
     void weeks;
     return request;
@@ -1301,7 +1520,9 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
     const baseCfg = target === 'recovery' ? current.config : cycle?.nextEngineCycle?.baseConfig ?? current.config;
     const chosen = chooseOptimizedCycleBlock(spec ?? { phase: target, weeks }, baseCfg,
         target !== 'recovery' && !!cycle?.nextEngineCycle?.adaptTrainingSplit, candidateSpec => {
-        const request = requestForAdvance(cycle, current, target, weeks, analysis, candidateSpec);
+        let request = requestForAdvance(cycle, current, target, weeks, analysis, candidateSpec);
+        if(cycle?.nextEngineCycle?.convertedFromProgramId && !requiresExerciseRebuild(source,candidateSpec,!!cycle?.nextEngineCycle?.adaptBetweenBlocks,baseCfg))
+            request=requestForLockedConversion(request,cycle.nextEngineCycle.baseRequest,source,candidateSpec);
         const normalized = normalizeRequest(request);
         let next;
         if (requiresExerciseRebuild(source, candidateSpec, !!cycle?.nextEngineCycle?.adaptBetweenBlocks, baseCfg)) {
@@ -1321,7 +1542,8 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
         return { next, request, previous: source };
     }, cycle?.nextEngineCycle?.adaptBetweenBlocks
         ? { previousShell: current, legacyExercises } : null);
-    const { request, next, spec: selectedSpec, decision } = chosen;
+    let { request, next, spec: selectedSpec, decision } = chosen;
+    if(cycle.nextEngineCycle?.autoCoach?.version===1)next=sequenceAutoCoachBlock(next,request);
     if (next.audit.result !== 'pass')
         throw new NextShellAdapterError('NEXT_CYCLE_ADAPT_REJECTED', `Pursuit Engine ${next.engineVersion} could not safely prepare ${label}.`, next.audit);
     const cfg = legacyBlockConfig(blockConfigForSpec(baseCfg, selectedSpec), target, weeks, `${cycle.name} · ${label}`);
@@ -1332,20 +1554,40 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
     attachBlockContext(legacy, next, request, cycle.nextEngineCycle.baseRequest, { templateId: cycle.templateId, plannedIndex, blockIndex: cycle.activeBlock + 1, label, weeks, phase: target, preview: false, adaptBetweenBlocks: !!cycle.adaptExercises, splitDecision: decision, adaptedFrom: current.id });
     legacy.nextEngine.priorBlock = { programId: current.id, phase: source.phase, workouts: analysis.workoutCount, classification: analysis.classification, recovery: analysis.recovery.status };
     legacy.nextEngine.historySummary = { positive: analysis.positiveDecisionCount, negative: analysis.negativeDecisionCount, successfulExercises: analysis.successfulExerciseIds.length, ignoredLegacyExerciseIds: analysis.ignoredLegacyExerciseIds };
-    let finalized = rebalanceFocusedStrengthEntry(current,
-        finalizeGeneratedShellVolume(legacy, legacyExercises), legacyExercises);
-    if (decision?.realizedSelection) finalized = preserveStrengthWeekContinuity(current, finalized, legacyExercises);
+    const finalizedVolume = target === 'peak' && cycle.adaptExercises
+        ? finalizeFreshGeneratedProgram(legacy, legacyExercises)
+        : finalizeGeneratedShellVolume(legacy, legacyExercises);
+    let finalized = rebalanceFocusedStrengthEntry(current, finalizedVolume, legacyExercises);
+    finalized = finalizeStrengthContinuity(current, finalized, legacyExercises);
     attachWorkingWeekTransition(current, finalized, decision, legacyExercises);
     attachRealizedCycleQuality(finalized, decision, legacyExercises);
+    if(cycle.nextEngineCycle?.autoCoach?.version===1)assertAutoCoachWeeks(finalized,legacyExercises);
     return finalized;
 }
 export function advanceNextCycleForShell(options) {
-    const cycle = options.cycle, current = options.activeProgram;
+    let cycle = options.cycle;
+    const current = options.activeProgram;
     if (cycle?.engineSource !== 'pursuit-next' || current?.engineSource !== 'pursuit-next')
         throw new NextShellAdapterError('NOT_NEXT_ENGINE_CYCLE', 'This cycle is not owned by Pursuit Next.');
+    const autoCoach = cycle.nextEngineCycle?.autoCoach?.version===1 && cycle.onComplete==='loop';
+    if (autoCoach && cycle.done)
+        throw new NextShellAdapterError('NEXT_AUTO_COACH_ALREADY_COMPLETE','This round has already completed. Open the active round instead.');
     const active = Number(cycle.activeBlock) || 0;
     if (cycle.blockIds?.[active] !== current.id)
         throw new NextShellAdapterError('NEXT_CYCLE_ACTIVE_MISMATCH', 'The active cycle block does not match the program being completed.');
+    // Display-unit changes do not rewrite old issued prescriptions. Apply the
+    // current saved program's explicitly selected unit to future Auto Coach
+    // generation only, preserving the original goals and physical load inventory.
+    const baseline = cycle.nextEngineCycle;
+    const unit = current.config?.unit;
+    if (autoCoach && ['lb','kg'].includes(unit) && baseline?.baseConfig && baseline?.baseRequest?.equipment
+        && (baseline.baseConfig.unit !== unit || baseline.baseRequest.equipment.loading?.unit !== unit)) {
+        const baseConfig = { ...baseline.baseConfig, unit,
+            ...(baseline.baseConfig.loadingInventory ? { loadingInventory:loadingInventoryInUnit(baseline.baseConfig.loadingInventory,unit) } : {}) };
+        const baseRequest = { ...baseline.baseRequest, equipment:{ ...baseline.baseRequest.equipment,
+            loading:loadingInventoryInUnit(baseline.baseRequest.equipment.loading,unit) } };
+        cycle = { ...cycle, nextEngineCycle:{ ...baseline,baseConfig,baseRequest } };
+    }
     const analysis = analyzeShellHistoryForNextEngine(current, options.history, options.legacyExercises);
     if (!analysis.readyForNextBlock) {
         const coverage = analysis.plannedDayCoverage;
@@ -1359,7 +1601,10 @@ export function advanceNextCycleForShell(options) {
     const currentMeta = cycle.blockMeta?.[active] ?? {};
     const isRecovery = currentMeta.phase === 'recovery';
     const nextPlannedIndex = isRecovery ? currentMeta.resumePlannedIndex : Number(currentMeta.plannedIndex) + 1;
-    if (!Number.isInteger(nextPlannedIndex) || nextPlannedIndex >= planned.length) {
+    const terminal = Number.isInteger(nextPlannedIndex) && nextPlannedIndex === planned.length;
+    if (autoCoach && (!Number.isInteger(nextPlannedIndex)||nextPlannedIndex<0||nextPlannedIndex>planned.length||!planned.length))
+        throw new NextShellAdapterError('NEXT_CYCLE_INCOMPLETE','The active Auto Coach round has an invalid phase index. Nothing changed.');
+    if ((!Number.isInteger(nextPlannedIndex) || nextPlannedIndex >= planned.length) && !autoCoach) {
         return { cycle: { ...cycle, done: true, completedAt: Date.now() }, analysis, insertedRecovery: false, done: true };
     }
     const targetSpec = planned[nextPlannedIndex];
@@ -1377,6 +1622,25 @@ export function advanceNextCycleForShell(options) {
     }
     if (isRecovery && (analysis.recovery.status !== 'normal' || analysis.cycleState.status !== 'review_eligible')) {
         throw new NextShellAdapterError('NEXT_CYCLE_RECOVERY_NOT_READY', 'Recovery has not produced enough favorable evidence to resume the planned cycle.', { recovery: analysis.recovery, cycleState: analysis.cycleState });
+    }
+    if (autoCoach && terminal) {
+        // A terminal fatigue signal inserts the ordinary recovery block above;
+        // recovery must be ready before a new round is built. Only a complete,
+        // audited successor is returned alongside the completed predecessor.
+        let successorSource=cycle;
+        if(cycle.nextEngineCycle.pendingPreferences) {
+            const {config,request,settings}=autoCoachEditedRequest(cycle,cycle.nextEngineCycle.pendingPreferences,options.legacyExercises);
+            successorSource={...cycle,adaptTrainingSplit:settings.adaptTrainingSplit,nextEngineCycle:{...cycle.nextEngineCycle,
+                baseConfig:config,baseRequest:request,adaptTrainingSplit:settings.adaptTrainingSplit}};
+        }
+        const repeat=repeatCycleOptions(successorSource);
+        const continued=buildAutoCoachCycle({...repeat,templateId:'auto_coach',legacyExercises:options.legacyExercises,
+            makeId:options.makeId,seed:((Math.imul(cycle.seed??1,1664525)+1013904223)>>>0)||1}, {cycle:successorSource,current,analysis});
+        const occupied=new Set([cycle.id,...cycle.blockIds,...options.history.map(e=>e.programId)]);
+        const newIds=[continued.cycle.id,...continued.blocks.map(b=>b.id)];
+        if (new Set(newIds).size!==newIds.length||newIds.some(id=>occupied.has(id)))
+            throw new NextShellAdapterError('NEXT_CYCLE_INCOMPLETE','The next Auto Coach round reused a saved identity. Nothing changed.');
+        return {cycle:{...cycle,done:true,completedAt:Date.now()},continuation:continued,analysis,insertedRecovery:false,done:true};
     }
     // Locate the prebuilt preview for the target planned index. A recovery insertion shifts its array index.
     const targetMetaIndex = cycle.blockMeta.findIndex((m, i) => i > active && m.plannedIndex === nextPlannedIndex);

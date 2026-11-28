@@ -359,6 +359,7 @@ function getNextShellCell(program, day, slotIndex, weekIndex) {
     return {
         sets, reps, note: `Pursuit Engine ${program.engineSourceVersion || 'Next'}`,
         range: validReps ? reps : null, rir, rest, tech, role, progressionStyle, ownership, nextEngine: true,
+        ...(ownership.rir!=='user' && ['hypertrophy_compound','hypertrophy_isolation'].includes(role) && cell.effortProfile === 'progressive_rir_v1' ? {effortProfile:cell.effortProfile} : {}),
         ...(!validReps ? { missing: true, prescriptionInvalid: true, note: 'Review this exercise’s rep target' } : {})
     };
 }
@@ -369,7 +370,8 @@ function snapshotNextShellPrescription(program, day, slotIndex, legacyExercise, 
     const exerciseId = resolveNextShellExerciseId(program, day, slotIndex, legacyExercise);
     if (!exerciseId) return null;
     return { schemaVersion: 1, exerciseId, engineVersion: program.engineSourceVersion,
-        ...Object.fromEntries(SHELL_PRESCRIPTION_FIELDS.map(field => [field, cell[field]])) };
+        ...Object.fromEntries(SHELL_PRESCRIPTION_FIELDS.map(field => [field, cell[field]])),
+        ...(cell.effortProfile === 'progressive_rir_v1' ? {effortProfile:cell.effortProfile} : {}) };
 }
 
 function cloneNextDayPrescriptions(store, fromDayId, toDayId) {

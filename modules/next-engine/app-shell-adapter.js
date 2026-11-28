@@ -1,14 +1,15 @@
 import { defaultLoadingInventoryFor, loadingInventoryInUnit } from './loading.js';
 import { validateEngineProgram } from './domain-contracts.js';
 import { NextShellAdapterError, canonicalRepRange, canonicalShellSetCount, clearUserPrescriptionOverride, cloneNextDayPrescriptions, getNextShellCell, markUserPrescriptionOverride, nextExerciseIdForShellExercise, norm, range, remapNextShellRoster, removeNextSlotPrescription, resolveLegacyExercise, resolveLegacyExerciseByIdentity, resolveNextShellExerciseId, shellPrescriptionFieldOwner, shellPrescriptionOwners, snapshotNextShellPrescription, swapNextSlotPrescriptions } from './shell-projection.js';
-import { firstPassingCapacityProgram } from './capacity-generation.js';
+import { firstPassingCapacityProgram, alternateSeedCandidates } from './capacity-generation.js';
+import { generateProgram } from './generate.js';
 import { EXERCISE_MAP } from './exercise-db.js';
 import { buildGenerationRecoveryPlan } from './generation-recovery.js';
 import { prescriptionForSimulationWeek } from './simulation.js';
 import { applyExperienceRirFloor } from './realizer-prescriptions.js';
 import { createInitialCycleState } from './cycles.js';
 import { filterFeasibleLiftPriorities } from './prescription.js';
-import { finalizeGeneratedShellVolume } from './volume-repair.js';
+import { finalizeFreshGeneratedProgram } from './volume-repair.js';
 import { shellExercisePerformableFor as performableFor } from './shell-equipment.js';
 export { setShellEquipmentExpander } from './shell-equipment.js';
 const DAY_ORDER = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
@@ -41,7 +42,7 @@ function experienceOf(value) {
 }
 function goalOf(value) { return value === 'strength' ? 'strength' : value === 'both' ? 'mixed' : 'hypertrophy'; }
 function splitOf(value) { return SUPPORTED_SPLITS.has(value) ? value : 'full_body'; }
-function muscleId(value) {
+export function muscleId(value) {
     const map = {
         chest: 'chest', back: 'back', lats: 'back', upper_back: 'back', lower_back: 'lower_back', shoulders: 'side_delts', side_delts: 'side_delts', rear_delts: 'rear_delts', front_delts: 'front_delts',
         biceps: 'biceps', triceps: 'triceps', quads: 'quads', hamstrings: 'hamstrings', glutes: 'glutes', calves: 'calves', abs: 'core', core: 'core', traps: 'traps', forearms: 'forearms',
@@ -168,9 +169,39 @@ export function shellConfigToNextRequest(config, banned = [], legacyExercises = 
         const shell = resolveLegacyExerciseByIdentity({ exerciseId, name: def.name }, legacyExercises, byId, byName);
         if (shell && !canPerform(shell)) avoided.add(exerciseId);
     }
+    // Omitted configuration retains existing defaults. An explicit selection
+    // is a complete athlete-owned focus list, including excluded strength lifts.
+    const selected = config.strengthPreferences;
+    const explicitStrength = selected != null;
+    const liftKeys = ['bench_press','back_squat','deadlift','overhead_press'];
+    const priorities = explicitStrength ? Object.fromEntries(liftKeys.map(lift => [lift, 'maintenance'])) : liftPriorities(config);
+    const frequencies = {}, variants = {};
+    if (explicitStrength) {
+        if (typeof selected !== 'object' || Array.isArray(selected))
+            throw new Error('Strength preferences must be a map of lifts.');
+        for (const [lift, row] of Object.entries(selected)) {
+            if (!liftKeys.includes(lift) || !row || typeof row !== 'object' || Array.isArray(row))
+                throw new Error('Invalid strength preference: ' + lift);
+            const priority = row.priority;
+            if (!['primary','high','normal','excluded'].includes(priority))
+                throw new Error('Invalid strength priority: ' + lift);
+            priorities[lift] = priority === 'excluded' ? 'maintenance' : priority;
+            if (priority === 'excluded') {
+                if (row.frequency != null || row.secondaryExerciseId != null)
+                    throw new Error('Excluded lifts cannot request a frequency or variation: ' + lift);
+                continue;
+            }
+            if (row.frequency != null) frequencies[lift] = row.frequency;
+            if (row.secondaryExerciseId != null) variants[lift] = row.secondaryExerciseId;
+        }
+        if (['five_three_one','five31_beginner','gzclp','rippler','jt','sbd_power','texas'].includes(split)
+            && Object.entries(liftPriorities(config)).some(([lift, priority]) => priority === 'high' && priorities[lift] === 'maintenance'))
+            throw new Error('This named strength system requires its main lifts. Choose a flexible split to exclude a required lift.');
+    }
     const request = {
         athlete: { experience: experienceOf(config.experience) },
-        goal: { type: goalOf(config.goal), musclePriorities: musclePriorities(config), liftPriorities: liftPriorities(config) },
+        goal: { type: goalOf(config.goal), musclePriorities: musclePriorities(config), liftPriorities: priorities,
+            ...(explicitStrength ? { liftFrequency: frequencies, explicitStrengthSelection: true } : {}) },
         schedule: scheduleOf(config),
         equipment: { available: equipmentOf(config), bodyweight: config.noBodyweight ? 'exclude' : 'allow', loading: loadingInventoryOf(config) },
         restrictions: {
@@ -179,6 +210,7 @@ export function shellConfigToNextRequest(config, banned = [], legacyExercises = 
         },
         preferences: {
             preferredSplit: split, lockedSplit: split, avoidedExercises: [...avoided],
+            ...(explicitStrength ? { preferredStrengthVariants: variants } : {}),
             volumeApproach: config.volumeApproach === 'minimalist' ? 'minimalist' : 'standard',
             // Persist the user's global method choice in the immutable request snapshot so later
             // blocks cannot silently fall back to Auto after honoring the choice at creation.
@@ -188,7 +220,7 @@ export function shellConfigToNextRequest(config, banned = [], legacyExercises = 
     };
     // Named strength structures are literal lift contracts; impossible equipment must fail closed.
     // Generic strength/mixed shell defaults remain equipment-aware so they do not invent impossible lifts.
-    if (!STRENGTH_STRUCTURES.has(split))
+    if (!explicitStrength && !STRENGTH_STRUCTURES.has(split))
         request.goal.liftPriorities = filterFeasibleLiftPriorities(request, request.goal.liftPriorities ?? {});
     return request;
 }
@@ -337,6 +369,7 @@ export function nextProgramToShellProgram(nextProgram, config, legacyExercises, 
     const nextWeekPrescriptions = {};
     const totalWeeks = Math.max(1, Math.round(Number(config.weeks) || 4));
     const projection = { experience: experienceOf(config.experience) };
+    const effortProfile = config.generatedSetEffort === 'progressive_rir_v1' && !config.percentScheme && config.progression !== 'manual' && projection.experience !== 'novice' && ['hypertrophy_accumulation','mixed_accumulation'].includes(nextProgram.phase) ? 'progressive_rir_v1' : undefined;
     const days = nextProgram.sessions.map((session, dayIndex) => {
         const id = `next-${dayIndex + 1}-${session.day}`;
         // M317: a simulation projects the *entire session*. Previously every
@@ -374,7 +407,7 @@ export function nextProgramToShellProgram(nextProgram, config, legacyExercises, 
             for (let week = 1; week <= totalWeeks; week++) {
                 const weekly = simulatedWeeks[week - 1][slot];
                 nextWeekPrescriptions[key][week] = { sets: canonicalShellSetCount(weekly.sets), reps: range(weekly.prescription.reps), rir: range(weekly.prescription.rir), rest: weekly.prescription.restSeconds,
-                    role: weekly.role, progressionStyle: schemeStyle(config, weekly.role, weekly.progressionStyle ?? 'auto'), tech: techniqueCue(weekly.advancedTechnique?.type, weekly.advancedTechnique?.note) };
+                    role: weekly.role, progressionStyle: schemeStyle(config, weekly.role, weekly.progressionStyle ?? 'auto'), tech: techniqueCue(weekly.advancedTechnique?.type, weekly.advancedTechnique?.note), ...(effortProfile && ['hypertrophy_compound','hypertrophy_isolation'].includes(weekly.role) ? {effortProfile} : {}) };
             }
             // The shell treats a requested deload as a real executable week after the configured work weeks.
             // M60 omitted this cell entirely, causing every deload slot to become an engine-missing/bad-sets
@@ -449,26 +482,26 @@ export function generateNextProgramForShell(options) {
         options.legacyExercises,
         options.seed
     );
-    const attempt = firstPassingCapacityProgram(
+    const first = firstPassingCapacityProgram(
         originalRequest,
         options.config,
         generationOptions(options.config)
     );
-    const { request, result } = attempt;
-
-    if (result.program.audit.result !== 'pass') {
+    if (first.result.program.audit.result !== 'pass') {
         throw new NextShellAdapterError(
             'NEXT_ENGINE_REJECTED',
-            `Pursuit Engine ${result.program.engineVersion} could not safely satisfy this request.`,
-            rejectionRecovery(result, originalRequest)
+            `Pursuit Engine ${first.result.program.engineVersion} could not safely satisfy this request.`,
+            rejectionRecovery(first.result, originalRequest)
         );
     }
 
+    const materialize = attempt => {
+    const { request, result } = attempt;
     const legacyProgram = nextProgramToShellProgram(
         result.program,
         options.config,
         options.legacyExercises,
-        options.makeId
+        () => 'unissued-generation-candidate'
     );
 
     legacyProgram.nextEngine = {
@@ -493,13 +526,31 @@ export function generateNextProgramForShell(options) {
         } : {})
     };
 
-    const finalProgram = finalizeGeneratedShellVolume(legacyProgram, options.legacyExercises);
+    const finalProgram = finalizeFreshGeneratedProgram(legacyProgram, options.legacyExercises);
     return {
         program: finalProgram,
         nextProgram: finalProgram.nextEngine.program,
         request,
         diagnostics: result.diagnostics
     };
+    };
+    let originalError;
+    const finish = result => ({...result, program: {...result.program, id: (options.makeId ?? (() => `next-${Math.random().toString(36).slice(2,10)}`))()}});
+    try { return finish(materialize(first)); } catch(error) {
+        if (!['NEXT_GENERATED_WEEK_REJECTED','NEXT_WEEK_CAPACITY_EXCEEDED'].includes(error.code)) throw error;
+        originalError=error;
+    }
+    // A passing base may fail only after week projection. Retry a bounded set
+    // of deterministic layouts under the SAME request; never weaken lift, time
+    // or dose requirements and never consume IDs for discarded candidates.
+    for (const seed of alternateSeedCandidates(first.request,5)) {
+        const request={...first.request,seed};
+        const result=generateProgram(request,generationOptions(options.config));
+        if(result.program.audit.result!=='pass')continue;
+        try{return finish(materialize({...first,request,result,adjusted:true,effectiveSeed:seed}));}
+        catch(error){if(!['NEXT_GENERATED_WEEK_REJECTED','NEXT_WEEK_CAPACITY_EXCEEDED'].includes(error.code))throw error;}
+    }
+    throw originalError;
 }
 
 export function splitBuildability(config, legacyExercises = []) {

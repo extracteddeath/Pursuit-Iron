@@ -156,7 +156,7 @@ export function exerciseEconomyCluster(def) {
             return `${def.movementFamily}_${primaryBias(def)}_${kind}`;
     }
 }
-function sameSemanticSlot(a, b) {
+export function sameSemanticSlot(a, b) {
     const clusterA = exerciseEconomyCluster(a), clusterB = exerciseEconomyCluster(b);
     if (clusterA && clusterA === clusterB && weightedMuscleSimilarity(a, b) >= .67)
         return true;

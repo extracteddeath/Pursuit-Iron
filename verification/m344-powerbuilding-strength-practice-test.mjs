@@ -190,11 +190,21 @@ assert.ok(actualExerciseCounts.every(block=>block.counts.length===5));
 // exact bench/squat/hinge practice, or refuse the phase before saving.
 const priorUpper=actualExerciseCounts[0].counts.find(day=>day.intent==='upper');
 const strengthUpper=actualExerciseCounts[1].counts.find(day=>day.intent==='upper');
-assert.ok(priorUpper.exercises>=6,'The fixture must exercise a high-variety hypertrophy Upper day');
+assert.ok(priorUpper.exercises>=4,'The intermediate fixture must retain a meaningful Upper roster');
 assert.ok(strengthUpper.exercises>=Math.ceil(priorUpper.exercises/2),
     'Same-split strength Upper must not lose over half its distinct exercise menu');
 assert.ok(actualExerciseCounts[1].counts.every(day=>day.exercises>=2),
     'Real strength program must retain actual complementary movements across ULPPL');
+// Keep the real high-variety guard independent of the intermediate generator's
+// improved ordinary-muscle dose limits. The advanced source exercises it.
+const highVarietyCycle=generateNextCycleForShell({templateId:'custom',
+    config:{...fixtures.rows[7].config,goal:'both',equipment:config.equipment,name:'Advanced ULPPL continuity'},
+    blocks:[{phase:'hypertrophy_accumulation',weeks:3},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],
+    legacyExercises:EXERCISES,seed:fixtures.rows[7].seed,
+    makeId:(()=>{let n=0;return ()=>`m344-advanced-${++n}`})(),adaptBetweenBlocks:true,adaptTrainingSplit:false});
+const advancedUpper=highVarietyCycle.blocks.map(p=>p.nextEngine.program.sessions.find(s=>s.intent==='upper').exercises.length);
+assert.ok(advancedUpper[0]>=6,'Real advanced fixture must exercise the high-variety guard');
+assert.ok(advancedUpper[1]>=Math.ceil(advancedUpper[0]/2),'Advanced strength must retain productive Upper movement coverage');
 const peakRows=previewCycle.blocks[2].nextEngine.program.sessions;
 assert.ok(peakRows.every(day=>day.estimatedMinutes<=day.maxMinutes+.01),
     'Intentional Peak reduction must still obey the actual session time constraint');
@@ -202,3 +212,32 @@ console.log('M344 real five-day ULPPL exercise-count transition: '+JSON.stringif
 assert.equal(JSON.stringify({ config, base }), before, 'Phase generation must not mutate athlete settings or past blocks');
 console.log('M344 actual Both / ULPPL phase training audit: ' + JSON.stringify(result));
 console.log('PASS M344: ULPPL Both strength/peak requires repeated bench and squat with a real Push incline variant; explicit intent remains intact.');
+
+// Explicit strength focus survives normalization and phase changes, while omitted
+// competition lifts remain excluded from strength claims (not muscle training).
+const selectedConfig = {...config, strengthPreferences: {
+    bench_press: {priority:'primary', frequency:2, secondaryExerciseId:'paused_bench'},
+    back_squat: {priority:'primary', frequency:2},
+    deadlift: {priority:'excluded'}
+}};
+const chosen = normalizeRequest(shellConfigToNextRequest(selectedConfig, [], EXERCISES, 34461));
+assert.equal(chosen.goal.liftPriorities.deadlift,'maintenance');
+assert.equal(chosen.goal.liftPriorities.overhead_press,'maintenance');
+assert.deepEqual(chosen.goal.liftFrequency,{bench_press:2,back_squat:2});
+for(const phase of ['hypertrophy_accumulation','strength_accumulation','intensification','peak']){
+    const req = normalizeRequest(requestForBlock(chosen,selectedConfig,{phase,weeks:5,split:'ulppl'}));
+    const claims=createStrengthClaims(req,phase);
+    assert.ok(claims.every(c=>c.lift==='bench_press'||c.lift==='back_squat'));
+    assert.equal(claims.filter(c=>c.lift==='bench_press').length,2);
+    assert.equal(claims.filter(c=>c.lift==='back_squat').length,2);
+    assert.equal(req.preferences.preferredStrengthVariants.bench_press,'paused_bench');
+}
+const customStrength = normalizeRequest(requestForBlock(chosen,selectedConfig,{phase:'strength_accumulation',weeks:5,split:'ulppl'}));
+const builtSelected=generateProgram(customStrength,{phase:'strength_accumulation',blockWeeks:5}).program;
+assert.equal(builtSelected.audit.result,'pass',JSON.stringify(builtSelected.audit));
+assert.ok(builtSelected.sessions.some(s=>s.exercises.some(e=>e.exerciseId==='paused_bench'&&e.role==='secondary_strength')));
+const excludedAll = normalizeRequest(shellConfigToNextRequest({...config,strengthPreferences:{}},[],EXERCISES,34462));
+assert.equal(createStrengthClaims(excludedAll,'strength_accumulation').length,0);
+assert.throws(()=>normalizeRequest(shellConfigToNextRequest({...config,strengthPreferences:{
+    bench_press:{priority:'primary',secondaryExerciseId:'not-a-lift'}
+}},[],EXERCISES,34463)),/compatible lift/);

@@ -9,12 +9,24 @@ const INTERPRETATIONS = {
     rippler: { publicName: 'Tiered Wave', structure: 'a four-day tiered strength structure with a changing intensity emphasis' },
     jt: { publicName: 'Tiered Powerbuilding', structure: 'a four-day tiered powerbuilding structure balancing heavy primary work with higher-volume secondary work' }
 };
+const SPLIT_DISPLAY_NAMES = Object.freeze({
+    full_body: 'Full Body', upper_lower: 'Upper / Lower', ppl: 'PPL', ulppl: 'ULPPL', pplul: 'PPLUL',
+    custom: 'Custom', hybrid: 'Hybrid', bro: 'Bro Split', glute_focus: 'Glute Focus', torso_limbs: 'Torso / Limbs',
+    ppla: 'PPLA', ula: 'ULA', full_body_patterns: 'Full Body Patterns', academy_prep: 'Academy Prep',
+    sbd_power: 'SBD Power', strength_fb: 'Strength Full Body', upper_lower_alt: 'Upper / Lower Alternate'
+});
+const LIFT_DISPLAY_NAMES = Object.freeze({
+    bench_press: 'Bench Press', back_squat: 'Back Squat', deadlift: 'Deadlift', overhead_press: 'Overhead Press'
+});
+export function publicLiftName(lift) {
+    return LIFT_DISPLAY_NAMES[lift] ?? String(lift ?? '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
 export function methodPolicyForSplit(family, fallbackName) {
     const policy = INTERPRETATIONS[family];
     if (!policy)
         return {
             mode: 'pursuit_native',
-            publicName: fallbackName,
+            publicName: fallbackName && fallbackName !== family ? fallbackName : (SPLIT_DISPLAY_NAMES[family] ?? fallbackName),
             statement: 'This is a Pursuit-designed structure; Pursuit Engine owns exercise selection, dose, reps, RIR, loading and progression.'
         };
     return {

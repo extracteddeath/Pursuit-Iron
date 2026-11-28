@@ -71,6 +71,7 @@ const SHELL=[
   "./modules/next-engine/phase-policy.js",
   "./modules/next-engine/phase-transition.js",
   "./modules/next-engine/prescription.js",
+  "./modules/next-engine/program-refresh-review.js",
   "./modules/next-engine/progression-style.js",
   "./modules/next-engine/public-mev.js",
   "./modules/next-engine/realizer-arm-repair.js",

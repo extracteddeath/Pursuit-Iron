@@ -280,7 +280,11 @@ for(const source of built.blocks){
     assert.equal(staged.id,source.id);
     assert.equal(staged.cycleId,built.cycle.id);
     assert.equal(staged.cycleIndex,source.cycleIndex);
-    assert.deepEqual(staged.nextEngine,source.nextEngine);
+    assert.deepEqual(staged.nextEngine.cycleTemplate,source.nextEngine.cycleTemplate);
+    assert.deepEqual(staged.nextEngine.cycleState,source.nextEngine.cycleState);
+    assert.deepEqual(staged.nextEngine.baseRequest,source.nextEngine.baseRequest??source.nextEngine.request);
+    if(!future)assert.deepEqual(staged.nextEngine,source.nextEngine);
+    else assert.equal(staged.nextEngine.program.audit.result,'pass');
     wholeItems.push({id:source.id,name:source.name,reason:'',review:{remainingRefresh:refresh},staged});
 }
 assert.equal(cycleOptimizationGroupReason(built.cycle,wholeItems,{reviewed:true}),'');

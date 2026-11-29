@@ -408,6 +408,15 @@ export function reviewAuthoredOptimizationContinuation(source,candidate,context)
         throw new Error('The original workout calendar cannot safely continue.');
     const protectedDayIds=[...new Set(entries.filter(h=>h.weekIndex===before.weekIndex).map(h=>h.dayId))];
     if(protectedDayIds.length===source.days.length)throw new Error('Completed training needs a separately reviewed reuse copy.');
+    if(!authored){
+        const request=normalizeRequest(upgraded.nextEngine.request);
+        for(let week=before.weekIndex;week<=weeksOf(upgraded);week++){
+            const snap=captureShellVolumeSnapshot(upgraded,week,Object.values(EX_BY_ID));
+            if(!snap||snap.missing||snap.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||
+                auditProgram({...upgraded.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
+                throw new Error('The remaining week, including its protected completed sessions, does not pass the training audit.');
+        }
+    }
     const staged=withProgramRevision(source,upgraded,authored?'Optimize authored continuation':'Optimize receipt-backed continuation',source.updatedAt??source.createdAt??0);
     staged.layoutHistory[0].refreshBoundary={firstWeek:before.weekIndex,protectedDayIds};
     staged.programmingRefresh={targetVersion:candidate.engineSourceVersion,firstWeek:before.weekIndex,scope:'remaining'};

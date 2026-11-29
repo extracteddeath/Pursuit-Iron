@@ -1117,6 +1117,62 @@ export function savedCustomCatalogBlockReason(source,legacyExercises=Object.valu
 // independent block copies as a new cycle or copy measured transition state.
 // This preflight is read-only; the eventual transaction still needs fresh
 // canonical generation, per-phase protection and atomic review/apply.
+// Recover only the reversible, explicitly verified migration. Do not
+// reinterpret a historical roster as an independently generated fresh phase.
+function freshMigratedCycleEntrySource(cycle,context){
+    const snap=cycle?.nextEngineCycle;
+    if(!snap?.legacyFirstBlock&&!snap?.legacyFirstBlockId)return null;
+    const source=context.saved?.find(p=>p.id===cycle.blockIds?.[0]);
+    const boundary=source?.nextEngine?.legacyMeasuredHistory;
+    const revision=source?.layoutHistory?.[0],original=revision?.program,owner=revision?.cycleRevision?.before;
+    if(cycle.activeBlock!==0||cycle.done||snap.legacyFirstBlock!==true||snap.legacyFirstBlockId!==source?.id||
+        source?.engineSource!=='pursuit-next'||source.cycleId!==cycle.id||source.cycleIndex!==0||
+        !boundary||revision?.label!=='Optimize legacy custom cycle continuation'||original?.id!==source.id||
+        original.cycleId!==cycle.id||owner?.id!==cycle.id||
+        programReviewKey(revision.cycleRevision.after)!==programReviewKey(cycle))
+        throw new Error('This converted cycle needs its verified original migration revision before restarting.');
+    const occurrenceIds=new Set((boundary.occurrences??[]).map(h=>h.id));
+    const originalContext={...context,saved:context.saved.map(p=>p.id===source.id?original:p),
+        cycles:context.cycles.map(c=>c.id===cycle.id?owner:c),
+        history:context.history.filter(h=>h.programId!==source.id||occurrenceIds.has(h.id))};
+    const input=linkedMigrationInputs(original,originalContext);
+    if(programReviewKey(input.boundary)!==programReviewKey(boundary)||
+        programReviewKey(input.settings.config)!==programReviewKey(source.config))
+        throw new Error('The original migration evidence or saved training preferences changed.');
+    return {source,original,originalContext,settings:input.settings};
+}
+function reviewFreshMigratedCycleEntry(cycle,candidate,context,legacyExercises,retainedExerciseKeys){
+    const migrated=freshMigratedCycleEntrySource(cycle,context);
+    if(!migrated)throw new Error('A verified migrated custom cycle entry is required.');
+    const {source,original,originalContext}=migrated;
+    const review=reviewLinkedLegacyOptimization(original,candidate,{...originalContext,retainedExerciseKeys},{freshStart:true});
+    const copy=review.candidate;
+    // Protect any newer manual changes as well as the original authored
+    // targets. If the archived evidence cannot reproduce them, refuse.
+    for(const key of ['progStyle','progStyleLifter','exLoadInc','trainingMax','trainingMaxUnit','pairs','rounds','ss','slotBias','weekOff'])
+        if(programReviewKey(copy[key]??null)!==programReviewKey(source[key]??null))
+            throw new Error('A saved custom progression or load setting changed after migration.');
+    const value=(field,v)=>field==='reps'?canonicalRepRange(v):field==='rir'?effortBounds(v):v??null;
+    for(let week=1;week<=weeksOf(source)+(source.config.deload?1:0);week++)for(const authoredDay of source.days){
+        const day=shellDayForWeek(source,authoredDay,week),target=shellDayForWeek(copy,copy.days.find(d=>d.id===day.id),week);
+        for(let slot=0;slot<day.exercises.length;slot++){
+            const id=day.exercises[slot],cell=getNextShellCell(source,day,slot,week);
+            const fields=Object.keys(cell?.ownership??{}).filter(f=>cell.ownership[f]==='user');
+            if(!fields.length)continue;
+            const nextSlot=target.exercises.indexOf(id),next=nextSlot>=0?getNextShellCell(copy,target,nextSlot,week):null;
+            if(!next||next.missing||resolveNextShellExerciseId(source,day,slot,EX_BY_ID[id],week)!==
+                resolveNextShellExerciseId(copy,target,nextSlot,EX_BY_ID[id],week)||
+                fields.some(f=>next.ownership?.[f]!=='user'||programReviewKey(value(f,next[f]))!==programReviewKey(value(f,cell[f]))))
+                throw new Error('A manually owned prescription changed after migration. Review it before restarting.');
+        }
+    }
+    copy.optimizedCopyOf={sourceId:source.id,sourceVersion:source.engineSourceVersion??null,targetVersion:candidate.engineSourceVersion??null,
+        sourceCycleId:cycle.id,retainedExerciseKeys:review.retainedExerciseKeys};
+    const loadReferences=linkReviewedStartingReferences(source,copy,context.history,legacyExercises);
+    return {...review,sourceEvidence:programReviewKey(source),ownerEvidence:programReviewKey(cycle),
+        historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
+        generationCandidate:clone(candidate),changes:reviewProgramChanges(source,copy),loadReferences};
+}
 export function reviewFreshCycleRestartSource(cycle,context,legacyExercises=Object.values(EX_BY_ID)){
     const refuse=message=>{throw new Error(message);};
     const ids=cycle?.blockIds, meta=cycle?.blockMeta, snap=cycle?.nextEngineCycle;

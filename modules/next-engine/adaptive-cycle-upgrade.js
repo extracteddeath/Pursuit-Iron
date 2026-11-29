@@ -81,6 +81,10 @@ export function refreshAdaptiveCyclePreviews(options) {
     const current = saved.find(p => p.id === ids[active]);
     const future = ids.slice(active + 1).map(id => saved.find(p => p.id === id));
     if (!Array.isArray(equipment)) throw new Error('Choose the gym equipment before refreshing future blocks.');
+    // A copied phase owns its original-load links and exercise choices. The
+    // ordinary gym-refresh path has no review for remapping those identities.
+    if (future.some(p=>p.optimizedCopyOf?.sourceCycleId))
+        throw new Error('An optimized cycle copy has protected future phases. Review the copied cycle before rebuilding its forecasts.');
     if (future.some(p => p.edited || Object.values(p.overrides || {}).some(o => ['sets','reps','rir','rest','tech'].some(field => shellPrescriptionFieldOwner(p,o,field) === 'user'))))
         throw new Error('A future block has manual edits. Keep or remove those edits before rebuilding its preview.');
     const specs = future.map((p, offset) => {

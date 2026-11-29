@@ -1248,7 +1248,7 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
 // measured history and a stale saved day count. It retains source identity
 // and cycle owner while repairing only the remaining programming.
 {
-    const {reviewLinkedLegacyOptimization,linkedLegacyOptimization}=await import('../modules/program-review.js');
+    const {reviewLinkedLegacyOptimization,linkedLegacyOptimization,stageLinkedCycleRevisionRestore}=await import('../modules/program-review.js');
     const {nextSessionCursor}=await import('../modules/training-domain/programs.js');
     const source={...structuredClone(customSource),id:'linked-migration-fixture',cycleId:'linked-migration-owner',cycleIndex:0};
     source.config.days=1;
@@ -1258,6 +1258,13 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
         blockIds:[source.id,'next-forecast'],blockMeta:[{id:source.id,phase,weeks:6,preview:false,legacyCurrent:true},
             {id:'next-forecast',phase:'strength_accumulation',weeks:4,preview:true}],
         nextEngineCycle:{legacyFirstBlock:true,legacyFirstBlockId:source.id,plannedBlocks:[{phase,weeks:6},{phase:'strength_accumulation',weeks:4}]}};
+    // The fixture is derived from a known generated roster. Retain the
+    // actual canonical slot metadata from that synthetic producer, not a
+    // reverse-name guess that might identify a different muscle function.
+    for(const day of source.days)for(let slot=0;slot<day.exercises.length;slot++){
+        const key=day.id+':'+slot,meta=customCandidate.overrides[key];
+        source.overrides[key]={...source.overrides[key],legacyExerciseId:meta.legacyExerciseId,nextExerciseId:meta.nextExerciseId};
+    }
     const history=customHistory.slice(0,1).map(row=>({...structuredClone(row),programId:source.id}));
     for(const row of history){delete row.issuedRoster;for(const [id,perf] of Object.entries(row.perf??{})){
         delete perf.prescription;}}
@@ -1276,5 +1283,23 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(JSON.stringify(ctx),before);
     assert.equal(review.candidate.layoutHistory[0].program.engineV,source.engineV);
     assert.throws(()=>reviewLinkedLegacyOptimization(source,candidate,{...ctx,inProgress:true}));
-    console.log('PASS compatible linked legacy migration review, same owner/calendar, actual remaining audit and older measured history fence');
+    const revision=review.candidate.layoutHistory[0];
+    assert.deepEqual(revision.cycleRevision.before,owner);
+    assert.deepEqual(revision.cycleRevision.after,review.cycleCandidate);
+    const other={id:'unrelated-owner'};
+    const undo=stageLinkedCycleRevisionRestore(review.candidate,[revision],[review.cycleCandidate,other]);
+    assert.deepEqual(undo.cycles,[owner,other]);
+    assert.deepEqual(stageLinkedCycleRevisionRestore(source,[{cycleRevision:undo.redo}],undo.cycles).cycles,[review.cycleCandidate,other]);
+    assert.throws(()=>stageLinkedCycleRevisionRestore(review.candidate,[revision],[{...review.cycleCandidate,name:'edited after review'}]),/changed/);
+    assert.throws(()=>stageLinkedCycleRevisionRestore(review.candidate,[revision],[{...review.cycleCandidate,activeBlock:1}]),/changed or advanced/);
+    assert.equal(refreshUndoAllowed(review.candidate,revision.refreshBoundary,history,false),true);
+    assert.equal(refreshUndoAllowed(review.candidate,revision.refreshBoundary,[...history,{programId:source.id,weekIndex:1,dayId:source.days[1].id}],false),false);
+    const wrongIdentity=structuredClone(source),firstKey=source.days[0].id+':0';
+    wrongIdentity.overrides[firstKey].nextExerciseId='nonexistent-movement';
+    assert.match(legacyOptimizationCopyBlockReason(wrongIdentity,{...ctx,saved:[wrongIdentity]}),/unverified current-engine exercise identity/);
+    const missingManual=structuredClone(source);
+    delete missingManual.overrides[firstKey].rest;
+    missingManual.overrides[firstKey].prescriptionOwners={rest:'user'};
+    assert.match(legacyOptimizationCopyBlockReason(missingManual,{...ctx,saved:[missingManual]}),/manually owned target has no explicit saved value/);
+    console.log('PASS compatible linked legacy migration review, same owner/calendar, actual remaining audit, measured history fence and atomic owner undo/redo');
 }

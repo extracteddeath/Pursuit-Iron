@@ -107,6 +107,68 @@ export function ProgramSaveReview({ program, changes, scope, onScope, conflicts,
 }
 
 // Optimization review is presentation only; App retains the atomic state and write authorities.
+// Keep the actual refusal available for troubleshooting, but do not show
+// internal arbiter identifiers as the primary mobile explanation.
+function optimizationReasonSummary(reason){
+    if(/remaining week \d+ still needs a programming adjustment|remaining locked workout layout/i.test(reason))
+        return 'Some remaining exercises or targets still conflict with the training audit. Nothing has changed.';
+    if(/saved training preferences, schedule, or gym restrictions/i.test(reason))
+        return 'The proposed layout conflicts with your saved schedule or training settings. Nothing has changed.';
+    if(/saved training settings are incomplete/i.test(reason))
+        return 'Some older training settings could not be verified. Your original program is unchanged.';
+    return reason;
+}
+function OptimizationReason({reason}){
+    const summary=optimizationReasonSummary(reason);
+    return _jsxs("div",{children:[
+        _jsx("p",{className:"wpb-type-support-muted",children:summary}),
+        summary!==reason&&_jsxs("details",{children:[
+            _jsx("summary",{children:"Technical details"}),
+            _jsx("p",{className:"wpb-type-support-muted",children:reason})
+        ]})
+    ]});
+}
 export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply}) {
-    return _jsx(SessionChoiceDialog,{title:"Optimize programming",dismissible:!scope.saving&&scope.phase!=="preparing",onClose:()=>{if(!scope.saving&&scope.phase!=="preparing")onClose();},children:_jsxs("div",{className:"wpb-ui-stack",children:[_jsx("p",{className:"wpb-type-body-muted",children:scope.phase==="review"?"Review complete. Apply only the available changes.":"Review changes to exercises, sets, reps and recovery before applying. Your completed workouts and manual targets stay protected."}),_jsx(UiStatus,{children:scope.phase==="review"?`${scope.items.filter(i=>i.review&&!i.reason).length} ready · ${scope.items.filter(i=>i.review?.noChange).length} up to date · ${scope.items.filter(i=>i.reason&&!i.review?.noChange).length} need attention`:`${scope.items.length} saved ${scope.items.length===1?"program":"programs"} to review`}),...scope.items.map(item=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[_jsx("strong",{children:item.name}),item.version!=null&&_jsx("p",{children:"Saved programming version: "+item.version}),_jsx("p",{role:"status",children:item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?"Ready to apply":"Available for review"}),item.reason&&_jsx("p",{className:"wpb-type-support-muted",children:item.reason}),item.review&&!item.review.noChange&&_jsx("p",{className:"wpb-type-support-muted",children:item.review.message}),item.review?.targetVersion!=null&&_jsx("p",{children:"Reviewed programming version: "+item.review.targetVersion}),item.review?.remainingRefresh&&!item.review.noChange&&_jsx("details",{children:[_jsx("summary",{children:"View reviewed training changes"}),_jsx(RemainingRefreshDetails,{refresh:item.review.remainingRefresh})]}),item.review?.copyReview&&_jsx(ProgramChangeDetails,{changes:item.review.copyReview.changes,loadReferences:item.review.copyReview.loadReferences,emptyText:"The reviewed copy retains the visible settings and layout."})]},item.id)),scope.error&&_jsx("p",{role:"alert",children:scope.error}),scope.phase==="choose"&&_jsx(UiAction,{variant:"primary",disabled:!scope.items.some(i=>!i.reason),onClick:onPreview,children:"Review available upgrades"}),scope.phase==="preparing"&&_jsx("p",{role:"status",children:"Preparing reviewed upgrades…"}),scope.phase==="review"&&_jsx(UiAction,{variant:"primary",disabled:scope.saving||!scope.items.some(i=>i.review&&!i.reason),onClick:onApply,children:scope.saving?"Saving…":"Apply reviewed upgrades"}),_jsx(UiAction,{disabled:scope.saving||scope.phase==="preparing",onClick:()=>onClose(),children:"Keep current programming"})]})});
+    const ready=scope.items.filter(i=>i.review&&!i.reason);
+    const current=scope.items.filter(i=>i.review?.noChange&&!i.groupBlocked);
+    const attention=scope.items.filter(i=>i.reason&&(i.groupBlocked||!i.review?.noChange));
+    const groups=[...new Set(scope.items.filter(i=>i.groupBlocked).map(i=>i.reason))];
+    return _jsx(SessionChoiceDialog,{
+        title:"Optimize programming",
+        dismissible:!scope.saving&&scope.phase!=="preparing",
+        onClose:()=>{if(!scope.saving&&scope.phase!=="preparing")onClose();},
+        children:_jsxs("div",{className:"wpb-ui-stack",children:[
+            _jsx("p",{className:"wpb-type-body-muted",children:scope.phase==="review"
+                ?(ready.length?"Review complete. Apply only the available changes.":current.length===scope.items.length
+                    ?"Your reviewed programs are up to date. Nothing needs to change."
+                    :"No upgrades can be applied yet. Your current programming is unchanged.")
+                :"Review changes to exercises, sets, reps and recovery before applying. Your completed workouts and manual targets stay protected."}),
+            _jsx(UiStatus,{children:scope.phase==="review"
+                ?`${ready.length} ready · ${current.length} up to date · ${attention.length} need attention`
+                :`${scope.items.length} saved ${scope.items.length===1?"program":"programs"} to review`}),
+            ...groups.map(reason=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
+                _jsx("strong",{children:"Cycle needs attention"}),
+                _jsx("p",{className:"wpb-type-support-muted",children:"Current and future blocks are reviewed together. No part of this blocked cycle will be changed."}),
+                _jsx(OptimizationReason,{reason})
+            ]},reason)),
+            ...scope.items.map(item=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
+                _jsx("strong",{children:item.name}),
+                item.version!=null&&_jsx("p",{children:"Saved programming version: "+item.version}),
+                _jsx("p",{role:"status",children:item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?"Ready to apply":"Available for review"}),
+                item.reason&&!item.groupBlocked&&!item.review?.noChange&&_jsx(OptimizationReason,{reason:item.reason}),
+                item.review&&!item.review.noChange&&!item.groupBlocked&&_jsx("p",{className:"wpb-type-support-muted",children:item.review.message}),
+                item.review?.targetVersion!=null&&item.review.targetVersion!==item.version&&_jsx("p",{children:"Reviewed programming version: "+item.review.targetVersion}),
+                item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsxs("details",{children:[
+                    _jsx("summary",{children:"View reviewed training changes"}),
+                    _jsx(RemainingRefreshDetails,{refresh:item.review.remainingRefresh})
+                ]}),
+                item.review?.copyReview&&!item.groupBlocked&&_jsx(ProgramChangeDetails,{changes:item.review.copyReview.changes,loadReferences:item.review.copyReview.loadReferences,emptyText:"The reviewed copy retains the visible settings and layout."})
+            ]},item.id)),
+            scope.error&&_jsx("p",{role:"alert",children:scope.error}),
+            scope.phase==="choose"&&_jsx(UiAction,{variant:"primary",disabled:!scope.items.some(i=>!i.reason),onClick:onPreview,children:"Review available upgrades"}),
+            scope.phase==="preparing"&&_jsx("p",{role:"status",children:"Preparing reviewed upgrades…"}),
+            scope.phase==="review"&&_jsx(UiAction,{variant:"primary",disabled:scope.saving||!ready.length,onClick:onApply,children:scope.saving?"Saving…":"Apply reviewed upgrades"}),
+            _jsx(UiAction,{disabled:scope.saving||scope.phase==="preparing",onClick:()=>onClose(),children:"Keep current programming"})
+        ]})
+    });
 }

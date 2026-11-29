@@ -140,6 +140,7 @@ function OptimizationOutcome({refresh}){
     });
     return _jsxs("div",{className:"wpb-ui-stack","data-testid":"optimization-outcome",children:[
         _jsx("strong",{children:`Week ${week.before.week} · first affected week`}),
+        _jsx("p",{className:"wpb-type-support-muted",children:"Planned changes, not measured performance gains."}),
         _jsx("p",{children:`${week.before.sets} → ${week.after.sets} planned sets · ${week.changes.length} exercise or prescription changes`}),
         ...sessions.map(day=>_jsx("p",{className:"wpb-type-support-muted",children:`${day.label}: ${day.before} → ${day.after} min estimated`},day.day)),
         ...(week.regionChanges??[]).map(row=>_jsx("p",{className:"wpb-type-support-muted",children:`${row.region.replaceAll('_',' ')}: ${fmtSets(row.before)} → ${fmtSets(row.after)} regional sets`},'region-'+row.region)),
@@ -162,8 +163,13 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply})
                     ?"Your reviewed programs are up to date. Nothing needs to change."
                     :"No upgrades can be applied yet. Your current programming is unchanged.")
                 :"Review changes to exercises, sets, reps and recovery before applying. Your completed workouts and manual targets stay protected."}),
-            scope.phase==="choose"&&_jsx("p",{className:"wpb-type-support-muted",children:"Linked cycle blocks are applied together or left unchanged. Completed programs are reviewed for a separate copy, not rewritten."}),
-            _jsx(UiStatus,{children:scope.phase==="review"
+            scope.phase==="choose"&&_jsxs("div",{className:"wpb-ui-stack",children:[
+                _jsx("h3",{children:"Review scope"}),
+                _jsx("p",{children:scope.items.length===1?"One saved program":`${scope.items.length} saved programs`}),
+                !!scope.groups?.length&&_jsx("p",{className:"wpb-type-support-muted",children:`${scope.groups.length} linked ${scope.groups.length===1?"cycle":"cycles"}: current and upcoming blocks are reviewed and applied together or left unchanged.`}),
+                _jsx("p",{className:"wpb-type-support-muted",children:"Completed programs can be reviewed individually for a separate copy, not rewritten. Unavailable programs are excluded."})
+            ]}),
+            _jsx(UiStatus,{role:"status",children:scope.phase==="review"
                 ?`${ready.length} ready · ${current.length} up to date · ${attention.length} need attention`
                 :`${scope.items.length} saved ${scope.items.length===1?"program":"programs"} to review`}),
             ...groups.map(reason=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
@@ -173,7 +179,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply})
             ]},reason)),
             ...scope.items.map(item=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
                 _jsx("strong",{children:item.name}),
-                _jsx("p",{role:"status",children:item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?"Ready to apply":"Available for review"}),
+                _jsx("p",{role:"status",children:item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?"Ready to apply":scope.phase==="preparing"?"Checking programming…":"Available for review"}),
                 item.reason&&!item.groupBlocked&&!item.review?.noChange&&_jsx(OptimizationReason,{reason:item.reason}),
                 item.review&&!item.review.noChange&&!item.groupBlocked&&_jsx("p",{className:"wpb-type-support-muted",children:item.review.message}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsx(OptimizationOutcome,{refresh:item.review.remainingRefresh}),

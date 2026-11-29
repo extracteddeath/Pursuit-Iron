@@ -440,6 +440,22 @@ export function completedOptimizationSource(source,{history=[],cycles=[]}={}){
     const completed=new Set(normalized.entries.filter(h=>Number.isInteger(h.weekIndex)&&h.weekIndex>=1&&h.weekIndex<=total&&source.days.some(d=>d.id===h.dayId)).map(h=>JSON.stringify([h.weekIndex,h.dayId])));
     return source.days.every(d=>Array.from({length:total},(_,i)=>i+1).every(w=>completed.has(JSON.stringify([w,d.id]))));
 }
+// A persisted canonical custom catalog may use the ordinary optimizer
+// only when every custom definition maps to its exact registered shell ID.
+// Unknown, unregistered or renamed custom exercises remain review-blocked.
+export function savedCustomCatalogBlockReason(source,legacyExercises=Object.values(EX_BY_ID)){
+    try{
+        const request=normalizeRequest(source.nextEngine.request);
+        for(const def of request.customExercises){
+            const matches=legacyExercises.filter(ex=>ex.id===def.id);
+            if(matches.length!==1||matches[0].custom!==true||matches[0].name!==def.name)
+                return 'A saved custom exercise has no exact registered catalog definition. Review it before optimizing.';
+        }
+        return '';
+    }catch{
+        return 'The saved generation request or custom catalog cannot be verified.';
+    }
+}
 export function completedOptimizationCopyBlockReason(source,context){
     if(!completedOptimizationSource(source,context))return 'A verified completed program or cycle block is required.';
     if(context.inProgress)return 'Finish or discard the workout in progress first.';

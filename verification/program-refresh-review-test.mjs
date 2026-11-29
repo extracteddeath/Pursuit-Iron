@@ -223,7 +223,7 @@ console.log('PASS completed standalone and cycle block reuse, independent copy i
 
 // Generate and independently stage every active/future Auto Coach block
 // using its saved phase request (not a cloned forecast or standalone goal).
-const {cycleOptimizationGroupReason}=await import('../modules/next-engine/program-refresh-review.js');
+const {cycleOptimizationGroupReason,reviewCompatibleProgramOptimization,reconcileOptimizedForecastTransition}=await import('../modules/next-engine/program-refresh-review.js');
 const wholeCycleSource=JSON.stringify({cycle:built.cycle,blocks:built.blocks,history:activeHistory});
 const wholeItems=[];
 for(const source of built.blocks){
@@ -233,8 +233,7 @@ for(const source of built.blocks){
         ...(source.nextEngine.request.equipment?.loading?{loadingInventory:source.nextEngine.request.equipment.loading}:{})},
         refreshSource:source,legacyExercises:EXERCISES,seed:source.seed,makeId:ids('whole-'+source.id)}).program;
     const input={source,candidate,firstWeek:future?1:2,history:activeHistory,issuance,legacyExercises:EXERCISES};
-    const refresh=reviewRemainingProgramRefresh(input);
-    const staged=stageRemainingRefreshRevision(refresh,input);
+    const {refresh,staged}=reviewCompatibleProgramOptimization(input);
     assert.equal(staged.id,source.id);
     assert.equal(staged.cycleId,built.cycle.id);
     assert.equal(staged.cycleIndex,source.cycleIndex);
@@ -248,6 +247,30 @@ assert.ok(cycleOptimizationGroupReason(built.cycle,wholeItems.map((item,i)=>i===
 assert.equal(cycleOptimizationGroupReason(built.cycle,wholeItems.map((item,i)=>i===1?{...item,reason:'Already optimized',review:{...item.review,noChange:true}}:item),{reviewed:true}),'');
 assert.ok(cycleOptimizationGroupReason(built.cycle,wholeItems.map((item,i)=>i===1?{...item,review:{...item.review,readOnly:true}}:item),{reviewed:true}));
 console.log('PASS actual whole Auto Coach round generation, protected staging, no-op and blocked-sibling group gates');
+
+// The worker's measured next phase may supersede generated forecasts, but
+// manually owned values must survive or the entire transition is refused.
+const activated={...structuredClone(futureSource),nextEngine:{...structuredClone(futureSource.nextEngine),
+    cycleTemplate:{...futureSource.nextEngine.cycleTemplate,preview:false}}};
+const futureKey=futureSource.days[0].id+':0',futureRest=getNextShellCell(futureSource,futureSource.days[0],0,1).rest;
+const manuallyOwnedForecast={...structuredClone(futureSource),overrides:{...futureSource.overrides,
+    [futureKey]:markUserPrescriptionOverride(futureSource.overrides[futureKey],'rest',futureRest)}};
+const forecastSaved=built.blocks.map(p=>p.id===futureSource.id?manuallyOwnedForecast:p);
+const forecastInput={cycle:built.cycle,saved:forecastSaved,history:activeHistory,advanced:{replaceProgramId:futureSource.id,nextProgram:activated},legacyExercises:EXERCISES};
+const frozenForecast=JSON.stringify(forecastInput);
+const reconciled=reconcileOptimizedForecastTransition(forecastInput);
+assert.equal(reconciled.nextProgram.id,futureSource.id);
+assert.equal(reconciled.nextProgram.nextEngine.cycleTemplate.preview,false);
+for(let w=1;w<=futureSource.config.weeks;w++){
+    const cell=getNextShellCell(reconciled.nextProgram,reconciled.nextProgram.days[0],0,w);
+    assert.equal(cell.rest,futureRest);
+    assert.equal(cell.ownership.rest,'user');
+}
+assert.equal(JSON.stringify(forecastInput),frozenForecast);
+assert.throws(()=>reconcileOptimizedForecastTransition({...forecastInput,history:[...activeHistory,{programId:futureSource.id}]}),/no longer an unissued/);
+assert.throws(()=>reconcileOptimizedForecastTransition({...forecastInput,advanced:{...forecastInput.advanced,nextProgram:{...activated,config:{...activated.config,weeks:1}}}}),/calendar/);
+console.log('PASS measured transition retains manual forecast ownership, exact proposal and issued-block refusal');
+
 
 
 

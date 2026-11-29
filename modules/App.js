@@ -73,7 +73,7 @@ import {
     programPrescriptionIssues, programSavePlan, projectNextTM, PV_PAD_TOP, RACK_PRESETS, rankSwapAlts,
     recommendedSplit, recommendNextSplitForShell, reconcilePendingRepTargets, REFERENCES,
     refreshPendingSetTargets, refusalFixes, RELEASE_DIAG_CAP, RELEASE_DIAG_FIELDS, RELEASE_DIAG_KEY,
-    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, cycleOptimizationGroupReason, reconcileOptimizedForecastTransition, endlessWaveBoundary, reviewWeekPrescriptionEdit, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
+    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, cycleOptimizationGroupReason, reconcileOptimizedForecastTransition, reviewCompatibleProgramOptimization, endlessWaveBoundary, reviewWeekPrescriptionEdit, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
     rmAt, rollbackLiveAutoregulation, roundTo, sameProgramContent, sanitizeRepsInput, sanitizeWeightInput,
     SCORE_PATTERN_LABEL, scoreAttribution, scoreLevelIdx, scoreTargetFor, scoreTo100, secondaryOf,
     SELF_TEST_FRAME_BUDGET_MS, SELF_TEST_HISTORY_LIMIT, SELF_TEST_SUPPORTED_ENGINES, SESSION_BOUNDS,
@@ -20526,14 +20526,14 @@ function App() {
         const request=source.nextEngine.request;
         const config={...source.config,...(request.equipment?.loading?{loadingInventory:request.equipment.loading}:{})};
         const result=await runGeneration('program',{config,refreshSource:source,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Optimizing remaining programming');
-        const refresh=reviewRemainingProgramRefresh({source,candidate:result.program,firstWeek,history,issuance,legacyExercises:EXERCISES});
-        let after=null,readOnlyReason='';
-        try {after=stageRemainingRefreshRevision(refresh,{source,history,issuance,legacyExercises:EXERCISES});}
-        catch(error){readOnlyReason=error.message;}
+        const input={source,candidate:result.program,firstWeek,history,issuance,legacyExercises:EXERCISES};
+        let refresh,after=null,readOnlyReason='',layoutConstrained=false;
+        try {const reviewed=reviewCompatibleProgramOptimization(input);refresh=reviewed.refresh;after=reviewed.staged;layoutConstrained=reviewed.layoutConstrained;}
+        catch(error){readOnlyReason=error.message;refresh=reviewRemainingProgramRefresh(input);}
         const targetVersion=refresh.candidate.engineSourceVersion??refresh.candidate.nextEngine?.program?.engineVersion;
         const noChange=isRemainingRefreshNoop(source,refresh,after);
         if(after&&!noChange&&targetVersion!=null)after={...after,programmingRefresh:{targetVersion,firstWeek,scope:'remaining'}};
-        return {noChange,targetVersion,before:source,after:after??refresh.candidate,title:issuance.futurePreview?'Optimize future forecast':source.config?.endless?'Optimize continuous programming':'Refresh remaining programming',label:'Before programming refresh',message:issuance.futurePreview?'Unissued forecast only. The cycle still adapts at transition using measured history and your saved preferences.':source.config?.endless?(issuance.endlessWave?'Review the next continuous wave. Earlier workout receipts, exercise identities, manual targets and recovery remain protected.':'Review the unstarted continuous template. Manual prescriptions and the existing recovery week remain protected.'):'Only unissued sessions are eligible. Completed sessions, manual prescriptions and the existing training schedule are protected.',remainingRefresh:refresh,readOnly:!after,readOnlyReason};
+        return {noChange,layoutConstrained,targetVersion,before:source,after:after??refresh.candidate,title:issuance.futurePreview?'Optimize future forecast':source.config?.endless?'Optimize continuous programming':'Refresh remaining programming',label:'Before programming refresh',message:layoutConstrained?'Generated targets were reconciled to compatible exercise identities and roles. Protected day structure and groups stay intact.':issuance.futurePreview?'Unissued forecast only. The cycle still adapts at transition using measured history and your saved preferences.':source.config?.endless?(issuance.endlessWave?'Review the next continuous wave. Earlier workout receipts, exercise identities, manual targets and recovery remain protected.':'Review the unstarted continuous template. Manual prescriptions and the existing recovery week remain protected.'):'Only unissued sessions are eligible. Completed sessions, manual prescriptions and the existing training schedule are protected.',remainingRefresh:refresh,readOnly:!after,readOnlyReason};
     };
     const previewRemainingProgramming = async () => {
         try {
@@ -20541,7 +20541,7 @@ function App() {
                 throw new Error('Save your current program before refreshing its remaining workouts.');
             if(completedOptimizationSource(program,{history,cycles})){openOptimizationScope([program.id]);return;}
             const review=await prepareOptimization(program);
-            stageProgramReview(review.noChange?{...review,readOnly:true,readOnlyReason:'Already optimized for this programming version and remaining schedule.'}:review);
+            stageProgramReview(review.noChange?{...review,readOnly:true,readOnlyReason:review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'}:review);
         }catch(error){if(error?.name!=='AbortError')setAppToast({msg:String(error?.message||'Could not review the refresh. Nothing changed.')});}
     };
     const legacyCopyContext = () => {
@@ -20598,7 +20598,7 @@ function App() {
                 try{
                     const source=(item.archived?legacyStore.saved:saved).find(p=>p.id===item.id);
                     const review=item.completedCopy?await prepareCompletedOptimization(source):item.archived?await prepareLegacyOptimization(source):await prepareOptimization(source);
-                    items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?'Already optimized for this programming version and remaining schedule.':''});
+                    items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?(review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'):''});
                 }catch(error){
                     if(error?.name==='AbortError')throw error;
                     items.push({...item,reason:String(error?.message||'Unable to review safely.')});

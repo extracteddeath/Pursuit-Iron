@@ -375,16 +375,31 @@ export function reconcileOptimizedForecastTransition({cycle,saved,history,advanc
     const manual=weeks.some(w=>w.sessions.some(d=>d.exercises.some(e=>e.userOwnedFields.length)));
     const unsupported=['pairs','rounds','slotBias','weekOff','autoVolume','trainingMax'].some(k=>Object.keys(source[k]??{}).length);
     if(unsupported)refuse('The upcoming block contains authored slot or load settings. Review those settings before replacing the forecast.');
-    if(!manual)return advanced;
+    const copied=source.optimizedCopyOf?.sourceCycleId?source.optimizedCopyOf:null;
+    const retained=copied?.retainedExerciseKeys??[];
+    if(!Array.isArray(retained)||new Set(retained).size!==retained.length||retained.some(k=>typeof k!=='string'))
+        refuse('The copied forecast has invalid exercise retention evidence.');
+    if(!manual&&!copied)return advanced;
     if(totalWeeks(source)!==totalWeeks(candidate)||lastWorkWeek(source)!==lastWorkWeek(candidate))
-        refuse('The measured transition changes the calendar of a manually edited forecast.');
-    const protectedCandidate=protectRemainingPrescriptions(source,candidate,1,legacyExercises);
+        refuse('The measured transition changes the calendar of a protected forecast.');
+    const protectedCandidate=manual?protectRemainingPrescriptions(source,candidate,1,legacyExercises):clone(candidate);
+    const selected=new Set(retained),seen=new Set(),mapped=new Set();
+    const referenceDayMap=new Map();
     const request=normalizeRequest(protectedCandidate.nextEngine.request);
     for(let week=1;week<=totalWeeks(source);week++){
         const before=weeks[week-1], after=reviewWeek(protectedCandidate,week,legacyExercises);
         const next= cellsByIdentity(after);
         for(const ex of cellsByIdentity(before).values()){
             const match=next.get(ex.key);
+            const selectedKey=JSON.stringify([ex.shellDayId,ex.legacyId]);
+            if(selected.has(selectedKey)&&week<=lastWorkWeek(source)){
+                seen.add(selectedKey);
+                if(!match||match.legacyId!==ex.legacyId||match.role!==ex.role)
+                    refuse('The measured transition cannot retain the selected copied exercise: '+ex.name+'. Review the upcoming phase before advancing.');
+                mapped.add(JSON.stringify([match.shellDayId,match.legacyId]));
+            }
+            if(week===1&&match?.legacyId===ex.legacyId&&match.exerciseId===ex.exerciseId&&match.role===ex.role)
+                referenceDayMap.set(JSON.stringify([ex.shellDayId,ex.legacyId,ex.exerciseId]),match.shellDayId);
             const fields={sets:'sets',reps:'reps',rir:'rir',rest:'restSeconds',tech:'rawTechnique',role:'role',progressionStyle:'progressionStyle'};
             if(ex.userOwnedFields.some(field=>!fields[field]||!match?.userOwnedFields.includes(field)||
                 match.legacyId!==ex.legacyId||!same(ex[fields[field]],match[fields[field]])))
@@ -395,6 +410,14 @@ export function reconcileOptimizedForecastTransition({cycle,saved,history,advanc
             auditProgram({...protectedCandidate.nextEngine.program,sessions:snap.sessions,events:snap.events,
                 muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
             refuse('The manually protected next block does not pass the training audit for week '+week+'.');
+    }
+    if(seen.size!==selected.size)refuse('The selected copied exercises cannot be verified in the saved forecast.');
+    if(copied){
+        protectedCandidate.optimizedCopyOf={...clone(copied),retainedExerciseKeys:[...mapped].sort(),
+            startingReferences:(copied.startingReferences??[]).flatMap(row=>{
+                const dayId=referenceDayMap.get(JSON.stringify([row.dayId,row.legacyId,row.exerciseId]));
+                return dayId?[{...row,dayId}]:[];
+            })};
     }
     return {...advanced,nextProgram:protectedCandidate};
 }

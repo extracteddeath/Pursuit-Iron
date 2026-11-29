@@ -265,6 +265,48 @@ assert.equal(refreshUndoAllowed(endlessSource,waveUndo,waveHistory,true),false);
 assert.deepEqual(combineRefreshUndoBoundaries([waveUndo,waveUndo]),waveUndo);
 console.log('PASS chronological recovery rotation, verified receipts, stale-wave refusal and chronological undo');
 
+// Actually stage the next wave, then prove a changed future prescription
+// does not rewrite historical sets, targets, exercise/day IDs or load evidence.
+const waveApi=await import('../modules/engine-api.js');
+const waveBefore=JSON.stringify(waveInput);
+const stagedWave=stageRemainingRefreshRevision(waveReview,waveInput);
+assert.equal(stagedWave.id,endlessSource.id);
+assert.equal(JSON.stringify(waveInput),waveBefore);
+const previousWave=waveApi.analyzeShellHistoryForNextEngine(endlessSource,waveHistory,EXERCISES);
+assert.equal(previousWave.workouts.length,waveHistory.length);
+assert.deepEqual(waveApi.analyzeShellHistoryForNextEngine(stagedWave,waveHistory,EXERCISES).workouts,previousWave.workouts);
+let changedWave, changedWaveReview, changedWaveInput, waveFailure;
+waveSearch:for(const day of endlessSource.days)for(let slot=0;slot<day.exercises.length;slot++){
+    const key=day.id+':'+slot, raw=endlessSource.nextWeekPrescriptions[key][1];
+    if(!raw||!['hypertrophy_isolation','hypertrophy_compound'].includes(raw.role))continue;
+    for(const delta of [-5,5,-10,10]){
+        if(!Number.isFinite(raw.rest)||raw.rest+delta<30)continue;
+        const proposed=structuredClone(waveInput.candidate);
+        proposed.nextWeekPrescriptions[key][1].rest=raw.rest+delta;
+        const input={...waveInput,candidate:proposed};
+        try{
+            const review=reviewRemainingProgramRefresh(input);
+            if(!review.weeks.some(w=>w.changes.length))continue;
+            changedWave=stageRemainingRefreshRevision(review,input);
+            changedWaveReview=review;changedWaveInput=input;break waveSearch;
+        }catch(e){waveFailure=e.message;}
+    }
+}
+assert.ok(changedWave,'A real audited same-roster continuous change must be stageable: '+waveFailure);
+const coldWave=JSON.parse(JSON.stringify(changedWave));
+assert.equal(coldWave.config.endless,true);
+assert.deepEqual(coldWave.days,endlessSource.days);
+assert.deepEqual(waveApi.analyzeShellHistoryForNextEngine(coldWave,waveHistory,EXERCISES).workouts,previousWave.workouts);
+assert.deepEqual(changedWaveReview.weeks.map(w=>w.before.week),[1,2,3,4,5]);
+for(const day of endlessSource.days)for(let slot=0;slot<day.exercises.length;slot++){
+    const before=waveApi.nextWorkoutSuggestionForShell(endlessSource,waveHistory,EXERCISES,day,slot,1,'lb');
+    const after=waveApi.nextWorkoutSuggestionForShell(coldWave,waveHistory,EXERCISES,day,slot,1,'lb');
+    assert.deepEqual(after,before,'Rest-only optimization cannot alter physical load advice');
+}
+assert.throws(()=>stageRemainingRefreshRevision(changedWaveReview,{...changedWaveInput,history:[...waveHistory,{...waveHistory[0],id:'later-wave-workout'}]}),/stale/);
+console.log('PASS real ongoing Endless staging, changed prescription, cold historical and next-load replay');
+
+
 
 
 

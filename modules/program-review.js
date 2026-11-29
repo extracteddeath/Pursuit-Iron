@@ -212,12 +212,27 @@ function applyAuthoredCopyTargets(source,candidate){
                     throw new Error('A manual '+field+' value cannot be represented safely.');
                 };
                 const normalized=values.map(canonical);
-                if(normalized.some(v=>JSON.stringify(v)!==JSON.stringify(normalized[0])))
-                    throw new Error('A week-varying authored '+field+' target requires a dedicated protected migration.');
-                copy.overrides[key]=markUserPrescriptionOverride(copy.overrides[key],field,normalized[0]);
+                const varying=normalized.some(v=>JSON.stringify(v)!==JSON.stringify(normalized[0]));
+                if(varying){
+                    // Reuse the identity-bearing week override supported by the normal
+                    // editor, optimizer and workout projection. Never reinterpret a
+                    // legacy generated array or unsupported week-local field.
+                    if(!manual||!['sets','reps'].includes(field))
+                        throw new Error('A week-varying authored '+field+' target requires a dedicated protected migration.');
+                    const meta=copy.overrides?.[key];
+                    if(meta?.legacyExerciseId!==id||!meta.nextExerciseId)
+                        throw new Error('A week-varying authored target has no verified exercise identity.');
+                    for(let w=1;w<=total;w++){
+                        const raw=copy.nextWeekPrescriptions?.[key]?.[w];
+                        if(!raw||(raw.rosterIdentity&&(raw.rosterIdentity.legacyId!==id||raw.rosterIdentity.exerciseId!==meta.nextExerciseId)))
+                            throw new Error('A week-varying authored target has no matching executable week.');
+                        raw.rosterIdentity={schemaVersion:1,legacyId:id,exerciseId:meta.nextExerciseId};
+                        raw.weekOverride={...raw.weekOverride,[field]:normalized[w-1]};
+                    }
+                }else copy.overrides[key]=markUserPrescriptionOverride(copy.overrides[key],field,normalized[0]);
                 for(let w=1;w<=total;w++){
                     const cell=getNextShellCell(copy,target,nextSlot,w);
-                    if(!cell||!cell.ownership||cell.ownership[field]!=='user'||canonical(cell[field])!==normalized[0])
+                    if(!cell||!cell.ownership||cell.ownership[field]!=='user'||canonical(cell[field])!==normalized[w-1])
                         throw new Error('A manual target could not retain its exact value and ownership.');
                 }
             }

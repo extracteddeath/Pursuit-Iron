@@ -87,7 +87,7 @@ try{
   };
   await openPrefs();await setNext();
   assert.deepEqual(await page.$eval(dialog+' h3',els=>els.map(el=>el.textContent)),['Training direction','Availability and schedule','Adaptation permissions','Training priorities']);
-  await page.screenshot({path:path.join(root,`verification/1223-auto-coach-preferences-${width}-phone.png`)});
+  await page.screenshot({path:path.join(root,`verification/1223-auto-coach-preferences-edited-${width}-phone.png`)});
   const bounds=await page.$eval(dialog,d=>({overflow:d.scrollWidth>d.clientWidth+1,width:d.getBoundingClientRect().width}));
   assert.ok(!bounds.overflow&&bounds.width<=width+1,JSON.stringify(bounds));
   const before=await store();await page.click(dialog+' [aria-label="Close Auto Coach · next round"]');await page.waitForSelector(dialog,{hidden:true});

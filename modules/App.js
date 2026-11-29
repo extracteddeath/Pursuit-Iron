@@ -94,7 +94,7 @@ import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
 import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
-const __APP_VERSION__='4.0.0'; const __BUILD__='1067';
+const __APP_VERSION__='4.0.0'; const __BUILD__='1068';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
 import { createPortal } from "../vendor/react-dom.js";

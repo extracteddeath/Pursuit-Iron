@@ -1,3 +1,8 @@
+## Build 1068 — Clearer programming reviews and authored finishers
+
+- Review in-place upgrades by actual remaining workouts and exercise identities, with clearer spacing and fixed review actions.
+- Retain existing custom Hammer Curl and Reverse EZ-Bar Curl finishers when normal training audits pass.
+
 ## Build 1067 — Programming review, Auto Coach and navigation polish
 
 - Review selected saved plans or all eligible plans with clear scope, protected outcomes and indivisible cycle groups.

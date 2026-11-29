@@ -452,6 +452,40 @@ try{
  console.log('PASS actual mobile legacy Endless independent copy, review cancel, preserved recovery, history and active program, cold reload');
  await continuousContext.close();
 
+ // Complete recovery rotation: current engine adoption under the original ID.
+ // Exercise the real worker, library review, saved revision and cold reopen.
+ const waveGenerated=generateNextProgramForShell({config:{...config,endless:true,weeks:5,deload:true,noSupersets:true},legacyExercises:EXERCISES,seed:265265,makeId:ids('phone-legacy-wave')}).program;
+ const waveLegacy={id:'phone-legacy-wave-source',name:'Receipt backed Endless plan',engineV:33,seed:waveGenerated.seed,config:structuredClone(waveGenerated.config),weeks:waveGenerated.weeks,days:structuredClone(waveGenerated.days),schedule:structuredClone(waveGenerated.schedule)};
+ const {snapshotIssuedShellRoster:legacyWaveReceipt}=await import('../modules/next-engine/shell-projection.js');
+ const legacyWaveHistory=completedHistory({...waveGenerated,config:{...waveGenerated.config,weeks:6}}).map(h=>({...h,programId:waveLegacy.id,issuedRoster:{...legacyWaveReceipt(waveGenerated,waveGenerated.days.find(d=>d.id===h.dayId),h.weekIndex,EX_BY_ID),programId:waveLegacy.id}}));
+ const legacyWaveContext=await browser.createBrowserContext();
+ page=await legacyWaveContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[editedSource,waveLegacy],history:[...history,...legacyWaveHistory],pinnedId:editedSource.id});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const waveBefore=await store();
+ await press('[data-testid="legacy-programs"]','Optimize programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Continues this Endless plan under its original identity'),{timeout:120000});
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.some(p=>p.id===id&&p.engineSource==='pursuit-next'),{timeout:120000},waveLegacy.id);
+ const waveAfter=await store(),migrated=waveAfter.saved.find(p=>p.id===waveLegacy.id);
+ assert.equal(migrated.optimizedCopyOf,undefined);
+ assert.deepEqual(migrated.days,waveLegacy.days);
+ assert.deepEqual(waveAfter.history,waveBefore.history);
+ assert.deepEqual(nextSessionCursor(migrated,waveAfter.history),nextSessionCursor(waveLegacy,waveBefore.history));
+ assert.equal(migrated.layoutHistory[0].refreshBoundary.waveHistoryKeys.length,legacyWaveHistory.length);
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(waveAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile chronological legacy Endless in-place migration and cold replay');
+ await legacyWaveContext.close();
+
  // Started authored routine with exact historical receipts, original day IDs
  // and a partially completed week. Exercise the production worker, review,
  // atomic store transaction and cold rehydration on a phone viewport.

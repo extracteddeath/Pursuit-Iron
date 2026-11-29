@@ -1,7 +1,7 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds } from './engine-api.js';
 import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
-import { reviewCompatibleProgramOptimization } from './next-engine/program-refresh-review.js';
+import { reviewCompatibleProgramOptimization, endlessWaveBoundary } from './next-engine/program-refresh-review.js';
 import { nextSessionCursor } from './training-domain/programs.js';
 import { historyNumber } from './next-engine/history-contract.js';
 import { normalizeRequest } from './next-engine/prescription.js';
@@ -317,7 +317,9 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
 export function reviewAuthoredOptimizationContinuation(source,candidate,context){
     if(!source?.id)throw new Error('A saved routine with reconstructible prescriptions is required.');
     if(source.cycleId)throw new Error('This linked block is protected; review an independent upgraded copy instead.');
-    if(source.config?.endless)throw new Error('Earlier continuous waves remain under their original identity; review an independent upgraded copy with a fresh recovery rotation instead.');
+    const continuous=source.config?.endless===true;
+    const wave=continuous?endlessWaveBoundary(source,context.history):null;
+    if(continuous&&!wave)throw new Error('Earlier continuous waves remain under their original identity until a complete recovery rotation with verified workout receipts is available.');
     const authored=source.custom===true;
     const entries=knownSourceHistory(source,context.history);
     if(!entries?.length)throw new Error('A started routine with verified workout history is required.');
@@ -375,7 +377,7 @@ export function reviewAuthoredOptimizationContinuation(source,candidate,context)
     // replay. Require a complete issued roster for every completed session,
     // and restore only those cells from the existing immutable receipt.
     const cursor=nextSessionCursor(source,context.history);
-    if(!authored){
+    if(!authored&&!continuous){
         if(!Number.isInteger(cursor.weekIndex)||cursor.weekIndex>weeksOf(source))
             throw new Error('A completed or unresolved calendar cannot be continued.');
         const seen=new Set();
@@ -409,9 +411,43 @@ export function reviewAuthoredOptimizationContinuation(source,candidate,context)
             if(!seen.has(JSON.stringify([week,day.id])))
                 throw new Error('The generated archive is missing an issued session in an earlier week.');
     }
+    if(continuous){
+        // Earlier waves have repeated week numbers. Their immutable receipts,
+        // not the next wave's cells, are the historical authority. Require a
+        // complete, compatible day roster on every historical occurrence.
+        for(const entry of entries){
+            const day=upgraded.days.find(d=>d.id===entry.dayId);
+            if(!day||!validIssuedRoster(upgraded,entry,entry.dayId)||entry.issuedRoster.slots.length!==day.exercises.length)
+                throw new Error('A continuous archive needs a complete issued workout roster for each occurrence.');
+            for(let slot=0;slot<day.exercises.length;slot++){
+                const id=day.exercises[slot],row=entry.issuedRoster.slots[slot],receipt=row.prescription;
+                const projected=snapshotNextShellPrescription(upgraded,day,slot,EX_BY_ID[id],entry.weekIndex);
+                const measured=entry.perf?.[id]?.prescription;
+                if(row.legacyId!==id||!projected||receipt.exerciseId!==projected.exerciseId||
+                    receipt.role!==projected.role||receipt.mixedLoadStatus||receipt.mixedLoadReceipt||receipt.setTargets||
+                    typeof receipt.progressionStyle!=='string'||
+                    (receipt.effortProfile!=null&&receipt.effortProfile!=='progressive_rir_v1')||
+                    (entry.perf?.[id]&&(!measured||measured.schemaVersion!==1||measured.exerciseId!==receipt.exerciseId||
+                        measured.role!==receipt.role||measured.effortProfile!==receipt.effortProfile||
+                        measured.mixedLoadStatus||measured.mixedLoadReceipt||measured.setTargets||
+                        fields.some(f=>!same(f,measured[f],receipt[f])))))
+                    throw new Error('A continuous workout has an incompatible historical prescription receipt.');
+                // Keep the exact recovery prescription from the most recent
+                // complete rotation. Never overwrite it with a new policy.
+                if(entry.weekIndex===total&&entries.slice(-source.days.length).includes(entry)&&
+                    (fields.some(f=>!same(f,receipt[f],projected[f]))||receipt.effortProfile!==projected.effortProfile))
+                    throw new Error('The next wave cannot preserve the verified recovery prescription.');
+            }
+            if(Object.keys(entry.perf??{}).some(id=>!day.exercises.includes(id))||
+                !Object.values(entry.perf??{}).some(p=>completedHistorySets(p).length))
+                throw new Error('A continuous workout has unresolved or missing measured exercise evidence.');
+        }
+        if(programReviewKey(endlessWaveBoundary(upgraded,context.history))!==programReviewKey(wave))
+            throw new Error('The original continuous workout cursor cannot safely continue.');
+    }
     // A previously logged exposure needs a saved canonical receipt; no
     // reinterpreting a legacy target against a newly generated role or effort.
-    for(const entry of entries){
+    if(!continuous)for(const entry of entries){
         const day=upgraded.days.find(d=>d.id===entry.dayId);
         for(const [id,perf] of Object.entries(entry.perf??{})){
             const slot=day.exercises.indexOf(id),receipt=perf?.prescription;
@@ -427,9 +463,9 @@ export function reviewAuthoredOptimizationContinuation(source,candidate,context)
     }
     const before=nextSessionCursor(source,context.history),after=nextSessionCursor(upgraded,context.history);
     if(programReviewKey(before)!==programReviewKey(after)||before.weekIndex>weeksOf(source)||
-        entries.some(h=>h.weekIndex>before.weekIndex))
+        (!continuous&&entries.some(h=>h.weekIndex>before.weekIndex)))
         throw new Error('The original workout calendar cannot safely continue.');
-    const protectedDayIds=[...new Set(entries.filter(h=>h.weekIndex===before.weekIndex).map(h=>h.dayId))];
+    const protectedDayIds=continuous?[]:[...new Set(entries.filter(h=>h.weekIndex===before.weekIndex).map(h=>h.dayId))];
     if(protectedDayIds.length===source.days.length)throw new Error('Completed training needs a separately reviewed reuse copy.');
     if(!authored){
         const request=normalizeRequest(upgraded.nextEngine.request);
@@ -441,7 +477,7 @@ export function reviewAuthoredOptimizationContinuation(source,candidate,context)
         }
     }
     const staged=withProgramRevision(source,upgraded,authored?'Optimize authored continuation':'Optimize receipt-backed continuation',source.updatedAt??source.createdAt??0);
-    staged.layoutHistory[0].refreshBoundary={firstWeek:before.weekIndex,protectedDayIds};
+    staged.layoutHistory[0].refreshBoundary={firstWeek:before.weekIndex,protectedDayIds,...(continuous?{waveHistoryKeys:wave.historyKeys}:{})};
     staged.programmingRefresh={targetVersion:candidate.engineSourceVersion,firstWeek:before.weekIndex,scope:'remaining'};
     return {...reviewed,candidate:staged,changes:reviewProgramChanges(source,staged),inPlace:true};
 }

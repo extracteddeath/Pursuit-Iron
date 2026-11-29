@@ -196,6 +196,29 @@ class CoachAthleteProgramGeneratorTest {
                 if(index==0)session.copy(orderedVisits=
                     session.orderedVisits.dropLast(1)) else session
             }),
+            // Swapping visits between session containers preserves the
+            // flattened roster, canonical exposures and cached audit.
+            // The wrong workout day must nevertheless be rejected.
+            draft.copy(sessions=draft.sessions.mapIndexed {index,session ->
+                when(index) {
+                    0 -> session.copy(orderedVisits=session.orderedVisits.drop(1)+
+                        draft.sessions[1].orderedVisits.first())
+                    1 -> session.copy(orderedVisits=session.orderedVisits.drop(1)+
+                        draft.sessions[0].orderedVisits.first())
+                    else -> session
+                }
+            }),
+            // A stale displayed primary identity or completion flag cannot
+            // substitute for the actual authored day's primary.
+            draft.copy(sessions=draft.sessions.mapIndexed {index,session ->
+                if(index==0)session.copy(primaryExerciseId="wrong-primary")
+                else session
+            }),
+            draft.copy(sessions=draft.sessions.mapIndexed {index,session ->
+                if(index==0)session.copy(
+                    requiredPrimaryScheduled=!session.requiredPrimaryScheduled)
+                else session
+            }),
             // The displayed roster silently drops a working set; the
             // authoritative working exposures have not been rewritten.
             draft.copy(visits=draft.visits.mapIndexed {index,visit ->

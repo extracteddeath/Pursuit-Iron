@@ -345,8 +345,9 @@ try{
  const cloneId=editedSource.id+'-batch-copy';
  const second={...structuredClone(editedSource),id:cloneId,name:'Second saved program'};
  const blocked={...structuredClone(editedSource),id:editedSource.id+'-endless',name:'Protected endless plan',config:{...editedSource.config,endless:true}};
- const archived={id:'legacy-unstarted-mobile',name:'Unstarted older program',engineV:32,seed:original.seed,config:structuredClone(original.config),weeks:original.weeks,days:structuredClone(original.days),schedule:structuredClone(original.schedule)};
- const batchSeed={...seed,saved:[editedSource,second,blocked,archived],history:[...history,...history.filter(h=>h.programId===editedSource.id).map((h,i)=>({...h,id:'batch-history-'+i,programId:cloneId}))]};
+ const archived={id:'legacy-started-mobile',name:'Started older program',engineV:32,seed:original.seed,config:structuredClone(original.config),weeks:original.weeks,days:structuredClone(original.days),schedule:structuredClone(original.schedule),overrides:{[original.days[0].id+':0']:{rest:getNextShellCell(original,original.days[0],0,1).rest}}};
+ const archiveHistory=completedHistory(original).filter(h=>h.weekIndex===1).map((h,i)=>({...h,id:'archive-history-'+i,programId:archived.id}));
+ const batchSeed={...seed,saved:[editedSource,second,blocked,archived],history:[...history,...archiveHistory,...history.filter(h=>h.programId===editedSource.id).map((h,i)=>({...h,id:'batch-history-'+i,programId:cloneId}))]};
  await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},batchSeed);
  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
  await page.locator('[data-tab="plan"]').click();
@@ -359,7 +360,7 @@ try{
  assert.ok(await page.$('[data-testid="legacy-programs"]'),'Archived source has a visible optimization entry');
  await press('[data-testid="legacy-programs"]','Optimize programming');
  await clickLabel('Review available upgrades');
- await page.waitForFunction(()=>document.body.innerText.includes('Creates a separate, unstarted optimized copy'),{timeout:120000});
+ await page.waitForFunction(()=>document.body.innerText.includes('Creates a separate, unstarted optimized copy')&&document.body.innerText.includes('Previous physical loads'),{timeout:120000});
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(batchBefore));
  await clickLabel('Upgrade all programming');
@@ -396,6 +397,9 @@ try{
  const copies=batchAfter.saved.filter(p=>p.optimizedCopyOf?.sourceId===archived.id);
  assert.equal(copies.length,1);
  assert.notEqual(copies[0].id,archived.id);
+ const copiedCell=getNextShellCell(copies[0],copies[0].days[0],0,1);
+ assert.equal(copiedCell.rest,archived.overrides[original.days[0].id+':0'].rest);
+ assert.equal(copiedCell.ownership.rest,'user');
  assert.equal(batchAfter.pinnedId,batchBefore.pinnedId);
  assert.deepEqual(batchAfter.perf,batchBefore.perf);
  await page.reload({waitUntil:'networkidle0'});
@@ -406,7 +410,7 @@ try{
  await page.waitForFunction(()=>document.body.innerText.includes('An optimized copy already exists in your library.'));
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(batchAfter));
- console.log('PASS real mobile legacy copy, batch cancel, rejected write, atomic retry, duplicate refusal, blocked plan and cold reload');
+ console.log('PASS real mobile started legacy copy and physical references, protected manual target, batch cancel, rejected write, atomic retry, duplicate refusal, blocked plan and cold reload');
  await batchContext.close();
 
  // Actual Auto Coach whole-cycle review on a phone. Mark an older saved

@@ -684,5 +684,87 @@ try{
  console.log('PASS actual mobile whole Auto Coach optimization, atomic block identities, issued week, history, owner and cold reload');
  await cycleContext.close();
 
+ // Production mobile journey for the anonymized legacy first-block cycle.
+ // Use the same fixture as the source contract, and the real generation,
+ // review, persistence and earlier-layout UI rather than an injected result.
+ const {legacyCustomCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+ const legacyFixture=legacyCustomCycleFixture();
+ const legacyId=legacyFixture.source.id;
+ const legacyCycleContext=await browser.createBrowserContext();
+ page=await legacyCycleContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[legacyFixture.source,...legacyFixture.future],cycles:[legacyFixture.owner],
+         history:legacyFixture.history,pinnedId:legacyId});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const legacyBefore=await store();
+ const legacyReview=async()=>{
+     await clickLabel('Optimize cycle');
+     await clickLabel('Review available upgrades');
+     await page.waitForFunction(()=>document.body.innerText.includes('Continues the same custom cycle block')&&
+         [...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ };
+ await legacyReview();
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(legacyBefore));
+ await legacyReview();
+ await page.evaluate(id=>{
+     const native=Storage.prototype.setItem;window.rejectLegacyCycleWrite=true;window.legacyCycleAttempts=0;
+     Storage.prototype.setItem=function(key,text){
+         if(key==='wpb:v1'&&window.rejectLegacyCycleWrite&&JSON.parse(text).saved?.some(p=>p.id===id&&p.engineSource==='pursuit-next')){
+             window.legacyCycleAttempts++;throw new DOMException('Simulated full storage','QuotaExceededError');
+         }
+         return native.call(this,key,text);
+     };
+ },legacyId);
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Could not save the reviewed upgrades. Nothing changed.'),{timeout:120000});
+ assert.ok(await page.evaluate(()=>window.legacyCycleAttempts>0));
+ assert.deepEqual(stable(await store()),stable(legacyBefore));
+ await page.evaluate(()=>{window.rejectLegacyCycleWrite=false;});
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(id=>{
+     const data=JSON.parse(localStorage.getItem('wpb:v1'));
+     return data.saved.find(p=>p.id===id)?.engineSource==='pursuit-next'&&
+         data.saved.filter(p=>p.id!==id).every(p=>p.programmingRefresh?.targetVersion!=='0.0.1');
+ },{timeout:120000},legacyId);
+ const legacyAfter=await store(),legacyMigrated=legacyAfter.saved.find(p=>p.id===legacyId);
+ assert.equal(legacyMigrated.config.days,5);assert.equal(legacyMigrated.config.split,'ulppl');
+ assert.equal(legacyAfter.cycles[0].blockMeta[0].weeks,10);
+ assert.equal(legacyAfter.cycles[0].nextEngineCycle.plannedBlocks[0].weeks,10);
+ assert.equal(legacyMigrated.nextEngine.legacyMeasuredHistory.occurrences.length,41);
+ assert.deepEqual(legacyAfter.history,legacyBefore.history);
+ assert.deepEqual(legacyAfter.perf,legacyBefore.perf);
+ assert.equal(legacyAfter.saved.length,legacyBefore.saved.length);
+ assert.equal(legacyAfter.pinnedId,legacyBefore.pinnedId);
+ assert.deepEqual(nextSessionCursor(legacyMigrated,legacyAfter.history),nextSessionCursor(legacyFixture.source,legacyBefore.history));
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(legacyAfter));
+ // The library's cycle heading opens CycleDetail, not ProgramView.
+ // Navigate through the current block exactly as a lifter would.
+ await page.locator('[data-tab="plan"]').click();
+ await page.locator('.hp-open').click();
+ await page.locator('.wpb-cycle-block-row[data-state="active"]').click();
+ await page.waitForSelector('button[title="Program details"]',{visible:true});
+ await page.locator('button[title="Program details"]').click();
+ await page.locator('[data-restore-program-layout="0"]').click();
+ await page.waitForSelector('[data-program-review]',{visible:true});
+ await page.locator('[data-apply-program-review]').click();
+ await page.waitForSelector('[data-program-review]',{hidden:true});
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.engineSource!=='pursuit-next',{timeout:120000},legacyId);
+ const legacyUndone=await store();
+ assert.deepEqual(legacyUndone.cycles,legacyBefore.cycles);
+ assert.deepEqual(legacyUndone.history,legacyBefore.history);
+ assert.deepEqual(legacyUndone.saved.filter(p=>p.id!==legacyId),legacyAfter.saved.filter(p=>p.id!==legacyId));
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(legacyUndone));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile legacy cycle optimization: atomic current/future upgrades, failure/retry, cold persistence and protected cycle-owner undo');
+ await legacyCycleContext.close();
+
 
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

@@ -1,9 +1,15 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds } from './engine-api.js';
-import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription } from './next-engine/shell-projection.js';
+import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription, resolveLegacyExerciseByIdentity } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
 import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor } from './next-engine/program-refresh-review.js';
-import { nextSessionCursor } from './training-domain/programs.js';
-import { historyNumber } from './next-engine/history-contract.js';
+import { nextSessionCursor, cycleConfigForStandaloneProgram } from './training-domain/programs.js';
+import { cycleBlockMetadata, programWorkingWeeks } from './program-duration.js';
+import { historyNumber, legacyMeasuredHistoryBoundary } from './next-engine/history-contract.js';
+import { createExerciseMap, EXERCISE_MAP } from './next-engine/exercise-db.js';
+import { makePlanned } from './next-engine/realizer-prescriptions.js';
+import { phasePolicyFor, SUPPORTED_PHASES } from './next-engine/phase-policy.js';
+import { prescriptionForSimulationWeek } from './next-engine/simulation.js';
+import { reconcileShellWeekDose, enforceShellWeekCapacity } from './next-engine/volume-repair.js';
 import { normalizeRequest } from './next-engine/prescription.js';
 import { auditProgram } from './next-engine/arbiter.js';
 import { ENGINE_VERSION as CURRENT_PROGRAMMING_VERSION } from './next-engine/config.js';
@@ -145,6 +151,342 @@ const knownSourceHistory=(source,history)=>{
         !['lb','kg'].includes(h.unit)||!Number.isInteger(h.weekIndex)||h.weekIndex<1||h.weekIndex>total))return null;
     return normalized.entries;
 };
+// Recovery is evidence for a generation request, never permission to alter
+// the original authored program, cycle or its historical prescriptions.
+// Only a recognized exact day-label topology can resolve a legacy "custom"
+// split. The standalone conversion helper's generic Full Body fallback is
+// deliberately not sufficient evidence for an arbitrary custom routine.
+export function reviewLegacyOptimizationSettings(source,{cycles=[]}={}){
+    if(!source?.config)return {reason:'The saved training configuration is missing.'};
+    const cfg=clone(source.config),days=source.days;
+    if(!Array.isArray(days)||!days.length||days.length>6||
+        days.some(d=>typeof d?.id!=='string'||!d.id)||
+        new Set(days.map(d=>d.id)).size!==days.length)
+        return {reason:'The saved training-day identities cannot be verified.'};
+    if(!Number.isInteger(cfg.weeks)||cfg.weeks<1||
+        (source.weeks!=null&&Number(source.weeks)!==cfg.weeks))
+        return {reason:'Confirm the saved block duration before migrating.'};
+    const changes=[];
+    let owner=null,cycle=null,phase=null;
+    if(source.custom===true&&source.engineSource!=='pursuit-next'){
+        if(Number(cfg.days)!==days.length){
+            changes.push({label:'Training days',before:cfg.days??null,after:days.length});
+            cfg.days=days.length;
+        }
+        if(!cfg.split||cfg.split==='custom'){
+            const labels=days.map(d=>String(d.label??'').trim().toLowerCase());
+            const exact=(values)=>labels.length===values.length&&labels.every((v,i)=>v===values[i]);
+            const isULPPL=exact(['upper','lower','push','pull','legs']);
+            const isUL=labels.length>=2&&labels.every((v,i)=>v===(i%2?'lower':'upper'));
+            const isPPL=labels.length>=3&&labels.every((v,i)=>v===['push','pull','legs'][i%3]);
+            const isFull=labels.length>=2&&labels.every(v=>v==='full body'||v==='full-body');
+            if(!isULPPL&&!isUL&&!isPPL&&!isFull)
+                return {reason:'Confirm the intended split for these custom training days; it cannot be recovered unambiguously.',changes};
+            const split=isULPPL?'ulppl':isUL?'upper_lower':isPPL?'ppl':'full_body';
+            if(cycleConfigForStandaloneProgram(source).split!==split&& !isFull)
+                return {reason:'The saved split evidence is inconsistent.',changes};
+            changes.push({label:'Training split',before:cfg.split??null,after:split});
+            cfg.split=split;
+        }
+        if(source.cycleId){
+            owner=cycles.find(c=>c.id===source.cycleId);
+            const index=source.cycleIndex;
+            if(!owner||!Number.isInteger(index)||owner.blockIds?.[index]!==source.id)
+                return {reason:'The saved cycle block identity cannot be verified.',changes};
+            const meta=owner.blockMeta?.[index],planned=owner.nextEngineCycle?.plannedBlocks;
+            // A legacy independent copy never rewrites its owner. Preserve
+            // that path for older minimal cycle containers, but do not
+            // infer a phase or duration for an in-place migration.
+            if(!meta&&!changes.length&&planned==null)
+                return {reason:'',config:cfg,changes,phase:null,cycle:null,
+                    sourceEvidence:programReviewKey(source),ownerEvidence:programReviewKey(owner)};
+            if(meta?.id!==source.id)
+                return {reason:'The saved cycle block identity cannot be verified.',changes};
+            phase=meta.phase??null;
+            if(Array.isArray(planned)&&planned[index]?.phase!==phase)
+                return {reason:'The cycle phase metadata disagrees; confirm the intended phase.',changes};
+            // The saved program owns the actual working-week duration.
+            const weeks=programWorkingWeeks(source);
+            cycle=clone(owner);
+            cycle.blockMeta=cycleBlockMetadata(cycle,[source]);
+            // Other blocks are not in this review: preserve their original
+            // metadata rather than interpreting missing programs as defaults.
+            cycle.blockMeta=owner.blockMeta.map((m,i)=>i===index?cycle.blockMeta[i]:clone(m));
+            if(Array.isArray(planned)){
+                cycle.nextEngineCycle.plannedBlocks[index]={...cycle.nextEngineCycle.plannedBlocks[index],weeks};
+            }
+            if(meta.weeks!==weeks||Array.isArray(planned)&&planned[index]?.weeks!==weeks)
+                changes.push({label:'Cycle working weeks',before:meta.weeks,after:weeks});
+        }
+    }
+    // Reviews, durable storage and undo must agree on the same JSON
+    // representation (cycle metadata may expose optional undefined fields).
+    return {reason:'',config:cfg,changes,phase,cycle:cycle?clone(cycle):null,sourceEvidence:programReviewKey(source),
+        ownerEvidence:programReviewKey(owner)};
+}
+// Only the explicitly bridged active legacy first block is eligible for
+// in-place conversion. Older minimal cycle containers keep the copy path.
+export function linkedLegacyOptimization(source,context){
+    const owner=context.cycles?.find(c=>c.id===source?.cycleId);
+    return !!(source?.custom===true&&source.engineSource!=='pursuit-next'&&
+        owner?.engineSource==='pursuit-next'&&!owner.done&&owner.activeBlock===0&&
+        source.cycleIndex===0&&owner.blockIds?.[0]===source.id&&
+        owner.blockMeta?.[0]?.id===source.id&&owner.nextEngineCycle?.legacyFirstBlockId===source.id&&
+        owner.nextEngineCycle.legacyFirstBlock===true);
+}
+function linkedMigrationInputs(source,context,settings=reviewLegacyOptimizationSettings(source,context)){
+    const reject=message=>{throw new Error(message);};
+    if(!linkedLegacyOptimization(source,context)||settings.reason||!settings.cycle||
+        !SUPPORTED_PHASES.includes(settings.phase))reject(settings.reason||'The active legacy cycle phase cannot be verified.');
+    if(context.inProgress||context.drafts?.[source.id])reject('Finish the current workout and save or discard edits before migrating.');
+    if(!context.saved?.some(p=>p.id===source.id))reject('The original saved block is unavailable.');
+    if(source.config.percentScheme||source.config.endless||
+        ['trainingMax','pairs','rounds','ss','weekOff','autoVolume','layoutHistory'].some(k=>Object.keys(source[k]??{}).length))
+        reject('Percentage loading, linked groups or earlier layout revisions need a separate protected migration.');
+    const known=new Set(['id','name','createdAt','updatedAt','engineV','engineSource','engineSourceVersion','custom','weeks','config','days',
+        'overrides','progStyle','progStyleLifter','schedule','scheduleBase','weekPlan','seed','folder','description','edited',
+        'generationRoute','slotBias','autoBias','autoTuned','engineDeclined','exLoadInc','cycleId','cycleIndex','blockLabel','blockNote',
+        'nextWeekPrescriptions','layoutHistory','trainingMax','pairs','rounds','ss','weekOff','autoVolume']);
+    if(Object.keys(source).some(k=>!known.has(k)))reject('An additional saved program setting needs an explicit protected mapping.');
+    const slots=new Map();
+    for(const day of source.days){
+        if(!Array.isArray(day.exercises)||!day.exercises.length||
+            new Set(day.exercises).size!==day.exercises.length||
+            !Number.isInteger(day.primaryIndex)||day.primaryIndex<0||day.primaryIndex>=day.exercises.length)
+            reject('A custom day has an ambiguous roster or primary slot.');
+        for(let slot=0;slot<day.exercises.length;slot++){
+            const id=day.exercises[slot],ex=EX_BY_ID[id],key=day.id+':'+slot,meta=source.overrides?.[key];
+            let nextId=nextExerciseIdForShellExercise(ex);
+            // A mixed-epoch slot may have exact canonical identity metadata.
+            // Verify the reverse catalog identity rather than replacing it
+            // with the first forward name/alias match or trusting arbitrary IDs.
+            if(owns(meta,'nextExerciseId')){
+                const explicit=EXERCISE_MAP.get(meta.nextExerciseId);
+                const reverse=explicit&&resolveLegacyExerciseByIdentity({exerciseId:explicit.id,name:explicit.name},Object.values(EX_BY_ID));
+                if(meta.legacyExerciseId!==id||!explicit||(explicit.id!==nextId&&reverse?.id!==id))
+                    reject('A saved slot has an unverified current-engine exercise identity: '+id+'.');
+                nextId=explicit.id;
+            }
+            if(!ex||ex.custom||!nextId)reject('An exercise has no verified current-engine identity: '+id+'.');
+            if([...slots.values()].some(row=>row.day.id===day.id&&row.nextId===nextId))
+                reject('Two saved exercises resolve to the same current-engine movement on one day.');
+            slots.set(key,{day,slot,id,nextId});
+        }
+    }
+    for(const field of ['slotBias','autoBias'])for(const [key,value] of Object.entries(source[field]??{}))
+        if(!slots.has(key)||typeof value!=='number'||!Number.isInteger(value)||Math.abs(value)>20)
+            reject('A saved volume adjustment has no exact exercise slot.');
+    const allowedMeta=['added','nextEngine','legacyExerciseId','nextExerciseId','prescriptionOwners'];
+    const manual=new Map();
+    for(const [key,row] of Object.entries(source.overrides??{})){
+        const found=slots.get(key);
+        if(!found||!row||Object.keys(row).some(k=>!owns(migrationFields,k)&&!allowedMeta.includes(k))||
+            (owns(row,'legacyExerciseId')&&row.legacyExerciseId!==found.id)||
+            (owns(row,'nextExerciseId')&&row.nextExerciseId!==found.nextId)||
+            (row.prescriptionOwners&&Object.entries(row.prescriptionOwners).some(([k,v])=>
+                !Object.values(migrationFields).includes(k)||!['user','engine'].includes(v))))
+            reject('A saved slot edit has an unresolved exercise identity or ownership.');
+        const fields=Object.keys(row).filter(k=>owns(migrationFields,k)&&row.prescriptionOwners?.[migrationFields[k]]!=='engine').map(k=>migrationFields[k]);
+        // An explicit owner without a reconstructible value is not license
+        // to guess a target from a newer generator. The existing legacy
+        // executable cell can supply it only for a known authored field.
+        for(const [field,owner] of Object.entries(row.prescriptionOwners??{}))if(owner==='user'){
+            if(!Object.keys(row).some(k=>migrationFields[k]===field)&&
+                !(field==='sets'&&owns(source.slotBias,key))&&
+                !(field==='progressionStyle'&&owns(source.progStyle,found.id)))
+                reject('A manually owned target has no explicit saved value. Review the original exercise settings.');
+            fields.push(field);
+        }
+        manual.set(key,new Set(fields));
+    }
+    for(const [key] of Object.entries(source.slotBias??{})){
+        if(!manual.has(key))manual.set(key,new Set());
+        // The old manual bias is inseparable from its effective authored
+        // dose. Protect that executable set count, not a new guessed delta.
+        manual.get(key).add('sets');
+    }
+    for(const [key,rows] of Object.entries(source.nextWeekPrescriptions??{})){
+        const found=slots.get(key),meta=source.overrides?.[key];
+        if(!found||meta?.added!==true||meta.legacyExerciseId!==found.id||meta.nextExerciseId!==found.nextId||
+            Object.entries(rows??{}).some(([week,row])=>!/^\d+$/.test(week)||Number(week)<1||
+                Number(week)>weeksOf(source)+(source.config.deload?1:0)||!row||
+                Object.keys(row).some(k=>!['sets','reps','rir','rest','role','progressionStyle','tech'].includes(k))))
+            reject('A newer added-exercise prescription has unresolved identity metadata.');
+    }
+    const styles=source.progStyle??{},ids=new Set([...slots.values()].map(row=>row.id));
+    if(Object.entries(styles).some(([id,value])=>!ids.has(id)||typeof value!=='string'||(value!=='auto'&&!owns(PROG_STYLES,value)))||
+        Object.entries(source.progStyleLifter??{}).some(([id,value])=>!owns(styles,id)||value!==true))
+        reject('A manually chosen progression method cannot be verified.');
+    for(const [id,inc] of Object.entries(source.exLoadInc??{}))
+        if(!ids.has(id)||!inc||typeof inc.v!=='number'||!(inc.v>0)||!['lb','kg'].includes(inc.unit))
+            reject('A saved exercise load increment has no verified unit or identity.');
+    const cursor=nextSessionCursor(source,context.history),boundary=legacyMeasuredHistoryBoundary(source,context.history,cursor);
+    if(!boundary)reject('The original completed workout occurrences or remaining calendar cannot be verified.');
+    return {settings,slots,manual,boundary};
+}
+
+// A legacy authored layout remains stable in the first migrated revision.
+// Current generation supplies matching prescriptions; the canonical phase
+// realizer supplies unmatched known exercises. An independent locked-roster
+// volume/capacity audit must pass before any old block is replaced.
+export function reviewLinkedLegacyOptimization(source,candidate,context){
+    const input=linkedMigrationInputs(source,context),{settings,slots,manual,boundary}=input;
+    if(!candidate?.id||candidate.id===source.id||context.saved.some(p=>p.id===candidate.id)||
+        candidate.engineSource!=='pursuit-next'||candidate.nextEngine?.program?.audit?.result!=='pass'||
+        candidate.nextEngine.program.phase!==settings.phase||
+        programReviewKey(candidate.config)!==programReviewKey(settings.config)||
+        candidate.days.length!==source.days.length||weeksOf(candidate)!==weeksOf(source))
+        throw new Error('An independently passing candidate for the recovered phase and saved calendar is required.');
+    const request=normalizeRequest(candidate.nextEngine.request),map=createExerciseMap(request.customExercises);
+    const policy=phasePolicyFor(settings.phase),total=weeksOf(source)+(source.config.deload?1:0);
+    const work=weeksOf(source),oldCells={},future=clone(candidate);
+    // Bind source and new sessions by exact split intent; no positional
+    // mapping between unrelated days. For duplicate intents only identical
+    // authored ordinal order is accepted.
+    const intent=day=>String(day.focus??(day.type==='custom'?day.label:day.type)??'').trim().toLowerCase().replaceAll(' ','_');
+    const used=new Set(),indices=source.days.map((day,i)=>{
+        const matches=candidate.days.map((d,j)=>intent(d)===intent(day)&&!used.has(j)?j:-1).filter(j=>j>=0);
+        const j=matches.includes(i)?i:matches.length===1?matches[0]:-1;
+        if(j<0)throw new Error('The new program cannot preserve the saved training-day topology.');
+        used.add(j);return j;
+    });
+    future.days=clone(source.days);
+    future.nextEngine.program.sessions=indices.map(i=>clone(candidate.nextEngine.program.sessions[i]));
+    future.overrides={};future.nextWeekPrescriptions={};future.ss={};
+    future.progStyle=clone(source.progStyle??{});
+    future.progStyleLifter=Object.fromEntries(Object.keys(future.progStyle).filter(id=>future.progStyle[id]!=='auto').map(id=>[id,true]));
+    future.exLoadInc=clone(source.exLoadInc??{});
+    const fields=['sets','reps','rir','rest','tech','progressionStyle'];
+    const protectedFields=key=>source.config.progression==='manual'?new Set(fields):manual.get(key)??new Set();
+    const cellValue=(field,value)=>field==='reps'?canonicalRepRange(value):field==='rir'?effortBounds(value):value??null;
+    const same=(field,a,b)=>programReviewKey(cellValue(field,a))===programReviewKey(cellValue(field,b));
+    const locked={};
+    const isProtectedSession=(day,week)=>week<boundary.firstWeek||week>work||
+        (week===boundary.firstWeek&&boundary.protectedDayIds.includes(day.id));
+    for(const [key,row] of slots){
+        const {day,slot,id,nextId}=row,di=source.days.findIndex(d=>d.id===day.id),ci=indices[di],nextDay=candidate.days[ci];
+        const def=map.get(nextId);
+        if(!def)throw new Error('The saved exercise is missing from the current catalog.');
+        const matchedSlot=nextDay.exercises.findIndex((ex,i)=>ex===id&&
+            resolveNextShellExerciseId(candidate,nextDay,i,EX_BY_ID[ex],1)===nextId);
+        const matched=matchedSlot>=0?candidate.nextWeekPrescriptions?.[nextDay.id+':'+matchedSlot]:null;
+        const role=matched?.[1]?.role??(def.flags.compound?'hypertrophy_compound':'hypertrophy_isolation');
+        const owners=Object.fromEntries([...protectedFields(key)].map(field=>[field,'user']));
+        future.overrides[key]={nextEngine:true,legacyExerciseId:id,nextExerciseId:nextId,prescriptionOwners:owners};
+        future.nextWeekPrescriptions[key]={};oldCells[key]={};locked[key]={};
+        // Strip only automatic volume bias when generating unmatched
+        // slots. Manual set edits retain the exact old effective dose.
+        const uncoached={...source,autoBias:{}};
+        const base=computeCell(uncoached,day,id,slot,1);
+        const planned=makePlanned(def,role,base.sets,policy,request.athlete.experience);
+        for(let week=1;week<=total;week++){
+            const old=computeCell(source,day,id,slot,week);
+            if(!old||old.missing||!Number.isInteger(old.sets)||old.sets<1||
+                !canonicalRepRange(old.reps)||!effortBounds(old.rir)||!Number.isFinite(Number(old.rest)))
+                throw new Error('An old authored prescription is unavailable.');
+            oldCells[key][week]={...Object.fromEntries(fields.map(f=>[f,clone(old[f]??null)])),role};
+            const sim=prescriptionForSimulationWeek({exercises:[planned]},week>work?'recovery':settings.phase,
+                week>work?1:week,week>work?1:work,{experience:request.athlete.experience,exerciseMap:map}).exercises[0];
+            const proposed=matched?.[week]?clone(matched[week]):{sets:sim.sets,reps:sim.prescription.reps,
+                rir:sim.prescription.rir,rest:sim.prescription.restSeconds,role:sim.role,progressionStyle:sim.progressionStyle,tech:null};
+            // Manual fields are applied at their exact source identity;
+            // the temporary repair input uses explicit ownership even for
+            // week-varying values so no capacity/volume repair can move them.
+            locked[key][week]={};
+            for(const field of protectedFields(key)){
+                proposed[field]=clone(old[field]??null);
+                locked[key][week][field]=clone(old[field]??null);
+            }
+            if(owners.rir)delete proposed.effortProfile;
+            future.nextWeekPrescriptions[key][week]=isProtectedSession(day,week)?clone(oldCells[key][week]):proposed;
+        }
+    }
+    // Repair the actual hybrid week: completed prescriptions contribute to
+    // volume and capacity but cannot donate or receive sets. Do not label
+    // historical engine-owned cells as manual merely to fence the repair.
+    const repairOptions={firstWeek:boundary.firstWeek,isLockedSet:(key,week)=>
+        isProtectedSession(slots.get(key).day,week)};
+    let generated=reconcileShellWeekDose(future,Object.values(EX_BY_ID),repairOptions).program;
+    generated=enforceShellWeekCapacity(generated,Object.values(EX_BY_ID),repairOptions).program;
+    const upgraded={...clone(source),...generated,id:source.id,name:source.name,createdAt:source.createdAt,
+        config:clone(settings.config),weeks:source.weeks,days:clone(source.days),custom:true,
+        cycleId:source.cycleId,cycleIndex:source.cycleIndex,blockLabel:source.blockLabel,blockNote:source.blockNote};
+    for(const field of ['slotBias','autoBias','autoTuned','engineDeclined'])delete upgraded[field];
+    for(const field of ['schedule','scheduleBase','weekPlan']){
+        if(owns(source,field))upgraded[field]=clone(source[field]);else delete upgraded[field];
+    }
+    upgraded.nextEngine.legacyMeasuredHistory=clone(boundary);
+    for(const [key,row] of slots){
+        const {day,slot,id,nextId}=row;
+        for(let week=1;week<=total;week++){
+            const protectedSession=isProtectedSession(day,week);
+            const raw=protectedSession?clone(oldCells[key][week]):clone(generated.nextWeekPrescriptions[key][week]);
+            raw.rosterIdentity={schemaVersion:1,legacyId:id,exerciseId:nextId};
+            // Identity-bearing local overrides already support week-owned
+            // sets and reps. Other explicit fields are constant per slot;
+            // keep their raw value and ownership without reindexing.
+            for(const field of protectedFields(key))if(['sets','reps'].includes(field)){
+                const value=field==='reps'?canonicalRepRange(raw.reps).join('-'):raw.sets;
+                raw.weekOverride={...raw.weekOverride,[field]:value};
+            }
+            upgraded.nextWeekPrescriptions[key][week]=raw;
+            const actual=getNextShellCell(upgraded,day,slot,week);
+            if(!actual||actual.missing||
+                (protectedSession&&fields.some(f=>!same(f,oldCells[key][week][f],actual[f])))||
+                [...protectedFields(key)].some(f=>actual.ownership?.[f]!=='user'||!same(f,locked[key][week][f],actual[f])))
+                throw new Error('A protected authored or historical plan value could not be retained.');
+        }
+    }
+    // Validate the actual remaining hybrid, including the untouched
+    // workouts in its first partial week, against the same arbiter.
+    for(let week=boundary.firstWeek;week<=work;week++){
+        const snap=captureShellVolumeSnapshot(upgraded,week,Object.values(EX_BY_ID));
+        const audit=snap&&!snap.missing?auditProgram({...upgraded.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},
+            request,{skipRecoveryRealization:true}):null;
+        if(!audit||snap.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||audit.result!=='pass'){
+            const findings=(audit?.findings??[]).filter(f=>f.severity==='major'||f.severity==='critical');
+            const detail=findings.map(f=>f.code+': '+f.message).join('; ');
+            throw new Error('The remaining locked workout layout cannot pass the current programming audit for week '+week+
+                (detail?' ('+detail+')':'')+'. Review the session limits or exercise selection before applying.');
+        }
+    }
+    if(programReviewKey(nextSessionCursor(upgraded,context.history))!==programReviewKey(nextSessionCursor(source,context.history)))
+        throw new Error('The original workout calendar cannot safely continue.');
+    const staged=withProgramRevision(source,upgraded,'Optimize legacy custom cycle continuation',source.updatedAt??source.createdAt??0);
+    staged.layoutHistory[0].refreshBoundary={firstWeek:boundary.firstWeek,protectedDayIds:boundary.protectedDayIds};
+    const originalOwner=context.cycles.find(c=>c.id===source.cycleId);
+    staged.layoutHistory[0].cycleRevision={before:clone(originalOwner),after:clone(settings.cycle)};
+    if(JSON.stringify(staged.layoutHistory).length>1500000)
+        throw new Error('The original program and cycle are too large to keep a protected undo copy. Export them before migrating.');
+    staged.programmingRefresh={targetVersion:candidate.engineSourceVersion,firstWeek:boundary.firstWeek,scope:'remaining'};
+    const changes=reviewProgramChanges(source,staged);
+    changes.config.push(...settings.changes.filter(c=>c.label==='Cycle working weeks'));
+    changes.count+=settings.changes.filter(c=>c.label==='Cycle working weeks').length;
+    return {inPlace:true,sourceEvidence:programReviewKey(source),ownerEvidence:settings.ownerEvidence,
+        historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),generationCandidate:clone(candidate),
+        candidate:staged,cycleCandidate:settings.cycle,changes,loadReferences:[]};
+}
+// A program-level undo may cross a cycle-owner migration. Restore the
+// owner in the same transaction; never rewind a subsequently edited or
+// advanced cycle, and do not rewrite independent sibling program revisions.
+export function stageLinkedCycleRevisionRestore(program,revisions,cycles){
+    const entries=revisions.filter(r=>r.cycleRevision!=null);
+    if(!entries.length)return null;
+    const owner=cycles.find(c=>c.id===program.cycleId);
+    const valid=c=>c?.id===program.cycleId&&c.done===false&&
+        c.activeBlock===program.cycleIndex&&c.blockIds?.[program.cycleIndex]===program.id&&
+        c.blockMeta?.[program.cycleIndex]?.id===program.id;
+    if(!valid(owner))throw new Error('The cycle has changed or advanced; its previous programming cannot be restored safely.');
+    let current=owner;
+    for(const entry of entries){
+        const {before,after}=entry.cycleRevision;
+        if(!valid(before)||!valid(after)||programReviewKey(current)!==programReviewKey(after))
+            throw new Error('The saved cycle changed after optimization. Keep the current cycle and its training history intact.');
+        current=before;
+    }
+    return {cycles:cycles.map(c=>c.id===owner.id?clone(current):c),
+        redo:{before:clone(owner),after:clone(current)}};
+}
 export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],drafts={},cycles=[],inProgress=false}={}){
     if(!source?.id)return 'The saved program is unavailable.';
     if(source.engineSource==='pursuit-next')return 'Use the current-engine optimization review.';
@@ -158,7 +500,9 @@ export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],dr
     if(inProgress) return 'Finish or discard the workout in progress first.';
     if(drafts[source.id]) return 'Save or discard the original draft first.';
     if(saved.some(p=>p.optimizedCopyOf?.sourceId===source.id)) return 'An optimized copy already exists in your library.';
-    const cfg=source.config;
+    const settings=reviewLegacyOptimizationSettings(source,{cycles});
+    if(settings.reason)return settings.reason;
+    const cfg=settings.config;
     if(!cfg || !Array.isArray(source.days) || !source.days.length || Number(cfg.days)!==source.days.length ||
         !Number.isInteger(cfg.weeks) || cfg.weeks<1 || !['strength','hypertrophy','both'].includes(cfg.goal) ||
         !['novice','intermediate','advanced'].includes(cfg.experience) ||
@@ -167,6 +511,11 @@ export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],dr
         return 'The saved training settings are incomplete; review a migration separately.';
     if(knownSourceHistory(source,history)===null)
         return 'The original workout identities, dates, weeks or units cannot be verified. Keep the saved source intact.';
+    const context={history,saved,drafts,cycles,inProgress};
+    if(linkedLegacyOptimization(source,context)){
+        try{linkedMigrationInputs(source,context,settings);return '';}
+        catch(error){return error.message;}
+    }
     if(cfg.percentScheme || ['progStyleLifter','trainingMax','pairs','rounds','ss','slotBias','weekOff','autoVolume','nextWeekPrescriptions','layoutHistory'].some(k=>Object.keys(source[k]??{}).length) ||
         source.days.some(d=>(d.note!=null&&typeof d.note!=='string') || !Array.isArray(d.exercises) || !d.exercises.length ||
             new Set(d.exercises).size!==d.exercises.length||d.exercises.some(id=>!EX_BY_ID[id]||EX_BY_ID[id].custom||!nextExerciseIdForShellExercise(EX_BY_ID[id]))) ||
@@ -175,7 +524,8 @@ export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],dr
             const slot=day?Number(key.slice(day.id.length+1)):-1;
             return !day||!Number.isInteger(slot)||slot<0||slot>=day.exercises.length||Object.keys(row??{}).some(k=>!owns(migrationFields,k));
         })||Object.keys(source.progStyle??{}).some(id=>!source.days.some(d=>d.exercises.includes(id))))
-        return 'Custom exercise definitions, groups or unresolved slot metadata require a separate protected migration.';
+        return (settings.changes.length?'Recovered '+settings.config.days+' training days, '+settings.config.weeks+' working weeks and the '+settings.config.split+' split. ':'')+
+            'Saved manual progression, volume, groups or week-specific metadata still require a protected migration. No training has changed.';
     if(cfg.progression==='manual'&&!source.custom&&source.days.some(d=>d.exercises.some((_,slot)=>
         ['sets','reps','rir','rest'].some(k=>!owns(source.overrides?.[d.id+':'+slot],k)))))
         return 'The original manual targets cannot all be recovered from this archive.';
@@ -296,7 +646,7 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
     if(blocked)throw new Error(blocked);
     if(!candidate?.id || candidate.id===source.id || context.saved?.some(p=>p.id===candidate.id) ||
         candidate.engineSource!=='pursuit-next' || candidate.nextEngine?.program?.audit?.result!=='pass' ||
-        JSON.stringify(source.config)!==JSON.stringify(candidate.config) ||
+        JSON.stringify(reviewLegacyOptimizationSettings(source,context).config)!==JSON.stringify(candidate.config) ||
         candidate.days.length!==source.days.length || weeksOf(candidate)!==weeksOf(source))
         throw new Error('A separately identified passing candidate with the saved settings is required.');
     const weekdayLayout=p=>Object.entries(p.schedule??{}).map(([weekday,id])=>[weekday,p.days.findIndex(d=>d.id===id)]).sort(([a],[b])=>a.localeCompare(b));
@@ -329,6 +679,7 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
 // prescriptions; don't invent them. Reuse the audited copy review and the
 // normal program identity/revision and calendar authorities.
 export function reviewAuthoredOptimizationContinuation(source,candidate,context){
+    if(linkedLegacyOptimization(source,context))return reviewLinkedLegacyOptimization(source,candidate,context);
     if(!source?.id)throw new Error('A saved routine with reconstructible prescriptions is required.');
     if(source.cycleId)throw new Error('This linked block is protected; review an independent upgraded copy instead.');
     const continuous=source.config?.endless===true;

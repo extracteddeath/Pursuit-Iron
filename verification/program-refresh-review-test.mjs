@@ -523,7 +523,47 @@ console.log('PASS current-version no-op and explicit version-only upgrade detect
 }
 
 
-const {legacyOptimizationCopyBlockReason,reviewLegacyOptimizationCopy}=await import('../modules/program-review.js');
+const {legacyOptimizationCopyBlockReason,reviewLegacyOptimizationCopy,reviewLegacyOptimizationSettings}=await import('../modules/program-review.js');
+{
+    // Synthetic legacy authored first block, modeled on the mixed-epoch
+    // storage shape only. No real account IDs, loads or workout records.
+    const labels=['Upper','Lower','Push','Pull','Legs'];
+    const source={id:'old-custom',custom:true,engineV:4,weeks:10,
+        config:{name:'Synthetic custom',days:1,split:'custom',weeks:10,session:'s90',
+            goal:'both',experience:'intermediate',equipment:['barbell','dumbbell'],deload:true},
+        days:labels.map((label,i)=>({id:'day-'+i,label,type:'custom',exercises:['bb-bench'],primaryIndex:0})),
+        cycleId:'mixed-cycle',cycleIndex:0,progStyle:{'bb-bench':'dynamic'},progStyleLifter:{'bb-bench':true},
+        slotBias:{'day-0:0':1},nextWeekPrescriptions:{'day-0:0':{9:{sets:3,reps:[8,12]}}}};
+    const cycle={id:'mixed-cycle',blockIds:[source.id,'future'],activeBlock:0,
+        blockMeta:[{id:source.id,label:'Hypertrophy',phase:'hypertrophy_accumulation',weeks:6,legacyCurrent:true},
+            {id:'future',label:'Strength',phase:'strength_accumulation',weeks:5,preview:true}],
+        nextEngineCycle:{legacyFirstBlock:true,legacyFirstBlockId:source.id,
+            plannedBlocks:[{phase:'hypertrophy_accumulation',weeks:6},{phase:'strength_accumulation',weeks:5}]}};
+    const context={cycles:[cycle],saved:[source],history:[],drafts:{},inProgress:false};
+    const before=JSON.stringify(context);
+    const recovery=reviewLegacyOptimizationSettings(source,context);
+    assert.equal(recovery.reason,'');
+    assert.equal(recovery.config.days,5);
+    assert.equal(recovery.config.split,'ulppl');
+    assert.equal(recovery.config.weeks,10);
+    assert.equal(recovery.config.goal,'both');
+    assert.equal(recovery.phase,'hypertrophy_accumulation');
+    assert.equal(recovery.cycle.blockMeta[0].weeks,10);
+    assert.equal(recovery.cycle.blockMeta[0].deload,true);
+    assert.equal(recovery.cycle.nextEngineCycle.plannedBlocks[0].weeks,10);
+    assert.deepEqual(recovery.cycle.blockMeta[1],cycle.blockMeta[1]);
+    assert.deepEqual(recovery.cycle.nextEngineCycle.plannedBlocks[1],cycle.nextEngineCycle.plannedBlocks[1]);
+    assert.match(legacyOptimizationCopyBlockReason(source,context),/Recovered 5 training days.*protected migration/);
+    assert.equal(JSON.stringify(context),before);
+    assert.ok(reviewLegacyOptimizationSettings({...source,days:source.days.map(d=>({...d,label:'Custom workout'}))},context).reason);
+    assert.ok(reviewLegacyOptimizationSettings({...source,days:[source.days[0],source.days[0]]},context).reason);
+    assert.ok(reviewLegacyOptimizationSettings({...source,weeks:8},context).reason);
+    assert.ok(reviewLegacyOptimizationSettings(source,{cycles:[{...cycle,blockIds:['wrong','future']}]}).reason);
+    assert.ok(reviewLegacyOptimizationSettings(source,{cycles:[{...cycle,nextEngineCycle:{...cycle.nextEngineCycle,
+        plannedBlocks:[{phase:'peak',weeks:6},cycle.nextEngineCycle.plannedBlocks[1]]}}]}).reason);
+    console.log('PASS legacy custom settings recovery from saved roster and cycle, immutable source and future blocks, explicit unresolved metadata fences');
+}
+
 const archived={id:'unstarted-archive',name:'Saved older program',engineV:32,config:structuredClone(original.config),
     weeks:original.weeks,days:structuredClone(original.days),schedule:structuredClone(original.schedule)};
 const archiveContext={history:[],saved:[archived],drafts:{},inProgress:false};
@@ -1155,4 +1195,144 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(programmingUpgradeAvailable(legacy,[{optimizedCopyOf:{sourceId:legacy.id}}]),false);
     assert.equal(programmingUpgradeAvailable(null),false);
     console.log('PASS programming upgrade discovery, numeric version ordering, applied version, legacy copy and freestyle fences');
+}
+
+// Independently exercised migrated-history contract. The fixture is entirely
+// synthetic; no real backup data, personal history or load is committed.
+{
+    const {legacyMeasuredHistoryBoundary,isLegacyMeasuredHistory}=await import('../modules/next-engine/history-contract.js');
+    const {nextWorkoutSuggestionForShell,analyzeShellHistoryForNextEngine}=await import('../modules/next-engine/workout-history-adapter.js');
+    const source={...structuredClone(customSource),id:'legacy-measured-synthetic'};
+    const migrated={...structuredClone(customCandidate),id:source.id};
+    const day=migrated.days.find(d=>d.exercises.some(id=>{
+        const ex=EXERCISES.find(e=>e.id===id);
+        return ex?.equip.some(e=>['barbell','dumbbell','ezbar','trapbar','kettlebell'].includes(e))&&
+            !ex.equip.some(e=>['smith','cable','machine','band','bands'].includes(e));
+    }));
+    assert.ok(day);
+    const slot=day.exercises.findIndex(id=>{
+        const ex=EXERCISES.find(e=>e.id===id);
+        return ex?.equip.some(e=>['barbell','dumbbell','ezbar','trapbar','kettlebell'].includes(e))&&
+            !ex.equip.some(e=>['smith','cable','machine','band','bands'].includes(e));
+    });
+    const id=day.exercises[slot];
+    const history=[{id:'older-observation',programId:source.id,dayId:day.id,dayLabel:day.label,
+        weekIndex:1,date:1700000000000,unit:'lb',perf:{[id]:{prescription:{schemaVersion:1,custom:true,exerciseId:id},
+            sets:[{w:100,r:10,rir:2,rirReported:true},{w:100,r:10,rir:2,rirReported:true}]}}}];
+    const before=JSON.stringify(history);
+    const boundary=legacyMeasuredHistoryBoundary(source,history,{weekIndex:1});
+    assert.ok(boundary);
+    migrated.nextEngine.legacyMeasuredHistory=boundary;
+    const cold=JSON.parse(JSON.stringify(migrated));
+    assert.equal(isLegacyMeasuredHistory(cold,history[0]),true);
+    assert.equal(analyzeShellHistoryForNextEngine(cold,history,EXERCISES).workouts.length,0);
+    const read=h=>nextWorkoutSuggestionForShell(cold,h,EXERCISES,day,slot,1,'lb');
+    const suggestion=read(history);
+    assert.equal(suggestion.reasonCode,'legacy_measured_reference');
+    assert.equal(suggestion.weight,100);
+    assert.equal(suggestion.dir,'hold');
+    assert.equal(suggestion.referenceOnly,true);
+    const edited=structuredClone(history);edited[0].perf[id].sets.forEach(set=>set.w=105);
+    assert.equal(read(edited).weight,105);
+    edited[0].perf[id].sets[1].w=110;
+    assert.equal(read(edited).weight,null);
+    const wrong=structuredClone(history);wrong[0].perf[id].sets.forEach(set=>set.machineInstanceId='unverified-other-machine');
+    assert.equal(read(wrong).weight,null);
+    assert.equal(JSON.stringify(history),before);
+    assert.equal(legacyMeasuredHistoryBoundary(source,[...history,{...history[0],id:'duplicate-day'}],{weekIndex:1}),null);
+    assert.equal(legacyMeasuredHistoryBoundary(source,history,{weekIndex:2}),null);
+    console.log('PASS durable measured-only migration fence, cold same-day load reference, correction, mixed/machine refusal and no fabricated progression');
+}
+
+// Compatible active linked custom fixture: actual generated roster, older
+// measured history and a stale saved day count. It retains source identity
+// and cycle owner while repairing only the remaining programming.
+{
+    const {reviewLinkedLegacyOptimization,linkedLegacyOptimization,stageLinkedCycleRevisionRestore}=await import('../modules/program-review.js');
+    const {nextSessionCursor}=await import('../modules/training-domain/programs.js');
+    const source={...structuredClone(customSource),id:'linked-migration-fixture',cycleId:'linked-migration-owner',cycleIndex:0};
+    source.config.days=1;
+    source.progStyle={};source.progStyleLifter={};
+    const phase=customCandidate.nextEngine.program.phase;
+    const owner={id:source.cycleId,engineSource:'pursuit-next',activeBlock:0,done:false,
+        blockIds:[source.id,'next-forecast'],blockMeta:[{id:source.id,phase,weeks:6,preview:false,legacyCurrent:true},
+            {id:'next-forecast',phase:'strength_accumulation',weeks:4,preview:true}],
+        nextEngineCycle:{legacyFirstBlock:true,legacyFirstBlockId:source.id,plannedBlocks:[{phase,weeks:6},{phase:'strength_accumulation',weeks:4}]}};
+    // The fixture is derived from a known generated roster. Retain the
+    // actual canonical slot metadata from that synthetic producer, not a
+    // reverse-name guess that might identify a different muscle function.
+    for(const day of source.days)for(let slot=0;slot<day.exercises.length;slot++){
+        const key=day.id+':'+slot,meta=customCandidate.overrides[key];
+        source.overrides[key]={...source.overrides[key],legacyExerciseId:meta.legacyExerciseId,nextExerciseId:meta.nextExerciseId};
+    }
+    const history=customHistory.slice(0,1).map(row=>({...structuredClone(row),programId:source.id}));
+    for(const row of history){delete row.issuedRoster;for(const [id,perf] of Object.entries(row.perf??{})){
+        delete perf.prescription;}}
+    const ctx={...customContext,saved:[source],cycles:[owner],history};
+    const before=JSON.stringify(ctx);
+    assert.equal(linkedLegacyOptimization(source,ctx),true);
+    assert.equal(legacyOptimizationCopyBlockReason(source,ctx),'');
+    const candidate={...structuredClone(customCandidate),id:'linked-reviewed-new',config:{...source.config,days:source.days.length}};
+    const review=reviewLinkedLegacyOptimization(source,candidate,ctx);
+    assert.equal(review.inPlace,true);assert.equal(review.candidate.id,source.id);
+    assert.equal(review.candidate.cycleId,owner.id);assert.equal(review.candidate.cycleIndex,0);
+    assert.equal(review.cycleCandidate.blockMeta[0].weeks,source.weeks);
+    assert.deepEqual(review.cycleCandidate.blockMeta[1],owner.blockMeta[1]);
+    assert.deepEqual(nextSessionCursor(review.candidate,history),nextSessionCursor(source,history));
+    assert.equal(review.candidate.nextEngine.legacyMeasuredHistory.occurrences.length,1);
+    assert.equal(JSON.stringify(ctx),before);
+    assert.equal(review.candidate.layoutHistory[0].program.engineV,source.engineV);
+    assert.throws(()=>reviewLinkedLegacyOptimization(source,candidate,{...ctx,inProgress:true}));
+    const revision=review.candidate.layoutHistory[0];
+    assert.deepEqual(revision.cycleRevision.before,owner);
+    assert.deepEqual(revision.cycleRevision.after,review.cycleCandidate);
+    const other={id:'unrelated-owner'};
+    const undo=stageLinkedCycleRevisionRestore(review.candidate,[revision],[review.cycleCandidate,other]);
+    assert.deepEqual(undo.cycles,[owner,other]);
+    assert.deepEqual(stageLinkedCycleRevisionRestore(source,[{cycleRevision:undo.redo}],undo.cycles).cycles,[review.cycleCandidate,other]);
+    assert.throws(()=>stageLinkedCycleRevisionRestore(review.candidate,[revision],[{...review.cycleCandidate,name:'edited after review'}]),/changed/);
+    assert.throws(()=>stageLinkedCycleRevisionRestore(review.candidate,[revision],[{...review.cycleCandidate,activeBlock:1}]),/changed or advanced/);
+    assert.equal(refreshUndoAllowed(review.candidate,revision.refreshBoundary,history,false),true);
+    assert.equal(refreshUndoAllowed(review.candidate,revision.refreshBoundary,[...history,{programId:source.id,weekIndex:1,dayId:source.days[1].id}],false),false);
+    const wrongIdentity=structuredClone(source),firstKey=source.days[0].id+':0';
+    wrongIdentity.overrides[firstKey].nextExerciseId='nonexistent-movement';
+    assert.match(legacyOptimizationCopyBlockReason(wrongIdentity,{...ctx,saved:[wrongIdentity]}),/unverified current-engine exercise identity/);
+    const missingManual=structuredClone(source);
+    delete missingManual.overrides[firstKey].rest;
+    missingManual.overrides[firstKey].prescriptionOwners={rest:'user'};
+    assert.match(legacyOptimizationCopyBlockReason(missingManual,{...ctx,saved:[missingManual]}),/manually owned target has no explicit saved value/);
+    console.log('PASS compatible linked legacy migration review, same owner/calendar, actual remaining audit, measured history fence and atomic owner undo/redo');
+}
+
+
+// Full synthetic reproduction of the reported mixed-epoch shape: actual
+// five-day topology, stale 1-day/6-week metadata, 41 old measurements, a
+// partial ninth week, explicit manual vs engine ownership, and later slots.
+{
+    const {legacyCustomCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+    const {reviewLinkedLegacyOptimization,stageLinkedCycleRevisionRestore}=await import('../modules/program-review.js');
+    const {computeCell,nextSessionCursor}=await import('../modules/engine-api.js');
+    const {source,owner,future,history,candidate,manual,automatic}=legacyCustomCycleFixture();
+    const ctx={saved:[source,...future],cycles:[owner],history,drafts:{},inProgress:false};
+    const frozen=JSON.stringify(ctx);
+    assert.equal(legacyOptimizationCopyBlockReason(source,ctx),'');
+    const reviewed=reviewLinkedLegacyOptimization(source,candidate,ctx),migrated=JSON.parse(JSON.stringify(reviewed.candidate));
+    assert.equal(migrated.config.days,5);assert.equal(migrated.config.split,'ulppl');
+    assert.equal(migrated.config.weeks,10);assert.equal(reviewed.cycleCandidate.blockMeta[0].weeks,10);
+    assert.equal(reviewed.cycleCandidate.nextEngineCycle.plannedBlocks[0].weeks,10);
+    assert.deepEqual(migrated.days,source.days);assert.deepEqual(migrated.schedule,source.schedule);
+    assert.deepEqual(migrated.exLoadInc,source.exLoadInc);
+    assert.equal(migrated.nextEngine.legacyMeasuredHistory.occurrences.length,41);
+    assert.deepEqual(nextSessionCursor(migrated,history),nextSessionCursor(source,history));
+    const get=(p,key,w)=>{const [id,slot]=key.split(':');const day=p.days.find(d=>d.id===id);return computeCell(p,day,day.exercises[Number(slot)],Number(slot),w);};
+    for(const week of [1,8,9,10]){
+        assert.equal(get(migrated,manual.key,week).sets,get(source,manual.key,week).sets);
+        assert.equal(get(migrated,manual.key,week).ownership.sets,'user');
+        assert.equal(get(migrated,manual.key,week).ownership.rest,'user');
+        assert.equal(get(migrated,automatic.key,week).ownership.sets,'engine');
+    }
+    assert.deepEqual(reviewed.cycleCandidate.blockMeta.slice(1),owner.blockMeta.slice(1));
+    assert.deepEqual(stageLinkedCycleRevisionRestore(migrated,migrated.layoutHistory,[reviewed.cycleCandidate]).cycles,[owner]);
+    assert.equal(JSON.stringify(ctx),frozen);
+    console.log('PASS synthetic 10-week five-day linked legacy cycle, 41 measured occurrences, ownership, duration repair and protected cycle undo');
 }

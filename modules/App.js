@@ -73,7 +73,7 @@ import {
     programPrescriptionIssues, programSavePlan, projectNextTM, PV_PAD_TOP, RACK_PRESETS, rankSwapAlts,
     recommendedSplit, recommendNextSplitForShell, reconcilePendingRepTargets, REFERENCES,
     refreshPendingSetTargets, refusalFixes, RELEASE_DIAG_CAP, RELEASE_DIAG_FIELDS, RELEASE_DIAG_KEY,
-    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, cycleOptimizationGroupReason, endlessWaveBoundary, reviewWeekPrescriptionEdit, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
+    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, cycleOptimizationGroupReason, reconcileOptimizedForecastTransition, endlessWaveBoundary, reviewWeekPrescriptionEdit, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
     rmAt, rollbackLiveAutoregulation, roundTo, sameProgramContent, sanitizeRepsInput, sanitizeWeightInput,
     SCORE_PATTERN_LABEL, scoreAttribution, scoreLevelIdx, scoreTargetFor, scoreTo100, secondaryOf,
     SELF_TEST_FRAME_BUDGET_MS, SELF_TEST_HISTORY_LIMIT, SELF_TEST_SUPPORTED_ENGINES, SESSION_BOUNDS,
@@ -21225,7 +21225,8 @@ function App() {
             const reviewSource=autoCoach?autoCoachAdvanceSource(cycle,saved,history):null;
             cycleAdvanceFlight.current = true;
             try {
-                const advanced = await runGeneration('advance_cycle', { cycle, activeProgram, history, legacyExercises: EXERCISES, makeId: uid }, 'Preparing your next block');
+                const generatedAdvance = await runGeneration('advance_cycle', { cycle, activeProgram, history, legacyExercises: EXERCISES, makeId: uid }, 'Preparing your next block');
+                const advanced=reconcileOptimizedForecastTransition({cycle,saved,history,advanced:generatedAdvance,legacyExercises:EXERCISES});
                 if(cycle.nextEngineCycle?.autoCoach?.version===1){
                     if(!reviewSource)throw new NextShellAdapterError('NEXT_CYCLE_INCOMPLETE','The source cycle could not be verified.');
                     setPendingAutoCoachAdvance({cycleId:cycle.id,pinnedId,source:reviewSource,advanced});

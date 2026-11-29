@@ -76,6 +76,13 @@ try{
   await page.waitForSelector('.wpb-cycle-option-actions');
   const immediatelyBeforeUpgrade=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
   await page.$eval('.wpb-cycle-option-actions',el=>{
+    const choice=[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Optimize each phase');
+    if(!choice)throw new Error('Explicit phase-adaptive split choice is missing');
+    choice.click();
+  });
+  await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-cycle-option-actions button')].some(b=>b.textContent.trim()==='Optimize each phase'&&b.getAttribute('aria-pressed')==='true'));
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1'))),immediatelyBeforeUpgrade,'Choosing a split does not commit before Apply');
+  await page.$eval('.wpb-cycle-option-actions',el=>{
     const b=[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Upgrade future blocks to adaptive');
     if(!b)throw new Error('In-place cycle upgrade is missing from Cycle options');
     b.click();

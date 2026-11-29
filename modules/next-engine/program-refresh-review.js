@@ -427,7 +427,7 @@ export function reviewCompatibleProgramOptimization(input){
         return {refresh,staged,layoutConstrained:false};
     }catch(error){
         if(error?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
-            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|preserve all exercise identities/i.test(error.message))throw error;
+            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|preserve all exercise identities/i.test(error.message))throw error;
         const {source,candidate,firstWeek,issuance,legacyExercises}=input;
         assertCompatibleRefreshRequest(source,candidate);
         assertRefreshBoundary(source,firstWeek,input.history,issuance);
@@ -481,6 +481,13 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
             const before=review.before.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
             const after=review.after.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
             if(!before||!after||!same(executableDay(before),executableDay(after)))refuse('A protected workout would change in the reviewed week.');
+        }
+        const customIds=new Set(request.customExercises.map(ex=>ex.id));
+        const afterByIdentity=cellsByIdentity(review.after);
+        for(const ex of cellsByIdentity(review.before).values())if(customIds.has(ex.exerciseId)){
+            const next=afterByIdentity.get(ex.key);
+            if(!next||next.legacyId!==ex.legacyId||next.role!==ex.role)
+                refuse('The proposed roster removes a saved custom exercise or changes its training role: '+ex.name+'.');
         }
         if (protectManual && review.changesUserOwnedFields)
             refuse('The proposed refresh changes a protected manual prescription.');

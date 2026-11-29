@@ -145,3 +145,44 @@ export function defectiveLegacyCycleFixture(){
     assert.equal(history.length,41);assert.equal(nextSessionCursor(source,history).weekIndex,9);
     return {source,owner,future,history,candidate};
 }
+
+// An unstarted generated cycle matching the reported older-version shape:
+// advanced five-day hybrid, focused chest, one barbell movement per day,
+// no supersets and 6/5/3 weeks. Manufacture the old calendar rather than
+// copying a user's program. The live generator still owns every candidate.
+export function rotatedGeneratedCycleFixture(){
+    const cfg={...config,name:'Synthetic older generated cycle',experience:'advanced',
+        goal:'both',split:'ulppl',days:5,weeks:6,session:'s90',barbellCap:1,
+        noSupersets:true,deload:false,focus:{chest:1},focusList:['chest'],
+        equipment:['barbell','dumbbell','bench','cable','machine','smith','legpress',
+            'hacksquat','legext','legcurl','pecdeck','machinerow','calfmachine',
+            'abduction','reversehyper','machinepress','machineshoulder','machineext',
+            'hipthrustmachine','machinecrunch','adduction','inclinebench','declinebench']};
+    const built=generateNextCycleForShell({config:cfg,templateId:'powerbuilding',
+        adaptBetweenBlocks:true,adaptTrainingSplit:true,legacyExercises:EXERCISES,
+        seed:265265,makeId:ids('rotated-cycle')});
+    const active=structuredClone(built.blocks[0]);
+    const sessions=active.nextEngine.program.sessions;
+    const weekdays=sessions.map(s=>s.day),idMap=new Map();
+    const js=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+    for(let i=0;i<active.days.length;i++){
+        const day=active.days[i];
+        sessions[i].day=weekdays[(i+1)%weekdays.length];
+        const replacement='next-'+(i+1)+'-'+sessions[i].day;
+        idMap.set(day.id,replacement);day.id=replacement;
+    }
+    active.schedule=Object.fromEntries(sessions.map((s,i)=>[js.indexOf(s.day),active.days[i].id]));
+    active.scheduleBase=structuredClone(active.schedule);
+    active.weekPlan=Array.from({length:7},(_,i)=>active.days.findIndex(d=>d.id===active.schedule[i])).map(i=>i<0?null:i);
+    for(const field of ['overrides','nextWeekPrescriptions','ss']){
+        active[field]=Object.fromEntries(Object.entries(active[field]??{}).map(([key,value])=>{
+            const old=[...idMap.keys()].find(id=>key.startsWith(id+':'));
+            return [old?idMap.get(old)+key.slice(old.length):key,value];
+        }));
+    }
+    assert.notDeepEqual(active.schedule,built.blocks[0].schedule);
+    active.engineSourceVersion='0.65.8';
+    const programs=[active,...built.blocks.slice(1)];
+    assert.deepEqual(programs.map(p=>p.weeks),[6,5,3]);
+    return {source:active,owner:built.cycle,programs,history:[]};
+}

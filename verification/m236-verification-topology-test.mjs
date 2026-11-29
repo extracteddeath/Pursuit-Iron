@@ -52,8 +52,20 @@ assert.doesNotMatch(canonicalExporter, /reference\/App\.production|reference\/ve
     'standalone export must not duplicate UI or verification reference source');
 assert.doesNotMatch(canonicalExporter, /appSourceSha256|readFileSync\(path\.join\(root, ['"]modules\/App\.js['"]\)\)/,
     'standalone export must not retain dead UI-source hash coupling');
-assert.match(canonicalExporter, /importsOutsideEngine = productionImports\.some\(moduleFile => !runtimeSet\.has\(moduleFile\)\)/,
-    'standalone verification must exclude suites that depend on non-engine production modules');
+assert.match(canonicalExporter, /importsOutsideEngine = productionImports\.some\(moduleFile => !runtimeSet\.has\(moduleFile\) && !verificationSupport\.has\(moduleFile\)\)/,
+    'standalone verification must exclude dependencies outside canonical engine and certified audit support');
+assert.match(canonicalExporter, /supportStack = \['modules\/program-review\.js', 'modules\/session-tools\.js'\]/,
+    'audit support roots must be restricted to the pure optimization lifecycle dependencies');
+assert.match(canonicalExporter, /digest !== manifest\.runtimeFiles\[file\]/,
+    'audit-only production dependencies must match certified release hashes');
+assert.match(canonicalExporter, /supportStack\.push\(\.\.\.dependencies\(file\)\)/,
+    'audit support must include its complete production dependency closure');
+assert.match(canonicalExporter, /UI source cannot be included in the headless audit/,
+    'audit support must exclude UI source');
+assert.match(canonicalExporter, /verificationSupportFiles: \[\.\.\.verificationSupport\]\.sort\(\)/,
+    'audit support must be separately identified, not a second public engine root');
+assert.match(canonicalExporter, /!suites\.includes\('program-refresh-review-test\.mjs'\)/,
+    'the independent audit must retain the complete optimization regression');
 assert.doesNotMatch(canonicalExporter, /\^M22\[4-9\]|\^M23\[0-5\]/,
     'standalone export must not bundle milestone reports as runtime evidence');
 assert.doesNotMatch(audit, /npm ci --prefix engine-lab/, 'independent audit must not reinstall retired AST tooling');

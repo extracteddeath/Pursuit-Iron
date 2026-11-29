@@ -7944,7 +7944,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                         const week = activeWeek, volume = wkVol, direct = {};
                         /* resolve the slot for the week being shown — a paired slot trains a different lift on
                            alternate weeks and this readout would credit the wrong muscle. */
-                        program.days.forEach(day => day.exercises.forEach((_id, slot) => {
+                        daysInWeek(program,activeWeek).forEach(day => day.exercises.forEach((_id, slot) => {
                             const id = exerciseAt(program, day, slot, activeWeek);
                             const ex = EX_BY_ID[id];
                             if (ex)
@@ -8033,7 +8033,8 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                                 const dayShort = day ? day.label.split(/[\s·]/)[0].slice(0, 5) : null;
                                 return (_jsxs("div", { className: "wpb-schedule-day wpb-b976-schedule-day", "data-today": isToday ? "true" : undefined, "data-training": day ? "true" : undefined, "aria-current": isToday ? "date" : undefined, children: [_jsx("div", { style: { fontSize: 11, fontWeight: 700, color: day ? C.accentInk : C.faint }, children: label }), _jsx("div", { className: "wpb-s960-fontsize-11px wpb-s956-fontweight-600 wpb-s960-margintop-1px wpb-s956-overflow-hidden wpb-s956-textoverflow-ellipsis wpb-s956-whitespace-nowrap", children: day ? dayShort : "rest" })] }, i));
                             }) }));
-                    })(), program.days.map((day, di) => {
+                    })(), program.days.map((authoredDay, di) => {
+                        const day=shellDayForWeek(program,authoredDay,activeWeek);
                         const open = openDay === day.id;
                         const summary = summarizeSession(program, day, activeWeek, pace);
                         const mins = summary.budgetMinutes; // Uncalibrated prescription capacity.
@@ -10818,7 +10819,7 @@ function HomeInjuryJournal({ entries, onSave, onClose, upcoming = null }) {
         if(await save(next)) {setEditing(false);setStatus(previous?'Injury updated':'Injury logged');originalRef.current=JSON.stringify(draft);}
     };
     const active=clean.filter(entry=>!entry.resolvedAt), resolved=clean.filter(entry=>entry.resolvedAt);
-    const preview = upcoming?.day ? upcoming.day.exercises.map((id,slot) => EX_BY_ID[exerciseAt(upcoming.program,upcoming.day,slot,upcoming.weekIndex)])
+    const preview = upcoming?.day ? shellDayForWeek(upcoming.program,upcoming.day,upcoming.weekIndex).exercises.map((id,slot) => EX_BY_ID[exerciseAt(upcoming.program,upcoming.day,slot,upcoming.weekIndex)])
         .filter(ex=>injuryMatchesExercise(draft,ex,ex?secondaryOf(ex):[])) : [];
     const card = entry => _jsxs('article',{className:'wpb-injury-record','data-injury-id':entry.id,children:[
         _jsxs('div',{className:'wpb-injury-record-title',children:[_jsx('strong',{children:injuryTitle(entry,PART_LABEL)}),
@@ -10935,7 +10936,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
         return calibratedAnchorPerf(program, day, perf, history, weekIndex, lifterModel.effort);
     }, [history, day, perf, program, weekIndex, lifterModel]);
     /* ⚠ ASK WHAT THE SLOT HOLDS THIS WEEK — see the note in the audit loop above. */
-    const suggestions = useMemo(() => day.exercises.map((_id, slot) => sessionSuggestion(program, day, slot, dayPerf, unit, weekIndex, history)), [day, program, dayPerf, unit, weekIndex]);
+    const suggestions = useMemo(() => executableDay.exercises.map((_id, slot) => sessionSuggestion(program, day, slot, dayPerf, unit, weekIndex, history)), [day, executableDay, program, dayPerf, unit, weekIndex]);
     const workoutPlateaus = useMemo(() => Object.fromEntries(executableDay.exercises.map(id => [id, workoutPlateau(program, executableDay, id, history)])), [program, executableDay, history]);
     const buildSets = (ex, slot, sug, withWarm) => prescribeSets(program, day, ex, slot, weekIndex, unit, sug, dayPerf, perf, history, withWarm);
     // Live-session autosave: an in-progress workout (logged sets, timing) is persisted to localStorage
@@ -10984,8 +10985,8 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
     const [data, setDataRaw] = useState(() => {
         /* ⚠ RESOLVE ONCE, THEN BUILD. A paired slot trains a different exercise on alternate weeks, so the
            session must be built from what the slot holds THIS week, not from `day.exercises[slot]`. */
-        const ids = day.exercises.map((_id, slot) => exerciseAt(program, day, slot, weekIndex));
-        const fresh = day.exercises.map((_id, slot) => {
+        const ids = executableDay.exercises;
+        const fresh = executableDay.exercises.map((_id, slot) => {
             const id = ids[slot];
             if (!EX_BY_ID[id] || !(computeCell(program, day, id, slot, weekIndex).sets > 0)) return null;
             const configured=gymProfile?.id===sessionGymId &&
@@ -11735,7 +11736,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
             return;
         const existing = data.findIndex(row => row.id === id);
         if (existing >= 0) { setExIdx(existing); setAddEx(false); return; }
-        const slot = Math.max(day.exercises.length - 1, ...data.map(row => row.slot)) + 1;
+        const slot = Math.max(executableDay.exercises.length - 1, ...data.map(row => row.slot)) + 1;
         const [lo, hi] = Array.isArray(ex.rep) ? ex.rep : [8, 12];
         const freestyleSets = Array.from({ length: 3 }, () => ({ weight: "", reps: String(lo || 8), warm: false, done: false, auto: false, valueOwner: "user", added: true, target: { w: "—", reps: `${lo || 8}-${hi || 12}`, rir: null, freestyle: true } }));
         setData(d => [...d, { id, slot, sets: freestyleSets, note: "", superset: false, added: true, freestyle: true }]);
@@ -17961,7 +17962,7 @@ function CycleBlockPreview({ program, previousProgram = null, initialWeek = 1, i
             _jsx("h3", { className: "wpb-cycle-preview-workouts-title", children: week > weeksOf(program) ? "Recovery week workouts" : `Week ${week} workouts` }),
             program.days.map((day, index) => _jsxs("details", { open: initialDayId ? day.id === initialDayId : index === 0, className: "wpb-cycle-preview-day", children: [
                 _jsx("summary", { className: "wpb-cycle-preview-summary", children: day.label }),
-                day.exercises.map((_, slot) => { const id = exerciseAt(program, day, slot, week), ex = EX_BY_ID[id], cell = computeCell(program, day, id, slot, week);
+                shellDayForWeek(program,day,week).exercises.map((_, slot) => { const id = exerciseAt(program, day, slot, week), ex = EX_BY_ID[id], cell = computeCell(program, day, id, slot, week);
                     return _jsxs("div", { className: "wpb-cycle-preview-exercise", children: [
                         _jsx("div", { className: "wpb-cycle-preview-name", children: ex?.name || id }),
                         _jsx("div", { className: "wpb-cycle-preview-target", children: cell.missing ? cell.note : `${cell.sets} sets · ${cell.reps} reps · ${cell.rir} RIR` })] }, slot);

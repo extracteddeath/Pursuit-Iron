@@ -443,3 +443,36 @@ corruptIdentity.nextWeekPrescriptions[explicitSlot][2].rosterIdentity.exerciseId
 assert.equal(snapshotNextShellPrescription(corruptIdentity,corruptIdentity.days[0],0,EX_BY_ID[alternate],2),null);
 assert.equal(captureShellVolumeSnapshot(corruptIdentity,2,EXERCISES,corruptIdentity.days[0].id).missing,true);
 console.log('PASS durable explicit week-cell identity across cold projection, receipt, volume and historical replay');
+
+
+// Variable-length projection foundation: an explicitly longer or shorter
+// week uses the same executable cells as summary, receipt and volume. The
+// authored day remains immutable. Refresh application is separately fenced
+// until all write-side layout and grouping rules are implemented.
+const {sessionPrescriptionRows,summarizeSession,daysInWeek,programPrescriptionIssues}=await import('../modules/engine-api.js');
+const {weekRosterSlotCount,snapshotIssuedShellRoster}=await import('../modules/next-engine/shell-projection.js');
+const resized=structuredClone(explicitReload),rd=resized.days[0];
+const originalCount=rd.exercises.length;
+assert.equal(originalCount,1);
+resized.nextWeekPrescriptions[explicitSlot][2].rosterLength=2;
+resized.nextWeekPrescriptions[rd.id+':1']={2:{...structuredClone(resized.nextWeekPrescriptions[explicitSlot][2]),rosterLength:undefined,
+    rosterIdentity:{schemaVersion:1,legacyId:id,exerciseId:oddReceipt.exerciseId}}};
+const coldResized=JSON.parse(JSON.stringify(resized));
+assert.equal(weekRosterSlotCount(coldResized,rd,2),2);
+assert.deepEqual(shellDayForWeek(coldResized,rd,2).exercises,[alternate,id]);
+assert.deepEqual(shellDayForWeek(coldResized,rd,1).exercises,[id]);
+assert.deepEqual(sessionPrescriptionRows(coldResized,rd,2).map(r=>r.id),[alternate,id]);
+assert.equal(summarizeSession(coldResized,rd,2).exCount,2);
+assert.equal(daysInWeek(coldResized,2).find(d=>d.id===rd.id).exercises.length,2);
+assert.equal(snapshotIssuedShellRoster(coldResized,rd,2,EX_BY_ID).slots.length,2);
+assert.equal(captureShellVolumeSnapshot(coldResized,2,EXERCISES,rd.id).sessions[0].exercises.length,2);
+coldResized.nextWeekPrescriptions[explicitSlot][2].rosterLength=1;
+assert.equal(shellDayForWeek(coldResized,rd,2).exercises.length,1);
+assert.equal(snapshotIssuedShellRoster(coldResized,rd,2,EX_BY_ID).slots.length,1);
+assert.equal(getNextShellCell(coldResized,rd,1,2),null);
+coldResized.nextWeekPrescriptions[explicitSlot][2].rosterLength=3;
+assert.equal(weekRosterSlotCount(coldResized,rd,2),null);
+assert.equal(snapshotIssuedShellRoster(coldResized,rd,2,EX_BY_ID),undefined);
+assert.equal(captureShellVolumeSnapshot(coldResized,2,EXERCISES,rd.id).missing,true);
+assert.equal(programPrescriptionIssues(coldResized,rd,2)[0].code,'invalid_roster');
+console.log('PASS variable-length weekly projection across summary, calendar, receipt and volume; incomplete roster fails closed');

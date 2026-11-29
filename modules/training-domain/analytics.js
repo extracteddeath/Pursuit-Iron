@@ -1,4 +1,5 @@
 import { sanitizeMachineVariants } from '../next-engine/machine-instances.js';
+import { shellDayForWeek, weekRosterSlotCount } from '../next-engine/shell-projection.js';
 // Canonical analytics domain. Maintained production source; independent of React and browser APIs.
 import { EXERCISE_MAP as NEXT_EXERCISE_MAP } from "../next-engine/exercise-db.js";
 import { canonicalRepRange, generateNextProgramForShell, getNextShellCell, markUserPrescriptionOverride, nextExerciseIdForShellExercise } from "../next-engine/app-shell-adapter.js";
@@ -462,6 +463,7 @@ function preferenceFloor(program, part) {
 // Lightweight projection of the exact week/slot cells used by Workout. Summary
 // readers share this roster; load suggestions remain in the session runtime.
 function sessionPrescriptionRows(program, day, weekIndex) {
+    day=shellDayForWeek(program,day,weekIndex);
     return (day?.exercises || []).flatMap((_, slot) => {
         const id = exerciseAt(program, day, slot, weekIndex), ex = EX_BY_ID[id];
         if (!ex) return [];
@@ -503,11 +505,12 @@ function poolOf(program) {
 }
 
 function daysInWeek(program, week) {
+    const project=day=>weekRosterSlotCount(program,day,week)===undefined?day:shellDayForWeek(program,day,week);
     if (rotationOf(program) <= 1)
-        return program.days;
+        return program.days.map(project);
     const pool = poolOf(program), per = perWeekOf(program), n = pool.length;
     const start = ((Math.max(1, week) - 1) * per) % n;
-    return Array.from({ length: per }, (_, i) => pool[(start + i) % n]);
+    return Array.from({ length: per }, (_, i) => project(pool[(start + i) % n]));
 }
 
 const PATTERN_GROUPS = { pulling: ["lats", "upper_back", "biceps"], pushing: ["chest", "shoulders", "triceps"], legs: ["quads", "hamstrings", "glutes"] };
@@ -743,8 +746,11 @@ function withManualProgramTargets(program, dayId, slot, weekIndex, raw, expected
 }
 
 function programPrescriptionIssues(program, day, weekIndex = 1) {
-    const currentDay = program?.days?.find(row => row.id === day?.id);
-    if (!currentDay) return [];
+    const authoredDay = program?.days?.find(row => row.id === day?.id);
+    if (!authoredDay) return [];
+    const currentDay=shellDayForWeek(program,authoredDay,weekIndex);
+    if(weekRosterSlotCount(program,authoredDay,weekIndex)===null)
+        return [{code:'invalid_roster',dayId:authoredDay.id,message:'Review this workout’s incomplete weekly roster before starting.'}];
     return (currentDay.exercises || []).flatMap((_, slot) => {
         const id = exerciseAt(program, currentDay, slot, weekIndex);
         if (!computeCell(program, currentDay, id, slot, weekIndex).prescriptionInvalid) return [];
@@ -3536,7 +3542,7 @@ function simulateAndAudit(o) {
     let perf = {};
     const total = weeks || weeksOf(program);
     for (let w = 1; w <= total; w++) {
-        program.days.forEach(day => {
+        daysInWeek(program,w).forEach(day => {
             /* ⚠ ASK WHAT THE SLOT HOLDS **THIS WEEK**. A paired slot trains a different exercise on
                alternate weeks, so reading `day.exercises[slot]` audits and logs the wrong lift on half of
                them. `exerciseAt` is the one answer to that question; it returns the slot's own exercise

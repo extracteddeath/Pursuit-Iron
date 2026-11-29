@@ -310,7 +310,20 @@ export function weekRosterEditAllowed(before,after) {
     const strip=({name,description,folder,updatedAt,edited,...training})=>training;
     return JSON.stringify(strip(before))===JSON.stringify(strip(after));
 }
+// Length belongs to the first prescription of the day/week. It is not a
+// second roster or a mutable layout journal. Explicit lengths require a
+// complete identity-bearing contiguous row; legacy days remain unchanged.
+export function weekRosterSlotCount(program,day,week) {
+    const first=program?.nextWeekPrescriptions?.[`${day?.id}:0`]?.[week];
+    if(!hasOwn(first??{},'rosterLength'))return undefined;
+    const count=first.rosterLength;
+    if(!Number.isInteger(count)||count<1||count>40||
+        !Array.from({length:count},(_,slot)=>weekRosterIdentity(program,day,slot,week)).every(Boolean))return null;
+    return count;
+}
 function exerciseAt(program, day, slot, week) {
+    const count=weekRosterSlotCount(program,day,week);
+    if(count===null||count!==undefined&&(slot<0||slot>=count))return undefined;
     const identity=weekRosterIdentity(program,day,slot,week);
     if(identity!==undefined)return identity?.legacyId;
     const alt = program?.pairs?.[`${day?.id}:${slot}`];
@@ -323,6 +336,8 @@ function exerciseAt(program, day, slot, week) {
 // mutate the authored day or copy prescription ownership into another slot.
 function shellDayForWeek(program, day, week) {
     if(!Array.isArray(day?.exercises))return day;
+    const count=weekRosterSlotCount(program,day,week);
+    if(count!==undefined)return {...day,exercises:count===null?[undefined]:Array.from({length:count},(_,slot)=>exerciseAt(program,day,slot,week)),executableWeekIndex:week};
     const exercises=day.exercises.map((id,slot)=>exerciseAt(program,day,slot,week));
     const explicit=day.exercises.some((_,slot)=>weekRosterIdentity(program,day,slot,week)!==undefined);
     if(explicit)return {...day,exercises,executableWeekIndex:week};
@@ -356,6 +371,8 @@ function engineWeekOneStyles(program, id) {
 function getNextShellCell(program, day, slotIndex, weekIndex) {
     if (program?.engineSource !== 'pursuit-next')
         return null;
+    const count=weekRosterSlotCount(program,day,weekIndex);
+    if(count===null||count!==undefined&&(slotIndex<0||slotIndex>=count))return null;
     const key = `${day?.id ?? ''}:${slotIndex}`;
     const cell = program?.nextWeekPrescriptions?.[key]?.[weekIndex];
     if (!cell)

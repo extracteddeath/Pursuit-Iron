@@ -1,4 +1,4 @@
-import { hasExplicitWeekRoster } from './next-engine/shell-projection.js';
+import { hasExplicitWeekRoster, shellDayForWeek } from './next-engine/shell-projection.js';
 import { startingEstimateText } from './training-domain/starting-load.js';
 import { sessionPlanChange } from './session-plan.js';
 import { completedHistorySets, convertHistoryLoad, normalizeHistoryRevisions } from './next-engine/history-contract.js';
@@ -75,7 +75,7 @@ export function withWorkoutProgramReview(program, review) {
 // program-scope swap has already changed the saved roster.
 export function workoutRowMatchesPrescription(program, day, row, weekIndex) {
     return !!row && !row.added && !row.exerciseSubstituted
-        && Number.isInteger(row.slot) && row.slot >= 0 && row.slot < day.exercises.length
+        && Number.isInteger(row.slot) && row.slot >= 0 && row.slot < shellDayForWeek(program,day,weekIndex).exercises.length
         && row.id === exerciseAt(program, day, row.slot, weekIndex);
 }
 export function repeatedNote(text, repeat) {

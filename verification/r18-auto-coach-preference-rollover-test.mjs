@@ -2,6 +2,41 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {generateNextCycleForShell,advanceNextCycleForShell,autoCoachNextRoundSettings,queueAutoCoachNextRoundSettings,autoCoachAdvanceSource,EXERCISES,STORE_VERSION,parseStoredData,prepareCycleRolloverRecords,auditShellVolume} from '../modules/engine-api.js';
 import {config,ids,completedHistory} from './m265-generation-fixture.mjs';
+// The coached phase decision must change a real unissued peak preview,
+// rather than merely label the old template differently.
+{
+    const settings={...config,goal:'both',experience:'intermediate',split:'upper_lower',days:4,session:'s120',
+        strengthPreferences:{bench_press:{priority:'primary',frequency:2,secondaryExerciseId:'paused_bench'},
+            back_squat:{priority:'primary',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}};
+    const initial=generateNextCycleForShell({templateId:'auto_coach',config:settings,seed:34410,legacyExercises:EXERCISES,makeId:ids('r18-peak'),adaptTrainingSplit:false});
+    let c=initial.cycle,p=initial.blocks[0],history=completedHistory(p);
+    const first=advanceNextCycleForShell({cycle:c,activeProgram:p,history,legacyExercises:EXERCISES,makeId:ids('r18-peak-first')});
+    assert.equal(first.nextProgram.nextEngine.program.phase,'strength_accumulation');
+    c=first.cycle;p=first.nextProgram;
+    const currentHistory=completedHistory(p);
+    history=[...history,...currentHistory];
+    const normal=advanceNextCycleForShell({cycle:c,activeProgram:p,history,legacyExercises:EXERCISES,makeId:ids('r18-peak-normal')});
+    assert.equal(normal.nextProgram.nextEngine.program.phase,'peak');
+    const cautious=structuredClone(history);
+    for(const row of cautious.slice(-5))row.feedbackRaw={chest:{sore:'sore'}};
+    const before=JSON.stringify({c,p,cautious});
+    const deferred=advanceNextCycleForShell({cycle:c,activeProgram:p,history:cautious,legacyExercises:EXERCISES,makeId:ids('r18-peak-deferred')});
+    assert.equal(JSON.stringify({c,p,cautious}),before);
+    assert.equal(deferred.analysis.recovery.status,'watch');
+    assert.equal(deferred.nextProgram.id,normal.nextProgram.id);
+    assert.equal(deferred.nextProgram.nextEngine.program.phase,'strength_accumulation');
+    assert.equal(deferred.nextProgram.config.weeks,normal.nextProgram.config.weeks);
+    assert.equal(deferred.nextProgram.config.split,p.config.split);
+    assert.equal(deferred.nextProgram.nextEngine.cycleTemplate.phaseDecision.reasonCode,'peak_deferred_recovery_watch');
+    assert.equal(deferred.cycle.blockMeta[deferred.cycle.activeBlock].phase,'strength_accumulation');
+    assert.equal(deferred.cycle.nextEngineCycle.plannedBlocks.at(-1).phase,'strength_accumulation');
+    assert.deepEqual(deferred.cycle.blockMeta.slice(0,c.activeBlock+1),c.blockMeta.slice(0,c.activeBlock+1));
+    assert.equal(auditShellVolume(deferred.nextProgram,EXERCISES).issues.length,0);
+    const fixed={...c,onComplete:'end',nextEngineCycle:{...c.nextEngineCycle,autoCoach:undefined}};
+    const authored=advanceNextCycleForShell({cycle:fixed,activeProgram:p,history:cautious,legacyExercises:EXERCISES,makeId:ids('r18-fixed-peak')});
+    assert.equal(authored.nextProgram.nextEngine.program.phase,'peak');
+    console.log('PASS measured recovery caution defers an unissued Auto Coach peak while preserving fixed-cycle phases');
+}
 const built=generateNextCycleForShell({templateId:'auto_coach',config:{...config,goal:'hypertrophy',experience:'beginner',days:2,split:'full_body',session:'s90'},seed:14001,legacyExercises:EXERCISES,makeId:ids('r18')});
 const pristine=JSON.stringify(built);let cycle=built.cycle,saved=built.blocks,p=saved[0],history=[];
 const original=autoCoachNextRoundSettings(cycle);

@@ -1096,7 +1096,21 @@ export function savedCustomCatalogBlockReason(source,legacyExercises=Object.valu
     }
 }
 export function completedOptimizationCopyBlockReason(source,context,legacyExercises=Object.values(EX_BY_ID)){
-    if(!completedOptimizationSource(source,context))return 'A verified completed program or cycle block is required.';
+    if(context.freshRestart===true){
+        if(!source?.id||source.engineSource!=='pursuit-next'||source.config?.endless||
+            !source.nextEngine?.request||!source.nextEngine?.program||!Array.isArray(source.days)||!source.days.length||
+            source.nextEngine?.cycleTemplate?.preview===true)
+            return 'A saved executable program or active block is required for a fresh copy.';
+        if(source.cycleId){
+            const owner=context.cycles?.find(c=>c.id===source.cycleId), index=source.cycleIndex;
+            if(!owner||!Number.isInteger(index)||owner.blockIds?.[index]!==source.id||
+                owner.blockMeta?.[index]?.id!==source.id||owner.blockMeta[index].preview===true||
+                (!owner.done&&(!Number.isInteger(owner.activeBlock)||index>owner.activeBlock)))
+                return 'An available saved block with a verified cycle owner is required.';
+        }
+        if(normalizeHistoryEntries(context.history??[],source.id).excluded.length)
+            return 'Some original training evidence cannot be verified. Keep the original program unchanged.';
+    }else if(!completedOptimizationSource(source,context))return 'A verified completed program or cycle block is required.';
     if(context.inProgress)return 'Finish or discard the workout in progress first.';
     if(context.drafts?.[source.id])return 'Save or discard the original draft first.';
     if(context.saved?.some(p=>p.optimizedCopyOf?.sourceId===source.id))return 'An optimized copy already exists in your library.';
@@ -1114,7 +1128,7 @@ export function reviewCompletedOptimizationCopy(source,candidate,context,legacyE
     detached.nextEngine=nextEngine;
     delete detached.cycleId;delete detached.cycleIndex;delete detached.blockLabel;
     delete detached.layoutHistory;delete detached.programmingRefresh;delete detached.optimizedCopyOf;
-    const input={source:detached,candidate,firstWeek:1,history:[],issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises};
+    const input={source:detached,candidate,firstWeek:1,history:[],issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises,retainedExerciseKeys:context.retainedExerciseKeys??[]};
     const {refresh,staged}=reviewCompatibleProgramOptimization(input);
     const copy={...staged,id:candidate.id,name:(source.name||'Program')+' · Optimized copy',createdAt:candidate.createdAt,updatedAt:candidate.createdAt,
         nextEngine:{...staged.nextEngine,cycleState:clone(candidate.nextEngine.cycleState)},
@@ -1123,7 +1137,7 @@ export function reviewCompletedOptimizationCopy(source,candidate,context,legacyE
     const loadReferences=linkReviewedStartingReferences(source,copy,context.history,legacyExercises);
     return {sourceEvidence:programReviewKey(source),ownerEvidence:programReviewKey(context.cycles?.find(c=>c.id===source.cycleId)??null),
         historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
-        generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),refresh,loadReferences};
+        generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),refresh,loadReferences,retainedExerciseKeys:refresh.retainedExerciseKeys??[]};
 }
 
 export function optimizationRetentionOptions(program,history=[]){

@@ -218,14 +218,14 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
     const retentionItems=scope.items.filter(i=>i.retentionOptions?.length&&(!selectedPlans||selectedPlans.has(i.id))&&!i.excluded);
     const retentionCount=retentionItems.filter(item=>!item.reason).reduce((sum,item)=>sum+item.retainedExerciseKeys.length,0);
     return _jsx(SessionChoiceDialog,{
-        title:"Optimize programming",
+        title:scope.freshRestart?"Optimized copy from Week 1":"Optimize programming",
         dismissible:!scope.saving&&scope.phase!=="preparing",
         onClose:()=>{if(!scope.saving&&scope.phase!=="preparing")onClose();},
         className:"wpb-program-revision wpb-plan-changes-dialog",
         footer:_jsxs("div",{className:"wpb-program-revision-footer",children:[
-            scope.phase==="choose"&&_jsx(UiAction,{variant:"primary",disabled:selectionEmpty||!scope.items.some(i=>!i.reason),onClick:onPreview,children:"Review available upgrades"}),
+            scope.phase==="choose"&&_jsx(UiAction,{variant:"primary",disabled:selectionEmpty||!scope.items.some(i=>!i.reason),onClick:onPreview,children:scope.freshRestart?"Review fresh copy":"Review available upgrades"}),
             scope.phase==="preparing"&&_jsx("p",{role:"status",children:"Preparing reviewed upgrades…"}),
-            scope.phase==="review"&&_jsx(UiAction,{variant:"primary",disabled:scope.saving||!ready.length,onClick:onApply,children:scope.saving?"Saving…":"Apply reviewed upgrades"}),
+            scope.phase==="review"&&_jsx(UiAction,{variant:"primary",disabled:scope.saving||!ready.length,onClick:onApply,children:scope.saving?"Saving…":scope.freshRestart?"Save optimized copy":"Apply reviewed upgrades"}),
             _jsx(UiAction,{disabled:scope.saving||scope.phase==="preparing",onClick:()=>onClose(),children:"Keep current programming"})
         ]}),
         children:_jsxs("div",{className:"wpb-ui-stack wpb-plan-changes-body wpb-scroll",children:[
@@ -238,7 +238,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                 _jsx("h3",{children:"Review scope"}),
                 _jsx("p",{children:scope.items.length===1?"One saved program":`${scope.items.length} saved programs`}),
                 !!scope.groups?.length&&_jsx("p",{className:"wpb-type-support-muted",children:`${scope.groups.length} linked ${scope.groups.length===1?"cycle":"cycles"}: current and upcoming blocks are reviewed and applied together or left unchanged.`}),
-                _jsx("p",{className:"wpb-type-support-muted",children:"An active program is optimized only from its next uncompleted workout. Completed weeks keep their original prescriptions. To train an optimized completed program from Week 1, review it individually for a separate copy. Unavailable programs are excluded."}),
+                _jsx("p",{className:"wpb-type-support-muted",children:scope.freshRestart?"Create an independent, unstarted program optimized from Week 1. The original program, cycle, completed workouts and active training remain unchanged. A linked block becomes a standalone copy, not a duplicate of the entire cycle.":"An active program is optimized only from its next uncompleted workout. Completed weeks keep their original prescriptions. To train from Week 1, review a separate optimized copy from the saved program page. Unavailable programs are excluded."}),
                 scope.selectionUnits?.length>0&&_jsxs("fieldset",{className:"wpb-ui-stack",children:[
                     _jsx("legend",{children:"Choose plans to review"}),
                     _jsx("p",{className:"wpb-type-support-muted",children:"All eligible plans are selected initially. Each active cycle is one choice."}),
@@ -248,7 +248,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
             scope.phase==="choose"&&retentionItems.some(i=>!i.reason)&&_jsx(UiStatus,{role:"status",children:retentionCount?`${retentionCount} exercise ${retentionCount===1?"choice":"choices"} selected to keep`:"Optional · choose exercises you want to keep"}),
             scope.phase==="choose"&&retentionItems.filter(i=>!i.reason).map(item=>_jsxs("details",{className:"wpb-save-review-details",children:[
                 _jsx(UiSummary,{children:`Keep exercises · ${item.name} · ${item.retainedExerciseKeys.length} selected`}),
-                _jsx("p",{className:"wpb-type-support-muted",children:"Optional: keep selected exercises in this block's remaining workouts. Sets and reps may still improve. If your choices cannot pass the training audit, no upgrade will be applied."}),
+                _jsx("p",{className:"wpb-type-support-muted",children:scope.freshRestart?"Optional: keep selected exercises in the fresh program. Sets and reps may still improve. If your choices cannot pass the training audit, the copy will not be saved.":"Optional: keep selected exercises in this block's remaining workouts. Sets and reps may still improve. If your choices cannot pass the training audit, no upgrade will be applied."}),
                 ...item.retentionOptions.map(day=>_jsxs("details",{className:"wpb-save-review-details",children:[
                     _jsx(UiSummary,{"data-retention-day":day.id,children:`${day.label} · ${day.exercises.filter(ex=>item.retainedExerciseKeys.includes(ex.key)).length}/${day.exercises.length} kept`}),
                     _jsx("div",{className:"wpb-ui-stack",children:day.exercises.map(ex=>_jsx(UiChoice,{kind:"filter",selected:item.retainedExerciseKeys.includes(ex.key),"aria-label":`Keep ${ex.name} on ${day.label}`,onClick:()=>onRetention(item.id,ex.key),children:ex.name},ex.key))})
@@ -300,21 +300,22 @@ export function guardOptimizationGroups(items,groups,reviewed,cycles,cycleOptimi
         return guarded;
 }
 
-export function buildOptimizationScope(ids,{saved,legacyStore,cycles,history,legacyCopyContext,optimizationBlockReason,cycleOptimizationGroupReason}){
+export function buildOptimizationScope(ids,{saved,legacyStore,cycles,history,legacyCopyContext,optimizationBlockReason,cycleOptimizationGroupReason,freshRestart=false}){
         const all=[...saved,...(legacyStore.saved??[]).filter(p=>!saved.some(s=>s.id===p.id))];
         const wanted=new Set(ids??all.map(p=>p.id));
         const items=all.filter(p=>wanted.has(p.id)).map(p=>{
             const archived=!saved.some(s=>s.id===p.id),legacyCopy=p.engineSource!=='pursuit-next',completed=!archived&&completedOptimizationSource(p,{history,cycles});
-            const completedCopy=completed&&ids?.length===1;
-            const reason=completedCopy?completedOptimizationCopyBlockReason(p,legacyCopyContext()):completed?'Completed training is protected. Open this program individually to review an optimized copy.':legacyCopy?legacyOptimizationCopyBlockReason(p,legacyCopyContext()):optimizationBlockReason(p);
-            const retentionOptions=!reason&&!completedCopy&&(legacyCopy?linkedLegacyOptimization(p,legacyCopyContext()):p.nextEngine?.cycleTemplate?.preview!==true)?optimizationRetentionOptions(p,history):[];
-            return {id:p.id,name:p.name||'Untitled program',version:programmingVersionFor(p)??p.engineV??null,archived,legacyCopy,completedCopy,reason,retentionOptions,retainedExerciseKeys:[]};
+            const restartCopy=freshRestart&&ids?.length===1&&!archived;
+            const completedCopy=(completed||restartCopy)&&ids?.length===1;
+            const reason=completedCopy?completedOptimizationCopyBlockReason(p,{...legacyCopyContext(),freshRestart:restartCopy}):completed?'Completed training is protected. Open this program individually to review an optimized copy.':legacyCopy?legacyOptimizationCopyBlockReason(p,legacyCopyContext()):optimizationBlockReason(p);
+            const retentionOptions=!reason&&(restartCopy||!completedCopy&&(legacyCopy?linkedLegacyOptimization(p,legacyCopyContext()):p.nextEngine?.cycleTemplate?.preview!==true))?optimizationRetentionOptions(p,restartCopy?[]:history):[];
+            return {id:p.id,name:p.name||'Untitled program',version:programmingVersionFor(p)??p.engineV??null,archived,legacyCopy,completedCopy,freshRestart:restartCopy,reason,retentionOptions,retainedExerciseKeys:[]};
         });
         const groups=cycles.filter(c=>!c.done&&Array.isArray(c.blockIds)&&(!ids||ids.length>1&&c.blockIds.every(id=>wanted.has(id))))
             .map(c=>({id:c.id,evidence:programReviewKey(c),required:c.blockIds.slice(c.activeBlock)}));
         const guarded=guardOptimizationGroups(items,groups,false,cycles,cycleOptimizationGroupReason);
         const selectionUnits=ids?null:buildOptimizationSelectionUnits(guarded,groups,cycles);
-        return {items:guarded,groups,phase:'choose',selectionUnits,selectedUnitIds:selectionUnits?.map(unit=>unit.key)??null};
+        return {items:guarded,groups,phase:'choose',freshRestart,selectionUnits,selectedUnitIds:selectionUnits?.map(unit=>unit.key)??null};
 }
 
 export function toggleOptimizationRetentionChoice(scope,id,key){

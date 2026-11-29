@@ -219,7 +219,18 @@ assert.equal(completedBlockCopy.candidate.nextEngine.cycleTemplate,undefined);
 assert.equal(completedBlockCopy.candidate.optimizedCopyOf.sourceId,activeSource.id);
 assert.deepEqual(completedBlockCopy.candidate.nextEngine.cycleState,activeCandidate.nextEngine.cycleState);
 assert.equal(completedOptimizationSource(futureSource,completedBlockContext),false);
-console.log('PASS completed standalone and cycle block reuse, independent copy identity and original owner protection');
+const partialContext={...completedContext,history:finishedHistory.slice(0,1),freshRestart:true};
+const partialBefore=JSON.stringify(partialContext);
+assert.equal(completedOptimizationSource(original,partialContext),false);
+assert.equal(completedOptimizationCopyBlockReason(original,partialContext),'');
+const restarted=reviewCompletedOptimizationCopy(original,{...structuredClone(original),id:'fresh-week-one'},partialContext,EXERCISES);
+assert.equal(restarted.refresh.firstWeek,1);
+assert.equal(restarted.candidate.id,'fresh-week-one');
+assert.equal(restarted.candidate.optimizedCopyOf.sourceId,original.id);
+assert.equal(JSON.stringify(partialContext),partialBefore);
+assert.ok(completedOptimizationCopyBlockReason(original,{...partialContext,inProgress:true}));
+assert.ok(completedOptimizationCopyBlockReason(futureSource,{...completedBlockContext,freshRestart:true}));
+console.log('PASS completed and explicit fresh standalone copy, Week 1 restart and original owner protection');
 
 {
     const {nextWorkoutSuggestionForShell}=await import('../modules/next-engine/workout-history-adapter.js');

@@ -76,6 +76,13 @@ try{
   await page.waitForSelector('.wpb-cycle-option-actions');
   const immediatelyBeforeUpgrade=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
   await page.$eval('.wpb-cycle-option-actions',el=>{
+    const choice=[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Optimize each phase');
+    if(!choice)throw new Error('Explicit phase-adaptive split choice is missing');
+    choice.click();
+  });
+  await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-cycle-option-actions button')].some(b=>b.textContent.trim()==='Optimize each phase'&&b.getAttribute('aria-pressed')==='true'));
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1'))),immediatelyBeforeUpgrade,'Choosing a split does not commit before Apply');
+  await page.$eval('.wpb-cycle-option-actions',el=>{
     const b=[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Upgrade future blocks to adaptive');
     if(!b)throw new Error('In-place cycle upgrade is missing from Cycle options');
     b.click();
@@ -128,6 +135,39 @@ try{
   await page.screenshot({path:path.join(root,`verification/m326-volume-${width}-phone.png`)});
   await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-home');
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles[0].nextEngineCycle.previewRevision),1);
+  // Exercise the explicit fixed-split choice on the actual saved custom cycle.
+  const openOptions=async()=>{
+    await page.click('[data-tab="plan"]');
+    await page.locator('.wpb-plan-programs [aria-label="Open cycle '+c.name+'"]').click({timeout:12000});
+    await page.waitForSelector('.wpb-cycle-detail');
+    await page.click('[aria-label="Cycle options"]');
+    await page.waitForSelector('.wpb-cycle-option-actions');
+  };
+  await openOptions();
+  const fixedBefore=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+  const chooseFixed=async()=>{
+    await page.$eval('.wpb-cycle-option-actions',el=>{
+      const choice=[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Keep Full Body for future blocks');
+      if(!choice)throw new Error('Compatible fixed split is missing');
+      choice.click();
+    });
+    await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-cycle-option-actions button')].some(b=>b.textContent.trim()==='Keep Full Body for future blocks'&&b.getAttribute('aria-pressed')==='true'));
+  };
+  await chooseFixed();
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1'))),fixedBefore,'Fixed choice is only a preview before Apply');
+  if(width===320)await page.screenshot({path:path.join(root,'verification/m326-fixed-split-review-phone.png')});
+  await page.$eval('.wpb-cycle-option-actions',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply fixed split to future previews').click());
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')||'{}').cycles?.[0]?.adaptiveUpgrade?.fixedSplit==='full_body',{timeout:120000});
+  const fixedAfter=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+  assert.equal(fixedAfter.cycles[0].adaptTrainingSplit,false);
+  assert.equal(fixedAfter.cycles[0].nextEngineCycle.adaptTrainingSplit,false);
+  assert.deepEqual(fixedAfter.cycles[0].blockIds,c.blockIds);
+  assert.deepEqual(fixedAfter.saved.find(p=>p.id===c.blockIds[0]),fixedBefore.saved.find(p=>p.id===c.blockIds[0]));
+  assert.deepEqual(fixedAfter.history,fixedBefore.history);
+  assert.ok(fixedAfter.saved.filter(p=>p.id!==c.blockIds[0]).every(p=>p.config.split==='full_body'));
+  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-home');
+  await openOptions();
+  assert.equal(await page.$eval('.wpb-cycle-option-actions',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Keep Full Body for future blocks')?.getAttribute('aria-pressed')),'true','Fixed choice survives cold reload');
   await context.close();
  }
  assert.deepEqual(errors,[]);

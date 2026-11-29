@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { EXERCISES, EX_BY_ID } from '../modules/training-domain/catalog.js';
 import { generateNextCycleForShell, convertProgramToNextCycleForShell, reviewConvertedStrengthExerciseCoverage } from '../modules/next-engine/cycle-runtime-adapter.js';
 import { nextExerciseIdForShellExercise } from '../modules/next-engine/shell-projection.js';
-import { refreshAdaptiveCyclePreviews, authoredCycleExitSnapshot, upgradeExistingCycleToAdaptive } from '../modules/next-engine/adaptive-cycle-upgrade.js';
+import { refreshAdaptiveCyclePreviews, authoredCycleExitSnapshot, upgradeExistingCycleToAdaptive, futureFixedSplitOptions } from '../modules/next-engine/adaptive-cycle-upgrade.js';
 import { captureShellVolumeSnapshot } from '../modules/next-engine/volume-repair.js';
 import { shellExercisePerformableFor } from '../modules/next-engine/shell-equipment.js';
 import { advanceLegacyFirstCycleBlock } from '../modules/training-domain/programs.js';
@@ -57,6 +57,17 @@ assert.throws(()=>refreshAdaptiveCyclePreviews({...options,saved:saved.map((p,i)
 const flagged=upgradeExistingCycleToAdaptive(cycle,saved,history).cycle;
 const repeated=refreshAdaptiveCyclePreviews({...options,cycle:flagged});
 assert.equal(repeated.blocks.length,2,'Already-upgraded cycles can replace stale previews');
+const fixed=refreshAdaptiveCyclePreviews({...options,fixedSplit:'full_body'});
+assert.equal(fixed.cycle.adaptTrainingSplit,false);
+assert.equal(fixed.cycle.nextEngineCycle.adaptTrainingSplit,false);
+assert.equal(fixed.cycle.nextEngineCycle.baseConfig.split,'full_body');
+assert.equal(fixed.cycle.adaptiveUpgrade.fixedSplit,'full_body');
+assert.ok(fixed.blocks.every(p=>p.config.split==='full_body'&&p.nextEngine.program.audit.result==='pass'));
+assert.deepEqual(fixed.cycle.blockIds,cycle.blockIds);
+assert.deepEqual(fixed.cycle.nextEngineCycle.plannedBlocks,cycle.nextEngineCycle.plannedBlocks);
+assert.ok(futureFixedSplitOptions(cycle).includes('full_body'));
+assert.throws(()=>refreshAdaptiveCyclePreviews({...options,fixedSplit:'ulppl'}),/conflicts/);
+assert.equal(JSON.stringify({cycle,saved,history}),before,'Fixed preference cannot mutate existing training');
 // The athlete's concrete bug: an authored eight-movement custom day was
 // converted into a cycle; its OLD strength preview had three movements.
 const priorSession={exercises:Array.from({length:8},(_,i)=>({
@@ -120,12 +131,12 @@ assert.equal(highRefresh.blocks[0].nextEngine.program.audit.result,'pass');
 // not become a headless generator change with no way to refresh real data.
 const webUi=fs.readFileSync(new URL('../modules/App.js',import.meta.url),'utf8');
 const transport=fs.readFileSync(new URL('../modules/generation-worker.js',import.meta.url),'utf8');
-assert.match(webUi,/Refresh future blocks for this gym/,
-    'Adaptive saved cycles expose their manual refresh action');
-assert.match(webUi,/Upgrade future blocks to adaptive/,
-    'Converted fixed cycles expose their first-time upgrade action');
-assert.match(webUi,/onUpgradeAdaptive\(cycle\.id\)/,
-    'The saved cycle ID is sent to the existing guarded upgrade operation');
+const splitUi=fs.readFileSync(new URL('../modules/auto-coach-surfaces.js',import.meta.url),'utf8');
+assert.match(splitUi,/Refresh future blocks for this gym/);
+assert.match(splitUi,/Upgrade future blocks to adaptive/);
+assert.match(splitUi,/Apply fixed split to future previews/);
+assert.match(webUi,/onUpgradeAdaptive\(cycle\.id,split\)/,
+    'The selected future split and cycle ID reach the existing guarded refresh authority');
 assert.match(transport,/refresh_cycle:\s*refreshAdaptiveCyclePreviews/,
     'Refresh requests continue to reach the canonical engine through the worker');
 console.log('PASS M326: actual custom exit continuity across all strength weeks, selected-gym previews, saved-ID/phase preservation, safe legacy activation and repeat refresh.');

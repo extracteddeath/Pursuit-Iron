@@ -35,6 +35,53 @@ assert.equal(JSON.stringify({cycle,blocks:built.blocks}),saved);
 assert.throws(()=>cycleRoadmapForReview(cycle,built.blocks.slice(1)));
 console.log('PASS read-only roadmap and refresh review');
 
+const {reviewFreshCycleRestartSource}=await import('../modules/program-review.js');
+const restartCycleContext={cycles:[built.cycle],saved:built.blocks,history:[],drafts:{},inProgress:false};
+const restartCycleBefore=JSON.stringify(restartCycleContext);
+const cycleRestartSource=reviewFreshCycleRestartSource(built.cycle,restartCycleContext,EXERCISES);
+assert.deepEqual(cycleRestartSource.phaseSpecs,built.cycle.nextEngineCycle.plannedBlocks);
+assert.equal(cycleRestartSource.blockEvidence.length,built.blocks.length);
+assert.equal(JSON.stringify(restartCycleContext),restartCycleBefore);
+assert.throws(()=>reviewFreshCycleRestartSource(built.cycle,{...restartCycleContext,saved:built.blocks.slice(1)},EXERCISES),/ownership/);
+assert.throws(()=>reviewFreshCycleRestartSource(built.cycle,{...restartCycleContext,inProgress:true},EXERCISES),/workout in progress/);
+assert.throws(()=>reviewFreshCycleRestartSource(built.cycle,{...restartCycleContext,drafts:{[built.blocks[1].id]:{}}},EXERCISES),/drafts/);
+assert.throws(()=>reviewFreshCycleRestartSource(built.cycle,{...restartCycleContext,history:[{programId:built.blocks[1].id}]},EXERCISES),/preview already/);
+assert.throws(()=>reviewFreshCycleRestartSource(cycle,{...restartCycleContext,cycles:[cycle]},EXERCISES),/pending-preference/);
+console.log('PASS whole-cycle fresh restart source preflight, exact roadmap and preview ownership');
+
+const {freshCycleRestartGenerationOptions,reviewFreshCycleRestart,stageFreshCycleRestart}=await import('../modules/program-review.js');
+const cycleRestartSaved=structuredClone(built.blocks);
+const restartDay=cycleRestartSaved[0].days[0],restartSlot=restartDay.id+':0';
+const restartRest=getNextShellCell(cycleRestartSaved[0],restartDay,0,1).rest;
+cycleRestartSaved[0].overrides[restartSlot]=markUserPrescriptionOverride(cycleRestartSaved[0].overrides[restartSlot],'rest',restartRest);
+const restartHistory=completedHistory(cycleRestartSaved[0]).slice(0,1);
+const partialCycleContext={...restartCycleContext,saved:cycleRestartSaved,history:restartHistory};
+const partialCycleFrozen=JSON.stringify(partialCycleContext);
+const restartChoices={[cycleRestartSaved[0].id]:[JSON.stringify([restartDay.id,restartDay.exercises[0]])]};
+const restartBuilt=generateNextCycleForShell({...freshCycleRestartGenerationOptions(built.cycle,partialCycleContext,EXERCISES),legacyExercises:EXERCISES,makeId:ids('fresh-cycle-review')});
+const restartReview=reviewFreshCycleRestart(built.cycle,restartBuilt,partialCycleContext,EXERCISES,restartChoices);
+const restartStaged=stageFreshCycleRestart(restartReview,built.cycle,partialCycleContext,EXERCISES,restartChoices);
+assert.equal(restartStaged.cycle.activeBlock,0);
+assert.equal(restartStaged.cycle.startedAt,null);
+assert.notEqual(restartStaged.cycle.id,built.cycle.id);
+assert.equal(restartStaged.cycle.optimizedCopyOf.sourceId,built.cycle.id);
+assert.deepEqual(restartStaged.cycle.blockIds,restartStaged.blocks.map(p=>p.id));
+assert.deepEqual(restartStaged.cycle.blockMeta.map(m=>[m.phase,m.weeks]),built.cycle.blockMeta.map(m=>[m.phase,m.weeks]));
+assert.ok(restartStaged.blocks.every((p,i)=>p.cycleId===restartStaged.cycle.id&&p.cycleIndex===i&&p.optimizedCopyOf.sourceId===cycleRestartSaved[i].id&&!built.cycle.blockIds.includes(p.id)));
+assert.equal(getNextShellCell(restartStaged.blocks[0],restartStaged.blocks[0].days[0],0,1).ownership.rest,'user');
+assert.equal(getNextShellCell(restartStaged.blocks[0],restartStaged.blocks[0].days[0],0,1).rest,restartRest);
+assert.deepEqual(restartStaged.blocks[0].optimizedCopyOf.retainedExerciseKeys,restartChoices[cycleRestartSaved[0].id]);
+assert.equal(restartReview.reviews[0].refresh.firstWeek,1);
+assert.ok(restartReview.reviews[0].loadReferences.length>0);
+assert.equal(JSON.stringify(partialCycleContext),partialCycleFrozen);
+assert.throws(()=>stageFreshCycleRestart(restartReview,built.cycle,{...partialCycleContext,history:[]},EXERCISES,restartChoices));
+assert.throws(()=>stageFreshCycleRestart({...restartReview,candidateCycle:{...restartReview.candidateCycle,name:'unreviewed'}},built.cycle,partialCycleContext,EXERCISES,restartChoices));
+assert.throws(()=>stageFreshCycleRestart(restartReview,built.cycle,{...partialCycleContext,cycles:[built.cycle,restartStaged.cycle]},EXERCISES,restartChoices),/already exists/);
+assert.throws(()=>reviewFreshCycleRestart(built.cycle,{...restartBuilt,blocks:restartBuilt.blocks.slice(1)},partialCycleContext,EXERCISES,restartChoices),/complete unstarted/);
+console.log('PASS actual canonical whole-cycle restart from Week 1 with protected manual target, retained exercise, source loads and atomic staging');
+
+
+
 const issued = {issuedWeeks:[1,2],inProgress:false};
 const history = [{id:'logged-week-2',programId:original.id,weekIndex:2}];
 const manual = {...original,overrides:{...original.overrides,
@@ -219,7 +266,18 @@ assert.equal(completedBlockCopy.candidate.nextEngine.cycleTemplate,undefined);
 assert.equal(completedBlockCopy.candidate.optimizedCopyOf.sourceId,activeSource.id);
 assert.deepEqual(completedBlockCopy.candidate.nextEngine.cycleState,activeCandidate.nextEngine.cycleState);
 assert.equal(completedOptimizationSource(futureSource,completedBlockContext),false);
-console.log('PASS completed standalone and cycle block reuse, independent copy identity and original owner protection');
+const partialContext={...completedContext,history:finishedHistory.slice(0,1),freshRestart:true};
+const partialBefore=JSON.stringify(partialContext);
+assert.equal(completedOptimizationSource(original,partialContext),false);
+assert.equal(completedOptimizationCopyBlockReason(original,partialContext),'');
+const restarted=reviewCompletedOptimizationCopy(original,{...structuredClone(original),id:'fresh-week-one'},partialContext,EXERCISES);
+assert.equal(restarted.refresh.firstWeek,1);
+assert.equal(restarted.candidate.id,'fresh-week-one');
+assert.equal(restarted.candidate.optimizedCopyOf.sourceId,original.id);
+assert.equal(JSON.stringify(partialContext),partialBefore);
+assert.ok(completedOptimizationCopyBlockReason(original,{...partialContext,inProgress:true}));
+assert.ok(completedOptimizationCopyBlockReason(futureSource,{...completedBlockContext,freshRestart:true}));
+console.log('PASS completed and explicit fresh standalone copy, Week 1 restart and original owner protection');
 
 {
     const {nextWorkoutSuggestionForShell}=await import('../modules/next-engine/workout-history-adapter.js');
@@ -384,6 +442,45 @@ console.log('PASS measured transition retains manual forecast ownership, exact p
         }
     }
     assert.ok(protectedProof,'Actual measured transition must retain a compatible explicit forecast target');
+
+    // Reconcile an actual measured proposal with copy-retention provenance.
+    // A retained physical exercise must survive by exact weekday, identity
+    // and role; an unmatchable choice must stop activation without mutation.
+    let retainedProof=false,missingProof=false;
+    for(const oldSession of oldSnap.sessions){
+        const newSession=newSnap.sessions.find(d=>d.day===oldSession.day);
+        for(const ex of oldSession.exercises){
+            const match=newSession?.exercises.find(e=>e.exerciseId===ex.exerciseId&&e.shellId===ex.shellId&&e.role===ex.role);
+            const copied=structuredClone(forecast),key=JSON.stringify([oldSession.shellDayId,ex.shellId]);
+            copied.optimizedCopyOf={sourceId:'original-forecast',sourceCycleId:'original-cycle',
+                retainedExerciseKeys:[key],startingReferences:[]};
+            const input={cycle:owner,saved:stagedBlocks.map(p=>p.id===copied.id?copied:p),
+                history:observations,advanced:actual,legacyExercises:EXERCISES};
+            const frozen=JSON.stringify(input);
+            if(!match&&!missingProof){
+                assert.throws(()=>reconcileOptimizedForecastTransition(input),/cannot retain the selected copied exercise/);
+                missingProof=true;
+            }else if(match&&!retainedProof){
+                try{
+                    const next=reconcileOptimizedForecastTransition(input).nextProgram;
+                    assert.equal(next.optimizedCopyOf.sourceCycleId,'original-cycle');
+                    assert.deepEqual(next.optimizedCopyOf.retainedExerciseKeys,[JSON.stringify([newSession.shellDayId,match.shellId])]);
+                    retainedProof=true;
+                }catch(error){
+                    if(!/selected copied exercise/.test(error.message))throw error;
+                }
+            }
+            assert.equal(JSON.stringify(input),frozen);
+        }
+    }
+    assert.ok(retainedProof,'An actual compatible measured proposal retains the copied exercise');
+    if(!missingProof){
+        const copied={...forecast,optimizedCopyOf:{sourceId:'original-forecast',sourceCycleId:'original-cycle',
+            retainedExerciseKeys:[JSON.stringify(['unknown-day','unknown-exercise'])],startingReferences:[]}};
+        assert.throws(()=>reconcileOptimizedForecastTransition({cycle:owner,saved:stagedBlocks.map(p=>p.id===copied.id?copied:p),
+            history:observations,advanced:actual,legacyExercises:EXERCISES}),/cannot be verified/);
+    }
+    console.log('PASS measured forecast activation preserves copied exercise identity or refuses unsafe activation');
     assert.throws(()=>reconcileOptimizedForecastTransition({cycle:owner,saved:stagedBlocks,
         history:[...observations,{programId:forecast.id}],advanced:actual,legacyExercises:EXERCISES}),/no longer an unissued/);
     console.log('PASS actual optimized Auto Coach measured transition, compatible manual ownership and issued forecast refusal');
@@ -1405,6 +1502,56 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
         assert.ok(!row.before||!row.after||row.before.id===row.after.id,'Every paired prescription has the same exercise identity');
 
     console.log('PASS actual defective legacy roster: historical quality findings remain historical; future redundancy, order, manual targets and recovery preserved');
+}
+
+// Fresh migrated custom cycles must exercise the real migration and
+// canonical successor generators, not detach an older historical week.
+{
+    const {legacyCustomCycleFixture,defectiveLegacyCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+    const {reviewLinkedLegacyOptimization,generateFreshCycleRestartCandidate,reviewFreshCycleRestart,stageFreshCycleRestart,reviewFreshCycleRestartSource}=await import('../modules/program-review.js');
+    const {convertProgramToNextCycleForShell}=await import('../modules/next-engine/cycle-runtime-adapter.js');
+    const {shellDayForWeek}=await import('../modules/next-engine/shell-projection.js');
+    for(const [name,fixture] of [['mixed',legacyCustomCycleFixture],['defective',defectiveLegacyCycleFixture]]){
+        const {source,owner,future,history,candidate}=fixture();
+        const ctx={saved:[source,...future],cycles:[owner],history,drafts:{},inProgress:false};
+        const migration=reviewLinkedLegacyOptimization(source,candidate,ctx);
+        const migrated=migration.candidate,cycle=migration.cycleCandidate;
+        const copyContext={...ctx,saved:[migrated,...future],cycles:[cycle]};
+        const before=JSON.stringify(copyContext);
+        assert.equal(reviewFreshCycleRestartSource(cycle,copyContext,EXERCISES).migratedEntry,true);
+        const retained=name==='defective'?{[source.id]:[JSON.stringify([source.days[0].id,'seated-db-lat-raise'])]}:{};
+        const runGeneration=async(op,input)=>{
+            if(op==='program')return generateNextProgramForShell(input);
+            if(op==='convert_cycle')return convertProgramToNextCycleForShell(input);
+            throw new Error('Unexpected fresh migration generation operation: '+op);
+        };
+        const built=await generateFreshCycleRestartCandidate(cycle,copyContext,EXERCISES,retained,runGeneration,[],ids('migrated-restart-'+name));
+        const review=reviewFreshCycleRestart(cycle,built,copyContext,EXERCISES,retained);
+        const staged=stageFreshCycleRestart(review,cycle,copyContext,EXERCISES,retained);
+        assert.equal(staged.cycle.activeBlock,0);
+        assert.equal(staged.cycle.startedAt,null);
+        assert.equal(staged.cycle.optimizedCopyOf.sourceId,cycle.id);
+        assert.deepEqual(staged.cycle.blockMeta.map(x=>[x.phase,x.weeks]),cycle.blockMeta.map(x=>[x.phase,x.weeks]));
+        assert.equal(staged.blocks[0].config.weeks,10);
+        assert.ok(staged.blocks.every((p,i)=>p.id!==cycle.blockIds[i]&&p.cycleId===staged.cycle.id&&p.optimizedCopyOf.sourceId===cycle.blockIds[i]));
+        assert.ok(staged.blocks.every(p=>!p.nextEngine.legacyMeasuredHistory&&!p.layoutHistory));
+        assert.ok(review.reviews[0].loadReferences.length>0);
+        assert.equal(JSON.stringify(copyContext),before);
+        assert.throws(()=>stageFreshCycleRestart(review,cycle,{...copyContext,history:history.slice(1)},EXERCISES,retained));
+        assert.throws(()=>reviewFreshCycleRestartSource(cycle,{...copyContext,saved:[{...migrated,layoutHistory:[]},...future]},EXERCISES),/migration revision/);
+        if(name==='defective'){
+            const entry=staged.blocks[0];
+            for(let w=1;w<=10;w++){
+                const upper=shellDayForWeek(entry,entry.days[0],w),pull=shellDayForWeek(entry,entry.days[3],w);
+                assert.ok(upper.exercises.includes('seated-db-lat-raise')&&!upper.exercises.includes('cable-lat-raise'));
+                assert.ok(upper.exercises.indexOf('chest-row')<upper.exercises.indexOf('inc-curl'));
+                assert.ok(pull.exercises.includes('hammer')&&pull.exercises.at(-1)==='reverse-curl');
+                const cell=getNextShellCell(entry,pull,pull.exercises.indexOf('reverse-curl'),w);
+                assert.equal(cell.ownership.sets,'user');assert.equal(cell.sets,3);
+            }
+        }
+        console.log('PASS verified migrated custom cycle restart from Week 1, original measured history unchanged: '+name);
+    }
 }
 
 // Reproduce generator rotation changing day IDs even though the athlete's

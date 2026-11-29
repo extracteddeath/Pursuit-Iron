@@ -62,7 +62,8 @@ try{
   };
   const openPrefs=async(queued=false)=>{await openCycle();await press('.wpb-cycle-detail',queued?'Edit scheduled Auto Coach preferences':'Edit Auto Coach preferences');await page.waitForSelector(dialog,{visible:true});};
   const setNext=async()=>{
-   await page.select(dialog+' [aria-label="Training goal"]','strength');
+   await press(dialog+' [role="group"][aria-label="Training goal"]','Strength');
+   assert.equal(await page.$eval(dialog+' [aria-label="Training goal"] [aria-pressed="true"]',e=>e.textContent.trim()),'Strength');
    await page.select(dialog+' [aria-label="Days per week"]','3');
    await page.select(dialog+' [aria-label="Weekly split"]','full_body');
    // Drive the real shared strength-priority controls, matching the verified R18
@@ -116,7 +117,7 @@ try{
   assert.deepEqual(persisted.cycles[0].nextEngineCycle.pendingPreferences.strengthPreferences,expectedStrength);
   assert.deepEqual(persisted.saved,before.saved);assert.deepEqual(stableHistory(persisted.history),stableHistory(before.history));assert.equal(persisted.pinnedId,before.pinnedId);
   await page.reload({waitUntil:'networkidle0'});await openPrefs(true);
-  assert.equal(await page.$eval(dialog+' [aria-label="Training goal"]',e=>e.value),'strength');assert.equal(await page.$eval(dialog+' [aria-label="Days per week"]',e=>e.value),'3');
+  assert.equal(await page.$eval(dialog+' [aria-label="Training goal"] [aria-pressed="true"]',e=>e.textContent.trim()),'Strength');assert.equal(await page.$eval(dialog+' [aria-label="Days per week"]',e=>e.value),'3');
   await page.click(dialog+' details:first-of-type summary');
   assert.equal(await page.$eval(dialog+' [aria-label="Bench Press weekly exposures"]',e=>e.value),'2');
   assert.equal(await page.$eval(dialog+' [aria-label="Back Squat weekly exposures"]',e=>e.value),'2');

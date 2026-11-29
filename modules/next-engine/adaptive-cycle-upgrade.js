@@ -3,6 +3,7 @@ import { computeCell, exerciseAt, weeksOf, effortBounds } from '../training-doma
 import { nextExerciseIdForShellExercise, shellPrescriptionFieldOwner } from './shell-projection.js';
 import { createExerciseMap } from './exercise-db.js';
 import { publicMevLedger } from './public-mev.js';
+import { SUPPORTED_SPLIT_FAMILIES, splitSupportsTrainingDays } from './topology.js';
 
 /**
  * M311. A saved cycle can opt into the new optimizer without being recreated.
@@ -60,6 +61,17 @@ export function upgradeExistingCycleToAdaptive(cycle, saved = [], history = [], 
     };
 }
 
+// Fixed means one explicit weekly structure for every remaining authored phase.
+// An incompatible authored split or day count must be edited separately, never discarded.
+export function futureFixedSplitOptions(cycle) {
+    const snap=cycle?.nextEngineCycle, active=Number(cycle?.activeBlock);
+    if(!snap?.baseConfig||!Array.isArray(snap.plannedBlocks)||!Number.isInteger(active)||active<0||cycle.done)return [];
+    const specs=(cycle.blockMeta??[]).slice(active+1).map(meta=>snap.plannedBlocks[meta.plannedIndex]);
+    if(!specs.length||specs.some(spec=>!spec))return [];
+    return SUPPORTED_SPLIT_FAMILIES.filter(split=>split!=="custom"&&specs.every(spec=>
+        (!spec.split||spec.split===split)&&splitSupportsTrainingDays(split,Number(spec.days??snap.baseConfig.days))));
+}
+
 // Refresh forecasts through the existing generator, retaining the cycle's identities
 // and authored phase sequence. No completed/current training is regeneration input.
 export function refreshAdaptiveCyclePreviews(options) {
@@ -69,6 +81,10 @@ export function refreshAdaptiveCyclePreviews(options) {
     const current = saved.find(p => p.id === ids[active]);
     const future = ids.slice(active + 1).map(id => saved.find(p => p.id === id));
     if (!Array.isArray(equipment)) throw new Error('Choose the gym equipment before refreshing future blocks.');
+    // A copied phase owns its original-load links and exercise choices. The
+    // ordinary gym-refresh path has no review for remapping those identities.
+    if (future.some(p=>p.optimizedCopyOf?.sourceCycleId))
+        throw new Error('An optimized cycle copy has protected future phases. Review the copied cycle before rebuilding its forecasts.');
     if (future.some(p => p.edited || Object.values(p.overrides || {}).some(o => ['sets','reps','rir','rest','tech'].some(field => shellPrescriptionFieldOwner(p,o,field) === 'user'))))
         throw new Error('A future block has manual edits. Keep or remove those edits before rebuilding its preview.');
     const specs = future.map((p, offset) => {
@@ -77,18 +93,24 @@ export function refreshAdaptiveCyclePreviews(options) {
         if (!authored) throw new Error('A future block is missing its authored phase. Nothing was changed.');
         return { ...authored, phase: meta.phase || authored.phase, weeks: meta.weeks || authored.weeks, label: meta.label || authored.label };
     });
-    const config = { ...cycle.nextEngineCycle.baseConfig, equipment: [...equipment], name: cycle.name };
+    const fixedSplit=options.fixedSplit??null;
+    if(fixedSplit!==null&&!futureFixedSplitOptions(cycle).includes(fixedSplit))
+        throw new Error('The selected fixed split conflicts with a future block’s authored split or training-day count. Nothing was changed.');
+    const adaptTrainingSplit=fixedSplit===null;
+    const config = { ...cycle.nextEngineCycle.baseConfig, ...(fixedSplit?{split:fixedSplit}:{}), equipment: [...equipment], name: cycle.name, cycleAdaptSplit:adaptTrainingSplit };
     // Native snapshots already have the canonical executable projection. Legacy
     // custom blocks read their exact cells, then share the same event/region owners.
     const previousVolumeSnapshot = authoredCycleExitSnapshot(current, legacyExercises);
     const generated = generateNextCycleForShell({ templateId: 'custom', config, blocks: specs,
         existingBlockWeeks: weeksOf(current), seed: cycle.seed, legacyExercises, makeId,
-        banned: options.banned || [], adaptBetweenBlocks: true, adaptTrainingSplit: true,
+        banned: options.banned || [], adaptBetweenBlocks: true, adaptTrainingSplit,
         // The authored current block is NOT a fresh cycle entry. Carry its
         // verified phase identity into the first future-block generator so
         // it can preserve custom exercise coverage, not only aggregate sets.
         previousShell: current, previousVolumeSnapshot,
         previousPhase: cycle.blockMeta[active]?.phase });
+    if(fixedSplit&&generated.blocks.some(p=>p.config.split!==fixedSplit))
+        throw new Error('The engine could not certify that fixed split for every remaining phase. Nothing was changed.');
     const blocks = generated.blocks.map((p, offset) => {
         const index = active + 1 + offset, meta = cycle.blockMeta[index];
         return { ...p, icon: future[offset].icon, iconColor: future[offset].iconColor, folder: future[offset].folder,
@@ -97,12 +119,12 @@ export function refreshAdaptiveCyclePreviews(options) {
             nextEngine: { ...p.nextEngine, cycleTemplate: { ...p.nextEngine.cycleTemplate,
                 templateId: cycle.templateId, plannedIndex: meta.plannedIndex, blockIndex: index, preview: true } } };
     });
-    return { changed: true, blocks, cycle: { ...cycle,
-        adaptiveUpgrade: { ...cycle.adaptiveUpgrade, awaitingBoundary: false, previewsRefreshedAt: options.now ?? Date.now(), equipment: [...equipment] },
+    return { changed: true, blocks, cycle: { ...cycle, adaptTrainingSplit,
+        adaptiveUpgrade: { ...cycle.adaptiveUpgrade, fixedSplit, awaitingBoundary: false, previewsRefreshedAt: options.now ?? Date.now(), equipment: [...equipment] },
         blockMeta: cycle.blockMeta.map((m,i) => i <= active ? m : { ...m, preview: true,
             splitDecision: blocks[i-active-1].nextEngine.cycleTemplate.splitDecision,
             split: blocks[i-active-1].config.split, days: blocks[i-active-1].days.length }),
-        nextEngineCycle: { ...cycle.nextEngineCycle, baseConfig: { ...config, cycleAdapt: true, cycleAdaptSplit: true },
+        nextEngineCycle: { ...cycle.nextEngineCycle, adaptTrainingSplit, baseConfig: { ...config, cycleAdapt: true, cycleAdaptSplit: adaptTrainingSplit },
             baseRequest: generated.baseRequest, previewRevision: 1 } } };
 }
 

@@ -57,6 +57,11 @@ check('LAST reference does not duplicate RIR',()=>{
   assert.ok(!lastBlock.includes('effortLabel('));
   assert.ok(lastBlock.includes('Keep the compact LAST reference to load × reps only'));
 });
-check('cycle opening-dose preview reads 1-based week one',()=>assert.ok(app.includes('map(weeks => weeks?.[1] ?? weeks?.["1"])')));
+check('cycle transition reads complete executable last and first working weeks',()=>{
+  const summary=app.slice(app.indexOf('function blockChangeSummary('),app.indexOf('const RELEASE_DIAG_KEY'));
+  assert.ok(summary.includes('project(before, weeksOf(before))')&&summary.includes('project(after, 1)'));
+  assert.ok(summary.includes('computeCell(program, projected, id, slot, week)')&&summary.includes('daysInWeek(program, week)'));
+  assert.ok(!summary.includes('Object.values(p.nextWeekPrescriptions'));
+});
 
 console.log(`${passed} set-display-integrity checks passed.`);

@@ -693,6 +693,81 @@ try{
  console.log('PASS actual mobile whole Auto Coach optimization, atomic block identities, issued week, history, owner and cold reload');
  await cycleContext.close();
 
+ // Fresh cycle restart is a separate real Cycle Detail journey. Do not
+ // substitute an in-place optimization or independent block copies.
+ for(const width of [320,393]){
+     const freshContext=await browser.createBrowserContext();
+     page=await freshContext.newPage();page.on('pageerror',e=>errors.push(e.message));
+     await page.setViewport({width,height:852,isMobile:true,hasTouch:true});
+     await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+     await page.setBypassServiceWorker(true);
+     await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+         {...seed,saved:cyclePrograms,cycles:[cycleBuilt.cycle],history:cycleHistory,pinnedId:cyclePrograms[0].id});
+     await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+     const openRestart=async()=>{
+         await page.locator('[data-tab="plan"]').click();
+         await page.locator('.hp-open').click();
+         await page.locator('[data-testid="restart-optimized-cycle"]').click();
+         await page.waitForSelector('[role="dialog"][aria-label="Optimized cycle from Week 1"]',{visible:true});
+     };
+     await openRestart();
+     const freshBefore=await store();
+     const dialog='[role="dialog"][aria-label="Optimized cycle from Week 1"]';
+     await page.$eval(dialog,el=>[...el.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());
+     await page.$eval(dialog,el=>el.querySelector('summary[data-retention-day]').click());
+     const selected=await page.$eval(dialog,el=>[...el.querySelectorAll('button[aria-label^="Keep "]')].find(b=>b.getClientRects().length).getAttribute('aria-label'));
+     await page.locator(dialog+' button[aria-label="'+selected+'"]').click();
+     assert.equal(await page.$eval(dialog+' button[aria-label="'+selected+'"]',b=>b.getAttribute('aria-pressed')),'true');
+     await page.screenshot({path:'verification/fresh-cycle-retention-'+width+'-phone.png'});
+     await clickLabel('Review fresh cycle');
+     await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Save optimized cycle')||
+         !!document.querySelector('[role="dialog"][aria-label="Optimized cycle from Week 1"] [role="alert"]'),{timeout:120000});
+     assert.ok(await page.$eval(dialog,el=>[...el.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Save optimized cycle')),await page.$eval(dialog,el=>el.innerText));
+     assert.match(await page.$eval(dialog,el=>el.innerText),/All phases reviewed/);
+     assert.match(await page.$eval(dialog,el=>el.innerText),/Kept by your choice:/);
+     const layout=await page.$eval(dialog,el=>{const foot=el.querySelector('.wpb-program-revision-footer').getBoundingClientRect();return {fits:el.scrollWidth<=el.clientWidth+1,footer:foot.bottom<=innerHeight+1};});
+     assert.ok(layout.fits&&layout.footer,JSON.stringify(layout));
+     await page.screenshot({path:'verification/fresh-cycle-review-'+width+'-phone.png'});
+     assert.deepEqual(stable(await store()),stable(freshBefore),'Preview does not mutate the original');
+     if(width===320){
+         await clickLabel('Keep current programming');
+         assert.deepEqual(stable(await store()),stable(freshBefore));
+         await page.locator('[data-testid="restart-optimized-cycle"]').click();
+         await clickLabel('Review fresh cycle');
+         await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Save optimized cycle'),{timeout:120000});
+     }else{
+         await page.evaluate(()=>{
+             const original=Storage.prototype.setItem;window.rejectFreshCycle=true;
+             Storage.prototype.setItem=function(key,value){
+                 if(key==='wpb:v1'&&window.rejectFreshCycle&&JSON.parse(value).cycles?.length>1)
+                     throw new DOMException('Simulated full storage','QuotaExceededError');
+                 return original.call(this,key,value);
+             };
+         });
+         await clickLabel('Save optimized cycle');
+         await page.waitForFunction(()=>document.body.innerText.includes('Could not save the reviewed cycle. Nothing changed.'),{timeout:120000});
+         assert.deepEqual(stable(await store()),stable(freshBefore));
+         await page.evaluate(()=>{window.rejectFreshCycle=false;});
+     }
+     await clickLabel('Save optimized cycle');
+     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles?.length===2,{timeout:120000});
+     const freshAfter=await store(),copy=freshAfter.cycles.find(c=>c.optimizedCopyOf?.sourceId===cycleBuilt.cycle.id);
+     assert.ok(copy);assert.equal(copy.activeBlock,0);assert.equal(copy.startedAt,null);
+     assert.deepEqual(freshAfter.cycles.find(c=>c.id===cycleBuilt.cycle.id),freshBefore.cycles[0]);
+     assert.deepEqual(freshAfter.history,freshBefore.history);assert.deepEqual(freshAfter.perf,freshBefore.perf);
+     assert.equal(freshAfter.pinnedId,freshBefore.pinnedId);
+     assert.equal(freshAfter.saved.length,freshBefore.saved.length*2);
+     for(const original of freshBefore.saved)assert.deepEqual(freshAfter.saved.find(p=>p.id===original.id),original);
+     assert.ok(copy.blockIds.every((id,i)=>freshAfter.saved.some(p=>p.id===id&&p.cycleId===copy.id&&p.cycleIndex===i&&p.optimizedCopyOf.sourceId===cycleBuilt.cycle.blockIds[i])));
+     await page.reload({waitUntil:'networkidle0'});
+     assert.deepEqual(stable(await store()),stable(freshAfter));
+     await openRestart();
+     assert.match(await page.$eval(dialog,el=>el.innerText),/already exists/);
+     await clickLabel('Keep current programming');
+     await freshContext.close();
+ }
+ console.log('PASS actual mobile whole-cycle fresh restart: preview/cancel, atomic failure/retry, original history and cold reload');
+
  // Production mobile journey for the anonymized legacy first-block cycle.
  // Use the same fixture as the source contract, and the real generation,
  // review, persistence and earlier-layout UI rather than an injected result.
@@ -719,14 +794,16 @@ try{
  };
  await clickLabel('Optimize cycle');
  await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());
- await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.trim()==='Upper').click());
+ await page.evaluate(()=>[...document.querySelectorAll('summary[data-retention-day]')].find(s=>s.textContent.startsWith('Upper ·')).click());
  await page.locator('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]').click();
+ await page.waitForFunction(()=>document.body.innerText.includes("1 exercise choice selected to keep")&&[...document.querySelectorAll("summary[data-retention-day]")].some(s=>/^Upper · 1\//.test(s.textContent)));
+ assert.equal(await page.$eval('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]',el=>el.getAttribute("aria-pressed")),"true");
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>document.body.innerText.includes('Kept by your choice: Upper · Seated Dumbbell Lateral Raise'),{timeout:120000});
  await clickLabel('Change exercises to keep');
  await page.waitForFunction(()=>document.body.innerText.includes('1 selected'));
  await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());
- await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.trim()==='Upper').click());
+ await page.evaluate(()=>[...document.querySelectorAll('summary[data-retention-day]')].find(s=>s.textContent.startsWith('Upper ·')).click());
  await page.locator('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]').click();
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>document.body.innerText.includes('Continues the same custom cycle block')&&[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
@@ -806,6 +883,58 @@ try{
  assert.deepEqual(errors,[]);
  console.log('PASS actual mobile legacy cycle optimization: atomic current/future upgrades, failure/retry, cold persistence and protected cycle-owner undo');
  await legacyCycleContext.close();
+
+ // Restart the actual saved result of the migrated custom journey in a
+ // separate mobile context. The old owner's undo journey above remains
+ // independent, and the copy cannot borrow its original measurements.
+ const migratedRestartContext=await browser.createBrowserContext();
+ page=await migratedRestartContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},legacyAfter);
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ await page.locator('.hp-open').click();
+ await page.locator('[data-testid="restart-optimized-cycle"]').click();
+ const restartDialog='[role="dialog"][aria-label="Optimized cycle from Week 1"]';
+ await page.waitForSelector(restartDialog,{visible:true});
+ const migratedBefore=await store();
+ await page.$eval(restartDialog,el=>[...el.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());
+ await page.$eval(restartDialog,el=>[...el.querySelectorAll('summary[data-retention-day]')].find(s=>s.textContent.startsWith('Upper ·')).click());
+ await page.locator(restartDialog+' [aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]').click();
+ await clickLabel('Review fresh cycle');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Save optimized cycle')||
+     !!document.querySelector('[role="dialog"][aria-label="Optimized cycle from Week 1"] [role="alert"]'),{timeout:120000});
+ assert.ok(await page.$eval(restartDialog,el=>[...el.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Save optimized cycle')),await page.$eval(restartDialog,el=>el.innerText));
+ assert.deepEqual(stable(await store()),stable(migratedBefore));
+ await page.screenshot({path:'verification/migrated-custom-fresh-cycle-review-393-phone.png'});
+ await clickLabel('Save optimized cycle');
+ await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles?.length===2,{timeout:120000});
+ const migratedCopied=await store(),newCycle=migratedCopied.cycles.find(c=>c.optimizedCopyOf?.sourceId===migratedBefore.cycles[0].id);
+ assert.ok(newCycle);assert.equal(newCycle.startedAt,null);assert.equal(newCycle.activeBlock,0);
+ assert.deepEqual(migratedCopied.history,migratedBefore.history);
+ assert.deepEqual(migratedCopied.perf,migratedBefore.perf);
+ assert.equal(migratedCopied.pinnedId,migratedBefore.pinnedId);
+ assert.deepEqual(migratedCopied.cycles.find(c=>c.id===migratedBefore.cycles[0].id),migratedBefore.cycles[0]);
+ for(const old of migratedBefore.saved)assert.deepEqual(migratedCopied.saved.find(p=>p.id===old.id),old);
+ const newEntry=migratedCopied.saved.find(p=>p.id===newCycle.blockIds[0]);
+ assert.equal(newEntry.config.weeks,10);
+ assert.equal(newEntry.nextEngine.legacyMeasuredHistory,undefined);
+ assert.equal(newEntry.layoutHistory,undefined);
+ assert.equal(nextSessionCursor(newEntry,migratedCopied.history).weekIndex,1);
+ for(let w=1;w<=10;w++){
+     const upper=shellDayForWeek(newEntry,newEntry.days[0],w),pull=shellDayForWeek(newEntry,newEntry.days[3],w);
+     assert.ok(upper.exercises.includes('seated-db-lat-raise')&&!upper.exercises.includes('cable-lat-raise'));
+     assert.ok(pull.exercises.includes('hammer')&&pull.exercises.at(-1)==='reverse-curl');
+     assert.equal(getNextShellCell(newEntry,pull,pull.exercises.indexOf('reverse-curl'),w).ownership.sets,'user');
+ }
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(migratedCopied));
+ assert.deepEqual(errors,[]);
+ await migratedRestartContext.close();
+ console.log('PASS migrated custom whole-cycle fresh restart in actual mobile browser, original history and identity unchanged');
 
  // Unstarted 6/5/3 generated cycle whose older saved weekday rotation
  // differs from regeneration. Also exercise the library batch with an

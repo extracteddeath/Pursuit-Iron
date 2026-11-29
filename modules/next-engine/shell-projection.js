@@ -74,6 +74,16 @@ function resolveLegacyExerciseByIdentity(nextExercise, legacy, byId = new Map(le
     return undefined;
 }
 
+// Resolve only exact custom IDs in the saved request. A similarly named
+// built-in lift is never a substitute for an authored physical movement.
+export function savedExerciseIdentity(program,id){
+    if(typeof id!=='string'||!id)return false;
+    if(EXERCISE_MAP.has(id))return true;
+    const definitions=program?.nextEngine?.request?.customExercises;
+    if(!Array.isArray(definitions))return false;
+    const matches=definitions.filter(ex=>typeof ex?.id==='string'&&ex.id.toLowerCase()===id.toLowerCase());
+    return matches.length===1&&matches[0].id===id&&typeof matches[0].name==='string'&&!!matches[0].name.trim();
+}
 function nextExerciseIdForShellExercise(exercise) {
     if (!exercise)
         return null;
@@ -94,7 +104,10 @@ function resolveNextShellExerciseId(program, day, slotIndex, legacyExercise, wee
         identity.legacyId===String(legacyExercise?.id ?? legacyId) ? identity.exerciseId : null;
     const meta = program?.overrides?.[`${day?.id}:${slotIndex}`];
     if (meta?.nextExerciseId && meta.legacyExerciseId === legacyId)
-        return String(meta.nextExerciseId);
+        return savedExerciseIdentity(program,meta.nextExerciseId) &&
+            (EXERCISE_MAP.has(meta.nextExerciseId)||meta.nextExerciseId===legacyId) ? String(meta.nextExerciseId) : null;
+    if(legacyExercise?.custom===true || savedExerciseIdentity(program,legacyId)&&!EXERCISE_MAP.has(legacyId))
+        return savedExerciseIdentity(program,legacyId)&&!EXERCISE_MAP.has(legacyId)&&legacyExercise?.id===legacyId ? legacyId : null;
     const current = nextExerciseIdForShellExercise(legacyExercise);
     if (current) return current;
     return meta?.nextExerciseId && (!meta.legacyExerciseId || meta.legacyExerciseId === legacyId)
@@ -141,7 +154,7 @@ function remapNextShellRoster(program, days, legacyExercises) {
         const overrides = { ...next.overrides };
         day.exercises.forEach((id, slot) => {
             const key = `${day.id}:${slot}`, meta = { ...(overrides[key] ?? {}), nextEngine: true, legacyExerciseId: id };
-            const engineId = nextExerciseIdForShellExercise(legacyMap.get(id));
+            const engineId = savedExerciseIdentity(program,id)&&!EXERCISE_MAP.has(id)?id:legacyMap.get(id)?.custom?null:nextExerciseIdForShellExercise(legacyMap.get(id));
             if (engineId) meta.nextExerciseId = engineId;
             else if (id !== prior.exercises[fromSlots[slot]]) delete meta.nextExerciseId;
             overrides[key] = meta;
@@ -293,7 +306,8 @@ function weekRosterIdentity(program,day,slot,week) {
     if(!cell || !Object.prototype.hasOwnProperty.call(cell,'rosterIdentity')) return undefined;
     const identity=cell.rosterIdentity;
     return identity?.schemaVersion===1 && typeof identity.legacyId==='string' && identity.legacyId.length>0 &&
-        EXERCISE_MAP.has(identity.exerciseId) ? identity : null;
+        savedExerciseIdentity(program,identity.exerciseId) &&
+        (EXERCISE_MAP.has(identity.exerciseId)||identity.exerciseId===identity.legacyId) ? identity : null;
 }
 // The week cell is durable; neither a bounded undo journal nor an
 // exercise-wide cache may decide whether a revised roster exists.

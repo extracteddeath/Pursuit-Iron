@@ -9690,14 +9690,14 @@ background:var(--pi-color-card)!important;
 /* B1049 — Navigation bar: the one owner for the phone bar (the rail at 840px+ keeps its own layout
    rules). Replaces 62 layered rules across app.css and the StyleTag. */
 #root[data-pi-motion] .wpb .wpb-tabbar{
-  position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7ch),1fr));gap:0;flex-shrink:0;
+  position:relative;isolation:isolate;display:flex;flex-wrap:wrap;gap:0;flex-shrink:0;
   min-height:60px;padding:5px max(6px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
   font-size:var(--pi-type-navigation);border:0;border-top:1px solid var(--pi-color-divider);
   background:light-dark(var(--pi-m3e-surface-container-low),var(--pi-r41-surface-1));box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
 }
 #root[data-pi-motion] .wpb .wpb-tabbar .wpb-tab{
   position:relative;isolation:isolate;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:0;
-  box-sizing:border-box;min-width:0;min-height:46px;height:auto;padding:5px 0 4px;border:0;background:transparent;
+  box-sizing:border-box;flex:1 1 max-content;min-width:44px;min-height:46px;height:auto;padding:5px 2px 4px;border:0;background:transparent;
   color:var(--wpb-theme-muted);font-size:inherit;font-weight:650;cursor:pointer;overflow:visible;
   transition:background-color var(--m-fast) var(--e-out),color var(--m-fast) var(--e-out),transform var(--m-base) var(--e-out);
 }

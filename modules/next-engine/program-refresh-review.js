@@ -6,6 +6,8 @@ import { generateNextProgramForShell } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
 import { auditProgram } from './arbiter.js';
+import { createTrainingSetEvents } from './events.js';
+import { deriveMuscleLedger } from './ledgers.js';
 import { analyzeShellHistoryForNextEngine, validIssuedRoster } from './workout-history-adapter.js';
 import { normalizeHistoryEntries } from './history-contract.js';
 import { nextSessionCursor } from '../training-domain/programs.js';
@@ -397,30 +399,106 @@ export function reconcileOptimizedForecastTransition({cycle,saved,history,advanc
     return {...advanced,nextProgram:protectedCandidate};
 }
 
-function assertCompatibleRefreshRequest(source,candidate){
-    const sourceRequest = normalizeRequest(source.nextEngine.request);
-    const proposedRequest = normalizeRequest(candidate.nextEngine.request);
-    // Refresh optimizes the prescription, not the athlete's chosen goal,
-    // physical inventory, equipment restrictions or training schedule.
-    const dayPolicy = req => req.schedule.days.map(d => [d.day,d.maxMinutes,d.maxBarbellMovements ?? null]);
-    const settings = ['goal','experience','days','split','session','unit','progression','progressionStyle',
+// Request objects are JSON values; serialization order is not a training
+// preference. The generator can optimize a soft capacity band, but may not
+// alter the athlete's physical inventory, hard time limit or named weekdays.
+const canonicalRefreshValue=value=>Array.isArray(value)?value.map(canonicalRefreshValue):
+    value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonicalRefreshValue(value[k])])):value;
+const sameRefreshValue=(a,b)=>same(canonicalRefreshValue(a),canonicalRefreshValue(b));
+const dayPolicy=req=>req.schedule.days.map(d=>[d.day,d.maxMinutes,d.maxBarbellMovements??null,
+    d.equipmentOverride??null]).sort((a,b)=>a[0].localeCompare(b[0]));
+function assertCompatibleRefreshRequest(source,candidate,{checkSchedule=true}={}){
+    const sourceRequest=normalizeRequest(source.nextEngine.request);
+    const proposedRequest=normalizeRequest(candidate.nextEngine.request);
+    const settings=['goal','experience','days','split','session','unit','progression','progressionStyle',
         'strengthPreferences','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload','endless'];
-    if (settings.some(key => !same(source.config?.[key],candidate.config?.[key])) ||
-        !same(sourceRequest.goal,proposedRequest.goal) ||
-        !same(sourceRequest.equipment,proposedRequest.equipment) ||
-        !same(sourceRequest.customExercises,proposedRequest.customExercises) ||
-        !same(sourceRequest.restrictions,proposedRequest.restrictions) ||
-        !same(dayPolicy(sourceRequest),dayPolicy(proposedRequest)) ||
-        !same(source.schedule ?? null,candidate.schedule ?? null) ||
-        (sourceRequest.preferences.avoidedExercises ?? []).some(id => !proposedRequest.preferences.avoidedExercises?.includes(id)))
-        refuse('The refreshed candidate changes the saved training preferences, schedule, or gym restrictions.');
+    const changes=settings.filter(key=>!sameRefreshValue(source.config?.[key],candidate.config?.[key]));
+    for(const key of ['goal','equipment','customExercises','restrictions'])
+        if(!sameRefreshValue(sourceRequest[key],proposedRequest[key]))changes.push(key);
+    if(!sameRefreshValue(dayPolicy(sourceRequest),dayPolicy(proposedRequest)))changes.push('weekday limits or equipment');
+    if(checkSchedule&&!sameRefreshValue(source.schedule??null,candidate.schedule??null))changes.push('saved weekday assignment');
+    if((sourceRequest.preferences.avoidedExercises??[]).some(id=>!proposedRequest.preferences.avoidedExercises?.includes(id)))
+        changes.push('avoided exercises');
+    if(changes.length)refuse('The refreshed candidate changes the saved training preferences, schedule, or gym restrictions ('+
+        [...new Set(changes)].join(', ')+').');
 }
-    
+
+// Generated recovery scheduling may rotate a locked split over the same
+// available weekdays. For a refresh, the SAVED day/weekday assignment owns
+// the calendar. Match the same session intent, never match by position alone,
+// and re-audit the actual candidate on the original weekdays. No history or
+// manually authored target is transferred here: the existing review/stage
+// authorities still validate and protect those separately.
+export function alignRefreshCandidateCalendar(source,candidate){
+    if(sameRefreshValue(source.schedule??null,candidate.schedule??null))return candidate;
+    assertCompatibleRefreshRequest(source,candidate,{checkSchedule:false});
+    if(!source.schedule||!candidate.schedule||!Array.isArray(source.days)||!Array.isArray(candidate.days)||
+        source.days.length!==candidate.days.length||
+        !sameRefreshValue(Object.keys(source.schedule).sort(),Object.keys(candidate.schedule).sort()))
+        refuse('The refreshed candidate changes the saved training weekdays.');
+    const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+    const bind=(p)=>{
+        const sessions=p.nextEngine?.program?.sessions;
+        if(!Array.isArray(sessions)||sessions.length!==p.days.length||
+            Object.keys(p.schedule).length!==p.days.length||new Set(Object.values(p.schedule)).size!==p.days.length)
+            refuse('The saved training-day mapping cannot be verified.');
+        return p.days.map((day,index)=>{
+            const matches=Object.entries(p.schedule).filter(([,id])=>id===day.id);
+            const weekday=weekdays[Number(matches[0]?.[0])],session=sessions[index];
+            if(matches.length!==1||!weekday||session?.day!==weekday||
+                session.intent!==(day.focus??day.type))
+                refuse('The saved weekday or training-day intent cannot be verified for this refresh.');
+            return {day,session,weekday};
+        });
+    };
+    const before=bind(source),after=bind(candidate);
+    const used=new Set(),idMap=new Map(),out=clone(candidate);
+    const request=normalizeRequest(out.nextEngine.request);
+    const policy=day=>{const d=request.schedule.days.find(x=>x.day===day);
+        return d&&[d.maxMinutes,d.maxBarbellMovements??null,d.equipmentOverride??null];};
+    const selected=before.map(prior=>{
+        const available=after.filter(row=>!used.has(row.day.id)&&row.session.intent===prior.session.intent&&
+            sameRefreshValue(policy(row.weekday),policy(prior.weekday)));
+        const row=available.find(x=>x.weekday===prior.weekday)??available[0];
+        if(!row)refuse('The refreshed candidate cannot retain the saved day intent and weekday equipment limits.');
+        used.add(row.day.id);idMap.set(row.day.id,prior.day.id);
+        return {day:{...clone(row.day),id:prior.day.id,label:prior.day.label},
+            session:{...clone(row.session),day:prior.weekday}};
+    });
+    out.days=selected.map(x=>x.day);
+    out.schedule=clone(source.schedule);
+    for(const field of ['scheduleBase','weekPlan']){
+        if(Object.prototype.hasOwnProperty.call(source,field))out[field]=clone(source[field]);
+        else delete out[field];
+    }
+    for(const field of ['overrides','nextWeekPrescriptions','ss','pairs','rounds','slotBias','autoBias','weekOff','progStyle']){
+        if(!out[field])continue;
+        const mapped={};
+        for(const [key,value] of Object.entries(out[field])){
+            const prior=[...idMap.keys()].find(id=>key===id||key.startsWith(id+':'));
+            const next=prior?idMap.get(prior)+key.slice(prior.length):key;
+            if(Object.prototype.hasOwnProperty.call(mapped,next))refuse('The refreshed training-day keys are ambiguous.');
+            mapped[next]=value;
+        }
+        out[field]=mapped;
+    }
+    const program=out.nextEngine.program;
+    program.sessions=selected.map(x=>x.session);
+    program.events=createTrainingSetEvents(program.sessions,request.customExercises);
+    program.muscleLedger=deriveMuscleLedger(program.events);
+    program.audit=auditProgram(program,request);
+    if(program.audit.result!=='pass')
+        refuse('The refreshed layout cannot pass the training audit on the saved weekdays.');
+    assertCompatibleRefreshRequest(source,out);
+    return out;
+}
+
 // Generated layout changes cannot overwrite shared groups in a started
 // block. Reuse the exact generated prescriptions on matching identities,
 // and keep all unmatched/locked slots, groups and issued sessions intact.
 // Audit the resulting hybrid through the same review and staging authority.
 export function reviewCompatibleProgramOptimization(input){
+    input={...input,candidate:alignRefreshCandidateCalendar(input.source,input.candidate)};
     try{
         const refresh=reviewRemainingProgramRefresh(input);
         const staged=stageRemainingRefreshRevision(refresh,input);
@@ -468,6 +546,7 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         totalWeeks(source) !== totalWeeks(candidate))
         refuse('Refresh must retain the current phase and week calendar and use an independently generated candidate.');
     assertRefreshBoundary(source, firstWeek, history, issuance);
+    candidate=alignRefreshCandidateCalendar(source,candidate);
     assertCompatibleRefreshRequest(source,candidate);
     const protectedCandidate = preserveIssuedSessions(source, protectManual
         ? protectRemainingPrescriptions(source, candidate, firstWeek, legacyExercises)
@@ -591,7 +670,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
         !same(source.pairs ?? {},candidate.pairs ?? {}) ||
         !same(source.rounds ?? {},candidate.rounds ?? {});
     if(issuance.endlessWave&&rosterChanged)refuse('Continuous wave optimization must preserve all exercise identities and shared groups.');
-    const started=source.cycleId||review.firstWeek!==1||issuance.issuedWeeks.length||
+    const started=review.firstWeek!==1||issuance.issuedWeeks.length||
         (issuance.issuedSessions??[]).length||history.some(h=>h.programId===source.id)||hasExplicitWeekRoster(source);
     if(rosterChanged && !started)
         return stageUnissuedRosterRefresh(review,{source,history,issuance,legacyExercises});
@@ -721,9 +800,12 @@ export function refreshUndoAllowed(program, boundary, history, inProgress) {
 // slot-attached customizations fail closed instead of migrating by index.
 function stageUnissuedRosterRefresh(review,{source,history,issuance,legacyExercises}) {
     if(source.config?.deload)refuse('Roster replacements would also change the protected recovery week.');
-    if(source.cycleId||review.firstWeek!==1||issuance.issuedWeeks.length||
+    if(review.firstWeek!==1||issuance.issuedWeeks.length||
         (issuance.issuedSessions??[]).length||history.some(h=>h.programId===source.id))
-        refuse('Exercise replacements in a started program or linked cycle need historical roster routing.');
+        refuse('Exercise replacements in a started program need historical roster routing.');
+    // assertRefreshBoundary has already independently verified an active or
+    // future cycle owner. With no issued sessions, the full roster is safe
+    // to replace under the original program and cycle identity.
     const candidate=review.candidate;
     const slotMetadata=['pairs','rounds','slotBias','autoVolume','progStyle','progStyleLifter'];
     if(slotMetadata.some(field=>Object.keys(source[field]??{}).length) ||
@@ -738,8 +820,9 @@ function stageUnissuedRosterRefresh(review,{source,history,issuance,legacyExerci
         }),
         overrides:clone(candidate.overrides),ss:clone(candidate.ss??{}),
         nextWeekPrescriptions:clone(candidate.nextWeekPrescriptions),
-        nextEngine:{...clone(candidate.nextEngine),baseRequest:clone(source.nextEngine.baseRequest??source.nextEngine.request),
-            cycleState:clone(source.nextEngine.cycleState??candidate.nextEngine.cycleState)},
+        nextEngine:{...clone(source.nextEngine),...clone(candidate.nextEngine),baseRequest:clone(source.nextEngine.baseRequest??source.nextEngine.request),
+            cycleState:clone(source.nextEngine.cycleState??candidate.nextEngine.cycleState),
+            ...(source.nextEngine.cycleTemplate?{cycleTemplate:clone(source.nextEngine.cycleTemplate)}:{})},
         engineSourceVersion:candidate.engineSourceVersion
     };
     const req=normalizeRequest(staged.nextEngine.request);

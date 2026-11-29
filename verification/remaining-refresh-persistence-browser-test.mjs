@@ -413,6 +413,81 @@ try{
  console.log('PASS real mobile started legacy copy and physical references, protected manual target, batch cancel, rejected write, atomic retry, duplicate refusal, blocked plan and cold reload');
  await batchContext.close();
 
+ // Started authored routine with exact historical receipts, original day IDs
+ // and a partially completed week. Exercise the production worker, review,
+ // atomic store transaction and cold rehydration on a phone viewport.
+ const authoredGenerated=generateNextProgramForShell({config:{...config,weeks:1,noSupersets:true},legacyExercises:EXERCISES,seed:265265,makeId:ids('phone-authored-generator')}).program;
+ const authored={id:'phone-authored-continuation',name:'Started authored routine',engineV:33,custom:true,seed:authoredGenerated.seed,
+     config:structuredClone(authoredGenerated.config),weeks:1,days:structuredClone(authoredGenerated.days),
+     schedule:structuredClone(authoredGenerated.schedule),overrides:{}};
+ for(const day of authoredGenerated.days)for(let slot=0;slot<day.exercises.length;slot++){
+     const c=getNextShellCell(authoredGenerated,day,slot,1);
+     authored.overrides[day.id+':'+slot]={sets:c.sets,reps:c.reps,rir:c.rir,rest:c.rest,techOverride:c.tech??null,progressionStyle:c.progressionStyle};
+ }
+ const dayIds=new Map(authored.days.map((d,i)=>[d.id,'phone-authored-day-'+i]));
+ authored.days=authored.days.map(d=>({...d,id:dayIds.get(d.id)}));
+ authored.schedule=Object.fromEntries(Object.entries(authored.schedule).map(([k,id])=>[k,dayIds.get(id)]));
+ authored.overrides=Object.fromEntries(Object.entries(authored.overrides).map(([k,v])=>{
+     const old=[...dayIds.keys()].find(id=>k.startsWith(id+':'));
+     return [dayIds.get(old)+k.slice(old.length),v];
+ }));
+ const authoredHistory=completedHistory(authoredGenerated).slice(0,1).map(h=>({...h,programId:authored.id,dayId:dayIds.get(h.dayId)}));
+ const authoredContext=await browser.createBrowserContext();
+ page=await authoredContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[editedSource,authored],history:[...history,...authoredHistory],pinnedId:editedSource.id});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const authoredBefore=await store();
+ await clickLabel('Upgrade all programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Continues this authored program under its original identity'),{timeout:120000});
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(authoredBefore));
+ await clickLabel('Upgrade all programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Continues this authored program under its original identity'),{timeout:120000});
+ await page.evaluate(id=>{
+     const native=Storage.prototype.setItem;window.rejectAuthoredWrite=true;window.authoredWriteAttempts=0;
+     Storage.prototype.setItem=function(key,text){
+         if(key==='wpb:v1'&&window.rejectAuthoredWrite&&JSON.parse(text).saved?.some(p=>p.id===id&&p.engineSource==='pursuit-next')){
+             window.authoredWriteAttempts++;throw new DOMException('Simulated full storage','QuotaExceededError');
+         }
+         return native.call(this,key,text);
+     };
+ },authored.id);
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Could not save the reviewed upgrades. Nothing changed.'),{timeout:120000});
+ assert.ok(await page.evaluate(()=>window.authoredWriteAttempts>0));
+ assert.deepEqual(stable(await store()),stable(authoredBefore));
+ await page.evaluate(()=>{window.rejectAuthoredWrite=false;});
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.engineSource==='pursuit-next',{timeout:120000},authored.id);
+ const authoredAfter=await store(),upgraded=authoredAfter.saved.find(p=>p.id===authored.id);
+ assert.equal(authoredAfter.saved.length,authoredBefore.saved.length);
+ assert.equal(upgraded.optimizedCopyOf,undefined);
+ assert.deepEqual(upgraded.days,authored.days);
+ assert.deepEqual(upgraded.schedule,authored.schedule);
+ assert.deepEqual(upgraded.layoutHistory[0].program,authoredBefore.saved.find(p=>p.id===authored.id));
+ assert.deepEqual(authoredAfter.history,authoredBefore.history);
+ assert.deepEqual(authoredAfter.perf,authoredBefore.perf);
+ assert.equal(authoredAfter.pinnedId,authoredBefore.pinnedId);
+ assert.deepEqual(nextSessionCursor(upgraded,authoredAfter.history),nextSessionCursor(authored,authoredBefore.history));
+ for(const day of upgraded.days)for(let slot=0;slot<day.exercises.length;slot++){
+     const c=getNextShellCell(upgraded,day,slot,1),prior=authored.overrides[day.id+':'+slot];
+     assert.equal(c.sets,prior.sets);assert.equal(c.reps,prior.reps);assert.equal(c.rest,prior.rest);
+     assert.ok(['sets','reps','rir','rest','tech','progressionStyle'].every(f=>c.ownership[f]==='user'));
+ }
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(authoredAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile in-place authored continuation, calendar and manual targets, atomic failure/retry and cold reload');
+ await authoredContext.close();
+
  // Actual Auto Coach whole-cycle review on a phone. Mark an older saved
  // programming revision without changing the source snapshots or history.
  const cycleBuilt=generateNextCycleForShell({config,legacyExercises:EXERCISES,seed:265265,templateId:'auto_coach',makeId:ids('phone-whole-cycle')});

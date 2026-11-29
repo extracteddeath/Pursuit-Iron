@@ -17,6 +17,16 @@ const actualRows = [];
 // does not replace the certified golden or weaken any assertion.
 const compareBase = process.env.ENGINE_COMPARE_BASE
     ? await import(pathToFileURL(path.resolve(process.env.ENGINE_COMPARE_BASE,'modules/engine-api.js'))) : null;
+const baseCertified=compareBase ? JSON.parse(fs.readFileSync(path.resolve(process.env.ENGINE_COMPARE_BASE,
+    'verification/fixtures/engine-r11-reviewed-golden.json'),'utf8')) : null;
+// The R22 display-only correction is strictly limited to these three exact
+// session-name suffixes. Never normalize numerical or structural fields.
+const displayRenames={'back squat':'Back Squat','deadlift':'Deadlift','overhead press':'Overhead Press'};
+function reviewedDisplayChange(d) {
+    return /^\/sessions\/\d+\/name$/.test(d.path) && typeof d.before==='string' &&
+        Object.entries(displayRenames).some(([old,next])=>d.before.endsWith(' — '+old) &&
+            d.after===d.before.slice(0,-old.length)+next);
+}
 const project = (engine,p) => ({
     sessions:p.nextEngine.program.sessions, weeks:p.nextWeekPrescriptions,
     cells:p.days.flatMap(day=>day.exercises.flatMap((id,slot)=>[1,3,6].map(w=>engine.shell.computeCell(p,day,id,slot,w)))),
@@ -63,10 +73,12 @@ try {
             const previous=project(compareBase,old);
             const differences=projectionDiff(previous,projection);
             console.log('BASE_GENERATION_COMPARISON '+JSON.stringify({index:i,name:actual.name,
-                baseHash:hash(previous),certifiedHash:expected[i]?.hash,candidateHash:actual.hash,
-                baseMatchesCertified:hash(previous)===expected[i]?.hash,
+                baseHash:hash(previous),certifiedHash:baseCertified[i]?.hash,candidateHash:actual.hash,
+                baseMatchesCertified:hash(previous)===baseCertified[i]?.hash,
                 exactMatch:actual.hash===hash(previous),differenceCount:differences.length,
                 paths:differences.slice(0,40).map(d=>d.path),samples:differences.slice(0,12)}));
+            assert.equal(hash(previous),baseCertified[i]?.hash,'Exact base must match its own certified golden: '+actual.name);
+            assert.ok(differences.every(reviewedDisplayChange),'Unexpected training projection change: '+actual.name+' '+JSON.stringify(differences.slice(0,12)));
         }
         if (create) expected.push(actual);
         else {

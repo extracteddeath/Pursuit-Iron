@@ -413,6 +413,45 @@ try{
  console.log('PASS real mobile started legacy copy and physical references, protected manual target, batch cancel, rejected write, atomic retry, duplicate refusal, blocked plan and cold reload');
  await batchContext.close();
 
+ // Older Endless programs use the actual library Optimize entry, worker,
+ // review and durable store. The fresh wave belongs to a separate copy.
+ const continuousGenerated=generateNextProgramForShell({config:{...config,endless:true,weeks:5,deload:true},legacyExercises:EXERCISES,seed:265265,makeId:ids('phone-legacy-endless')}).program;
+ const continuousLegacy={id:'phone-legacy-endless-source',name:'Older Endless plan',engineV:32,seed:continuousGenerated.seed,config:structuredClone(continuousGenerated.config),weeks:continuousGenerated.weeks,days:structuredClone(continuousGenerated.days),schedule:structuredClone(continuousGenerated.schedule)};
+ const continuousHistory=completedHistory(continuousGenerated).filter(h=>h.weekIndex===1).map((h,i)=>({...h,id:'phone-endless-history-'+i,programId:continuousLegacy.id}));
+ const continuousContext=await browser.createBrowserContext();
+ page=await continuousContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[editedSource,continuousLegacy],history:[...history,...continuousHistory],pinnedId:editedSource.id});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const continuousBefore=await store();
+ await press('[data-testid="legacy-programs"]','Optimize programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Earlier continuous waves remain under their original identity')&&document.body.innerText.includes('Creates a separate, unstarted optimized copy'),{timeout:120000});
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(continuousBefore));
+ await press('[data-testid="legacy-programs"]','Optimize programming');
+ await clickLabel('Review available upgrades');
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.some(p=>p.optimizedCopyOf?.sourceId===id),{timeout:120000},continuousLegacy.id);
+ const continuousAfter=await store(),continuousCopy=continuousAfter.saved.find(p=>p.optimizedCopyOf?.sourceId===continuousLegacy.id);
+ assert.notEqual(continuousCopy.id,continuousLegacy.id);
+ assert.equal(continuousCopy.config.endless,true);
+ assert.equal(continuousCopy.config.deload,true);
+ assert.equal(continuousAfter.pinnedId,continuousBefore.pinnedId);
+ assert.deepEqual(continuousAfter.history,continuousBefore.history);
+ assert.deepEqual(continuousAfter.saved.find(p=>p.id===continuousLegacy.id),continuousBefore.saved.find(p=>p.id===continuousLegacy.id));
+ assert.ok(!continuousAfter.history.some(h=>h.programId===continuousCopy.id));
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(continuousAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile legacy Endless independent copy, review cancel, preserved recovery, history and active program, cold reload');
+ await continuousContext.close();
+
  // Started authored routine with exact historical receipts, original day IDs
  // and a partially completed week. Exercise the production worker, review,
  // atomic store transaction and cold rehydration on a phone viewport.

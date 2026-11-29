@@ -1064,3 +1064,42 @@ console.log('PASS audited variable-length application, partial-week preservation
     assert.throws(()=>reviewAuthoredOptimizationContinuation(linked,customCandidate,context),/linked block is protected/);
     console.log('PASS legacy linked authored block reviewed as independent protected copy');
 }
+
+// Older standalone Endless plans may be reused as independently identified
+// continuous copies. Never reinterpret repeated week numbers as finite issued
+// weeks or transfer completed workouts into a new progression record.
+{
+    const legacy={id:'legacy-endless-copy-source',name:'Earlier continuous plan',engineV:33,config:structuredClone(endlessSource.config),weeks:endlessSource.weeks,days:structuredClone(endlessSource.days),schedule:structuredClone(endlessSource.schedule)};
+    const history=waveHistory.map(h=>({...h,programId:legacy.id}));
+    const context={...archiveContext,saved:[legacy],history};
+    const generated=generateNextProgramForShell({...options,config:legacy.config,seed:endlessSource.seed,makeId:ids('legacy-endless-copy')}).program;
+    const before=JSON.stringify(context);
+    assert.equal(legacyOptimizationCopyBlockReason(legacy,context),'');
+    assert.equal(legacyOptimizationCopyBlockReason(legacy,{...context,history:[]}), '');
+    const review=reviewLegacyOptimizationCopy(legacy,generated,context);
+    assert.notEqual(review.candidate.id,legacy.id);
+    assert.equal(review.candidate.config.endless,true);
+    assert.equal(review.candidate.config.deload,true);
+    assert.equal(review.candidate.optimizedCopyOf.sourceId,legacy.id);
+    assert.equal(JSON.stringify(context),before);
+    assert.match(legacyOptimizationCopyBlockReason({...legacy,config:{...legacy.config,deload:false}},context),/recovery rotation/);
+    assert.match(legacyOptimizationCopyBlockReason({...legacy,cycleId:'other'},context),/standalone/);
+    assert.match(legacyOptimizationCopyBlockReason(legacy,{...context,saved:[legacy,review.candidate]}),/already exists/);
+    const {reviewAuthoredOptimizationContinuation}=await import('../modules/program-review.js');
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(legacy,generated,context),/continuous waves remain/);
+    assert.throws(()=>reviewLegacyOptimizationCopy(legacy,{...generated,config:{...generated.config,endless:false}},context),/saved settings/);
+}
+// Notes on an exact authored day survive review; changes in the identity of
+// a noted day must refuse rather than silently attaching notes elsewhere.
+{
+    const noted=structuredClone(customSource);
+    noted.days[0].note='Use the original bench setup.';
+    const context={...customContext,saved:[noted]};
+    assert.equal(legacyOptimizationCopyBlockReason(noted,context),'');
+    const review=reviewLegacyOptimizationCopy(noted,customCandidate,context);
+    assert.equal(review.candidate.days[0].note,noted.days[0].note);
+    const changed=structuredClone(customCandidate);changed.days[0].label='Different training day';
+    assert.throws(()=>reviewLegacyOptimizationCopy(noted,changed,context),/saved day note/);
+    assert.ok(legacyOptimizationCopyBlockReason({...noted,days:noted.days.map((d,i)=>i?d:{...d,note:{unknown:true}})},context));
+}
+console.log('PASS independent legacy Endless copies, recovery and immutable wave protection, exact authored day note retention');

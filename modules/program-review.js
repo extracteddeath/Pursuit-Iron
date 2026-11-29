@@ -135,7 +135,7 @@ export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],dr
     if(!source?.id)return 'The saved program is unavailable.';
     if(source.engineSource==='pursuit-next')return 'Use the current-engine optimization review.';
     if(source.quick)return 'This is a freestyle routine. Routine-specific optimization is not yet supported.';
-    if(source.config?.endless)return 'This older continuous plan needs a chronological migration; its workout waves are protected.';
+    if(source.config?.endless&&(source.cycleId||source.config.deload!==true))return 'A continuous copy requires a standalone plan with a verified recovery rotation.';
     if(source.cycleId){
         const owner=cycles.find(c=>c.id===source.cycleId);
         if(!owner||!Number.isInteger(source.cycleIndex)||owner.blockIds?.[source.cycleIndex]!==source.id)
@@ -154,7 +154,7 @@ export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],dr
     if(knownSourceHistory(source,history)===null)
         return 'The original workout identities, dates, weeks or units cannot be verified. Keep the saved source intact.';
     if(cfg.percentScheme || ['progStyleLifter','trainingMax','pairs','rounds','ss','slotBias','weekOff','autoVolume','nextWeekPrescriptions','layoutHistory'].some(k=>Object.keys(source[k]??{}).length) ||
-        source.days.some(d=>d.note || !Array.isArray(d.exercises) || !d.exercises.length ||
+        source.days.some(d=>(d.note!=null&&typeof d.note!=='string') || !Array.isArray(d.exercises) || !d.exercises.length ||
             new Set(d.exercises).size!==d.exercises.length||d.exercises.some(id=>!EX_BY_ID[id]||EX_BY_ID[id].custom||!nextExerciseIdForShellExercise(EX_BY_ID[id]))) ||
         Object.entries(source.overrides??{}).some(([key,row])=>{
             const day=source.days.find(d=>key.startsWith(d.id+':'));
@@ -290,6 +290,15 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
         throw new Error('The original weekday schedule needs a protected migration.');
     const authored=source.custom||Object.keys(source.overrides??{}).length||Object.keys(source.progStyle??{}).length;
     const protectedCopy=authored?applyAuthoredCopyTargets(source,candidate):clone(candidate);
+    // Day notes are authored content, not generator output. Carry them only
+    // when the corresponding day and its entire exercise roster are exact.
+    for(let i=0;i<source.days.length;i++){
+        const prior=source.days[i],next=protectedCopy.days[i];
+        if(prior.note==null)continue;
+        if(prior.label!==next.label||prior.type!==next.type||programReviewKey(prior.exercises)!==programReviewKey(next.exercises))
+            throw new Error('A saved day note belongs to a different workout layout. Keep the original routine intact.');
+        next.note=prior.note;
+    }
     const copy={...protectedCopy,name:(source.name||'Program')+' · Optimized copy',
         folder:source.folder,description:source.description,
         optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??source.engineV??null,targetVersion:candidate.engineSourceVersion??null}};
@@ -308,6 +317,7 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
 export function reviewAuthoredOptimizationContinuation(source,candidate,context){
     if(!source?.id)throw new Error('A saved routine with reconstructible prescriptions is required.');
     if(source.cycleId)throw new Error('This linked block is protected; review an independent upgraded copy instead.');
+    if(source.config?.endless)throw new Error('Earlier continuous waves remain under their original identity; review an independent upgraded copy with a fresh recovery rotation instead.');
     const authored=source.custom===true;
     const entries=knownSourceHistory(source,context.history);
     if(!entries?.length)throw new Error('A started routine with verified workout history is required.');

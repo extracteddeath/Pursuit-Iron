@@ -266,9 +266,9 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
             ]},reason)),
             ...scope.items.filter(item=>scope.phase!=="choose"||!scope.selectionUnits||item.reason).map(item=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
                 _jsx("strong",{children:item.name}),
-                _jsx("p",{role:"status",children:item.excluded?"Not selected":item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?"Ready to apply":scope.phase==="preparing"?"Checking programming…":"Available for review"}),
+                _jsx("p",{role:"status",children:item.excluded?"Not selected":item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?(scope.freshCycleId?"Ready to copy":"Ready to apply"):scope.phase==="preparing"?"Checking programming…":"Available for review"}),
                 item.reason&&!item.groupBlocked&&!item.review?.noChange&&_jsx(OptimizationReason,{reason:item.reason}),
-                item.review&&!item.review.noChange&&!item.groupBlocked&&_jsx("p",{className:"wpb-type-support-muted",children:item.review.message}),
+                item.review&&!item.review.noChange&&!item.groupBlocked&&!scope.freshCycleId&&_jsx("p",{className:"wpb-type-support-muted",children:item.review.message}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsx(OptimizationOutcome,{refresh:item.review.remainingRefresh}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsxs("details",{children:[
                     _jsx(UiSummary,{children:"View exact week and exercise changes"}),
@@ -276,10 +276,10 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                 ]}),
                 (item.review?.copyReview?.retainedExerciseKeys?.length>0||item.review?.remainingRefresh?.retainedExerciseKeys?.length>0)&&!item.groupBlocked&&!item.reason&&_jsx("p",{className:"wpb-type-support-muted",children:"Kept by your choice: "+item.retentionOptions.flatMap(day=>day.exercises.filter(ex=>(item.review.copyReview?.retainedExerciseKeys??item.review.remainingRefresh?.retainedExerciseKeys??[]).includes(ex.key)).map(ex=>day.label+" · "+ex.name)).join("; ")}),
                 item.review?.copyReview?.inPlace&&!item.groupBlocked&&_jsx(ContinuationOutcome,{review:item.review.copyReview}),
-                item.review?.copyReview&&!item.review.copyReview.inPlace&&!item.groupBlocked&&_jsxs("details",{children:[
-                    _jsx(UiSummary,{children:`View copy changes · ${item.review.copyReview.changes.count} changes · ${item.review.copyReview.loadReferences?.length??0} physical load references`}),
+                item.review?.copyReview&&!item.review.copyReview.inPlace&&!item.groupBlocked&&(scope.freshCycleId&&item.review.copyReview.changes.count===0&&!item.review.copyReview.loadReferences?.length?_jsx("p",{className:"wpb-type-support-muted",children:"Programming retained · starts with no logged workouts"}):_jsxs("details",{children:[
+                    _jsx(UiSummary,{children:`View copy changes · ${item.review.copyReview.changes.count} changes${item.review.copyReview.loadReferences?.length?` · ${item.review.copyReview.loadReferences.length} physical load references`:""}`}),
                     _jsx(ProgramChangeDetails,{changes:item.review.copyReview.changes,loadReferences:item.review.copyReview.loadReferences,emptyText:"The reviewed copy retains the visible settings and layout."})
-                ]}),
+                ]})),
                 (item.version!=null||item.review?.targetVersion!=null)&&_jsxs("details",{className:"wpb-save-review-details",children:[
                     _jsx(UiSummary,{children:"Programming version details"}),
                     item.version!=null&&_jsx("p",{className:"wpb-type-support-muted",children:"Saved programming version: "+item.version}),

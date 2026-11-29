@@ -5442,21 +5442,40 @@ function blockReview(history, cycle, i) {
 }
 
 function blockChangeSummary(before, after) {
-    if (!before || !after)
-        return null;
-    const ids = p => new Set((p.days || []).flatMap(d => d.exercises || []));
-    const oldIds = ids(before), newIds = ids(after);
-    const retained = [...newIds].filter(id => oldIds.has(id)).length;
-    const added = [...newIds].filter(id => !oldIds.has(id)).map(id => EX_BY_ID[id]?.name || id);
-    const removed = [...oldIds].filter(id => !newIds.has(id)).map(id => EX_BY_ID[id]?.name || id);
-    const opening = p => {
-        const rows = Object.values(p.nextWeekPrescriptions || {}).map(weeks => weeks?.[1] ?? weeks?.["1"]).filter(Boolean);
-        if (!rows.length)
-            return null;
-        const reps = rows.flatMap(row => row.reps || []).filter(Number.isFinite);
-        return { sets: rows.reduce((n, row) => n + (Number(row.sets) || 0), 0), repRange: reps.length ? `${Math.min(...reps)}–${Math.max(...reps)}` : "—" };
+    if (!before || !after) return null;
+    // Compare the last working week of the departing block with Week 1 of
+    // the incoming block, including saved week-specific exercise identities.
+    // Never treat sparse overrides or archived prescriptions as full weeks.
+    const project = (program, week) => {
+        const days = daysInWeek(program, week);
+        const ids = new Set(), reps = [];
+        let sets = 0, incomplete = !days.length;
+        for (const day of days) {
+            const projected = shellDayForWeek(program, day, week);
+            for (let slot = 0; slot < (projected?.exercises || []).length; slot++) {
+                const id = exerciseAt(program, projected, slot, week);
+                if (!id) { incomplete = true; continue; }
+                ids.add(id);
+                const cell = computeCell(program, projected, id, slot, week);
+                if (!cell || cell.missing || !Number.isInteger(cell.sets) || cell.sets < 0) {
+                    incomplete = true; continue;
+                }
+                if (!cell.sets) continue;
+                const range = canonicalRepRange(cell.reps);
+                if (!range) { incomplete = true; continue; }
+                sets += cell.sets;
+                reps.push(...range);
+            }
+        }
+        return { ids, summary: !incomplete && reps.length && sets > 0
+            ? { week, sets, repRange: Math.min(...reps) === Math.max(...reps)
+                ? String(reps[0]) : `${Math.min(...reps)}–${Math.max(...reps)}` } : null };
     };
-    return { retained, added, removed, before: opening(before), after: opening(after) };
+    const previous = project(before, weeksOf(before)), upcoming = project(after, 1);
+    const retained = [...upcoming.ids].filter(id => previous.ids.has(id)).length;
+    const added = [...upcoming.ids].filter(id => !previous.ids.has(id)).map(id => EX_BY_ID[id]?.name || id);
+    const removed = [...previous.ids].filter(id => !upcoming.ids.has(id)).map(id => EX_BY_ID[id]?.name || id);
+    return { retained, added, removed, before: previous.summary, after: upcoming.summary };
 }
 
 const RELEASE_DIAG_KEY = "wpb:release-diag";

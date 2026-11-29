@@ -355,6 +355,48 @@ function refreshHistoryContext(source,history,legacyExercises) {
         recoveryStatus:measured.recovery.status,
         needsRecoveryReview:measured.classification==='fatigue_limited'||measured.recovery.status==='deload_recommended'};
 }
+// Activation is still owned by the measured cycle transition. Reconcile
+// manual forecast prescriptions into that exact proposal before it is shown
+// for consent; an incompatible adaptive split or phase fails closed instead
+// of silently deleting the athlete's edits. Generated forecast cells are not
+// mistaken for history or forced on the next measured block.
+export function reconcileOptimizedForecastTransition({cycle,saved,history,advanced,legacyExercises}){
+    if(!advanced?.replaceProgramId||!advanced.nextProgram)return advanced;
+    const id=advanced.replaceProgramId, index=cycle.blockIds?.indexOf(id)??-1;
+    const source=saved.find(p=>p.id===id), candidate=advanced.nextProgram;
+    if(!source||index<=cycle.activeBlock||cycle.blockMeta?.[index]?.id!==id||
+        cycle.blockMeta[index].preview!==true||source.nextEngine?.cycleTemplate?.preview!==true||
+        source.cycleId!==cycle.id||source.cycleIndex!==index||candidate.id!==id||
+        candidate.cycleId!==cycle.id||history.some(h=>h.programId===id))
+        refuse('The forecast being activated is no longer an unissued saved block.');
+    const weeks=Array.from({length:totalWeeks(source)},(_,i)=>reviewWeek(source,i+1,legacyExercises));
+    const manual=weeks.some(w=>w.sessions.some(d=>d.exercises.some(e=>e.userOwnedFields.length)));
+    const unsupported=['pairs','rounds','slotBias','weekOff','autoVolume','trainingMax'].some(k=>Object.keys(source[k]??{}).length);
+    if(unsupported)refuse('The upcoming block contains authored slot or load settings. Review those settings before replacing the forecast.');
+    if(!manual)return advanced;
+    if(totalWeeks(source)!==totalWeeks(candidate)||lastWorkWeek(source)!==lastWorkWeek(candidate))
+        refuse('The measured transition changes the calendar of a manually edited forecast.');
+    const protectedCandidate=protectRemainingPrescriptions(source,candidate,1,legacyExercises);
+    const request=normalizeRequest(protectedCandidate.nextEngine.request);
+    for(let week=1;week<=totalWeeks(source);week++){
+        const before=weeks[week-1], after=reviewWeek(protectedCandidate,week,legacyExercises);
+        const next= cellsByIdentity(after);
+        for(const ex of cellsByIdentity(before).values()){
+            const match=next.get(ex.key);
+            const fields={sets:'sets',reps:'reps',rir:'rir',rest:'restSeconds',tech:'rawTechnique',role:'role',progressionStyle:'progressionStyle'};
+            if(ex.userOwnedFields.some(field=>!fields[field]||!match?.userOwnedFields.includes(field)||
+                match.legacyId!==ex.legacyId||!same(ex[fields[field]],match[fields[field]])))
+                refuse('The measured transition cannot retain a protected forecast prescription: '+ex.name+'.');
+        }
+        const snap=captureShellVolumeSnapshot(protectedCandidate,week,legacyExercises);
+        if(!snap||snap.missing||snap.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+            auditProgram({...protectedCandidate.nextEngine.program,sessions:snap.sessions,events:snap.events,
+                muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
+            refuse('The manually protected next block does not pass the training audit for week '+week+'.');
+    }
+    return {...advanced,nextProgram:protectedCandidate};
+}
+
 export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
     protectManual = true }) {
     if (!source?.id || !candidate?.id || source.id === candidate.id ||

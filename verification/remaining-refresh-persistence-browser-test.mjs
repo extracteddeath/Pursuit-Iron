@@ -488,6 +488,79 @@ try{
  console.log('PASS actual mobile in-place authored continuation, calendar and manual targets, atomic failure/retry and cold reload');
  await authoredContext.close();
 
+ // Verify the production phone workout issuance and finish path for a
+ // registered custom movement with independent earlier physical history.
+ const {EXERCISE_MAP}=await import('../modules/next-engine/exercise-db.js');
+ const {snapshotIssuedShellRoster}=await import('../modules/next-engine/shell-projection.js');
+ const {validIssuedRoster,nextWorkoutSuggestionForShell}=await import('../modules/next-engine/workout-history-adapter.js');
+ const customProgram=structuredClone(original),customDay=customProgram.days[0],customKey=customDay.id+':0',priorId=customDay.exercises[0];
+ const customId='phone-custom-physical-lift',customName='My custom physical lift';
+ const customDef={...structuredClone(EXERCISE_MAP.get(customProgram.overrides[customKey].nextExerciseId)),id:customId,name:customName};
+ const customLegacy={...structuredClone(EX_BY_ID[priorId]),id:customId,name:customName,custom:true};
+ const catalog=[...EXERCISES,customLegacy];
+ customProgram.nextEngine.request.customExercises=[customDef];
+ customDay.exercises[0]=customId;
+ customProgram.overrides[customKey]={...customProgram.overrides[customKey],legacyExerciseId:customId,nextExerciseId:customId};
+ for(const cell of Object.values(customProgram.nextWeekPrescriptions[customKey]))cell.rosterIdentity={schemaVersion:1,legacyId:customId,exerciseId:customId};
+ const customHistory=completedHistory(original).filter(h=>h.weekIndex===1);
+ const previous=customHistory.find(h=>h.dayId===customDay.id);
+ const receipt=snapshotIssuedShellRoster(customProgram,customDay,1,{...EX_BY_ID,[customId]:customLegacy});
+ previous.issuedRoster=receipt;previous.perf[customId]={...previous.perf[priorId],prescription:receipt.slots[0].prescription};
+ delete previous.perf[priorId];
+ assert.equal(validIssuedRoster(customProgram,previous,customDay.id),true);
+ assert.equal(nextSessionCursor(customProgram,customHistory).weekIndex,2);
+ const customContext=await browser.createBrowserContext();
+ page=await customContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[customProgram],history:customHistory.reverse(),custom:[customLegacy],pinnedId:customProgram.id,restAutoStart:false,warmupCard:false});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('.wpb-home-preview-action').click();
+ await page.waitForSelector('.wpb-preview-start',{visible:true});
+ assert.ok(await page.evaluate(name=>document.body.innerText.includes(name),customName));
+ await page.locator('.wpb-preview-start').click();
+ await page.waitForSelector('.wpb-workout');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.startsWith('Feeling strong')));
+ await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Feeling strong')).click());
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:live')||'null')?.data?.[0]?.id===id,{},customId);
+ const issued=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
+ assert.equal(issued.weekIndex,2);
+ assert.equal(issued.dayId,customDay.id);
+ const workingIndex=issued.data[0].sets.findIndex(s=>!s.warm&&!s.sub);
+ assert.ok(workingIndex>=0);
+ assert.ok(Number(issued.data[0].sets[workingIndex].weight)>0,'Custom historical load must reach the live working prescription');
+ const row='[data-testid="set-0-'+workingIndex+'"]';
+ await page.waitForSelector(row+' button[aria-label="Mark set done"]');
+ await page.evaluate(sel=>document.querySelector(sel+' button[aria-label="Mark set done"]').click(),row);
+ await page.waitForFunction(i=>JSON.parse(localStorage.getItem('wpb:live')).data[0].sets[i].done,{},workingIndex);
+ await page.evaluate(()=>window.dispatchEvent(new Event('wpb:system-back')));
+ await page.waitForSelector('.wpb-live-dock');
+ await page.reload({waitUntil:'networkidle0'});
+ await page.locator('.wpb-live-dock button[aria-label="Resume workout"]').click();
+ await page.waitForSelector('.wpb-workout');
+ const resumed=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
+ assert.equal(resumed.sessionId,issued.sessionId);
+ assert.equal(resumed.data[0].id,customId);
+ assert.equal(resumed.data[0].sets[workingIndex].done,true);
+ await page.locator('button[aria-label="Finish workout"]').click();
+ await clickLabel('Save & finish');
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).history.some(h=>h.id===id)&&!localStorage.getItem('wpb:live'),{},issued.sessionId);
+ const customAfter=await store(),logged=customAfter.history.find(h=>h.id===issued.sessionId);
+ assert.equal(logged.perf[customId].prescription.exerciseId,customId);
+ assert.ok(logged.perf[customId].sets.some(s=>s.w>0&&s.r>0));
+ assert.equal(validIssuedRoster(customAfter.saved[0],logged,customDay.id),true);
+ const nextSuggestion=nextWorkoutSuggestionForShell(customAfter.saved[0],customAfter.history,catalog,customAfter.saved[0].days[0],0,3,'lb');
+ assert.ok(nextSuggestion?.weight>0&&nextSuggestion.last);
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(customAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile custom exercise issuance, measured set, cold resume, finish receipt and subsequent history suggestion');
+ await customContext.close();
+
+
  // Actual Auto Coach whole-cycle review on a phone. Mark an older saved
  // programming revision without changing the source snapshots or history.
  const cycleBuilt=generateNextCycleForShell({config,legacyExercises:EXERCISES,seed:265265,templateId:'auto_coach',makeId:ids('phone-whole-cycle')});

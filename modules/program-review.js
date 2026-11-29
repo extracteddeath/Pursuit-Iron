@@ -12,6 +12,7 @@ import { prescriptionForSimulationWeek } from './next-engine/simulation.js';
 import { reconcileShellWeekDose, enforceShellWeekCapacity } from './next-engine/volume-repair.js';
 import { normalizeRequest } from './next-engine/prescription.js';
 import { auditProgram } from './next-engine/arbiter.js';
+import { redundantExercisePairs } from './next-engine/exercise-economy.js';
 import { ENGINE_VERSION as CURRENT_PROGRAMMING_VERSION } from './next-engine/config.js';
 
 // This is a discovery hint, not eligibility or an approval. The existing
@@ -329,6 +330,137 @@ function linkedMigrationInputs(source,context,settings=reviewLegacyOptimizationS
 // Current generation supplies matching prescriptions; the canonical phase
 // realizer supplies unmatched known exercises. An independent locked-roster
 // volume/capacity audit must pass before any old block is replaced.
+// An old workout is an immutable historical occurrence, not a proposed
+// prescription. Its volume still contributes to the partial week's audit.
+// Only session-local coach-quality findings on already completed days may
+// be grandfathered; all critical and weekly dose findings still apply.
+const legacyLocalQualityCodes=new Set([
+    'COACH_LOCAL_PREFATIGUE_BEFORE_COMPOUND','COACH_STRENGTH_AFTER_HYPERTROPHY',
+    'COACH_REDUNDANT_SEMANTIC_OVERLAP','COACH_REDUNDANT_ACCESSORY_FAMILY',
+    'COACH_REDUNDANT_COMPOUND_OVERLAP']);
+function linkedLegacyRemainingAudit(program,week,boundary,request){
+    const snap=captureShellVolumeSnapshot(program,week,Object.values(EX_BY_ID));
+    if(!snap||snap.missing)return {snap,blocking:[{code:'MISSING_PROJECTION',message:'A saved prescription is unavailable.'}],historical:[]};
+    const audit=auditProgram({...program.nextEngine.program,sessions:snap.sessions,events:snap.events,
+        muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true});
+    const protectedSessions=snap.sessions.filter(s=>week===boundary.firstWeek&&boundary.protectedDayIds.includes(s.shellDayId));
+    const protectedIds=new Set(protectedSessions.map(s=>s.id));
+    const techniqueCount=sessions=>sessions.reduce((n,s)=>n+s.exercises.filter(e=>e.advancedTechnique).length,0);
+    const historicalTechniques=techniqueCount(protectedSessions);
+    const futureTechniques=techniqueCount(snap.sessions)-historicalTechniques;
+    const historical=[],blocking=[];
+    for(const f of audit.findings.filter(f=>f.severity==='major'||f.severity==='critical')){
+        const immutable=f.severity==='major'&&(
+            legacyLocalQualityCodes.has(f.code)&&protectedIds.has(f.sessionId)||
+            f.code==='ADVANCED_TECHNIQUE_BUDGET'&&futureTechniques===0&&
+                historicalTechniques>phasePolicyFor(program.nextEngine.program.phase).advancedTechniqueBudget);
+        (immutable?historical:blocking).push(f);
+    }
+    return {snap,blocking,historical};
+}
+function repairLinkedLegacyRemainingLayout(program,boundary,request){
+    let current=clone(program),changed=false;
+    const map=createExerciseMap(request.customExercises),legacy=Object.values(EX_BY_ID);
+    const isLocked=(dayId,week)=>week===boundary.firstWeek&&boundary.protectedDayIds.includes(dayId);
+    const strength=new Set(['primary_strength','secondary_strength','strength_support']);
+    const notes=[];
+    const fields=['sets','reps','rir','rest','tech','role','progressionStyle'];
+    const value=(f,x)=>f==='reps'?canonicalRepRange(x):f==='rir'?effortBounds(x):x??null;
+    const same=(f,a,b)=>programReviewKey(value(f,a))===programReviewKey(value(f,b));
+    for(let week=boundary.firstWeek;week<=weeksOf(current);week++){
+        const initial=linkedLegacyRemainingAudit(current,week,boundary,request);
+        if(!initial.snap||initial.snap.missing)throw new Error('The remaining legacy roster could not be read.');
+        for(const session of initial.snap.sessions){
+            if(isLocked(session.shellDayId,week))continue;
+            const day=current.days.find(d=>d.id===session.shellDayId);
+            if(!day)throw new Error('A saved training day is missing.');
+            const local=initial.blocking.filter(f=>f.sessionId===session.id&&legacyLocalQualityCodes.has(f.code));
+            if(!local.length)continue;
+            const original=session.exercises.map(e=>{
+                const cell=getNextShellCell(current,day,e.shellSlot,week);
+                const raw=clone(current.nextWeekPrescriptions[e.shellKey][week]);
+                return {e,cell,raw,slot:e.shellSlot};
+            });
+            const owned=row=>fields.filter(f=>row.cell.ownership?.[f]==='user');
+            const retained=row=>row.slot===day.primaryIndex||strength.has(row.e.role)||owned(row).length>0||
+                owns(current.exLoadInc,row.e.shellId)||owns(current.progStyle,row.e.shellId);
+            let rows=[...original];
+            // Use the same semantic economy rules that raised the audit
+            // finding. Preserve the manual variant if only one of a pair
+            // is protected. Never silently remove a protected exercise.
+            for(let guard=0;guard<40;guard++){
+                const pair=redundantExercisePairs(rows.map(r=>r.e),map,m=>request.goal.musclePriorities[m])[0];
+                if(!pair)break;
+                const a=rows.find(r=>r.e===pair.a),b=rows.find(r=>r.e===pair.b);
+                const removable=[a,b].filter(r=>r&&!retained(r));
+                if(!removable.length)break;
+                const victim=removable.sort((x,y)=>x.cell.sets-y.cell.sets||y.slot-x.slot)[0];
+                const survivor=victim===a?b:a;
+                if(survivor.cell.ownership?.sets!=='user'&&!strength.has(survivor.e.role)){
+                    const cap=Math.min(5,Number.isFinite(survivor.e.workingSetCap)?survivor.e.workingSetCap:5);
+                    survivor.raw.sets=Math.max(survivor.cell.sets,Math.min(cap,survivor.cell.sets+victim.cell.sets));
+                }
+                rows=rows.filter(r=>r!==victim);
+            }
+            if(local.some(f=>['COACH_LOCAL_PREFATIGUE_BEFORE_COMPOUND','COACH_STRENGTH_AFTER_HYPERTROPHY'].includes(f.code))){
+                const rank=r=>strength.has(r.e.role)?0:map.get(r.e.exerciseId)?.flags.compound?1:2;
+                rows.sort((a,b)=>rank(a)-rank(b)||a.slot-b.slot);
+            }
+            // The shared primary index remains fixed for old and future
+            // rosters. A non-local manual field cannot be reindexed by
+            // pretending it is an engine target.
+            if(rows[day.primaryIndex]!==original[day.primaryIndex]||
+                rows.some((r,i)=>i!==r.slot&&owned(r).some(f=>!['sets','reps','progressionStyle'].includes(f))))
+                continue;
+            if(rows.length===original.length&&rows.every((r,i)=>r===original[i]))continue;
+            for(let i=0;i<rows.length;i++){
+                const r=rows[i],key=day.id+':'+i,raw=clone(r.raw);
+                raw.rosterIdentity={schemaVersion:1,legacyId:r.e.shellId,exerciseId:r.e.exerciseId};
+                if(i===0)raw.rosterLength=rows.length;else delete raw.rosterLength;
+                for(const f of owned(r))if(['sets','reps'].includes(f))
+                    raw.weekOverride={...raw.weekOverride,[f]:f==='sets'?r.cell.sets:canonicalRepRange(r.cell.reps).join('-')};
+                current.nextWeekPrescriptions[key]={...current.nextWeekPrescriptions[key],[week]:raw};
+            }
+            for(let i=rows.length;i<original.length;i++)
+                delete current.nextWeekPrescriptions[day.id+':'+i][week];
+            for(let i=0;i<rows.length;i++){
+                const r=rows[i],actual=getNextShellCell(current,day,i,week);
+                if(!actual||actual.missing||owned(r).some(f=>actual.ownership?.[f]!=='user'||!same(f,r.cell[f],actual[f])))
+                    throw new Error('A protected manual target cannot move with its exercise. Review this workout before optimizing.');
+            }
+            changed=true;
+            notes.push({label:'Week '+week+' · '+day.label,
+                before:original.map(r=>EX_BY_ID[r.e.shellId]?.name??r.e.name).join(' · '),
+                after:rows.map(r=>EX_BY_ID[r.e.shellId]?.name??r.e.name).join(' · ')});
+        }
+        // Intensifiers already performed in the partial week consume the
+        // available budget. Remove only engine-owned future assignments.
+        const projected=captureShellVolumeSnapshot(current,week,legacy);
+        if(!projected||projected.missing)throw new Error('The revised remaining roster could not be verified.');
+        const budget=phasePolicyFor(current.nextEngine.program.phase).advancedTechniqueBudget;
+        const techniques=projected.sessions.flatMap(s=>s.exercises.filter(e=>e.advancedTechnique).map(e=>({s,e})));
+        const historical=techniques.filter(({s})=>isLocked(s.shellDayId,week)).length;
+        let excess=techniques.length-Math.max(budget,historical);
+        for(const {s,e} of techniques.slice().reverse()){
+            if(excess<=0)break;
+            if(isLocked(s.shellDayId,week))continue;
+            const day=current.days.find(d=>d.id===s.shellDayId);
+            const cell=getNextShellCell(current,day,e.shellSlot,week);
+            if(cell?.ownership.tech==='user')continue;
+            current.nextWeekPrescriptions[e.shellKey][week].tech=null;
+            excess--;changed=true;
+            notes.push({label:'Week '+week+' · '+e.name,before:cell.tech,after:'Straight sets'});
+        }
+    }
+    if(changed){
+        const options={firstWeek:boundary.firstWeek,repairExplicitRemaining:true,isLockedSet:(key,week)=>
+            isLocked(key.slice(0,key.lastIndexOf(':')),week)};
+        current=reconcileShellWeekDose(current,legacy,options).program;
+        current=enforceShellWeekCapacity(current,legacy,options).program;
+    }
+    return {program:current,notes};
+}
+
 export function reviewLinkedLegacyOptimization(source,candidate,context){
     const input=linkedMigrationInputs(source,context),{settings,slots,manual,boundary}=input;
     if(!candidate?.id||candidate.id===source.id||context.saved.some(p=>p.id===candidate.id)||
@@ -408,7 +540,7 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
         isProtectedSession(slots.get(key).day,week)};
     let generated=reconcileShellWeekDose(future,Object.values(EX_BY_ID),repairOptions).program;
     generated=enforceShellWeekCapacity(generated,Object.values(EX_BY_ID),repairOptions).program;
-    const upgraded={...clone(source),...generated,id:source.id,name:source.name,createdAt:source.createdAt,
+    let upgraded={...clone(source),...generated,id:source.id,name:source.name,createdAt:source.createdAt,
         config:clone(settings.config),weeks:source.weeks,days:clone(source.days),custom:true,
         cycleId:source.cycleId,cycleIndex:source.cycleIndex,blockLabel:source.blockLabel,blockNote:source.blockNote};
     for(const field of ['slotBias','autoBias','autoTuned','engineDeclined'])delete upgraded[field];
@@ -437,18 +569,37 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
                 throw new Error('A protected authored or historical plan value could not be retained.');
         }
     }
-    // Validate the actual remaining hybrid, including the untouched
-    // workouts in its first partial week, against the same arbiter.
+    // Repair structural issues in eligible remaining sessions before
+    // refusing an otherwise compatible migration. The old completed day's
+    // roster stays byte-for-byte intact, including its past imperfections.
+    const repaired=repairLinkedLegacyRemainingLayout(upgraded,boundary,request);
+    upgraded=repaired.program;
+    const historicalNotes=[];
     for(let week=boundary.firstWeek;week<=work;week++){
-        const snap=captureShellVolumeSnapshot(upgraded,week,Object.values(EX_BY_ID));
-        const audit=snap&&!snap.missing?auditProgram({...upgraded.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},
-            request,{skipRecoveryRealization:true}):null;
-        if(!audit||snap.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||audit.result!=='pass'){
-            const findings=(audit?.findings??[]).filter(f=>f.severity==='major'||f.severity==='critical');
-            const detail=findings.map(f=>f.code+': '+f.message).join('; ');
-            throw new Error('The remaining locked workout layout cannot pass the current programming audit for week '+week+
-                (detail?' ('+detail+')':'')+'. Review the session limits or exercise selection before applying.');
+        const {snap,blocking,historical}=linkedLegacyRemainingAudit(upgraded,week,boundary,request);
+        if(!snap||snap.missing||snap.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||blocking.length){
+            const detail=blocking.map(f=>f.message).join('; ');
+            throw new Error('Remaining week '+week+' still needs a programming adjustment'+(detail?' ('+detail+')':'')+
+                '. Completed workouts and manual targets remain unchanged.');
         }
+        if(historical.length)historicalNotes.push({label:'Week '+week+' · completed training',
+            before:'Previous layout',after:'Preserved '+historical.length+' historical quality finding(s); not applied to future workouts'});
+    }
+    // Revalidate every manual target by the original day/exercise identity,
+    // including rows that moved after duplicate consolidation. Do not use
+    // the original positional key as evidence of preserved ownership.
+    for(const [key,row] of slots)for(let week=1;week<=total;week++){
+        const projected=shellDayForWeek(upgraded,row.day,week);
+        const slot=projected.exercises.findIndex((id,i)=>id===row.id&&
+            resolveNextShellExerciseId(upgraded,projected,i,EX_BY_ID[id],week)===row.nextId);
+        const protectedSession=isProtectedSession(row.day,week);
+        if(protectedSession&&slot!==row.slot)throw new Error('An earlier workout layout would change.');
+        if(!protectedSession&&!protectedFields(key).size)continue;
+        const actual=slot>=0?getNextShellCell(upgraded,projected,slot,week):null;
+        if(!actual||actual.missing||
+            (protectedSession&&fields.some(f=>!same(f,oldCells[key][week][f],actual[f])))||
+            [...protectedFields(key)].some(f=>actual.ownership?.[f]!=='user'||!same(f,locked[key][week][f],actual[f])))
+            throw new Error('An earlier or manually owned prescription would change.');
     }
     if(programReviewKey(nextSessionCursor(upgraded,context.history))!==programReviewKey(nextSessionCursor(source,context.history)))
         throw new Error('The original workout calendar cannot safely continue.');
@@ -461,7 +612,8 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
     staged.programmingRefresh={targetVersion:candidate.engineSourceVersion,firstWeek:boundary.firstWeek,scope:'remaining'};
     const changes=reviewProgramChanges(source,staged);
     changes.config.push(...settings.changes.filter(c=>c.label==='Cycle working weeks'));
-    changes.count+=settings.changes.filter(c=>c.label==='Cycle working weeks').length;
+    changes.config.push(...repaired.notes,...historicalNotes);
+    changes.count+=settings.changes.filter(c=>c.label==='Cycle working weeks').length+repaired.notes.length+historicalNotes.length;
     return {inPlace:true,sourceEvidence:programReviewKey(source),ownerEvidence:settings.ownerEvidence,
         historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),generationCandidate:clone(candidate),
         candidate:staged,cycleCandidate:settings.cycle,changes,loadReferences:[]};

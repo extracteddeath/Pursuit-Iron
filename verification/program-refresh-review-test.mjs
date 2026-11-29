@@ -400,6 +400,29 @@ assert.ok(futureReview.weeks.every(w=>w.regionChanges.length===0&&w.frequencyCha
 assert.ok(remaining.weeks.every(w=>Array.isArray(w.regionChanges)&&Array.isArray(w.frequencyChanges)));
 console.log('PASS current-version no-op and explicit version-only upgrade detection');
 
+{
+    // A saved catalog is part of the training request, not an optimizer
+    // preference that can change between review and apply.
+    const {EXERCISE_MAP}=await import('../modules/next-engine/exercise-db.js');
+    const base=EXERCISE_MAP.get('db_curl');
+    assert.ok(base);
+    const definition={...structuredClone(base),id:'authored-refresh-curl',name:'Authored refresh curl'};
+    const source=structuredClone(futureSource),candidate=structuredClone(futureCandidate);
+    source.nextEngine.request.customExercises=[definition];
+    candidate.nextEngine.request.customExercises=[structuredClone(definition)];
+    const input={...futureInput,source,candidate};
+    const review=reviewRemainingProgramRefresh(input);
+    assert.deepEqual(review.candidate.nextEngine.request.customExercises,[definition]);
+    assert.deepEqual(stageRemainingRefreshRevision(review,input).nextEngine.request.customExercises,[definition]);
+    for(const customExercises of [[],[{...definition,name:'Different physical lift'}]]){
+        const altered=structuredClone(candidate);
+        altered.nextEngine.request.customExercises=customExercises;
+        assert.throws(()=>reviewRemainingProgramRefresh({...input,candidate:altered}),/saved training preferences/);
+    }
+    console.log('PASS saved custom catalog definition equality and changed definition refusal');
+}
+
+
 const {legacyOptimizationCopyBlockReason,reviewLegacyOptimizationCopy}=await import('../modules/program-review.js');
 const archived={id:'unstarted-archive',name:'Saved older program',engineV:32,config:structuredClone(original.config),
     weeks:original.weeks,days:structuredClone(original.days),schedule:structuredClone(original.schedule)};

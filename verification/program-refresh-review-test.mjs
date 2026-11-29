@@ -246,8 +246,9 @@ console.log('PASS unstarted continuous review, recovery preservation and refusal
 
 const {endlessWaveBoundary}=await import('../modules/next-engine/program-refresh-review.js');
 const {snapshotIssuedShellRoster:waveRoster}=await import('../modules/next-engine/shell-projection.js');
+const {EX_BY_ID:waveCatalog}=await import('../modules/engine-api.js');
 const waveHistory=completedHistory({...endlessSource,config:{...endlessSource.config,weeks:6}}).map(h=>({
-    ...h,issuedRoster:waveRoster(endlessSource,endlessSource.days.find(d=>d.id===h.dayId),h.weekIndex,EX_BY_ID)
+    ...h,issuedRoster:waveRoster(endlessSource,endlessSource.days.find(d=>d.id===h.dayId),h.weekIndex,waveCatalog)
 }));
 const wave=endlessWaveBoundary(endlessSource,waveHistory);
 assert.ok(wave,'A full recovery rotation with all chronological receipts is eligible');

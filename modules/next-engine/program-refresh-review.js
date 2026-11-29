@@ -397,14 +397,7 @@ export function reconcileOptimizedForecastTransition({cycle,saved,history,advanc
     return {...advanced,nextProgram:protectedCandidate};
 }
 
-export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
-    protectManual = true }) {
-    if (!source?.id || !candidate?.id || source.id === candidate.id ||
-        source.nextEngine?.program?.phase !== candidate.nextEngine?.program?.phase ||
-        candidate.nextEngine?.program?.audit?.result !== 'pass' ||
-        totalWeeks(source) !== totalWeeks(candidate))
-        refuse('Refresh must retain the current phase and week calendar and use an independently generated candidate.');
-    assertRefreshBoundary(source, firstWeek, history, issuance);
+function assertCompatibleRefreshRequest(source,candidate){
     const sourceRequest = normalizeRequest(source.nextEngine.request);
     const proposedRequest = normalizeRequest(candidate.nextEngine.request);
     // Refresh optimizes the prescription, not the athlete's chosen goal,
@@ -420,6 +413,61 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         !same(source.schedule ?? null,candidate.schedule ?? null) ||
         (sourceRequest.preferences.avoidedExercises ?? []).some(id => !proposedRequest.preferences.avoidedExercises?.includes(id)))
         refuse('The refreshed candidate changes the saved training preferences, schedule, or gym restrictions.');
+}
+    
+// Generated layout changes cannot overwrite shared groups in a started
+// block. Reuse the exact generated prescriptions on matching identities,
+// and keep all unmatched/locked slots, groups and issued sessions intact.
+// Audit the resulting hybrid through the same review and staging authority.
+export function reviewCompatibleProgramOptimization(input){
+    try{
+        const refresh=reviewRemainingProgramRefresh(input);
+        const staged=stageRemainingRefreshRevision(refresh,input);
+        return {refresh,staged,layoutConstrained:false};
+    }catch(error){
+        if(error?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
+            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|preserve all exercise identities/i.test(error.message))throw error;
+        const {source,candidate,firstWeek,issuance,legacyExercises}=input;
+        assertCompatibleRefreshRequest(source,candidate);
+        assertRefreshBoundary(source,firstWeek,input.history,issuance);
+        if(candidate.nextEngine?.program?.audit?.result!=='pass'||candidate.nextEngine.program.phase!==source.nextEngine?.program?.phase||totalWeeks(source)!==totalWeeks(candidate))throw error;
+        const hybrid={...clone(source),id:candidate.id,engineSourceVersion:candidate.engineSourceVersion,
+            nextEngine:{...clone(source.nextEngine),request:clone(candidate.nextEngine.request)}};
+        let matched=0;
+        const changedFields=['sets','reps','rir','rest','progressionStyle','tech','effortProfile'];
+        for(let week=firstWeek;week<=lastWorkWeek(source);week++){
+            const proposed=cellsByIdentity(reviewWeek(candidate,week,legacyExercises));
+            for(const row of cellsByIdentity(reviewWeek(source,week,legacyExercises)).values()){
+                if(protectedDayIds(issuance,week).has(row.shellDayId))continue;
+                const other=proposed.get(row.key);
+                if(!other||other.legacyId!==row.legacyId||other.role!==row.role)continue;
+                const key=row.shellDayId+':'+row.slot, from=candidate.nextWeekPrescriptions?.[other.shellDayId+':'+other.slot]?.[week], to=hybrid.nextWeekPrescriptions?.[key]?.[week];
+                if(!from||!to)continue;
+                matched++;
+                for(const field of changedFields){
+                    const owner=field==='effortProfile'?'rir':field;
+                    if(row.userOwnedFields.includes(owner))continue;
+                    if(Object.prototype.hasOwnProperty.call(from,field))to[field]=clone(from[field]);
+                    else delete to[field];
+                }
+            }
+        }
+        if(!matched)refuse('The generated layout has no compatible prescriptions to optimize without changing protected day structure.');
+        const refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
+        const staged=stageRemainingRefreshRevision(refresh,input);
+        return {refresh,staged,layoutConstrained:true};
+    }
+}
+
+export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
+    protectManual = true }) {
+    if (!source?.id || !candidate?.id || source.id === candidate.id ||
+        source.nextEngine?.program?.phase !== candidate.nextEngine?.program?.phase ||
+        candidate.nextEngine?.program?.audit?.result !== 'pass' ||
+        totalWeeks(source) !== totalWeeks(candidate))
+        refuse('Refresh must retain the current phase and week calendar and use an independently generated candidate.');
+    assertRefreshBoundary(source, firstWeek, history, issuance);
+    assertCompatibleRefreshRequest(source,candidate);
     const protectedCandidate = preserveIssuedSessions(source, protectManual
         ? protectRemainingPrescriptions(source, candidate, firstWeek, legacyExercises)
         : clone(candidate), firstWeek, issuance, legacyExercises);

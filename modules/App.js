@@ -20618,16 +20618,35 @@ function App() {
         });
         const groups=cycles.filter(c=>!c.done&&Array.isArray(c.blockIds)&&(!ids||ids.length>1&&c.blockIds.every(id=>wanted.has(id))))
             .map(c=>({id:c.id,evidence:programReviewKey(c),required:c.blockIds.slice(c.activeBlock)}));
-        setOptimizationScope({items:guardOptimizationGroups(items,groups),groups,phase:'choose'});
+        const guarded=guardOptimizationGroups(items,groups);
+        // Selection is a presentation scope only. Active and future cycle blocks
+        // form one indivisible choice; completed/blocked rows are never selectable.
+        const groupIds=new Set(groups.flatMap(g=>g.required));
+        const eligibleIds=new Set(guarded.filter(item=>!item.reason).map(item=>item.id));
+        const selectionUnits=!ids?[
+            ...groups.filter(g=>g.required.length&&g.required.every(id=>eligibleIds.has(id))).map(g=>({key:'cycle:'+g.id,label:cycles.find(c=>c.id===g.id)?.name||'Training cycle',ids:g.required,cycle:true})),
+            ...guarded.filter(item=>eligibleIds.has(item.id)&&!groupIds.has(item.id)).map(item=>({key:'program:'+item.id,label:item.name,ids:[item.id]}))
+        ]:null;
+        setOptimizationScope({items:guarded,groups,phase:'choose',selectionUnits,selectedUnitIds:selectionUnits?.map(unit=>unit.key)??null});
     };
+    const toggleOptimizationSelection = key => setOptimizationScope(scope=>{
+        if(!scope||scope.phase!=='choose'||!scope.selectionUnits?.some(unit=>unit.key===key))return scope;
+        const selected=new Set(scope.selectedUnitIds);
+        if(selected.has(key))selected.delete(key);else selected.add(key);
+        return {...scope,selectedUnitIds:[...selected]};
+    });
     const previewOptimizationScope = async () => {
         if(!optimizationScope || optimizationScope.phase!=='choose' || cycleAdvanceFlight.current)return;
         const scope=optimizationScope;
+        const selected=scope.selectionUnits?new Set(scope.selectionUnits.filter(unit=>scope.selectedUnitIds.includes(unit.key)).flatMap(unit=>unit.ids)):null;
+        if(selected&&!selected.size)return;
+        const activeGroups=(scope.groups??[]).filter(group=>!selected||group.required.every(id=>selected.has(id)));
         setOptimizationScope({...scope,phase:'preparing'});
         const items=[];
         try{
             for(const item of scope.items){
                 if(item.reason){items.push(item);continue;}
+                if(selected&&!selected.has(item.id)){items.push({...item,excluded:true});continue;}
                 try{
                     const source=(item.archived?legacyStore.saved:saved).find(p=>p.id===item.id);
                     const review=item.completedCopy?await prepareCompletedOptimization(source):item.legacyCopy?await prepareLegacyOptimization(source):await prepareOptimization(source);
@@ -20637,7 +20656,7 @@ function App() {
                     items.push({...item,reason:String(error?.message||'Unable to review safely.')});
                 }
             }
-            setOptimizationScope({...scope,items:guardOptimizationGroups(items,scope.groups??[],true),phase:'review'});
+            setOptimizationScope({...scope,groups:activeGroups,items:guardOptimizationGroups(items,activeGroups,true),phase:'review'});
         }catch(error){setOptimizationScope({...scope,phase:'choose',error:'Preview cancelled. Nothing changed.'});}
     };
     const applyOptimizationScope = async () => {
@@ -22217,7 +22236,7 @@ function App() {
                             (pendingAutoCoachAdvance.advanced.continuation?.blocks||[pendingAutoCoachAdvance.advanced.nextProgram]).filter(Boolean).map(p=>_jsxs("details",{children:[_jsx(UiSummary,{children:`${p.blockLabel||p.name} · ${p.config.weeks} weeks · ${p.days.length} days/week · ${SPLITS[p.config.split]?.name||p.config.split}`}),
                                 p.days.map(day=>_jsxs("div",{children:[_jsx("strong",{children:displayDayName(day.label,p)}),_jsx("ul",{children:day.exercises.map((_,slot)=>{const id=exerciseAt(p,day,slot,1);const cell=getNextShellCell(p,day,slot,1);return _jsx("li",{children:`${EX_BY_ID[id]?.name||id} · Week 1: ${cell?.sets??"—"} sets × ${cell?.reps??"—"}`},slot);})})]},day.id))]},p.id)),
                             _jsx(UiAction,{variant:"primary",disabled:autoCoachAdvanceSaving,onClick:confirmAutoCoachAdvance,children:autoCoachAdvanceSaving?"Saving…":"Approve and advance"}),
-                            _jsx(UiAction,{disabled:autoCoachAdvanceSaving,onClick:()=>setPendingAutoCoachAdvance(null),children:"Keep current round"})]})}), optimizationScope && _jsx(ProgrammingOptimizationReview,{scope:optimizationScope,onClose:()=>setOptimizationScope(null),onPreview:previewOptimizationScope,onApply:applyOptimizationScope}), pendingProgramReview && _jsx(ProgramRevisionReview, { review: pendingProgramReview, onApply: applyProgramReview, onClose: () => {if(!pendingProgramReview.saving)setPendingProgramReview(null);} }), generationTask && view !== "wizard" && view !== "cycleWizard" && _jsx(GenerationProgress, { label: generationTask.label, onCancel: () => generationTask.controller.abort() }), loaded && seenIntroV < INTRO_VERSION && (_jsxs("div", { className: "wpb-onboarding", style: { position: "absolute", inset: 0, zIndex: 90, background: C.bg, display: "flex", flexDirection: "column", animation: "fadeIn .25s both" }, children: [_jsx("div", { className: "wpb-scroll wpb-onboarding-scroll wpb-b965-layout-45", children: _jsxs("div", { className: "wpb-onboarding-content", children: [_jsx("div", { className: "wpb-onboarding-mark", style: { width: 56, height: 56, borderRadius: 16, background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 20 }, children: _jsx("svg", { width: "28", height: "28", viewBox: "0 0 28 28", "aria-hidden": "true", children: _jsxs("g", { fill: C.accentText, children: [_jsx("rect", { x: "1", y: "10", width: "3.4", height: "8", rx: "1.4" }), _jsx("rect", { x: "5.6", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "10.8", y: "12.4", width: "6.4", height: "3.2", rx: "1.6" }), _jsx("rect", { x: "17.8", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "23.6", y: "10", width: "3.4", height: "8", rx: "1.4" })] }) }) }), _jsx("div", { className: "wpb-onboarding-kicker", style: { fontSize: 14, fontWeight: 700, letterSpacing: 1.4, textTransform: "uppercase", color: C.accentInk, marginBottom: 8 }, children: "Pursuit Iron \u00B7 Strength Coach" }), _jsxs("div", { className: "wpb-onboarding-title wpb-s960-fontsize-28px wpb-s956-fontweight-700 wpb-s960-letterspacing-neg-0-6px wpb-s960-lineheight-1-15", children: ["Your training,", _jsx("br", {}), "built around you."] }), _jsx("div", { className: "wpb-onboarding-copy", style: { fontSize: 16, color: C.muted, marginTop: 12, lineHeight: 1.5 }, children: "Build around your goal, schedule, and equipment. Log what you actually did; the next prescription stays grounded in that history. Your data remains on this device unless you export it." }), _jsx("div", { className: "wpb-onboarding-features wpb-s960-margintop-22px", children: [
+                            _jsx(UiAction,{disabled:autoCoachAdvanceSaving,onClick:()=>setPendingAutoCoachAdvance(null),children:"Keep current round"})]})}), optimizationScope && _jsx(ProgrammingOptimizationReview,{scope:optimizationScope,onClose:()=>setOptimizationScope(null),onPreview:previewOptimizationScope,onApply:applyOptimizationScope,onSelection:toggleOptimizationSelection}), pendingProgramReview && _jsx(ProgramRevisionReview, { review: pendingProgramReview, onApply: applyProgramReview, onClose: () => {if(!pendingProgramReview.saving)setPendingProgramReview(null);} }), generationTask && view !== "wizard" && view !== "cycleWizard" && _jsx(GenerationProgress, { label: generationTask.label, onCancel: () => generationTask.controller.abort() }), loaded && seenIntroV < INTRO_VERSION && (_jsxs("div", { className: "wpb-onboarding", style: { position: "absolute", inset: 0, zIndex: 90, background: C.bg, display: "flex", flexDirection: "column", animation: "fadeIn .25s both" }, children: [_jsx("div", { className: "wpb-scroll wpb-onboarding-scroll wpb-b965-layout-45", children: _jsxs("div", { className: "wpb-onboarding-content", children: [_jsx("div", { className: "wpb-onboarding-mark", style: { width: 56, height: 56, borderRadius: 16, background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 20 }, children: _jsx("svg", { width: "28", height: "28", viewBox: "0 0 28 28", "aria-hidden": "true", children: _jsxs("g", { fill: C.accentText, children: [_jsx("rect", { x: "1", y: "10", width: "3.4", height: "8", rx: "1.4" }), _jsx("rect", { x: "5.6", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "10.8", y: "12.4", width: "6.4", height: "3.2", rx: "1.6" }), _jsx("rect", { x: "17.8", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "23.6", y: "10", width: "3.4", height: "8", rx: "1.4" })] }) }) }), _jsx("div", { className: "wpb-onboarding-kicker", style: { fontSize: 14, fontWeight: 700, letterSpacing: 1.4, textTransform: "uppercase", color: C.accentInk, marginBottom: 8 }, children: "Pursuit Iron \u00B7 Strength Coach" }), _jsxs("div", { className: "wpb-onboarding-title wpb-s960-fontsize-28px wpb-s956-fontweight-700 wpb-s960-letterspacing-neg-0-6px wpb-s960-lineheight-1-15", children: ["Your training,", _jsx("br", {}), "built around you."] }), _jsx("div", { className: "wpb-onboarding-copy", style: { fontSize: 16, color: C.muted, marginTop: 12, lineHeight: 1.5 }, children: "Build around your goal, schedule, and equipment. Log what you actually did; the next prescription stays grounded in that history. Your data remains on this device unless you export it." }), _jsx("div", { className: "wpb-onboarding-features wpb-s960-margintop-22px", children: [
                                                 [Wand2, "Built for your setup", "Goals, days, equipment, and session length shape the program instead of forcing one template."],
                                                 [Activity, "Log without friction", "Weight, reps, effort, rest, and the next target stay within reach while you train."],
                                                 [TrendingUp, "Progress you can inspect", "Lift trends, records, volume, measurements, and cycle history stay connected to the work that created them."],

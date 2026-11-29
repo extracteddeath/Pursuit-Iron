@@ -113,6 +113,28 @@ function historicalShellCell(program, day, slot, week, perf, exerciseId, issuedC
             && saved.setTargets.every(t => numberOf(t.reps) > 0 && numberOf(t.weight) >= 0)
             ? saved.setTargets : undefined };
 }
+// Explicit issued evidence is authoritative; reject malformed ranges rather than
+// allowing the permissive legacy parser to turn a negative or partial target
+// into a valid recovery/progression observation.
+function validIssuedRir(value) {
+    const numeric = v => {
+        if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+        if (typeof v !== 'string' || !/^\d+(?:\.\d+)?$/.test(v.trim())) return null;
+        return numberOf(v);
+    };
+    let bounds;
+    if (Array.isArray(value)) {
+        if (value.length !== 2) return false;
+        bounds = value.map(numeric);
+    } else if (typeof value === 'string') {
+        const match = value.trim().match(/^(\d+(?:\.\d+)?)(?:\s*[-–—]\s*(\d+(?:\.\d+)?))?$/);
+        if (!match) return false;
+        bounds = [numeric(match[1]), numeric(match[2] ?? match[1])];
+    } else {
+        bounds = [numeric(value), numeric(value)];
+    }
+    return bounds.every(n => n !== null && n >= 0 && n <= 10) && bounds[0] <= bounds[1];
+}
 function plannedSessionForEntry(program, entry, legacyExercises, unit, context) {
     const snap = context ? context.planSnap : sourceSnapshot(program);
     if (!snap)
@@ -129,7 +151,7 @@ function plannedSessionForEntry(program, entry, legacyExercises, unit, context) 
         issued.slots.some(row=>typeof row?.legacyId!=='string'||row.prescription?.schemaVersion!==1||
             !EXERCISE_MAP.has(row.prescription.exerciseId)||!canonicalRepRange(row.prescription.reps)||
             !Number.isInteger(row.prescription.sets)||row.prescription.sets<1||row.prescription.sets>20||
-            !rangeOf(row.prescription.rir,null)||row.prescription.rest==null||!Number.isFinite(Number(row.prescription.rest)))))return null;
+            !validIssuedRir(row.prescription.rir)||numberOf(row.prescription.rest)===null||numberOf(row.prescription.rest)<0)))return null;
     const day = issued ? {...found.day,exercises:issued.slots.map(row=>row.legacyId)} : shellDayForWeek(program,found.day,week);
     const sourceSession = snap.program.sessions[dayIndex];
     if (!sourceSession)

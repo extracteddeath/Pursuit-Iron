@@ -159,6 +159,12 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
  await openProgram();
  const before=await store();
+ // Real mobile editor entry point, not the hidden reference sheet.
+ await page.locator('[data-testid="optimize-programming"]').click();
+ await page.waitForSelector('[data-program-review]',{timeout:120000,visible:true});
+ await press('.wpb-program-revision','Keep current plan');
+ await page.waitForSelector('[data-program-review]',{hidden:true});
+ assert.deepEqual(stable(await store()),stable(before));
  await openReview();assert.deepEqual(stable(await store()),stable(before));
  await press('.wpb-program-revision','Keep current plan');
  await page.waitForSelector('[data-program-review]',{hidden:true});

@@ -208,7 +208,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                     _jsx("summary",{children:"View reviewed training changes"}),
                     _jsx(RemainingRefreshDetails,{refresh:item.review.remainingRefresh})
                 ]}),
-                item.review?.copyReview&&!item.groupBlocked&&_jsxs("details",{children:[_jsx("summary",{children:"View reviewed plan and load references"}),_jsx(ProgramChangeDetails,{changes:item.review.copyReview.changes,loadReferences:item.review.copyReview.loadReferences,emptyText:"The reviewed copy retains the visible settings and layout."})]})
+                item.review?.copyReview&&!item.groupBlocked&&_jsxs("details",{children:[_jsx("summary",{children:item.review.copyReview.loadReferences?.length?"View reviewed plan · Previous physical loads":"View reviewed plan changes"}),_jsx(ProgramChangeDetails,{changes:item.review.copyReview.changes,loadReferences:item.review.copyReview.loadReferences,emptyText:"The reviewed copy retains the visible settings and layout."})]})
             ]},item.id)),
             scope.error&&_jsx("p",{role:"alert",children:scope.error}),
             scope.phase==="preparing"&&_jsx("p",{role:"status",children:"Preparing reviewed upgrades…"})

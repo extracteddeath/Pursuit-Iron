@@ -1,7 +1,7 @@
 // Read-only presentation of audited cycle/program data. Never issues a workout
 // or rewrites an authored program, active cycle, or training history.
 import { captureShellVolumeSnapshot } from './volume-repair.js';
-import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster } from './shell-projection.js';
+import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, shellDayForWeek, weekRosterSlotCount } from './shell-projection.js';
 import { generateNextProgramForShell } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
@@ -148,6 +148,30 @@ function assertRefreshBoundary(source, firstWeek, history, issuance) {
 
 // A partial week is reviewed as the actual hybrid of protected source
 // sessions and proposed unissued sessions, never as an entirely new week.
+// Variable length is a week-local prescription, never an edit of the authored
+// day. Positional groups and biases cannot be silently reindexed; keep the
+// existing safe refusal until those metadata have their own week ownership.
+function assertResizableDay(source,candidate,dayId) {
+    const fields=['ss','pairs','rounds','slotBias','autoBias','weekOff','progStyle'];
+    if([source,candidate].some(p=>fields.some(field=>Object.keys(p[field]??{})
+        .some(key=>key===dayId||key.startsWith(dayId+':')))))
+        refuse('This resized workout contains shared positional metadata. Review the groups and slot settings separately.');
+}
+function writeReviewedWeekRoster(target,from,dayId,week,rows) {
+    if(!rows?.length||rows.length>40||rows.some((row,slot)=>row.slot!==slot||row.shellDayId!==dayId))
+        refuse('The reviewed weekly roster is not a complete ordered session.');
+    for(const row of rows){
+        const key=dayId+':'+row.slot;
+        const cell=from.nextWeekPrescriptions?.[key]?.[week];
+        if(!cell)refuse('A reviewed roster slot is missing its saved prescription.');
+        const raw=clone(cell);
+        raw.rosterIdentity={schemaVersion:1,legacyId:row.legacyId,exerciseId:row.exerciseId};
+        if(row.slot===0)raw.rosterLength=rows.length;
+        else delete raw.rosterLength;
+        target.nextWeekPrescriptions[key]={...target.nextWeekPrescriptions[key],[week]:raw};
+    }
+}
+
 function preserveIssuedSessions(source, candidate, firstWeek, issuance, legacyExercises) {
     const covered=protectedDayIds(issuance,firstWeek);
     if(!covered.size)return candidate;
@@ -155,11 +179,19 @@ function preserveIssuedSessions(source, candidate, firstWeek, issuance, legacyEx
     const priorView=reviewWeek(source,firstWeek,legacyExercises);
     for(const id of covered){
         const prior=source.days.find(d=>d.id===id), next=out.days.find(d=>d.id===id);
-        if(!next||prior.exercises.length!==next.exercises.length||prior.primaryIndex!==next.primaryIndex||
+        if(!next||prior.primaryIndex!==next.primaryIndex||
             prior.type!==next.type||prior.focus!==next.focus)
             refuse('The proposed roster changes the slot structure of an already issued session.');
         const priorRows=priorView.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id))?.exercises;
-        if(!priorRows||priorRows.length!==prior.exercises.length)refuse('A protected workout has unresolved identity.');
+        const priorCount=shellDayForWeek(source,prior,firstWeek).exercises.length;
+        if(!priorRows||priorRows.length!==priorCount)refuse('A protected workout has unresolved identity.');
+        if(prior.exercises.length!==next.exercises.length||
+            weekRosterSlotCount(source,prior,firstWeek)!==undefined||
+            weekRosterSlotCount(out,next,firstWeek)!==undefined){
+            assertResizableDay(source,out,id);
+            writeReviewedWeekRoster(out,source,id,firstWeek,priorRows);
+            continue;
+        }
         for(let slot=0;slot<prior.exercises.length;slot++){
             const key=id+':'+slot;
             for(const field of ['ss','pairs','rounds'])if(!same(source[field]?.[key],out[field]?.[key]))
@@ -308,8 +340,8 @@ export function reviewWeekPrescriptionEdit({source,history,issuance,legacyExerci
     assertRefreshBoundary(source,firstWeek,history,issuance);
     const {dayId,slot,week,legacyId,sets,reps}=edit??{};
     const day=source.days.find(d=>d.id===dayId);
-    if(!day||!Number.isInteger(slot)||slot<0||slot>=day.exercises.length||
-        !Number.isInteger(week)||week<firstWeek||week>lastWorkWeek(source)||
+    if(!day||!Number.isInteger(week)||week<firstWeek||week>lastWorkWeek(source)||
+        !Number.isInteger(slot)||slot<0||slot>=shellDayForWeek(source,day,week).exercises.length||
         protectedDayIds(issuance,week).has(dayId))
         refuse('Only an unissued workout in a remaining work week can be edited.');
     const before=reviewWeek(source,week,legacyExercises);
@@ -370,14 +402,39 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
     if(rosterChanged && !started)
         return stageUnissuedRosterRefresh(review,{source,history,issuance,legacyExercises});
     if(rosterChanged) {
-        const shape=p=>p.days.map(d=>[d.id,d.type,d.focus,d.primaryIndex,d.exercises.length]);
+        const shape=p=>p.days.map(d=>[d.id,d.type,d.focus,d.primaryIndex]);
         if(!same(shape(source),shape(candidate)) || ['ss','pairs','rounds','slotBias','weekOff'].some(f=>!same(source[f]??{},candidate[f]??{})))
-            refuse('This refresh changes shared slot structure. Additions, removals and group changes need a separate reviewed layout.');
+            refuse('This refresh changes shared day structure or groups. Review the layout separately.');
         if(source.config?.percentScheme || history.some(h=>h.programId===source.id&&!source.days.some(d=>d.id===h.dayId)))
             refuse('The completed day identities or percentage plan cannot safely support a roster replacement.');
     }
     const staged = clone(source);
+    const resizedDays=new Set();
+    for(const day of source.days){
+        const next=candidate.days.find(d=>d.id===day.id);
+        if(!next)refuse('A saved training day is missing.');
+        for(let week=review.firstWeek;week<=lastWorkWeek(source);week++){
+            if(protectedDayIds(issuance,week).has(day.id))continue;
+            if(day.exercises.length!==next.exercises.length||
+                weekRosterSlotCount(source,day,week)!==undefined||
+                weekRosterSlotCount(candidate,next,week)!==undefined){
+                resizedDays.add(day.id);
+                break;
+            }
+        }
+        if(!resizedDays.has(day.id))continue;
+        assertResizableDay(source,candidate,day.id);
+        for(let week=review.firstWeek;week<=lastWorkWeek(source);week++){
+            if(protectedDayIds(issuance,week).has(day.id))continue;
+            const rows=reviewWeek(candidate,week,legacyExercises).sessions
+                .find(d=>d.exercises.some(e=>e.shellDayId===day.id))?.exercises;
+            if(!rows||day.primaryIndex>=rows.length)
+                refuse('The reviewed workout does not retain its primary slot.');
+            writeReviewedWeekRoster(staged,candidate,day.id,week,rows);
+        }
+    }
     for (const day of source.days) for (let slot=0;slot<day.exercises.length;slot++) {
+        if(resizedDays.has(day.id))continue;
         const key = day.id + ':' + slot;
         if (!staged.nextWeekPrescriptions?.[key] || !candidate.nextWeekPrescriptions?.[key])
             refuse('A saved prescription slot is missing.');

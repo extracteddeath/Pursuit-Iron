@@ -2,10 +2,10 @@
   "schemaVersion": 3,
   "milestone": "M234",
   "appVersion": "4.0.0",
-  "build": 1065,
+  "build": 1066,
   "engineVersion": "0.65.10",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "0cbfb587710e50a771f5852d7ceb9ac25e0e03a840a9d8703fc41359785d31d9",
+  "runtimeAggregate": "2f485afde8f49cf8007c34cb181d3bd03e085d32fad72409f3428e2326efe53a",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "765ef4d37d4f73967fee7ef1942de229e905e112c7735b53de86a8e7106b3e39",
     "modules/backup-restore-panel.js": "194d953c2478a300c21e303c19fd7dd27ac436ddef21bcacaa7b8299d60123df",
@@ -67,7 +67,7 @@
     "modules/next-engine/phase-policy.js": "31770fb6bc4f3834acfc321e95206a9be384faa3731e97f60cec814cabd3150f",
     "modules/next-engine/phase-transition.js": "f4e82454db5b35a891fb4fff7bd954db55e5b07fc7d3f09ea6ac218608bcb38c",
     "modules/next-engine/prescription.js": "6986f8165521a11368580c6e06b39dea4bad3f12d96fa34d75da6fed9d97642b",
-    "modules/next-engine/program-refresh-review.js": "4f5945e8ed4c39b804eac0c5061764ace351d3c9e287e1e020d5e2a3a63e5a44",
+    "modules/next-engine/program-refresh-review.js": "2a82f7072656a4513c6875c4da44234483a4c9e842fbdf5ee1f47115927256b7",
     "modules/next-engine/progression-style.js": "6f2f3f7bad9d9e7e71481546fc35c3fae72887b557caa968ffb224661d0ed898",
     "modules/next-engine/public-mev.js": "28d41785a340fe4a590547beeb83961585a00a470b3e5442b3005818e418dbbc",
     "modules/next-engine/realizer-arm-repair.js": "7ff412a918888273518c5fcfe14c0d36f0dbfabbe385e81f2fb5a74d9596a7a4",
@@ -98,7 +98,7 @@
     "modules/next-engine/simulation.js": "38af36ad94ec684762592f8d53af7b156ece3a19f613ebab25ed2313f81f85e0",
     "modules/next-engine/techniques.js": "80cb454f4193cd463583ca6aedcfe63683db6348064e20247d4f4dca6e4300ce",
     "modules/next-engine/topology.js": "519bf0b48a4d2f7504d6f5f1b695f9549c27979d808b1929cc1a78a0fac5f3fe",
-    "modules/next-engine/volume-repair.js": "7641701b0e7ccf9af72c1611ed5dae62238a46b94d2801ba001a472baca5b368",
+    "modules/next-engine/volume-repair.js": "f5515b0966d9b38aad3b5bd6b77b10eae10c52aaf4fe4de2407fde84e6b962f0",
     "modules/next-engine/weekly-recovery.js": "23dba52f99e5433515b9d94e23e225289ae0d1052f8066cac93a433a8a0ab255",
     "modules/next-engine/workout-history-adapter.js": "b0176e20277584821d6003c012df6117b0d69e09acc8066f57b1e506169ee559",
     "modules/next-engine/workout-replay.js": "1577d78ffa148fb4f33f6462fd348cc80c09fa3c89657672e0e0852d21b225d1",
@@ -113,8 +113,8 @@
     "modules/program-load-wave.js": "f775f7646983547678f807f21236b1e34c628fffa8380ebf288fb92db1f6adb6",
     "modules/program-manual-targets.js": "8247512cb692529521ea6e39527104e68250adaad40069aac56f8c4bbb52a7e6",
     "modules/program-reference-surfaces.js": "b5c4bcc344c07c62dcc8c83808e30f5688d709f21e1265d1dc0c550d0821ea07",
-    "modules/program-review-surfaces.js": "c5bf577500aa69e9911a901f90c4a777b8dc372a442575bada2913828423805f",
-    "modules/program-review.js": "8c3b7bc22b3c04f6ae34e4d5bb32b3c5881f515f04eba69e881fd1fbeea5fd14",
+    "modules/program-review-surfaces.js": "10a83645b56952c1eb467c18c2dac34b29eb0b2fc634cb74748ac64ca3e6414c",
+    "modules/program-review.js": "c80f22545daa6618ce9d8f13514a77f15b630835d52988f99156b3b4dca55217",
     "modules/program-schedule-sheet.js": "af74ae95e8ec32eee914e0d4031e3407691659923bab8f72709f3056dd6c904e",
     "modules/program-settings-sheet.js": "836161ad8d90b247e3318ddd568611368d61f6d52ff0fcb4ecc6627e011535eb",
     "modules/program-share-sheet.js": "c554a7fc040a0d99c7d5650eaf9ac4b0eb45ba507a90708446639e00b375fd23",
@@ -163,11 +163,11 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "cc0e2cbae78ddd60c749e71bdab316537879e8024611d2a81984343fee743991",
-    "index.html": "bfa401667da6911d6319e821e3eb573d394bb71ef37234847bf3363307e56781",
-    "sw.js": "37b4a5a80ff4306af629aaf2820824eb6bd25f75e5334d57b54baa17e6057fce",
-    "BUILD_PROFILE.json": "1eaf622c7aade30434731e7f287dcf122908a85bfd4f690c1fca883cb99e4821",
-    "CHANGELOG.md": "f2353ee2111f3cd787245ce831f9200c6344ab5501217bbaf853ac5a01de9b50",
+    "modules/App.js": "c35e5ea60d009b82721c70e1873bfcbca8ab95b2a17be35da2594d9e4d37e81c",
+    "index.html": "16abecdc9745d87ded15d6d863b40de365c8271b63a8851483567b9db252bfa7",
+    "sw.js": "1aeceb3f4812071f00c85c41d89ba4410a5b3cb60086a2e73667ed363c4e64bc",
+    "BUILD_PROFILE.json": "28d097f7fc0dc16f7be46ae6a554430d9ae34943c3842a28e9e0bc0ecdee4776",
+    "CHANGELOG.md": "a3856b99c732b5bc396ff53b42279c7d6542879356ab91ac9a7308b6d37d3fe2",
     "app.css": "c975f7ec8afdc7f45ce419c4a0e94cbdd3c051ed4f29d0e9ad4182bd4ef52602",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
     "manifest.webmanifest": "88ddb5d05bb87be82d76edc15a39119f3241d04ad0a2cce53fafbd3097154406"
@@ -175,6 +175,6 @@
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1065-r38b61239d9939f43",
-  "uiMilestone": "Build 1065 · Protected legacy custom cycle optimization"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1066-r0b688765113c757d",
+  "uiMilestone": "Build 1066 · Protected saved cycle optimization"
 }

@@ -420,6 +420,49 @@ console.log('PASS current-version no-op and explicit version-only upgrade detect
         assert.throws(()=>reviewRemainingProgramRefresh({...input,candidate:altered}),/saved training preferences/);
     }
     console.log('PASS saved custom catalog definition equality and changed definition refusal');
+
+    // A real, separately identified custom movement must retain its own
+    // week projection and issued receipt, even when its name resembles a
+    // built-in lift. Use an actual audited fixture's exercise metadata.
+    const {shellDayForWeek,snapshotIssuedShellRoster,resolveNextShellExerciseId}=await import('../modules/next-engine/shell-projection.js');
+    const {validIssuedRoster,nextWorkoutSuggestionForShell}=await import('../modules/next-engine/workout-history-adapter.js');
+    const {captureShellVolumeSnapshot,EX_BY_ID}=await import('../modules/engine-api.js');
+    const program=structuredClone(original);
+    const day=program.days[0],slot=0,key=day.id+':'+slot,oldId=day.exercises[slot];
+    const canonical=program.overrides[key].nextExerciseId,def=EXERCISE_MAP.get(canonical);
+    const customId='authored-physical-lift';
+    const customDef={...structuredClone(def),id:customId};
+    const customLegacy={...structuredClone(EX_BY_ID[oldId]),id:customId,custom:true};
+    const catalog=[...EXERCISES,customLegacy],byId={...EX_BY_ID,[customId]:customLegacy};
+    program.nextEngine.request.customExercises=[customDef];
+    day.exercises[slot]=customId;
+    program.overrides[key]={...program.overrides[key],legacyExerciseId:customId,nextExerciseId:customId};
+    for(const cell of Object.values(program.nextWeekPrescriptions[key]))
+        cell.rosterIdentity={schemaVersion:1,legacyId:customId,exerciseId:customId};
+    const projected=shellDayForWeek(program,day,1);
+    assert.equal(projected.exercises[slot],customId);
+    assert.equal(resolveNextShellExerciseId(program,projected,slot,customLegacy,1),customId);
+    const snap=captureShellVolumeSnapshot(program,1,catalog);
+    assert.equal(snap.missing,false);
+    assert.equal(snap.sessions[0].exercises[slot].exerciseId,customId);
+    const receipt=snapshotIssuedShellRoster(program,day,1,byId);
+    assert.equal(receipt.slots[slot].prescription.exerciseId,customId);
+    const observed=completedHistory(original)[0],prior=observed.perf[oldId];
+    const entry={...observed,programId:program.id,dayId:day.id,issuedRoster:receipt,
+        perf:{...observed.perf,[customId]:{...prior,prescription:receipt.slots[slot].prescription}}};
+    delete entry.perf[oldId];
+    assert.equal(validIssuedRoster(program,entry,day.id),true);
+    const cold=JSON.parse(JSON.stringify(program));
+    const suggestion=nextWorkoutSuggestionForShell(cold,[entry],catalog,cold.days[0],slot,1,'lb');
+    assert.ok(suggestion?.weight>0&&suggestion.last,'Custom exercise history must reach the actual suggestion authority');
+    const removed=structuredClone(cold);
+    removed.nextEngine.request.customExercises=[];
+    assert.equal(validIssuedRoster(removed,entry,day.id),false);
+    assert.equal(resolveNextShellExerciseId(removed,shellDayForWeek(removed,removed.days[0],1),slot,customLegacy,1),null);
+    const forged=structuredClone(entry);forged.issuedRoster.slots[slot].legacyId=oldId;
+    assert.equal(validIssuedRoster(cold,forged,day.id),false);
+    console.log('PASS exact saved custom movement projection, issued receipt, cold physical history and unknown identity refusal');
+
 }
 
 

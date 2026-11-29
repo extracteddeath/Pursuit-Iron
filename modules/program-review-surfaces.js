@@ -7,7 +7,7 @@ import { reviewProgramChanges } from './program-review.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 
-export function ProgramChangeDetails({ changes, emptyText }) {
+export function ProgramChangeDetails({ changes, emptyText, loadReferences = [] }) {
     return _jsxs('div', { className: 'wpb-program-change-details', children: [
             changes.config.map((change, index) => _jsxs("div", { className: "wpb-program-review-setting", children: [
                 _jsx("strong", { children: change.label }), _jsx("span", { children: `${change.before} → ${change.after}` })] }, index)),
@@ -18,7 +18,13 @@ export function ProgramChangeDetails({ changes, emptyText }) {
                     _jsx("strong", { children: row.name }), _jsx("small", { children: row.kind }),
                     _jsx("div", { className: "wpb-program-review-columns", children: [['Before', row.before], ['After', row.after]].map(([label, lines]) =>
                         _jsxs("div", { children: [_jsx("h4", { children: label }), ...lines.map((line, i) => _jsx("p", { children: line }, i))] }, label)) })] }, `${row.id}:${index}`))] }, day.id)),
-            !changes.count && _jsx('p', { children: emptyText })] });
+            !changes.count && _jsx('p', { children: emptyText }),
+            loadReferences.length>0&&_jsxs("details",{className:"wpb-save-review-details",children:[
+                _jsx("summary",{children:"Previous physical loads · "+loadReferences.length+" matched day/exercise references"}),
+                _jsx("p",{className:"wpb-type-support-muted",children:"These are actual historical working sets, not new targets. Verify your gym, machine and starting load before training the copy."}),
+                ...loadReferences.map(row=>_jsxs("p",{className:"wpb-type-support-muted",children:[
+                    row.dayLabel+" · "+row.name+": ",row.sets.map(set=>set.weight+" "+row.unit+" × "+set.reps).join(", ")]},row.dayId+':'+row.legacyId))
+            ]})] });
 }
 
 // The remaining refresh uses exact week projections instead of showing a

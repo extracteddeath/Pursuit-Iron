@@ -164,7 +164,29 @@ object CoachGoalProgramRealizationDomain {
         val replayedAudit=runCatching {
             WeeklyDoseFeasibilityDomain.audit(draft.week)
         }.getOrNull()
-        val sessionVisits=draft.sessions.flatMap {it.orderedVisits}
+        // Matching a flattened roster is insufficient: a valid visit can
+        // be moved into the wrong day's UI session while its dose and load
+        // remain unchanged. Bind each ordered session to the exact day and
+        // declared primary, independently of the cached review flags.
+        val visitsByDay=draft.visits.groupBy {it.dayIndex}
+        val sessionVisitsMatch=draft.sessions.all {session ->
+            val day=template.days.getOrNull(session.dayIndex)
+            val intent=day?.let {value ->
+                intents.singleOrNull {it.weekday==value.calendarDay}
+            }
+            val primary=intent?.requiredPrimaryExerciseId
+            day!=null && intent!=null &&
+                session.orderedVisits.groupingBy {it}.eachCount()==
+                    visitsByDay[session.dayIndex].orEmpty()
+                        .groupingBy {it}.eachCount() &&
+                session.primaryExerciseId==primary &&
+                session.requiredPrimaryScheduled==
+                    (primary==null || session.orderedVisits.any {
+                        it.exerciseId==primary
+                    }) &&
+                (primary==null ||
+                    session.orderedVisits.firstOrNull()?.exerciseId==primary)
+        } && visitsByDay.keys.all {it in template.days.indices}
         val expectedWorkingKeys=draft.visits.flatMap { visit ->
             (0 until visit.sets).map {ordinal ->
                 visit.exerciseId+":d"+visit.dayIndex+":s"+ordinal
@@ -174,8 +196,7 @@ object CoachGoalProgramRealizationDomain {
             it.kind==ExposureSetKind.WORKING
         }.map {it.setKey}
         if(replayedAudit==null || replayedAudit!=draft.audit ||
-            sessionVisits.groupingBy {it}.eachCount()!=
-                draft.visits.groupingBy {it}.eachCount() ||
+            !sessionVisitsMatch ||
             expectedWorkingKeys.sorted()!=actualWorkingKeys.sorted()) {
             add(GoalRealizationIssueKind.UNVERIFIED_CANDIDATE,"week.replay",
                 "The actual prescribed working sets, session roster or current dose audit no longer match this reviewed candidate.")

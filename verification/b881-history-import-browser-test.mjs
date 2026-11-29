@@ -73,7 +73,28 @@ async function backupContracts(browser, url, width, theme) {
         }, { ...initial, theme, lastBackup: 1 });
         const action = async label => {
             const handle = await page.waitForSelector('xpath/.//button[normalize-space(.)="' + label + '"]');
-            await handle.evaluate(el => el.scrollIntoView({ block: 'center' })); await handle.click(); await handle.dispose();
+            // Text scaling can reflow the navigation and scrollport between the
+            // scroll and pointer dispatch. Keep a real pointer click and require
+            // stable, unobscured geometry before sending it.
+            await handle.evaluate(async el => {
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                el.scrollIntoView({ block: 'center', behavior: 'instant' });
+            });
+            let previous = null;
+            let stable = 0;
+            const deadline = Date.now() + 3000;
+            while (stable < 2 && Date.now() < deadline) {
+                const geometry = await handle.evaluate(el => new Promise(resolve => requestAnimationFrame(() => {
+                    const box = el.getBoundingClientRect();
+                    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+                    resolve({ x: box.x, y: box.y, width: box.width, height: box.height,
+                        hit: el.contains(hit) && !el.disabled, hitText: hit?.textContent?.slice(0, 100) });
+                })));
+                stable = geometry.hit && previous && ['x','y','width','height'].every(key => Math.abs(geometry[key] - previous[key]) < 0.5) ? stable + 1 : 0;
+                previous = geometry;
+            }
+            assert.ok(stable >= 2, 'Real pointer target is stable and unobscured: ' + JSON.stringify({ label, width, theme, geometry: previous }));
+            await handle.click(); await handle.dispose();
         };
         const stamp = () => page.evaluate(() => JSON.parse(localStorage.getItem('wpb:v1')).lastBackup);
         const status = pattern => page.waitForFunction(source => {
@@ -176,6 +197,8 @@ async function backupContracts(browser, url, width, theme) {
             await page.screenshot({ path: path.join(process.env.PI_SCREENSHOTS, 'backup-' + width + '-' + theme + '.png') });
         }
         await page.evaluate(() => document.documentElement.style.fontSize = ''); await action('Done');
+        await page.waitForFunction(() => !document.querySelector('.wpb-backup textarea'), { timeout: 5000 });
+        assert.equal(await page.$eval('.wpb-backup', el => el.getAttribute('aria-busy')), 'false', 'Done returns to idle backup actions after text reflow');
         await action('Restore backup');
         const input = await page.$('.wpb-backup input[type="file"]');
         await input.uploadFile(csvPath); await page.waitForSelector('[data-csv-import-summary]');

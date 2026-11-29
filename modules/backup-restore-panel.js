@@ -83,15 +83,6 @@ export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExpor
     const [readingFile, setReadingFile] = useState(false);
     useEffect(() => () => { fileReadRef.current += 1; }, []);
     const clearFileRead = () => { fileReadRef.current += 1; setReadingFile(false); };
-    // A pointer press must not make the browser scroll a just-reflowed
-    // Settings viewport while the user is closing a transfer. Preserve native
-    // keyboard focus and activation, but focus pointer-activated dismissals
-    // without scrolling. No transfer or import state changes until click.
-    const focusCloseWithoutScroll = event => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        event.currentTarget.focus({ preventScroll: true });
-    };
     const closePanel = () => {
         clearFileRead(); setBackup(null); setImportMsg(null); setImportText("");
         setUndoSnap(null); setCsvUnit(null); setTransfer(null);
@@ -253,8 +244,15 @@ export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExpor
         }
     };
     return _jsxs('section', { className: 'wpb-backup', 'aria-busy': transferBusy || readingFile, 'aria-label': 'Backup and restore', children: [
-        _jsx('div', { ref: backupRef, 'data-settings-anchor': 'backup', className: 'wpb-backup-heading', children:
-            _jsx('h2', { className: 'wpb-settings-title', children: 'Backup & restore' }) }),
+        _jsxs('div', { ref: backupRef, 'data-settings-anchor': 'backup', className: 'wpb-backup-heading', children: [
+            _jsx('h2', { className: 'wpb-settings-title', children: 'Backup & restore' }),
+            // Keep the dismissal before the variable-length transfer feedback
+            // and wrapping action rows. It must not move as those reflow.
+            (backup === 'export' || backup === 'csv') && _jsx(UiAction, {
+                onClick: closePanel, disabled: transferBusy, variant: 'tonal',
+                className: 'wpb-backup-wide-action', children: 'Done'
+            })
+        ] }),
         _jsx('p', { className: 'wpb-backup-intro', children: 'Your training data stays on this device. Save a backup periodically so you can recover it or move it to another device.' }),
         backup === null && _jsxs(_Fragment, { children: [
             _jsxs('div', { className: 'wpb-backup-device-note', children: [
@@ -281,8 +279,7 @@ export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExpor
                 className: 'wpb-backup-wide-action', children: [_jsx(Share2, { size: 16 }), ' Share backup'] }),
             _jsxs('div', { className: 'wpb-backup-actions wpb-backup-transfer-actions', children: [
                 backup === 'export' && _jsx(UiAction, { onClick: downloadBackupFile, disabled: transferBusy, variant: canShareFiles ? 'tonal' : 'primary', children: canShareFiles ? 'Download file' : 'Download backup file' }),
-                _jsx(UiAction, { onClick: copyExport, disabled: transferBusy, variant: backup === 'csv' ? 'primary' : 'tonal', children: 'Copy text' }),
-                _jsx(UiAction, { onMouseDown: focusCloseWithoutScroll, onClick: closePanel, disabled: transferBusy, variant: 'tonal', children: 'Done' })
+                _jsx(UiAction, { onClick: copyExport, disabled: transferBusy, variant: backup === 'csv' ? 'primary' : 'tonal', children: 'Copy text' })
             ] }),
             _jsx('p', { className: 'wpb-backup-help', children: backup === 'csv' ? 'Tip: paste this into a spreadsheet.'
                 : 'Includes saved programs, cycles, completed workout history, body log, settings, custom exercises, gyms and notes. Unfinished workouts and unsaved program drafts remain on this device; finish or save those before moving to another device.' })
@@ -303,7 +300,7 @@ export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExpor
             _jsxs('div', { className: 'wpb-backup-actions wpb-backup-transfer-actions', children: [
                 _jsx(UiAction, { onClick: doImport, disabled: readingFile || !importPreview?.ok || !!importPreview.draftConflicts?.length,
                     variant: 'primary', children: importPreview?.csv ? 'Import workouts' : 'Confirm restore' }),
-                _jsx(UiAction, { onMouseDown: focusCloseWithoutScroll, onClick: closePanel, disabled: transferBusy, variant: 'tonal', children: 'Cancel' })
+                _jsx(UiAction, { onClick: closePanel, disabled: transferBusy, variant: 'tonal', children: 'Cancel' })
             ] }),
             _jsx('p', { className: 'wpb-backup-help', children: 'Check additions, updates and removals before confirming.' })
         ] })

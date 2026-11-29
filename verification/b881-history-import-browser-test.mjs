@@ -108,7 +108,10 @@ async function backupContracts(browser, url, width, theme) {
                         prevented: event.defaultPrevented, trusted: event.isTrusted,
                         target: event.target.tagName, targetClass: event.target.getAttribute?.('class'),
                         scroll: document.querySelector('.wpb-settings .wpb-page-scroll')?.scrollTop,
-                        doneBox: [...document.querySelectorAll('.wpb-backup button')].find(el => el.textContent.trim() === 'Done')?.getBoundingClientRect().toJSON() });
+                        doneBox: [...document.querySelectorAll('.wpb-backup button')].find(el => el.textContent.trim() === 'Done')?.getBoundingClientRect().toJSON(),
+                        backupBox: document.querySelector('.wpb-backup')?.getBoundingClientRect().toJSON(),
+                        fontSize: getComputedStyle(document.documentElement).fontSize,
+                        parts: [...document.querySelectorAll('.wpb-backup-heading,.wpb-backup-status,.wpb-backup-text,.wpb-backup-transfer-actions')].map(el => ({ className: el.className, y: el.getBoundingClientRect().y, height: el.getBoundingClientRect().height })) });
                 };
                 for (const type of ['pointerdown', 'pointerup', 'click'])
                     document.addEventListener(type, record, { capture: true, once: true });

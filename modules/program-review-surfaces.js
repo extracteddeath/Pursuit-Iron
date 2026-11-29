@@ -7,7 +7,7 @@ import { reviewProgramChanges } from './program-review.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 
-function ProgramChangeDetails({ changes, emptyText }) {
+export function ProgramChangeDetails({ changes, emptyText }) {
     return _jsxs('div', { className: 'wpb-program-change-details', children: [
             changes.config.map((change, index) => _jsxs("div", { className: "wpb-program-review-setting", children: [
                 _jsx("strong", { children: change.label }), _jsx("span", { children: `${change.before} → ${change.after}` })] }, index)),

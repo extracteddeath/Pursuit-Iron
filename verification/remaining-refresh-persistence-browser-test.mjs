@@ -365,6 +365,7 @@ try{
  await press('[data-testid="legacy-programs"]','Optimize programming');
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>document.body.innerText.includes('Creates a separate, unstarted optimized copy')&&document.body.innerText.includes('Previous physical loads'),{timeout:120000});
+ await page.screenshot({path:'verification/1223-mobile-completed-program-optimization.png'});
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(batchBefore));
  await clickLabel('Upgrade all programming');
@@ -392,6 +393,9 @@ try{
  assert.ok(await page.evaluate(()=>window.batchWriteAttempts>0));
  assert.deepEqual(stable(await store()),stable(batchBefore));
  await page.evaluate(()=>{window.rejectBatchWrite=false;});
+ await page.waitForSelector('[data-testid="optimization-outcome"]',{visible:true});
+ assert.ok(await page.$eval('[data-testid="optimization-outcome"]',el=>el.innerText.includes('first affected week')&&el.innerText.includes('planned sets')));
+ await page.screenshot({path:'verification/1223-mobile-auto-coach-cycle-optimization.png'});
  await clickLabel('Apply reviewed upgrades');
  await page.waitForFunction(ids=>ids.every(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.layoutHistory?.[0]?.refreshBoundary),{timeout:120000},[editedSource.id,cloneId]);
  const batchAfter=await store();

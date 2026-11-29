@@ -1140,7 +1140,7 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
                 if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
                     !context.equipmentEligible(def,session.day)||session.exercises.some(e=>e.exerciseId===def.id)||
                     !['hypertrophy_compound','hypertrophy_isolation'].includes(old.role)||
-                    avoidableExerciseOverlap(def,old.role,session.exercises,{exerciseMap:context.exerciseMap}))continue;
+                    avoidableExerciseOverlap(def,old.role,session.exercises.map(e=>({def:context.exerciseMap.get(e.exerciseId),role:e.role})).filter(e=>e.def)))continue;
                 const addition=makePlanned(def,old.role,2,policy,normalized.athlete.experience);
                 // Try a small useful dose with spare time; alternatively
                 // redistribute two sets from existing non-strength work.

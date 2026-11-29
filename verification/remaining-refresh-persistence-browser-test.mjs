@@ -357,6 +357,10 @@ try{
    assert.fail('Missing button '+label);
  };
  const batchBefore=await store();
+ await page.waitForSelector('[data-testid="engine-upgrade-available"]',{visible:true});
+ await press('[data-testid="engine-upgrade-available"]','Review upgrades');
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(batchBefore));
  assert.ok(await page.$('[data-testid="legacy-programs"]'),'Archived source has a visible optimization entry');
  await press('[data-testid="legacy-programs"]','Optimize programming');
  await clickLabel('Review available upgrades');
@@ -406,12 +410,86 @@ try{
  assert.deepEqual(stable(await store()),stable(batchAfter));
  assert.deepEqual(errors,[]);
  await page.locator('[data-tab="plan"]').click();
+ assert.equal(await page.$('[data-testid="engine-upgrade-available"]'),null,'The upgrade hint disappears once the only older plan has a reviewed copy');
  await press('[data-testid="legacy-programs"]','Optimize programming');
  await page.waitForFunction(()=>document.body.innerText.includes('An optimized copy already exists in your library.'));
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(batchAfter));
  console.log('PASS real mobile started legacy copy and physical references, protected manual target, batch cancel, rejected write, atomic retry, duplicate refusal, blocked plan and cold reload');
  await batchContext.close();
+
+ // Older Endless programs use the actual library Optimize entry, worker,
+ // review and durable store. The fresh wave belongs to a separate copy.
+ const continuousGenerated=generateNextProgramForShell({config:{...config,endless:true,weeks:5,deload:true},legacyExercises:EXERCISES,seed:265265,makeId:ids('phone-legacy-endless')}).program;
+ const continuousLegacy={id:'phone-legacy-endless-source',name:'Older Endless plan',engineV:32,seed:continuousGenerated.seed,config:structuredClone(continuousGenerated.config),weeks:continuousGenerated.weeks,days:structuredClone(continuousGenerated.days),schedule:structuredClone(continuousGenerated.schedule)};
+ const continuousHistory=completedHistory(continuousGenerated).filter(h=>h.weekIndex===1).map((h,i)=>({...h,id:'phone-endless-history-'+i,programId:continuousLegacy.id}));
+ const continuousContext=await browser.createBrowserContext();
+ page=await continuousContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[editedSource,continuousLegacy],history:[...history,...continuousHistory],pinnedId:editedSource.id});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const continuousBefore=await store();
+ await press('[data-testid="legacy-programs"]','Optimize programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Earlier continuous waves remain under their original identity')&&document.body.innerText.includes('Creates a separate, unstarted optimized copy'),{timeout:120000});
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(continuousBefore));
+ await press('[data-testid="legacy-programs"]','Optimize programming');
+ await clickLabel('Review available upgrades');
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.some(p=>p.optimizedCopyOf?.sourceId===id),{timeout:120000},continuousLegacy.id);
+ const continuousAfter=await store(),continuousCopy=continuousAfter.saved.find(p=>p.optimizedCopyOf?.sourceId===continuousLegacy.id);
+ assert.notEqual(continuousCopy.id,continuousLegacy.id);
+ assert.equal(continuousCopy.config.endless,true);
+ assert.equal(continuousCopy.config.deload,true);
+ assert.equal(continuousAfter.pinnedId,continuousBefore.pinnedId);
+ assert.deepEqual(continuousAfter.history,continuousBefore.history);
+ assert.deepEqual(continuousAfter.saved.find(p=>p.id===continuousLegacy.id),continuousBefore.saved.find(p=>p.id===continuousLegacy.id));
+ assert.ok(!continuousAfter.history.some(h=>h.programId===continuousCopy.id));
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(continuousAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile legacy Endless independent copy, review cancel, preserved recovery, history and active program, cold reload');
+ await continuousContext.close();
+
+ // Complete recovery rotation: current engine adoption under the original ID.
+ // Exercise the real worker, library review, saved revision and cold reopen.
+ const waveGenerated=generateNextProgramForShell({config:{...config,endless:true,weeks:5,deload:true,noSupersets:true},legacyExercises:EXERCISES,seed:265265,makeId:ids('phone-legacy-wave')}).program;
+ const waveLegacy={id:'phone-legacy-wave-source',name:'Receipt backed Endless plan',engineV:33,seed:waveGenerated.seed,config:structuredClone(waveGenerated.config),weeks:waveGenerated.weeks,days:structuredClone(waveGenerated.days),schedule:structuredClone(waveGenerated.schedule)};
+ const {snapshotIssuedShellRoster:legacyWaveReceipt}=await import('../modules/next-engine/shell-projection.js');
+ const legacyWaveHistory=completedHistory({...waveGenerated,config:{...waveGenerated.config,weeks:6}}).map(h=>({...h,programId:waveLegacy.id,issuedRoster:{...legacyWaveReceipt(waveGenerated,waveGenerated.days.find(d=>d.id===h.dayId),h.weekIndex,EX_BY_ID),programId:waveLegacy.id}}));
+ const legacyWaveContext=await browser.createBrowserContext();
+ page=await legacyWaveContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[editedSource,waveLegacy],history:[...history,...legacyWaveHistory],pinnedId:editedSource.id});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const waveBefore=await store();
+ await press('[data-testid="legacy-programs"]','Optimize programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Continues this Endless plan under its original identity'),{timeout:120000});
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.some(p=>p.id===id&&p.engineSource==='pursuit-next'),{timeout:120000},waveLegacy.id);
+ const waveAfter=await store(),migrated=waveAfter.saved.find(p=>p.id===waveLegacy.id);
+ assert.equal(migrated.optimizedCopyOf,undefined);
+ assert.deepEqual(migrated.days,waveLegacy.days);
+ assert.deepEqual(waveAfter.history,waveBefore.history);
+ assert.deepEqual(nextSessionCursor(migrated,waveAfter.history),nextSessionCursor(waveLegacy,waveBefore.history));
+ assert.equal(migrated.layoutHistory[0].refreshBoundary.waveHistoryKeys.length,legacyWaveHistory.length);
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(waveAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile chronological legacy Endless in-place migration and cold replay');
+ await legacyWaveContext.close();
 
  // Started authored routine with exact historical receipts, original day IDs
  // and a partially completed week. Exercise the production worker, review,

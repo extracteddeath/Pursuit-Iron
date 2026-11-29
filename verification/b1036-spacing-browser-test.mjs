@@ -29,7 +29,12 @@ let browser;
 try{
   browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
   for(const width of [320,393]){
-    const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    // A completed viewport journey starts a workout and can leave an issued draft in IndexedDB.
+    // Use independent browser storage for each width so the idle Home notice is tested twice.
+    const context=await browser.createBrowserContext();
+    const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.setBypassServiceWorker(true);
+    console.log('B1036 viewport start: '+width+'px');
     await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
     await page.evaluateOnNewDocument(s=>{if(!sessionStorage.getItem('b1036')){sessionStorage.setItem('b1036','1');localStorage.setItem('wpb:v1',JSON.stringify(s));}},state);
     await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -37,6 +42,9 @@ try{
     const tab=async id=>{await page.click(`[data-tab="${id}"]`);await wait(700);};
     const ctx=JSON.stringify({width});
 
+    // The older custom plan must exercise the actual new upgrade notice, not an empty Home.
+    await page.waitForSelector('[data-testid="engine-upgrade-available"]',{visible:true,timeout:10000});
+    console.log('B1036 upgrade notice visible: '+width+'px');
     // Home: every root card sits on the same 12px rhythm, and the hero's content shares the
     // 16px inset of the cards around it.
     const home=await page.evaluate(()=>{
@@ -136,7 +144,8 @@ try{
     assert.equal(set.activeSteppers,4,'The working set carries the -/+ tier '+ctx);
     assert.ok(set.loadHead<=2&&set.repsHead<=2,'Column labels sit once over their fields '+JSON.stringify({width,set}));
     assert.deepEqual(errors,[],'No page errors '+ctx);
-    await page.close();
+    console.log('PASS B1036 viewport: '+width+'px');
+    await context.close();
   }
   console.log('PASS B1036 spacing: 12px root rhythm, 16px card insets, one-line set rows under one header, aligned section titles, inset labels, 48px secondary actions at 320 and 393px.');
 }finally{await browser?.close();server.close();}

@@ -1,3 +1,10 @@
+## Build 1064 — Protected custom and continuous programming optimization
+
+- Improve Optimize programming entry points, eligibility explanations and individual review.
+- Show a version-aware possible engine upgrade notice on Today and Plan, with direct access to protected review.
+- Preserve authored day notes, exact manual targets and original workout records; support reviewed legacy copies and receipt-backed Endless continuation at verified recovery boundaries.
+- Keep historical loads, active-program identity, recovery and atomic save/undo protections.
+
 ## Build 1063 — Protected programming optimization across your library
 
 - Review individual, whole-cycle and bulk programming upgrades from the saved library, including compatible legacy, custom, continuous and Auto Coach programs.

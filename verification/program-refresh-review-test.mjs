@@ -1042,3 +1042,117 @@ assert.equal(replay.workouts.length,1);
 assert.ok(replay.workouts[0].performedSets.some(r=>r.exerciseId===expandedReceipt.slots.at(-1).prescription.exerciseId));
 assert.equal(nextWorkoutSuggestionForShell(contracted,[entry],EXERCISES,resizeDay,oldLength,3,'lb')?.last,entry.perf[resizeAdded]);
 console.log('PASS audited variable-length application, partial-week preservation, cold expansion, contraction and historical receipt/load replay');
+
+// Linked older authored blocks can be reused without silently changing the
+// original owner, issued schedule, manual prescriptions or historical facts.
+{
+    const linked={...structuredClone(customSource),cycleId:'legacy-owner',cycleIndex:0};
+    const owner={id:'legacy-owner',activeBlock:0,blockIds:[linked.id],done:false};
+    const context={...customContext,saved:[linked],cycles:[owner]};
+    assert.equal(legacyOptimizationCopyBlockReason(linked,context),'');
+    const before=JSON.stringify({linked,owner,history:context.history});
+    const reviewed=reviewLegacyOptimizationCopy(linked,{...structuredClone(customCandidate),id:'linked-custom-copy'},context);
+    assert.equal(reviewed.candidate.cycleId,undefined);
+    assert.equal(reviewed.candidate.cycleIndex,undefined);
+    assert.equal(reviewed.candidate.optimizedCopyOf.sourceId,linked.id);
+    assert.equal(reviewed.ownerEvidence,JSON.stringify(owner));
+    assert.deepEqual(reviewed.candidate.days.map(d=>d.exercises),linked.days.map(d=>d.exercises));
+    assert.equal(JSON.stringify({linked,owner,history:context.history}),before);
+    assert.match(legacyOptimizationCopyBlockReason(linked,{...context,cycles:[]}),/cycle and block identity/);
+    assert.match(legacyOptimizationCopyBlockReason({...linked,cycleIndex:1},context),/cycle and block identity/);
+    const {reviewAuthoredOptimizationContinuation}=await import('../modules/program-review.js');
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(linked,customCandidate,context),/linked block is protected/);
+    console.log('PASS legacy linked authored block reviewed as independent protected copy');
+}
+
+// Older standalone Endless plans may be reused as independently identified
+// continuous copies. Never reinterpret repeated week numbers as finite issued
+// weeks or transfer completed workouts into a new progression record.
+{
+    const legacy={id:'legacy-endless-copy-source',name:'Earlier continuous plan',engineV:33,config:structuredClone(endlessSource.config),weeks:endlessSource.weeks,days:structuredClone(endlessSource.days),schedule:structuredClone(endlessSource.schedule)};
+    const history=waveHistory.map(h=>({...h,programId:legacy.id}));
+    const context={...archiveContext,saved:[legacy],history};
+    const generated=generateNextProgramForShell({...options,config:legacy.config,seed:endlessSource.seed,makeId:ids('legacy-endless-copy')}).program;
+    const before=JSON.stringify(context);
+    assert.equal(legacyOptimizationCopyBlockReason(legacy,context),'');
+    assert.equal(legacyOptimizationCopyBlockReason(legacy,{...context,history:[]}), '');
+    const review=reviewLegacyOptimizationCopy(legacy,generated,context);
+    assert.notEqual(review.candidate.id,legacy.id);
+    assert.equal(review.candidate.config.endless,true);
+    assert.equal(review.candidate.config.deload,true);
+    assert.equal(review.candidate.optimizedCopyOf.sourceId,legacy.id);
+    assert.equal(JSON.stringify(context),before);
+    assert.match(legacyOptimizationCopyBlockReason({...legacy,config:{...legacy.config,deload:false}},context),/recovery rotation/);
+    assert.match(legacyOptimizationCopyBlockReason({...legacy,cycleId:'other'},context),/standalone/);
+    assert.match(legacyOptimizationCopyBlockReason(legacy,{...context,saved:[legacy,review.candidate]}),/already exists/);
+    const {reviewAuthoredOptimizationContinuation}=await import('../modules/program-review.js');
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(legacy,generated,context),/continuous waves remain/);
+    assert.throws(()=>reviewLegacyOptimizationCopy(legacy,{...generated,config:{...generated.config,endless:false}},context),/saved settings/);
+}
+// Notes on an exact authored day survive review; changes in the identity of
+// a noted day must refuse rather than silently attaching notes elsewhere.
+{
+    const noted=structuredClone(customSource);
+    noted.days[0].note='Use the original bench setup.';
+    const context={...customContext,saved:[noted]};
+    assert.equal(legacyOptimizationCopyBlockReason(noted,context),'');
+    const review=reviewLegacyOptimizationCopy(noted,customCandidate,context);
+    assert.equal(review.candidate.days[0].note,noted.days[0].note);
+    const changed=structuredClone(customCandidate);changed.days[0].label='Different training day';
+    assert.throws(()=>reviewLegacyOptimizationCopy(noted,changed,context),/saved day note/);
+    assert.ok(legacyOptimizationCopyBlockReason({...noted,days:noted.days.map((d,i)=>i?d:{...d,note:{unknown:true}})},context));
+}
+console.log('PASS independent legacy Endless copies, recovery and immutable wave protection, exact authored day note retention');
+
+// Legacy continuous migration uses the same chronological wave boundary as
+// current-engine refresh. Preserve old receipts and physical evidence, and
+// fence undo against any later occurrence even when week numbers repeat.
+{
+    const waveBase=generateNextProgramForShell({...options,config:{...endlessConfig,noSupersets:true},makeId:ids('legacy-wave-base')}).program;
+    const waveRows=completedHistory({...waveBase,config:{...waveBase.config,weeks:6}}).map(h=>({...h,issuedRoster:waveRoster(waveBase,waveBase.days.find(d=>d.id===h.dayId),h.weekIndex,waveCatalog)}));
+    const legacy={id:'legacy-wave-in-place',name:'Receipt backed Endless',engineV:33,config:structuredClone(waveBase.config),weeks:waveBase.weeks,days:structuredClone(waveBase.days),schedule:structuredClone(waveBase.schedule)};
+    const history=waveRows.map(h=>({...structuredClone(h),programId:legacy.id,issuedRoster:{...structuredClone(h.issuedRoster),programId:legacy.id}}));
+    const context={...archiveContext,saved:[legacy],history};
+    const generated={...structuredClone(waveBase),id:'legacy-wave-new-candidate'};
+    const before=JSON.stringify(context);
+    const {reviewAuthoredOptimizationContinuation}=await import('../modules/program-review.js');
+    const {nextSessionCursor}=await import('../modules/training-domain/programs.js');
+    const result=reviewAuthoredOptimizationContinuation(legacy,generated,context);
+    const staged=JSON.parse(JSON.stringify(result.candidate));
+    assert.equal(result.inPlace,true);
+    assert.equal(staged.id,legacy.id);
+    assert.equal(staged.engineSource,'pursuit-next');
+    assert.deepEqual(staged.days,legacy.days);
+    assert.deepEqual(nextSessionCursor(staged,history),nextSessionCursor(legacy,history));
+    assert.equal(JSON.stringify(context),before);
+    assert.deepEqual(staged.layoutHistory[0].refreshBoundary.waveHistoryKeys,endlessWaveBoundary(legacy,history).historyKeys);
+    assert.equal(refreshUndoAllowed(staged,staged.layoutHistory[0].refreshBoundary,history,false),true);
+    assert.equal(refreshUndoAllowed(staged,staged.layoutHistory[0].refreshBoundary,[...history,{...history[0],id:'later-wave'}],false),false);
+    const originalReplay=waveApi.analyzeShellHistoryForNextEngine({...waveBase,id:legacy.id},history,EXERCISES);
+    assert.equal(originalReplay.workouts.length,history.length);
+    assert.deepEqual(waveApi.analyzeShellHistoryForNextEngine(staged,history,EXERCISES).workouts,originalReplay.workouts);
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(legacy,generated,{...context,history:history.slice(0,-1)}),/complete recovery rotation/);
+    const invalid=structuredClone(history);invalid[0].issuedRoster.slots.pop();
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(legacy,generated,{...context,history:invalid}),/complete issued workout roster/);
+    const altered=structuredClone(generated);altered.nextWeekPrescriptions[legacy.days[0].id+':0'][6].rest+=10;
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(legacy,altered,context),/verified recovery prescription/);
+    console.log('PASS legacy chronological in-place wave migration, exact receipts, replay, recovery and undo fencing');
+}
+
+// Upgrade discovery is version-aware and does not claim migration eligibility.
+{
+    const {programmingUpgradeAvailable}=await import('../modules/program-review.js');
+    const {ENGINE_VERSION}=await import('../modules/next-engine/config.js');
+    const source={id:'engine-upgrade-hint',engineSource:'pursuit-next',engineSourceVersion:'0.65.9'};
+    assert.equal(programmingUpgradeAvailable(source),true);
+    assert.equal(programmingUpgradeAvailable({...source,engineSourceVersion:ENGINE_VERSION}),false);
+    assert.equal(programmingUpgradeAvailable({...source,programmingRefresh:{targetVersion:ENGINE_VERSION}}),false);
+    assert.equal(programmingUpgradeAvailable({...source,engineSourceVersion:'999.0.0'}),false);
+    assert.equal(programmingUpgradeAvailable({...source,engineSourceVersion:'unknown'}),false);
+    assert.equal(programmingUpgradeAvailable({...source,quick:true}),false);
+    const legacy={id:'legacy-hint',engineV:32};
+    assert.equal(programmingUpgradeAvailable(legacy),true);
+    assert.equal(programmingUpgradeAvailable(legacy,[{optimizedCopyOf:{sourceId:legacy.id}}]),false);
+    assert.equal(programmingUpgradeAvailable(null),false);
+    console.log('PASS programming upgrade discovery, numeric version ordering, applied version, legacy copy and freestyle fences');
+}

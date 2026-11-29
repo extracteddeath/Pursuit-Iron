@@ -105,7 +105,10 @@ async function backupContracts(browser, url, width, theme) {
                     window.backupActionTrace.push({ type: event.type,
                         button: button?.textContent.trim().slice(0, 80) || null,
                         inBackup: !!event.target.closest?.('.wpb-backup'),
-                        prevented: event.defaultPrevented, trusted: event.isTrusted });
+                        prevented: event.defaultPrevented, trusted: event.isTrusted,
+                        target: event.target.tagName, targetClass: event.target.getAttribute?.('class'),
+                        scroll: document.querySelector('.wpb-settings .wpb-page-scroll')?.scrollTop,
+                        doneBox: [...document.querySelectorAll('.wpb-backup button')].find(el => el.textContent.trim() === 'Done')?.getBoundingClientRect().toJSON() });
                 };
                 for (const type of ['pointerdown', 'pointerup', 'click'])
                     document.addEventListener(type, record, { capture: true, once: true });

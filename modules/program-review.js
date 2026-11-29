@@ -1,4 +1,6 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds } from './engine-api.js';
+import { shellDayForWeek, resolveNextShellExerciseId } from './next-engine/shell-projection.js';
+import { eligibleHistoryReference } from './next-engine/workout-history-adapter.js';
 import { historyNumber } from './next-engine/history-contract.js';
 import { normalizeRequest } from './next-engine/prescription.js';
 import { auditProgram } from './next-engine/arbiter.js';
@@ -159,21 +161,39 @@ export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],dr
 
 function referenceRows(source,copy,history){
     const entries=knownSourceHistory(source,history)??[];
-    const rows=[];
+    const rows=[],engineSource=source.engineSource==='pursuit-next';
     copy.days.forEach((day,index)=>{
-        const prior=source.days[index];
-        for(const id of day.exercises){
-            if(!prior.exercises.includes(id))continue;
-            const canonical=nextExerciseIdForShellExercise(EX_BY_ID[id]);
-            const entry=entries.slice().reverse().find(h=>h.dayId===prior.id&&historyExerciseMatches(h.perf?.[id],canonical)&&
-                completedHistorySets(h.perf?.[id]).some(set=>historyNumber(set.w)>0));
-            if(!entry)continue;
+        const prior=engineSource?source.days.find(d=>d.id===day.id):source.days[index];
+        if(!prior||prior.label!==day.label)return;
+        const target=shellDayForWeek(copy,day,1);
+        target.exercises.forEach((id,slot)=>{
+            const ex=EX_BY_ID[id];
+            if(!ex||target.exercises.filter(x=>x===id).length!==1)return;
+            const canonical=resolveNextShellExerciseId(copy,target,slot,ex,1);
+            if(!canonical||canonical!==nextExerciseIdForShellExercise(ex))return;
+            const entry=entries.slice().reverse().find(h=>{
+                if(h.dayId!==prior.id||!eligibleHistoryReference(source,h,id,canonical))return false;
+                const previous=engineSource?shellDayForWeek(source,prior,h.weekIndex):prior;
+                const oldSlot=previous.exercises.indexOf(id);
+                if(oldSlot<0||previous.exercises.lastIndexOf(id)!==oldSlot)return false;
+                if(engineSource&&resolveNextShellExerciseId(source,previous,oldSlot,ex,h.weekIndex)!==canonical)return false;
+                return completedHistorySets(h.perf?.[id]).some(set=>historyNumber(set.w)>0);
+            });
+            if(!entry)return;
             const sets=completedHistorySets(entry.perf[id]).filter(set=>historyNumber(set.w)>0)
                 .map(set=>({weight:historyNumber(set.w),reps:historyNumber(set.r)}));
-            rows.push({dayId:day.id,dayLabel:day.label,sourceDayId:prior.id,legacyId:id,name:EX_BY_ID[id].name,
-                historyEntryId:entry.id,unit:entry.unit,sets});
-        }
+            rows.push({dayId:day.id,dayLabel:day.label,sourceDayId:prior.id,legacyId:id,name:ex.name,
+                exerciseId:canonical,historyEntryId:entry.id,unit:entry.unit,sets});
+        });
     });
+    return rows;
+}
+function linkReviewedStartingReferences(source,copy,history){
+    const rows=referenceRows(source,copy,history);
+    // Only identity links are persisted. The runtime revalidates original
+    // history and never credits copied data as measured progression.
+    copy.optimizedCopyOf.startingReferences=rows.map(({dayId,sourceDayId,legacyId,exerciseId,historyEntryId})=>
+        ({dayId,sourceDayId,legacyId,exerciseId,historyEntryId}));
     return rows;
 }
 function applyAuthoredCopyTargets(source,candidate){
@@ -263,18 +283,7 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
     const copy={...protectedCopy,name:(source.name||'Program')+' · Optimized copy',
         folder:source.folder,description:source.description,
         optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??source.engineV??null,targetVersion:candidate.engineSourceVersion??null}};
-    const loadReferences=referenceRows(source,copy,context.history);
-    // Store only reviewed identity links, never copied weights or synthetic
-    // history. Runtime resolves the original completed exposure again.
-    copy.optimizedCopyOf.startingReferences=loadReferences.flatMap(row=>{
-        const target=copy.days.find(d=>d.id===row.dayId), prior=source.days.find(d=>d.id===row.sourceDayId);
-        const slot=target?.exercises.indexOf(row.legacyId);
-        const meta=copy.overrides?.[row.dayId+':'+slot];
-        const exerciseId=nextExerciseIdForShellExercise(EX_BY_ID[row.legacyId]);
-        if(!target||!prior||target.label!==prior.label||slot<0||!exerciseId||
-            meta?.legacyExerciseId!==row.legacyId||meta.nextExerciseId!==exerciseId)return [];
-        return [{dayId:row.dayId,sourceDayId:row.sourceDayId,legacyId:row.legacyId,exerciseId,historyEntryId:row.historyEntryId}];
-    });
+    const loadReferences=linkReviewedStartingReferences(source,copy,context.history);
     return {sourceEvidence:programReviewKey(source),historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
         generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),loadReferences};
 }
@@ -322,7 +331,8 @@ export function reviewCompletedOptimizationCopy(source,candidate,context,legacyE
         nextEngine:{...staged.nextEngine,cycleState:clone(candidate.nextEngine.cycleState)},
         programmingRefresh:{targetVersion:candidate.engineSourceVersion,firstWeek:1,scope:'remaining'},
         optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??null,targetVersion:candidate.engineSourceVersion??null}};
+    const loadReferences=linkReviewedStartingReferences(source,copy,context.history);
     return {sourceEvidence:programReviewKey(source),ownerEvidence:programReviewKey(context.cycles?.find(c=>c.id===source.cycleId)??null),
         historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
-        generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),refresh};
+        generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),refresh,loadReferences};
 }

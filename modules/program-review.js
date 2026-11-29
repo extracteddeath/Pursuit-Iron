@@ -336,6 +336,8 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
     const cellValue=(field,value)=>field==='reps'?canonicalRepRange(value):field==='rir'?effortBounds(value):value??null;
     const same=(field,a,b)=>programReviewKey(cellValue(field,a))===programReviewKey(cellValue(field,b));
     const locked={};
+    const isProtectedSession=(day,week)=>week<boundary.firstWeek||week>work||
+        (week===boundary.firstWeek&&boundary.protectedDayIds.includes(day.id));
     for(const [key,row] of slots){
         const {day,slot,id,nextId}=row,di=source.days.findIndex(d=>d.id===day.id),ci=indices[di],nextDay=candidate.days[ci];
         const def=map.get(nextId);
@@ -371,13 +373,16 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
                 locked[key][week][field]=clone(old[field]??null);
             }
             if(owners.rir)delete proposed.effortProfile;
-            future.nextWeekPrescriptions[key][week]=proposed;
+            future.nextWeekPrescriptions[key][week]=isProtectedSession(day,week)?clone(oldCells[key][week]):proposed;
         }
     }
-    // Repair the fresh locked layout before attaching any historical rows.
-    // This is the existing dose/capacity search, not a new allocator.
-    let generated=reconcileShellWeekDose(future,Object.values(EX_BY_ID)).program;
-    generated=enforceShellWeekCapacity(generated,Object.values(EX_BY_ID)).program;
+    // Repair the actual hybrid week: completed prescriptions contribute to
+    // volume and capacity but cannot donate or receive sets. Do not label
+    // historical engine-owned cells as manual merely to fence the repair.
+    const repairOptions={firstWeek:boundary.firstWeek,isLockedSet:(key,week)=>
+        isProtectedSession(slots.get(key).day,week)};
+    let generated=reconcileShellWeekDose(future,Object.values(EX_BY_ID),repairOptions).program;
+    generated=enforceShellWeekCapacity(generated,Object.values(EX_BY_ID),repairOptions).program;
     const upgraded={...clone(source),...generated,id:source.id,name:source.name,createdAt:source.createdAt,
         config:clone(settings.config),weeks:source.weeks,days:clone(source.days),custom:true,
         cycleId:source.cycleId,cycleIndex:source.cycleIndex,blockLabel:source.blockLabel,blockNote:source.blockNote};
@@ -389,8 +394,7 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
     for(const [key,row] of slots){
         const {day,slot,id,nextId}=row;
         for(let week=1;week<=total;week++){
-            const protectedSession=week<boundary.firstWeek||week>work||
-                (week===boundary.firstWeek&&boundary.protectedDayIds.includes(day.id));
+            const protectedSession=isProtectedSession(day,week);
             const raw=protectedSession?clone(oldCells[key][week]):clone(generated.nextWeekPrescriptions[key][week]);
             raw.rosterIdentity={schemaVersion:1,legacyId:id,exerciseId:nextId};
             // Identity-bearing local overrides already support week-owned
@@ -412,10 +416,13 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
     // workouts in its first partial week, against the same arbiter.
     for(let week=boundary.firstWeek;week<=work;week++){
         const snap=captureShellVolumeSnapshot(upgraded,week,Object.values(EX_BY_ID));
-        if(!snap||snap.missing||snap.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||
-            auditProgram({...upgraded.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},
-                request,{skipRecoveryRealization:true}).result!=='pass')
-            throw new Error('The remaining locked workout layout cannot pass the current programming audit for week '+week+'. Review the session limits or exercise selection before applying.');
+        const audit=snap&&!snap.missing?auditProgram({...upgraded.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},
+            request,{skipRecoveryRealization:true}):null;
+        if(!audit||snap.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||audit.result!=='pass'){
+            const codes=[...new Set((audit?.findings??[]).filter(f=>f.severity==='major'||f.severity==='critical').map(f=>f.code))];
+            throw new Error('The remaining locked workout layout cannot pass the current programming audit for week '+week+
+                (codes.length?' ('+codes.join(', ')+')':'')+'. Review the session limits or exercise selection before applying.');
+        }
     }
     if(programReviewKey(nextSessionCursor(upgraded,context.history))!==programReviewKey(nextSessionCursor(source,context.history)))
         throw new Error('The original workout calendar cannot safely continue.');

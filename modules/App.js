@@ -20500,7 +20500,7 @@ function App() {
         if(drafts[source.id] && !sameProgramContent(source,drafts[source.id])) return 'Save or discard your draft first.';
         if(program?.id===source.id && !sameProgramContent(source,program)) return 'Save or discard your current edits first.';
         if(source.engineSource!=='pursuit-next') return 'Previous-version program: requires a protected migration or an upgraded copy.';
-        if(source.config?.endless) return 'Endless Plan requires a reviewed continuation migration.';
+        if(source.config?.endless && (source.cycleId||source.config.deload!==true||history.some(h=>h.programId===source.id))) return 'Ongoing Endless Plan requires a protected wave-aware migration, or its recovery week is unavailable.';
         const owner=source.cycleId?cycles.find(c=>c.id===source.cycleId):null;
         if(source.cycleId && (!owner || owner.done || owner.blockIds[owner.activeBlock]!==source.id)){
             if(!owner||owner.done||source.cycleIndex<=owner.activeBlock)return 'Completed or archived block is preserved; upgrade a copy instead.';
@@ -20528,7 +20528,7 @@ function App() {
         const targetVersion=refresh.candidate.engineSourceVersion??refresh.candidate.nextEngine?.program?.engineVersion;
         const noChange=isRemainingRefreshNoop(source,refresh,after);
         if(after&&!noChange&&targetVersion!=null)after={...after,programmingRefresh:{targetVersion,firstWeek,scope:'remaining'}};
-        return {noChange,targetVersion,before:source,after:after??refresh.candidate,title:issuance.futurePreview?'Optimize future forecast':'Refresh remaining programming',label:'Before programming refresh',message:issuance.futurePreview?'Unissued forecast only. The cycle still adapts at transition using measured history and your saved preferences.':'Only unissued sessions are eligible. Completed sessions, manual prescriptions and the existing training schedule are protected.',remainingRefresh:refresh,readOnly:!after,readOnlyReason};
+        return {noChange,targetVersion,before:source,after:after??refresh.candidate,title:issuance.futurePreview?'Optimize future forecast':source.config?.endless?'Optimize continuous programming':'Refresh remaining programming',label:'Before programming refresh',message:issuance.futurePreview?'Unissued forecast only. The cycle still adapts at transition using measured history and your saved preferences.':source.config?.endless?'Review the unstarted continuous template. Manual prescriptions and the existing recovery week remain protected.':'Only unissued sessions are eligible. Completed sessions, manual prescriptions and the existing training schedule are protected.',remainingRefresh:refresh,readOnly:!after,readOnlyReason};
     };
     const previewRemainingProgramming = async () => {
         try {

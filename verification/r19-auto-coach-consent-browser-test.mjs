@@ -50,7 +50,11 @@ try{
    await page.waitForSelector('.wpb-tabbar [data-tab="plan"]',{visible:true});await page.click('[data-tab="plan"]');
    const opener=`[aria-label="Open cycle ${name}"]`;
    await page.waitForSelector(opener,{visible:true});await page.focus(opener);await page.keyboard.press('Enter');
-   await page.waitForSelector('.wpb-cycle-detail',{visible:true});
+   await page.waitForSelector('.wpb-cycle-detail [data-auto-coach-dashboard]',{visible:true});
+   const dashboard=await page.$eval('[data-auto-coach-dashboard]',el=>el.innerText);
+   assert.match(dashboard,/Your coaching strategy/);assert.match(dashboard,/Training roadmap/);assert.match(dashboard,/Next coaching review/i);
+   assert.ok(await page.$('[data-auto-coach-dashboard] section[aria-label="Next coaching review"]'),'Review panel retains its accessible name');
+   assert.ok(await page.$eval('[data-auto-coach-dashboard]',el=>el.scrollWidth<=el.clientWidth+1),'Coach dashboard stays within the phone viewport');
   };
   const openPrefs=async(queued=false)=>{await openCycle();await press('.wpb-cycle-detail',queued?'Edit scheduled Auto Coach preferences':'Edit Auto Coach preferences');await page.waitForSelector(dialog,{visible:true});};
   const setNext=async()=>{
@@ -62,13 +66,13 @@ try{
    // a cold reload, the current block and both reviewed transitions.
    const strengthSummary=dialog+' details:first-of-type summary';
    await page.click(strengthSummary);
-   const bench=dialog+' [aria-label="Bench press weekly exposures"]';
+   const bench=dialog+' [aria-label="Bench Press weekly exposures"]';
    if(!await page.$(bench)) await press(dialog,'Choose my lifts');
    await page.select(bench,'2');
-   await page.select(dialog+' [aria-label="Squat weekly exposures"]','2');
+   await page.select(dialog+' [aria-label="Back Squat weekly exposures"]','2');
    await page.select(dialog+' [aria-label="Secondary bench preference"]','paused_bench');
    await page.select(dialog+' [aria-label="Deadlift priority"]','excluded');
-   await page.select(dialog+' [aria-label="Overhead press priority"]','excluded');
+   await page.select(dialog+' [aria-label="Overhead Press priority"]','excluded');
    await page.click(strengthSummary);
   };
   const queued=async(expect)=>page.waitForFunction((key,id,expect)=>!!JSON.parse(localStorage.getItem(key)).cycles.find(c=>c.id===id).nextEngineCycle.pendingPreferences===expect,{},key,cycle.id,expect);
@@ -83,6 +87,7 @@ try{
   const before=await store();await page.click(dialog+' [aria-label="Close Auto Coach · next round"]');await page.waitForSelector(dialog,{hidden:true});
   assert.deepEqual(factual(await store()),factual(before),'cancel must not persist a preference');
   await openPrefs();await setNext();await press(dialog,'Save for next round');await queued(true);await page.waitForSelector(dialog,{hidden:true});
+  assert.match(await page.$eval('[data-auto-coach-dashboard]',el=>el.innerText),/Scheduled for next round/);
   let persisted=await store();assert.equal(persisted.cycles[0].nextEngineCycle.pendingPreferences.goal,'strength');assert.equal(persisted.cycles[0].nextEngineCycle.pendingPreferences.days,3);
   const expectedStrength={bench_press:{priority:'primary',frequency:2,secondaryExerciseId:'paused_bench'},back_squat:{priority:'primary',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}};
   assert.deepEqual(persisted.cycles[0].nextEngineCycle.pendingPreferences.strengthPreferences,expectedStrength);
@@ -90,8 +95,8 @@ try{
   await page.reload({waitUntil:'networkidle0'});await openPrefs(true);
   assert.equal(await page.$eval(dialog+' [aria-label="Training goal"]',e=>e.value),'strength');assert.equal(await page.$eval(dialog+' [aria-label="Days per week"]',e=>e.value),'3');
   await page.click(dialog+' details:first-of-type summary');
-  assert.equal(await page.$eval(dialog+' [aria-label="Bench press weekly exposures"]',e=>e.value),'2');
-  assert.equal(await page.$eval(dialog+' [aria-label="Squat weekly exposures"]',e=>e.value),'2');
+  assert.equal(await page.$eval(dialog+' [aria-label="Bench Press weekly exposures"]',e=>e.value),'2');
+  assert.equal(await page.$eval(dialog+' [aria-label="Back Squat weekly exposures"]',e=>e.value),'2');
   assert.equal(await page.$eval(dialog+' [aria-label="Secondary bench preference"]',e=>e.value),'paused_bench');
   assert.equal(await page.$eval(dialog+' [aria-label="Deadlift priority"]',e=>e.value),'excluded');
   await page.click(dialog+' details:first-of-type summary');

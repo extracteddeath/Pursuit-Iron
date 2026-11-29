@@ -84,7 +84,7 @@ for (const file of fs.readdirSync(path.join(root, 'verification'))) {
     write('verification/' + file, text);
     if (/-(test|matrix)\.mjs$/.test(file) || file === 'm198-creation-audit.mjs') suites.push(file);
 }
-write('scripts/audit.mjs', `import {execFileSync} from 'node:child_process';\nimport {fileURLToPath} from 'node:url';\nconst root=fileURLToPath(new URL('../',import.meta.url));\nconst suites=${JSON.stringify(suites.sort())};\nexecFileSync(process.execPath,['scripts/verify-snapshot.mjs','--runtime-only'],{cwd:root,stdio:'inherit'});\nfor(const suite of suites)execFileSync(process.execPath,['verification/'+suite],{cwd:root,stdio:'inherit'});\nconsole.log('PASS canonical standalone engine: '+suites.length+' semantic suites.');\n`);
+write('scripts/audit.mjs', `import {execFileSync} from 'node:child_process';\nimport {fileURLToPath} from 'node:url';\nconst root=fileURLToPath(new URL('../',import.meta.url));\nconst suites=${JSON.stringify(suites.sort())};\nexecFileSync(process.execPath,['scripts/verify-snapshot.mjs','--runtime-only'],{cwd:root,stdio:'inherit'});\nfor(const suite of suites)execFileSync(process.execPath,['verification/'+suite,'--standalone-engine-export'],{cwd:root,stdio:'inherit'});\nconsole.log('PASS canonical standalone engine: '+suites.length+' semantic suites.');\n`);
 copy('engine-lab/verify-snapshot.mjs', 'scripts/verify-snapshot.mjs');
 copy('engine-lab/example.mjs', 'examples/generate.mjs');
 copy('engine-lab/PACKAGE_README.md', 'README.md');

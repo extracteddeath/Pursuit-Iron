@@ -1,5 +1,6 @@
 // Canonical programs domain. Maintained production source; independent of React and browser APIs.
 import { remapNextShellRoster } from "../next-engine/app-shell-adapter.js";
+import { weekRosterEditAllowed } from '../next-engine/shell-projection.js';
 import { convertHistoryLoad, normalizeHistoryEntries, resolveHistoryDayIndex } from '../next-engine/history-contract.js';
 import { cycleBlockMetadata } from "../program-duration.js";
 import { LEGACY_EQUIP_IMPLIES, baseSetsFor, computeCell, isBarLike, movePattern, secondaryOf, weeksOf } from './records.js';
@@ -51,6 +52,7 @@ function programSavePlan(edited, saved, cycles, scope = "program") {
         const adapt = !!cycles.find(c => c.id === edited.cycleId)?.adaptExercises;
         candidates = [...candidates, ...propagateCycleEditsPure(edited, before, siblings, adapt)];
     }
+    if(candidates.some(after=>!weekRosterEditAllowed(saved.find(p=>p.id===after.id),after)))return [];
     return candidates.flatMap(after => {
         const prior = saved.find(p => p.id === after.id);
         return prior && !sameProgramContent(prior, after) ? [{ before: prior, after }] : [];

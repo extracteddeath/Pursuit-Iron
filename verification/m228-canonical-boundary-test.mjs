@@ -13,6 +13,34 @@ const baseline = process.env.ENGINE_BASELINE ? await import(pathToFileURL(path.r
 const create = Boolean(process.env.WRITE_ENGINE_GOLDEN);
 const expected = create ? [] : JSON.parse(fs.readFileSync(goldenFile));
 const actualRows = [];
+// Diagnostic only: compare with the exact base tree supplied by CI. This
+// does not replace the certified golden or weaken any assertion.
+const compareBase = process.env.ENGINE_COMPARE_BASE
+    ? await import(pathToFileURL(path.resolve(process.env.ENGINE_COMPARE_BASE,'modules/engine-api.js'))) : null;
+const baseCertified=compareBase ? JSON.parse(fs.readFileSync(path.resolve(process.env.ENGINE_COMPARE_BASE,
+    'verification/fixtures/engine-r11-reviewed-golden.json'),'utf8')) : null;
+// The R22 display-only correction is strictly limited to these three exact
+// session-name suffixes. Never normalize numerical or structural fields.
+const displayRenames={'back squat':'Back Squat','deadlift':'Deadlift','overhead press':'Overhead Press'};
+function reviewedDisplayChange(d) {
+    return /^\/sessions\/\d+\/name$/.test(d.path) && typeof d.before==='string' &&
+        Object.entries(displayRenames).some(([old,next])=>d.before.endsWith(' — '+old) &&
+            d.after===d.before.slice(0,-old.length)+next);
+}
+const project = (engine,p) => ({
+    sessions:p.nextEngine.program.sessions, weeks:p.nextWeekPrescriptions,
+    cells:p.days.flatMap(day=>day.exercises.flatMap((id,slot)=>[1,3,6].map(w=>engine.shell.computeCell(p,day,id,slot,w)))),
+    volume:engine.shell.weeklyVolume(p),weekPlan:engine.shell.buildWeekPlan(p)
+});
+function projectionDiff(before,after,at='',out=[]) {
+    if (Object.is(before,after)) return out;
+    if (before && after && typeof before==='object' && typeof after==='object' &&
+        Array.isArray(before)===Array.isArray(after)) {
+        for(const key of new Set([...Object.keys(before),...Object.keys(after)]))
+            projectionDiff(before[key],after[key],at+'/'+key,out);
+    } else out.push({path:at,before,after});
+    return out;
+}
 if (!create) {
     const ex = api.shell.EX_BY_ID['bb-bench'];
     api.shell.setLoadInc(7, 'kg');
@@ -39,6 +67,19 @@ try {
             weekPlan: engine.shell.buildWeekPlan(p)
         };
         const actual = { name: row.name ?? `${row.config.split}-${i}`, hash: hash(projection) };
+        if(compareBase && !create) {
+            const old=compareBase.generateNextProgramForShell({config:structuredClone(row.config),
+                legacyExercises:compareBase.shell.EXERCISES,seed:row.seed,makeId:()=>`golden-${i}`}).program;
+            const previous=project(compareBase,old);
+            const differences=projectionDiff(previous,projection);
+            console.log('BASE_GENERATION_COMPARISON '+JSON.stringify({index:i,name:actual.name,
+                baseHash:hash(previous),certifiedHash:baseCertified[i]?.hash,candidateHash:actual.hash,
+                baseMatchesCertified:hash(previous)===baseCertified[i]?.hash,
+                exactMatch:actual.hash===hash(previous),differenceCount:differences.length,
+                paths:differences.slice(0,40).map(d=>d.path),samples:differences.slice(0,12)}));
+            assert.equal(hash(previous),baseCertified[i]?.hash,'Exact base must match its own certified golden: '+actual.name);
+            assert.ok(differences.every(reviewedDisplayChange),'Unexpected training projection change: '+actual.name+' '+JSON.stringify(differences.slice(0,12)));
+        }
         if (create) expected.push(actual);
         else {
             actualRows.push(actual);

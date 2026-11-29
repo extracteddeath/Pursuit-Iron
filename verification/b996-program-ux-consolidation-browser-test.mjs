@@ -11,7 +11,7 @@ const fixture=[
 "import React from '/vendor/react.js';",
 "import {createRoot} from '/vendor/react-dom-client.js';",
 "import {Info} from 'lucide-react';",
-"import {ProgramSaveReview} from '/modules/program-review-surfaces.js';",
+"import {ProgramSaveReview,ProgramRevisionReview} from '/modules/program-review-surfaces.js';",
 "import {ProgramExerciseOptions} from '/modules/program-exercise-options.js';",
 "import {HistoryEditSheet} from '/modules/history-editor.js';",
 "import {ProgramReferenceSheet,ProgressionChoiceSheet,ProgressionCard} from '/modules/program-reference-surfaces.js';",
@@ -20,6 +20,8 @@ const fixture=[
 "function Demo(){const [sheet,setSheet]=React.useState('');const [expanded,setExpanded]=React.useState(false);",
 "return React.createElement('main',{className:'wpb'},",
 "React.createElement('button',{id:'open-review',onClick:()=>setSheet('review')},'Review changes'),",
+"React.createElement('button',{id:'open-refresh',onClick:()=>setSheet('refresh')},'Refresh programming'),",
+"React.createElement('button',{id:'open-refresh-readonly',onClick:()=>setSheet('refresh-readonly')},'Preview roster change'),",
 "React.createElement('button',{id:'open-exercise',onClick:()=>setSheet('exercise')},'Exercise options'),",
 "React.createElement('button',{id:'open-history',onClick:()=>setSheet('history')},'Edit history'),",
 "React.createElement('button',{id:'open-reference',onClick:()=>setSheet('reference')},'Program reference'),",
@@ -29,6 +31,7 @@ const fixture=[
 "React.createElement(ProgressionCard,{program:sampleProgram,open:true,onToggle:()=>{}}),",
 "sheet==='review'&&React.createElement(ProgramSaveReview,{program:{name:'Test',cycleId:null},changes:[],scope:'program',onScope:()=>{},",
 "conflicts:[],onConfirm:()=>{},onClose:()=>setSheet('')}),",
+"['refresh','refresh-readonly'].includes(sheet)&&React.createElement(ProgramRevisionReview,{review:{title:'Refresh remaining programming',message:'Manual prescriptions protected',readOnly:sheet==='refresh-readonly',readOnlyReason:'Roster change needs historical routing',remainingRefresh:{firstWeek:3,weeks:[{before:{week:3,sets:3,sessions:[]},after:{week:3,sets:4,sessions:[]},changes:[{kind:'changed',before:{name:'Bench Press',sets:3,reps:[8,10],rir:[2,2],restSeconds:120},after:{name:'Bench Press',sets:4,reps:[6,8],rir:[2,2],restSeconds:150}}]}]}},onClose:()=>setSheet(''),onApply:()=>{window.refreshApplied=true;setSheet('')}}),",
 "sheet==='exercise'&&React.createElement(ProgramExerciseOptions,{exercise:{name:'Bench Press',part:'chest',type:'compound'},primary:true,",
 "canRemove:true,canLink:false,linked:false,note:'',setup:null,onNote:()=>{},onSuperset:()=>{},onWhy:()=>{},onInfo:()=>{},",
 "onBan:()=>{},onRemove:()=>{},onClose:()=>setSheet('')}),",
@@ -82,6 +85,17 @@ try {
   assert.equal(await page.evaluate(()=>window.escapeBubbled),0,'background shortcuts cannot consume modal Escape');
   assert.equal(await page.$eval('#open-review',el=>el===document.activeElement),true,
     'review close restores trigger focus');
+  await page.click('#open-refresh-readonly');await page.waitForSelector('[data-program-review]');
+  assert.match(await page.$eval('[data-program-review]',el=>el.innerText),/Week 3/);
+  assert.match(await page.$eval('[data-program-review]',el=>el.innerText),/Roster change needs historical routing/);
+  assert.equal(await page.$('[data-apply-program-review]'),null);
+  await page.keyboard.press('Escape');await page.waitForSelector('[data-program-review]',{hidden:true});
+  await page.click('#open-refresh');await page.waitForSelector('[data-program-review]');
+  assert.match(await page.$eval('[data-program-review]',el=>el.innerText),/Bench Press/);
+  assert.match(await page.$eval('[data-program-review]',el=>el.innerText),/150s rest/);
+  assert.equal(await page.evaluate(()=>!!window.refreshApplied),false);
+  await page.click('[data-apply-program-review]');await page.waitForSelector('[data-program-review]',{hidden:true});
+  assert.equal(await page.evaluate(()=>!!window.refreshApplied),true);
   await page.click('#open-exercise');await page.waitForSelector('.wpb-exercise-options-sheet');
   await page.click('[data-exercise-action="remove"]');
   await page.waitForSelector('.wpb-exercise-options-confirm');

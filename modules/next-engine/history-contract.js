@@ -28,6 +28,13 @@ export function completedHistorySets(perf) {
 // All previous-workout surfaces use the same raw working-set position. A missing fourth
 // set has no counterpart; it must never borrow the third. Summary-only legacy saves are
 // explicitly lift references, and planned effort is never displayed as a reported result.
+// A current receipt explicitly identifies the performed engine exercise.
+// Legacy logs without a receipt retain their existing same-day fallback.
+// Never reinterpret an explicit different canonical identity as the new lift.
+export function historyExerciseMatches(perf, expectedId) {
+    const receipt=perf?.prescription;
+    return receipt?.schemaVersion !== 1 || (typeof expectedId === 'string' && receipt.exerciseId === expectedId);
+}
 export function previousWorkoutSet(perf, index) {
     if (!Number.isInteger(index) || index < 0) return null;
     const hasRows = Array.isArray(perf?.sets) && perf.sets.length > 0;

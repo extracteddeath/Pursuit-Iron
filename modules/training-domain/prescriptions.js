@@ -1,15 +1,15 @@
 import { workingSetRirRange, proposeStrengthSetScheme } from '../next-engine/realizer-prescriptions.js';
 import { LEGACY_MACHINE_ID, UNKNOWN_GYM_ID } from '../next-engine/machine-instances.js';
-import { canonicalRepRange, styleFor, engineWeekOneStyles } from '../next-engine/shell-projection.js';
+import { canonicalRepRange, styleFor, engineWeekOneStyles, shellDayForWeek, getNextShellCell } from '../next-engine/shell-projection.js';
 import { sessionPlanChange } from '../session-plan.js';
 import { loadingInventoryWithExerciseSteps, availableLoadAtOrBelow, resolveLoadingMode } from '../next-engine/loading.js';
 // Canonical prescriptions domain. Maintained production source; independent of React and browser APIs.
 import { EXERCISE_MAP as NEXT_EXERCISE_MAP } from "../next-engine/exercise-db.js";
 import { nextExerciseIdForShellExercise, resolveNextShellExerciseId, snapshotNextShellPrescription } from "../next-engine/app-shell-adapter.js";
-import { historyNumber, convertHistoryLoad, observedHistoryRIR, completedHistorySets, previousWorkoutSet, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, normalizeHistoryRevisions, validHistoryDate, resolveHistoryDayIndex, historyLoadReason } from '../next-engine/history-contract.js';
+import { historyNumber, convertHistoryLoad, observedHistoryRIR, completedHistorySets, previousWorkoutSet, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, normalizeHistoryRevisions, validHistoryDate, resolveHistoryDayIndex, historyLoadReason, historyExerciseMatches } from '../next-engine/history-contract.js';
 import { percentageProtocolFor, adaptPercentageSetBudget, deriveTieredLinearState } from '../next-engine/percentage-protocols.js';
 import { buildRuntimeSetTargets, customProgramProgressionStyle, techniqueProtocolFromCell, buildApprovedTopBackoffPreview, issuedMixedLoadReceipt } from "../next-engine/workout-runtime.js";
-import { nextWorkoutSuggestionForShell } from "../next-engine/workout-history-adapter.js";
+import { nextWorkoutSuggestionForShell, eligibleHistoryReference } from "../next-engine/workout-history-adapter.js";
 import { evaluateWorkoutProgression } from "../next-engine/performance.js";
 import { blockPhase, exerciseAt, cellRepRange, clamp, computeCell, effortBounds, isBarLike, isMachineLike, loadStep, loadStepIsUserSet, roundTo, secondaryOf, weeksOf } from './records.js';
 import { EXERCISES, EX_BY_ID } from './catalog.js';
@@ -520,6 +520,16 @@ function nextEngineStyleFor(program, ex, dayId, weekIndex) {
     const days = program.days || [];
     const order = dayId ? days.filter(d => d.id === dayId).concat(days.filter(d => d.id !== dayId)) : days;
     for (const d of order) {
+        const projected=shellDayForWeek(program,d,weekIndex);
+        // A revised exercise must use its actual week/slot prescription,
+        // never the historical movement at the same index.
+        if(projected?.executableWeekIndex!=null){
+            const slot=projected.exercises.indexOf(ex.id);
+            if(slot<0)continue;
+            const st=getNextShellCell(program,projected,slot,weekIndex)?.progressionStyle;
+            if(st&&st!=="auto")return st;
+            continue;
+        }
         const slot = (d.exercises || []).indexOf(ex.id);
         if (slot < 0)
             continue;
@@ -676,14 +686,22 @@ function dayPerfFor(day, perf, history, program = null) {
         });
         return best;
     };
-    day.exercises.forEach(id => {
+    day.exercises.forEach((id,slot) => {
+        const nextId = program?.engineSource === 'pursuit-next' ? resolveNextShellExerciseId(program,day,slot,EX_BY_ID[id]) : null;
+        const compatible = (pp,entry) => program?.engineSource !== 'pursuit-next' || (entry
+            ? eligibleHistoryReference(program,entry,id,nextId) : historyExerciseMatches(pp,nextId));
+        // A global performance cache is reference-only. Do not resurrect an
+        // explicitly rejected roster record merely because its display ID matches.
+        const rejectedCache = pp => program?.engineSource === 'pursuit-next' && scopedHistory.some(h=>
+            h.issuedRoster!=null && h.perf?.[id] && !compatible(h.perf[id],h) &&
+            (h.perf[id]===pp || JSON.stringify(h.perf[id])===JSON.stringify(pp)));
         // Anchor the suggestion on the BEST of the last few comparable sessions OF THIS DAY. When the
         // program is known, program ownership and day migration both resolve through the canonical
         // provenance rules; another program/day can never become progression evidence by id collision.
         const recent = [];
         for (const h of scopedHistory) {
             const sameDay = program ? resolveHistoryDayIndex(program.days, h) === targetIndex : h.dayId === day.id;
-            if (sameDay && h.perf && h.perf[id] && h.perf[id].reps != null) {
+            if (sameDay && h.perf && h.perf[id] && h.perf[id].reps != null && compatible(h.perf[id],h)) {
                 recent.push(h.perf[id]);
                 if (recent.length >= 3)
                     break;
@@ -691,7 +709,7 @@ function dayPerfFor(day, perf, history, program = null) {
         }
         if (recent.length)
             out[id] = recent.reduce((a, b) => anchorE1(b) > anchorE1(a) ? b : a);
-        else if (perf && perf[id])
+        else if (perf && perf[id] && compatible(perf[id]) && !rejectedCache(perf[id]))
             out[id] = perf[id];
     });
     return out;
@@ -703,8 +721,7 @@ function engineSessionSuggestion(program, day, slot, dayPerf, unit, weekIndex, h
     // A converted/reference load or held per-set target can otherwise bypass snapping.
     const id = exerciseAt(program, day, slot, weekIndex), ex = EX_BY_ID[id];
     if (!ex) return null;
-    const effectiveDay = id === day.exercises[slot] ? day : { ...day,
-        exercises: day.exercises.map((current, index) => index === slot ? id : current) };
+    const effectiveDay = shellDayForWeek(program,day,weekIndex);
     const original = program?.custom === true && program?.engineSource !== "pursuit-next"
         ? customProgramSuggestion(program, day, slot, unit, weekIndex, history)
         : nextWorkoutSuggestionForShell(program, history || [], EXERCISES, effectiveDay, slot, weekIndex, unit);
@@ -1200,7 +1217,15 @@ function lastDayPerf(day, perf, history, program = null) {
     const out = {};
     const scopedHistory = program ? progressionHistoryForProgram(program, history) : (history || []);
     const targetIndex = program ? (program.days || []).findIndex(candidate => candidate?.id === day?.id) : -1;
-    for (const id of day.exercises) {
+    for (const [slot,id] of day.exercises.entries()) {
+        const nextId = program?.engineSource === 'pursuit-next' ? resolveNextShellExerciseId(program,day,slot,EX_BY_ID[id]) : null;
+        const compatible = (pp,entry) => program?.engineSource !== 'pursuit-next' || (entry
+            ? eligibleHistoryReference(program,entry,id,nextId) : historyExerciseMatches(pp,nextId));
+        // A global performance cache is reference-only. Do not resurrect an
+        // explicitly rejected roster record merely because its display ID matches.
+        const rejectedCache = pp => program?.engineSource === 'pursuit-next' && scopedHistory.some(h=>
+            h.issuedRoster!=null && h.perf?.[id] && !compatible(h.perf[id],h) &&
+            (h.perf[id]===pp || JSON.stringify(h.perf[id])===JSON.stringify(pp)));
         if (program?.custom === true && program?.engineSource !== "pursuit-next") {
             const comparable = customExerciseHistory(program, day, id, history);
             if (comparable?.perf?.[id])
@@ -1209,18 +1234,19 @@ function lastDayPerf(day, perf, history, program = null) {
         }
         for (const h of scopedHistory) { // history is newest-first
             const sameDay = program ? resolveHistoryDayIndex(program.days, h) === targetIndex : h.dayId === day.id;
-            if (sameDay && h.perf?.[id] && h.perf[id].reps != null) {
+            if (sameDay && h.perf?.[id] && h.perf[id].reps != null && compatible(h.perf[id],h)) {
                 out[id] = h.perf[id];
                 break;
             }
         }
-        if (!out[id] && perf?.[id])
+        if (!out[id] && perf?.[id] && compatible(perf[id]) && !rejectedCache(perf[id]))
             out[id] = perf[id]; // no comparable history for this day → caller-provided reference only
     }
     return out;
 }
 
 function anchorPerfFor(program, day, perf, history, weekIndex) {
+    day=shellDayForWeek(program,day,weekIndex);
     const best = dayPerfFor(day, perf, history, program);
     if (!day || !Array.isArray(day.exercises))
         return best;
@@ -1275,7 +1301,7 @@ function prescribeSets(program, day, ex, slot, weekIndex, unit, sug, dayPerf, pe
     const knownLoads = priorUnit === unit ? completedHistorySets(sug?.last)
         .map(row => historyNumber(row.w)).filter(value => value > 0) : [];
     const targets = buildRuntimeSetTargets({
-        exerciseId: resolveNextShellExerciseId(program, day, slot, ex) || ex.id,
+        exerciseId: resolveNextShellExerciseId(program, shellDayForWeek(program,day,weekIndex), slot, ex) || ex.id,
         cell,
         workingLoad: percentage?.sets[0]?.weight ?? (estimateLoad || sug?.weight) ?? null,
         suggestedReps: sug?.target ?? null,
@@ -1431,7 +1457,7 @@ export function previewWorkoutTopBackoff({program,day,row,weekIndex,unit,occurre
                 ||String(s.weight)!==String(s.target.w)||String(s.reps)!==String(s.target.prefillReps);
         })) return null;
     const request=program.nextEngine.request;
-    const id=resolveNextShellExerciseId(program,day,row.slot,ex),def=NEXT_EXERCISE_MAP.get(id);
+    const id=resolveNextShellExerciseId(program,day,row.slot,ex,weekIndex),def=NEXT_EXERCISE_MAP.get(id);
     if (!def?.flags.compound||def.flags.bodyweight) return null;
     const baseReps=cellRepRange(cell,program,ex,row.slot===day.primaryIndex), baseRir=effortBounds(cell.rir);
     if (!Array.isArray(baseRir)||!baseRir.every(Number.isInteger)||baseRir[1]>5) return null;

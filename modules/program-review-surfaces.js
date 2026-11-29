@@ -2,7 +2,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo } from 'react';
 import { UiAction, UiSheetClose, UiSheetHeading } from './ui-primitives.js';
-import { fmtSets, programChangeLabels } from './engine-api.js';
+import { fmtSets, programChangeLabels, PROG_STYLES } from './engine-api.js';
 import { reviewProgramChanges } from './program-review.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
@@ -21,8 +21,35 @@ function ProgramChangeDetails({ changes, emptyText }) {
             !changes.count && _jsx('p', { children: emptyText })] });
 }
 
+// The remaining refresh uses exact week projections instead of showing a
+// regenerated Week 1 as if it had replaced completed training.
+function RemainingRefreshDetails({refresh}) {
+    const value = ex => ex ? `${ex.sets} × ${ex.reps.join('–')} · ${ex.rir.join('–')} RIR · ${ex.restSeconds}s rest${ex.technique ? ' · ' + ex.technique : ''}${ex.progressionStyle ? ' · ' + (PROG_STYLES[ex.progressionStyle] || ex.progressionStyle) : ''}` : 'Not scheduled';
+    return _jsxs("div",{className:"wpb-program-change-details",children:[
+        _jsx("p",{className:"wpb-program-review-status",children:refresh.mode==='manual_week'?`Week ${refresh.edit.week} only · other workouts protected`:`Weeks ${refresh.firstWeek}–${refresh.weeks.at(-1)?.before.week} · manual prescriptions protected`}),
+        refresh.historyContext&&_jsx("p",{className:"wpb-type-support-muted",children:refresh.historyContext.workoutCount===0?"No comparable completed workouts yet; this is a programming-only comparison.":refresh.historyContext.needsRecoveryReview?`${refresh.historyContext.workoutCount} measured workouts · recovery review recommended before optimization.`:`${refresh.historyContext.workoutCount} measured workouts · recovery assessment: ${refresh.historyContext.recoveryStatus.replaceAll("_"," ")}.`}),
+        refresh.preservedDeloadWeek!=null&&_jsx("p",{className:"wpb-type-support-muted",children:`Week ${refresh.preservedDeloadWeek} is your existing deload and stays unchanged.`}),
+        ...refresh.weeks.map(week=>_jsxs("details",{className:"wpb-save-review-details",open:refresh.mode==='manual_week'||week.before.week===refresh.firstWeek,children:[
+            _jsx("summary",{children:`Week ${week.before.week} · ${week.before.sets} → ${week.after.sets} sets · ${week.changes.length} exercise changes`}),
+            ...week.after.sessions.map(day=>{
+                const prior=week.before.sessions.find(d=>d.day===day.day);
+                return _jsx("p",{className:"wpb-type-support-muted",children:`${day.label}: ${Math.round(prior?.estimatedMinutes ?? 0)} → ${Math.round(day.estimatedMinutes)} min`},day.day);
+            }),
+            ...week.changes.map((change,i)=>_jsxs("article",{className:"wpb-program-review-row",children:[
+                _jsx("strong",{children:(change.after??change.before).name}),
+                _jsx("small",{children:`${change.kind==='added'?'Added':change.kind==='removed'?'Removed':'Updated'} · ${[...week.after.sessions,...week.before.sessions].find(d=>d.exercises.some(e=>e.key===(change.after??change.before).key))?.label??'Training day'}`}),
+                _jsx("div",{className:"wpb-program-review-columns",children:[
+                    _jsxs("div",{children:[_jsx("h4",{children:"Before"}),_jsx("p",{children:value(change.before)})]}),
+                    _jsxs("div",{children:[_jsx("h4",{children:"After"}),_jsx("p",{children:value(change.after)})]})]})
+            ]},i)),
+            !week.changes.length&&_jsx("p",{children:"No exercise or prescription changes."})
+        ]},week.before.week))
+    ]});
+}
+
 export function ProgramRevisionReview({ review, onApply, onClose }) {
-    const changes = useMemo(() => reviewProgramChanges(review.before, review.after), [review.before, review.after]);
+    const changes = useMemo(() => review.remainingRefresh ? null : reviewProgramChanges(review.before, review.after), [review]);
+    if (review.remainingRefresh) return _jsx(SessionChoiceDialog,{title:review.title,onClose,dismissible:!review.saving,className:"wpb-program-revision",footer:_jsxs("div",{className:"wpb-program-revision-footer",children:[_jsx(UiAction,{disabled:!!review.saving,onClick:onClose,children:"Keep current plan"}),!review.readOnly&&_jsx(UiAction,{variant:"primary",disabled:!!review.saving,onClick:onApply,"data-apply-program-review":true,children:review.saving?"Saving…":review.remainingRefresh.mode==='manual_week'?"Apply week targets":"Apply remaining changes"})]}),children:_jsxs("div",{"data-program-review":true,children:[_jsx("p",{className:"wpb-program-review-status",children:"Preview · nothing has changed"}),_jsx("p",{children:review.message}),review.saveError&&_jsx("p",{role:"alert",className:"wpb-program-review-status",children:review.saveError}),review.readOnly&&_jsx("p",{role:"status",className:"wpb-program-review-status",children:review.readOnlyReason}),_jsx(RemainingRefreshDetails,{refresh:review.remainingRefresh})]})});
     return _jsx(SessionChoiceDialog, { title: review.title, onClose, className: "wpb-program-revision", footer:
         _jsxs("div", { className: "wpb-program-revision-footer", children: [
             _jsx("button", { type: "button", onClick: onClose, className: "wpb-session-choice pressable", children: "Keep current plan" }),

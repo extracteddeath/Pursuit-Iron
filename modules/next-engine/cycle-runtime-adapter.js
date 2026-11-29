@@ -998,7 +998,7 @@ export function autoCoachNextRoundSettings(cycle) {
         throw new NextShellAdapterError('NEXT_AUTO_COACH_SETTINGS','This is not an Auto Coach cycle.');
     const cfg = snap.baseConfig;
     return clone(snap.pendingPreferences ?? {
-        goal:cfg.goal, days:Number(cfg.days), split:cfg.split, session:cfg.session,
+        goal:cfg.goal, days:Number(cfg.days), split:snap.autoCoach.splitPreference ?? cfg.split, session:cfg.session,
         focus:cfg.focus ?? (cfg.focusList ?? []).reduce((out,k)=>({...out,[k]:(out[k]??0)+1}),{}), reduce:cfg.reduce ?? [], strengthPreferences:cfg.strengthPreferences ?? null,
         adaptTrainingSplit:!!snap.adaptTrainingSplit
     });
@@ -1009,7 +1009,7 @@ function autoCoachEditedRequest(cycle, input, legacyExercises) {
     if (!input || typeof input!=='object' || Array.isArray(input)) invalid('Choose valid next-round settings.');
     const {goal,days,split,session,focus,reduce,strengthPreferences,adaptTrainingSplit}=input;
     if (!['hypertrophy','strength','both'].includes(goal) || !Number.isInteger(days) || days<2 || days>6
-        || !SUPPORTED_SPLIT_FAMILIES.includes(split) || !splitSupportsTrainingDays(split,days)
+        || (split!=='auto' && (!SUPPORTED_SPLIT_FAMILIES.includes(split) || !splitSupportsTrainingDays(split,days)))
         || !['s20','s40','s60','s90','s120','s120p'].includes(session) || typeof adaptTrainingSplit!=='boolean')
         invalid('Choose a compatible goal, weekly split, training frequency and session length.');
     if (!focus || typeof focus!=='object' || Array.isArray(focus) || Object.entries(focus).some(([k,v])=>!muscleId(k)||!Number.isInteger(v)||v<0||v>2)
@@ -1022,7 +1022,10 @@ function autoCoachEditedRequest(cycle, input, legacyExercises) {
     const config={...snap.baseConfig,...settings,focusList:Object.entries(settings.focus).flatMap(([k,v])=>Array(v).fill(k)),cycleAdaptSplit:adaptTrainingSplit};
     delete config.adaptTrainingSplit;
     if(!strengths) delete config.strengthPreferences;
-    const generated=shellConfigToNextRequest(config,[],legacyExercises,snap.baseRequest.seed);
+    // Automatic topology is a next-round choice, not a valid concrete
+    // engine split. Use the same feasible entry seed as fresh Auto Coach;
+    // the existing optimizer resolves it before any block is committed.
+    const generated=shellConfigToNextRequest(split==='auto'?{...config,split:'full_body'}:config,[],legacyExercises,snap.baseRequest.seed);
     // Reuse the saved physical equipment and all previous avoidance restrictions.
     // Only fields owned by the preference editor change; no load recalibration.
     const preferences={...snap.baseRequest.preferences,...generated.preferences};
@@ -1095,7 +1098,10 @@ function buildAutoCoachCycle(options, continuation = null) {
     const built = generateCycleCore({...options,...plan,config,adaptBetweenBlocks:true,
         adaptTrainingSplit:options.adaptTrainingSplit===true,selectEntrySplit,autoCoachMode:true},continuation);
     built.cycle.onComplete='loop';
-    built.cycle.nextEngineCycle.autoCoach={version:1,round,goal:config.goal};
+    // The realized split remains concrete in baseConfig and every issued
+    // block. Preserve the athlete's entry-split preference separately so
+    // another round can optimize again without changing a live schedule.
+    built.cycle.nextEngineCycle.autoCoach={version:1,round,goal:config.goal,splitPreference:selectEntrySplit?'auto':config.split};
     if(continuation) built.cycle.continuedFrom=continuation.cycle.id;
     return built;
 }
@@ -1150,7 +1156,10 @@ function generateCycleCore(options, continuation = null) {
     // remain immutable; the new entry receives a new program ID.
     let adaptedEntry = null;
     if (continuation) {
-        const sourceCycle={...continuation.cycle,nextEngineCycle:{...continuation.cycle.nextEngineCycle,baseRequest,baseConfig:options.config}};
+        const sourceCycle={...continuation.cycle,nextEngineCycle:{...continuation.cycle.nextEngineCycle,baseRequest,baseConfig:options.config,
+            // Selecting an automatic entry split grants permission for this
+            // entry optimization only; later blocks retain the user's toggle.
+            adaptTrainingSplit:!!(options.adaptTrainingSplit||options.selectEntrySplit)}};
         adaptedEntry=buildAdaptedBlock(continuation.current,sourceCycle,entrySpec.phase,entrySpec.weeks,entrySpec.label,continuation.analysis,options.legacyExercises,options.makeId,undefined,entrySpec);
     }
     const entrySelection = adaptedEntry ? {
@@ -1607,7 +1616,7 @@ export function advanceNextCycleForShell(options) {
     if ((!Number.isInteger(nextPlannedIndex) || nextPlannedIndex >= planned.length) && !autoCoach) {
         return { cycle: { ...cycle, done: true, completedAt: Date.now() }, analysis, insertedRecovery: false, done: true };
     }
-    const targetSpec = planned[nextPlannedIndex];
+    let targetSpec = planned[nextPlannedIndex];
     const fatigue = analysis.classification === 'fatigue_limited' || analysis.recovery.status === 'deload_recommended';
     if (fatigue && !isRecovery) {
         const recovery = buildAdaptedBlock(current, cycle, 'recovery', 1, 'Recovery', analysis, options.legacyExercises, options.makeId);
@@ -1634,6 +1643,10 @@ export function advanceNextCycleForShell(options) {
                 baseConfig:config,baseRequest:request,adaptTrainingSplit:settings.adaptTrainingSplit}};
         }
         const repeat=repeatCycleOptions(successorSource);
+        // A newly consented edit wins; otherwise carry the original entry
+        // policy across rounds. Older saves safely retain their concrete split.
+        repeat.config.split=cycle.nextEngineCycle.pendingPreferences?.split
+            ?? cycle.nextEngineCycle.autoCoach.splitPreference ?? repeat.config.split;
         const continued=buildAutoCoachCycle({...repeat,templateId:'auto_coach',legacyExercises:options.legacyExercises,
             makeId:options.makeId,seed:((Math.imul(cycle.seed??1,1664525)+1013904223)>>>0)||1}, {cycle:successorSource,current,analysis});
         const occupied=new Set([cycle.id,...cycle.blockIds,...options.history.map(e=>e.programId)]);
@@ -1649,10 +1662,30 @@ export function advanceNextCycleForShell(options) {
     const existingId = cycle.blockIds[targetMetaIndex];
     if (options.history.some(entry => entry?.programId === existingId))
         throw new NextShellAdapterError('NEXT_CYCLE_PREVIEW_HAS_HISTORY', 'The upcoming Next cycle preview already has workout history, so it cannot be replaced safely. Remove or preserve that premature history before advancing.');
+    // A peak is an optional expression of readiness, not a mandatory
+    // template milestone. Only Auto Coach may revise the unissued preview.
+    // Keep the calendar duration, selected lifts, goal and split policy;
+    // ordinary custom/fixed cycles retain their authored phase.
+    const deferPeak = autoCoach && targetSpec.phase==='peak' &&
+        analysis.recovery.status==='watch';
+    const phaseDecision = deferPeak ? {
+        plannedPhase:'peak',selectedPhase:'strength_accumulation',
+        reasonCode:'peak_deferred_recovery_watch',
+        rationale:'Recent recovery evidence warrants caution. Continue strength development instead of moving into a peak.',
+        recoveryStatus:analysis.recovery.status,workoutCount:analysis.workoutCount
+    } : null;
+    if(phaseDecision) targetSpec={...targetSpec,phase:phaseDecision.selectedPhase,label:'Strength development'};
     const adapted = buildAdaptedBlock(current, cycle, targetSpec.phase, targetSpec.weeks, targetSpec.label, analysis, options.legacyExercises, options.makeId, existingId, targetSpec);
+    if(phaseDecision) {
+        adapted.nextEngine.cycleTemplate.phaseDecision=phaseDecision;
+        adapted.blockNote=[phaseDecision.rationale,adapted.blockNote].filter(Boolean).join(' ');
+    }
     adapted.cycleIndex = targetMetaIndex;
     const blockMeta = cycle.blockMeta.map((m, i) => i === targetMetaIndex ? { ...m, preview: false, adaptedFrom: current.id,
+        ...(phaseDecision?{phase:targetSpec.phase,label:targetSpec.label,goal:phaseGoal(targetSpec.phase),note:phaseDecision.rationale,phaseDecision}:{}),
         split: adapted.config?.split || m.split, days: adapted.config?.days || m.days,
         splitDecision: adapted.nextEngine?.cycleTemplate?.splitDecision || m.splitDecision } : m);
-    return { cycle: { ...cycle, activeBlock: targetMetaIndex, blockMeta }, nextProgram: adapted, replaceProgramId: existingId, analysis, insertedRecovery: false, done: false };
+    const nextEngineCycle=phaseDecision?{...cycle.nextEngineCycle,
+        plannedBlocks:planned.map((spec,index)=>index===nextPlannedIndex?{...targetSpec}:spec)}:cycle.nextEngineCycle;
+    return { cycle: { ...cycle, activeBlock: targetMetaIndex, blockMeta, nextEngineCycle }, nextProgram: adapted, replaceProgramId: existingId, analysis, insertedRecovery: false, done: false };
 }

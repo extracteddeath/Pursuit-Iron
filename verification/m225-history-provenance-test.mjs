@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { historyNumber, normalizeHistoryEntries, normalizeHistoryRevisions, progressionExposureContext, resolveHistoryDayIndex } from '../modules/next-engine/history-contract.js';
+import { historyNumber, normalizeHistoryEntries, normalizeHistoryRevisions, progressionExposureContext, resolveHistoryDayIndex, historyExerciseMatches } from '../modules/next-engine/history-contract.js';
 import { deriveTieredLinearState } from '../modules/next-engine/percentage-protocols.js';
 import { evaluateWorkoutProgression } from '../modules/next-engine/performance.js';
-import { EXERCISES, EX_BY_ID, prescribeSets, sessionSuggestion, loggedWorkoutPerformance } from '../modules/engine-api.js';
+import { EXERCISES, EX_BY_ID, prescribeSets, sessionSuggestion, loggedWorkoutPerformance, dayPerfFor, lastDayPerf, snapshotNextShellPrescription } from '../modules/engine-api.js';
 
 import { generateNextProgramForShell } from '../modules/next-engine/app-shell-adapter.js';
 import { analyzeShellHistoryForNextEngine, nextWorkoutSuggestionForShell } from '../modules/next-engine/workout-history-adapter.js';
@@ -24,7 +24,7 @@ assert.match(shellHistoryAdapterSource, /function latestShellEntries\(/,
     'shell progression/reference lookup must share one canonical normalized-history pass');
 assert.doesNotMatch(shellHistoryAdapterSource, /latestComparableShellEntry|latestShellReferenceEntry/,
     'separate comparable/reference normalization paths must not return');
-assert.match(shellHistoryAdapterSource, /function latestShellEntries\(history, program, legacyId, day, normalizedHistory = null\)/,
+assert.match(shellHistoryAdapterSource, /function latestShellEntries\(history, program, legacyId, day, normalizedHistory = null, nextId\)/,
     'shell latest/reference selection must accept an already-normalized history context');
 assert.match(shellHistoryAdapterSource, /const normalizedHistory = normalizeHistoryEntries\(comparableHistory, program\.id\)/,
     'machine-scoped and legacy suggestions must normalize the SAME history set used for progression');
@@ -304,3 +304,186 @@ for (const program of [generated, custom]) for (const [flag, outcome] of flags) 
 }
 console.log(`PASS M225: malformed numeric/revision evidence, canonical adaptive/recovery/decision/shell revision ownership, ${checks} context/provenance routes, additive flags, actual generated/custom log roundtrips and immutable tiered replay.`);
 
+
+// A retained legacy display ID is not proof of a retained canonical lift.
+const currentReceipt=snapshotNextShellPrescription(generated,day,slot,ex,1);
+const differentId=generated.nextEngine.program.sessions.flatMap(s=>s.exercises).find(e=>e.exerciseId!==currentReceipt.exerciseId).exerciseId;
+const matching={...shellEdited,weekIndex:1,perf:{[id]:{...shellEdited.perf[id],prescription:currentReceipt}}};
+const mismatched={...shellStale,id:'different-canonical-lift',date:3_000_000,updatedAt:3_000_001,weekIndex:1,perf:{[id]:{...shellStale.perf[id],prescription:{...currentReceipt,exerciseId:differentId}}}};
+assert.equal(historyExerciseMatches(matching.perf[id],currentReceipt.exerciseId),true);
+assert.equal(historyExerciseMatches(mismatched.perf[id],currentReceipt.exerciseId),false);
+assert.equal(historyExerciseMatches(shellEdited.perf[id],currentReceipt.exerciseId),true);
+const evidenceBefore=JSON.stringify([matching,mismatched]);
+const scopedAdvice=nextWorkoutSuggestionForShell(generated,[matching,mismatched],EXERCISES,day,slot,1,'lb');
+assert.equal(scopedAdvice.last,matching.perf[id]);
+assert.equal(lastDayPerf(day,{},[matching,mismatched],generated)[id],matching.perf[id]);
+assert.equal(dayPerfFor(day,{},[matching,mismatched],generated)[id],matching.perf[id]);
+assert.equal(lastDayPerf(day,mismatched.perf,[mismatched],generated)[id],undefined);
+const mismatchAnalysis=analyzeShellHistoryForNextEngine(generated,[mismatched],EXERCISES);
+assert.equal(mismatchAnalysis.workouts.length,0,'Different canonical identity must not count as progression or recovery evidence for the new lift');
+assert.equal(JSON.stringify([matching,mismatched]),evidenceBefore);
+console.log('PASS receipt-backed canonical identity guard across progression, history anchors and Last');
+
+// Week-specific roster parity: alternating exercises must be logged and
+// audited under their actual identity, not the odd-week slot's identity.
+const {shellDayForWeek}=await import('../modules/next-engine/shell-projection.js');
+const {captureShellVolumeSnapshot}=await import('../modules/next-engine/volume-repair.js');
+const paired=structuredClone(generated), pairedDay=paired.days[0];
+const alternate=paired.days.slice(1).flatMap(d=>d.exercises).find(other=>!pairedDay.exercises.includes(other)&&EX_BY_ID[other]);
+assert.ok(alternate);
+paired.pairs={[`${pairedDay.id}:0`]:alternate};
+assert.equal(shellDayForWeek(paired,pairedDay,1),pairedDay);
+assert.equal(shellDayForWeek(paired,pairedDay,2).exercises[0],alternate);
+const oddReceipt=snapshotNextShellPrescription(paired,pairedDay,0,EX_BY_ID[id],1);
+const evenReceipt=snapshotNextShellPrescription(paired,pairedDay,0,EX_BY_ID[alternate],2);
+assert.ok(oddReceipt&&evenReceipt);
+assert.notEqual(oddReceipt.exerciseId,evenReceipt.exerciseId);
+const projected=captureShellVolumeSnapshot(paired,2,EXERCISES,pairedDay.id);
+assert.ok(!projected.missing);
+assert.equal(projected.sessions[0].exercises[0].shellId,alternate);
+assert.equal(projected.sessions[0].exercises[0].exerciseId,evenReceipt.exerciseId);
+const pairedEntry={id:'paired-week-2',programId:paired.id,dayId:pairedDay.id,weekIndex:2,date:2_000_000,unit:'lb',perf:{[alternate]:{weight:80,reps:10,prescription:evenReceipt,sets:[{w:80,r:10,rir:2,done:true}]}}};
+const pairedAnalysis=analyzeShellHistoryForNextEngine(paired,[pairedEntry],EXERCISES);
+assert.equal(pairedAnalysis.workouts.length,1);
+assert.equal(pairedAnalysis.workouts[0].performedSets[0].exerciseId,evenReceipt.exerciseId);
+assert.equal(nextWorkoutSuggestionForShell(paired,[pairedEntry],EXERCISES,pairedDay,0,2,'lb').last,pairedEntry.perf[alternate]);
+assert.equal(pairedDay.exercises[0],id);
+console.log('PASS week-specific alternating roster across projection, receipt, volume, history and suggestion');
+
+// A saved issued roster outlives the ordinary program revision journal.
+const {snapshotIssuedShellRoster}=await import('../modules/next-engine/shell-projection.js');
+const issuedRoster=snapshotIssuedShellRoster(paired,pairedDay,2,EX_BY_ID);
+assert.equal(issuedRoster.slots[0].legacyId,alternate);
+const revised=structuredClone(paired);
+delete revised.pairs;
+const archivedEntry=JSON.parse(JSON.stringify({...pairedEntry,issuedRoster}));
+const archiveBefore=JSON.stringify(archivedEntry);
+const replayed=analyzeShellHistoryForNextEngine(revised,[archivedEntry],EXERCISES);
+assert.equal(replayed.workouts.length,1);
+assert.equal(replayed.workouts[0].performedSets[0].exerciseId,evenReceipt.exerciseId);
+assert.equal(JSON.stringify(archivedEntry),archiveBefore);
+assert.equal(analyzeShellHistoryForNextEngine(revised,[{...archivedEntry,issuedRoster:{...issuedRoster,weekIndex:3}}],EXERCISES).workouts.length,0);
+assert.equal(analyzeShellHistoryForNextEngine(revised,[pairedEntry],EXERCISES).workouts.length,0);
+console.log('PASS durable issued roster reconstruction after a saved roster revision and cold JSON reload');
+
+// A corrupt issued target must not be repaired using the current program or
+// a valid per-exercise receipt: the authoritative roster itself is invalid.
+for (const bad of [{rir:'-1'}, {rir:'2-bad'}, {rir:'3-1'}, {rir:'11'},
+    {rir:[0,2,3]}, {rir:[null,2]}, {rest:-1}, {rest:''}, {rest:false}]) {
+    const corrupt=structuredClone(archivedEntry);
+    Object.assign(corrupt.issuedRoster.slots[0].prescription,bad);
+    const before=JSON.stringify(corrupt);
+    assert.equal(analyzeShellHistoryForNextEngine(revised,[corrupt],EXERCISES).workouts.length,0,
+        'reject malformed issued prescription: '+JSON.stringify(bad));
+    assert.equal(JSON.stringify(corrupt),before);
+}
+console.log('PASS malformed issued-roster effort and rest fail closed without changing archived evidence');
+
+// The archived movement no longer appears in the current opening roster.
+// Narrow the current roster deliberately to isolate the historical-only
+// identity: unperformed archived slots must not become coaching diagnoses.
+const archiveOnly=structuredClone(revised);
+archiveOnly.days=[{...archiveOnly.days[0],exercises:[id]}];
+const archivedDiagnosis=analyzeShellHistoryForNextEngine(archiveOnly,[archivedEntry],EXERCISES);
+assert.equal(archivedDiagnosis.workouts.length,1);
+assert.deepEqual(new Set(archivedDiagnosis.diagnoses.map(d=>d.exerciseId)),
+    new Set([oddReceipt.exerciseId,evenReceipt.exerciseId]));
+assert.equal(JSON.stringify(archivedEntry),archiveBefore);
+assert.deepEqual(analyzeShellHistoryForNextEngine(archiveOnly,[pairedEntry],EXERCISES).diagnoses.map(d=>d.exerciseId),
+    [oddReceipt.exerciseId]);
+console.log('PASS historical-only completed roster identity contributes to coaching diagnosis without phantom exposures');
+
+// The same provenance boundary protects numerical suggestions, including
+// receipt-free performance data with an explicit issued-roster identity.
+const validLoad=structuredClone(archivedEntry);
+delete validLoad.perf[alternate].prescription;
+assert.equal(nextWorkoutSuggestionForShell(paired,[validLoad],EXERCISES,pairedDay,0,2,'lb').last,validLoad.perf[alternate]);
+const wrongIdentity=structuredClone(validLoad);
+wrongIdentity.issuedRoster.slots[0].prescription.exerciseId=oddReceipt.exerciseId;
+assert.equal(nextWorkoutSuggestionForShell(paired,[wrongIdentity],EXERCISES,pairedDay,0,2,'lb'),null);
+const invalidLoad=structuredClone(archivedEntry);
+invalidLoad.issuedRoster.slots[0].prescription.rest=-1;
+assert.equal(nextWorkoutSuggestionForShell(paired,[invalidLoad],EXERCISES,pairedDay,0,2,'lb'),null);
+const wrongWeek=structuredClone(archivedEntry);
+wrongWeek.issuedRoster.weekIndex=3;
+assert.equal(nextWorkoutSuggestionForShell(paired,[wrongWeek],EXERCISES,pairedDay,0,2,'lb'),null);
+invalidLoad.id='corrupt-newer';invalidLoad.date+=86400000;
+assert.equal(nextWorkoutSuggestionForShell(paired,[validLoad,invalidLoad],EXERCISES,pairedDay,0,2,'lb').last,validLoad.perf[alternate],
+    'a corrupt newer workout must not mask the last verified load');
+console.log('PASS issued roster validates load-reference identity and rejects invalid fallback weights');
+
+// The visible Last and the anchor cache must respect the same issued roster
+// boundary as engine recommendations, including cached malformed evidence.
+const evenDay=shellDayForWeek(paired,pairedDay,2);
+assert.equal(lastDayPerf(evenDay,{},[validLoad,invalidLoad],paired)[alternate],validLoad.perf[alternate]);
+assert.equal(dayPerfFor(evenDay,{},[validLoad,invalidLoad],paired)[alternate],validLoad.perf[alternate]);
+assert.equal(lastDayPerf(evenDay,invalidLoad.perf,[invalidLoad],paired)[alternate],undefined);
+assert.equal(dayPerfFor(evenDay,invalidLoad.perf,[invalidLoad],paired)[alternate],undefined);
+assert.equal(lastDayPerf(evenDay,wrongIdentity.perf,[wrongIdentity],paired)[alternate],undefined);
+assert.equal(dayPerfFor(evenDay,wrongIdentity.perf,[wrongIdentity],paired)[alternate],undefined);
+console.log('PASS visible Last and historical anchors reject invalid issued-roster cache evidence');
+
+// Durable week identity is stored in the existing prescription cell, not in
+// the bounded layout undo journal or the alternating-pair map.
+const explicitWeek=structuredClone(revised);
+const explicitSlot=explicitWeek.days[0].id+':0';
+explicitWeek.nextWeekPrescriptions[explicitSlot][2].rosterIdentity={schemaVersion:1,legacyId:alternate,exerciseId:evenReceipt.exerciseId};
+const explicitDay=shellDayForWeek(explicitWeek,explicitWeek.days[0],2);
+assert.equal(explicitDay.exercises[0],alternate);
+assert.equal(shellDayForWeek(explicitWeek,explicitWeek.days[0],1).exercises[0],id);
+assert.equal(snapshotNextShellPrescription(explicitWeek,explicitWeek.days[0],0,EX_BY_ID[alternate],2).exerciseId,evenReceipt.exerciseId);
+const explicitView=captureShellVolumeSnapshot(explicitWeek,2,EXERCISES,explicitWeek.days[0].id);
+assert.equal(explicitView.sessions[0].exercises[0].exerciseId,evenReceipt.exerciseId);
+assert.equal(explicitView.sessions[0].exercises[0].shellId,alternate);
+const explicitReload=JSON.parse(JSON.stringify(explicitWeek));
+assert.equal(shellDayForWeek(explicitReload,explicitReload.days[0],2).exercises[0],alternate);
+assert.equal(analyzeShellHistoryForNextEngine(explicitReload,[pairedEntry],EXERCISES).workouts[0].performedSets[0].exerciseId,evenReceipt.exerciseId);
+const corruptIdentity=structuredClone(explicitReload);
+corruptIdentity.nextWeekPrescriptions[explicitSlot][2].rosterIdentity.exerciseId='not-in-catalog';
+assert.equal(snapshotNextShellPrescription(corruptIdentity,corruptIdentity.days[0],0,EX_BY_ID[alternate],2),null);
+assert.equal(captureShellVolumeSnapshot(corruptIdentity,2,EXERCISES,corruptIdentity.days[0].id).missing,true);
+console.log('PASS durable explicit week-cell identity across cold projection, receipt, volume and historical replay');
+
+
+// Variable-length projection foundation: an explicitly longer or shorter
+// week uses the same executable cells as summary, receipt and volume. The
+// authored day remains immutable. Refresh application is separately fenced
+// until all write-side layout and grouping rules are implemented.
+const {sessionPrescriptionRows,summarizeSession,daysInWeek,programPrescriptionIssues}=await import('../modules/engine-api.js');
+const {weekRosterSlotCount,getNextShellCell}=await import('../modules/next-engine/shell-projection.js');
+const resized=structuredClone(explicitReload),rd=resized.days[0];
+// Isolate a one-slot authored session deliberately; the generated fixture
+// above contains multiple exercises. Leave the original fixture intact.
+const generatedRoster=explicitReload.days[0].exercises.slice();
+assert.ok(generatedRoster.length>1);
+assert.equal(generatedRoster[0],id);
+rd.exercises=[id];
+rd.primaryIndex=0;
+const authoredBefore=JSON.stringify(resized.days);
+resized.nextWeekPrescriptions[explicitSlot][2].rosterLength=2;
+const appendedKey=rd.id+':1';
+const addedCell=structuredClone(resized.nextWeekPrescriptions[explicitSlot][2]);
+delete addedCell.rosterLength;
+addedCell.rosterIdentity={schemaVersion:1,legacyId:id,exerciseId:oddReceipt.exerciseId};
+resized.nextWeekPrescriptions[appendedKey]={...resized.nextWeekPrescriptions[appendedKey],2:addedCell};
+const coldResized=JSON.parse(JSON.stringify(resized));
+assert.equal(weekRosterSlotCount(coldResized,rd,2),2);
+assert.deepEqual(shellDayForWeek(coldResized,rd,2).exercises,[alternate,id]);
+assert.deepEqual(shellDayForWeek(coldResized,rd,1).exercises,[id]);
+assert.deepEqual(sessionPrescriptionRows(coldResized,rd,2).map(r=>r.id),[alternate,id]);
+assert.equal(summarizeSession(coldResized,rd,2).exCount,2);
+assert.equal(daysInWeek(coldResized,2).find(d=>d.id===rd.id).exercises.length,2);
+assert.equal(snapshotIssuedShellRoster(coldResized,rd,2,EX_BY_ID).slots.length,2);
+assert.equal(captureShellVolumeSnapshot(coldResized,2,EXERCISES,rd.id).sessions[0].exercises.length,2);
+coldResized.nextWeekPrescriptions[explicitSlot][2].rosterLength=1;
+assert.equal(shellDayForWeek(coldResized,rd,2).exercises.length,1);
+assert.equal(snapshotIssuedShellRoster(coldResized,rd,2,EX_BY_ID).slots.length,1);
+assert.equal(getNextShellCell(coldResized,rd,1,2),null);
+coldResized.nextWeekPrescriptions[explicitSlot][2].rosterLength=3;
+assert.equal(weekRosterSlotCount(coldResized,rd,2),null);
+assert.equal(snapshotIssuedShellRoster(coldResized,rd,2,EX_BY_ID),undefined);
+assert.equal(captureShellVolumeSnapshot(coldResized,2,EXERCISES,rd.id).missing,true);
+assert.equal(programPrescriptionIssues(coldResized,rd,2)[0].code,'invalid_roster');
+assert.equal(JSON.stringify(coldResized.days),authoredBefore);
+assert.deepEqual(explicitReload.days[0].exercises,generatedRoster);
+console.log('PASS variable-length weekly projection across summary, calendar, receipt and volume; incomplete roster fails closed');

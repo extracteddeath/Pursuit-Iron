@@ -87,8 +87,11 @@ function nextExerciseIdForShellExercise(exercise) {
     return match?.id ?? null;
 }
 
-function resolveNextShellExerciseId(program, day, slotIndex, legacyExercise) {
+function resolveNextShellExerciseId(program, day, slotIndex, legacyExercise, weekIndex = day?.executableWeekIndex) {
     const legacyId = String(day?.exercises?.[slotIndex] ?? '');
+    const identity=weekRosterIdentity(program,day,slotIndex,weekIndex);
+    if(identity!==undefined) return identity &&
+        identity.legacyId===String(legacyExercise?.id ?? legacyId) ? identity.exerciseId : null;
     const meta = program?.overrides?.[`${day?.id}:${slotIndex}`];
     if (meta?.nextExerciseId && meta.legacyExerciseId === legacyId)
         return String(meta.nextExerciseId);
@@ -100,6 +103,7 @@ function resolveNextShellExerciseId(program, day, slotIndex, legacyExercise) {
 
 function remapNextShellRoster(program, days, legacyExercises) {
     if (program?.engineSource !== 'pursuit-next') return { ...program, days };
+    if(hasExplicitWeekRoster(program))return program;
     const legacyMap = new Map(legacyExercises.map(ex => [ex.id, ex]));
     let next = { ...program, days };
     for (const day of days) {
@@ -281,11 +285,75 @@ function clearUserPrescriptionOverride(override, field) {
     return next;
 }
 
+// Explicit week identities live beside their executable prescriptions. A
+// malformed explicit identity fails closed; older saves continue to resolve
+// through the original slot and alternating-week rules.
+function weekRosterIdentity(program,day,slot,week) {
+    const cell=program?.nextWeekPrescriptions?.[`${day?.id}:${slot}`]?.[week];
+    if(!cell || !Object.prototype.hasOwnProperty.call(cell,'rosterIdentity')) return undefined;
+    const identity=cell.rosterIdentity;
+    return identity?.schemaVersion===1 && typeof identity.legacyId==='string' && identity.legacyId.length>0 &&
+        EXERCISE_MAP.has(identity.exerciseId) ? identity : null;
+}
+// The week cell is durable; neither a bounded undo journal nor an
+// exercise-wide cache may decide whether a revised roster exists.
+export function hasExplicitWeekRoster(program) {
+    return Object.values(program?.nextWeekPrescriptions??{}).some(weeks=>
+        Object.values(weeks??{}).some(cell=>Object.prototype.hasOwnProperty.call(cell??{},'rosterIdentity')));
+}
+// Existing whole-block editors cannot yet safely reindex historical slots.
+// Metadata-only edits are harmless; a reviewed remaining refresh or fenced
+// restore uses its existing separate transaction, not this legacy edit path.
+export function weekRosterEditAllowed(before,after) {
+    if(!hasExplicitWeekRoster(before))return true;
+    if(!after||before.id!==after.id)return false;
+    const strip=({name,description,folder,updatedAt,edited,...training})=>training;
+    return JSON.stringify(strip(before))===JSON.stringify(strip(after));
+}
+// Length belongs to the first prescription of the day/week. It is not a
+// second roster or a mutable layout journal. Explicit lengths require a
+// complete identity-bearing contiguous row; legacy days remain unchanged.
+export function weekRosterSlotCount(program,day,week) {
+    const first=program?.nextWeekPrescriptions?.[`${day?.id}:0`]?.[week];
+    if(!hasOwn(first??{},'rosterLength'))return undefined;
+    const count=first.rosterLength;
+    if(!Number.isInteger(count)||count<1||count>40)return null;
+    const identities=Array.from({length:count},(_,slot)=>weekRosterIdentity(program,day,slot,week));
+    // Workout history is keyed by legacy exercise ID and measured
+    // progression by canonical identity. Duplicate rows are ambiguous.
+    if(!identities.every(Boolean)||new Set(identities.map(x=>x.legacyId)).size!==count||
+        new Set(identities.map(x=>x.exerciseId)).size!==count)return null;
+    return count;
+}
+function authoredDayForWeek(program,day,week) {
+    // A previously projected day is a view, not the authored layout.
+    // Changing weeks must never retain added or removed slots from it.
+    return day?.executableWeekIndex!=null&&day.executableWeekIndex!==week
+        ? program?.days?.find(d=>d.id===day.id)??day : day;
+}
 function exerciseAt(program, day, slot, week) {
+    day=authoredDayForWeek(program,day,week);
+    const count=weekRosterSlotCount(program,day,week);
+    if(count===null||count!==undefined&&(slot<0||slot>=count))return undefined;
+    const identity=weekRosterIdentity(program,day,slot,week);
+    if(identity!==undefined)return identity?.legacyId;
     const alt = program?.pairs?.[`${day?.id}:${slot}`];
     if (!alt)
         return day?.exercises?.[slot];
     return (Math.max(1, week) % 2 === 0) ? alt : day?.exercises?.[slot];
+}
+
+// One roster projection for the existing week-alternating slots. Do not
+// mutate the authored day or copy prescription ownership into another slot.
+function shellDayForWeek(program, day, week) {
+    day=authoredDayForWeek(program,day,week);
+    if(!Array.isArray(day?.exercises))return day;
+    const count=weekRosterSlotCount(program,day,week);
+    if(count!==undefined)return {...day,exercises:count===null?[undefined]:Array.from({length:count},(_,slot)=>exerciseAt(program,day,slot,week)),executableWeekIndex:week};
+    const exercises=day.exercises.map((id,slot)=>exerciseAt(program,day,slot,week));
+    const explicit=day.exercises.some((_,slot)=>weekRosterIdentity(program,day,slot,week)!==undefined);
+    if(explicit)return {...day,exercises,executableWeekIndex:week};
+    return exercises.every((id,slot)=>id===day.exercises[slot])?day:{...day,exercises};
 }
 
 function styleFor(program, id) {
@@ -315,17 +383,35 @@ function engineWeekOneStyles(program, id) {
 function getNextShellCell(program, day, slotIndex, weekIndex) {
     if (program?.engineSource !== 'pursuit-next')
         return null;
+    const count=weekRosterSlotCount(program,day,weekIndex);
+    if(count===null||count!==undefined&&(slotIndex<0||slotIndex>=count))return null;
     const key = `${day?.id ?? ''}:${slotIndex}`;
     const cell = program?.nextWeekPrescriptions?.[key]?.[weekIndex];
     if (!cell)
         return null;
+    const identity=weekRosterIdentity(program,day,slotIndex,weekIndex);
+    if(identity===null)return null;
     // Engine-owned week snapshots remain canonical, but explicit user edits in the legacy shell must
     // still win. Bridge-created overrides intentionally contain metadata only in auto mode, so this
     // overlay cannot accidentally freeze week-1 sets/reps across the entire block.
-    const o = program?.overrides?.[key] ?? {};
+    const shared=program?.overrides?.[key] ?? {};
+    // A replacement cannot inherit the old movement's slot-specific manual
+    // values. Ownership follows a verified identity, not a position.
+    const o = identity && (shared.legacyExerciseId!==identity.legacyId ||
+        shared.nextExerciseId!==identity.exerciseId) ? {} : shared;
     const ownership = shellPrescriptionOwners(program, o);
+    const local=cell.weekOverride;
+    // Only an identity-bearing executable cell may own a week-specific
+    // manual edit. An invalid explicit local override must not leak to
+    // adjacent weeks or silently fall back to a different movement.
+    if(local!=null && (!identity || typeof local!=='object' || Array.isArray(local) ||
+        Object.keys(local).some(f=>!['sets','reps'].includes(f)) ||
+        (hasOwn(local,'sets')&&(!Number.isInteger(local.sets)||local.sets<1||local.sets>20)) ||
+        (hasOwn(local,'reps')&&!canonicalRepRange(local.reps))))return null;
+    for(const field of Object.keys(local??{}))ownership[field]='user';
     const ownedValue = (field, engineValue) => {
         const key = overrideKeyForField(field);
+        if(hasOwn(local??{},field))return local[field];
         return ownership[field] === 'user' && hasOwn(o, key) ? o[key] : engineValue;
     };
     /* One canonical scalar is returned to every consumer. If persisted shell state has an
@@ -351,7 +437,7 @@ function getNextShellCell(program, day, slotIndex, weekIndex) {
     // lift's saved slot/week method. Auto removes that choice and reveals the
     // existing slot/week schedule; it never deletes or rewrites the schedule.
     const exerciseStyle = styleFor(program, exerciseAt(program, day, slotIndex, weekIndex));
-    const slotStyle = program?.progStyle?.[key];
+    const slotStyle = identity && o!==shared ? undefined : program?.progStyle?.[key];
     const explicitStyle = exerciseStyle !== 'auto' ? exerciseStyle : slotStyle;
     if (explicitStyle && explicitStyle !== 'auto') ownership.progressionStyle = 'user';
     const progressionStyle = explicitStyle && explicitStyle !== 'auto'
@@ -365,13 +451,26 @@ function getNextShellCell(program, day, slotIndex, weekIndex) {
 }
 
 function snapshotNextShellPrescription(program, day, slotIndex, legacyExercise, weekIndex) {
+    day=shellDayForWeek(program,day,weekIndex);
     const cell = getNextShellCell(program, day, slotIndex, weekIndex);
     if (!cell || legacyExercise?.id !== day?.exercises?.[slotIndex]) return null;
-    const exerciseId = resolveNextShellExerciseId(program, day, slotIndex, legacyExercise);
+    const exerciseId = resolveNextShellExerciseId(program, day, slotIndex, legacyExercise,weekIndex);
     if (!exerciseId) return null;
     return { schemaVersion: 1, exerciseId, engineVersion: program.engineSourceVersion,
         ...Object.fromEntries(SHELL_PRESCRIPTION_FIELDS.map(field => [field, cell[field]])),
         ...(cell.effortProfile === 'progressive_rir_v1' ? {effortProfile:cell.effortProfile} : {}) };
+}
+
+// Persist the issued day independently of the bounded program undo journal.
+// The existing prescription snapshot is the sole authority for each slot.
+function snapshotIssuedShellRoster(program, day, weekIndex, legacyById) {
+    if(program?.engineSource!=='pursuit-next'||!day?.id||!Number.isInteger(weekIndex)||weekIndex<1)return undefined;
+    const projected=shellDayForWeek(program,day,weekIndex);
+    const slots=projected.exercises.map((legacyId,slot)=>({
+        legacyId,prescription:snapshotNextShellPrescription(program,projected,slot,legacyById[legacyId],weekIndex)
+    }));
+    if(!slots.length||slots.some(s=>!s.prescription))return undefined;
+    return {schemaVersion:1,programId:program.id,dayId:day.id,weekIndex,slots};
 }
 
 function cloneNextDayPrescriptions(store, fromDayId, toDayId) {
@@ -425,4 +524,4 @@ class NextShellAdapterError extends Error {
     constructor(code, message, recovery) { super(message); this.name = 'NextShellAdapterError'; this.code = code; this.recovery = recovery; }
 }
 
-export { exerciseAt, styleFor, engineWeekOneStyles, EXPLICIT_EXERCISE_ALIASES, NextShellAdapterError, SHELL_PRESCRIPTION_FIELDS, canonicalRepRange, canonicalShellSetCount, clearUserPrescriptionOverride, cloneNextDayPrescriptions, getNextShellCell, hasOwn, immutableEngineSetCount, markUserPrescriptionOverride, nextExerciseIdForShellExercise, norm, overrideKeyForField, primaryPart, range, remapNextShellRoster, removeNextSlotPrescription, resolveLegacyExercise, resolveLegacyExerciseByIdentity, resolveNextShellExerciseId, shellPrescriptionFieldOwner, shellPrescriptionOwners, shellRange, snapshotNextShellPrescription, swapNextSlotPrescriptions };
+export { exerciseAt, shellDayForWeek, snapshotIssuedShellRoster, styleFor, engineWeekOneStyles, EXPLICIT_EXERCISE_ALIASES, NextShellAdapterError, SHELL_PRESCRIPTION_FIELDS, canonicalRepRange, canonicalShellSetCount, clearUserPrescriptionOverride, cloneNextDayPrescriptions, getNextShellCell, hasOwn, immutableEngineSetCount, markUserPrescriptionOverride, nextExerciseIdForShellExercise, norm, overrideKeyForField, primaryPart, range, remapNextShellRoster, removeNextSlotPrescription, resolveLegacyExercise, resolveLegacyExerciseByIdentity, resolveNextShellExerciseId, shellPrescriptionFieldOwner, shellPrescriptionOwners, shellRange, snapshotNextShellPrescription, swapNextSlotPrescriptions };

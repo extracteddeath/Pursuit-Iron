@@ -1,5 +1,6 @@
 import { createExerciseMap } from './exercise-db.js';
-import { getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
+import { progressionInstruction } from './progression-style.js';
+import { hasExplicitWeekRoster, shellDayForWeek, getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
 import { advancedTechniqueFromCell } from './workout-runtime.js';
 import { normalizeRequest, createMusclePrescriptions, strengthContinuityDose } from './prescription.js';
 import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicRegionMinimum, publicMevInternalSafetyCeiling, publicRegionContribution, publicMevLedger, strengthRegionalCarryoverTarget } from './public-mev.js';
@@ -44,6 +45,7 @@ const snapshotContext = (program, legacyExercises) => {
 // volume audit and the displayed duration must not maintain different rest,
 // technique, or superset calculations.
 function projectShellSession(program, day, di, week, context) {
+    day=shellDayForWeek(program,day,week);
     const { exerciseMap, legacyMap } = context;
     let missing = false;
     const source = sessionForDay(program, day, di);
@@ -54,8 +56,11 @@ function projectShellSession(program, day, di, week, context) {
         const def = exerciseMap.get(exerciseId);
         const cell = getNextShellCell(program, day, slot, week);
         if (!def || !cell || !Number.isFinite(cell.sets)) { missing = true; return null; }
-        const original = source.exercises.find(e => e.exerciseId === exerciseId) ?? source.exercises[slot];
+        const canonical = source.exercises.find(e => e.exerciseId === exerciseId);
+        const original = canonical ?? (day.executableWeekIndex == null ? source.exercises[slot] : undefined);
         return { ...original, exerciseId, name: def.name, sets: cell.sets, role: cell.role,
+            progression: day.executableWeekIndex != null || !original?.progression
+                ? progressionInstruction(cell.progressionStyle) : original.progression,
             progressionStyle: cell.progressionStyle,
             progressionSelection: cell.ownership.progressionStyle === 'user'
                 ? { ...original?.progressionSelection, source: 'manual', confidence: 'high', reason: 'You selected this progression method.' }
@@ -203,9 +208,12 @@ function baseSessions(program, legacyExercises, snapshot = null) {
 export function captureShellBaseProgram(program, legacyExercises = []) {
     if (!program?.nextEngine?.program || !program.nextEngine.request) return null;
     const context = snapshotContext(program, legacyExercises);
-    const live = captureShellVolumeSnapshot(program, 1, legacyExercises, null, context);
+    // A revised block transitions from its final actual work roster, not
+    // the now-historical opening roster. Ordinary programs retain base dose.
+    const revised=hasExplicitWeekRoster(program);
+    const live = captureShellVolumeSnapshot(program, revised?workWeeks(program):1, legacyExercises, null, context);
     if (!live || live.missing) return null;
-    const sessions = baseSessions(program, legacyExercises, live);
+    const sessions = revised?live.sessions:baseSessions(program, legacyExercises, live);
     const request = context.request;
     const events = createTrainingSetEvents(sessions, request.customExercises);
     const projected = { ...program.nextEngine.program, sessions, events, muscleLedger: deriveMuscleLedger(events) };
@@ -420,6 +428,8 @@ export function reconcileLockedCycleWeekOverflows(program, legacyExercises = [])
  * rounded week. Moves keep the roster, protected strength work, explicit edits, phase methods,
  * regional and focused-muscle envelopes, and session clock. Lookup context is shared for the pass. */
 export function reconcileShellWeekDose(program, legacyExercises = [], options = {}) {
+    if(hasExplicitWeekRoster(program))return {program,after:auditShellVolume(program,legacyExercises),
+        timeIssues:[],changes:[],changed:false,status:'unable'};
     if (!program?.nextEngine?.program || !program.nextEngine.request || !Array.isArray(program.days))
         return { program, after: auditShellVolume(program, legacyExercises), timeIssues: [],
             changes: [], changed: false, status: 'unable' };
@@ -524,6 +534,7 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
 // Capacity is a hard constraint. Volume floors are guidance when the schedule cannot fit them.
 // Trim only engine-owned accessory sets; never shorten prescribed strength rest or overwrite edits.
 export function enforceShellWeekCapacity(program, legacyExercises = []) {
+    if(hasExplicitWeekRoster(program))return {program,changes:[]};
     let current = program;
     const changes = [];
     const context = snapshotContext(program, legacyExercises);
@@ -919,6 +930,9 @@ function attachRegionalDose(program, legacyExercises, changes) {
 export function repairShellVolume(program, legacyExercises = [], options = {}) {
     const preserveRoster = !!options.preserveRoster;
     const before = auditShellVolume(program, legacyExercises);
+    if(hasExplicitWeekRoster(program))
+        return {program,status:'unable',changed:false,before,after:before,
+            message:'Use Refresh remaining programming to protect the completed weeks of this revised plan.'};
     if (before.missing) return { program, status: 'unable', changed: false, before, after: before, message: 'Prescription data is incomplete. Rebuild this plan before fixing its volume.' };
     if (!before.issues.length && before.weeks.every(w => w.sessions.every(s => s.estimatedMinutes <= s.maxMinutes)))
         return { program, status: 'unchanged', changed: false, before, after: before, message: 'Weekly volume is already in range for this block.' };

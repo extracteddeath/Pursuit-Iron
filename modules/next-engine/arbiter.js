@@ -219,6 +219,13 @@ export function auditProgram(program, request, options) {
         else if (exposureSessions.length < row.count)
             findings.push({ code: 'LIFT_EXPOSURE_MISSING', severity: 'warning',
                 message: lift + ' misses optional strength practice (' + exposureSessions.length + '/' + row.count + ').' });
+        const variant=request.preferences?.preferredStrengthVariants?.[lift];
+        const requiredSecondary=selectedStrengthClaims.filter(c=>c.lift===lift&&c.role==='volume'&&c.required).length;
+        if(variant&&request.goal.explicitStrengthSelection===true&&requiredSecondary){
+            const actual=program.sessions.filter(s=>s.exercises.some(ex=>ex.role==='secondary_strength'&&ex.exerciseId===variant)).length;
+            if(actual<requiredSecondary) findings.push({code:'STRENGTH_VARIANT_MISSING',severity:'critical',
+                message:(exerciseMap.get(variant)?.name??variant)+' misses the requested secondary strength practice ('+actual+'/'+requiredSecondary+').'});
+        }
     }
     if (needsMixedStrengthPractice(program, request, exerciseMap))
         findings.push({code:'MIXED_STRENGTH_PRACTICE_MISSING',severity:'major',message:'The mixed-goal block contains no dedicated strength practice for a selected or inferred strength lift.'});

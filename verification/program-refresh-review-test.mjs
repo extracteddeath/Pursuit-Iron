@@ -1,0 +1,370 @@
+import assert from 'node:assert/strict';
+import { EXERCISES, generateNextProgramForShell, generateNextCycleForShell, queueAutoCoachNextRoundSettings,
+    autoCoachNextRoundSettings, cycleRoadmapForReview, compareProgramRefresh, previewStandaloneProgramRefresh,
+    markUserPrescriptionOverride, getNextShellCell, reviewRemainingProgramRefresh, remainingRefreshIsCurrent, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries } from '../modules/engine-api.js';
+import { config, ids, completedHistory, auditedAccessoryEdit } from './m265-generation-fixture.mjs';
+const options = { config, legacyExercises: EXERCISES, seed: 265265 };
+const original = generateNextProgramForShell({...options, makeId: ids('refresh-original')}).program;
+const key = original.days[0].id + ':0';
+const source = {...original, overrides:{...original.overrides,
+    [key]: markUserPrescriptionOverride(original.overrides[key], 'sets', 1)}};
+const frozen = JSON.stringify(source);
+const {candidate,review} = previewStandaloneProgramRefresh({source,sourceWeek:1,
+    legacyExercises:EXERCISES,seed:265265,makeId:ids('refresh-candidate')});
+assert.equal(JSON.stringify(source),frozen);
+assert.notEqual(candidate.id,source.id);
+assert.equal(review.reviewOnly,true);
+assert.equal(review.before.sets,review.before.sessions.reduce((n,d)=>n+d.sets,0));
+assert.ok(review.before.sessions[0].exercises[0].userOwnedFields.includes('sets'));
+assert.equal(review.before.sessions[0].exercises[0].sets,1);
+assert.ok(review.after.sessions.every(d=>Number.isFinite(d.estimatedMinutes)));
+assert.throws(()=>compareProgramRefresh({source,candidate:source,sourceWeek:1,legacyExercises:EXERCISES}));
+assert.throws(()=>compareProgramRefresh({source,candidate,sourceWeek:0,legacyExercises:EXERCISES}));
+assert.throws(()=>previewStandaloneProgramRefresh({source:{...source,cycleId:'linked'},sourceWeek:1,legacyExercises:EXERCISES}));
+const built = generateNextCycleForShell({...options,templateId:'auto_coach',makeId:ids('roadmap')});
+const cycle = queueAutoCoachNextRoundSettings(built.cycle,autoCoachNextRoundSettings(built.cycle),EXERCISES);
+const saved = JSON.stringify({cycle,blocks:built.blocks});
+const roadmap = cycleRoadmapForReview(cycle,built.blocks);
+assert.equal(roadmap.mode,'auto_coach');
+assert.equal(roadmap.round,1);
+assert.equal(roadmap.blocks[0].status,'current');
+assert.ok(roadmap.blocks.slice(1).every(b=>b.preview&&b.status==='preview'));
+assert.equal(roadmap.hasPendingPreferences,true);
+assert.deepEqual(roadmap.nextRoundSettings,cycle.nextEngineCycle.pendingPreferences);
+assert.equal(JSON.stringify({cycle,blocks:built.blocks}),saved);
+assert.throws(()=>cycleRoadmapForReview(cycle,built.blocks.slice(1)));
+console.log('PASS read-only roadmap and refresh review');
+
+const issued = {issuedWeeks:[1,2],inProgress:false};
+const history = [{id:'logged-week-2',programId:original.id,weekIndex:2}];
+const manual = {...original,overrides:{...original.overrides,
+    [key]:markUserPrescriptionOverride(original.overrides[key],'rest',
+        getNextShellCell(original,original.days[0],0,3).rest)}};
+const candidateBefore = JSON.stringify(candidate);
+const remaining = reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,
+    history,issuance:issued,legacyExercises:EXERCISES});
+assert.equal(remaining.scope,'remaining');
+assert.equal(remaining.protectManual,true);
+assert.equal(remaining.historyContext.workoutCount,0);
+assert.equal(remaining.historyContext.needsRecoveryReview,false);
+assert.deepEqual(remaining.weeks.map(w=>w.before.week),[3,4,5,6]);
+assert.equal(JSON.stringify(candidate),candidateBefore);
+assert.ok(remaining.weeks.every(w=>!w.changesUserOwnedFields));
+assert.ok(remaining.weeks.every(w=>w.after.sessions[0].exercises[0].userOwnedFields.includes('rest')));
+assert.equal(remainingRefreshIsCurrent(remaining,{source:manual,history,issuance:issued}),true);
+assert.equal(remainingRefreshIsCurrent(remaining,{source:manual,history:[...history,{id:'later',programId:manual.id,weekIndex:3}],issuance:issued}),false);
+assert.equal(remainingRefreshIsCurrent(remaining,{source:manual,history,issuance:{...issued,inProgress:true}}),false);
+for (const input of [
+    {firstWeek:2},
+    {issuance:{...issued,inProgress:true}},
+    {issuance:{...issued,issuedWeeks:[1,2,3]}},
+    {history:[...history,{programId:manual.id,weekIndex:3}]},
+    {history:[{programId:manual.id}]}
+]) assert.throws(()=>reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,history,
+    issuance:issued,legacyExercises:EXERCISES,...input}));
+console.log('PASS remaining refresh protection and freshness');
+
+const stage = stageRemainingRefreshRevision(remaining,{source:manual,history,issuance:issued,legacyExercises:EXERCISES});
+assert.equal(stage.id,manual.id);
+assert.deepEqual(stage.days,manual.days);
+assert.deepEqual(stage.overrides,manual.overrides);
+assert.deepEqual(stage.nextEngine,manual.nextEngine);
+for (const slot of Object.keys(manual.nextWeekPrescriptions))
+    for (const week of [1,2]) assert.deepEqual(stage.nextWeekPrescriptions[slot][week],manual.nextWeekPrescriptions[slot][week]);
+assert.throws(()=>stageRemainingRefreshRevision(remaining,{source:manual,history,issuance:{...issued,inProgress:true},legacyExercises:EXERCISES}));
+const tampered = {...remaining,candidate:{...remaining.candidate,name:'unreviewed change'}};
+assert.equal(remainingRefreshIsCurrent(tampered,{source:manual,history,issuance:issued}),false);
+assert.throws(()=>stageRemainingRefreshRevision(tampered,{source:manual,history,issuance:issued,legacyExercises:EXERCISES}));
+console.log('PASS same-roster revision staging, earlier weeks and candidate integrity');
+
+const partialDay=manual.days[0].id;
+const partialHistory=[...history,{id:'logged-week-3-first',programId:manual.id,weekIndex:3,dayId:partialDay}];
+const partialIssued={issuedWeeks:[1,2],issuedSessions:[{weekIndex:3,dayId:partialDay}],inProgress:false};
+const partial=reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,
+    history:partialHistory,issuance:partialIssued,legacyExercises:EXERCISES});
+const partialStage=stageRemainingRefreshRevision(partial,{source:manual,history:partialHistory,issuance:partialIssued,legacyExercises:EXERCISES});
+assert.deepEqual(partial.weeks[0].before.sessions[0],partial.weeks[0].after.sessions[0]);
+for(const slot of Object.keys(manual.nextWeekPrescriptions).filter(k=>k.startsWith(partialDay+':')))
+    assert.deepEqual(partialStage.nextWeekPrescriptions[slot][3],manual.nextWeekPrescriptions[slot][3]);
+assert.throws(()=>reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,
+    history:partialHistory,issuance:{...partialIssued,issuedSessions:[]},legacyExercises:EXERCISES}));
+const phaseSource=built.blocks[1];
+const phaseCandidate=generateNextProgramForShell({config:phaseSource.config,refreshSource:phaseSource,
+    legacyExercises:EXERCISES,seed:phaseSource.seed,makeId:ids('phase-refresh')}).program;
+assert.equal(phaseCandidate.nextEngine.program.phase,phaseSource.nextEngine.program.phase);
+assert.deepEqual(phaseCandidate.nextEngine.request.goal,phaseSource.nextEngine.request.goal);
+console.log('PASS partial-week protected session and saved-phase generation');
+
+const undoBoundary=refreshUndoBoundary(partial);
+assert.equal(refreshUndoAllowed(manual,undoBoundary,partialHistory,false),true);
+assert.equal(refreshUndoAllowed(manual,undoBoundary,partialHistory,true),false);
+assert.equal(refreshUndoAllowed(manual,undoBoundary,[...partialHistory,{programId:manual.id,weekIndex:3,dayId:manual.days[1].id}],false),false);
+assert.equal(refreshUndoAllowed(manual,undoBoundary,[...partialHistory,{programId:manual.id,weekIndex:4,dayId:manual.days[0].id}],false),false);
+const sameWeekBoundary={firstWeek:3,protectedDayIds:[manual.days[1].id]};
+const laterBoundary={firstWeek:4,protectedDayIds:[]};
+assert.deepEqual(combineRefreshUndoBoundaries([laterBoundary,undoBoundary]),undoBoundary);
+const redoBoundary=combineRefreshUndoBoundaries([laterBoundary,undoBoundary,sameWeekBoundary]);
+assert.deepEqual(redoBoundary,{firstWeek:3,protectedDayIds:[]});
+assert.equal(refreshUndoAllowed(manual,redoBoundary,partialHistory,false),false);
+assert.equal(refreshUndoAllowed(manual,redoBoundary,history,false),true);
+assert.equal(refreshUndoAllowed(manual,undoBoundary,[...history,{programId:manual.id,weekIndex:0}],false),false);
+assert.throws(()=>combineRefreshUndoBoundaries([]));
+console.log('PASS guarded refresh undo and combined redo boundary');
+
+for(const variant of ['barbell_bench','inc-bb-bench']){
+    const strengthConfig={...config,goal:'strength',equipment:[...new Set([...config.equipment,'inclinebench'])],
+        strengthPreferences:{bench_press:{priority:'primary',frequency:2,secondaryExerciseId:variant},
+            back_squat:{priority:'primary',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}};
+    const builtVariant=generateNextProgramForShell({config:strengthConfig,legacyExercises:EXERCISES,seed:265265,makeId:ids('press-'+variant)}).program;
+    const sessions=builtVariant.nextEngine.program.sessions;
+    assert.equal(sessions.filter(s=>s.exercises.some(e=>e.role==='secondary_strength'&&e.exerciseId===variant)).length,1);
+    assert.ok(!sessions.some(s=>s.exercises.some(e=>['primary_strength','secondary_strength'].includes(e.role)&&e.exerciseId==='barbell_ohp')));
+    assert.equal(builtVariant.nextEngine.request.goal.liftFrequency.bench_press,2);
+}
+console.log('PASS explicit flat and incline barbell secondary practice');
+
+// Authored deload remains a distinct, unchanged executable recovery week.
+const deloadConfig={...config,deload:true};
+const deloadSource=generateNextProgramForShell({...options,config:deloadConfig,makeId:ids('deload-source')}).program;
+const deloadCandidate=generateNextProgramForShell({...options,config:deloadConfig,refreshSource:deloadSource,seed:deloadSource.seed,makeId:ids('deload-candidate')}).program;
+const deloadIssuance={issuedWeeks:[],inProgress:false};
+const deloadReview=reviewRemainingProgramRefresh({source:deloadSource,candidate:deloadCandidate,firstWeek:1,history:[],issuance:deloadIssuance,legacyExercises:EXERCISES});
+assert.equal(deloadReview.preservedDeloadWeek,7);
+assert.deepEqual(deloadReview.weeks.map(w=>w.before.week),[1,2,3,4,5,6]);
+const deloadStaged=stageRemainingRefreshRevision(deloadReview,{source:deloadSource,history:[],issuance:deloadIssuance,legacyExercises:EXERCISES});
+for(const k of Object.keys(deloadSource.nextWeekPrescriptions))assert.deepEqual(deloadStaged.nextWeekPrescriptions[k][7],deloadSource.nextWeekPrescriptions[k][7]);
+assert.throws(()=>reviewRemainingProgramRefresh({source:deloadSource,candidate:deloadCandidate,firstWeek:7,history:[],issuance:deloadIssuance,legacyExercises:EXERCISES}));
+assert.throws(()=>reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,history:[{programId:manual.id,weekIndex:0}],issuance:issued,legacyExercises:EXERCISES}));
+console.log('PASS preserve authored deload and refuse invalid history week');
+
+// Use actual typed workout evidence for the recovery gate, not merely the
+// existence of historical rows or an athlete's current plan settings.
+const completed=completedHistory(original).filter(h=>h.weekIndex===1);
+const freshIssuance={issuedWeeks:[1],inProgress:false};
+const measuredRefresh=reviewRemainingProgramRefresh({source:original,candidate,firstWeek:2,history:completed,issuance:freshIssuance,legacyExercises:EXERCISES});
+assert.equal(measuredRefresh.historyContext.workoutCount,completed.length);
+const fatigueHistory=Array.from({length:5},(_,i)=>{
+    const e=structuredClone(completed[0]);e.id='refresh-fatigue-'+i;e.date+=i*86400000;e.updatedAt=e.date;
+    for(const lift of Object.values(e.perf)){lift.weight=140-i*10;lift.reps=1;for(const set of lift.sets){set.w=lift.weight;set.r=1;set.rir=0;set.rirReported=true;}}
+    return e;
+});
+const fatiguedRefresh=reviewRemainingProgramRefresh({source:original,candidate,firstWeek:2,history:fatigueHistory,issuance:freshIssuance,legacyExercises:EXERCISES});
+assert.equal(fatiguedRefresh.historyContext.needsRecoveryReview,true);
+assert.throws(()=>stageRemainingRefreshRevision(fatiguedRefresh,{source:original,history:fatigueHistory,issuance:freshIssuance,legacyExercises:EXERCISES}),/Review recovery/);
+console.log('PASS measured refresh recovery gate');
+
+// A started linked block uses the same staging authority as a standalone
+// program, but only with exact active-cycle ownership. No future preview or
+// archived predecessor can borrow that permission.
+const activeSource=built.blocks[0],activeCandidate={...structuredClone(activeSource),id:'active-refresh-candidate'};
+const activeHistory=completedHistory(activeSource).filter(h=>h.weekIndex===1);
+const activeIssuance={issuedWeeks:[1],issuedSessions:[],inProgress:false,cycle:built.cycle};
+const activeInput={source:activeSource,candidate:activeCandidate,firstWeek:2,history:activeHistory,issuance:activeIssuance,legacyExercises:EXERCISES};
+const activeBefore=JSON.stringify({activeSource,activeCandidate,activeHistory,activeIssuance});
+const activeReview=reviewRemainingProgramRefresh(activeInput);
+const activeStaged=stageRemainingRefreshRevision(activeReview,activeInput);
+assert.equal(activeStaged.id,activeSource.id);
+assert.equal(activeStaged.cycleId,built.cycle.id);
+assert.deepEqual(activeStaged.nextEngine,activeSource.nextEngine);
+assert.equal(JSON.stringify({activeSource,activeCandidate,activeHistory,activeIssuance}),activeBefore);
+for(const k of Object.keys(activeSource.nextWeekPrescriptions))
+    assert.deepEqual(activeStaged.nextWeekPrescriptions[k][1],activeSource.nextWeekPrescriptions[k][1]);
+for(const owner of [null,{...built.cycle,done:true},{...built.cycle,activeBlock:1},
+    {...built.cycle,id:'other-cycle'},{...built.cycle,blockMeta:[]}])
+    assert.throws(()=>reviewRemainingProgramRefresh({...activeInput,issuance:{...activeIssuance,cycle:owner}}),/active saved cycle/);
+assert.throws(()=>stageRemainingRefreshRevision(activeReview,{...activeInput,issuance:{...activeIssuance,cycle:{...built.cycle,activeBlock:1}}}),/stale/);
+console.log('PASS started active-cycle refresh ownership, preserved earlier prescriptions, and stale transition refusal');
+
+
+// Find an audited, user-edited accessory slot in the existing generated
+// active block. A refresh back to the independently generated roster must
+// keep its completed occurrence and the issued day of the partial week.
+const {EX_BY_ID,nextExerciseIdForShellExercise,captureShellVolumeSnapshot,repairShellVolume,parseStoredData,STORE_VERSION,computeCell}=await import('../modules/engine-api.js');
+const {shellDayForWeek,hasExplicitWeekRoster,weekRosterEditAllowed}=await import('../modules/next-engine/shell-projection.js');
+const {editedSource,changedDay,changedSlot,oldId,newId}=auditedAccessoryEdit(activeSource);
+const editedHistory=completedHistory(editedSource).filter(h=>h.weekIndex===1||h.weekIndex===2&&h.dayId===changedDay.id);
+const editedIssuance={issuedWeeks:[1],issuedSessions:[{weekIndex:2,dayId:changedDay.id}],inProgress:false,cycle:built.cycle};
+const rosterInput={source:editedSource,candidate:activeCandidate,firstWeek:2,history:editedHistory,issuance:editedIssuance,legacyExercises:EXERCISES};
+const editedBefore=JSON.stringify(rosterInput);
+const rosterReview=reviewRemainingProgramRefresh(rosterInput);
+const rosterStage=stageRemainingRefreshRevision(rosterReview,rosterInput);
+assert.equal(JSON.stringify(rosterInput),editedBefore);
+assert.equal(rosterStage.id,editedSource.id);assert.equal(rosterStage.cycleId,built.cycle.id);
+assert.deepEqual(rosterStage.days,editedSource.days);
+assert.deepEqual(rosterStage.overrides,editedSource.overrides);
+assert.deepEqual(rosterStage.nextEngine,editedSource.nextEngine);
+assert.ok(hasExplicitWeekRoster(rosterStage));
+assert.equal(shellDayForWeek(rosterStage,changedDay,1).exercises[changedSlot],oldId);
+assert.equal(shellDayForWeek(rosterStage,changedDay,2).exercises[changedSlot],oldId);
+assert.equal(shellDayForWeek(rosterStage,changedDay,3).exercises[changedSlot],newId);
+assert.equal(computeCell(rosterStage,changedDay,newId,changedSlot,3).sets,
+    getNextShellCell(activeCandidate,activeCandidate.days.find(d=>d.id===changedDay.id),changedSlot,3).sets);
+const restored=parseStoredData(JSON.stringify({v:STORE_VERSION,saved:[rosterStage,...built.blocks.slice(1)],cycles:[built.cycle],history:editedHistory,pinnedId:rosterStage.id}));
+const coldRoster=restored.saved.find(p=>p.id===rosterStage.id);
+assert.equal(shellDayForWeek(coldRoster,changedDay,1).exercises[changedSlot],oldId);
+assert.equal(shellDayForWeek(coldRoster,changedDay,3).exercises[changedSlot],newId);
+assert.deepEqual(restored.history,editedHistory);
+assert.equal(repairShellVolume(coldRoster,EXERCISES).changed,false);
+assert.equal(weekRosterEditAllowed(coldRoster,{...coldRoster,name:'Renamed'}),true);
+assert.equal(weekRosterEditAllowed(coldRoster,{...coldRoster,days:activeCandidate.days}),false);
+// These two application adapter checks require the app's session-tools
+// module, which is intentionally outside the canonical engine export.
+// The standalone runner supplies this explicit flag; full-repo contracts
+// must always import the adapter and execute both assertions.
+if(!process.argv.includes('--standalone-engine-export')){
+    const {beginWorkoutProgramSwap,withWorkoutProgramReview}=await import('../modules/session-tools.js');
+    assert.equal(beginWorkoutProgramSwap(coldRoster,restored.saved,changedDay.id,oldId,newId),null);
+    assert.throws(()=>withWorkoutProgramReview(coldRoster,{programId:coldRoster.id}),/week-specific/);
+    console.log('PASS application workout-edit fencing for revised roster');
+}else{
+    console.log('Standalone engine: application adapter assertions are covered by full-repository integration contracts.');
+}
+console.log('PASS started active-cycle fixed-slot roster refresh, partial-week protection, cold reload and edit/repair fencing');
+
+
+// Explicitly edit only a future, unissued week of a revised active block.
+// Select a safe rep/set adjustment by the same independent audit.
+const {reviewWeekPrescriptionEdit}=await import('../modules/engine-api.js');
+const weekEditIssuance={...editedIssuance,firstWeek:2};
+const weekEditBefore=JSON.stringify(coldRoster);
+let manualReview,manualInput;
+outer:for(const day of coldRoster.days)for(let slot=0;slot<day.exercises.length;slot++){
+    const week=3,legacyId=shellDayForWeek(coldRoster,day,week).exercises[slot],cell=getNextShellCell(coldRoster,day,slot,week);
+    if(!cell||cell.role!=='hypertrophy_isolation')continue;
+    const repPair=String(cell.reps).match(/\d+/g).map(Number);
+    for(const sets of [cell.sets-1,cell.sets+1]){
+        const edit={dayId:day.id,slot,week,legacyId,sets,reps:repPair};
+        const input={source:coldRoster,history:editedHistory,issuance:weekEditIssuance,legacyExercises:EXERCISES,edit};
+        try{manualReview=reviewWeekPrescriptionEdit(input);manualInput=input;break outer;}catch{}
+    }
+}
+assert.ok(manualReview,'fixture requires an audited single-week manual target adjustment');
+const manualStage=stageRemainingRefreshRevision(manualReview,manualInput),edit=manualInput.edit;
+const manualKey=edit.dayId+':'+edit.slot;
+assert.equal(JSON.stringify(coldRoster),weekEditBefore);
+assert.equal(getNextShellCell(manualStage,manualStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).sets,edit.sets);
+assert.equal(getNextShellCell(manualStage,manualStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).ownership.sets,'user');
+for(const [key,weeks] of Object.entries(coldRoster.nextWeekPrescriptions))for(const week of Object.keys(weeks))
+    if(key!==manualKey||Number(week)!==edit.week)assert.deepEqual(manualStage.nextWeekPrescriptions[key][week],weeks[week]);
+const manualCold=JSON.parse(JSON.stringify(manualStage));
+assert.equal(getNextShellCell(manualCold,manualCold.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).ownership.sets,'user');
+assert.throws(()=>reviewWeekPrescriptionEdit({...manualInput,edit:{...edit,week:1}}),/unissued/);
+assert.throws(()=>reviewWeekPrescriptionEdit({...manualInput,edit:{...edit,dayId:changedDay.id,week:2}}),/unissued/);
+assert.throws(()=>stageRemainingRefreshRevision(manualReview,{...manualInput,issuance:{...weekEditIssuance,inProgress:true}}),/stale/);
+const followUp=reviewRemainingProgramRefresh({...rosterInput,source:manualStage,issuance:weekEditIssuance});
+const followStage=stageRemainingRefreshRevision(followUp,{source:manualStage,history:editedHistory,issuance:weekEditIssuance,legacyExercises:EXERCISES});
+assert.equal(getNextShellCell(followStage,followStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).sets,edit.sets);
+assert.equal(getNextShellCell(followStage,followStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).ownership.sets,'user');
+console.log('PASS audited week-specific manual target edit, issuance refusal, cold ownership and subsequent optimization protection');
+
+
+// End-to-end revision staging for a longer executable roster followed by
+// contraction. Use a real generated program and independently audited
+// candidate, not a stubbed audit or fabricated successful result.
+const {snapshotIssuedShellRoster,weekRosterSlotCount}=await import('../modules/next-engine/shell-projection.js');
+const {sessionPrescriptionRows,summarizeSession,nextWorkoutSuggestionForShell,analyzeShellHistoryForNextEngine}=await import('../modules/engine-api.js');
+const resizedSource=generateNextProgramForShell({...options,config:{...config,noSupersets:true},makeId:ids('resize-source')}).program;
+const resizeHistory=completedHistory(resizedSource);
+let resizeInput,resizeReview,resizeDay,resizeAdded;
+let lastResizeError;
+resizeSearch:for(const day of resizedSource.days){
+    if(['ss','pairs','rounds','slotBias','autoBias','weekOff','progStyle'].some(f=>Object.keys(resizedSource[f]??{}).some(k=>k===day.id||k.startsWith(day.id+':'))))continue;
+    for(let slot=0;slot<day.exercises.length;slot++){
+        const old=EX_BY_ID[day.exercises[slot]],base=getNextShellCell(resizedSource,day,slot,1);
+        if(!old||base.role!=='hypertrophy_isolation'||base.tech)continue;
+        for(const alt of EXERCISES.filter(e=>e.part===old.part&&e.type===old.type&&!day.exercises.includes(e.id)).slice(0,20)){
+            const canonical=nextExerciseIdForShellExercise(alt);
+            if(!canonical||canonical===resizedSource.overrides[day.id+':'+slot]?.nextExerciseId)continue;
+            const candidate={...structuredClone(resizedSource),id:'resize-candidate'};
+            const n=day.exercises.length,addedKey=day.id+':'+n;
+            let valid=true;
+            for(let week=1;week<=candidate.config.weeks;week++){
+                const snap=captureShellVolumeSnapshot(resizedSource,week,EXERCISES,day.id);
+                const rows=snap?.sessions[0]?.exercises;
+                const raw=candidate.nextWeekPrescriptions[day.id+':'+slot][week];
+                if(!rows||rows.length!==n||raw.sets<2){valid=false;break;}
+                for(const row of rows){
+                    const c=candidate.nextWeekPrescriptions[day.id+':'+row.shellSlot][week];
+                    c.rosterIdentity={schemaVersion:1,legacyId:row.shellId,exerciseId:row.exerciseId};
+                    if(row.shellSlot===0)c.rosterLength=n+1;
+                }
+                raw.sets--;
+                const extra={...structuredClone(raw),sets:1,rosterIdentity:{schemaVersion:1,legacyId:alt.id,exerciseId:canonical}};
+                delete extra.rosterLength;
+                candidate.nextWeekPrescriptions[addedKey]={...candidate.nextWeekPrescriptions[addedKey],[week]:extra};
+            }
+            if(!valid)continue;
+            const history=resizeHistory.filter(h=>h.weekIndex===1||h.weekIndex===2&&h.dayId===day.id);
+            const issuance={issuedWeeks:[1],issuedSessions:[{weekIndex:2,dayId:day.id}],inProgress:false};
+            const input={source:resizedSource,candidate,firstWeek:2,history,issuance,legacyExercises:EXERCISES};
+            try{resizeReview=reviewRemainingProgramRefresh(input);resizeInput=input;resizeDay=day;resizeAdded=alt.id;break resizeSearch;}
+            catch(e){lastResizeError=e.message;}
+        }
+    }
+}
+assert.ok(resizeReview,'Requires an audited variable-length candidate: '+lastResizeError);
+const resizeBefore=JSON.stringify(resizeInput);
+const expanded=stageRemainingRefreshRevision(resizeReview,resizeInput);
+assert.equal(JSON.stringify(resizeInput),resizeBefore);
+assert.deepEqual(expanded.days,resizedSource.days);
+assert.deepEqual(expanded.nextEngine,resizedSource.nextEngine);
+const oldLength=resizeDay.exercises.length;
+for(const week of [1,2]){
+    assert.equal(shellDayForWeek(expanded,resizeDay,week).exercises.length,oldLength);
+    for(let slot=0;slot<oldLength;slot++)assert.deepEqual(expanded.nextWeekPrescriptions[resizeDay.id+':'+slot][week],resizedSource.nextWeekPrescriptions[resizeDay.id+':'+slot][week]);
+}
+const coldExpanded=JSON.parse(JSON.stringify(expanded));
+assert.equal(weekRosterSlotCount(coldExpanded,resizeDay,3),oldLength+1);
+assert.equal(shellDayForWeek(coldExpanded,resizeDay,3).exercises.at(-1),resizeAdded);
+assert.equal(sessionPrescriptionRows(coldExpanded,resizeDay,3).at(-1).id,resizeAdded);
+assert.equal(summarizeSession(coldExpanded,resizeDay,3).exCount,oldLength+1);
+const projectedExpanded=shellDayForWeek(coldExpanded,resizeDay,3);
+assert.deepEqual(shellDayForWeek(coldExpanded,projectedExpanded,1).exercises,resizeDay.exercises);
+assert.equal(sessionPrescriptionRows(coldExpanded,projectedExpanded,1).length,oldLength);
+const duplicateRoster=structuredClone(coldExpanded);
+const duplicateKey=resizeDay.id+':'+oldLength;
+duplicateRoster.nextWeekPrescriptions[duplicateKey][3].rosterIdentity=structuredClone(duplicateRoster.nextWeekPrescriptions[resizeDay.id+':0'][3].rosterIdentity);
+assert.equal(weekRosterSlotCount(duplicateRoster,resizeDay,3),null);
+assert.equal(snapshotIssuedShellRoster(duplicateRoster,resizeDay,3,EX_BY_ID),undefined);
+
+const expandedReceipt=snapshotIssuedShellRoster(coldExpanded,resizeDay,3,EX_BY_ID);
+assert.equal(expandedReceipt.slots.length,oldLength+1);
+assert.equal(expandedReceipt.slots.at(-1).legacyId,resizeAdded);
+// A real saved workout of the expanded session must remain replayable
+// after contraction; the later plan cannot borrow or erase that exposure.
+const extendedHistory=resizeHistory.filter(h=>h.weekIndex<=2);
+const perf=Object.fromEntries(expandedReceipt.slots.map(row=>{
+    const target=row.prescription, reps=Math.max(...String(target.reps).match(/\d+/g).map(Number));
+    return [row.legacyId,{weight:100,reps,prescription:target,sets:Array.from({length:target.sets},()=>({w:100,r:reps,rir:3,rirReported:true,done:true}))}];
+}));
+const entry={id:'expanded-workout',programId:coldExpanded.id,dayId:resizeDay.id,weekIndex:3,date:Date.now()-86400000,unit:'lb',perf,issuedRoster:expandedReceipt};
+extendedHistory.push(entry);
+const contraction={source:coldExpanded,candidate:{...structuredClone(resizedSource),id:'contract-candidate'},firstWeek:4,history:extendedHistory,
+    issuance:{issuedWeeks:[1,2,3],issuedSessions:[],inProgress:false},legacyExercises:EXERCISES};
+// Protect an explicit manual target on the appended row. A later
+// optimization cannot erase its identity merely to recover the old length.
+const addedCell=getNextShellCell(coldExpanded,resizeDay,oldLength,4);
+const bounds=String(addedCell.reps).match(/\d+/g).map(Number);
+const [lo,hi=lo]=bounds;
+let appendedManual;
+const manualIssuance={...contraction.issuance,firstWeek:4};
+const manualBase={source:coldExpanded,history:extendedHistory,issuance:manualIssuance,legacyExercises:EXERCISES};
+for(const reps of [[lo,Math.max(lo,hi-1)],[lo+1,Math.max(lo+1,hi)],[lo,hi+1]]){
+    const edit={dayId:resizeDay.id,slot:oldLength,week:4,legacyId:resizeAdded,sets:addedCell.sets,reps};
+    try{const review=reviewWeekPrescriptionEdit({...manualBase,edit});appendedManual=stageRemainingRefreshRevision(review,manualBase);break;}catch{}
+}
+assert.ok(appendedManual,'A resized appended exercise must support a valid manual target edit');
+assert.equal(getNextShellCell(appendedManual,resizeDay,oldLength,4).ownership.reps,'user');
+assert.throws(()=>reviewRemainingProgramRefresh({...contraction,source:appendedManual}),/removes a manually customized exercise/);
+assert.equal(shellDayForWeek(appendedManual,resizeDay,4).exercises.at(-1),resizeAdded);
+const contracted=stageRemainingRefreshRevision(reviewRemainingProgramRefresh(contraction),contraction);
+assert.equal(weekRosterSlotCount(contracted,resizeDay,4),oldLength);
+assert.equal(getNextShellCell(contracted,resizeDay,oldLength,4),null);
+assert.equal(shellDayForWeek(contracted,resizeDay,3).exercises.at(-1),resizeAdded);
+assert.deepEqual(snapshotIssuedShellRoster(contracted,resizeDay,3,EX_BY_ID),expandedReceipt);
+assert.equal(snapshotIssuedShellRoster(contracted,resizeDay,4,EX_BY_ID).slots.length,oldLength);
+const replay=analyzeShellHistoryForNextEngine(contracted,[entry],EXERCISES);
+assert.equal(replay.workouts.length,1);
+assert.ok(replay.workouts[0].performedSets.some(r=>r.exerciseId===expandedReceipt.slots.at(-1).prescription.exerciseId));
+assert.equal(nextWorkoutSuggestionForShell(contracted,[entry],EXERCISES,resizeDay,oldLength,3,'lb')?.last,entry.perf[resizeAdded]);
+console.log('PASS audited variable-length application, partial-week preservation, cold expansion, contraction and historical receipt/load replay');

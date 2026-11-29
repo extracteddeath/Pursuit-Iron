@@ -1,4 +1,4 @@
-import { computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit } from './engine-api.js';
+import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit } from './engine-api.js';
 
 // Reviews read the same week cells as Plan and Workout. The generated/repair result is retained
 // and applied verbatim; pressing Apply never rolls the generator a second time.
@@ -6,10 +6,12 @@ const clone = value => JSON.parse(JSON.stringify(value));
 export const programReviewKey = program => JSON.stringify(program);
 const text = value => Array.isArray(value) ? value.join('–') : String(value ?? '');
 const cellText = (program, day, slot, week) => {
-    const cell = computeCell(program, day, day.exercises[slot], slot, week);
+    const id=exerciseAt(program,day,slot,week);
+    const cell = computeCell(program, day, id, slot, week);
     if (!cell || cell.missing) return 'Prescription unavailable';
-    const style = cell.progressionStyle || program.progStyle?.[day.exercises[slot]];
-    return `${cell.sets} × ${text(cell.reps)} · ${text(cell.rir)} RIR`
+    const style = cell.progressionStyle || program.progStyle?.[id];
+    const identityLabel=id!==day.exercises[slot]?`${EX_BY_ID[id]?.name||id}: `:'';
+    return `${identityLabel}${cell.sets} × ${text(cell.reps)} · ${text(cell.rir)} RIR`
         + (cell.rest != null ? ` · ${cell.rest}s rest` : '')
         + (cell.tech ? ` · ${cell.tech}` : '')
         + (style ? ` · ${PROG_STYLES[style] || style}` : '')

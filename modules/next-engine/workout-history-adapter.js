@@ -1,5 +1,5 @@
 import { prescribedWorkingSetRir, validateMixedLoadReceipt, mixedLoadReceiptPreview, mixedLoadTraceMatches } from './realizer-prescriptions.js';
-import { canonicalRepRange, shellDayForWeek } from './shell-projection.js';
+import { canonicalRepRange, shellDayForWeek, savedExerciseIdentity } from './shell-projection.js';
 import { machineIdOfSet, historyForMachineRecommendation, LEGACY_MACHINE_ID, UNKNOWN_GYM_ID } from './machine-instances.js';
 import { historyNumber as numberOf, convertHistoryLoad as convertLoad, observedHistoryRIR, completedHistorySets, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, validHistoryDate, resolveHistoryDayIndex, historyLoadReason, historyExerciseMatches } from './history-contract.js';
 import { advanceCycleState, createInitialCycleState, startPhase } from './cycles.js';
@@ -79,7 +79,7 @@ function resolveDay(program, entry) {
 function resolveNextExerciseId(program, day, slot, sourceSession, legacyMap) {
     const legacy = legacyMap.get(String(day.exercises[slot]));
     const current = resolveNextShellExerciseId(program, day, slot, legacy);
-    if (current || day?.executableWeekIndex!=null) return current;
+    if (current || day?.executableWeekIndex!=null || legacy?.custom===true) return current;
     const nameKey = norm(legacy?.name || '');
     const exact = sourceSession.exercises.find(ex => norm(ex.name) === nameKey);
     if (exact)
@@ -146,7 +146,8 @@ export function validIssuedRoster(program, entry, dayId) {
         issued.slots.length>0 && issued.slots.every(row=>
             typeof row?.legacyId==='string' && row.legacyId.length>0 &&
             row.prescription?.schemaVersion===1 &&
-            EXERCISE_MAP.has(row.prescription.exerciseId) &&
+            savedExerciseIdentity(program,row.prescription.exerciseId) &&
+            (EXERCISE_MAP.has(row.prescription.exerciseId)||row.legacyId===row.prescription.exerciseId) &&
             !!canonicalRepRange(row.prescription.reps) &&
             Number.isInteger(row.prescription.sets) && row.prescription.sets>=1 && row.prescription.sets<=20 &&
             validIssuedRir(row.prescription.rir) && numberOf(row.prescription.rest)!==null &&

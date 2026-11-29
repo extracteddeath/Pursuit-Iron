@@ -1,4 +1,5 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds } from './engine-api.js';
+import { historyNumber } from './next-engine/history-contract.js';
 import { normalizeRequest } from './next-engine/prescription.js';
 import { auditProgram } from './next-engine/arbiter.js';
 
@@ -165,10 +166,10 @@ function referenceRows(source,copy,history){
             if(!prior.exercises.includes(id))continue;
             const canonical=nextExerciseIdForShellExercise(EX_BY_ID[id]);
             const entry=entries.slice().reverse().find(h=>h.dayId===prior.id&&historyExerciseMatches(h.perf?.[id],canonical)&&
-                completedHistorySets(h.perf?.[id]).some(set=>Number.isFinite(Number(set.w))&&Number(set.w)>0));
+                completedHistorySets(h.perf?.[id]).some(set=>historyNumber(set.w)>0));
             if(!entry)continue;
-            const sets=completedHistorySets(entry.perf[id]).filter(set=>Number.isFinite(Number(set.w))&&Number(set.w)>0)
-                .map(set=>({weight:Number(set.w),reps:Number(set.r)}));
+            const sets=completedHistorySets(entry.perf[id]).filter(set=>historyNumber(set.w)>0)
+                .map(set=>({weight:historyNumber(set.w),reps:historyNumber(set.r)}));
             rows.push({dayId:day.id,dayLabel:day.label,sourceDayId:prior.id,legacyId:id,name:EX_BY_ID[id].name,
                 historyEntryId:entry.id,unit:entry.unit,sets});
         }
@@ -239,7 +240,7 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
         JSON.stringify(source.config)!==JSON.stringify(candidate.config) ||
         candidate.days.length!==source.days.length || weeksOf(candidate)!==weeksOf(source))
         throw new Error('A separately identified passing candidate with the saved settings is required.');
-    const weekdayLayout=p=>Object.entries(p.schedule??{}).map(([weekday,id])=>[weekday,p.days.findIndex(d=>d.id===id)]);
+    const weekdayLayout=p=>Object.entries(p.schedule??{}).map(([weekday,id])=>[weekday,p.days.findIndex(d=>d.id===id)]).sort(([a],[b])=>a.localeCompare(b));
     if(Object.keys(source.schedule??{}).length && JSON.stringify(weekdayLayout(source))!==JSON.stringify(weekdayLayout(candidate)))
         throw new Error('The original weekday schedule needs a protected migration.');
     const authored=source.custom||Object.keys(source.overrides??{}).length||Object.keys(source.progStyle??{}).length;

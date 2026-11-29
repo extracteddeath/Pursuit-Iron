@@ -1432,3 +1432,28 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
         issuance:{...issuance,cycle:{...built.cycle,activeBlock:1}},history:[],legacyExercises:EXERCISES}));
     console.log('PASS current-engine refresh reconciles regenerated calendar rotation and unissued linked roster while retaining exact restrictions and owner');
 }
+
+{
+    const {rotatedGeneratedCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+    const {source,owner,programs,history}=rotatedGeneratedCycleFixture();
+    const frozen=JSON.stringify({source,owner,programs,history});
+    const items=[];
+    for(const p of programs){
+        const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:owner,
+            futurePreview:p.id!==source.id};
+        const candidate=generateNextProgramForShell({config:{...p.config,
+            ...(p.nextEngine.request.equipment?.loading?{loadingInventory:p.nextEngine.request.equipment.loading}:{})},
+            refreshSource:p,legacyExercises:EXERCISES,seed:p.seed,makeId:ids('rotated-cycle-upgrade-'+p.id)}).program;
+        const {refresh,staged}=reviewCompatibleProgramOptimization({source:p,candidate,firstWeek:1,
+            issuance,history,legacyExercises:EXERCISES});
+        assert.equal(staged.id,p.id);
+        assert.deepEqual(staged.schedule,p.schedule);
+        assert.deepEqual(staged.nextEngine.cycleTemplate,p.nextEngine.cycleTemplate);
+        assert.deepEqual(staged.nextEngine.cycleState,p.nextEngine.cycleState);
+        assert.deepEqual(staged.config,p.config);
+        items.push({id:p.id,name:p.name,reason:'',review:{remainingRefresh:refresh}});
+    }
+    assert.equal(cycleOptimizationGroupReason(owner,items,{reviewed:true}),'');
+    assert.equal(JSON.stringify({source,owner,programs,history}),frozen);
+    console.log('PASS advanced older generated powerbuilding cycle: actual independent regeneration on saved rotated weekdays for every block');
+}

@@ -22,7 +22,8 @@ import { ContextMenu } from './ui-menu.js';
 import { PinnedNoteEditor, SetupFieldsDisplay } from './exercise-notes.js';
 import { VolumeBars, VolumeRampTable } from './program-volume-surfaces.js';
 import { WeeklyScheduleSheet } from './program-schedule-sheet.js';
-import { ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, ProgrammingOptimizationReview } from './program-review-surfaces.js';
+import { buildOptimizationSelectionUnits, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, ProgrammingOptimizationReview } from './program-review-surfaces.js';
+import { AutoCoachRoundPreferences } from './auto-coach-surfaces.js';
 import { sessionLoadText, sessionTargetsText, PlanChangeBanner, HomeSessionOutline, SessionGamePlan, PlanChangesDialog } from './plan-session-surfaces.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { HomeWeekStrip, HomeRecapCard as WeeklyRecapCard } from './home-week.js';
@@ -73,7 +74,7 @@ import {
     programPrescriptionIssues, programSavePlan, projectNextTM, PV_PAD_TOP, RACK_PRESETS, rankSwapAlts,
     recommendedSplit, recommendNextSplitForShell, reconcilePendingRepTargets, REFERENCES,
     refreshPendingSetTargets, refusalFixes, RELEASE_DIAG_CAP, RELEASE_DIAG_FIELDS, RELEASE_DIAG_KEY,
-    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, cycleOptimizationGroupReason, reconcileOptimizedForecastTransition, reviewCompatibleProgramOptimization, endlessWaveBoundary, reviewWeekPrescriptionEdit, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
+    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, cycleOptimizationGroupReason, reconcileOptimizedForecastTransition, reviewCompatibleProgramOptimization, endlessWaveBoundary, reviewWeekPrescriptionEdit, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
     rmAt, rollbackLiveAutoregulation, roundTo, sameProgramContent, sanitizeRepsInput, sanitizeWeightInput,
     SCORE_PATTERN_LABEL, scoreAttribution, scoreLevelIdx, scoreTargetFor, scoreTo100, secondaryOf,
     SELF_TEST_FRAME_BUDGET_MS, SELF_TEST_HISTORY_LIMIT, SELF_TEST_SUPPORTED_ENGINES, SESSION_BOUNDS,
@@ -16957,7 +16958,7 @@ function StorageStatusCard() {
         _jsx("p", { className: "wpb-storage-description", children: state[2] }),
         message && _jsx("p", { role: "status", className: "wpb-storage-description", children: message })] });
 }
-const SettingsTitle = ({ children }) => _jsx("div", { className: "wpb-settings-title", role: "heading", "aria-level": 2, children: children });
+const SettingsTitle = ({ children }) => _jsx("div", { className: "wpb-settings-title", children: children, role: "heading", "aria-level": 2 });
 // Profile: the one screen that puts Level/XP, Strength Score, and every achievement together, rather
 // than having a lifter piece their standing together from three different corners of Progress.
 // Tap target for an achievement tile — a `title` tooltip is invisible on touch, so this is the only
@@ -17993,42 +17994,6 @@ function CycleBlockPreview({ program, previousProgram = null, initialWeek = 1, i
         onViewPlan && _jsx(UiAction, { onClick: onViewPlan, className: "wpb-cycle-wide-action", children: "View in Plan" })
     ] }) });
 }
-function AutoCoachRoundPreferences({cycle,onClose,onSave}) {
-    const [settings,setSettings]=useState(()=>autoCoachNextRoundSettings(cycle));
-    const [busy,setBusy]=useState(false), [error,setError]=useState("");
-    const lock=useRef(false);
-    const set=patch=>setSettings(prev=>({...prev,...patch}));
-    const field=(label,value,items,onChange)=>_jsxs("label",{className:"wpb-ui-stack",children:[label,_jsx(UiField,{as:"select","aria-label":label,value,onChange:e=>onChange(e.target.value),children:items.map(([v,t])=>_jsx("option",{value:v,children:t},v))})]});
-    const submit=async value=>{
-        if(lock.current)return;
-        lock.current=true;setBusy(true);setError("");
-        try{await onSave(cycle,value);onClose();}
-        catch(e){setError(e?.message||"Couldn't save the next-round preferences.");}
-        finally{lock.current=false;setBusy(false);}
-    };
-    const availableSplits=Object.entries(SPLITS).filter(([id])=>splitSupportsTrainingDays(id,settings.days));
-    const focusTotal=Object.values(settings.focus).reduce((a,b)=>a+b,0);
-    return _jsx(SessionChoiceDialog,{title:"Auto Coach · next round",onClose,dismissible:!busy,children:_jsxs("div",{className:"wpb-ui-stack",children:[
-        _jsx("p",{className:"wpb-type-support-muted",children:"Save preferences for the next round. Your current round, issued workouts, history and recovery stay intact. The coach will audit the new plan at rollover; if it cannot meet the constraints, nothing advances."}),
-        _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack",disabled:busy,children:[
-            _jsx("legend",{children:"Next-round preferences"}),
-            _jsx("h3",{children:"Training direction"}),
-            field("Training goal",settings.goal,[["hypertrophy","Hypertrophy"],["strength","Strength"],["both","Strength and size"]],goal=>set({goal})),
-            _jsx("h3",{children:"Availability and schedule"}),
-            field("Days per week",settings.days,[2,3,4,5,6].map(n=>[n,String(n)]),v=>{const days=Number(v);set({days,split:settings.split==="auto"||splitSupportsTrainingDays(settings.split,days)?settings.split:"auto"});}),
-            field("Weekly split",settings.split,[["auto","Coach selects"],...availableSplits.map(([id,row])=>[id,row.name])],split=>set({split})),
-            field("Session length",settings.session,SESSIONS.map(row=>[row.id,row.label]),session=>set({session})),
-            _jsx("h3",{children:"Adaptation permissions"}),
-            _jsxs("label",{children:[_jsx("input",{type:"checkbox",checked:settings.adaptTrainingSplit,onChange:e=>set({adaptTrainingSplit:e.target.checked})})," Allow split changes between future blocks"]}),
-            settings.split==="auto"&&_jsx("p",{className:"wpb-type-support-muted",children:"The next round starts with a coach-selected split. Between-block changes follow your separate setting."}),
-            _jsx("h3",{children:"Training priorities"}),
-            settings.goal!=="hypertrophy"&&_jsxs("details",{children:[_jsx(UiSummary,{children:"Strength priorities"}),_jsx(StepBody,{stepKey:"strengthPreferences",config:{...settings,strengthPreferences:settings.strengthPreferences||undefined},set})]}),
-            _jsxs("details",{children:[_jsx(UiSummary,{children:"Muscle focus"}),_jsx(StepBody,{stepKey:"focus",config:settings,set,focusTotal})]}),
-            _jsxs("details",{children:[_jsx(UiSummary,{children:"Muscles to reduce"}),_jsx(StepBody,{stepKey:"reduce",config:settings,set})]})]}),
-        error&&_jsx("p",{role:"alert",className:"wpb-build-alert",children:error}),
-        _jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>submit(settings),children:busy?"Saving…":"Save for next round"}),
-        cycle.nextEngineCycle.pendingPreferences&&_jsx(UiAction,{disabled:busy,onClick:()=>submit(null),children:"Clear scheduled changes"})]})});
-}
 // Auto Coach owns the presentation of continuous training. The underlying
 // cycle, history, transition and preference authorities remain shared.
 function AutoCoachControlCenter({cycle,current,next,progress,cycleInfo,saved,onOpenBlock,onPreferences,onAdvance,onOptimize}) {
@@ -18049,12 +18014,12 @@ function AutoCoachControlCenter({cycle,current,next,progress,cycleInfo,saved,onO
             _jsx("div",{role:"progressbar","aria-label":"Coaching round progress","aria-valuenow":progress.pct,"aria-valuemin":0,"aria-valuemax":100,className:"wpb-cycle-progress-track",children:_jsx("div",{className:"wpb-cycle-progress-fill",style:{width:`${progress.pct}%`}})}),
             _jsxs("div",{className:"wpb-cycle-stats",children:[_jsx("span",{children:`Week ${progress.curWeek} of ${progress.totalWeeks}`}),_jsx("span",{children:`${progress.sessions} sessions logged`})]})
         ]}),
-        !cycle.done&&_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Current coaching action",children:[
+        !cycle.done&&_jsxs("section",{className:"wpb-ui-stack","aria-label":"Current coaching action",children:[
             _jsx("h2",{children:"Your next action"}),
             _jsx("p",{children:activeCursor?.dayLabel?`${activeCursor.isDeload?"Deload":`Week ${activeCursor.weekIndex}`} · ${activeCursor.dayLabel}`:current?"Open the current block to review your training.":"Current workout not available"}),
             _jsx("p",{className:"wpb-type-support-muted",children:"Use the workout action below to review training before starting."})
         ]}),
-        _jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Coaching evidence",children:[
+        _jsxs("section",{className:"wpb-ui-stack","aria-label":"Coaching evidence",children:[
             _jsx("h2",{children:"What your coach knows"}),
             _jsx("p",{children:progress.sessions>0?`${progress.sessions} sessions logged in this round`:"No sessions logged in this round yet"}),
             _jsx("p",{className:"wpb-type-support-muted",children:"Performance and recovery are assessed when a transition proposal is prepared. A forecast is not a measured result."})
@@ -18141,7 +18106,7 @@ function CycleDetail({ cycle, saved = [], history = [], cycleInfo = null, onBack
                 _jsx(UiAction, { onClick: () => { setOptions(false); onUpgradeAdaptive(cycle.id); }, children: cycle.adaptExercises && cycle.adaptTrainingSplit ? "Refresh future blocks for this gym" : "Upgrade future blocks to adaptive" }),
             !cycle.done && _jsx(UiAction, { onClick: () => { setOptions(false); onAdvance(cycle); }, children: next ? `Complete block · advance to ${next.blockLabel || next.name}` : "Complete final block" }),
             _jsx(UiAction, { onClick: () => { setOptions(false); onDelete(cycle.id); }, style: { color: C.danger }, children: "Delete cycle" })] }) }),
-        preferencesOpen && _jsx(AutoCoachRoundPreferences,{cycle,onClose:()=>setPreferencesOpen(false),onSave:onAutoCoachSettings}),
+        preferencesOpen && _jsx(AutoCoachRoundPreferences,{cycle,onClose:()=>setPreferencesOpen(false),onSave:onAutoCoachSettings,StepBody}),
         _jsx(IconPickerSheet, { open: iconSheet, current: cycle.icon, currentColor: cycle.iconColor, title: "Cycle icon", onClose: () => setIconSheet(false), onPick: key => onSetIcon(cycle.id, { icon: key }), onPickColor: key => onSetIcon(cycle.id, { iconColor: key }) })] });
 }
 /* ===================== END-OF-BLOCK REVIEW =====================
@@ -20619,22 +20584,10 @@ function App() {
         const groups=cycles.filter(c=>!c.done&&Array.isArray(c.blockIds)&&(!ids||ids.length>1&&c.blockIds.every(id=>wanted.has(id))))
             .map(c=>({id:c.id,evidence:programReviewKey(c),required:c.blockIds.slice(c.activeBlock)}));
         const guarded=guardOptimizationGroups(items,groups);
-        // Selection is a presentation scope only. Active and future cycle blocks
-        // form one indivisible choice; completed/blocked rows are never selectable.
-        const groupIds=new Set(groups.flatMap(g=>g.required));
-        const eligibleIds=new Set(guarded.filter(item=>!item.reason).map(item=>item.id));
-        const selectionUnits=!ids?[
-            ...groups.filter(g=>g.required.length&&g.required.every(id=>eligibleIds.has(id))).map(g=>({key:'cycle:'+g.id,label:cycles.find(c=>c.id===g.id)?.name||'Training cycle',ids:g.required,cycle:true})),
-            ...guarded.filter(item=>eligibleIds.has(item.id)&&!groupIds.has(item.id)).map(item=>({key:'program:'+item.id,label:item.name,ids:[item.id]}))
-        ]:null;
+        const selectionUnits=ids?null:buildOptimizationSelectionUnits(guarded,groups,cycles);
         setOptimizationScope({items:guarded,groups,phase:'choose',selectionUnits,selectedUnitIds:selectionUnits?.map(unit=>unit.key)??null});
     };
-    const toggleOptimizationSelection = key => setOptimizationScope(scope=>{
-        if(!scope||scope.phase!=='choose'||!scope.selectionUnits?.some(unit=>unit.key===key))return scope;
-        const selected=new Set(scope.selectedUnitIds);
-        if(selected.has(key))selected.delete(key);else selected.add(key);
-        return {...scope,selectedUnitIds:[...selected]};
-    });
+    const toggleOptimizationSelection = key => setOptimizationScope(scope=>toggleOptimizationScopeSelection(scope,key));
     const previewOptimizationScope = async () => {
         if(!optimizationScope || optimizationScope.phase!=='choose' || cycleAdvanceFlight.current)return;
         const scope=optimizationScope;

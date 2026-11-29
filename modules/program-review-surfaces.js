@@ -148,6 +148,22 @@ function OptimizationOutcome({refresh}){
         _jsx("p",{className:"wpb-type-support-muted",children:"Later weeks and exact exercise targets are in the detailed review below."})
     ]});
 }
+// Derive presentation-only choices from already guarded candidates. A cycle
+// selection is indivisible; this never bypasses the preview or apply guards.
+export function buildOptimizationSelectionUnits(items,groups,cycles){
+    const groupIds=new Set(groups.flatMap(g=>g.required));
+    const eligibleIds=new Set(items.filter(item=>!item.reason).map(item=>item.id));
+    return [
+        ...groups.filter(g=>g.required.length&&g.required.every(id=>eligibleIds.has(id))).map(g=>({key:'cycle:'+g.id,label:cycles.find(c=>c.id===g.id)?.name||'Training cycle',ids:g.required,cycle:true})),
+        ...items.filter(item=>eligibleIds.has(item.id)&&!groupIds.has(item.id)).map(item=>({key:'program:'+item.id,label:item.name,ids:[item.id]}))
+    ];
+}
+export function toggleOptimizationScopeSelection(scope,key){
+    if(!scope||scope.phase!=='choose'||!scope.selectionUnits?.some(unit=>unit.key===key))return scope;
+    const selected=new Set(scope.selectedUnitIds);
+    if(selected.has(key))selected.delete(key);else selected.add(key);
+    return {...scope,selectedUnitIds:[...selected]};
+}
 export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,onSelection}) {
     const ready=scope.items.filter(i=>i.review&&!i.reason);
     const current=scope.items.filter(i=>i.review?.noChange&&!i.groupBlocked);

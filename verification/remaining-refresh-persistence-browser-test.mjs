@@ -351,7 +351,7 @@ try{
  await page.locator('[data-tab="plan"]').click();
  const clickLabel=async label=>{
    await page.waitForFunction(t=>[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()===t),{timeout:120000},label);
-   for(const b of await page.$('button'))if(await b.evaluate((el,t)=>el.getClientRects().length&&!el.disabled&&el.textContent.trim()===t,label)){await b.click();return;}
+   for(const b of await page.$$('button'))if(await b.evaluate((el,t)=>el.getClientRects().length&&!el.disabled&&el.textContent.trim()===t,label)){await b.click();return;}
    assert.fail('Missing button '+label);
  };
  const batchBefore=await store();

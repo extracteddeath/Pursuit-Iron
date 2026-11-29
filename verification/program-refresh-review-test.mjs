@@ -362,7 +362,7 @@ console.log('PASS measured transition retains manual forecast ownership, exact p
         for(const ex of oldSession.exercises){
             const match=newSession.exercises.find(e=>e.exerciseId===ex.exerciseId&&e.shellId===ex.shellId);
             if(!match)continue;
-            const key=ex.shellDayId+':'+ex.shellSlot;
+            const key=oldSession.shellDayId+':'+ex.shellSlot;
             const desired=match.prescription.restSeconds;
             const locked=structuredClone(forecast);
             locked.overrides[key]=markUserPrescriptionOverride(locked.overrides[key],'rest',desired);
@@ -370,7 +370,7 @@ console.log('PASS measured transition retains manual forecast ownership, exact p
             let reviewed;
             try{reviewed=reconcileOptimizedForecastTransition({cycle:owner,saved,history:observations,advanced:actual,legacyExercises:EXERCISES});}
             catch(err){if(!/protected forecast|training audit|manually customized|calendar|varies by week/.test(String(err.message)))throw err;continue;}
-            const targetDay=reviewed.nextProgram.days.find(d=>d.id===match.shellDayId);
+            const targetDay=reviewed.nextProgram.days.find(d=>d.id===newSession.shellDayId);
             for(let week=1;week<=locked.config.weeks;week++){
                 const cell=getNextShellCell(reviewed.nextProgram,targetDay,match.shellSlot,week);
                 assert.equal(cell.rest,desired);

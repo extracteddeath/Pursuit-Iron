@@ -7532,8 +7532,8 @@ background:var(--pi-color-card)!important;
 /* B908 / UI polish pass 03 — Cycle reading order and contained motion.
    Cohesion 14: one presentation owner for Cycle list/detail, rows and previews.
    Canonical cycle projections and callbacks remain in their existing components. */
-#root .wpb-cycle-header{display:flex;align-items:center;gap:10px;padding:12px 16px;min-width:0;flex-wrap:wrap;}
-#root .wpb-cycle-heading{flex:1 1 7rem;min-width:min(7rem,100%);margin:0;font-size:1.25rem;overflow-wrap:anywhere;}
+#root .wpb-cycle-header{display:flex;align-items:center;gap:8px;padding:12px;min-width:0;flex-wrap:wrap;}
+#root .wpb-cycle-heading{flex:1 1 7rem;min-width:min(7rem,100%);margin:0;font-size:clamp(1.125rem,5.8vw,1.25rem);overflow-wrap:anywhere;text-wrap:balance;}
 #root .wpb-cycle-header>.wpb-ui-action{font-size:.875rem;white-space:normal;}
 #root .wpb-cycle-title-icon{display:grid;place-items:center;width:44px;height:44px;flex-shrink:0;border-radius:16px;background:var(--wpb-theme-accent-dim);}
 #root .wpb-cycle-scroll{flex:1;overflow-y:auto;min-width:0;padding:8px 16px 28px;}

@@ -97,6 +97,13 @@ try{
         await page.goto('http://127.0.0.1:8800/',{waitUntil:'networkidle0'});
         await page.click('[data-tab="settings"]');
         await page.waitForSelector('.wpb-settings');
+        for(const [section,heading] of [['rest','Rest timer'],['reminders','Training reminders']]){
+          await page.select('.wpb-settings select[aria-label="Go to Settings section"]',section);
+          await page.waitForFunction(heading=>document.activeElement?.getAttribute('role')==='heading'&&document.activeElement.textContent===heading,{},heading);
+          assert.equal(await page.$eval('.wpb-settings select[aria-label="Go to Settings section"]',el=>el.value),'');
+        }
+        await page.screenshot({path:path.join(root,'verification/1223-settings-reminders-'+theme+'-'+width+'.png')});
+        await page.select('.wpb-settings select[aria-label="Go to Settings section"]','training');
         // Read the browser's actual accessibility names, including filled
         // fields: visual row captions and numeric placeholders are not names.
         const fieldName=async selector=>{

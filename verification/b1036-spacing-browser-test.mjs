@@ -37,6 +37,8 @@ try{
     const tab=async id=>{await page.click(`[data-tab="${id}"]`);await wait(700);};
     const ctx=JSON.stringify({width});
 
+    // The older custom plan must exercise the actual new upgrade notice, not an empty Home.
+    await page.waitForSelector('[data-testid="engine-upgrade-available"]',{visible:true,timeout:10000});
     // Home: every root card sits on the same 12px rhythm, and the hero's content shares the
     // 16px inset of the cards around it.
     const home=await page.evaluate(()=>{

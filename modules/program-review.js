@@ -1,6 +1,7 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds } from './engine-api.js';
 import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
+import { reviewCompatibleProgramOptimization } from './next-engine/program-refresh-review.js';
 import { nextSessionCursor } from './training-domain/programs.js';
 import { historyNumber } from './next-engine/history-contract.js';
 import { normalizeRequest } from './next-engine/prescription.js';
@@ -160,20 +161,21 @@ export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],dr
     return '';
 }
 
-function referenceRows(source,copy,history){
+function referenceRows(source,copy,history,legacyExercises=Object.values(EX_BY_ID)){
     const entries=knownSourceHistory(source,history)??[];
-    const rows=[],engineSource=source.engineSource==='pursuit-next';
+    const rows=[],engineSource=source.engineSource==='pursuit-next',byId=new Map(legacyExercises.map(ex=>[ex.id,ex]));
     copy.days.forEach((day,index)=>{
         const prior=engineSource?source.days.find(d=>d.id===day.id):source.days[index];
         if(!prior||prior.label!==day.label)return;
         const target=shellDayForWeek(copy,day,1);
         target.exercises.forEach((id,slot)=>{
-            const ex=EX_BY_ID[id];
+            const ex=byId.get(id);
             if(!ex||target.exercises.filter(x=>x===id).length!==1)return;
             const canonical=resolveNextShellExerciseId(copy,target,slot,ex,1);
-            if(!canonical||canonical!==nextExerciseIdForShellExercise(ex))return;
+            const customDef=ex.custom===true?copy.nextEngine?.request?.customExercises?.find(d=>d.id===id):null;
+            if(!canonical||(ex.custom===true?(!engineSource||canonical!==id||!customDef||programReviewKey(customDef)!==programReviewKey(source.nextEngine?.request?.customExercises?.find(d=>d.id===id))):canonical!==nextExerciseIdForShellExercise(ex)))return;
             const entry=entries.slice().reverse().find(h=>{
-                if(h.dayId!==prior.id||!eligibleHistoryReference(source,h,id,canonical))return false;
+                if(h.dayId!==prior.id||(customDef&&!h.issuedRoster)||!eligibleHistoryReference(source,h,id,canonical))return false;
                 const previous=engineSource?shellDayForWeek(source,prior,h.weekIndex):prior;
                 const oldSlot=previous.exercises.indexOf(id);
                 if(oldSlot<0||previous.exercises.lastIndexOf(id)!==oldSlot)return false;
@@ -184,17 +186,17 @@ function referenceRows(source,copy,history){
             const sets=completedHistorySets(entry.perf[id]).filter(set=>historyNumber(set.w)>0)
                 .map(set=>({weight:historyNumber(set.w),reps:historyNumber(set.r)}));
             rows.push({dayId:day.id,dayLabel:day.label,sourceDayId:prior.id,legacyId:id,name:ex.name,
-                exerciseId:canonical,historyEntryId:entry.id,unit:entry.unit,sets});
+                exerciseId:canonical,historyEntryId:entry.id,unit:entry.unit,sets,...(customDef?{customDefinitionEvidence:programReviewKey(customDef)}:{})});
         });
     });
     return rows;
 }
-function linkReviewedStartingReferences(source,copy,history){
-    const rows=referenceRows(source,copy,history);
+function linkReviewedStartingReferences(source,copy,history,legacyExercises){
+    const rows=referenceRows(source,copy,history,legacyExercises);
     // Only identity links are persisted. The runtime revalidates original
     // history and never credits copied data as measured progression.
-    copy.optimizedCopyOf.startingReferences=rows.map(({dayId,sourceDayId,legacyId,exerciseId,historyEntryId})=>
-        ({dayId,sourceDayId,legacyId,exerciseId,historyEntryId}));
+    copy.optimizedCopyOf.startingReferences=rows.map(({dayId,sourceDayId,legacyId,exerciseId,historyEntryId,customDefinitionEvidence})=>
+        ({dayId,sourceDayId,legacyId,exerciseId,historyEntryId,...(customDefinitionEvidence?{customDefinitionEvidence}:{})}));
     return rows;
 }
 function applyAuthoredCopyTargets(source,candidate){
@@ -456,17 +458,17 @@ export function savedCustomCatalogBlockReason(source,legacyExercises=Object.valu
         return 'The saved generation request or custom catalog cannot be verified.';
     }
 }
-export function completedOptimizationCopyBlockReason(source,context){
+export function completedOptimizationCopyBlockReason(source,context,legacyExercises=Object.values(EX_BY_ID)){
     if(!completedOptimizationSource(source,context))return 'A verified completed program or cycle block is required.';
     if(context.inProgress)return 'Finish or discard the workout in progress first.';
     if(context.drafts?.[source.id])return 'Save or discard the original draft first.';
     if(context.saved?.some(p=>p.optimizedCopyOf?.sourceId===source.id))return 'An optimized copy already exists in your library.';
-    if(source.config?.percentScheme||Object.keys(source.nextEngine.request.customExercises??{}).length)
-        return 'Percentage schemes or custom exercise catalogs need a separate protected migration.';
+    if(source.config?.percentScheme)return 'Percentage schemes need a separate protected migration.';
+    if(Object.keys(source.nextEngine.request.customExercises??{}).length)return savedCustomCatalogBlockReason(source,legacyExercises);
     return '';
 }
 export function reviewCompletedOptimizationCopy(source,candidate,context,legacyExercises){
-    const reason=completedOptimizationCopyBlockReason(source,context);
+    const reason=completedOptimizationCopyBlockReason(source,context,legacyExercises);
     if(reason)throw new Error(reason);
     if(!candidate?.id||candidate.id===source.id||context.saved?.some(p=>p.id===candidate.id))
         throw new Error('A new copy needs a separate program ID.');
@@ -476,13 +478,12 @@ export function reviewCompletedOptimizationCopy(source,candidate,context,legacyE
     delete detached.cycleId;delete detached.cycleIndex;delete detached.blockLabel;
     delete detached.layoutHistory;delete detached.programmingRefresh;delete detached.optimizedCopyOf;
     const input={source:detached,candidate,firstWeek:1,history:[],issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises};
-    const refresh=reviewRemainingProgramRefresh(input);
-    const staged=stageRemainingRefreshRevision(refresh,input);
+    const {refresh,staged}=reviewCompatibleProgramOptimization(input);
     const copy={...staged,id:candidate.id,name:(source.name||'Program')+' · Optimized copy',createdAt:candidate.createdAt,updatedAt:candidate.createdAt,
         nextEngine:{...staged.nextEngine,cycleState:clone(candidate.nextEngine.cycleState)},
         programmingRefresh:{targetVersion:candidate.engineSourceVersion,firstWeek:1,scope:'remaining'},
         optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??null,targetVersion:candidate.engineSourceVersion??null}};
-    const loadReferences=linkReviewedStartingReferences(source,copy,context.history);
+    const loadReferences=linkReviewedStartingReferences(source,copy,context.history,legacyExercises);
     return {sourceEvidence:programReviewKey(source),ownerEvidence:programReviewKey(context.cycles?.find(c=>c.id===source.cycleId)??null),
         historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
         generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),refresh,loadReferences};

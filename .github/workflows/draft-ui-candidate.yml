@@ -55,7 +55,7 @@ jobs:
   # Programming changes need the existing full audit groups before release
   # finalization, not merely the faster UI integration contracts.
   draft-programming-audits:
-    if: ${{ github.event.pull_request.draft && github.event.pull_request.number == 1215 }}
+    if: ${{ github.event.pull_request.draft && (github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -126,7 +126,7 @@ jobs:
     # A single release identity is generated ONLY after all seven Chromium
     # shards and the full integration source group pass on the same PR head.
     needs: [source-contracts, ui-browser, draft-programming-audits]
-    if: ${{ always() && !cancelled() && needs.source-contracts.result == 'success' && needs.ui-browser.result == 'success' && (github.event.pull_request.number != 1215 || needs.draft-programming-audits.result == 'success') && github.event.pull_request.draft && (github.event.pull_request.number == 414 || github.event.pull_request.number == 416 || github.event.pull_request.number == 420 || github.event.pull_request.number == 421 || github.event.pull_request.number == 422 || github.event.pull_request.number == 427 || github.event.pull_request.number == 430 || github.event.pull_request.number == 433 || github.event.pull_request.number == 434 || github.event.pull_request.number == 435 || github.event.pull_request.number == 438 || github.event.pull_request.number == 440 || github.event.pull_request.number == 669 || github.event.pull_request.number == 649 || github.event.pull_request.number == 679 || github.event.pull_request.number == 1169 || github.event.pull_request.number == 1189 || github.event.pull_request.number == 1194 || github.event.pull_request.number == 1215) && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ always() && !cancelled() && needs.source-contracts.result == 'success' && needs.ui-browser.result == 'success' && ((github.event.pull_request.number != 1215 && github.event.pull_request.number != 1217) || needs.draft-programming-audits.result == 'success') && github.event.pull_request.draft && (github.event.pull_request.number == 414 || github.event.pull_request.number == 416 || github.event.pull_request.number == 420 || github.event.pull_request.number == 421 || github.event.pull_request.number == 422 || github.event.pull_request.number == 427 || github.event.pull_request.number == 430 || github.event.pull_request.number == 433 || github.event.pull_request.number == 434 || github.event.pull_request.number == 435 || github.event.pull_request.number == 438 || github.event.pull_request.number == 440 || github.event.pull_request.number == 669 || github.event.pull_request.number == 649 || github.event.pull_request.number == 679 || github.event.pull_request.number == 1169 || github.event.pull_request.number == 1189 || github.event.pull_request.number == 1194 || github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217) && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -154,7 +154,9 @@ jobs:
           import fs from 'node:fs';
           const file = 'RELEASE_MANIFEST.json';
           const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-          manifest.uiMilestone = process.env.TARGET_BRANCH === 'feature/auto-coach-refresh-review'
+          manifest.uiMilestone = process.env.TARGET_BRANCH === 'feature/1216-optimization-library'
+            ? `Build ${manifest.build} · Protected programming optimization across your library`
+            : process.env.TARGET_BRANCH === 'feature/auto-coach-refresh-review'
             ? `Build ${manifest.build} · Auto Coach control center and protected programming refresh`
             : process.env.TARGET_BRANCH === 'web/strict-drop-load-parity'
             ? `Build ${manifest.build} · Verified descending drop-set targets`
@@ -182,7 +184,19 @@ jobs:
             ? `Build ${manifest.build} · Shared Settings, Gallery and Progress M3 consolidation`
             : `Build ${manifest.build} · Program, Home and Workout M3 consolidation`;
           fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
-          if (process.env.TARGET_BRANCH === 'feature/auto-coach-refresh-review') {
+          if (process.env.TARGET_BRANCH === 'feature/1216-optimization-library') {
+            const changelog = 'CHANGELOG.md';
+            const notes = [
+              '## Build ' + (manifest.build + 1) + ' — Protected programming optimization across your library',
+              '',
+              '- Review individual, whole-cycle and bulk programming upgrades from the saved library, including compatible legacy, custom, continuous and Auto Coach programs.',
+              '- Protect completed workouts, reviewed historical loads, manual targets, original ownership, and issued prescriptions; refuse unsupported migrations rather than inventing historical data.',
+              '- Preserve verified custom exercise identities, atomic save/retry, cold reload and history continuity.',
+              '',
+              ''
+            ].join('\n');
+            fs.writeFileSync(changelog, notes + fs.readFileSync(changelog, 'utf8'));
+          } else if (process.env.TARGET_BRANCH === 'feature/auto-coach-refresh-review') {
             const changelog = 'CHANGELOG.md';
             const notes = [
               '## Build ' + (manifest.build + 1) + ' — Auto Coach control center and protected programming refresh',

@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer-core';
-import {EXERCISES,STORE_VERSION,generateNextProgramForShell, nextSessionCursor, exerciseAt, EX_BY_ID, getNextShellCell, reviewWeekPrescriptionEdit, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, reviewRemainingProgramRefresh, stageRemainingRefreshRevision} from '../modules/engine-api.js';
+import {EXERCISES,STORE_VERSION,generateNextProgramForShell,generateNextCycleForShell, nextSessionCursor, exerciseAt, EX_BY_ID, getNextShellCell, reviewWeekPrescriptionEdit, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, reviewRemainingProgramRefresh, stageRemainingRefreshRevision} from '../modules/engine-api.js';
 import {weekRosterSlotCount,shellDayForWeek} from '../modules/next-engine/shell-projection.js';
 import {config,ids,completedHistory,auditedAccessoryEdit} from './m265-generation-fixture.mjs';
 
@@ -159,6 +159,12 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
  await openProgram();
  const before=await store();
+ // Real mobile editor entry point, not the hidden reference sheet.
+ await page.locator('[data-testid="optimize-programming"]').click();
+ await page.waitForSelector('[data-program-review]',{timeout:120000,visible:true});
+ await press('.wpb-program-revision','Keep current plan');
+ await page.waitForSelector('[data-program-review]',{hidden:true});
+ assert.deepEqual(stable(await store()),stable(before));
  await openReview();assert.deepEqual(stable(await store()),stable(before));
  await press('.wpb-program-revision','Keep current plan');
  await page.waitForSelector('[data-program-review]',{hidden:true});
@@ -327,5 +333,278 @@ try{
  assert.deepEqual(errors,[]);
  console.log('PASS real browser optimizer-driven roster expansion, unchanged issued week and history, cold reload and visible added exercise');
  await expandContext.close();
+
+ // A real phone library batch: two eligible saved programs, each retaining
+ // its own history and manual ownership, plus an explicitly blocked Endless plan.
+ const batchContext=await browser.createBrowserContext();
+ page=await batchContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ const cloneId=editedSource.id+'-batch-copy';
+ const second={...structuredClone(editedSource),id:cloneId,name:'Second saved program'};
+ const blocked={...structuredClone(editedSource),id:editedSource.id+'-endless',name:'Protected endless plan',config:{...editedSource.config,endless:true}};
+ const archived={id:'legacy-started-mobile',name:'Started older program',engineV:32,seed:original.seed,config:structuredClone(original.config),weeks:original.weeks,days:structuredClone(original.days),schedule:structuredClone(original.schedule),overrides:{[original.days[0].id+':0']:{rest:getNextShellCell(original,original.days[0],0,1).rest}}};
+ const archiveHistory=completedHistory(original).filter(h=>h.weekIndex===1).map((h,i)=>({...h,id:'archive-history-'+i,programId:archived.id}));
+ const batchSeed={...seed,saved:[editedSource,second,blocked,archived],history:[...history,...archiveHistory,...history.filter(h=>h.programId===editedSource.id).map((h,i)=>({...h,id:'batch-history-'+i,programId:cloneId}))]};
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},batchSeed);
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const clickLabel=async label=>{
+   await page.waitForFunction(t=>[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()===t),{timeout:120000},label);
+   for(const b of await page.$$('button'))if(await b.evaluate((el,t)=>el.getClientRects().length&&!el.disabled&&el.textContent.trim()===t,label)){await b.click();return;}
+   assert.fail('Missing button '+label);
+ };
+ const batchBefore=await store();
+ assert.ok(await page.$('[data-testid="legacy-programs"]'),'Archived source has a visible optimization entry');
+ await press('[data-testid="legacy-programs"]','Optimize programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Creates a separate, unstarted optimized copy')&&document.body.innerText.includes('Previous physical loads'),{timeout:120000});
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(batchBefore));
+ await clickLabel('Upgrade all programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ assert.deepEqual(stable(await store()),stable(batchBefore));
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(batchBefore));
+ await clickLabel('Upgrade all programming');
+ await clickLabel('Review available upgrades');
+ // Force a quota failure on the actual reviewed batch write. A copy and
+ // every refreshed program must be committed together, or none of them.
+ await page.evaluate(()=>{
+   const native=Storage.prototype.setItem;
+   window.rejectBatchWrite=true;window.batchWriteAttempts=0;
+   Storage.prototype.setItem=function(key,text){
+     if(key==='wpb:v1'&&window.rejectBatchWrite&&JSON.parse(text).saved?.some(p=>p.optimizedCopyOf||p.layoutHistory?.[0]?.refreshBoundary)){
+       window.batchWriteAttempts++;throw new DOMException('Simulated full storage','QuotaExceededError');
+     }
+     return native.call(this,key,text);
+   };
+ });
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Could not save the reviewed upgrades. Nothing changed.'),{timeout:120000});
+ assert.ok(await page.evaluate(()=>window.batchWriteAttempts>0));
+ assert.deepEqual(stable(await store()),stable(batchBefore));
+ await page.evaluate(()=>{window.rejectBatchWrite=false;});
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(ids=>ids.every(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.layoutHistory?.[0]?.refreshBoundary),{timeout:120000},[editedSource.id,cloneId]);
+ const batchAfter=await store();
+ assert.deepEqual(batchAfter.history,batchBefore.history);
+ assert.deepEqual(batchAfter.saved.find(p=>p.id===blocked.id),batchBefore.saved.find(p=>p.id===blocked.id));
+ assert.deepEqual(batchAfter.saved.find(p=>p.id===archived.id),batchBefore.saved.find(p=>p.id===archived.id));
+ const copies=batchAfter.saved.filter(p=>p.optimizedCopyOf?.sourceId===archived.id);
+ assert.equal(copies.length,1);
+ assert.notEqual(copies[0].id,archived.id);
+ const copiedCell=getNextShellCell(copies[0],copies[0].days[0],0,1);
+ assert.equal(copiedCell.rest,archived.overrides[original.days[0].id+':0'].rest);
+ assert.equal(copiedCell.ownership.rest,'user');
+ assert.equal(batchAfter.pinnedId,batchBefore.pinnedId);
+ assert.deepEqual(batchAfter.perf,batchBefore.perf);
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(batchAfter));
+ assert.deepEqual(errors,[]);
+ await page.locator('[data-tab="plan"]').click();
+ await press('[data-testid="legacy-programs"]','Optimize programming');
+ await page.waitForFunction(()=>document.body.innerText.includes('An optimized copy already exists in your library.'));
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(batchAfter));
+ console.log('PASS real mobile started legacy copy and physical references, protected manual target, batch cancel, rejected write, atomic retry, duplicate refusal, blocked plan and cold reload');
+ await batchContext.close();
+
+ // Started authored routine with exact historical receipts, original day IDs
+ // and a partially completed week. Exercise the production worker, review,
+ // atomic store transaction and cold rehydration on a phone viewport.
+ const authoredGenerated=generateNextProgramForShell({config:{...config,weeks:1,noSupersets:true},legacyExercises:EXERCISES,seed:265265,makeId:ids('phone-authored-generator')}).program;
+ const authored={id:'phone-authored-continuation',name:'Started authored routine',engineV:33,custom:true,seed:authoredGenerated.seed,
+     config:structuredClone(authoredGenerated.config),weeks:1,days:structuredClone(authoredGenerated.days),
+     schedule:structuredClone(authoredGenerated.schedule),overrides:{}};
+ for(const day of authoredGenerated.days)for(let slot=0;slot<day.exercises.length;slot++){
+     const c=getNextShellCell(authoredGenerated,day,slot,1);
+     authored.overrides[day.id+':'+slot]={sets:c.sets,reps:c.reps,rir:c.rir,rest:c.rest,techOverride:c.tech??null,progressionStyle:c.progressionStyle};
+ }
+ const dayIds=new Map(authored.days.map((d,i)=>[d.id,'phone-authored-day-'+i]));
+ authored.days=authored.days.map(d=>({...d,id:dayIds.get(d.id)}));
+ authored.schedule=Object.fromEntries(Object.entries(authored.schedule).map(([k,id])=>[k,dayIds.get(id)]));
+ authored.overrides=Object.fromEntries(Object.entries(authored.overrides).map(([k,v])=>{
+     const old=[...dayIds.keys()].find(id=>k.startsWith(id+':'));
+     return [dayIds.get(old)+k.slice(old.length),v];
+ }));
+ const authoredHistory=completedHistory(authoredGenerated).slice(0,1).map(h=>({...h,programId:authored.id,dayId:dayIds.get(h.dayId)}));
+ const authoredContext=await browser.createBrowserContext();
+ page=await authoredContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[editedSource,authored],history:[...history,...authoredHistory],pinnedId:editedSource.id});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const authoredBefore=await store();
+ await clickLabel('Upgrade all programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Continues this authored program under its original identity'),{timeout:120000});
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(authoredBefore));
+ await clickLabel('Upgrade all programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Continues this authored program under its original identity'),{timeout:120000});
+ await page.evaluate(id=>{
+     const native=Storage.prototype.setItem;window.rejectAuthoredWrite=true;window.authoredWriteAttempts=0;
+     Storage.prototype.setItem=function(key,text){
+         if(key==='wpb:v1'&&window.rejectAuthoredWrite&&JSON.parse(text).saved?.some(p=>p.id===id&&p.engineSource==='pursuit-next')){
+             window.authoredWriteAttempts++;throw new DOMException('Simulated full storage','QuotaExceededError');
+         }
+         return native.call(this,key,text);
+     };
+ },authored.id);
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Could not save the reviewed upgrades. Nothing changed.'),{timeout:120000});
+ assert.ok(await page.evaluate(()=>window.authoredWriteAttempts>0));
+ assert.deepEqual(stable(await store()),stable(authoredBefore));
+ await page.evaluate(()=>{window.rejectAuthoredWrite=false;});
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.engineSource==='pursuit-next',{timeout:120000},authored.id);
+ const authoredAfter=await store(),upgraded=authoredAfter.saved.find(p=>p.id===authored.id);
+ assert.equal(authoredAfter.saved.length,authoredBefore.saved.length);
+ assert.equal(upgraded.optimizedCopyOf,undefined);
+ assert.deepEqual(upgraded.days,authored.days);
+ assert.deepEqual(upgraded.schedule,authored.schedule);
+ assert.deepEqual(upgraded.layoutHistory[0].program,authoredBefore.saved.find(p=>p.id===authored.id));
+ assert.deepEqual(authoredAfter.history,authoredBefore.history);
+ assert.deepEqual(authoredAfter.perf,authoredBefore.perf);
+ assert.equal(authoredAfter.pinnedId,authoredBefore.pinnedId);
+ assert.deepEqual(nextSessionCursor(upgraded,authoredAfter.history),nextSessionCursor(authored,authoredBefore.history));
+ for(const day of upgraded.days)for(let slot=0;slot<day.exercises.length;slot++){
+     const c=getNextShellCell(upgraded,day,slot,1),prior=authored.overrides[day.id+':'+slot];
+     assert.equal(c.sets,prior.sets);assert.equal(c.reps,prior.reps);assert.equal(c.rest,prior.rest);
+     assert.ok(['sets','reps','rir','rest','tech','progressionStyle'].every(f=>c.ownership[f]==='user'));
+ }
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(authoredAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile in-place authored continuation, calendar and manual targets, atomic failure/retry and cold reload');
+ await authoredContext.close();
+
+ // Verify the production phone workout issuance and finish path for a
+ // registered custom movement with independent earlier physical history.
+ const {EXERCISE_MAP}=await import('../modules/next-engine/exercise-db.js');
+ const {snapshotIssuedShellRoster}=await import('../modules/next-engine/shell-projection.js');
+ const {validIssuedRoster,nextWorkoutSuggestionForShell}=await import('../modules/next-engine/workout-history-adapter.js');
+ const customProgram=structuredClone(original),customDay=customProgram.days[0],customKey=customDay.id+':0',priorId=customDay.exercises[0];
+ const customId='phone-custom-physical-lift',customName='My custom physical lift';
+ const customDef={...structuredClone(EXERCISE_MAP.get(customProgram.overrides[customKey].nextExerciseId)),id:customId,name:customName};
+ const customLegacy={...structuredClone(EX_BY_ID[priorId]),id:customId,name:customName,custom:true};
+ const catalog=[...EXERCISES,customLegacy];
+ customProgram.nextEngine.request.customExercises=[customDef];
+ customDay.exercises[0]=customId;
+ customProgram.overrides[customKey]={...customProgram.overrides[customKey],legacyExerciseId:customId,nextExerciseId:customId};
+ for(const cell of Object.values(customProgram.nextWeekPrescriptions[customKey]))cell.rosterIdentity={schemaVersion:1,legacyId:customId,exerciseId:customId};
+ const customHistory=completedHistory(original).filter(h=>h.weekIndex===1);
+ const previous=customHistory.find(h=>h.dayId===customDay.id);
+ const receipt=snapshotIssuedShellRoster(customProgram,customDay,1,{...EX_BY_ID,[customId]:customLegacy});
+ previous.issuedRoster=receipt;previous.perf[customId]={...previous.perf[priorId],prescription:receipt.slots[0].prescription};
+ delete previous.perf[priorId];
+ assert.equal(validIssuedRoster(customProgram,previous,customDay.id),true);
+ assert.equal(nextSessionCursor(customProgram,customHistory).weekIndex,2);
+ const customContext=await browser.createBrowserContext();
+ page=await customContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[customProgram],history:customHistory.reverse(),custom:[customLegacy],pinnedId:customProgram.id,restAutoStart:false,warmupCard:false});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('.wpb-home-preview-action').click();
+ await page.waitForSelector('.wpb-preview-start',{visible:true});
+ assert.ok(await page.evaluate(name=>document.body.innerText.includes(name),customName));
+ await page.locator('.wpb-preview-start').click();
+ await page.waitForSelector('.wpb-workout');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.startsWith('Feeling strong')));
+ await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Feeling strong')).click());
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:live')||'null')?.data?.[0]?.id===id,{},customId);
+ const issued=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
+ assert.equal(issued.weekIndex,2);
+ assert.equal(issued.dayId,customDay.id);
+ const workingIndex=issued.data[0].sets.findIndex(s=>!s.warm&&!s.sub);
+ assert.ok(workingIndex>=0);
+ assert.ok(Number(issued.data[0].sets[workingIndex].weight)>0,'Custom historical load must reach the live working prescription');
+ const row='[data-testid="set-0-'+workingIndex+'"]';
+ await page.waitForSelector(row+' button[aria-label="Mark set done"]');
+ await page.evaluate(sel=>document.querySelector(sel+' button[aria-label="Mark set done"]').click(),row);
+ await page.waitForFunction(i=>JSON.parse(localStorage.getItem('wpb:live')).data[0].sets[i].done,{},workingIndex);
+ await page.evaluate(()=>window.dispatchEvent(new Event('wpb:system-back')));
+ await page.waitForSelector('.wpb-live-dock');
+ await page.reload({waitUntil:'networkidle0'});
+ await page.locator('.wpb-live-dock button[aria-label="Resume workout"]').click();
+ await page.waitForSelector('.wpb-workout');
+ const resumed=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
+ assert.equal(resumed.sessionId,issued.sessionId);
+ assert.equal(resumed.data[0].id,customId);
+ assert.equal(resumed.data[0].sets[workingIndex].done,true);
+ await page.locator('button[aria-label="Finish workout"]').click();
+ await clickLabel('Save & finish');
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).history.some(h=>h.id===id)&&!localStorage.getItem('wpb:live'),{},issued.sessionId);
+ const customAfter=await store(),logged=customAfter.history.find(h=>h.id===issued.sessionId);
+ assert.equal(logged.perf[customId].prescription.exerciseId,customId);
+ assert.ok(logged.perf[customId].sets.some(s=>s.w>0&&s.r>0));
+ assert.equal(validIssuedRoster(customAfter.saved[0],logged,customDay.id),true);
+ const nextSuggestion=nextWorkoutSuggestionForShell(customAfter.saved[0],customAfter.history,catalog,customAfter.saved[0].days[0],0,3,'lb');
+ assert.ok(nextSuggestion?.weight>0&&nextSuggestion.last);
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(customAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile custom exercise issuance, measured set, cold resume, finish receipt and subsequent history suggestion');
+ await customContext.close();
+
+
+ // Actual Auto Coach whole-cycle review on a phone. Mark an older saved
+ // programming revision without changing the source snapshots or history.
+ const cycleBuilt=generateNextCycleForShell({config,legacyExercises:EXERCISES,seed:265265,templateId:'auto_coach',makeId:ids('phone-whole-cycle')});
+ const cyclePrograms=cycleBuilt.blocks.map(p=>({...p,programmingRefresh:{targetVersion:'previous-policy',firstWeek:1,scope:'remaining'}}));
+ const cycleHistory=completedHistory(cyclePrograms[0]).filter(h=>h.weekIndex===1).reverse();
+ const cycleContext=await browser.createBrowserContext();
+ page=await cycleContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:cyclePrograms,cycles:[cycleBuilt.cycle],history:cycleHistory,pinnedId:cyclePrograms[0].id});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const cycleBefore=await store();
+ await clickLabel('Optimize cycle');
+ await clickLabel('Review available upgrades');
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(cycleBefore));
+ await clickLabel('Optimize cycle');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(ids=>ids.every(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.layoutHistory?.[0]?.refreshBoundary),{timeout:120000},cyclePrograms.map(p=>p.id));
+ const cycleAfter=await store();
+ assert.deepEqual(cycleAfter.history,cycleBefore.history);
+ assert.deepEqual(cycleAfter.cycles,cycleBefore.cycles);
+ assert.equal(cycleAfter.pinnedId,cycleBefore.pinnedId);
+ assert.deepEqual(cycleAfter.perf,cycleBefore.perf);
+ assert.equal(cycleAfter.saved.length,cycleBefore.saved.length);
+ for(const source of cycleBefore.saved){
+     const next=cycleAfter.saved.find(p=>p.id===source.id);
+     assert.equal(next.cycleId,source.cycleId);
+     assert.equal(next.cycleIndex,source.cycleIndex);
+     assert.notEqual(next.programmingRefresh.targetVersion,'previous-policy');
+     if(source.id===cyclePrograms[0].id)for(const key of Object.keys(source.nextWeekPrescriptions))
+         assert.deepEqual(next.nextWeekPrescriptions[key][1],source.nextWeekPrescriptions[key][1]);
+ }
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(cycleAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile whole Auto Coach optimization, atomic block identities, issued week, history, owner and cold reload');
+ await cycleContext.close();
+
 
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

@@ -7,7 +7,7 @@ import { reviewProgramChanges } from './program-review.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 
-function ProgramChangeDetails({ changes, emptyText }) {
+export function ProgramChangeDetails({ changes, emptyText, loadReferences = [] }) {
     return _jsxs('div', { className: 'wpb-program-change-details', children: [
             changes.config.map((change, index) => _jsxs("div", { className: "wpb-program-review-setting", children: [
                 _jsx("strong", { children: change.label }), _jsx("span", { children: `${change.before} → ${change.after}` })] }, index)),
@@ -18,12 +18,18 @@ function ProgramChangeDetails({ changes, emptyText }) {
                     _jsx("strong", { children: row.name }), _jsx("small", { children: row.kind }),
                     _jsx("div", { className: "wpb-program-review-columns", children: [['Before', row.before], ['After', row.after]].map(([label, lines]) =>
                         _jsxs("div", { children: [_jsx("h4", { children: label }), ...lines.map((line, i) => _jsx("p", { children: line }, i))] }, label)) })] }, `${row.id}:${index}`))] }, day.id)),
-            !changes.count && _jsx('p', { children: emptyText })] });
+            !changes.count && _jsx('p', { children: emptyText }),
+            loadReferences.length>0&&_jsxs("details",{className:"wpb-save-review-details",children:[
+                _jsx("summary",{children:"Previous physical loads · "+loadReferences.length+" matched day/exercise references"}),
+                _jsx("p",{className:"wpb-type-support-muted",children:"These are actual historical working sets, not new targets. Verify your gym, machine and starting load before training the copy."}),
+                ...loadReferences.map(row=>_jsxs("p",{className:"wpb-type-support-muted",children:[
+                    row.dayLabel+" · "+row.name+": ",row.sets.map(set=>set.weight+" "+row.unit+" × "+set.reps).join(", ")]},row.dayId+':'+row.legacyId))
+            ]})] });
 }
 
 // The remaining refresh uses exact week projections instead of showing a
 // regenerated Week 1 as if it had replaced completed training.
-function RemainingRefreshDetails({refresh}) {
+export function RemainingRefreshDetails({refresh}) {
     const value = ex => ex ? `${ex.sets} × ${ex.reps.join('–')} · ${ex.rir.join('–')} RIR · ${ex.restSeconds}s rest${ex.technique ? ' · ' + ex.technique : ''}${ex.progressionStyle ? ' · ' + (PROG_STYLES[ex.progressionStyle] || ex.progressionStyle) : ''}` : 'Not scheduled';
     return _jsxs("div",{className:"wpb-program-change-details",children:[
         _jsx("p",{className:"wpb-program-review-status",children:refresh.mode==='manual_week'?`Week ${refresh.edit.week} only · other workouts protected`:`Weeks ${refresh.firstWeek}–${refresh.weeks.at(-1)?.before.week} · manual prescriptions protected`}),
@@ -35,8 +41,11 @@ function RemainingRefreshDetails({refresh}) {
                 const prior=week.before.sessions.find(d=>d.day===day.day);
                 return _jsx("p",{className:"wpb-type-support-muted",children:`${day.label}: ${Math.round(prior?.estimatedMinutes ?? 0)} → ${Math.round(day.estimatedMinutes)} min`},day.day);
             }),
+            ...(week.regionChanges??[]).map(row=>_jsx("p",{className:"wpb-type-support-muted",children:`${row.region.replaceAll('_',' ')}: ${fmtSets(row.before)} → ${fmtSets(row.after)} regional sets`},'region-'+row.region)),
+            ...(week.frequencyChanges??[]).map(row=>_jsx("p",{className:"wpb-type-support-muted",children:`${row.name}: ${row.before} → ${row.after} training days per week`},'frequency-'+row.exerciseId)),
             ...week.changes.map((change,i)=>_jsxs("article",{className:"wpb-program-review-row",children:[
                 _jsx("strong",{children:(change.after??change.before).name}),
+                change.changedFields?.includes('slot')&&_jsx("p",{className:"wpb-type-support-muted",children:`Exercise order: ${change.before.slot+1} → ${change.after.slot+1}`}),
                 _jsx("small",{children:`${change.kind==='added'?'Added':change.kind==='removed'?'Removed':'Updated'} · ${[...week.after.sessions,...week.before.sessions].find(d=>d.exercises.some(e=>e.key===(change.after??change.before).key))?.label??'Training day'}`}),
                 _jsx("div",{className:"wpb-program-review-columns",children:[
                     _jsxs("div",{children:[_jsx("h4",{children:"Before"}),_jsx("p",{children:value(change.before)})]}),

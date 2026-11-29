@@ -6,7 +6,9 @@ import { generateNextProgramForShell } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
 import { auditProgram } from './arbiter.js';
-import { analyzeShellHistoryForNextEngine } from './workout-history-adapter.js';
+import { analyzeShellHistoryForNextEngine, validIssuedRoster } from './workout-history-adapter.js';
+import { normalizeHistoryEntries } from './history-contract.js';
+import { nextSessionCursor } from '../training-domain/programs.js';
 const clone = value => JSON.parse(JSON.stringify(value));
 const refuse = message => { throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', message); };
 
@@ -73,7 +75,7 @@ export function compareProgramRefresh({ source, candidate, sourceWeek, candidate
     const after = reviewWeek(candidate, candidateWeek, legacyExercises);
     const old = new Map(before.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
     const next = new Map(after.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
-    const fields = ['legacyId','sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile'];
+    const fields = ['slot','legacyId','sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile'];
     const changes = [];
     for (const [key, ex] of old) {
         const newer = next.get(key);
@@ -85,7 +87,26 @@ export function compareProgramRefresh({ source, candidate, sourceWeek, candidate
         }
     }
     for (const [key, ex] of next) if (!old.has(key)) changes.push({ kind: 'added', before: null, after: ex, affectsUserOwned: false });
-    return { sourceId: source.id, candidateId: candidate.id, before, after, changes,
+    const regionChanges = [...new Set([...Object.keys(before.regions), ...Object.keys(after.regions)])]
+        .map(region => ({region, before:before.regions[region] ?? 0, after:after.regions[region] ?? 0}))
+        .filter(row => Math.abs(row.before-row.after)>1e-6);
+    const exposures = view => {
+        const result=new Map();
+        for(const day of view.sessions){
+            const distinct=new Map(day.exercises.map(ex=>[ex.exerciseId,ex.name]));
+            for(const [id,name] of distinct){
+                const row=result.get(id) ?? {name,days:0};
+                result.set(id,{...row,days:row.days+1});
+            }
+        }
+        return result;
+    };
+    const a=exposures(before),b=exposures(after);
+    const frequencyChanges=[...new Set([...a.keys(),...b.keys()])].map(exerciseId=>({
+        exerciseId,name:(b.get(exerciseId)??a.get(exerciseId)).name,
+        before:a.get(exerciseId)?.days??0,after:b.get(exerciseId)?.days??0
+    })).filter(row=>row.before!==row.after);
+    return { sourceId: source.id, candidateId: candidate.id, before, after, changes, regionChanges, frequencyChanges,
         changesUserOwnedFields: changes.some(c => c.affectsUserOwned), reviewOnly: true };
 }
 
@@ -115,24 +136,98 @@ const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 const executableDay = ({label,...day}) => day;
 const executableWeek = ({sessions,...week}) => ({...week,sessions:sessions.map(executableDay)});
 
+// A version-only upgrade is meaningful even when all visible prescriptions match.
+// Do not equate an unavailable/failed stage or an unknown version with a no-op.
+// A whole-cycle optimization must not commit only a subset of the current
+// and future blocks. Completed predecessors are not eligible and no-op
+// blocks satisfy the group without creating a revision. This also works for
+// a mixed library batch: unrelated cycles/standalones remain independent.
+export function cycleOptimizationGroupReason(cycle, items, {reviewed=false}={}) {
+    const ids=cycle?.blockIds,meta=cycle?.blockMeta,active=cycle?.activeBlock;
+    if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||!Array.isArray(meta)||meta.length!==ids.length||
+        meta.some((m,i)=>m?.id!==ids[i])||!Number.isInteger(active)||active<0||active>=ids.length)
+        return 'The cycle roadmap is incomplete. Nothing in this cycle can be optimized together.';
+    if(cycle.done)return 'Completed cycle is preserved. Open its blocks individually to review copies.';
+    const required=ids.slice(active);
+    if(required.some(id=>items.filter(item=>item.id===id).length!==1))
+        return 'A current or future block is missing. Nothing in this cycle can be optimized together.';
+    for(const id of required){
+        const item=items.find(i=>i.id===id);
+        if(item.reason&&!(reviewed&&item.review?.noChange))return 'Whole-cycle upgrade unavailable: '+item.name+' — '+item.reason;
+        if(reviewed&&(!item.review?.remainingRefresh||item.review.readOnly))
+            return 'Whole-cycle upgrade unavailable: '+item.name+' has no applicable reviewed programming.';
+    }
+    return '';
+}
+
+export function programmingVersionFor(program) {
+    return program?.programmingRefresh?.targetVersion ?? program?.engineSourceVersion ?? program?.nextEngine?.program?.engineVersion ?? null;
+}
+export function isRemainingRefreshNoop(source, refresh, staged) {
+    const version=refresh?.candidate?.engineSourceVersion ?? refresh?.candidate?.nextEngine?.program?.engineVersion ?? null;
+    return !!staged && staged.id===source?.id && version!=null && version===programmingVersionFor(source) &&
+        Array.isArray(refresh?.weeks) && refresh.weeks.length>0 &&
+        refresh.weeks.every(w=>w.changes.length===0 && same(w.before,w.after));
+}
+
+
 function protectedDayIds(issuance, week) {
     return new Set((issuance.issuedSessions ?? []).filter(s=>s.weekIndex===week).map(s=>s.dayId));
+}
+// The continuous cursor is chronological; week numbers alone are not issuance
+// identities. Permit a new wave only after a complete, unique recovery rotation
+// and only when every earlier workout has independently valid issued receipts.
+const waveHistoryKeys = (program,history) => history.filter(h=>h.programId===program.id)
+    .map(h=>JSON.stringify([h.id,h.date,h.updatedAt??null])).sort();
+export function endlessWaveBoundary(source,history) {
+    if(!source?.config?.endless||source.config.deload!==true||source.cycleId||!Array.isArray(history))return null;
+    const rows=history.filter(h=>h.programId===source.id);
+    if(!rows.length)return null;
+    const days=source.days.map(d=>d.id), normalized=normalizeHistoryEntries(history,source.id);
+    const entries=normalized.entries;
+    if(normalized.excluded.length||entries.length!==rows.length||entries.length<=days.length||
+        new Set(entries.map(h=>h.id)).size!==entries.length||new Set(entries.map(h=>Number(h.date))).size!==entries.length||
+        entries.some(h=>!h.id||!days.includes(h.dayId)||!Number.isInteger(h.weekIndex)||h.weekIndex<1||h.weekIndex>totalWeeks(source)||
+            !validIssuedRoster(source,h,h.dayId)||new Set(h.issuedRoster.slots.map(r=>r.legacyId)).size!==h.issuedRoster.slots.length))return null;
+    const recovery=entries.slice(-days.length);
+    if(recovery.some(h=>h.weekIndex!==totalWeeks(source))||new Set(recovery.map(h=>h.dayId)).size!==days.length||
+        entries.at(-days.length-1)?.weekIndex===totalWeeks(source))return null;
+    const cursor=nextSessionCursor(source,history);
+    if(cursor.weekIndex!==1||cursor.deload||!cursor.endless)return null;
+    return {schemaVersion:1,historyKeys:waveHistoryKeys(source,history),nextDayId:days[cursor.dayIndex]};
 }
 function assertRefreshBoundary(source, firstWeek, history, issuance) {
     if (!Array.isArray(history) || !issuance || !Array.isArray(issuance.issuedWeeks) ||
         typeof issuance.inProgress !== 'boolean' || !Number.isInteger(firstWeek) ||
         firstWeek < 1 || firstWeek > lastWorkWeek(source))
         refuse('Choose the first unissued training session and verify workout issuance.');
+    // Endless weeks repeat their numbers after each recovery rotation. A
+    // finite remaining-week fence cannot identify a previously issued wave.
+    // Only a genuinely unstarted continuous template can use this authority;
+    // started Endless plans need a separately audited chronological migration.
+    const ongoingWave=source.config?.endless&&history.some(h=>h.programId===source.id);
+    if(source.config?.endless && (source.cycleId || source.config.deload!==true ||
+        firstWeek!==1 || issuance.issuedWeeks.length || (issuance.issuedSessions??[]).length ||
+        (ongoingWave && (!issuance.endlessWave || !same(issuance.endlessWave,endlessWaveBoundary(source,history))))))
+        refuse('An ongoing continuous plan needs a protected wave-aware migration. Finish the recovery rotation and verify every issued workout before optimizing.');
+    if(issuance.endlessWave&&!ongoingWave)refuse('The continuous wave evidence is unavailable.');
     // The engine must independently fence a linked block. A caller cannot
     // present the preview or completed predecessor as the active program.
     if(source.cycleId) {
         const owner=issuance.cycle;
-        if(!owner || owner.id!==source.cycleId || owner.done ||
-            !Number.isInteger(owner.activeBlock) || owner.activeBlock!==source.cycleIndex ||
-            owner.blockIds?.[owner.activeBlock]!==source.id ||
-            owner.blockMeta?.[owner.activeBlock]?.id!==source.id)
-            refuse('Refresh requires the currently active saved cycle block.');
-    } else if(issuance.cycle!=null) refuse('A standalone program cannot borrow another cycle’s ownership.');
+        const ownsBlock=owner && owner.id===source.cycleId && !owner.done &&
+            Number.isInteger(owner.activeBlock) && Number.isInteger(source.cycleIndex) &&
+            owner.blockIds?.[source.cycleIndex]===source.id &&
+            owner.blockMeta?.[source.cycleIndex]?.id===source.id;
+        const future=issuance.futurePreview===true;
+        if(!ownsBlock || (future ? !(source.cycleIndex>owner.activeBlock &&
+            owner.blockMeta[source.cycleIndex].preview===true &&
+            source.nextEngine?.cycleTemplate?.preview===true &&
+            firstWeek===1 && issuance.issuedWeeks.length===0 &&
+            (issuance.issuedSessions??[]).length===0 &&
+            !history.some(h=>h.programId===source.id)) : owner.activeBlock!==source.cycleIndex))
+            refuse('Refresh requires the currently active saved cycle block or an explicitly verified unissued future preview.');
+    } else if(issuance.cycle!=null || issuance.futurePreview===true) refuse('A standalone program cannot borrow another cycle’s ownership.');
     const days=new Set(source.days.map(d=>d.id));
     const sessions=issuance.issuedSessions ?? [];
     if (!Array.isArray(sessions) || sessions.some(s=>!Number.isInteger(s.weekIndex)||s.weekIndex<1||s.weekIndex>firstWeek||!days.has(s.dayId)))
@@ -141,7 +236,7 @@ function assertRefreshBoundary(source, firstWeek, history, issuance) {
         refuse('Finish the current workout or choose a later unissued week.');
     const covered=protectedDayIds(issuance,firstWeek);
     if (covered.size===days.size) refuse('All sessions in this week are already protected. Choose the next week.');
-    if (history.some(h => h.programId === source.id && (!Number.isInteger(h.weekIndex) ||
+    if (!ongoingWave && history.some(h => h.programId === source.id && (!Number.isInteger(h.weekIndex) ||
         h.weekIndex < 1 || h.weekIndex > firstWeek || (h.weekIndex===firstWeek&&!covered.has(h.dayId)))))
         refuse('A logged workout overlaps the proposed refresh. Verify its saved day and week.');
 }
@@ -260,6 +355,111 @@ function refreshHistoryContext(source,history,legacyExercises) {
         recoveryStatus:measured.recovery.status,
         needsRecoveryReview:measured.classification==='fatigue_limited'||measured.recovery.status==='deload_recommended'};
 }
+// Activation is still owned by the measured cycle transition. Reconcile
+// manual forecast prescriptions into that exact proposal before it is shown
+// for consent; an incompatible adaptive split or phase fails closed instead
+// of silently deleting the athlete's edits. Generated forecast cells are not
+// mistaken for history or forced on the next measured block.
+export function reconcileOptimizedForecastTransition({cycle,saved,history,advanced,legacyExercises}){
+    if(!advanced?.replaceProgramId||!advanced.nextProgram)return advanced;
+    const id=advanced.replaceProgramId, index=cycle.blockIds?.indexOf(id)??-1;
+    const source=saved.find(p=>p.id===id), candidate=advanced.nextProgram;
+    if(!source||index<=cycle.activeBlock||cycle.blockMeta?.[index]?.id!==id||
+        cycle.blockMeta[index].preview!==true||source.nextEngine?.cycleTemplate?.preview!==true||
+        source.cycleId!==cycle.id||source.cycleIndex!==index||candidate.id!==id||
+        candidate.cycleId!==cycle.id||history.some(h=>h.programId===id))
+        refuse('The forecast being activated is no longer an unissued saved block.');
+    const weeks=Array.from({length:totalWeeks(source)},(_,i)=>reviewWeek(source,i+1,legacyExercises));
+    const manual=weeks.some(w=>w.sessions.some(d=>d.exercises.some(e=>e.userOwnedFields.length)));
+    const unsupported=['pairs','rounds','slotBias','weekOff','autoVolume','trainingMax'].some(k=>Object.keys(source[k]??{}).length);
+    if(unsupported)refuse('The upcoming block contains authored slot or load settings. Review those settings before replacing the forecast.');
+    if(!manual)return advanced;
+    if(totalWeeks(source)!==totalWeeks(candidate)||lastWorkWeek(source)!==lastWorkWeek(candidate))
+        refuse('The measured transition changes the calendar of a manually edited forecast.');
+    const protectedCandidate=protectRemainingPrescriptions(source,candidate,1,legacyExercises);
+    const request=normalizeRequest(protectedCandidate.nextEngine.request);
+    for(let week=1;week<=totalWeeks(source);week++){
+        const before=weeks[week-1], after=reviewWeek(protectedCandidate,week,legacyExercises);
+        const next= cellsByIdentity(after);
+        for(const ex of cellsByIdentity(before).values()){
+            const match=next.get(ex.key);
+            const fields={sets:'sets',reps:'reps',rir:'rir',rest:'restSeconds',tech:'rawTechnique',role:'role',progressionStyle:'progressionStyle'};
+            if(ex.userOwnedFields.some(field=>!fields[field]||!match?.userOwnedFields.includes(field)||
+                match.legacyId!==ex.legacyId||!same(ex[fields[field]],match[fields[field]])))
+                refuse('The measured transition cannot retain a protected forecast prescription: '+ex.name+'.');
+        }
+        const snap=captureShellVolumeSnapshot(protectedCandidate,week,legacyExercises);
+        if(!snap||snap.missing||snap.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+            auditProgram({...protectedCandidate.nextEngine.program,sessions:snap.sessions,events:snap.events,
+                muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
+            refuse('The manually protected next block does not pass the training audit for week '+week+'.');
+    }
+    return {...advanced,nextProgram:protectedCandidate};
+}
+
+function assertCompatibleRefreshRequest(source,candidate){
+    const sourceRequest = normalizeRequest(source.nextEngine.request);
+    const proposedRequest = normalizeRequest(candidate.nextEngine.request);
+    // Refresh optimizes the prescription, not the athlete's chosen goal,
+    // physical inventory, equipment restrictions or training schedule.
+    const dayPolicy = req => req.schedule.days.map(d => [d.day,d.maxMinutes,d.maxBarbellMovements ?? null]);
+    const settings = ['goal','experience','days','split','session','unit','progression','progressionStyle',
+        'strengthPreferences','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload','endless'];
+    if (settings.some(key => !same(source.config?.[key],candidate.config?.[key])) ||
+        !same(sourceRequest.goal,proposedRequest.goal) ||
+        !same(sourceRequest.equipment,proposedRequest.equipment) ||
+        !same(sourceRequest.customExercises,proposedRequest.customExercises) ||
+        !same(sourceRequest.restrictions,proposedRequest.restrictions) ||
+        !same(dayPolicy(sourceRequest),dayPolicy(proposedRequest)) ||
+        !same(source.schedule ?? null,candidate.schedule ?? null) ||
+        (sourceRequest.preferences.avoidedExercises ?? []).some(id => !proposedRequest.preferences.avoidedExercises?.includes(id)))
+        refuse('The refreshed candidate changes the saved training preferences, schedule, or gym restrictions.');
+}
+    
+// Generated layout changes cannot overwrite shared groups in a started
+// block. Reuse the exact generated prescriptions on matching identities,
+// and keep all unmatched/locked slots, groups and issued sessions intact.
+// Audit the resulting hybrid through the same review and staging authority.
+export function reviewCompatibleProgramOptimization(input){
+    try{
+        const refresh=reviewRemainingProgramRefresh(input);
+        const staged=stageRemainingRefreshRevision(refresh,input);
+        return {refresh,staged,layoutConstrained:false};
+    }catch(error){
+        if(error?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
+            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|preserve all exercise identities/i.test(error.message))throw error;
+        const {source,candidate,firstWeek,issuance,legacyExercises}=input;
+        assertCompatibleRefreshRequest(source,candidate);
+        assertRefreshBoundary(source,firstWeek,input.history,issuance);
+        if(candidate.nextEngine?.program?.audit?.result!=='pass'||candidate.nextEngine.program.phase!==source.nextEngine?.program?.phase||totalWeeks(source)!==totalWeeks(candidate))throw error;
+        const hybrid={...clone(source),id:candidate.id,engineSourceVersion:candidate.engineSourceVersion,
+            nextEngine:{...clone(source.nextEngine),request:clone(candidate.nextEngine.request)}};
+        let matched=0;
+        const changedFields=['sets','reps','rir','rest','progressionStyle','tech','effortProfile'];
+        for(let week=firstWeek;week<=lastWorkWeek(source);week++){
+            const proposed=cellsByIdentity(reviewWeek(candidate,week,legacyExercises));
+            for(const row of cellsByIdentity(reviewWeek(source,week,legacyExercises)).values()){
+                if(protectedDayIds(issuance,week).has(row.shellDayId))continue;
+                const other=proposed.get(row.key);
+                if(!other||other.legacyId!==row.legacyId||other.role!==row.role)continue;
+                const key=row.shellDayId+':'+row.slot, from=candidate.nextWeekPrescriptions?.[other.shellDayId+':'+other.slot]?.[week], to=hybrid.nextWeekPrescriptions?.[key]?.[week];
+                if(!from||!to)continue;
+                matched++;
+                for(const field of changedFields){
+                    const owner=field==='effortProfile'?'rir':field;
+                    if(row.userOwnedFields.includes(owner))continue;
+                    if(Object.prototype.hasOwnProperty.call(from,field))to[field]=clone(from[field]);
+                    else delete to[field];
+                }
+            }
+        }
+        if(!matched)refuse('The generated layout has no compatible prescriptions to optimize without changing protected day structure.');
+        const refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
+        const staged=stageRemainingRefreshRevision(refresh,input);
+        return {refresh,staged,layoutConstrained:true};
+    }
+}
+
 export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
     protectManual = true }) {
     if (!source?.id || !candidate?.id || source.id === candidate.id ||
@@ -268,21 +468,7 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         totalWeeks(source) !== totalWeeks(candidate))
         refuse('Refresh must retain the current phase and week calendar and use an independently generated candidate.');
     assertRefreshBoundary(source, firstWeek, history, issuance);
-    const sourceRequest = normalizeRequest(source.nextEngine.request);
-    const proposedRequest = normalizeRequest(candidate.nextEngine.request);
-    // Refresh optimizes the prescription, not the athlete's chosen goal,
-    // physical inventory, equipment restrictions or training schedule.
-    const dayPolicy = req => req.schedule.days.map(d => [d.day,d.maxMinutes,d.maxBarbellMovements ?? null]);
-    const settings = ['goal','experience','days','split','session','unit','progression','progressionStyle',
-        'strengthPreferences','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload'];
-    if (settings.some(key => !same(source.config?.[key],candidate.config?.[key])) ||
-        !same(sourceRequest.goal,proposedRequest.goal) ||
-        !same(sourceRequest.equipment,proposedRequest.equipment) ||
-        !same(sourceRequest.restrictions,proposedRequest.restrictions) ||
-        !same(dayPolicy(sourceRequest),dayPolicy(proposedRequest)) ||
-        !same(source.schedule ?? null,candidate.schedule ?? null) ||
-        (sourceRequest.preferences.avoidedExercises ?? []).some(id => !proposedRequest.preferences.avoidedExercises?.includes(id)))
-        refuse('The refreshed candidate changes the saved training preferences, schedule, or gym restrictions.');
+    assertCompatibleRefreshRequest(source,candidate);
     const protectedCandidate = preserveIssuedSessions(source, protectManual
         ? protectRemainingPrescriptions(source, candidate, firstWeek, legacyExercises)
         : clone(candidate), firstWeek, issuance, legacyExercises);
@@ -295,6 +481,13 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
             const before=review.before.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
             const after=review.after.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
             if(!before||!after||!same(executableDay(before),executableDay(after)))refuse('A protected workout would change in the reviewed week.');
+        }
+        const customIds=new Set(request.customExercises.map(ex=>ex.id));
+        const afterByIdentity=cellsByIdentity(review.after);
+        for(const ex of cellsByIdentity(review.before).values())if(customIds.has(ex.exerciseId)){
+            const next=afterByIdentity.get(ex.key);
+            if(!next||next.legacyId!==ex.legacyId||next.role!==ex.role)
+                refuse('The proposed roster removes a saved custom exercise or changes its training role: '+ex.name+'.');
         }
         if (protectManual && review.changesUserOwnedFields)
             refuse('The proposed refresh changes a protected manual prescription.');
@@ -334,7 +527,7 @@ export function remainingRefreshIsCurrent(review, {source,history,issuance}) {
 // independent training audit, freshness evidence and revision transaction
 // as optimization. They may modify only the explicitly selected week/slot.
 export function reviewWeekPrescriptionEdit({source,history,issuance,legacyExercises,edit}) {
-    if(!source?.id||!hasExplicitWeekRoster(source)||source.config?.endless)
+    if(!source?.id||!hasExplicitWeekRoster(source)||source.config?.endless||issuance?.futurePreview===true)
         refuse('Choose a saved program with week-specific prescriptions.');
     const firstWeek=issuance?.firstWeek;
     assertRefreshBoundary(source,firstWeek,history,issuance);
@@ -397,6 +590,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
         !same(source.ss ?? {},candidate.ss ?? {}) ||
         !same(source.pairs ?? {},candidate.pairs ?? {}) ||
         !same(source.rounds ?? {},candidate.rounds ?? {});
+    if(issuance.endlessWave&&rosterChanged)refuse('Continuous wave optimization must preserve all exercise identities and shared groups.');
     const started=source.cycleId||review.firstWeek!==1||issuance.issuedWeeks.length||
         (issuance.issuedSessions??[]).length||history.some(h=>h.programId===source.id)||hasExplicitWeekRoster(source);
     if(rosterChanged && !started)
@@ -476,6 +670,12 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
             refuse('An earlier protected training week would change.');
     if(source.config?.deload && !same(reviewWeek(staged,totalWeeks(source),legacyExercises),reviewWeek(source,totalWeeks(source),legacyExercises)))
         refuse('The authored recovery week would change.');
+    if(issuance.endlessWave){
+        const replay=p=>analyzeShellHistoryForNextEngine(p,history,legacyExercises).workouts;
+        const before=replay(source),after=replay(staged);
+        if(before.length!==issuance.endlessWave.historyKeys.length||!same(before,after))
+            refuse('Continuous optimization would alter historical workout replay.');
+    }
     return staged;
 }
 
@@ -485,6 +685,7 @@ export function refreshUndoBoundary(review) {
     const evidence=JSON.parse(review.sourceEvidence);
     if(review.mode==='manual_week')return {firstWeek:review.edit.week,
         protectedDayIds:evidence.source.days.filter(d=>d.id!==review.edit.dayId).map(d=>d.id)};
+    if(evidence.issuance.endlessWave)return {firstWeek:1,protectedDayIds:[],waveHistoryKeys:evidence.issuance.endlessWave.historyKeys};
     const protectedSessions=evidence.issuance.issuedSessions ?? [];
     return {firstWeek:review.firstWeek,protectedDayIds:protectedSessions.filter(s=>s.weekIndex===review.firstWeek).map(s=>s.dayId)};
 }
@@ -497,11 +698,18 @@ export function combineRefreshUndoBoundaries(boundaries) {
     const firstWeek=Math.min(...boundaries.map(b=>b.firstWeek));
     const earliest=boundaries.filter(b=>b.firstWeek===firstWeek);
     const protectedDayIds=[...new Set(earliest[0].protectedDayIds)].filter(id=>earliest.every(b=>b.protectedDayIds.includes(id)));
+    const waveBoundaries=boundaries.filter(b=>Array.isArray(b.waveHistoryKeys));
+    if(waveBoundaries.length){
+        if(waveBoundaries.length!==boundaries.length||waveBoundaries.some(b=>!same(b.waveHistoryKeys,waveBoundaries[0].waveHistoryKeys)))
+            refuse('Cannot combine revisions across different continuous waves.');
+        return {firstWeek,protectedDayIds,waveHistoryKeys:waveBoundaries[0].waveHistoryKeys};
+    }
     return {firstWeek,protectedDayIds};
 }
 export function refreshUndoAllowed(program, boundary, history, inProgress) {
     if(!program?.id||!Number.isInteger(boundary?.firstWeek)||boundary.firstWeek<1||!Array.isArray(boundary.protectedDayIds)||
         !Array.isArray(history)||inProgress!==false)return false;
+    if(Array.isArray(boundary.waveHistoryKeys))return program.config?.endless===true&&same(boundary.waveHistoryKeys,waveHistoryKeys(program,history));
     const protectedIds=new Set(boundary.protectedDayIds);
     return !history.some(h=>h.programId===program.id&&(!Number.isInteger(h.weekIndex)||
         h.weekIndex<1||h.weekIndex>boundary.firstWeek||(h.weekIndex===boundary.firstWeek&&!protectedIds.has(h.dayId))));

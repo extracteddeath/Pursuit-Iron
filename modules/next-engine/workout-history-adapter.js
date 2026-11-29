@@ -1,5 +1,5 @@
 import { prescribedWorkingSetRir, validateMixedLoadReceipt, mixedLoadReceiptPreview, mixedLoadTraceMatches } from './realizer-prescriptions.js';
-import { canonicalRepRange, shellDayForWeek } from './shell-projection.js';
+import { canonicalRepRange, shellDayForWeek, savedExerciseIdentity } from './shell-projection.js';
 import { machineIdOfSet, historyForMachineRecommendation, LEGACY_MACHINE_ID, UNKNOWN_GYM_ID } from './machine-instances.js';
 import { historyNumber as numberOf, convertHistoryLoad as convertLoad, observedHistoryRIR, completedHistorySets, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, validHistoryDate, resolveHistoryDayIndex, historyLoadReason, historyExerciseMatches } from './history-contract.js';
 import { advanceCycleState, createInitialCycleState, startPhase } from './cycles.js';
@@ -79,7 +79,7 @@ function resolveDay(program, entry) {
 function resolveNextExerciseId(program, day, slot, sourceSession, legacyMap) {
     const legacy = legacyMap.get(String(day.exercises[slot]));
     const current = resolveNextShellExerciseId(program, day, slot, legacy);
-    if (current || day?.executableWeekIndex!=null) return current;
+    if (current || day?.executableWeekIndex!=null || legacy?.custom===true) return current;
     const nameKey = norm(legacy?.name || '');
     const exact = sourceSession.exercises.find(ex => norm(ex.name) === nameKey);
     if (exact)
@@ -137,7 +137,7 @@ function validIssuedRir(value) {
 }
 // Use exactly the same archived-roster boundary for analysis and load
 // references. A rejected history entry must not supply a fallback weight.
-function validIssuedRoster(program, entry, dayId) {
+export function validIssuedRoster(program, entry, dayId) {
     const issued=entry.issuedRoster;
     return !!issued && issued.schemaVersion===1 && issued.programId===program.id &&
         entry.programId===program.id && issued.dayId===dayId &&
@@ -146,7 +146,8 @@ function validIssuedRoster(program, entry, dayId) {
         issued.slots.length>0 && issued.slots.every(row=>
             typeof row?.legacyId==='string' && row.legacyId.length>0 &&
             row.prescription?.schemaVersion===1 &&
-            EXERCISE_MAP.has(row.prescription.exerciseId) &&
+            savedExerciseIdentity(program,row.prescription.exerciseId) &&
+            (EXERCISE_MAP.has(row.prescription.exerciseId)||row.legacyId===row.prescription.exerciseId) &&
             !!canonicalRepRange(row.prescription.reps) &&
             Number.isInteger(row.prescription.sets) && row.prescription.sets>=1 && row.prescription.sets<=20 &&
             validIssuedRir(row.prescription.rir) && numberOf(row.prescription.rest)!==null &&
@@ -374,6 +375,54 @@ export function deriveLongitudinalExerciseEvidence(diagnoses, latestDecisions = 
     };
 }
 
+// A reviewed optimized copy can start from its original day's measured
+// physical load, without moving logs or granting progression in the copy.
+// Re-resolve the approved exposure after cold reload or history correction.
+function optimizedCopyStartingReference(program,history,legacyExercise,day,nextId,cell,unit,machineSelection){
+    const origin=program.optimizedCopyOf;
+    if(!origin?.sourceId||origin.sourceId===program.id||!Array.isArray(origin.startingReferences))return null;
+    const matches=origin.startingReferences.filter(row=>row.dayId===day.id&&row.legacyId===legacyExercise?.id&&row.exerciseId===nextId);
+    if(!matches.length)return null;
+    const reps=String(cell?.reps??'');
+    const blocked=()=>({unit,weight:null,dir:'hold',reps,action:'initial',referenceOnly:true,
+        reasonCode:'optimized_copy_reference_review',reason:'Review the original working load before training this optimized copy.'});
+    if(matches.length!==1||program.config?.percentScheme)return blocked();
+    const ref=matches[0], scoped=machineSelection?.gymId&&machineSelection?.machineInstanceId;
+    const isCustom=!EXERCISE_MAP.has(nextId);
+    if(isCustom){
+        const def=program.nextEngine?.request?.customExercises?.find(d=>d.id===nextId);
+        if(legacyExercise?.custom!==true||nextId!==ref.legacyId||!def||!ref.customDefinitionEvidence||
+            JSON.stringify(def)!==ref.customDefinitionEvidence)return blocked();
+    }else if(ref.customDefinitionEvidence)return blocked();
+    const eq=legacyExercise?.equip??[];
+    // Unscoped stacks, assisted and machine loads cannot be moved across
+    // physical equipment. Only external free weights are safe unscoped.
+    if(!scoped&&(!eq.some(e=>['barbell','dumbbell','kettlebell','ezbar','trapbar'].includes(e))||
+        eq.some(e=>['smith','cable','machine','band','bands'].includes(e))))return blocked();
+    const entry=normalizeHistoryEntries(history,origin.sourceId).entries.find(h=>h.id===ref.historyEntryId&&h.dayId===ref.sourceDayId);
+    if(!entry||!['lb','kg'].includes(entry.unit)||Number(entry.date)>Date.now()||
+        (isCustom&&!entry.issuedRoster)||
+        !eligibleHistoryReference({id:origin.sourceId,days:[{id:ref.sourceDayId}],nextEngine:program.nextEngine},entry,ref.legacyId,nextId))return blocked();
+    const perf=entry.perf?.[ref.legacyId], sets=completedHistorySets(perf);
+    if(!sets.length||(!scoped&&sets.some(s=>machineIdOfSet(s,perf)!==LEGACY_MACHINE_ID))||
+        (scoped&&((entry.gymId??UNKNOWN_GYM_ID)!==machineSelection.gymId||
+            sets.some(s=>machineIdOfSet(s,perf)!==machineSelection.machineInstanceId))))return blocked();
+    if(perf?.prescription?.mixedLoadStatus||perf?.prescription?.mixedLoadReceipt||sets.some(s=>s?.decisionTrace?.mixedLoad))return blocked();
+    const flags=progressionExposureContext([entry,perf,...sets]);
+    const range=canonicalRepRange(cell?.reps), effort=rangeOf(cell?.rir,null);
+    const weights=sets.map(s=>numberOf(s.w));
+    // Don't collapse a pyramid or infer that an observed weight suits a
+    // harder rep/effort target. Require a uniform completed exposure.
+    if(flags.interrupted||flags.nonComparable||flags.badDay||!range||!effort||
+        weights.some(w=>!(w>0)||w!==weights[0])||
+        sets.some(s=>numberOf(s.r)<range[0]||observedHistoryRIR(s)===null||observedHistoryRIR(s)<effort[0]||s.painFlag===true))return blocked();
+    const weight=convertLoad(weights[0],entry.unit,unit);
+    if(!(weight>0))return blocked();
+    return {unit,weight,dir:'hold',reps,target:range[0],last:perf,lastUnit:entry.unit,
+        sourceEntryId:entry.id,action:'initial',referenceOnly:true,confidence:'low',
+        reasonCode:'optimized_copy_reference',reason:'Start from the reviewed original day’s completed working load. This is a reference, not earned progression in the new program.'};
+}
+
 /** Runtime bridge only: asks Pursuit Engine's own performance evaluator what the next exposure should do. */
 export function nextWorkoutSuggestionForShell(program, history, legacyExercises, day, slot, weekIndex, unit, machineSelection = null) {
     if (program?.engineSource !== 'pursuit-next')
@@ -408,6 +457,10 @@ export function nextWorkoutSuggestionForShell(program, history, legacyExercises,
     const latest = latestShellEntries(history, program, legacyId, day, normalizedHistory, nextId);
     const lastEntry = latest.comparable;
     const referenceEntry = lastEntry ?? latest.reference;
+    if(!referenceEntry){
+        const copyReference=optimizedCopyStartingReference(program,comparableHistory,legacyExerciseById(legacyExercises).get(legacyId),day,nextId,cell,evaluationUnit,machineSelection);
+        if(copyReference)return copyReference;
+    }
     const rawLast = lastEntry?.perf?.[legacyId] ?? null;
     const last = rawLast;
     const lastLoad = convertLoad(representativeShellLoad(last), lastEntry?.unit, evaluationUnit);

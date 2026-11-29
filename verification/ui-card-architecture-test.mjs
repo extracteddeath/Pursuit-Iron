@@ -14,7 +14,9 @@ assert.equal(report.unownedStandardCardCallSites,0,'Standard cards must render t
 assert.ok(app.includes('lifts.map(([id,name])=>_jsxs(UiCard,{className:"wpb-ui-stack"'),'Auto Coach strength priorities retain the shared card owner');
 // Auto Coach adds one setup card call and two semantic dashboard cards.
 assert.ok(app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Coach strategy"') && app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Next coaching review"'),'Coach panels retain shared surface ownership');
-assert.equal(report.shared.Card.appCalls,33,'Card adoption must cover all audited call sites');
+// #1216: reviewed optimization entries use the existing semantic UiCard owner.
+assert.ok(app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[_jsx("strong",{children:item.name})'),'Optimization preview entries retain shared card ownership');
+assert.equal(report.shared.Card.appCalls,34,'Card adoption must cover all audited call sites');
 assert.equal(report.screens.Settings.sharedCardCalls,14,'Settings has eight grouped cards plus plates inventory');
 assert.ok(app.includes('_jsxs(UiCard, { as: "section", className: "wpb-profile-share-card"'),
  'Profile share card must remain a semantic section');

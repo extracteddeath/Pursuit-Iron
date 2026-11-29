@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EXERCISES, generateNextProgramForShell, generateNextCycleForShell, queueAutoCoachNextRoundSettings,
     autoCoachNextRoundSettings, cycleRoadmapForReview, compareProgramRefresh, previewStandaloneProgramRefresh,
-    markUserPrescriptionOverride, getNextShellCell, reviewRemainingProgramRefresh, remainingRefreshIsCurrent, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed } from '../modules/engine-api.js';
+    markUserPrescriptionOverride, getNextShellCell, reviewRemainingProgramRefresh, remainingRefreshIsCurrent, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries } from '../modules/engine-api.js';
 import { config, ids } from './m265-generation-fixture.mjs';
 const options = { config, legacyExercises: EXERCISES, seed: 265265 };
 const original = generateNextProgramForShell({...options, makeId: ids('refresh-original')}).program;
@@ -98,7 +98,16 @@ assert.equal(refreshUndoAllowed(manual,undoBoundary,partialHistory,false),true);
 assert.equal(refreshUndoAllowed(manual,undoBoundary,partialHistory,true),false);
 assert.equal(refreshUndoAllowed(manual,undoBoundary,[...partialHistory,{programId:manual.id,weekIndex:3,dayId:manual.days[1].id}],false),false);
 assert.equal(refreshUndoAllowed(manual,undoBoundary,[...partialHistory,{programId:manual.id,weekIndex:4,dayId:manual.days[0].id}],false),false);
-console.log('PASS guarded refresh undo');
+const sameWeekBoundary={firstWeek:3,protectedDayIds:[manual.days[1].id]};
+const laterBoundary={firstWeek:4,protectedDayIds:[]};
+assert.deepEqual(combineRefreshUndoBoundaries([laterBoundary,undoBoundary]),undoBoundary);
+const redoBoundary=combineRefreshUndoBoundaries([laterBoundary,undoBoundary,sameWeekBoundary]);
+assert.deepEqual(redoBoundary,{firstWeek:3,protectedDayIds:[]});
+assert.equal(refreshUndoAllowed(manual,redoBoundary,partialHistory,false),false);
+assert.equal(refreshUndoAllowed(manual,redoBoundary,history,false),true);
+assert.equal(refreshUndoAllowed(manual,undoBoundary,[...history,{programId:manual.id,weekIndex:0}],false),false);
+assert.throws(()=>combineRefreshUndoBoundaries([]));
+console.log('PASS guarded refresh undo and combined redo boundary');
 
 for(const variant of ['barbell_bench','inc-bb-bench']){
     const strengthConfig={...config,goal:'strength',equipment:[...new Set([...config.equipment,'inclinebench'])],

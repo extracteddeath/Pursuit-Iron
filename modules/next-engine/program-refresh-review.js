@@ -311,12 +311,23 @@ export function refreshUndoBoundary(review) {
     const protectedSessions=JSON.parse(review.sourceEvidence).issuance.issuedSessions ?? [];
     return {firstWeek:review.firstWeek,protectedDayIds:protectedSessions.filter(s=>s.weekIndex===review.firstWeek).map(s=>s.dayId)};
 }
+// A restore can cross several refreshes. Its new redo snapshot is fenced
+// by the earliest affected week, and only days protected by every boundary
+// in that week may still be regarded as unchanged.
+export function combineRefreshUndoBoundaries(boundaries) {
+    if(!Array.isArray(boundaries)||!boundaries.length||boundaries.some(b=>!Number.isInteger(b?.firstWeek)||b.firstWeek<1||!Array.isArray(b.protectedDayIds)))
+        refuse('The refresh revision boundary is unavailable.');
+    const firstWeek=Math.min(...boundaries.map(b=>b.firstWeek));
+    const earliest=boundaries.filter(b=>b.firstWeek===firstWeek);
+    const protectedDayIds=[...new Set(earliest[0].protectedDayIds)].filter(id=>earliest.every(b=>b.protectedDayIds.includes(id)));
+    return {firstWeek,protectedDayIds};
+}
 export function refreshUndoAllowed(program, boundary, history, inProgress) {
-    if(!program?.id||!Number.isInteger(boundary?.firstWeek)||!Array.isArray(boundary.protectedDayIds)||
+    if(!program?.id||!Number.isInteger(boundary?.firstWeek)||boundary.firstWeek<1||!Array.isArray(boundary.protectedDayIds)||
         !Array.isArray(history)||inProgress!==false)return false;
     const protectedIds=new Set(boundary.protectedDayIds);
     return !history.some(h=>h.programId===program.id&&(!Number.isInteger(h.weekIndex)||
-        h.weekIndex>boundary.firstWeek||(h.weekIndex===boundary.firstWeek&&!protectedIds.has(h.dayId))));
+        h.weekIndex<1||h.weekIndex>boundary.firstWeek||(h.weekIndex===boundary.firstWeek&&!protectedIds.has(h.dayId))));
 }
 
 // No completed/issued day has ever used this program identity. The existing

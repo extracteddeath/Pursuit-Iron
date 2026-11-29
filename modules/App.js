@@ -72,7 +72,7 @@ import {
     programPrescriptionIssues, programSavePlan, projectNextTM, PV_PAD_TOP, RACK_PRESETS, rankSwapAlts,
     recommendedSplit, recommendNextSplitForShell, reconcilePendingRepTargets, REFERENCES,
     refreshPendingSetTargets, refusalFixes, RELEASE_DIAG_CAP, RELEASE_DIAG_FIELDS, RELEASE_DIAG_KEY,
-    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, repRange, repsLow, resolveStyle, rirTrend,
+    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
     rmAt, rollbackLiveAutoregulation, roundTo, sameProgramContent, sanitizeRepsInput, sanitizeWeightInput,
     SCORE_PATTERN_LABEL, scoreAttribution, scoreLevelIdx, scoreTargetFor, scoreTo100, secondaryOf,
     SELF_TEST_FRAME_BUDGET_MS, SELF_TEST_HISTORY_LIMIT, SELF_TEST_SUPPORTED_ENGINES, SESSION_BOUNDS,
@@ -20521,6 +20521,9 @@ function App() {
                     setPendingProgramReview(prev=>({...prev,saving:true}));
                     try{
                         const next={...withProgramRevision(program,review.after,review.label),updatedAt:Date.now()};
+                        // Restoring a protected revision creates a redo snapshot too.
+                        // It must not become an unguarded route to the refreshed roster.
+                        next.layoutHistory[0].refreshBoundary=combineRefreshUndoBoundaries(boundaries);
                         const nextSaved=saved.map(p=>p.id===next.id?next:p);
                         if(!await persistAppStore({saved:nextSaved}))throw new Error('Could not restore the earlier layout. Nothing changed.');
                         setSavedRaw(nextSaved);setProgram(next);setPendingProgramReview(null);

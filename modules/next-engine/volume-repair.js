@@ -428,7 +428,7 @@ export function reconcileLockedCycleWeekOverflows(program, legacyExercises = [])
  * rounded week. Moves keep the roster, protected strength work, explicit edits, phase methods,
  * regional and focused-muscle envelopes, and session clock. Lookup context is shared for the pass. */
 export function reconcileShellWeekDose(program, legacyExercises = [], options = {}) {
-    if(hasExplicitWeekRoster(program))return {program,after:auditShellVolume(program,legacyExercises),
+    if(hasExplicitWeekRoster(program)&&options.repairExplicitRemaining!==true)return {program,after:auditShellVolume(program,legacyExercises),
         timeIssues:[],changes:[],changed:false,status:'unable'};
     if (!program?.nextEngine?.program || !program.nextEngine.request || !Array.isArray(program.days))
         return { program, after: auditShellVolume(program, legacyExercises), timeIssues: [],
@@ -450,7 +450,9 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
         for (let guard = 0; guard < 32 && objective(before) > EPS; guard++) {
             const allSlots = before.sessions.flatMap(s => s.exercises.map(e => ({ s, e,
                 def: context.exerciseMap.get(e.exerciseId) }))).filter(x => x.def
-                && shellPrescriptionFieldOwner(current, current.overrides?.[x.e.shellKey] ?? {}, 'sets') !== 'user'
+                && (options.repairExplicitRemaining===true
+                    ? getNextShellCell(current,current.days.find(d=>d.id===x.s.shellDayId),x.e.shellSlot,week)?.ownership.sets==='engine'
+                    : shellPrescriptionFieldOwner(current,current.overrides?.[x.e.shellKey]??{},'sets')!=='user')
                 && !options.isLockedSet?.(x.e.shellKey, week));
             const slots = allSlots.filter(x=>!STRENGTH.has(x.e.role));
             // Fresh accumulation only: if the final rounding cut an existing
@@ -535,7 +537,7 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
 // Capacity is a hard constraint. Volume floors are guidance when the schedule cannot fit them.
 // Trim only engine-owned accessory sets; never shorten prescribed strength rest or overwrite edits.
 export function enforceShellWeekCapacity(program, legacyExercises = [], options = {}) {
-    if(hasExplicitWeekRoster(program))return {program,changes:[]};
+    if(hasExplicitWeekRoster(program)&&options.repairExplicitRemaining!==true)return {program,changes:[]};
     let current = program;
     const changes = [];
     const context = snapshotContext(program, legacyExercises);
@@ -570,7 +572,9 @@ export function enforceShellWeekCapacity(program, legacyExercises = [], options 
             for (const session of over) for (const exercise of session.exercises) {
                 const key = exercise.shellKey, prior = current.nextWeekPrescriptions?.[key]?.[week];
                 if (STRENGTH.has(exercise.role) || exercise.sets <= 1 || !prior
-                    || shellPrescriptionFieldOwner(current, current.overrides?.[key] ?? {}, 'sets') === 'user'
+                    || (options.repairExplicitRemaining===true
+                        ? getNextShellCell(current,current.days.find(d=>d.id===session.shellDayId),exercise.shellSlot,week)?.ownership.sets!=='engine'
+                        : shellPrescriptionFieldOwner(current,current.overrides?.[key]??{},'sets')==='user')
                     || options.isLockedSet?.(key, week)) continue;
                 const candidate = { ...current, nextWeekPrescriptions: { ...current.nextWeekPrescriptions,
                     [key]: { ...current.nextWeekPrescriptions[key], [week]: { ...prior, sets: exercise.sets - 1 } } } };

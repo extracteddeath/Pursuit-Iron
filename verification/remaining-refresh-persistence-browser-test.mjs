@@ -69,6 +69,58 @@ assert.ok(resizeReview,'Requires an audited variable-length candidate: '+lastRes
     return {expanded,day,slot,added:resizeAdded,history:resizeInput.history};
 }
 
+// Construct an independently accepted shorter saved roster by consolidating
+// accessory work. The actual in-app optimizer regenerates from the unchanged
+// request and must expand it. No mock of the generation worker or save path.
+function shortenedBrowserFixture(){
+    const generated=generateNextProgramForShell({config:{...config,noSupersets:true,name:'Optimizer expansion browser'},legacyExercises:EXERCISES,seed:265265,makeId:ids('expand-browser')}).program;
+    const history=completedHistory(generated).filter(h=>h.weekIndex===1).reverse();
+    const issuance={issuedWeeks:[1],issuedSessions:[],inProgress:false,cycle:null};
+    let lastError='no eligible accessory';
+    for(const day of generated.days){
+        if(['ss','pairs','rounds','slotBias','autoBias','weekOff','progStyle'].some(f=>Object.keys(generated[f]??{}).some(k=>k===day.id||k.startsWith(day.id+':'))))continue;
+        for(let removed=0;removed<day.exercises.length;removed++){
+            if(removed<=day.primaryIndex)continue;
+            const old=EX_BY_ID[day.exercises[removed]],cell=getNextShellCell(generated,day,removed,1);
+            if(!old||cell.role!=='hypertrophy_isolation'||cell.tech)continue;
+            const donors=day.exercises.map((id,slot)=>({slot,ex:EX_BY_ID[id]})).filter(x=>x.slot!==removed&&x.ex?.part===old.part&&x.ex?.type===old.type).map(x=>x.slot);
+            for(const receiver of [...donors,-1]){
+                for(const fraction of receiver===-1?[0]:[1,.5]){
+                    const candidate={...structuredClone(generated),id:'shorter-fixture-candidate'};
+                    let valid=true;
+                    for(let week=1;week<=candidate.config.weeks;week++){
+                        const rows=captureShellVolumeSnapshot(generated,week,EXERCISES,day.id)?.sessions[0]?.exercises;
+                        if(!rows||rows.length!==day.exercises.length){valid=false;break;}
+                        const selected=rows.filter(row=>row.shellSlot!==removed);
+                        const removedSets=getNextShellCell(generated,day,removed,week).sets;
+                        for(let i=0;i<selected.length;i++){
+                            const row=selected[i],raw=structuredClone(generated.nextWeekPrescriptions[day.id+':'+row.shellSlot][week]);
+                            if(row.shellSlot===receiver)raw.sets+=Math.ceil(removedSets*fraction);
+                            if(raw.sets>5){valid=false;break;}
+                            raw.rosterIdentity={schemaVersion:1,legacyId:row.shellId,exerciseId:row.exerciseId};
+                            if(i===0)raw.rosterLength=selected.length;else delete raw.rosterLength;
+                            const key=day.id+':'+i;
+                            candidate.nextWeekPrescriptions[key]={...candidate.nextWeekPrescriptions[key],[week]:raw};
+                        }
+                        if(!valid)break;
+                    }
+                    if(!valid)continue;
+                    try{
+                        const input={source:generated,candidate,firstWeek:2,history,issuance,legacyExercises:EXERCISES};
+                        const shortened=stageRemainingRefreshRevision(reviewRemainingProgramRefresh(input),input);
+                        const regenerated=generateNextProgramForShell({config:{...shortened.config,...(shortened.nextEngine.request.equipment?.loading?{loadingInventory:shortened.nextEngine.request.equipment.loading}:{})},refreshSource:shortened,legacyExercises:EXERCISES,seed:shortened.seed,makeId:ids('expand-browser-check')}).program;
+                        const expand={source:shortened,candidate:regenerated,firstWeek:2,history,issuance,legacyExercises:EXERCISES};
+                        const expected=stageRemainingRefreshRevision(reviewRemainingProgramRefresh(expand),expand);
+                        if(weekRosterSlotCount(expected,day,2)!==day.exercises.length||!shellDayForWeek(expected,day,2).exercises.includes(old.id))continue;
+                        return {shortened,day,added:old.id,history,expected};
+                    }catch(error){lastError=error.message;}
+                }
+            }
+        }
+    }
+    assert.fail('Requires a genuinely audited optimizer expansion fixture: '+lastError);
+}
+
 const root=fileURLToPath(new URL('../',import.meta.url));
 const mime={'.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{
@@ -241,5 +293,39 @@ try{
  assert.deepEqual(errors,[]);
  console.log('PASS real browser variable-length contraction, cold reload, protected undo expansion and visible exercise roster');
  await context.close();
+
+ // Independent optimizer expansion, not a restore of an earlier revision.
+ const expansion=shortenedBrowserFixture();
+ const expandContext=await browser.createBrowserContext();
+ page=await expandContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ const expansionSeed={...seed,saved:[expansion.shortened],pinnedId:expansion.shortened.id,history:expansion.history};
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},expansionSeed);
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await openProgram();
+ const expansionBefore=await store(),expandCard='#pv-day-'+expansion.day.id;
+ const expandMore='[aria-label="More options for '+EX_BY_ID[expansion.added].name+'"]';
+ const shortLength=expansion.day.exercises.length-1;
+ assert.equal(shellDayForWeek(expansionBefore.saved[0],expansion.day,2).exercises.length,shortLength);
+ await openReview();
+ assert.deepEqual(stable(await store()),stable(expansionBefore));
+ await page.locator('[data-apply-program-review]').click();
+ await page.waitForSelector('[data-program-review]',{hidden:true});
+ await page.waitForFunction((id,key,n)=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.nextWeekPrescriptions?.[key]?.[2]?.rosterLength===n,{},expansion.shortened.id,expansion.day.id+':0',shortLength+1);
+ const expandedSaved=await store(),ep=expandedSaved.saved[0];
+ assert.deepEqual(shellDayForWeek(ep,expansion.day,2).exercises,shellDayForWeek(expansion.expected,expansion.day,2).exercises);
+ assert.deepEqual(ep.days,expansion.shortened.days);
+ assert.deepEqual(expandedSaved.history,expansionBefore.history);
+ for(const [key,weeks] of Object.entries(expansion.shortened.nextWeekPrescriptions))if(weeks[1])assert.deepEqual(ep.nextWeekPrescriptions[key][1],weeks[1]);
+ await page.reload({waitUntil:'networkidle0'});await openProgram();
+ assert.deepEqual(stable(await store()),stable(expandedSaved));
+ if(!await page.$(expandCard+' '+expandMore))await page.locator(expandCard+' .wpb-day-toggle').click();
+ await page.waitForSelector(expandCard+' '+expandMore,{visible:true});
+ assert.deepEqual(errors,[]);
+ console.log('PASS real browser optimizer-driven roster expansion, unchanged issued week and history, cold reload and visible added exercise');
+ await expandContext.close();
 
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

@@ -23,7 +23,7 @@ import { ContextMenu } from './ui-menu.js';
 import { PinnedNoteEditor, SetupFieldsDisplay } from './exercise-notes.js';
 import { VolumeBars, VolumeRampTable } from './program-volume-surfaces.js';
 import { WeeklyScheduleSheet } from './program-schedule-sheet.js';
-import { buildOptimizationScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, ProgrammingOptimizationReview } from './program-review-surfaces.js';
+import { buildOptimizationScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, ProgrammingOptimizationReview, CycleTransitionSummary } from './program-review-surfaces.js';
 import { AutoCoachRoundPreferences } from './auto-coach-surfaces.js';
 import { sessionLoadText, sessionTargetsText, PlanChangeBanner, HomeSessionOutline, SessionGamePlan, PlanChangesDialog } from './plan-session-surfaces.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
@@ -18082,12 +18082,7 @@ function CycleDetail({ cycle, saved = [], history = [], cycleInfo = null, onBack
                 changes && !cycle.done && _jsxs("section", { className: "wpb-cycle-info-card wpb-cycle-change-preview", "aria-label": "Next block changes", children: [
                     _jsx("div", { className: "wpb-cycle-card-eyebrow", children: "Up next" }),
                     _jsx("h2", { children: next.blockLabel || next.name }),
-                    _jsx("p", { children: `${changes.retained} exercises retained · ${changes.added.length} added · ${changes.removed.length} removed` }),
-                    current?.config?.split && next?.config?.split && current.config.split !== next.config.split && _jsx("p", { children: `Split: ${publicSplitName(current.config.split,SPLITS[current.config.split]?.name) || "Custom"} → ${publicSplitName(next.config.split,SPLITS[next.config.split]?.name) || "Custom"} · planned change` }),
-                    changes.before && changes.after ? _jsxs("dl", { className: "wpb-cycle-facts", children: [
-                        _jsx("dt", { children: `Working sets · week ${changes.before.week} → week 1` }),
-                        _jsx("dd", { children: `${changes.before.sets} → ${changes.after.sets}` }),
-                        _jsx("dt", { children: "Planned rep ranges" }), _jsx("dd", { children: `${changes.before.repRange} → ${changes.after.repRange}` })] }) : _jsx("p", { className: "wpb-cycle-card-note", children: "Complete comparable saved prescriptions are not available for this transition." }),
+                    _jsx(CycleTransitionSummary,{current,next,changes}),
                     _jsx(CycleDoseTransition, { change: doseChange || originalDoseChange, source: doseChange ? 'saved' : 'generation' }),
                     _jsx("p", { className: "wpb-cycle-card-note", children: "Planned targets may adapt from your completed workouts." })] }),
                 _jsxs("section", { className: "wpb-cycle-info-card wpb-cycle-schedule", "aria-label": "Cycle schedule", children: [

@@ -2,7 +2,8 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo } from 'react';
 import { UiAction, UiCard, UiStatus, UiSheetClose, UiSheetHeading, UiSummary, UiChoice } from './ui-primitives.js';
-import { fmtSets, programChangeLabels, PROG_STYLES } from './engine-api.js';
+import { fmtSets, programChangeLabels, PROG_STYLES, SPLITS } from './engine-api.js';
+import { publicSplitName } from './next-engine/method-policy.js';
 import { reviewProgramChanges, reviewContinuationChanges, optimizationRetentionOptions, programReviewKey, linkedLegacyOptimization, completedOptimizationSource, completedOptimizationCopyBlockReason, legacyOptimizationCopyBlockReason } from './program-review.js';
 import { programmingVersionFor } from './next-engine/program-refresh-review.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
@@ -328,3 +329,25 @@ export function toggleOptimizationRetentionChoice(scope,id,key){
         })};
 }
 
+
+// The phase card leads with the proposed split; counts are secondary details.
+export function CycleTransitionSummary({current,next,changes}) {
+    const splitName=program=>publicSplitName(program?.config?.split,SPLITS[program?.config?.split]?.name)||"Custom";
+    const from=splitName(current),to=splitName(next);
+    const decision=next?.nextEngine?.cycleTemplate?.splitDecision;
+    return _jsxs("div",{className:"wpb-ui-stack",children:[
+        _jsx("p",{children:from===to?`Training split: ${to} · retained`:`Training split: ${from} → ${to} · proposed`}),
+        decision?.mode==="goal_optimized"&&_jsx("p",{className:"wpb-type-support-muted",children:"The coach ranked compatible, audited weekly structures for this phase. This is a preview, not a change to your current workouts."}),
+        _jsxs("details",{children:[
+            _jsx(UiSummary,{children:"View exercise and volume changes"}),
+            _jsx("p",{children:`${changes.retained} exercise identities retained · ${changes.added.length} added · ${changes.removed.length} removed`}),
+            changes.before&&changes.after?_jsxs("dl",{className:"wpb-cycle-facts",children:[
+                _jsx("dt",{children:`Weekly working sets · last work week (${changes.before.week}) → next week 1`}),_jsx("dd",{children:`${changes.before.sets} → ${changes.after.sets}`}),
+                _jsx("dt",{children:"Overall planned rep range"}),_jsx("dd",{children:`${changes.before.repRange} → ${changes.after.repRange}`})
+            ]}):_jsx("p",{className:"wpb-type-support-muted",children:"Complete comparable saved prescriptions are not available for this transition."}),
+            changes.added.length>0&&_jsx("p",{className:"wpb-type-support-muted",children:"Added: "+changes.added.join(", ")}),
+            changes.removed.length>0&&_jsx("p",{className:"wpb-type-support-muted",children:"Removed: "+changes.removed.join(", ")}),
+            decision?.reason&&_jsx("p",{className:"wpb-type-support-muted",children:decision.reason})
+        ]})
+    ]});
+}

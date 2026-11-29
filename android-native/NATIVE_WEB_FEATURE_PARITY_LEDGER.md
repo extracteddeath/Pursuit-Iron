@@ -4,6 +4,23 @@
 
 **Status vocabulary:** **Implemented/source-tested** = exact behavior is in native source, with explicit tests/CI required before release; **Partial** = some native behavior exists but meaningful web capability is missing; **Open** = not verified in current Kotlin rebuild and must not be advertised as available; **Adapt** = web-specific mechanism not appropriate for native Android, preserve the user value by a native equivalent. No status is a release sign-off without real phone/foldable/TalkBack acceptance.
 
+## Build 1065 native re-entry — November 29, 2026
+
+Frozen web reference: `b0c7c296a85ac29ea90460671545dbe45e8fbfd4`
+(Build 1065; hosted integrity run 46292711962 verified 158/158 files).
+Native integration baseline: `018c70838f609cf7b8815dfbb632fd8c8cc5613c`.
+This supersedes earlier comparison baselines for new matched comparisons;
+older ledger rows remain historical and must not be treated as certification.
+
+| Capability | Current Kotlin owner/evidence | Remaining acceptance |
+| --- | --- | --- |
+| Exact H/S/peak phase durations, training-only peak vs explicit event | `CoachReviewedWholeCycleDomain` accepts explicit chronological allocations without inventing a test, preserves existing defaults and full-cycle audits; new source tests pending CI | Dedicated Auto Coach setup, consent, persisted preferences, repeat successors, event calendar and taper, matched output comparison |
+| Protected legacy custom cycle optimization (B1065) | No matching in-place Kotlin migration certified | Recover calendar and manual ownership; preserve historical measured data without synthetic receipts, partial-week auditing, atomic future-block upgrades, owner-fenced undo and cold recovery |
+| Latest web engine parity | Frozen deployed reference established, not a current matched comparison result | Reconcile all current owners, measured progression, exact frequency, calendar issuance, inventory, UI and reliability |
+
+Web expansion, APK and submission freezes remain. No native beta, device
+acceptance, or comparative superiority claim follows from this checkpoint.
+
 ## Neck physical-loading and muscle-scope checkpoint — November 18, 2026
 
 The Kotlin catalog now contains **369 of 383** exact source-matched web

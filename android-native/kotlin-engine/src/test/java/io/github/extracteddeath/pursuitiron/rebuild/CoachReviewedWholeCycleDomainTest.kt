@@ -266,6 +266,57 @@ class CoachReviewedWholeCycleDomainTest {
                 catalog=collision)).status)
     }
 
+    @Test fun exactTrainingPhaseSelectionAuditsPeakWithoutInventingAnEvent() {
+        val phases=listOf(TrainingPhase.HYPERTROPHY to 4,
+            TrainingPhase.STRENGTH to 3,TrainingPhase.PEAK to 2)
+        val source=request(goal=AthleteTrainingGoal.POWERBUILDING,totalWeeks=9,
+            continuity=CustomCoachVolumeContinuityPolicy(
+                BigDecimal.ONE,BigDecimal.ONE,BigDecimal.ONE,BigDecimal.ONE))
+        val result=CoachReviewedWholeCycleDomain.propose(source.copy(
+            selectedPhaseWeeks=phases))
+        val candidate=result.candidates.single()
+        assertEquals(phases,candidate.allocations)
+        assertEquals(phases,candidate.proposedCycle!!.blocks.map {it.phase to it.weeks})
+        assertTrue(candidate.proposedCycle.blocks.all {it.purpose==CustomBlockPurpose.TRAINING})
+        assertEquals(9,candidate.audit?.weeks?.size)
+        assertFalse(candidate.status in setOf(
+            ReviewedWholeCycleCandidateStatus.PERFORMANCE_TARGET_UNRESOLVED,
+            ReviewedWholeCycleCandidateStatus.PEAK_PREPARATION_REVIEW_REQUIRED))
+        assertFalse(result.mayApplyAutomatically)
+        assertFalse(result.mayIssueWorkout)
+        val event=CoachReviewedWholeCycleDomain.propose(source.copy(
+            selectedPhaseWeeks=phases,performanceTestPlanned=true,
+            performanceTargetExerciseIds=setOf("barbell_bench")))
+        assertEquals(phases,event.candidates.single().allocations)
+        assertFalse(event.candidates.single().status==
+            ReviewedWholeCycleCandidateStatus.READY_FOR_ATHLETE_REVIEW)
+        val withoutPeak=CoachReviewedWholeCycleDomain.propose(source.copy(
+            selectedPhaseWeeks=phases,phaseStarts=source.phaseStarts-TrainingPhase.PEAK))
+        assertEquals(ReviewedWholeCycleCandidateStatus.MISSING_VERIFIED_PHASE,
+            withoutPeak.candidates.single().status)
+        assertNull(withoutPeak.candidates.single().proposedCycle)
+    }
+
+    @Test fun exactSelectionRejectsInvalidDurationOrderAndEventWithoutPeak() {
+        val source=request(goal=AthleteTrainingGoal.POWERBUILDING,totalWeeks=9)
+        val invalid=listOf(emptyList(),listOf(TrainingPhase.HYPERTROPHY to 8),
+            listOf(TrainingPhase.HYPERTROPHY to 0,TrainingPhase.STRENGTH to 9),
+            listOf(TrainingPhase.STRENGTH to 4,TrainingPhase.HYPERTROPHY to 5),
+            listOf(TrainingPhase.HYPERTROPHY to 4,TrainingPhase.HYPERTROPHY to 5),
+            listOf(TrainingPhase.STRENGTH to Int.MAX_VALUE,TrainingPhase.PEAK to 1))
+        invalid.forEach { selection ->
+            val result=CoachReviewedWholeCycleDomain.propose(source.copy(
+                selectedPhaseWeeks=selection))
+            assertEquals(ReviewedWholeCycleStatus.INVALID_INPUT,result.status)
+            assertTrue(result.candidates.isEmpty())
+        }
+        val noPeak=CoachReviewedWholeCycleDomain.propose(source.copy(
+            selectedPhaseWeeks=listOf(TrainingPhase.HYPERTROPHY to 4,TrainingPhase.STRENGTH to 5),
+            performanceTestPlanned=true,performanceTargetExerciseIds=setOf("barbell_bench")))
+        assertEquals(ReviewedWholeCycleStatus.INVALID_INPUT,noPeak.status)
+        assertTrue(noPeak.candidates.isEmpty())
+    }
+
     @Test fun eventAndFeasibilityAreExplicitNotInvented() {
         val unsupported=CoachReviewedWholeCycleDomain.propose(
             request(goal=AthleteTrainingGoal.HYPERTROPHY,

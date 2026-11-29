@@ -24,7 +24,10 @@ data class ReviewedWholeCycleRequest(
     /** An explicitly reviewed limit, NEVER inferred from generic MEV/MRV. */
     val continuityPolicy:CustomCoachVolumeContinuityPolicy?=null,
     /** Explicit named test lifts. A PEAK label alone is not a test plan. */
-    val performanceTargetExerciseIds:Set<String> = emptySet()
+    val performanceTargetExerciseIds:Set<String> = emptySet(),
+    /** Explicit ordered phase durations; null preserves the existing goal-based conventions.
+     *  A selected PEAK is ordinary training unless the athlete separately confirms a test. */
+    val selectedPhaseWeeks:List<Pair<TrainingPhase,Int>>?=null
 )
 
 enum class ReviewedWholeCycleCandidateStatus {
@@ -162,7 +165,23 @@ object CoachReviewedWholeCycleDomain {
             return ReviewedWholeCycleResult(
                 ReviewedWholeCycleStatus.INVALID_INPUT,emptyList(),null,
                 "Confirm a reviewed athlete, catalog, cycle ID and 1–26 weeks.")
-        val layouts=allocation(athlete.goal,request.totalWeeks,
+        val selected=request.selectedPhaseWeeks?.toList()
+        if(selected!=null) {
+            val phaseOrder=listOf(TrainingPhase.HYPERTROPHY,TrainingPhase.STRENGTH,TrainingPhase.PEAK)
+            val phases=selected.map {it.first}
+            // Unique, chronological phase identities are required by the existing block and
+            // phase-policy owners. Never silently reorder, substitute or resize an exact choice.
+            if(selected.isEmpty() || selected.size>phaseOrder.size ||
+                selected.any {it.second !in 1..26 || it.first !in phaseOrder} ||
+                selected.sumOf {it.second}!=request.totalWeeks ||
+                phases.distinct()!=phases || phases!=phaseOrder.filter {it in phases} ||
+                (athlete.goal==AthleteTrainingGoal.HYPERTROPHY && phases!=listOf(TrainingPhase.HYPERTROPHY)) ||
+                (request.performanceTestPlanned && (TrainingPhase.STRENGTH !in phases ||
+                    TrainingPhase.PEAK !in phases || selected.first {it.first==TrainingPhase.STRENGTH}.second<2)))
+                return ReviewedWholeCycleResult(ReviewedWholeCycleStatus.INVALID_INPUT,emptyList(),null,
+                    "Confirm distinct chronological phase durations totaling the selected weeks. A performance event requires at least two strength weeks and a peak phase; ordinary peak training does not imply a test.")
+        }
+        val layouts=selected?.let {listOf(it)} ?:allocation(athlete.goal,request.totalWeeks,
             request.performanceTestPlanned)
         if(layouts.isEmpty())
             return ReviewedWholeCycleResult(
@@ -225,7 +244,9 @@ object CoachReviewedWholeCycleDomain {
                 val proposed=CustomTrainingCycle(
                     request.cycleId,1,athlete.athleteProfileId,athlete.goal,
                     request.title,Collections.unmodifiableList(blocks.toList()),
-                    authorNote="Provisional audited phase templates. Block durations are reviewable coaching conventions, not proven optimal; no progression or test performance was inferred.")
+                    authorNote=if(selected!=null)
+                        "Explicitly selected phase durations; independently audited, not claimed optimal. No progression or test performance was inferred."
+                    else "Provisional audited phase templates. Block durations are reviewable coaching conventions, not proven optimal; no progression or test performance was inferred.")
                 val coaching=CustomCoachAuditInputs(
                     policiesByPhase=Collections.unmodifiableMap(policies),
                     nonSetSecondsByWeekday=checkNotNull(expectedTiming),
@@ -287,6 +308,7 @@ object CoachReviewedWholeCycleDomain {
             Collections.unmodifiableList(candidates),initial?.optionId,
             if(initial==null)
                 "No complete cycle passed source and full-cycle coaching review. Do not issue a workout or silently discard required phases."
+            else if(selected!=null) "Review the exact selected phase durations. No workout has been issued; feasibility is not evidence of superiority."
             else "Review the first independently feasible convention alongside alternatives. It has not been shown to be physiologically superior; no workout has been issued.")
     }
 }

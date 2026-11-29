@@ -23,8 +23,8 @@ import { ContextMenu } from './ui-menu.js';
 import { PinnedNoteEditor, SetupFieldsDisplay } from './exercise-notes.js';
 import { VolumeBars, VolumeRampTable } from './program-volume-surfaces.js';
 import { WeeklyScheduleSheet } from './program-schedule-sheet.js';
-import { buildOptimizationScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, ProgrammingOptimizationReview, CycleTransitionSummary } from './program-review-surfaces.js';
-import { AutoCoachRoundPreferences } from './auto-coach-surfaces.js';
+import { buildOptimizationScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, CycleTransitionSummary, ProgrammingOptimizationReview } from './program-review-surfaces.js';
+import { AutoCoachRoundPreferences, CycleFutureSplitChoices } from './auto-coach-surfaces.js';
 import { sessionLoadText, sessionTargetsText, PlanChangeBanner, HomeSessionOutline, SessionGamePlan, PlanChangesDialog } from './plan-session-surfaces.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { HomeWeekStrip, HomeRecapCard as WeeklyRecapCard } from './home-week.js';
@@ -18101,7 +18101,7 @@ function CycleDetail({ cycle, saved = [], history = [], cycleInfo = null, onBack
         options && _jsx(SessionChoiceDialog, { title: "Cycle options", onClose: () => setOptions(false), children: _jsxs("div", { className: "wpb-cycle-option-actions", children: [
             onSetIcon && _jsx(UiAction, { onClick: () => { setOptions(false); setIconSheet(true); }, children: "Change cycle icon" }),
             !cycle.done && active < cycle.blockIds.length - 1 && cycle.engineSource === "pursuit-next" && !!cycle.nextEngineCycle && cycle.nextEngineCycle.autoCoach?.version!==1 && onUpgradeAdaptive &&
-                _jsx(UiAction, { onClick: () => { setOptions(false); onUpgradeAdaptive(cycle.id); }, children: cycle.adaptExercises && cycle.adaptTrainingSplit ? "Refresh future blocks for this gym" : "Upgrade future blocks to adaptive" }),
+                _jsx(CycleFutureSplitChoices,{cycle,current,onRefresh:split=>{setOptions(false);onUpgradeAdaptive(cycle.id,split);}}),
             !cycle.done && _jsx(UiAction, { onClick: () => { setOptions(false); onAdvance(cycle); }, children: next ? `Complete block · advance to ${next.blockLabel || next.name}` : "Complete final block" }),
             _jsx(UiAction, { onClick: () => { setOptions(false); onDelete(cycle.id); }, style: { color: C.danger }, children: "Delete cycle" })] }) }),
         preferencesOpen && _jsx(AutoCoachRoundPreferences,{cycle,onClose:()=>setPreferencesOpen(false),onSave:onAutoCoachSettings,StepBody}),
@@ -21011,14 +21011,14 @@ function App() {
             return null;
         }
     };
-    const needsCyclePreviewRefresh = cycle => !cycle.done && cycle.adaptExercises && cycle.adaptTrainingSplit
+    const needsCyclePreviewRefresh = cycle => !cycle.done && cycle.adaptExercises && (cycle.adaptTrainingSplit||cycle.adaptiveUpgrade?.fixedSplit)
         && (cycle.nextEngineCycle?.previewRevision !== 1 || JSON.stringify([...(cycle.nextEngineCycle?.baseConfig?.equipment || [])].sort()) !== JSON.stringify([...gymEquipment].sort()));
-    const upgradeAdaptiveCycle = async (id) => {
+    const upgradeAdaptiveCycle = async (id,fixedSplit) => {
         const cycle = cycles.find(c => c.id === id);
         try {
             const futureIds = new Set(cycle?.blockIds?.slice(Number(cycle.activeBlock) + 1));
             if ([...futureIds].some(id => drafts[id])) throw new Error("Save or discard future-block drafts before refreshing previews.");
-            const refreshed = await runGeneration('refresh_cycle', { cycle, saved, history,
+            const refreshed = await runGeneration('refresh_cycle', { cycle, saved, history, fixedSplit:fixedSplit===undefined?cycle?.adaptiveUpgrade?.fixedSplit??null:fixedSplit,
                 equipment: [...gymEquipment], banned, legacyExercises: EXERCISES, makeId: uid }, 'Refreshing future blocks for your gym');
             const replacements = new Map(refreshed.blocks.map(p => [p.id, p]));
             const nextSaved = saved.map(p => replacements.get(p.id) || p);

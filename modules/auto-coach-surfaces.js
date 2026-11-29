@@ -4,6 +4,8 @@ import { useState, useRef } from 'react';
 import { SPLITS, SESSIONS, splitSupportsTrainingDays, autoCoachNextRoundSettings } from './engine-api.js';
 import { UiAction, UiChoice, UiField, UiSummary } from './ui-primitives.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
+import { futureFixedSplitOptions } from './next-engine/adaptive-cycle-upgrade.js';
+import { publicSplitName } from './next-engine/method-policy.js';
 
 export function AutoCoachRoundPreferences({cycle,onClose,onSave,StepBody}) {
     const [settings,setSettings]=useState(()=>autoCoachNextRoundSettings(cycle));
@@ -41,4 +43,21 @@ export function AutoCoachRoundPreferences({cycle,onClose,onSave,StepBody}) {
             _jsxs("details",{children:[_jsx(UiSummary,{children:"Muscle focus"}),_jsx(StepBody,{stepKey:"focus",config:settings,set,focusTotal})]}),
             _jsxs("details",{children:[_jsx(UiSummary,{children:"Muscles to reduce"}),_jsx(StepBody,{stepKey:"reduce",config:settings,set})]})]}),
         error&&_jsx("p",{role:"alert",className:"wpb-build-alert",children:error})]})});
+}
+
+export function CycleFutureSplitChoices({cycle,current,onRefresh}) {
+    const fixedOptions=futureFixedSplitOptions(cycle);
+    const stored=cycle.adaptiveUpgrade?.fixedSplit;
+    const preferred=[stored,current?.config?.split,cycle.nextEngineCycle?.baseConfig?.split].find(split=>fixedOptions.includes(split));
+    const [choice,setChoice]=useState(()=>cycle.adaptTrainingSplit?"adaptive":preferred??"adaptive");
+    const currentChoice=choice==="adaptive"||fixedOptions.includes(choice)?choice:"adaptive";
+    const ordered=preferred?[preferred,...fixedOptions.filter(split=>split!==preferred)]:fixedOptions;
+    return _jsxs("fieldset",{className:"wpb-ui-stack",children:[
+        _jsx("legend",{children:"Future training splits"}),
+        _jsx("p",{className:"wpb-type-support-muted",children:"Current and completed workouts stay unchanged. Choose how unissued future blocks use your weekly structure."}),
+        _jsx(UiChoice,{kind:"filter",selected:currentChoice==="adaptive",onClick:()=>setChoice("adaptive"),children:"Optimize each phase"}),
+        ...ordered.map(split=>_jsx(UiChoice,{kind:"filter",selected:currentChoice===split,onClick:()=>setChoice(split),children:"Keep "+publicSplitName(split)+" for future blocks"},split)),
+        !ordered.length&&_jsx("p",{className:"wpb-type-support-muted",children:"Your authored phase schedules do not share one compatible fixed split."}),
+        _jsx(UiAction,{variant:"tonal",onClick:()=>onRefresh(currentChoice==="adaptive"?null:currentChoice),children:currentChoice==="adaptive"?(cycle.adaptExercises&&cycle.adaptTrainingSplit?"Refresh future blocks for this gym":"Upgrade future blocks to adaptive"):"Apply fixed split to future previews"})
+    ]});
 }

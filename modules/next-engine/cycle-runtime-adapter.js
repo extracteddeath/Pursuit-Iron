@@ -9,7 +9,7 @@ import { createTrainingSetEvents } from './events.js';
 import { deriveMuscleLedger } from './ledgers.js';
 import { phasePolicyFor, phaseLabel } from './phase-policy.js';
 import { normalizeRequest, createMusclePrescriptions, createStrengthClaims, selectStrengthClaimsForCapacity } from './prescription.js';
-import { estimateSessionMinutes, repsForPhase, restForExercise, rirForPhase } from './realizer.js';
+import { estimateSessionMinutes, finalizePlannedSession, repsForPhase, restForExercise, rirForPhase } from './realizer.js';
 import { progressionInstruction, selectProgressionStyle, continuationProgressionStyle } from './progression-style.js';
 import { blocksForCycleTemplate, cycleTemplates, goalForCycleTemplate } from './simulation.js';
 import { transitionProgramPhase } from './phase-transition.js';
@@ -18,8 +18,10 @@ import { analyzeShellHistoryForNextEngine, carryForwardAvoidedExercises } from '
 import { requestWithAthleteResponse } from './athlete-response.js';
 import { shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
 import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets } from './volume-repair.js';
-import { firstPassingCapacityProgram, alternateSeedCandidates } from './capacity-generation.js';
-import { generateProgram } from './generate.js';
+import { firstPassingCapacityProgram } from './capacity-generation.js';
+import { makePlanned } from './realizer-prescriptions.js';
+import { avoidableExerciseOverlap } from './exercise-economy.js';
+import { assessWeeklyRecovery } from './weekly-recovery.js';
 import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicMevLedger, strengthRegionalCarryoverTarget } from './public-mev.js';
 const phaseGoal = (phase) => phase === 'hypertrophy_accumulation' ? 'hypertrophy' :
     (phase === 'strength_accumulation' || phase === 'intensification' || phase === 'peak') ? 'strength' : 'both';
@@ -1112,6 +1114,59 @@ export function generateNextCycleForShell(options) {
 // Shared authored-entry capacity authority for future-only generation and
 // conversion of a freshly audited custom restart. The same coverage refusal
 // applies; no change to time, split permission or required lift practice.
+function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays){
+    const normalized=normalizeRequest(request),context=createEngineContext(normalized);
+    const policy={...phasePolicyFor(spec.phase),blockWeeks:spec.weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
+    const deficit=p=>{
+        const count=s=>new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
+        const weekly=Math.max(0,Math.ceil(sourceSnapshot.sessions.reduce((n,s)=>n+count(s),0)/2)-p.sessions.reduce((n,s)=>n+count(s),0));
+        const days=p.sessions.reduce((n,s,i)=>{
+            const before=prior.sessions[i];
+            return n+(before?.intent===s.intent&&count(before)>=6?Math.max(0,Math.ceil(count(before)/2)-count(s)):0);
+        },0);
+        return weekly+days;
+    };
+    const covered=p=>!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
+        !unexplainedStrengthExerciseCollapse(prior,p,spec,request);
+    let current=program;
+    for(let step=0;step<8&&!covered(current);step++){
+        const baseDeficit=deficit(current),recovery=assessWeeklyRecovery(current.sessions,normalized);
+        let best=null;
+        for(const [i,session] of current.sessions.entries()){
+            const previous=prior.sessions[i];
+            if(!previous||previous.intent!==session.intent)continue;
+            for(const old of previous.exercises){
+                const def=context.exerciseMap.get(old.exerciseId);
+                if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
+                    !context.equipmentEligible(def,session.day)||session.exercises.some(e=>e.exerciseId===def.id)||
+                    !['hypertrophy_compound','hypertrophy_isolation'].includes(old.role)||
+                    avoidableExerciseOverlap(def,old.role,session.exercises,{exerciseMap:context.exerciseMap}))continue;
+                const addition=makePlanned(def,old.role,2,policy,normalized.athlete.experience);
+                // Try a small useful dose with spare time; alternatively
+                // redistribute two sets from existing non-strength work.
+                const donors=[null,...session.exercises.filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.sets>=3&&!e.advancedTechnique&&!e.supersetGroup)];
+                for(const donor of donors){
+                    const rows=session.exercises.map(e=>e===donor?{...e,sets:e.sets-2}:e);
+                    const updated=finalizePlannedSession({...session,exercises:[...rows,addition]},normalized);
+                    if(updated.estimatedMinutes>session.maxMinutes)continue;
+                    const sessions=current.sessions.map((s,j)=>i===j?updated:s);
+                    const events=createTrainingSetEvents(sessions,normalized.customExercises);
+                    const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
+                    next.audit=auditProgram(next,normalized);
+                    if(next.audit.result!=='pass'||assessWeeklyRecovery(sessions,normalized).hardCollisions>recovery.hardCollisions)continue;
+                    const loss=deficit(next);
+                    if(loss>=baseDeficit&&!covered(next))continue;
+                    const score=loss*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0);
+                    if(!best||score<best.score)best={next,score};
+                }
+            }
+        }
+        if(!best)break;
+        current=best.next;
+    }
+    return current;
+}
+
 function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sourceDays,priorProgram=null){
     const sourceContinuity=!!sourceSnapshot;
     const exerciseMap = sourceContinuity ? createExerciseMap(request.customExercises) : null;
@@ -1133,37 +1188,12 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
         preservePriorExerciseVariety: sourceContinuity
     };
     let attempt = firstPassingCapacityProgram(sourcedRequest, blockConfigForSpec(config, spec), generationOptions);
-    // A passing strength audit is necessary but insufficient for an
-    // authored restart: its transition also needs to pass movement coverage.
-    // Try a bounded deterministic family at the same original capacity before
-    // refusing. Never buy coverage by raising time or lowering lift practice.
-    if(priorProgram){
-        const accepts=(program,candidateRequest)=>program.audit?.result==='pass'&&
-            !reviewConvertedStrengthExerciseCoverage(sourceSnapshot,program,sourceDays)&&
-            !unexplainedStrengthExerciseCollapse(priorProgram,program,spec,candidateRequest);
-        if(!accepts(attempt.result.program,attempt.request)){
-            const requests=[sourcedRequest,...(attempt.adjusted?[attempt.request]:[])];
-            const seen=new Set();
-            search:for(const base of requests)for(const seed of [base.seed,...alternateSeedCandidates(base,5)]){
-                const candidateRequest={...base,seed};
-                const key=JSON.stringify(candidateRequest);
-                if(seen.has(key))continue;seen.add(key);
-                const result=generateProgram(candidateRequest,generationOptions);
-                if(!accepts(result.program,candidateRequest))continue;
-                checkRequestedPractice(result.program,spec,candidateRequest);
-                attempt={...attempt,request:candidateRequest,result,adjusted:true,effectiveSeed:seed};
-                break search;
-            }
-        }
-        if(!accepts(attempt.result.program,attempt.request)&&canRetargetStrengthEntryRoster(priorProgram,sourcedRequest,spec)){
-            // Existing static retarget is an independently audited option,
-            // not a promise that the full prior roster can fit heavier rests.
-            try{
-                const program=retargetStatic(priorProgram,sourcedRequest,spec.phase,spec.weeks);
-                if(accepts(program,sourcedRequest)&&totalSets(program)>=strengthEntryMinimumSets(totalSets(priorProgram)))
-                    attempt={...attempt,request:sourcedRequest,result:{...attempt.result,program}};
-            }catch{}
-        }
+    // Retain useful source accessories on their corresponding days rather
+    // than repeatedly generating the same narrow strength skeleton. Each
+    // candidate must satisfy the full audit, equipment and recovery rules.
+    if(priorProgram&&attempt.result.program.audit?.result==='pass'){
+        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,priorProgram,sourceSnapshot,sourceDays);
+        attempt={...attempt,result:{...attempt.result,program:repaired}};
     }
     checkRequestedPractice(attempt.result.program, spec, attempt.request);
     if (sourceContinuity && attempt.result.program.audit.result === 'pass') {

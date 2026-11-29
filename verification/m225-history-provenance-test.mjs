@@ -378,3 +378,17 @@ for (const bad of [{rir:'-1'}, {rir:'2-bad'}, {rir:'3-1'}, {rir:'11'},
     assert.equal(JSON.stringify(corrupt),before);
 }
 console.log('PASS malformed issued-roster effort and rest fail closed without changing archived evidence');
+
+// The archived movement no longer appears in the current opening roster.
+// Narrow the current roster deliberately to isolate the historical-only
+// identity: unperformed archived slots must not become coaching diagnoses.
+const archiveOnly=structuredClone(revised);
+archiveOnly.days=[{...archiveOnly.days[0],exercises:[id]}];
+const archivedDiagnosis=analyzeShellHistoryForNextEngine(archiveOnly,[archivedEntry],EXERCISES);
+assert.equal(archivedDiagnosis.workouts.length,1);
+assert.deepEqual(new Set(archivedDiagnosis.diagnoses.map(d=>d.exerciseId)),
+    new Set([oddReceipt.exerciseId,evenReceipt.exerciseId]));
+assert.equal(JSON.stringify(archivedEntry),archiveBefore);
+assert.deepEqual(analyzeShellHistoryForNextEngine(archiveOnly,[pairedEntry],EXERCISES).diagnoses.map(d=>d.exerciseId),
+    [oddReceipt.exerciseId]);
+console.log('PASS historical-only completed roster identity contributes to coaching diagnosis without phantom exposures');

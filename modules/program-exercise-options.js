@@ -1,13 +1,13 @@
 // Exercise inspection and actions. ProgramView remains the only prescription writer.
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useEffect, useRef, useState } from 'react';
-import { Pin, Layers, HelpCircle, Info, Ban, Trash2 } from 'lucide-react';
+import { Pin, Layers, HelpCircle, Info, Ban, Trash2, Pencil } from 'lucide-react';
 import { UiAction, UiSheetClose, UiSheetHeading } from './ui-primitives.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 import { PART_LABEL, formatSetup, isMachineLike } from './engine-api.js';
 
 export function ProgramExerciseOptions({ exercise, primary, canRemove, canLink, linked,
-    note, setup, onNote, onSuperset, onWhy, onInfo, onBan, onRemove, onClose, sheetDragRef }) {
+    note, setup, onNote, onSuperset, onWhy, onInfo, onBan, onRemove, onClose, sheetDragRef, onWeekTargets }) {
     const [confirmRemove, setConfirmRemove] = useState(false);
     const wasConfirming = useRef(false);
     // A cancelled destructive action returns keyboard focus to its visible trigger.
@@ -54,11 +54,12 @@ export function ProgramExerciseOptions({ exercise, primary, canRemove, canLink, 
                     }),
                     action('note', Pin, hasNote ? 'Edit pinned note' : 'Add pinned note',
                         setup ? [formatSetup(setup), note].filter(Boolean).join(' — ') : note || "A cue you'll see every time — seat height, tempo…", act(onNote)),
+                    onWeekTargets && action('week-targets',Pencil,'Edit this week’s targets','Review sets and reps for this unissued workout only',act(onWeekTargets)),
                     canLink && action('superset', Layers, linked ? 'Unlink superset' : 'Superset with next',
                         linked ? 'Currently paired with the next exercise' : 'Pair with the next exercise, alternating sets', act(onSuperset)),
                     action('why', HelpCircle, 'Why this lift?', 'See why the program selected this exercise', act(onWhy)),
                     action('info', Info, 'Exercise info', 'Muscles worked, equipment, form demo', act(onInfo)),
-                    action('ban', Ban, 'Ban exercise', 'Never auto-pick this again, swap it out now', act(onBan), true),
+                    onBan && action('ban', Ban, 'Ban exercise', 'Never auto-pick this again, swap it out now', act(onBan), true),
                     canRemove && (confirmRemove ? _jsxs('div', { className: 'wpb-exercise-options-confirm',
                         role: 'group', 'aria-labelledby': 'program-exercise-remove-title', children: [
                             _jsx('p', { id: 'program-exercise-remove-title', children: `Remove ${exercise.name} from this day?` }),

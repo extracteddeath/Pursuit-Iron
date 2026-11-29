@@ -73,7 +73,7 @@ import {
     programPrescriptionIssues, programSavePlan, projectNextTM, PV_PAD_TOP, RACK_PRESETS, rankSwapAlts,
     recommendedSplit, recommendNextSplitForShell, reconcilePendingRepTargets, REFERENCES,
     refreshPendingSetTargets, refusalFixes, RELEASE_DIAG_CAP, RELEASE_DIAG_FIELDS, RELEASE_DIAG_KEY,
-    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
+    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, reviewWeekPrescriptionEdit, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
     rmAt, rollbackLiveAutoregulation, roundTo, sameProgramContent, sanitizeRepsInput, sanitizeWeightInput,
     SCORE_PATTERN_LABEL, scoreAttribution, scoreLevelIdx, scoreTargetFor, scoreTo100, secondaryOf,
     SELF_TEST_FRAME_BUDGET_MS, SELF_TEST_HISTORY_LIMIT, SELF_TEST_SUPPORTED_ENGINES, SESSION_BOUNDS,
@@ -6698,7 +6698,7 @@ function NextWorkoutView({ program, day: sourceDay, weekIndex, unit = "kg", perf
     ] })] }));
 }
 
-function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan, hasDraft = false, onDiscardDraft, saveUndo = null, loadMode = "rir", unit = "kg", history = [], pace = null, onSave, onBack, isSaved, onRegenerate, onNextCycle, onStartDay, onCreateCustom, initialWeek, cycleLink = null, onWeekChange, exNotes = {}, onSetExNote, exSetup = {}, onSetExSetup, perf = {}, onReset, onCommitProgram, onReviewProgram, onRefreshProgramming }) {
+function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan, hasDraft = false, onDiscardDraft, saveUndo = null, loadMode = "rir", unit = "kg", history = [], pace = null, onSave, onBack, isSaved, onRegenerate, onNextCycle, onStartDay, onCreateCustom, initialWeek, cycleLink = null, onWeekChange, exNotes = {}, onSetExNote, exSetup = {}, onSetExSetup, perf = {}, onReset, onCommitProgram, onReviewProgram, onRefreshProgramming, onReviewWeekTargets }) {
     // The week chip's minutes are the day cards' own estimates summed (pace-aware, with transitions) —
     // the engine's time budget read 64m beside two days showing ~38 and ~79 min.
     const weekChipCaption = w => { const days = daysInWeek(program, w); let sets = 0, mins = 0;
@@ -6890,6 +6890,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
     const [styleEdit, setStyleEdit] = useState(null); // exercise id whose progression style is being edited
     const [techInfo, setTechInfo] = useState(null); // "dayid:slot" whose technique-cue explainer is open
     const [rowMenu, setRowMenu] = useState(null); // "dayid:slot" whose overflow (3-dot) menu is open
+    const [weekTargetPick,setWeekTargetPick]=useState(null);
     const [exInfo, setExInfo] = useState(null); // { dayId, slot, exId } whose exercise-info sheet is open
     const setExStyle = (id, style) => setProgram(p => withProgressionChoices(p, { [id]: style }));
     const [addDay, setAddDay] = useState(null); // dayId for the add-exercise sheet
@@ -8141,12 +8142,14 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                                                                                             })() })] })), _jsx("button", { className: "pressable hit", "aria-label": `More options for ${ex.name}`, onClick: () => { if (!ensureTargetsApplied()) return; setRowMenu(rowMenu?.key === `${day.id}:${slot}` ? null : { key: `${day.id}:${slot}`, dayId: day.id, slot, exId: id }); }, title: "More options", "aria-expanded": rowMenu?.key === `${day.id}:${slot}`, "data-emphasis": rowMenu?.key === `${day.id}:${slot}` ? "accent" : undefined, children: _jsx(MoreHorizontal, { size: 16 }) })] })] }), pctMain ? (() => {
                                                                     const grp = groupPctSets(pctMain.sets);
                                                                     return (_jsxs("div", { className: "wpb-s956-textalign-right wpb-s960-minwidth-96px wpb-s956-margintop-2", children: [_jsx("div", { className: "mono pi-t-text-600", style: { fontSize: 14 }, children: grp.map(x => x.weight).join("/") }), _jsx("div", { className: "mono", style: { fontSize: 11, fontWeight: 700, color: pctMain.label.toLowerCase().includes("deload") ? C.warn : C.accentInk, marginTop: 2 }, children: grp.map(x => x.count > 1 ? `${x.count}×${x.reps}` : `${x.reps}`).join("/") }), _jsxs("div", { className: "pi-t-caption-f1", children: [unit, " \u00B7 ", pctMain.label] })] }));
-                                                                })() : manual ? (_jsx(ProgramManualTargets, {
+                                                                })() : ((!hasExplicitWeekRoster(program)&&manual) || (weekTargetPick===`${program.id}:${day.id}:${slot}:${activeWeek}`&&hasExplicitWeekRoster(program))) ? (_jsx(ProgramManualTargets, {
                                                                     editorKey: `${program.id}:${day.id}:${slot}:${id}:${activeWeek}`, name: ex.name, cell,
                                                                     rawReps: program.overrides?.[`${day.id}:${slot}`]?.reps, effort: effortLabel(cell.rir, loadMode),
                                                                     variedSets: Array.isArray(program.overrides?.[`${day.id}:${slot}`]?.sets),
                                                                     registerPending: registerPendingTargets,
+                                                                    weekOnly:hasExplicitWeekRoster(program),
                                                                     onApply: raw => {
+                                                                        if(hasExplicitWeekRoster(program))return onReviewWeekTargets?.({dayId:day.id,slot,week:activeWeek,legacyId:id,...raw});
                                                                         const result = withManualProgramTargets(program, day.id, slot, activeWeek, raw, id);
                                                                         if (!Object.keys(result.errors).length)
                                                                             setProgram(p => withManualProgramTargets(p, day.id, slot, activeWeek, raw, id).program);
@@ -8329,13 +8332,15 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                     const day = program.days.find(d => d.id === dayId), ex = EX_BY_ID[exId];
                     if (!day || !ex) return null;
                     return _jsx(ProgramExerciseOptions, { exercise: ex, primary: slot === day.primaryIndex,
-                        canRemove: day.exercises.length > 1,
-                        canLink: !program.config?.noSupersets && slot < day.exercises.length - 1,
+                        canRemove: !hasExplicitWeekRoster(program)&&day.exercises.length > 1,
+                        canLink: !hasExplicitWeekRoster(program)&&!program.config?.noSupersets && slot < day.exercises.length - 1,
+                        onWeekTargets:hasExplicitWeekRoster(program)&&isSaved&&!hasDraft&&activeWeek>=currentTrainingWeek()&&activeWeek<=totalWeeks&&!isDayDone(dayId,activeWeek)&&onReviewWeekTargets
+                            ?()=>setWeekTargetPick(`${program.id}:${dayId}:${slot}:${activeWeek}`):undefined,
                         linked: !!program.ss?.[`${dayId}:${slot}`], note: exNotes[exId], setup: exSetup[exId],
                         onClose: () => setRowMenu(null), sheetDragRef,
                         onNote: () => setNoteEdit({ dayId, slot, exId }), onSuperset: () => toggleSS(dayId, slot),
                         onWhy: () => setWhyPick({ dayId, slot, exId }), onInfo: () => setExInfo({ dayId, slot, exId }),
-                        onBan: () => banAndReplace(dayId, slot), onRemove: () => removeSlot(dayId, slot)
+                        onBan: hasExplicitWeekRoster(program)?undefined:() => banAndReplace(dayId, slot), onRemove: () => removeSlot(dayId, slot)
                     }, rowMenu.key);
                 })() }), _jsx(Exit, { when: schedSheet, children: schedSheet && (_jsx(WeeklyScheduleSheet, { program: program, onCycle: cycleSchedule, onClear: () => setProgram(p => ({ ...p, schedule: {}, scheduleEdited: true })), onClose: () => setSchedSheet(false), sheetDragRef: sheetDragRef })) }), _jsx(Exit, { when: cfgSheet, children: cfgSheet && (_jsx(ProgramSettingsSheet, { program: program, draft: cfgDraft, setDraft: setCfgDraft, dirty: cfgDirty, onApply: applyCfgDraft, onClose: () => setCfgSheet(false), GOALS: GOALS, sheetDragRef: sheetDragRef, selectNumericInput: selectNumericInput })) }), toast && (() => {
                 const tmsg = typeof toast === "string" ? toast : toast.msg;
@@ -20504,6 +20509,17 @@ function App() {
             stageProgramReview({before:source,after:after??refresh.candidate,title:'Refresh remaining programming',label:'Before programming refresh',message:'Only unissued sessions are eligible. Completed sessions, manual prescriptions and the existing training schedule are protected.',remainingRefresh:refresh,readOnly:!after,readOnlyReason});
         }catch(error){if(error?.name!=='AbortError')setAppToast({msg:String(error?.message||'Could not review the refresh. Nothing changed.')});}
     };
+    const previewWeekTargets = edit => {
+        try {
+            const source=program;
+            if(!source||!sameProgramContent(source,saved.find(p=>p.id===source.id)))throw new Error('Save or discard the current draft before editing weekly targets.');
+            const issuance=readRefreshIssuance(source);
+            const refresh=reviewWeekPrescriptionEdit({source,history,issuance,legacyExercises:EXERCISES,edit});
+            const after=stageRemainingRefreshRevision(refresh,{source,history,issuance,legacyExercises:EXERCISES});
+            stageProgramReview({before:source,after,title:'Review week '+edit.week+' targets',label:'Before editing week '+edit.week+' targets',message:'Only the selected unissued workout changes. Your other weeks and manual targets stay protected.',remainingRefresh:refresh});
+            return {errors:{}};
+        }catch(error){return {errors:{form:error.message||'Could not review these targets.'}};}
+    };
     const applyProgramReview = async () => {
         const review = pendingProgramReview;
         if (!review || review.readOnly || review.saving) return;
@@ -20528,7 +20544,7 @@ function App() {
                     return;
                 }
                 setSavedRaw(nextSaved);setProgram(next);setPendingProgramReview(null);
-                setAppToast({msg:'Remaining programming refreshed. Earlier weeks and manual prescriptions are unchanged.'});
+                setAppToast({msg:review.remainingRefresh.mode==='manual_week'?'Week targets saved. Other weeks are unchanged.':'Remaining programming refreshed. Earlier weeks and manual prescriptions are unchanged.'});
             }catch(error){setPendingProgramReview(null);setAppToast({msg:error.message||'Could not save the reviewed refresh. Nothing changed.'});}
             finally{cycleAdvanceFlight.current=false;}
             return;
@@ -21914,7 +21930,7 @@ function App() {
                                                     return false;
                                                 const stored = saved.find(p => p.id === program.id);
                                                 return !!stored && !sameProgramContent(stored, program);
-                                            })(), onDiscardDraft: discardDraft, saveUndo: programSaveUndo?.id === program.id ? { available: canUndoProgramSave(programSaveUndo, saved, drafts, program), count: programSaveUndo.changes.length, onUndo: undoProgramSave } : null, onRegenerate: handleRegenerate, onRefreshProgramming: previewRemainingProgramming, onNextCycle: startNextBlock, onBack: goBack, onStartDay: (day, weekIndex) => { setPreviewTarget({ program, programId: program.id, dayId: day.id, weekIndex }); pushView("nextWorkout", "program"); }, onCreateCustom: createCustom, initialWeek: program ? progWeek[program.id] : undefined, cycleLink: (() => {
+                                            })(), onDiscardDraft: discardDraft, saveUndo: programSaveUndo?.id === program.id ? { available: canUndoProgramSave(programSaveUndo, saved, drafts, program), count: programSaveUndo.changes.length, onUndo: undoProgramSave } : null, onRegenerate: handleRegenerate, onRefreshProgramming: previewRemainingProgramming, onReviewWeekTargets:previewWeekTargets, onNextCycle: startNextBlock, onBack: goBack, onStartDay: (day, weekIndex) => { setPreviewTarget({ program, programId: program.id, dayId: day.id, weekIndex }); pushView("nextWorkout", "program"); }, onCreateCustom: createCustom, initialWeek: program ? progWeek[program.id] : undefined, cycleLink: (() => {
                                                 const c = cycles.find(cy => Array.isArray(cy.blockIds) && cy.blockIds.includes(program.id));
                                                 if (!c)
                                                     return null;

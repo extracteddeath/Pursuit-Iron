@@ -1,7 +1,7 @@
 // Read-only presentation of audited cycle/program data. Never issues a workout
 // or rewrites an authored program, active cycle, or training history.
 import { captureShellVolumeSnapshot } from './volume-repair.js';
-import { getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster } from './shell-projection.js';
+import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster } from './shell-projection.js';
 import { generateNextProgramForShell } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
@@ -195,8 +195,16 @@ function protectRemainingPrescriptions(source, candidate, firstWeek, legacyExerc
             const sourceDay = source.days.find(d => d.id === ex.shellDayId);
             const cell = getNextShellCell(source, sourceDay, ex.slot, week);
             const slotKey = match.shellDayId + ':' + match.slot;
+            const local=source.nextWeekPrescriptions?.[ex.shellDayId+':'+ex.slot]?.[week]?.weekOverride;
             for (const field of ex.userOwnedFields) {
                 const value = cell[field] ?? null;
+                if(local && Object.prototype.hasOwnProperty.call(local,field)){
+                    const raw=protectedCandidate.nextWeekPrescriptions?.[slotKey]?.[week];
+                    if(!raw)refuse('A week-specific manual target has no candidate prescription.');
+                    raw.rosterIdentity={schemaVersion:1,legacyId:match.legacyId,exerciseId:match.exerciseId};
+                    raw.weekOverride={...raw.weekOverride,[field]:clone(local[field])};
+                    continue;
+                }
                 const key = JSON.stringify([slotKey, field]);
                 if (desired.has(key) && !same(desired.get(key), value))
                     refuse('A manual prescription varies by week and cannot safely be carried to this roster.');
@@ -290,10 +298,61 @@ export function remainingRefreshIsCurrent(review, {source,history,issuance}) {
 // slot metadata are unchanged. Older week cells and the saved source identity
 // stay byte-for-byte intact. A roster-changing revision needs the app's
 // historical-layout routing, not this same-roster fast path.
+// Manual edits use the same issuance fence, executable projection,
+// independent training audit, freshness evidence and revision transaction
+// as optimization. They may modify only the explicitly selected week/slot.
+export function reviewWeekPrescriptionEdit({source,history,issuance,legacyExercises,edit}) {
+    if(!source?.id||!hasExplicitWeekRoster(source)||source.config?.endless)
+        refuse('Choose a saved program with week-specific prescriptions.');
+    const firstWeek=issuance?.firstWeek;
+    assertRefreshBoundary(source,firstWeek,history,issuance);
+    const {dayId,slot,week,legacyId,sets,reps}=edit??{};
+    const day=source.days.find(d=>d.id===dayId);
+    if(!day||!Number.isInteger(slot)||slot<0||slot>=day.exercises.length||
+        !Number.isInteger(week)||week<firstWeek||week>lastWorkWeek(source)||
+        protectedDayIds(issuance,week).has(dayId))
+        refuse('Only an unissued workout in a remaining work week can be edited.');
+    const before=reviewWeek(source,week,legacyExercises);
+    const selected=before.sessions.flatMap(d=>d.exercises).find(e=>e.shellDayId===dayId&&e.slot===slot);
+    if(!selected||selected.legacyId!==legacyId)refuse('The selected exercise changed. Open the current week again.');
+    const pair=canonicalRepRange(reps);
+    if(!/^\d+$/.test(String(sets).trim())||!Number.isInteger(Number(sets))||Number(sets)<1||Number(sets)>20||!pair)
+        refuse('Enter 1–20 working sets and a valid positive rep target.');
+    const key=dayId+':'+slot,original=getNextShellCell(source,day,slot,week);
+    const changes={};
+    if(Number(sets)!==original.sets)changes.sets=Number(sets);
+    if(!same(pair,canonicalRepRange(original.reps)))changes.reps=pair;
+    if(!Object.keys(changes).length)refuse('No targets changed.');
+    const candidate=clone(source);
+    candidate.id=source.id+':week-target-preview';
+    const raw=candidate.nextWeekPrescriptions[key][week];
+    raw.rosterIdentity={schemaVersion:1,legacyId:selected.legacyId,exerciseId:selected.exerciseId};
+    raw.weekOverride={...raw.weekOverride,...changes};
+    const snap=captureShellVolumeSnapshot(candidate,week,legacyExercises);
+    const request=normalizeRequest(source.nextEngine.request);
+    if(!snap||snap.missing||snap.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+        auditProgram({...source.nextEngine.program,sessions:snap.sessions,events:snap.events,
+            muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
+        refuse('These targets do not pass the training and session capacity audit. Choose a different target.');
+    const comparison=compareProgramRefresh({source,candidate,sourceWeek:week,candidateWeek:week,legacyExercises});
+    if(comparison.changes.some(c=>c.kind!=='changed'||c.before.shellDayId!==dayId||c.before.slot!==slot||
+        c.changedFields.some(f=>!['sets','reps'].includes(f))))
+        refuse('The edit would change another exercise or prescription field.');
+    return {candidate,weeks:[comparison],firstWeek,scope:'remaining',mode:'manual_week',protectManual:true,
+        edit:{dayId,slot,week,legacyId,sets:Number(sets),reps:pair},
+        sourceEvidence:JSON.stringify({source,history:history.filter(h=>h.programId===source.id),issuance}),
+        candidateEvidence:JSON.stringify(candidate),reviewOnly:true};
+}
+
 export function stageRemainingRefreshRevision(review, {source,history,issuance,legacyExercises}) {
     if (!review?.protectManual || review.scope !== 'remaining' || !remainingRefreshIsCurrent(review,{source,history,issuance}))
         refuse('The reviewed refresh is stale or does not protect manual prescriptions.');
     assertRefreshBoundary(source,review.firstWeek,history,issuance);
+    if(review.mode==='manual_week'){
+        const fresh=reviewWeekPrescriptionEdit({source,history,issuance,legacyExercises,edit:review.edit});
+        if(fresh.candidateEvidence!==review.candidateEvidence)refuse('The selected week targets changed. Review them again.');
+        return {...clone(fresh.candidate),id:source.id};
+    }
     if(refreshHistoryContext(source,history,legacyExercises).needsRecoveryReview)
         refuse('Your completed workouts indicate accumulated fatigue. Review recovery before optimizing ordinary work weeks.');
     const candidate = review.candidate;

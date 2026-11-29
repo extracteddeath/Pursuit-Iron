@@ -371,8 +371,18 @@ function getNextShellCell(program, day, slotIndex, weekIndex) {
     const o = identity && (shared.legacyExerciseId!==identity.legacyId ||
         shared.nextExerciseId!==identity.exerciseId) ? {} : shared;
     const ownership = shellPrescriptionOwners(program, o);
+    const local=cell.weekOverride;
+    // Only an identity-bearing executable cell may own a week-specific
+    // manual edit. An invalid explicit local override must not leak to
+    // adjacent weeks or silently fall back to a different movement.
+    if(local!=null && (!identity || typeof local!=='object' || Array.isArray(local) ||
+        Object.keys(local).some(f=>!['sets','reps'].includes(f)) ||
+        (hasOwn(local,'sets')&&(!Number.isInteger(local.sets)||local.sets<1||local.sets>20)) ||
+        (hasOwn(local,'reps')&&!canonicalRepRange(local.reps))))return null;
+    for(const field of Object.keys(local??{}))ownership[field]='user';
     const ownedValue = (field, engineValue) => {
         const key = overrideKeyForField(field);
+        if(hasOwn(local??{},field))return local[field];
         return ownership[field] === 'user' && hasOwn(o, key) ? o[key] : engineValue;
     };
     /* One canonical scalar is returned to every consumer. If persisted shell state has an

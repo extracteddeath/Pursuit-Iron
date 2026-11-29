@@ -211,3 +211,39 @@ assert.equal(weekRosterEditAllowed(coldRoster,{...coldRoster,days:activeCandidat
 assert.equal(beginWorkoutProgramSwap(coldRoster,restored.saved,changedDay.id,oldId,newId),null);
 assert.throws(()=>withWorkoutProgramReview(coldRoster,{programId:coldRoster.id}),/week-specific/);
 console.log('PASS started active-cycle fixed-slot roster refresh, partial-week protection, cold reload and edit/repair fencing');
+
+
+// Explicitly edit only a future, unissued week of a revised active block.
+// Select a safe rep/set adjustment by the same independent audit.
+const {reviewWeekPrescriptionEdit}=await import('../modules/engine-api.js');
+const weekEditIssuance={...editedIssuance,firstWeek:2};
+const weekEditBefore=JSON.stringify(coldRoster);
+let manualReview,manualInput;
+outer:for(const day of coldRoster.days)for(let slot=0;slot<day.exercises.length;slot++){
+    const week=3,legacyId=shellDayForWeek(coldRoster,day,week).exercises[slot],cell=getNextShellCell(coldRoster,day,slot,week);
+    if(!cell||cell.role!=='hypertrophy_isolation')continue;
+    const repPair=String(cell.reps).match(/\d+/g).map(Number);
+    for(const sets of [cell.sets-1,cell.sets+1]){
+        const edit={dayId:day.id,slot,week,legacyId,sets,reps:repPair};
+        const input={source:coldRoster,history:editedHistory,issuance:weekEditIssuance,legacyExercises:EXERCISES,edit};
+        try{manualReview=reviewWeekPrescriptionEdit(input);manualInput=input;break outer;}catch{}
+    }
+}
+assert.ok(manualReview,'fixture requires an audited single-week manual target adjustment');
+const manualStage=stageRemainingRefreshRevision(manualReview,manualInput),edit=manualInput.edit;
+const manualKey=edit.dayId+':'+edit.slot;
+assert.equal(JSON.stringify(coldRoster),weekEditBefore);
+assert.equal(getNextShellCell(manualStage,manualStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).sets,edit.sets);
+assert.equal(getNextShellCell(manualStage,manualStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).ownership.sets,'user');
+for(const [key,weeks] of Object.entries(coldRoster.nextWeekPrescriptions))for(const week of Object.keys(weeks))
+    if(key!==manualKey||Number(week)!==edit.week)assert.deepEqual(manualStage.nextWeekPrescriptions[key][week],weeks[week]);
+const manualCold=JSON.parse(JSON.stringify(manualStage));
+assert.equal(getNextShellCell(manualCold,manualCold.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).ownership.sets,'user');
+assert.throws(()=>reviewWeekPrescriptionEdit({...manualInput,edit:{...edit,week:1}}),/unissued/);
+assert.throws(()=>reviewWeekPrescriptionEdit({...manualInput,edit:{...edit,dayId:changedDay.id,week:2}}),/unissued/);
+assert.throws(()=>stageRemainingRefreshRevision(manualReview,{...manualInput,issuance:{...weekEditIssuance,inProgress:true}}),/stale/);
+const followUp=reviewRemainingProgramRefresh({...rosterInput,source:manualStage,issuance:weekEditIssuance});
+const followStage=stageRemainingRefreshRevision(followUp,{source:manualStage,history:editedHistory,issuance:weekEditIssuance,legacyExercises:EXERCISES});
+assert.equal(getNextShellCell(followStage,followStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).sets,edit.sets);
+assert.equal(getNextShellCell(followStage,followStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).ownership.sets,'user');
+console.log('PASS audited week-specific manual target edit, issuance refusal, cold ownership and subsequent optimization protection');

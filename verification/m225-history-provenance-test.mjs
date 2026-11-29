@@ -392,3 +392,22 @@ assert.equal(JSON.stringify(archivedEntry),archiveBefore);
 assert.deepEqual(analyzeShellHistoryForNextEngine(archiveOnly,[pairedEntry],EXERCISES).diagnoses.map(d=>d.exerciseId),
     [oddReceipt.exerciseId]);
 console.log('PASS historical-only completed roster identity contributes to coaching diagnosis without phantom exposures');
+
+// The same provenance boundary protects numerical suggestions, including
+// receipt-free performance data with an explicit issued-roster identity.
+const validLoad=structuredClone(archivedEntry);
+delete validLoad.perf[alternate].prescription;
+assert.equal(nextWorkoutSuggestionForShell(paired,[validLoad],EXERCISES,pairedDay,0,2,'lb').last,validLoad.perf[alternate]);
+const wrongIdentity=structuredClone(validLoad);
+wrongIdentity.issuedRoster.slots[0].prescription.exerciseId=oddReceipt.exerciseId;
+assert.equal(nextWorkoutSuggestionForShell(paired,[wrongIdentity],EXERCISES,pairedDay,0,2,'lb'),null);
+const invalidLoad=structuredClone(archivedEntry);
+invalidLoad.issuedRoster.slots[0].prescription.rest=-1;
+assert.equal(nextWorkoutSuggestionForShell(paired,[invalidLoad],EXERCISES,pairedDay,0,2,'lb'),null);
+const wrongWeek=structuredClone(archivedEntry);
+wrongWeek.issuedRoster.weekIndex=3;
+assert.equal(nextWorkoutSuggestionForShell(paired,[wrongWeek],EXERCISES,pairedDay,0,2,'lb'),null);
+invalidLoad.id='corrupt-newer';invalidLoad.date+=86400000;
+assert.equal(nextWorkoutSuggestionForShell(paired,[validLoad,invalidLoad],EXERCISES,pairedDay,0,2,'lb').last,validLoad.perf[alternate],
+    'a corrupt newer workout must not mask the last verified load');
+console.log('PASS issued roster validates load-reference identity and rejects invalid fallback weights');

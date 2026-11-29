@@ -1273,6 +1273,39 @@ export function stageFreshCycleRestart(review,cycle,context,legacyExercises,rete
     return {cycle:next.candidateCycle,blocks:next.reviews.map(r=>r.candidate)};
 }
 
+// Orchestrate the existing domain reviews without growing the App owner.
+// The caller still owns the busy state, store writer, and cancellation.
+export const retentionForCycle=scope=>Object.fromEntries(scope.items.map(item=>[item.id,item.retainedExerciseKeys??[]]));
+export async function prepareOptimizationScopeReview(scope,{
+    cycles,saved,legacyStore,legacyCopyContext,runGeneration,banned,legacyExercises,makeId,
+    prepareCompletedOptimization,prepareLegacyOptimization,prepareOptimization,guardOptimizationGroupsForOwner
+}){
+    if(scope.freshCycleId){
+        const owner=cycles.find(c=>c.id===scope.freshCycleId),context=legacyCopyContext();
+        const opts=freshCycleRestartGenerationOptions(owner,context,legacyExercises);
+        const built=await runGeneration('cycle',{...opts,banned,legacyExercises,makeId},'Reviewing all phases from Week 1');
+        const cycleReview=reviewFreshCycleRestart(owner,built,context,legacyExercises,retentionForCycle(scope));
+        return {...scope,choiceSnapshot:scope,cycleReview,phase:'review',error:null,items:scope.items.map((item,index)=>({...item,review:{copyReview:cycleReview.reviews[index],targetVersion:cycleReview.reviews[index].candidate.engineSourceVersion,message:'Separate fresh phase · original training remains unchanged.'}}))};
+    }
+    const selected=scope.selectionUnits?new Set(scope.selectionUnits.filter(unit=>scope.selectedUnitIds.includes(unit.key)).flatMap(unit=>unit.ids)):null;
+    if(selected&&!selected.size)return scope;
+    const activeGroups=(scope.groups??[]).filter(group=>!selected||group.required.every(id=>selected.has(id)));
+    const items=[];
+    for(const item of scope.items){
+        if(item.reason){items.push(item);continue;}
+        if(selected&&!selected.has(item.id)){items.push({...item,excluded:true});continue;}
+        try{
+            const source=(item.archived?legacyStore.saved:saved).find(p=>p.id===item.id);
+            const review=item.completedCopy?await prepareCompletedOptimization(source,item):item.legacyCopy?await prepareLegacyOptimization(source,item.retainedExerciseKeys):await prepareOptimization(source,item.retainedExerciseKeys);
+            items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?(review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'):''});
+        }catch(error){
+            if(error?.name==='AbortError')throw error;
+            items.push({...item,reason:String(error?.message||'Unable to review safely.')});
+        }
+    }
+    return {...scope,choiceSnapshot:scope,groups:activeGroups,items:guardOptimizationGroupsForOwner(items,activeGroups,true),phase:'review'};
+}
+
 export function optimizationRetentionOptions(program,history=[]){
     const generated=program.engineSource==='pursuit-next';
     const wave=generated&&program.config?.endless&&endlessWaveBoundary(program,history);

@@ -444,13 +444,14 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
         sessions: snapshot.sessions, events: snapshot.events, muscleLedger: snapshot.muscleLedger }, request);
     let current = program;
     const changes = [];
-    for (let week = 1; week <= workWeeks(program); week++) {
+    for (let week = options.firstWeek ?? 1; week <= workWeeks(program); week++) {
         let before = captureShellVolumeSnapshot(current, week, legacyExercises, null, context);
         if (!before || before.missing) continue;
         for (let guard = 0; guard < 32 && objective(before) > EPS; guard++) {
             const allSlots = before.sessions.flatMap(s => s.exercises.map(e => ({ s, e,
                 def: context.exerciseMap.get(e.exerciseId) }))).filter(x => x.def
-                && shellPrescriptionFieldOwner(current, current.overrides?.[x.e.shellKey] ?? {}, 'sets') !== 'user');
+                && shellPrescriptionFieldOwner(current, current.overrides?.[x.e.shellKey] ?? {}, 'sets') !== 'user'
+                && !options.isLockedSet?.(x.e.shellKey, week));
             const slots = allSlots.filter(x=>!STRENGTH.has(x.e.role));
             // Fresh accumulation only: if the final rounding cut an existing
             // strength anchor below its audited base and that is the only
@@ -533,7 +534,7 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
 
 // Capacity is a hard constraint. Volume floors are guidance when the schedule cannot fit them.
 // Trim only engine-owned accessory sets; never shorten prescribed strength rest or overwrite edits.
-export function enforceShellWeekCapacity(program, legacyExercises = []) {
+export function enforceShellWeekCapacity(program, legacyExercises = [], options = {}) {
     if(hasExplicitWeekRoster(program))return {program,changes:[]};
     let current = program;
     const changes = [];
@@ -559,7 +560,7 @@ export function enforceShellWeekCapacity(program, legacyExercises = []) {
                 increasedGap(before.muscleLedger[p.muscle].fractionalSets, after.muscleLedger[p.muscle].fractionalSets, p.preferred)
                 + increasedGap(before.muscleLedger[p.muscle].directSets, after.muscleLedger[p.muscle].directSets, p.directPreferred)), 0)
     });
-    for (let week = 1; week <= workWeeks(program); week++) {
+    for (let week = options.firstWeek ?? 1; week <= workWeeks(program); week++) {
         for (let guard = 0; guard < 400; guard++) {
             const before = captureShellVolumeSnapshot(current, week, legacyExercises);
             if (!before || before.missing) break;
@@ -569,7 +570,8 @@ export function enforceShellWeekCapacity(program, legacyExercises = []) {
             for (const session of over) for (const exercise of session.exercises) {
                 const key = exercise.shellKey, prior = current.nextWeekPrescriptions?.[key]?.[week];
                 if (STRENGTH.has(exercise.role) || exercise.sets <= 1 || !prior
-                    || shellPrescriptionFieldOwner(current, current.overrides?.[key] ?? {}, 'sets') === 'user') continue;
+                    || shellPrescriptionFieldOwner(current, current.overrides?.[key] ?? {}, 'sets') === 'user'
+                    || options.isLockedSet?.(key, week)) continue;
                 const candidate = { ...current, nextWeekPrescriptions: { ...current.nextWeekPrescriptions,
                     [key]: { ...current.nextWeekPrescriptions[key], [week]: { ...prior, sets: exercise.sets - 1 } } } };
                 const after = captureShellVolumeSnapshot(candidate, week, legacyExercises, null, context);
@@ -594,7 +596,7 @@ export function enforceShellWeekCapacity(program, legacyExercises = []) {
     }
     // The bounded trim loop cannot certify an unfinished or incomplete week.
     const final = auditShellVolume(current, legacyExercises);
-    if (final.missing || final.timeIssues.length) {
+    if (final.missing || final.timeIssues.some(issue => issue.week >= (options.firstWeek ?? 1) || issue.week == null)) {
         const error = new NextShellAdapterError('NEXT_WEEK_CAPACITY_EXCEEDED',
             'The final weekly prescription could not be verified within the session limit. Review the requested work before accepting this program.');
         error.details = { sessions: final.timeIssues };

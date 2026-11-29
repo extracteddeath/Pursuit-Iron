@@ -299,10 +299,68 @@ assert.deepEqual(archiveReview.candidate.config,archived.config);
 assert.ok(legacyOptimizationCopyBlockReason(archived,{...archiveContext,saved:[archived,archiveReview.candidate]}));
 assert.ok(legacyOptimizationCopyBlockReason(archived,{...archiveContext,history:[{programId:archived.id}]}));
 assert.ok(legacyOptimizationCopyBlockReason({...archived,overrides:{'day:0':{sets:5}}},archiveContext));
-assert.ok(legacyOptimizationCopyBlockReason({...archived,custom:true},archiveContext));
+assert.ok(legacyOptimizationCopyBlockReason({...archived,custom:true,days:archived.days.map((d,i)=>i?d:{...d,exercises:['unmapped-custom-exercise']})},archiveContext));
 assert.ok(legacyOptimizationCopyBlockReason(archived,{...archiveContext,inProgress:true}));
 assert.throws(()=>reviewLegacyOptimizationCopy(archived,{...original,id:archived.id},archiveContext));
 console.log('PASS unstarted archive optimized copy, original identity, duplicate and manual migration fences');
+
+// Started archived generated programs keep their original ID/history and
+// any representable explicit manual values. Their new copy gets references
+// to actual same-day working sets, never migrated progression credit.
+const legacyDay=archived.days[0],legacyKey=legacyDay.id+':0';
+const originalRest=getNextShellCell(original,original.days[0],0,1).rest;
+const startedArchive={...structuredClone(archived),id:'started-archive',overrides:{[legacyKey]:{rest:originalRest}}};
+const archivedHistory=completedHistory(original).filter(h=>h.weekIndex===1).map(h=>({...h,programId:startedArchive.id}));
+const startedContext={...archiveContext,saved:[startedArchive],history:archivedHistory};
+const startedBefore=JSON.stringify(startedContext);
+assert.equal(legacyOptimizationCopyBlockReason(startedArchive,startedContext),'');
+const startedReview=reviewLegacyOptimizationCopy(startedArchive,{...structuredClone(original),id:'started-archive-copy'},startedContext);
+assert.equal(startedReview.candidate.id,'started-archive-copy');
+assert.equal(startedReview.candidate.optimizedCopyOf.sourceId,startedArchive.id);
+assert.ok(startedReview.loadReferences.length>0);
+for(const row of startedReview.loadReferences){
+    const historical=archivedHistory.find(h=>h.id===row.historyEntryId);
+    assert.equal(row.sourceDayId,historical.dayId);
+    assert.equal(row.unit,historical.unit);
+    assert.deepEqual(row.sets,historical.perf[row.legacyId].sets.map(set=>({weight:set.w,reps:set.r})));
+}
+for(let week=1;week<=original.config.weeks;week++){
+    const cell=getNextShellCell(startedReview.candidate,startedReview.candidate.days[0],0,week);
+    assert.equal(cell.rest,originalRest);
+    assert.equal(cell.ownership.rest,'user');
+}
+assert.equal(JSON.stringify(startedContext),startedBefore);
+assert.ok(legacyOptimizationCopyBlockReason(startedArchive,{...startedContext,history:archivedHistory.map((h,i)=>i?h:{...h,unit:null})}));
+assert.throws(()=>reviewLegacyOptimizationCopy(startedArchive,{...original,id:'removed-authored',days:original.days.map((d,i)=>i?d:{...d,exercises:d.exercises.slice(1)})},startedContext),/manually configured/);
+console.log('PASS started archive copy with actual same-day physical load references and protected manual ownership');
+
+// Actual generated, one-week compatible authored routine. Every executable
+// value is carried through the independent audit, not silently regenerated.
+const customCandidate=generateNextProgramForShell({...options,config:{...config,weeks:1,noSupersets:true},makeId:ids('authored-copy')}).program;
+const customSource={id:'authored-started',custom:true,name:'Authored training',engineV:33,config:structuredClone(customCandidate.config),
+    weeks:1,days:structuredClone(customCandidate.days),schedule:structuredClone(customCandidate.schedule),overrides:{}};
+for(const day of customCandidate.days)for(let slot=0;slot<day.exercises.length;slot++){
+    const cell=getNextShellCell(customCandidate,day,slot,1);
+    customSource.overrides[day.id+':'+slot]={sets:cell.sets,reps:cell.reps,rir:cell.rir,rest:cell.rest,techOverride:cell.tech??null,progressionStyle:cell.progressionStyle};
+}
+const customHistory=completedHistory(customCandidate).map(h=>({...h,programId:customSource.id}));
+const customContext={...archiveContext,saved:[customSource],history:customHistory};
+const customCopy=reviewLegacyOptimizationCopy(customSource,customCandidate,customContext);
+assert.equal(customCopy.candidate.optimizedCopyOf.sourceId,customSource.id);
+assert.deepEqual(customCopy.candidate.days.map(d=>d.exercises),customSource.days.map(d=>d.exercises));
+for(const day of customCandidate.days)for(let slot=0;slot<day.exercises.length;slot++){
+    const cell=getNextShellCell(customCopy.candidate,day,slot,1),prior=customSource.overrides[day.id+':'+slot];
+    assert.equal(cell.sets,prior.sets);
+    assert.equal(cell.reps,prior.reps);
+    assert.equal(cell.rir,prior.rir);
+    assert.equal(cell.rest,prior.rest);
+    assert.equal(cell.tech,prior.techOverride);
+    assert.equal(cell.progressionStyle,prior.progressionStyle);
+    assert.ok(['sets','reps','rir','rest','tech','progressionStyle'].every(field=>cell.ownership[field]==='user'));
+}
+assert.ok(customCopy.loadReferences.length>0);
+console.log('PASS compatible started custom routine migration retains all authored targets, exact roster and physical load references');
+
 
 const endlessConfig={...config,endless:true,weeks:5,deload:true};
 const endlessSource=generateNextProgramForShell({...options,config:endlessConfig,makeId:ids('endless-refresh')}).program;

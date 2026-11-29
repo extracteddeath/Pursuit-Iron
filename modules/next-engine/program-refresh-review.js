@@ -138,6 +138,28 @@ const executableWeek = ({sessions,...week}) => ({...week,sessions:sessions.map(e
 
 // A version-only upgrade is meaningful even when all visible prescriptions match.
 // Do not equate an unavailable/failed stage or an unknown version with a no-op.
+// A whole-cycle optimization must not commit only a subset of the current
+// and future blocks. Completed predecessors are not eligible and no-op
+// blocks satisfy the group without creating a revision. This also works for
+// a mixed library batch: unrelated cycles/standalones remain independent.
+export function cycleOptimizationGroupReason(cycle, items, {reviewed=false}={}) {
+    const ids=cycle?.blockIds,meta=cycle?.blockMeta,active=cycle?.activeBlock;
+    if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||!Array.isArray(meta)||meta.length!==ids.length||
+        meta.some((m,i)=>m?.id!==ids[i])||!Number.isInteger(active)||active<0||active>=ids.length)
+        return 'The cycle roadmap is incomplete. Nothing in this cycle can be optimized together.';
+    if(cycle.done)return 'Completed cycle is preserved. Open its blocks individually to review copies.';
+    const required=ids.slice(active);
+    if(required.some(id=>items.filter(item=>item.id===id).length!==1))
+        return 'A current or future block is missing. Nothing in this cycle can be optimized together.';
+    for(const id of required){
+        const item=items.find(i=>i.id===id);
+        if(item.reason&&!(reviewed&&item.review?.noChange))return 'Whole-cycle upgrade unavailable: '+item.name+' — '+item.reason;
+        if(reviewed&&(!item.review?.remainingRefresh||item.review.readOnly))
+            return 'Whole-cycle upgrade unavailable: '+item.name+' has no applicable reviewed programming.';
+    }
+    return '';
+}
+
 export function programmingVersionFor(program) {
     return program?.programmingRefresh?.targetVersion ?? program?.engineSourceVersion ?? program?.nextEngine?.program?.engineVersion ?? null;
 }

@@ -1125,3 +1125,14 @@ export function reviewCompletedOptimizationCopy(source,candidate,context,legacyE
         historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
         generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),refresh,loadReferences};
 }
+
+export function optimizationRetentionOptions(program){
+    const generated=program.engineSource==='pursuit-next';
+    return program.days.map(day=>{
+        const ids=new Set(day.exercises);
+        if(generated)for(let week=1;week<=weeksOf(program);week++)
+            for(const id of shellDayForWeek(program,day,week).exercises)if(id)ids.add(id);
+        return {id:day.id,label:day.label,exercises:[...ids].filter(Boolean).map(id=>({
+            key:JSON.stringify([day.id,id]),name:EX_BY_ID[id]?.name||id}))};
+    });
+}

@@ -22,7 +22,7 @@ import { ContextMenu } from './ui-menu.js';
 import { PinnedNoteEditor, SetupFieldsDisplay } from './exercise-notes.js';
 import { VolumeBars, VolumeRampTable } from './program-volume-surfaces.js';
 import { WeeklyScheduleSheet } from './program-schedule-sheet.js';
-import { buildOptimizationSelectionUnits, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, ProgrammingOptimizationReview } from './program-review-surfaces.js';
+import { buildOptimizationScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, ProgrammingOptimizationReview } from './program-review-surfaces.js';
 import { AutoCoachRoundPreferences } from './auto-coach-surfaces.js';
 import { sessionLoadText, sessionTargetsText, PlanChangeBanner, HomeSessionOutline, SessionGamePlan, PlanChangesDialog } from './plan-session-surfaces.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
@@ -20506,7 +20506,7 @@ function App() {
         if(Object.keys(request.customExercises??{}).length)return savedCustomCatalogBlockReason(source,EXERCISES);
         return '';
     };
-    const prepareOptimization = async source => {
+    const prepareOptimization = async (source,retainedExerciseKeys=[]) => {
         const blocked=optimizationBlockReason(source);
         if(blocked)throw new Error(blocked);
         const issuance=readRefreshIssuance(source,true);
@@ -20517,7 +20517,7 @@ function App() {
         const request=source.nextEngine.request;
         const config={...source.config,...(request.equipment?.loading?{loadingInventory:request.equipment.loading}:{})};
         const result=await runGeneration('program',{config,refreshSource:source,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Optimizing remaining programming');
-        const input={source,candidate:result.program,firstWeek,history,issuance,legacyExercises:EXERCISES};
+        const input={source,candidate:result.program,firstWeek,history,issuance,legacyExercises:EXERCISES,retainedExerciseKeys};
         let refresh,after=null,readOnlyReason='',layoutConstrained=false;
         try {const reviewed=reviewCompatibleProgramOptimization(input);refresh=reviewed.refresh;after=reviewed.staged;layoutConstrained=reviewed.layoutConstrained;}
         catch(error){readOnlyReason=error.message;refresh=reviewRemainingProgramRefresh(input);}
@@ -20564,45 +20564,11 @@ function App() {
         const copyReview=reviewCompletedOptimizationCopy(source,result.program,context,EXERCISES);
         return {copyReview,targetVersion:result.program.engineSourceVersion,message:'Creates a separate, unstarted optimized copy. Completed training stays with the original program and cycle. Review starting loads before training; the copy is not automatically activated.'};
     };
-    const guardOptimizationGroups = (items,groups,reviewed=false) => {
-        let guarded=items;
-        for(const group of groups){
-            const owner=cycles.find(c=>c.id===group.id);
-            const reason=!owner||programReviewKey(owner)!==group.evidence?'The cycle changed. Review it again.':cycleOptimizationGroupReason(owner,guarded,{reviewed});
-            if(reason)guarded=guarded.map(item=>group.required.includes(item.id)?{...item,reason:reason,groupBlocked:true}:item);
-        }
-        return guarded;
-    };
-    const openOptimizationScope = ids => {
-        const all=[...saved,...(legacyStore.saved??[]).filter(p=>!saved.some(s=>s.id===p.id))];
-        const wanted=new Set(ids??all.map(p=>p.id));
-        const items=all.filter(p=>wanted.has(p.id)).map(p=>{
-            const archived=!saved.some(s=>s.id===p.id),legacyCopy=p.engineSource!=='pursuit-next',completed=!archived&&completedOptimizationSource(p,{history,cycles});
-            const completedCopy=completed&&ids?.length===1;
-            const reason=completedCopy?completedOptimizationCopyBlockReason(p,legacyCopyContext()):completed?'Completed training is protected. Open this program individually to review an optimized copy.':legacyCopy?legacyOptimizationCopyBlockReason(p,legacyCopyContext()):optimizationBlockReason(p);
-            const retentionOptions=!reason&&legacyCopy&&linkedLegacyOptimization(p,legacyCopyContext())?
-                p.days.map(day=>({id:day.id,label:day.label,exercises:day.exercises.map(id=>({key:JSON.stringify([day.id,id]),name:EX_BY_ID[id]?.name||id}))})):[];
-            return {id:p.id,name:p.name||'Untitled program',version:programmingVersionFor(p)??p.engineV??null,archived,legacyCopy,completedCopy,reason,retentionOptions,retainedExerciseKeys:[]};
-        });
-        const groups=cycles.filter(c=>!c.done&&Array.isArray(c.blockIds)&&(!ids||ids.length>1&&c.blockIds.every(id=>wanted.has(id))))
-            .map(c=>({id:c.id,evidence:programReviewKey(c),required:c.blockIds.slice(c.activeBlock)}));
-        const guarded=guardOptimizationGroups(items,groups);
-        const selectionUnits=ids?null:buildOptimizationSelectionUnits(guarded,groups,cycles);
-        setOptimizationScope({items:guarded,groups,phase:'choose',selectionUnits,selectedUnitIds:selectionUnits?.map(unit=>unit.key)??null});
-    };
+    const guardOptimizationGroupsForOwner=(items,groups,reviewed=false)=>guardOptimizationGroups(items,groups,reviewed,cycles,cycleOptimizationGroupReason);
+    const openOptimizationScope=ids=>setOptimizationScope(buildOptimizationScope(ids,{saved,legacyStore,cycles,history,legacyCopyContext,optimizationBlockReason,cycleOptimizationGroupReason}));
     const toggleOptimizationSelection = key => setOptimizationScope(scope=>toggleOptimizationScopeSelection(scope,key));
-    const toggleOptimizationRetention=(id,key)=>setOptimizationScope(scope=>{
-        if(!scope||scope.phase!=='choose')return scope;
-        return {...scope,items:scope.items.map(item=>{
-            if(item.id!==id||item.reason||!item.retentionOptions?.some(day=>day.exercises.some(ex=>ex.key===key)))return item;
-            const selected=new Set(item.retainedExerciseKeys);
-            if(selected.has(key))selected.delete(key);else selected.add(key);
-            return {...item,retainedExerciseKeys:[...selected].sort()};
-        })};
-    });
-    const editOptimizationRetention=()=>setOptimizationScope(scope=>
-        scope?.phase==='review'&&!scope.saving&&scope.choiceSnapshot?
-            {...scope.choiceSnapshot,error:null}:scope);
+    const toggleOptimizationRetention=(id,key)=>setOptimizationScope(scope=>toggleOptimizationRetentionChoice(scope,id,key));
+    const editOptimizationRetention=()=>setOptimizationScope(scope=>scope?.phase==='review'&&!scope.saving&&scope.choiceSnapshot?{...scope.choiceSnapshot,error:null}:scope);
     const previewOptimizationScope = async () => {
         if(!optimizationScope || optimizationScope.phase!=='choose' || cycleAdvanceFlight.current)return;
         const scope=optimizationScope;
@@ -20617,14 +20583,14 @@ function App() {
                 if(selected&&!selected.has(item.id)){items.push({...item,excluded:true});continue;}
                 try{
                     const source=(item.archived?legacyStore.saved:saved).find(p=>p.id===item.id);
-                    const review=item.completedCopy?await prepareCompletedOptimization(source):item.legacyCopy?await prepareLegacyOptimization(source,item.retainedExerciseKeys):await prepareOptimization(source);
+                    const review=item.completedCopy?await prepareCompletedOptimization(source):item.legacyCopy?await prepareLegacyOptimization(source,item.retainedExerciseKeys):await prepareOptimization(source,item.retainedExerciseKeys);
                     items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?(review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'):''});
                 }catch(error){
                     if(error?.name==='AbortError')throw error;
                     items.push({...item,reason:String(error?.message||'Unable to review safely.')});
                 }
             }
-            setOptimizationScope({...scope,choiceSnapshot:scope,groups:activeGroups,items:guardOptimizationGroups(items,activeGroups,true),phase:'review'});
+            setOptimizationScope({...scope,choiceSnapshot:scope,groups:activeGroups,items:guardOptimizationGroupsForOwner(items,activeGroups,true),phase:'review'});
         }catch(error){setOptimizationScope({...scope,phase:'choose',error:'Preview cancelled. Nothing changed.'});}
     };
     const applyOptimizationScope = async () => {

@@ -3,7 +3,8 @@ import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo } from 'react';
 import { UiAction, UiCard, UiStatus, UiSheetClose, UiSheetHeading, UiSummary, UiChoice } from './ui-primitives.js';
 import { fmtSets, programChangeLabels, PROG_STYLES } from './engine-api.js';
-import { reviewProgramChanges, reviewContinuationChanges } from './program-review.js';
+import { reviewProgramChanges, reviewContinuationChanges, optimizationRetentionOptions, programReviewKey, linkedLegacyOptimization, completedOptimizationSource, completedOptimizationCopyBlockReason, legacyOptimizationCopyBlockReason } from './program-review.js';
+import { programmingVersionFor } from './next-engine/program-refresh-review.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 
@@ -270,7 +271,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                     _jsx(UiSummary,{children:"View exact week and exercise changes"}),
                     _jsx(RemainingRefreshDetails,{refresh:item.review.remainingRefresh})
                 ]}),
-                item.review?.copyReview?.retainedExerciseKeys?.length>0&&!item.groupBlocked&&!item.reason&&_jsx("p",{className:"wpb-type-support-muted",children:"Kept by your choice: "+item.retentionOptions.flatMap(day=>day.exercises.filter(ex=>item.review.copyReview.retainedExerciseKeys.includes(ex.key)).map(ex=>day.label+" · "+ex.name)).join("; ")}),
+                (item.review?.copyReview?.retainedExerciseKeys?.length>0||item.review?.remainingRefresh?.retainedExerciseKeys?.length>0)&&!item.groupBlocked&&!item.reason&&_jsx("p",{className:"wpb-type-support-muted",children:"Kept by your choice: "+item.retentionOptions.flatMap(day=>day.exercises.filter(ex=>(item.review.copyReview?.retainedExerciseKeys??item.review.remainingRefresh?.retainedExerciseKeys??[]).includes(ex.key)).map(ex=>day.label+" · "+ex.name)).join("; ")}),
                 item.review?.copyReview?.inPlace&&!item.groupBlocked&&_jsx(ContinuationOutcome,{review:item.review.copyReview}),
                 item.review?.copyReview&&!item.review.copyReview.inPlace&&!item.groupBlocked&&_jsxs("details",{children:[
                     _jsx(UiSummary,{children:`View copy changes · ${item.review.copyReview.changes.count} changes · ${item.review.copyReview.loadReferences?.length??0} physical load references`}),
@@ -286,3 +287,41 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
         ]})
     });
 }
+
+export function guardOptimizationGroups(items,groups,reviewed,cycles,cycleOptimizationGroupReason){
+        let guarded=items;
+        for(const group of groups){
+            const owner=cycles.find(c=>c.id===group.id);
+            const reason=!owner||programReviewKey(owner)!==group.evidence?'The cycle changed. Review it again.':cycleOptimizationGroupReason(owner,guarded,{reviewed});
+            if(reason)guarded=guarded.map(item=>group.required.includes(item.id)?{...item,reason:reason,groupBlocked:true}:item);
+        }
+        return guarded;
+}
+
+export function buildOptimizationScope(ids,{saved,legacyStore,cycles,history,legacyCopyContext,optimizationBlockReason,cycleOptimizationGroupReason}){
+        const all=[...saved,...(legacyStore.saved??[]).filter(p=>!saved.some(s=>s.id===p.id))];
+        const wanted=new Set(ids??all.map(p=>p.id));
+        const items=all.filter(p=>wanted.has(p.id)).map(p=>{
+            const archived=!saved.some(s=>s.id===p.id),legacyCopy=p.engineSource!=='pursuit-next',completed=!archived&&completedOptimizationSource(p,{history,cycles});
+            const completedCopy=completed&&ids?.length===1;
+            const reason=completedCopy?completedOptimizationCopyBlockReason(p,legacyCopyContext()):completed?'Completed training is protected. Open this program individually to review an optimized copy.':legacyCopy?legacyOptimizationCopyBlockReason(p,legacyCopyContext()):optimizationBlockReason(p);
+            const retentionOptions=!reason&&!completedCopy&&(legacyCopy?linkedLegacyOptimization(p,legacyCopyContext()):p.nextEngine?.cycleTemplate?.preview!==true)?optimizationRetentionOptions(p):[];
+            return {id:p.id,name:p.name||'Untitled program',version:programmingVersionFor(p)??p.engineV??null,archived,legacyCopy,completedCopy,reason,retentionOptions,retainedExerciseKeys:[]};
+        });
+        const groups=cycles.filter(c=>!c.done&&Array.isArray(c.blockIds)&&(!ids||ids.length>1&&c.blockIds.every(id=>wanted.has(id))))
+            .map(c=>({id:c.id,evidence:programReviewKey(c),required:c.blockIds.slice(c.activeBlock)}));
+        const guarded=guardOptimizationGroups(items,groups,false,cycles,cycleOptimizationGroupReason);
+        const selectionUnits=ids?null:buildOptimizationSelectionUnits(guarded,groups,cycles);
+        return {items:guarded,groups,phase:'choose',selectionUnits,selectedUnitIds:selectionUnits?.map(unit=>unit.key)??null};
+}
+
+export function toggleOptimizationRetentionChoice(scope,id,key){
+        if(!scope||scope.phase!=='choose')return scope;
+        return {...scope,items:scope.items.map(item=>{
+            if(item.id!==id||item.reason||!item.retentionOptions?.some(day=>day.exercises.some(ex=>ex.key===key)))return item;
+            const selected=new Set(item.retainedExerciseKeys);
+            if(selected.has(key))selected.delete(key);else selected.add(key);
+            return {...item,retainedExerciseKeys:[...selected].sort()};
+        })};
+}
+

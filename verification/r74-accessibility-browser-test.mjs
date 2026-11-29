@@ -97,6 +97,14 @@ try{
         await page.goto('http://127.0.0.1:8800/',{waitUntil:'networkidle0'});
         await page.click('[data-tab="settings"]');
         await page.waitForSelector('.wpb-settings');
+        assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('.wpb-settings-jump-select optgroup'),el=>el.label)),['Training','Personal','Data & support']);
+        for(const [section,heading] of [['rest','Rest timer'],['reminders','Training reminders']]){
+          await page.select('.wpb-settings select[aria-label="Go to Settings section"]',section);
+          await page.waitForFunction(heading=>document.activeElement?.getAttribute('role')==='heading'&&document.activeElement.textContent===heading,{},heading);
+          assert.equal(await page.$eval('.wpb-settings select[aria-label="Go to Settings section"]',el=>el.value),'');
+        }
+        await page.screenshot({path:path.join(root,'verification/1223-settings-reminders-'+theme+'-'+width+'.png')});
+        await page.select('.wpb-settings select[aria-label="Go to Settings section"]','training');
         // Read the browser's actual accessibility names, including filled
         // fields: visual row captions and numeric placeholders are not names.
         const fieldName=async selector=>{
@@ -359,6 +367,21 @@ try{
             assert.equal(enlarged.homeOrbitVisible,false,
               'B1035: Home has no unlabeled rotation dial competing with the workout heading: '+JSON.stringify({theme,width}));
           if(route==='plan'&&width===320){
+            const upgradeReading=await page.evaluate(()=>{
+              const rows=[...document.querySelectorAll('.wpb-plan-view .wpb-ui-list-item')];
+              return rows.filter(row=>row.querySelector('.wpb-ui-list-headline')?.textContent.includes('Optimize'))
+                .map(row=>{
+                  const box=row.getBoundingClientRect();
+                  return [...row.querySelectorAll('.wpb-ui-list-headline,.wpb-ui-list-supporting')].every(label=>{
+                    const range=document.createRange();range.selectNodeContents(label);
+                    const own=label.getBoundingClientRect();
+                    return label.scrollWidth<=label.clientWidth+1&&label.scrollHeight<=label.clientHeight+1&&
+                      [...range.getClientRects()].every(r=>r.left>=box.left-1&&r.right<=box.right+1&&r.top>=own.top-1&&r.bottom<=own.bottom+1);
+                  });
+                });
+            });
+            assert.ok(upgradeReading.length>0&&upgradeReading.every(Boolean),
+              '200% Plan optimization routes retain complete visible title and supporting copy');
             assert.ok(enlarged.planReading?.titleFits,
               '200% Plan title wraps within the page instead of clipping: '+JSON.stringify({theme,width,enlarged}));
             assert.ok(enlarged.planReading.modes.length===4&&enlarged.planReading.modes.every(

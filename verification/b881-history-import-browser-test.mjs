@@ -73,7 +73,69 @@ async function backupContracts(browser, url, width, theme) {
         }, { ...initial, theme, lastBackup: 1 });
         const action = async label => {
             const handle = await page.waitForSelector('xpath/.//button[normalize-space(.)="' + label + '"]');
-            await handle.evaluate(el => el.scrollIntoView({ block: 'center' })); await handle.click(); await handle.dispose();
+            // Text scaling can reflow the navigation and scrollport between the
+            // scroll and pointer dispatch. Keep a real pointer click and require
+            // stable, unobscured geometry before sending it.
+            await handle.evaluate(async el => {
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                // Scroll the same viewport a lifter scrolls. scrollIntoView()
+                // also moves overflow:hidden ancestors after text scaling.
+                const port = el.closest('.wpb-page-scroll');
+                if (!port) throw new Error('Settings scroll owner missing');
+                const box = el.getBoundingClientRect(), view = port.getBoundingClientRect();
+                port.scrollBy({ top: box.top + box.height / 2 - view.top - view.height / 2, behavior: 'instant' });
+            });
+            let previous = null;
+            let stable = 0;
+            const deadline = Date.now() + 3000;
+            while (stable < 2 && Date.now() < deadline) {
+                const geometry = await handle.evaluate(el => new Promise(resolve => requestAnimationFrame(() => {
+                    const box = el.getBoundingClientRect();
+                    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+                    resolve({ x: box.x, y: box.y, width: box.width, height: box.height,
+                        hit: el.contains(hit) && !el.disabled, hitText: hit?.textContent?.slice(0, 100) });
+                })));
+                stable = geometry.hit && previous && ['x','y','width','height'].every(key => Math.abs(geometry[key] - previous[key]) < 0.5) ? stable + 1 : 0;
+                previous = geometry;
+            }
+            assert.ok(stable >= 2, 'Real pointer target is stable and unobscured: ' + JSON.stringify({ label, width, theme, geometry: previous }));
+            // ElementHandle.click() can perform another implicit scroll after our
+            // geometry check. Dispatch at the verified CSS viewport coordinate
+            // instead, retaining a genuine browser pointer sequence.
+            const x = previous.x + previous.width / 2, y = previous.y + previous.height / 2;
+            await page.evaluate(() => {
+                window.backupActionTrace = [];
+                const record = event => {
+                    const button = event.target.closest?.('button');
+                    window.backupActionTrace.push({ type: event.type,
+                        button: button?.textContent.trim().slice(0, 80) || null,
+                        inBackup: !!event.target.closest?.('.wpb-backup'),
+                        prevented: event.defaultPrevented, trusted: event.isTrusted,
+                        target: event.target.tagName, targetClass: event.target.getAttribute?.('class'),
+                        scroll: document.querySelector('.wpb-settings .wpb-page-scroll')?.scrollTop,
+                        doneBox: [...document.querySelectorAll('.wpb-backup button')].find(el => el.textContent.trim() === 'Done')?.getBoundingClientRect().toJSON(),
+                        backupBox: document.querySelector('.wpb-backup')?.getBoundingClientRect().toJSON(),
+                        fontSize: getComputedStyle(document.documentElement).fontSize,
+                        windowScroll: window.scrollY, visualViewport: { top: visualViewport?.offsetTop, pageTop: visualViewport?.pageTop, height: visualViewport?.height },
+                        ancestors: (() => {
+                            const result = [];
+                            for (let el = document.querySelector('.wpb-backup'); el; el = el.parentElement) {
+                                const rect = el.getBoundingClientRect();
+                                result.push({ tag: el.tagName, cls: typeof el.className === 'string' ? el.className : '',
+                                    y: rect.y, height: rect.height, scrollTop: el.scrollTop, scrollHeight: el.scrollHeight,
+                                    overflow: getComputedStyle(el).overflowY });
+                            }
+                            return result;
+                        })(),
+                        parts: [...document.querySelectorAll('.wpb-backup-heading,.wpb-backup-status,.wpb-backup-text,.wpb-backup-transfer-actions')].map(el => ({ className: el.className, y: el.getBoundingClientRect().y, height: el.getBoundingClientRect().height })) });
+                };
+                for (const type of ['pointerdown', 'pointerup', 'click'])
+                    document.addEventListener(type, record, { capture: true, once: true });
+            });
+            await page.mouse.click(x, y); await handle.dispose();
+            const trace = await page.evaluate(() => window.backupActionTrace);
+            assert.ok(trace.some(event => event.type === 'click' && event.button === label && event.trusted),
+                'Trusted click reaches the intended action: ' + JSON.stringify({ label, width, theme, geometry: previous, trace }));
         };
         const stamp = () => page.evaluate(() => JSON.parse(localStorage.getItem('wpb:v1')).lastBackup);
         const status = pattern => page.waitForFunction(source => {
@@ -172,10 +234,26 @@ async function backupContracts(browser, url, width, theme) {
         await layout();
         await page.evaluate(() => document.documentElement.style.fontSize = '200%'); await layout();
         if (process.env.PI_SCREENSHOTS) {
-            await page.$eval('.wpb-backup', el => el.scrollIntoView({ block: 'start' }));
+            await page.$eval('.wpb-backup', el => {
+                const port = el.closest('.wpb-page-scroll');
+                port.scrollBy({ top: el.getBoundingClientRect().top - port.getBoundingClientRect().top, behavior: 'instant' });
+            });
             await page.screenshot({ path: path.join(process.env.PI_SCREENSHOTS, 'backup-' + width + '-' + theme + '.png') });
         }
         await page.evaluate(() => document.documentElement.style.fontSize = ''); await action('Done');
+        try {
+            await page.waitForFunction(() => !document.querySelector('.wpb-backup textarea'), { timeout: 5000 });
+        } catch (error) {
+            const closeState = await page.evaluate(() => ({
+                trace: window.backupActionTrace, busy: document.querySelector('.wpb-backup')?.getAttribute('aria-busy'),
+                buttons: [...document.querySelectorAll('.wpb-backup button')].map(el => ({ label: el.textContent.trim(), disabled: el.disabled })),
+                active: document.activeElement?.tagName, fontSize: getComputedStyle(document.documentElement).fontSize,
+                page: document.querySelector('.wpb-tab[aria-current="page"]')?.getAttribute('aria-label')
+            }));
+            console.error('BACKUP_CLOSE_STATE', JSON.stringify(closeState));
+            throw error;
+        }
+        assert.equal(await page.$eval('.wpb-backup', el => el.getAttribute('aria-busy')), 'false', 'Done returns to idle backup actions after text reflow');
         await action('Restore backup');
         const input = await page.$('.wpb-backup input[type="file"]');
         await input.uploadFile(csvPath); await page.waitForSelector('[data-csv-import-summary]');

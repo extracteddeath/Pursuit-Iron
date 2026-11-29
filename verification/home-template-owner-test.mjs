@@ -29,7 +29,7 @@ assert.ok(compactOptimization.includes('...groups.map(reason=>') &&
   compactOptimization.includes('item.reason&&!item.groupBlocked&&!item.review?.noChange'),
   'Grouped failure details are not duplicated across blocked blocks');
 assert.ok(app.includes('ProgrammingOptimizationReview } from \'./program-review-surfaces.js\'') &&
-  app.includes('_jsx(ProgrammingOptimizationReview,{scope:optimizationScope,onClose:()=>setOptimizationScope(null),onPreview:previewOptimizationScope,onApply:applyOptimizationScope})'),
+  app.includes('_jsx(ProgrammingOptimizationReview,{scope:optimizationScope,onClose:()=>setOptimizationScope(null),onPreview:previewOptimizationScope,onApply:applyOptimizationScope,onSelection:toggleOptimizationSelection})'),
   'App retains optimization review routing and the original state and action callbacks');
 assert.ok(!optimizationReview.includes('style:'),'Optimization review cannot introduce inline presentation');
 assert.equal(report.shared.Card.appCalls,33,'App card inventory excludes exactly the one extracted optimization card');

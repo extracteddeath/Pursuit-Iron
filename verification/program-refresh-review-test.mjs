@@ -280,7 +280,11 @@ for(const source of built.blocks){
     assert.equal(staged.id,source.id);
     assert.equal(staged.cycleId,built.cycle.id);
     assert.equal(staged.cycleIndex,source.cycleIndex);
-    assert.deepEqual(staged.nextEngine,source.nextEngine);
+    assert.deepEqual(staged.nextEngine.cycleTemplate,source.nextEngine.cycleTemplate);
+    assert.deepEqual(staged.nextEngine.cycleState,source.nextEngine.cycleState);
+    assert.deepEqual(staged.nextEngine.baseRequest,source.nextEngine.baseRequest??source.nextEngine.request);
+    if(!future)assert.deepEqual(staged.nextEngine,source.nextEngine);
+    else assert.equal(staged.nextEngine.program.audit.result,'pass');
     wholeItems.push({id:source.id,name:source.name,reason:'',review:{remainingRefresh:refresh},staged});
 }
 assert.equal(cycleOptimizationGroupReason(built.cycle,wholeItems,{reviewed:true}),'');
@@ -1335,4 +1339,121 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.deepEqual(stageLinkedCycleRevisionRestore(migrated,migrated.layoutHistory,[reviewed.cycleCandidate]).cycles,[owner]);
     assert.equal(JSON.stringify(ctx),frozen);
     console.log('PASS synthetic 10-week five-day linked legacy cycle, 41 measured occurrences, ownership, duration repair and protected cycle undo');
+}
+
+// The previous clean synthetic fixture could never reproduce the actual
+// locked-layout refusal. This intentionally malformed legacy layout must
+// preserve completed week-nine Upper and actually repair future sessions.
+{
+    const {defectiveLegacyCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+    const {reviewLinkedLegacyOptimization}=await import('../modules/program-review.js');
+    const {shellDayForWeek}=await import('../modules/next-engine/shell-projection.js');
+    const {computeCell,captureShellVolumeSnapshot}=await import('../modules/engine-api.js');
+    const {source,owner,future,history,candidate}=defectiveLegacyCycleFixture();
+    const context={saved:[source,...future],cycles:[owner],history,drafts:{},inProgress:false};
+    const frozen=JSON.stringify(context);
+    assert.equal(legacyOptimizationCopyBlockReason(source,context),'');
+    const review=reviewLinkedLegacyOptimization(source,candidate,context),migrated=review.candidate;
+    const upper=source.days[0],pull=source.days[3];
+    assert.equal(migrated.id,source.id);
+    assert.deepEqual(shellDayForWeek(migrated,upper,9).exercises,upper.exercises);
+    for(let slot=0;slot<upper.exercises.length;slot++){
+        const old=computeCell(source,upper,upper.exercises[slot],slot,9);
+        const next=getNextShellCell(migrated,upper,slot,9);
+        assert.equal(next.sets,old.sets);
+        assert.deepEqual(next.tech??null,old.tech??null);
+    }
+    const pull9=shellDayForWeek(migrated,pull,9);
+    assert.ok(pull9.exercises.includes('reverse-curl'));
+    assert.ok(!pull9.exercises.includes('hammer'));
+    const reverse=getNextShellCell(migrated,pull,pull9.exercises.indexOf('reverse-curl'),9);
+    assert.equal(reverse.ownership.sets,'user');assert.equal(reverse.sets,3);
+    const upper10=shellDayForWeek(migrated,upper,10);
+    assert.ok(upper10.exercises.indexOf('chest-row')<upper10.exercises.indexOf('inc-curl'));
+    assert.equal(upper10.exercises.filter(id=>['cable-lat-raise','seated-db-lat-raise'].includes(id)).length,1);
+    assert.deepEqual(shellDayForWeek(migrated,upper,11).exercises,upper.exercises);
+    assert.ok([9,10].every(w=>captureShellVolumeSnapshot(migrated,w,EXERCISES).missing===false));
+    assert.equal(migrated.nextEngine.legacyMeasuredHistory.occurrences.length,41);
+    assert.deepEqual(migrated.exLoadInc,source.exLoadInc);
+    assert.equal(JSON.stringify(context),frozen);
+    assert.ok(review.changes.config.some(r=>r.label.includes('Week 9')));
+    console.log('PASS actual defective legacy roster: historical quality findings remain historical; future redundancy, order, manual targets and recovery preserved');
+}
+
+// Reproduce generator rotation changing day IDs even though the athlete's
+// available weekdays, goal, split, time and equipment have not changed.
+{
+    const {alignRefreshCandidateCalendar,reviewCompatibleProgramOptimization}=await import('../modules/next-engine/program-refresh-review.js');
+    const {legacyCustomCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+    const source=legacyCustomCycleFixture().candidate;
+    const rotated=structuredClone(source);rotated.id='rotated-current-engine-candidate';
+    const sessions=rotated.nextEngine.program.sessions;
+    const weekdays=sessions.map(s=>s.day);
+    const ids=new Map();
+    for(let i=0;i<rotated.days.length;i++){
+        const day=rotated.days[i];sessions[i].day=weekdays[(i+1)%weekdays.length];
+        const replacement='next-'+(i+1)+'-'+sessions[i].day;
+        ids.set(day.id,replacement);day.id=replacement;
+    }
+    const js=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+    rotated.schedule=Object.fromEntries(sessions.map((s,i)=>[js.indexOf(s.day),rotated.days[i].id]));
+    rotated.scheduleBase=structuredClone(rotated.schedule);
+    rotated.weekPlan=Array.from({length:7},(_,i)=>rotated.days.findIndex(d=>d.id===rotated.schedule[i])).map(i=>i<0?null:i);
+    for(const field of ['overrides','nextWeekPrescriptions','ss']){
+        rotated[field]=Object.fromEntries(Object.entries(rotated[field]??{}).map(([key,value])=>{
+            const old=[...ids.keys()].find(id=>key.startsWith(id+':'));
+            return [old?ids.get(old)+key.slice(old.length):key,value];
+        }));
+    }
+    assert.notDeepEqual(rotated.schedule,source.schedule);
+    const before=JSON.stringify(source);
+    const aligned=alignRefreshCandidateCalendar(source,rotated);
+    assert.deepEqual(aligned.schedule,source.schedule);
+    assert.deepEqual(aligned.days,source.days);
+    assert.deepEqual(aligned.nextWeekPrescriptions,source.nextWeekPrescriptions);
+    assert.equal(JSON.stringify(source),before);
+    assert.throws(()=>alignRefreshCandidateCalendar(source,{...rotated,config:{...rotated.config,barbellCap:0}}),/barbellCap/);
+    const changed=structuredClone(rotated);
+    changed.nextEngine.request.schedule.days[0].maxMinutes++;
+    assert.throws(()=>alignRefreshCandidateCalendar(source,changed),/weekday limits/);
+    // A genuinely unstarted linked block may now apply a complete audited
+    // roster change. It must keep its owner, phase and preview status.
+    const active=built.blocks[0],edit=auditedAccessoryEdit(active);
+    const replacement={...edit.editedSource,id:'unissued-linked-replacement'};
+    const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle};
+    const reviewed=reviewCompatibleProgramOptimization({source:active,candidate:replacement,firstWeek:1,
+        issuance,history:[],legacyExercises:EXERCISES});
+    assert.equal(reviewed.staged.id,active.id);
+    assert.equal(reviewed.staged.cycleId,active.cycleId);
+    assert.deepEqual(reviewed.staged.nextEngine.cycleTemplate,active.nextEngine.cycleTemplate);
+    assert.deepEqual(reviewed.staged.schedule,active.schedule);
+    assert.ok(reviewed.staged.days.find(d=>d.id===edit.changedDay.id).exercises.includes(edit.oldId));
+    assert.throws(()=>reviewCompatibleProgramOptimization({source:active,candidate:replacement,firstWeek:1,
+        issuance:{...issuance,cycle:{...built.cycle,activeBlock:1}},history:[],legacyExercises:EXERCISES}));
+    console.log('PASS current-engine refresh reconciles regenerated calendar rotation and unissued linked roster while retaining exact restrictions and owner');
+}
+
+{
+    const {rotatedGeneratedCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+    const {source,owner,programs,history}=rotatedGeneratedCycleFixture();
+    const frozen=JSON.stringify({source,owner,programs,history});
+    const items=[];
+    for(const p of programs){
+        const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:owner,
+            futurePreview:p.id!==source.id};
+        const candidate=generateNextProgramForShell({config:{...p.config,
+            ...(p.nextEngine.request.equipment?.loading?{loadingInventory:p.nextEngine.request.equipment.loading}:{})},
+            refreshSource:p,legacyExercises:EXERCISES,seed:p.seed,makeId:ids('rotated-cycle-upgrade-'+p.id)}).program;
+        const {refresh,staged}=reviewCompatibleProgramOptimization({source:p,candidate,firstWeek:1,
+            issuance,history,legacyExercises:EXERCISES});
+        assert.equal(staged.id,p.id);
+        assert.deepEqual(staged.schedule,p.schedule);
+        assert.deepEqual(staged.nextEngine.cycleTemplate,p.nextEngine.cycleTemplate);
+        assert.deepEqual(staged.nextEngine.cycleState,p.nextEngine.cycleState);
+        assert.deepEqual(staged.config,p.config);
+        items.push({id:p.id,name:p.name,reason:'',review:{remainingRefresh:refresh}});
+    }
+    assert.equal(cycleOptimizationGroupReason(owner,items,{reviewed:true}),'');
+    assert.equal(JSON.stringify({source,owner,programs,history}),frozen);
+    console.log('PASS advanced older generated powerbuilding cycle: actual independent regeneration on saved rotated weekdays for every block');
 }

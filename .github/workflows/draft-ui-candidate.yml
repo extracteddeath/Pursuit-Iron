@@ -55,7 +55,7 @@ jobs:
   # Programming changes need the existing full audit groups before release
   # finalization, not merely the faster UI integration contracts.
   draft-programming-audits:
-    if: ${{ github.event.pull_request.draft && (github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217 || github.event.pull_request.number == 1218 || github.event.pull_request.number == 1220) }}
+    if: ${{ github.event.pull_request.draft && (github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217 || github.event.pull_request.number == 1218 || github.event.pull_request.number == 1220 || github.event.pull_request.number == 1222) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -126,7 +126,7 @@ jobs:
     # A single release identity is generated ONLY after all seven Chromium
     # shards and the full integration source group pass on the same PR head.
     needs: [source-contracts, ui-browser, draft-programming-audits]
-    if: ${{ always() && !cancelled() && needs.source-contracts.result == 'success' && needs.ui-browser.result == 'success' && ((github.event.pull_request.number != 1215 && github.event.pull_request.number != 1217 && github.event.pull_request.number != 1218 && github.event.pull_request.number != 1220) || needs.draft-programming-audits.result == 'success') && github.event.pull_request.draft && (github.event.pull_request.number == 414 || github.event.pull_request.number == 416 || github.event.pull_request.number == 420 || github.event.pull_request.number == 421 || github.event.pull_request.number == 422 || github.event.pull_request.number == 427 || github.event.pull_request.number == 430 || github.event.pull_request.number == 433 || github.event.pull_request.number == 434 || github.event.pull_request.number == 435 || github.event.pull_request.number == 438 || github.event.pull_request.number == 440 || github.event.pull_request.number == 669 || github.event.pull_request.number == 649 || github.event.pull_request.number == 679 || github.event.pull_request.number == 1169 || github.event.pull_request.number == 1189 || github.event.pull_request.number == 1194 || github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217 || github.event.pull_request.number == 1218 || github.event.pull_request.number == 1220) && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ always() && !cancelled() && needs.source-contracts.result == 'success' && needs.ui-browser.result == 'success' && ((github.event.pull_request.number != 1215 && github.event.pull_request.number != 1217 && github.event.pull_request.number != 1218 && github.event.pull_request.number != 1220 && github.event.pull_request.number != 1222) || needs.draft-programming-audits.result == 'success') && github.event.pull_request.draft && (github.event.pull_request.number == 414 || github.event.pull_request.number == 416 || github.event.pull_request.number == 420 || github.event.pull_request.number == 421 || github.event.pull_request.number == 422 || github.event.pull_request.number == 427 || github.event.pull_request.number == 430 || github.event.pull_request.number == 433 || github.event.pull_request.number == 434 || github.event.pull_request.number == 435 || github.event.pull_request.number == 438 || github.event.pull_request.number == 440 || github.event.pull_request.number == 669 || github.event.pull_request.number == 649 || github.event.pull_request.number == 679 || github.event.pull_request.number == 1169 || github.event.pull_request.number == 1189 || github.event.pull_request.number == 1194 || github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217 || github.event.pull_request.number == 1218 || github.event.pull_request.number == 1220 || github.event.pull_request.number == 1222) && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -154,7 +154,9 @@ jobs:
           import fs from 'node:fs';
           const file = 'RELEASE_MANIFEST.json';
           const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-          manifest.uiMilestone = process.env.TARGET_BRANCH === 'fix/legacy-custom-cycle-migration'
+          manifest.uiMilestone = process.env.TARGET_BRANCH === 'fix/optimization-real-saved-layouts'
+            ? `Build ${manifest.build} · Protected saved cycle optimization`
+            : process.env.TARGET_BRANCH === 'fix/legacy-custom-cycle-migration'
             ? `Build ${manifest.build} · Protected legacy custom cycle optimization`
             : process.env.TARGET_BRANCH === 'fix/1216-optimization-usability'
             ? `Build ${manifest.build} · Protected custom and continuous programming optimization`
@@ -188,7 +190,11 @@ jobs:
             ? `Build ${manifest.build} · Shared Settings, Gallery and Progress M3 consolidation`
             : `Build ${manifest.build} · Program, Home and Workout M3 consolidation`;
           fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
-          if (process.env.TARGET_BRANCH === 'fix/legacy-custom-cycle-migration') {
+          if (process.env.TARGET_BRANCH === 'fix/optimization-real-saved-layouts') {
+            const changelog = 'CHANGELOG.md';
+            const notes = ['## Build ' + (manifest.build + 1) + ' — Protected saved cycle optimization', '', '- Review compatible generated cycles on their saved training calendar, and repair eligible remaining legacy sessions without changing completed workouts or manual targets.', '', ''].join('\n');
+            fs.writeFileSync(changelog, notes + fs.readFileSync(changelog, 'utf8'));
+          } else if (process.env.TARGET_BRANCH === 'fix/legacy-custom-cycle-migration') {
             const changelog = 'CHANGELOG.md';
             const notes = [
               '## Build ' + (manifest.build + 1) + ' — Protected legacy custom cycle optimization',
@@ -247,7 +253,7 @@ jobs:
             git commit -m "Build $((base_build + 1)): finalize consolidated M3 UI, runtime and offline identity"
             git push origin "HEAD:refs/heads/${TARGET_BRANCH}"
           elif [[ "${current_build}" == "$((base_build + 1))" ]]; then
-            if [[ "${TARGET_BRANCH}" == "fix/1216-optimization-usability" || "${TARGET_BRANCH}" == "fix/legacy-custom-cycle-migration" ]]; then
+            if [[ "${TARGET_BRANCH}" == "fix/1216-optimization-usability" || "${TARGET_BRANCH}" == "fix/legacy-custom-cycle-migration" || "${TARGET_BRANCH}" == "fix/optimization-real-saved-layouts" ]]; then
               node scripts/finalize-release.mjs
               PURSUIT_RELEASE_BASE="${RELEASE_BASE}" node scripts/verify-release.mjs
               git config user.name "github-actions[bot]"

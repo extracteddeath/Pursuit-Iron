@@ -1,3 +1,7 @@
+## Build 1066 — Protected saved cycle optimization
+
+- Review compatible generated cycles on their saved training calendar, and repair eligible remaining legacy sessions without changing completed workouts or manual targets.
+
 ## Build 1065 — Protected legacy custom cycle optimization
 
 - Review compatible active legacy custom cycle blocks in place, recover saved day count and split, and reconcile cycle duration with the actual saved program.

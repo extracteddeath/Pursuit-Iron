@@ -18,16 +18,25 @@ assert.ok(app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-car
 // Build 1064: presentation moved to the existing review module; App still owns the route and state.
 const reviewSurfaces=fs.readFileSync('modules/program-review-surfaces.js','utf8');
 const optimizationReview=reviewSurfaces.slice(reviewSurfaces.indexOf('export function ProgrammingOptimizationReview('));
+// B1066: the program card remains singular; a separate shared card
+// explains each blocked cycle once instead of duplicating its error.
+const compactOptimization=optimizationReview.replace(/\s+/g,'');
 const optimizationCard='_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[_jsx("strong",{children:item.name})';
+const groupCard='_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[_jsx("strong",{children:"Cycleneedsattention"})';
 assert.ok(reviewSurfaces.includes('export function ProgrammingOptimizationReview(') &&
-  optimizationReview.split(optimizationCard).length===2 && !app.includes(optimizationCard),
-  'Optimization preview entries retain exactly one shared card owner in the extracted review');
+  compactOptimization.split(optimizationCard).length===2 &&
+  compactOptimization.split(groupCard).length===2 &&
+  !app.replace(/\s+/g,'').includes(optimizationCard),
+  'Optimization preview retains one shared card owner per program and one per blocked cycle');
+assert.ok(compactOptimization.includes('...groups.map(reason=>') &&
+  compactOptimization.includes('item.reason&&!item.groupBlocked&&!item.review?.noChange'),
+  'Grouped failure details are not duplicated across blocked blocks');
 assert.ok(app.includes('ProgrammingOptimizationReview } from \'./program-review-surfaces.js\'') &&
   app.includes('_jsx(ProgrammingOptimizationReview,{scope:optimizationScope,onClose:()=>setOptimizationScope(null),onPreview:previewOptimizationScope,onApply:applyOptimizationScope})'),
   'App retains optimization review routing and the original state and action callbacks');
 assert.ok(!optimizationReview.includes('style:'),'Optimization review cannot introduce inline presentation');
 assert.equal(report.shared.Card.appCalls,33,'App card inventory excludes exactly the one extracted optimization card');
-assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,34,'All previously audited card call sites remain covered');
+assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,35,'Previously audited card calls plus the new shared cycle explanation remain covered');
 assert.equal(report.screens.Settings.sharedCardCalls,14,'Settings has eight grouped cards plus plates inventory');
 assert.ok(app.includes('_jsxs(UiCard, { as: "section", className: "wpb-profile-share-card"'),
  'Profile share card must remain a semantic section');

@@ -687,8 +687,8 @@ try{
  // Production mobile journey for the anonymized legacy first-block cycle.
  // Use the same fixture as the source contract, and the real generation,
  // review, persistence and earlier-layout UI rather than an injected result.
- const {legacyCustomCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
- const legacyFixture=legacyCustomCycleFixture();
+ const {defectiveLegacyCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+ const legacyFixture=defectiveLegacyCycleFixture();
  const legacyId=legacyFixture.source.id;
  const legacyCycleContext=await browser.createBrowserContext();
  page=await legacyCycleContext.newPage();
@@ -737,6 +737,13 @@ try{
  assert.equal(legacyAfter.cycles[0].blockMeta[0].weeks,10);
  assert.equal(legacyAfter.cycles[0].nextEngineCycle.plannedBlocks[0].weeks,10);
  assert.equal(legacyMigrated.nextEngine.legacyMeasuredHistory.occurrences.length,41);
+ const upper=legacyFixture.source.days[0],pull=legacyFixture.source.days[3];
+ assert.deepEqual(shellDayForWeek(legacyMigrated,upper,9).exercises,upper.exercises);
+ const repairedPull=shellDayForWeek(legacyMigrated,pull,9);
+ assert.ok(repairedPull.exercises.includes('reverse-curl')&&!repairedPull.exercises.includes('hammer'));
+ assert.equal(getNextShellCell(legacyMigrated,pull,repairedPull.exercises.indexOf('reverse-curl'),9).ownership.sets,'user');
+ assert.equal(shellDayForWeek(legacyMigrated,upper,10).exercises.filter(id=>['cable-lat-raise','seated-db-lat-raise'].includes(id)).length,1);
+ assert.deepEqual(shellDayForWeek(legacyMigrated,upper,11).exercises,upper.exercises);
  assert.deepEqual(legacyAfter.history,legacyBefore.history);
  assert.deepEqual(legacyAfter.perf,legacyBefore.perf);
  assert.equal(legacyAfter.saved.length,legacyBefore.saved.length);
@@ -766,5 +773,62 @@ try{
  console.log('PASS actual mobile legacy cycle optimization: atomic current/future upgrades, failure/retry, cold persistence and protected cycle-owner undo');
  await legacyCycleContext.close();
 
+ // Unstarted 6/5/3 generated cycle whose older saved weekday rotation
+ // differs from regeneration. Also exercise the library batch with an
+ // unrelated standalone so a whole-cycle group cannot silently block it.
+ const {rotatedGeneratedCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+ const rotated=rotatedGeneratedCycleFixture();
+ const standalone={...structuredClone(original),id:'rotated-independent',name:'Independent older plan',
+     programmingRefresh:{targetVersion:'0.0.1',firstWeek:1,scope:'remaining'}};
+ const rotatedContext=await browser.createBrowserContext();
+ page=await rotatedContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[...rotated.programs,standalone],cycles:[rotated.owner],history:[],pinnedId:rotated.source.id});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const rotatedBefore=await store();
+ // Individual block: the Plan entry reviews just the selected program.
+ await clickLabel('Optimize programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(rotatedBefore));
+ // Whole cycle: every current and future block must be ready or a valid
+ // no-op. No mutation during preview.
+ await clickLabel('Optimize cycle');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ assert.ok(!(await page.evaluate(()=>document.body.innerText.includes('Cycle needs attention'))));
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(rotatedBefore));
+ await clickLabel('Upgrade all programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ assert.ok(!(await page.evaluate(()=>document.body.innerText.includes('Cycle needs attention'))));
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(ids=>{
+     const saved=JSON.parse(localStorage.getItem('wpb:v1')).saved;
+     return ids.every(id=>saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion==='0.65.10');
+ },{timeout:120000},[rotated.source.id,standalone.id]);
+ const rotatedAfter=await store();
+ assert.deepEqual(rotatedAfter.cycles,rotatedBefore.cycles);
+ assert.deepEqual(rotatedAfter.history,rotatedBefore.history);
+ assert.deepEqual(rotatedAfter.perf,rotatedBefore.perf);
+ assert.equal(rotatedAfter.pinnedId,rotatedBefore.pinnedId);
+ for(const p of rotatedBefore.saved){
+     const next=rotatedAfter.saved.find(n=>n.id===p.id);
+     assert.deepEqual(next.schedule,p.schedule);
+     assert.deepEqual(next.config,p.config);
+     assert.equal(next.cycleId,p.cycleId);
+ }
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(rotatedAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS real mobile older generated cycle individual and whole-cycle review, bulk apply, preserved weekdays and cold reload');
+ await rotatedContext.close();
 
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

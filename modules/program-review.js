@@ -506,8 +506,11 @@ function repairLinkedLegacyRemainingLayout(program,boundary,request,authoredFini
     return {program:current,notes};
 }
 
-export function reviewLinkedLegacyOptimization(source,candidate,context){
-    const input=linkedMigrationInputs(source,context),{settings,slots,manual,boundary}=input;
+export function reviewLinkedLegacyOptimization(source,candidate,context,{freshStart=false}={}){
+    const input=linkedMigrationInputs(source,context),{settings,slots,manual}=input;
+    // Verify the original measured boundary even for a fresh copy. No
+    // ordinary work session in that copy is grandfathered as historical.
+    const boundary=freshStart?{firstWeek:1,protectedDayIds:[]}:input.boundary;
     const requested=context.retainedExerciseKeys??[];
     const validKeys=new Set([...slots.values()].map(row=>JSON.stringify([row.day.id,row.id])));
     if(!Array.isArray(requested)||new Set(requested).size!==requested.length||
@@ -598,7 +601,7 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
     for(const field of ['schedule','scheduleBase','weekPlan']){
         if(owns(source,field))upgraded[field]=clone(source[field]);else delete upgraded[field];
     }
-    upgraded.nextEngine.legacyMeasuredHistory=clone(boundary);
+    if(!freshStart)upgraded.nextEngine.legacyMeasuredHistory=clone(boundary);
     for(const [key,row] of slots){
         const {day,slot,id,nextId}=row;
         for(let week=1;week<=total;week++){
@@ -662,6 +665,21 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
             (protectedSession&&fields.some(f=>!same(f,oldCells[key][week][f],actual[f])))||
             [...protectedFields(key)].some(f=>actual.ownership?.[f]!=='user'||!same(f,locked[key][week][f],actual[f])))
             throw new Error('An earlier or manually owned prescription would change.');
+    }
+    if(freshStart){
+        // Keep the authored recovery calendar, but fail closed if the
+        // preserved recovery session cannot be executed within capacity.
+        if(source.config.deload){
+            const recovery=captureShellVolumeSnapshot(upgraded,total,Object.values(EX_BY_ID));
+            if(!recovery||recovery.missing||recovery.sessions.some(d=>d.estimatedMinutes>d.maxMinutes))
+                throw new Error('The saved recovery week needs a separate capacity review.');
+        }
+        const copy={...upgraded,id:candidate.id,createdAt:candidate.createdAt,updatedAt:candidate.createdAt,
+            name:(source.name||'Program')+' · Optimized copy',
+            programmingRefresh:{targetVersion:candidate.engineSourceVersion,firstWeek:1,scope:'remaining'}};
+        for(const key of ['cycleId','cycleIndex','layoutHistory'])delete copy[key];
+        for(const key of ['legacyMeasuredHistory','cycleTemplate','priorBlock','historySummary'])delete copy.nextEngine[key];
+        return {candidate:copy,changes:reviewProgramChanges(source,copy),retainedExerciseKeys:[...retainedExerciseKeys].sort()};
     }
     if(programReviewKey(nextSessionCursor(upgraded,context.history))!==programReviewKey(nextSessionCursor(source,context.history)))
         throw new Error('The original workout calendar cannot safely continue.');
@@ -1177,7 +1195,7 @@ function reviewFreshProgramCopy(source,candidate,context,legacyExercises){
     detached.nextEngine=nextEngine;
     delete detached.cycleId;delete detached.cycleIndex;delete detached.blockLabel;
     delete detached.layoutHistory;delete detached.programmingRefresh;delete detached.optimizedCopyOf;
-    delete detached.nextEngine.priorBlock;delete detached.nextEngine.historySummary;
+    delete detached.nextEngine.priorBlock;delete detached.nextEngine.historySummary;delete detached.nextEngine.legacyMeasuredHistory;
     const standaloneCandidate=clone(candidate);
     delete standaloneCandidate.cycleId;delete standaloneCandidate.cycleIndex;delete standaloneCandidate.blockLabel;
     delete standaloneCandidate.nextEngine.cycleTemplate;

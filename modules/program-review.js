@@ -119,6 +119,42 @@ export function reviewProgramChanges(before, after) {
     return { config, days: days.filter(d => d.rows.length || d.beforeMinutes !== d.afterMinutes), count: days.reduce((n, d) => n + d.rows.length, 0) + config.length };
 }
 
+// Review an in-place continuation by its actual per-week exercise identities,
+// never by the base roster's positional slots. This is presentation only.
+export function reviewContinuationChanges(review) {
+    const after=review?.candidate, revision=after?.layoutHistory?.[0], before=revision?.program;
+    const boundary=revision?.refreshBoundary;
+    if(!review?.inPlace||!before||before.id!==after.id||!Number.isInteger(boundary?.firstWeek))return null;
+    const last=weeksOf(after);
+    if(boundary.firstWeek<1||boundary.firstWeek>last)return null;
+    const project=(program,day,week)=>{
+        if(!day)return new Map();
+        const resolved=shellDayForWeek(program,day,week), seen=new Map();
+        return new Map(resolved.exercises.filter(Boolean).map((id,slot)=>{
+            const occurrence=(seen.get(id)??0)+1;seen.set(id,occurrence);
+            return [id+':'+occurrence,{id,slot,name:EX_BY_ID[id]?.name||id,target:cellText(program,resolved,slot,week)}];
+        }));
+    };
+    const weeks=[];
+    for(let week=boundary.firstWeek;week<=last;week++){
+        const days=[];
+        for(const day of after.days){
+            if(week===boundary.firstWeek&&boundary.protectedDayIds?.includes(day.id))continue;
+            const a=project(before,before.days.find(d=>d.id===day.id),week),b=project(after,day,week);
+            const rows=[...new Set([...a.keys(),...b.keys()])].flatMap(key=>{
+                const old=a.get(key),next=b.get(key);
+                if(old&&next&&old.slot===next.slot&&old.target===next.target)return [];
+                return [{key,name:(next??old).name,kind:!old?'Added':!next?'Removed':old.target!==next.target?'Targets updated':'Order changed',before:old??null,after:next??null}];
+            });
+            if(rows.length)days.push({id:day.id,label:day.label,rows});
+        }
+        if(days.length)weeks.push({week,days});
+    }
+    return {firstWeek:boundary.firstWeek,lastWeek:last,weeks,
+        protectedDayCount:boundary.protectedDayIds?.length??0,
+        historicalOccurrences:after.nextEngine?.legacyMeasuredHistory?.occurrences?.length??0};
+}
+
 // Exact, bounded snapshots include overrides, settings, schedule and generated prescriptions.
 // A seed alone cannot restore an edited plan, a changed goal, or an older engine's result.
 export function withProgramRevision(before, after, label, now = Date.now()) {

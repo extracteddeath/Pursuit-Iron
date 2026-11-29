@@ -1377,6 +1377,17 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.deepEqual(migrated.exLoadInc,source.exLoadInc);
     assert.equal(JSON.stringify(context),frozen);
     assert.ok(review.changes.config.some(r=>r.label.includes('Week 9')));
+    const {reviewContinuationChanges}=await import('../modules/program-review.js');
+    const presentation=reviewContinuationChanges(review);
+    assert.equal(presentation.firstWeek,9);
+    assert.equal(presentation.lastWeek,10);
+    assert.equal(presentation.historicalOccurrences,41);
+    assert.ok(!presentation.weeks.find(w=>w.week===9)?.days.some(d=>d.id===upper.id),'Completed Upper is excluded from remaining changes');
+    const pullReview=presentation.weeks.find(w=>w.week===9).days.find(d=>d.id===pull.id);
+    assert.ok(pullReview.rows.some(row=>row.before?.id==='hammer'&&row.after===null),'Removed Hammer Curl is not a positional substitution');
+    for(const week of presentation.weeks)for(const day of week.days)for(const row of day.rows)
+        assert.ok(!row.before||!row.after||row.before.id===row.after.id,'Every paired prescription has the same exercise identity');
+
     console.log('PASS actual defective legacy roster: historical quality findings remain historical; future redundancy, order, manual targets and recovery preserved');
 }
 

@@ -3,7 +3,7 @@ import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo } from 'react';
 import { UiAction, UiCard, UiStatus, UiSheetClose, UiSheetHeading, UiSummary, UiChoice } from './ui-primitives.js';
 import { fmtSets, programChangeLabels, PROG_STYLES } from './engine-api.js';
-import { reviewProgramChanges } from './program-review.js';
+import { reviewProgramChanges, reviewContinuationChanges } from './program-review.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 
@@ -151,6 +151,44 @@ function OptimizationOutcome({refresh}){
         ]}):null
     ]});
 }
+// An active block is not a copy. Summarize the actual remaining workouts
+// before exposing exact prescription and metadata detail.
+function ContinuationOutcome({review}){
+    const summary=useMemo(()=>reviewContinuationChanges(review),[review]);
+    if(!summary)return _jsxs("details",{children:[
+        _jsx(UiSummary,{children:"Review saved program changes"}),
+        _jsx(ProgramChangeDetails,{changes:review.changes,loadReferences:review.loadReferences,emptyText:"No displayed changes."})
+    ]});
+    const visits=summary.weeks.reduce((n,w)=>n+w.days.length,0);
+    const duration=review.changes.config.find(c=>c.label==="Cycle working weeks");
+    return _jsxs("div",{className:"wpb-ui-stack","data-testid":"continuation-outcome",children:[
+        _jsx("strong",{children:"Update this block · keep your progress"}),
+        _jsx("p",{children:`Weeks ${summary.firstWeek}–${summary.lastWeek} · ${visits} remaining workout${visits===1?'':'s'} with changes`}),
+        _jsx("p",{className:"wpb-type-support-muted",children:"Completed workouts and manually owned targets stay unchanged. No workout history is rewritten."}),
+        summary.protectedDayCount>0&&_jsx("p",{className:"wpb-type-support-muted",children:`${summary.protectedDayCount} completed workout${summary.protectedDayCount===1?'':'s'} this week stay unchanged.`}),
+        summary.historicalOccurrences>0&&_jsx("p",{className:"wpb-type-support-muted",children:`${summary.historicalOccurrences} historical exercise occurrences retained. These are not new weight targets.`}),
+        duration&&_jsx("p",{children:`Cycle record corrected: ${duration.before} → ${duration.after} working weeks (matches your saved block).`}),
+        ...summary.weeks.map(w=>_jsxs("details",{className:"wpb-save-review-details",children:[
+            _jsx(UiSummary,{children:`Week ${w.week} · ${w.days.length} workout${w.days.length===1?'':'s'} updated`}),
+            ...w.days.map(day=>_jsxs("section",{className:"wpb-program-review-day",children:[
+                _jsx("h3",{children:day.label}),
+                ...day.rows.map(row=>_jsxs("article",{className:"wpb-program-review-row",children:[
+                    _jsx("strong",{children:row.name}),_jsx("small",{children:row.kind}),
+                    row.kind==="Order changed"?_jsx("p",{children:`Position ${row.before.slot+1} → ${row.after.slot+1} · targets unchanged`}):
+                    _jsxs("div",{className:"wpb-program-review-columns",children:[
+                        _jsxs("div",{children:[_jsx("h4",{children:"Current"}),_jsx("p",{children:row.before?.target??"Not scheduled"})]}),
+                        _jsxs("div",{children:[_jsx("h4",{children:"Updated"}),_jsx("p",{children:row.after?.target??"Not scheduled"})]})
+                    ]})
+                ]},row.key))
+            ]},day.id))
+        ]},w.week)),
+        review.changes.config.length>0&&_jsxs("details",{className:"wpb-save-review-details",children:[
+            _jsx(UiSummary,{children:"Settings and technical details"}),
+            _jsx(ProgramChangeDetails,{changes:{config:review.changes.config,days:[],count:review.changes.config.length},loadReferences:review.loadReferences})
+        ]})
+    ]});
+}
+
 // Derive presentation-only choices from already guarded candidates. A cycle
 // selection is indivisible; this never bypasses the preview or apply guards.
 export function buildOptimizationSelectionUnits(items,groups,cycles){
@@ -178,14 +216,14 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
         title:"Optimize programming",
         dismissible:!scope.saving&&scope.phase!=="preparing",
         onClose:()=>{if(!scope.saving&&scope.phase!=="preparing")onClose();},
-        className:"wpb-program-revision",
+        className:"wpb-program-revision wpb-plan-changes-dialog",
         footer:_jsxs("div",{className:"wpb-program-revision-footer",children:[
             scope.phase==="choose"&&_jsx(UiAction,{variant:"primary",disabled:selectionEmpty||!scope.items.some(i=>!i.reason),onClick:onPreview,children:"Review available upgrades"}),
             scope.phase==="preparing"&&_jsx("p",{role:"status",children:"Preparing reviewed upgrades…"}),
             scope.phase==="review"&&_jsx(UiAction,{variant:"primary",disabled:scope.saving||!ready.length,onClick:onApply,children:scope.saving?"Saving…":"Apply reviewed upgrades"}),
             _jsx(UiAction,{disabled:scope.saving||scope.phase==="preparing",onClick:()=>onClose(),children:"Keep current programming"})
         ]}),
-        children:_jsxs("div",{className:"wpb-ui-stack",children:[
+        children:_jsxs("div",{className:"wpb-ui-stack wpb-plan-changes-body wpb-scroll",children:[
             _jsx("p",{className:"wpb-type-body-muted",children:scope.phase==="review"
                 ?(ready.length?"Review complete. Apply only the available changes.":current.length>0&&current.length+excluded.length===scope.items.length
                     ?"Your reviewed programs are up to date. Nothing needs to change."
@@ -220,7 +258,8 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                     _jsx(UiSummary,{children:"View exact week and exercise changes"}),
                     _jsx(RemainingRefreshDetails,{refresh:item.review.remainingRefresh})
                 ]}),
-                item.review?.copyReview&&!item.groupBlocked&&_jsxs("details",{children:[
+                item.review?.copyReview?.inPlace&&!item.groupBlocked&&_jsx(ContinuationOutcome,{review:item.review.copyReview}),
+                item.review?.copyReview&&!item.review.copyReview.inPlace&&!item.groupBlocked&&_jsxs("details",{children:[
                     _jsx(UiSummary,{children:`View copy changes · ${item.review.copyReview.changes.count} changes · ${item.review.copyReview.loadReferences?.length??0} physical load references`}),
                     _jsx(ProgramChangeDetails,{changes:item.review.copyReview.changes,loadReferences:item.review.copyReview.loadReferences,emptyText:"The reviewed copy retains the visible settings and layout."})
                 ]}),

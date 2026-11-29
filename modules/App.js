@@ -73,7 +73,7 @@ import {
     programPrescriptionIssues, programSavePlan, projectNextTM, PV_PAD_TOP, RACK_PRESETS, rankSwapAlts,
     recommendedSplit, recommendNextSplitForShell, reconcilePendingRepTargets, REFERENCES,
     refreshPendingSetTargets, refusalFixes, RELEASE_DIAG_CAP, RELEASE_DIAG_FIELDS, RELEASE_DIAG_KEY,
-    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, reviewWeekPrescriptionEdit, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
+    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, autoCoachNextRoundSettings, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, endlessWaveBoundary, reviewWeekPrescriptionEdit, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
     rmAt, rollbackLiveAutoregulation, roundTo, sameProgramContent, sanitizeRepsInput, sanitizeWeightInput,
     SCORE_PATTERN_LABEL, scoreAttribution, scoreLevelIdx, scoreTargetFor, scoreTo100, secondaryOf,
     SELF_TEST_FRAME_BUDGET_MS, SELF_TEST_HISTORY_LIMIT, SELF_TEST_SUPPORTED_ENGINES, SESSION_BOUNDS,
@@ -20481,6 +20481,11 @@ function App() {
         catch { return {issuedWeeks:[],inProgress:true}; }
         const owner=source.cycleId?cycles.find(c=>c.id===source.cycleId):null;
         const rows=history.filter(h=>h.programId===source.id);
+        if(source.config?.endless&&rows.length){
+            const endlessWave=endlessWaveBoundary(source,history);
+            if(!endlessWave)throw new Error('Finish a complete recovery rotation with verified workout receipts before optimizing this continuous plan.');
+            return {firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:!!live||!!liveSession,cycle:owner,endlessWave};
+        }
         const futurePreview=allowFuturePreview&&!!owner&&!owner.done&&Number.isInteger(source.cycleIndex)&&source.cycleIndex>owner.activeBlock&&owner.blockIds?.[source.cycleIndex]===source.id&&owner.blockMeta?.[source.cycleIndex]?.id===source.id&&owner.blockMeta[source.cycleIndex].preview===true&&source.nextEngine?.cycleTemplate?.preview===true&&!rows.length;
         if(source.cycleId&&(!owner||owner.done||(!futurePreview&&owner.blockIds[owner.activeBlock]!==source.id)))
             throw new Error('Only an active block or a verified unissued future forecast can be refreshed.');
@@ -20500,7 +20505,7 @@ function App() {
         if(drafts[source.id] && !sameProgramContent(source,drafts[source.id])) return 'Save or discard your draft first.';
         if(program?.id===source.id && !sameProgramContent(source,program)) return 'Save or discard your current edits first.';
         if(source.engineSource!=='pursuit-next') return 'Previous-version program: requires a protected migration or an upgraded copy.';
-        if(source.config?.endless && (source.cycleId||source.config.deload!==true||history.some(h=>h.programId===source.id))) return 'Ongoing Endless Plan requires a protected wave-aware migration, or its recovery week is unavailable.';
+        if(source.config?.endless && (source.cycleId||source.config.deload!==true||(history.some(h=>h.programId===source.id)&&!endlessWaveBoundary(source,history)))) return 'Finish a complete recovery rotation with verified workout receipts before optimizing this continuous plan.';
         const owner=source.cycleId?cycles.find(c=>c.id===source.cycleId):null;
         if(source.cycleId && (!owner || owner.done || owner.blockIds[owner.activeBlock]!==source.id)){
             if(!owner||owner.done||source.cycleIndex<=owner.activeBlock)return 'Completed or archived block is preserved; upgrade a copy instead.';
@@ -20528,7 +20533,7 @@ function App() {
         const targetVersion=refresh.candidate.engineSourceVersion??refresh.candidate.nextEngine?.program?.engineVersion;
         const noChange=isRemainingRefreshNoop(source,refresh,after);
         if(after&&!noChange&&targetVersion!=null)after={...after,programmingRefresh:{targetVersion,firstWeek,scope:'remaining'}};
-        return {noChange,targetVersion,before:source,after:after??refresh.candidate,title:issuance.futurePreview?'Optimize future forecast':source.config?.endless?'Optimize continuous programming':'Refresh remaining programming',label:'Before programming refresh',message:issuance.futurePreview?'Unissued forecast only. The cycle still adapts at transition using measured history and your saved preferences.':source.config?.endless?'Review the unstarted continuous template. Manual prescriptions and the existing recovery week remain protected.':'Only unissued sessions are eligible. Completed sessions, manual prescriptions and the existing training schedule are protected.',remainingRefresh:refresh,readOnly:!after,readOnlyReason};
+        return {noChange,targetVersion,before:source,after:after??refresh.candidate,title:issuance.futurePreview?'Optimize future forecast':source.config?.endless?'Optimize continuous programming':'Refresh remaining programming',label:'Before programming refresh',message:issuance.futurePreview?'Unissued forecast only. The cycle still adapts at transition using measured history and your saved preferences.':source.config?.endless?(issuance.endlessWave?'Review the next continuous wave. Earlier workout receipts, exercise identities, manual targets and recovery remain protected.':'Review the unstarted continuous template. Manual prescriptions and the existing recovery week remain protected.'):'Only unissued sessions are eligible. Completed sessions, manual prescriptions and the existing training schedule are protected.',remainingRefresh:refresh,readOnly:!after,readOnlyReason};
     };
     const previewRemainingProgramming = async () => {
         try {

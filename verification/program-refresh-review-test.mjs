@@ -208,6 +208,26 @@ assert.ok(futureReview.weeks.every(w=>w.regionChanges.length===0&&w.frequencyCha
 assert.ok(remaining.weeks.every(w=>Array.isArray(w.regionChanges)&&Array.isArray(w.frequencyChanges)));
 console.log('PASS current-version no-op and explicit version-only upgrade detection');
 
+const {legacyOptimizationCopyBlockReason,reviewLegacyOptimizationCopy}=await import('../modules/program-review.js');
+const archived={id:'unstarted-archive',name:'Saved older program',engineV:32,config:structuredClone(original.config),
+    weeks:original.weeks,days:structuredClone(original.days),schedule:structuredClone(original.schedule)};
+const archiveContext={history:[],saved:[archived],drafts:{},inProgress:false};
+const archiveBefore=JSON.stringify(archived);
+assert.equal(legacyOptimizationCopyBlockReason(archived,archiveContext),'');
+const archiveReview=reviewLegacyOptimizationCopy(archived,original,archiveContext);
+assert.equal(JSON.stringify(archived),archiveBefore);
+assert.equal(archiveReview.candidate.id,original.id);
+assert.equal(archiveReview.candidate.optimizedCopyOf.sourceId,archived.id);
+assert.deepEqual(archiveReview.candidate.config,archived.config);
+assert.ok(legacyOptimizationCopyBlockReason(archived,{...archiveContext,saved:[archived,archiveReview.candidate]}));
+assert.ok(legacyOptimizationCopyBlockReason(archived,{...archiveContext,history:[{programId:archived.id}]}));
+assert.ok(legacyOptimizationCopyBlockReason({...archived,overrides:{'day:0':{sets:5}}},archiveContext));
+assert.ok(legacyOptimizationCopyBlockReason({...archived,custom:true},archiveContext));
+assert.ok(legacyOptimizationCopyBlockReason(archived,{...archiveContext,inProgress:true}));
+assert.throws(()=>reviewLegacyOptimizationCopy(archived,{...original,id:archived.id},archiveContext));
+console.log('PASS unstarted archive optimized copy, original identity, duplicate and manual migration fences');
+
+
 
 
 

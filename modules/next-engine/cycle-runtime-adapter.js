@@ -18,7 +18,8 @@ import { analyzeShellHistoryForNextEngine, carryForwardAvoidedExercises } from '
 import { requestWithAthleteResponse } from './athlete-response.js';
 import { shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
 import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets } from './volume-repair.js';
-import { firstPassingCapacityProgram } from './capacity-generation.js';
+import { firstPassingCapacityProgram, alternateSeedCandidates } from './capacity-generation.js';
+import { generateProgram } from './generate.js';
 import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicMevLedger, strengthRegionalCarryoverTarget } from './public-mev.js';
 const phaseGoal = (phase) => phase === 'hypertrophy_accumulation' ? 'hypertrophy' :
     (phase === 'strength_accumulation' || phase === 'intensification' || phase === 'peak') ? 'strength' : 'both';
@@ -1111,7 +1112,7 @@ export function generateNextCycleForShell(options) {
 // Shared authored-entry capacity authority for future-only generation and
 // conversion of a freshly audited custom restart. The same coverage refusal
 // applies; no change to time, split permission or required lift practice.
-function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sourceDays){
+function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sourceDays,priorProgram=null){
     const sourceContinuity=!!sourceSnapshot;
     const exerciseMap = sourceContinuity ? createExerciseMap(request.customExercises) : null;
     // Keep actual successful, available custom movements in preference
@@ -1126,11 +1127,44 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
             ...new Set([...(request.preferences?.preferredExercises ?? []), ...priorPreferred])
         ] }
     } : request;
-    const attempt = firstPassingCapacityProgram(sourcedRequest, blockConfigForSpec(config, spec), {
+    const generationOptions={
         phase: spec.phase, blockWeeks: spec.weeks,
         progressionStyle: sourcedRequest.preferences?.progressionStyle,
         preservePriorExerciseVariety: sourceContinuity
-    });
+    };
+    let attempt = firstPassingCapacityProgram(sourcedRequest, blockConfigForSpec(config, spec), generationOptions);
+    // A passing strength audit is necessary but insufficient for an
+    // authored restart: its transition also needs to pass movement coverage.
+    // Try a bounded deterministic family at the same original capacity before
+    // refusing. Never buy coverage by raising time or lowering lift practice.
+    if(priorProgram){
+        const accepts=(program,candidateRequest)=>program.audit?.result==='pass'&&
+            !reviewConvertedStrengthExerciseCoverage(sourceSnapshot,program,sourceDays)&&
+            !unexplainedStrengthExerciseCollapse(priorProgram,program,spec,candidateRequest);
+        if(!accepts(attempt.result.program,attempt.request)){
+            const requests=[sourcedRequest,...(attempt.adjusted?[attempt.request]:[])];
+            const seen=new Set();
+            search:for(const base of requests)for(const seed of [base.seed,...alternateSeedCandidates(base,5)]){
+                const candidateRequest={...base,seed};
+                const key=JSON.stringify(candidateRequest);
+                if(seen.has(key))continue;seen.add(key);
+                const result=generateProgram(candidateRequest,generationOptions);
+                if(!accepts(result.program,candidateRequest))continue;
+                checkRequestedPractice(result.program,spec,candidateRequest);
+                attempt={...attempt,request:candidateRequest,result,adjusted:true,effectiveSeed:seed};
+                break search;
+            }
+        }
+        if(!accepts(attempt.result.program,attempt.request)&&canRetargetStrengthEntryRoster(priorProgram,sourcedRequest,spec)){
+            // Existing static retarget is an independently audited option,
+            // not a promise that the full prior roster can fit heavier rests.
+            try{
+                const program=retargetStatic(priorProgram,sourcedRequest,spec.phase,spec.weeks);
+                if(accepts(program,sourcedRequest)&&totalSets(program)>=strengthEntryMinimumSets(totalSets(priorProgram)))
+                    attempt={...attempt,request:sourcedRequest,result:{...attempt.result,program}};
+            }catch{}
+        }
+    }
     checkRequestedPractice(attempt.result.program, spec, attempt.request);
     if (sourceContinuity && attempt.result.program.audit.result === 'pass') {
         const drop = reviewConvertedStrengthExerciseCoverage(
@@ -1429,7 +1463,7 @@ export function convertProgramToNextCycleForShell(options) {
                 requiresExerciseRebuild(previous,candidateSpec,!!options.adaptBetweenBlocks,baseConfig)){
                 const snapshot=captureShellVolumeSnapshot(current,currentWeeks,options.legacyExercises);
                 if(!snapshot||snapshot.missing)throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_PRIOR_MISSING','The freshly reviewed custom entry is missing executable prescriptions.');
-                const attempt=authoredStrengthCapacityAttempt(request,baseConfig,candidateSpec,snapshot,current.days);
+                const attempt=authoredStrengthCapacityAttempt(request,baseConfig,candidateSpec,snapshot,current.days,previous);
                 const next=protectStrengthEntry(previous,attempt.result.program,candidateSpec,attempt.request);
                 checkRequestedPractice(next,candidateSpec,attempt.request);
                 return {next,request:attempt.request,previous};

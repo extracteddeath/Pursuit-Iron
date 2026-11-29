@@ -323,3 +323,29 @@ const mismatchAnalysis=analyzeShellHistoryForNextEngine(generated,[mismatched],E
 assert.equal(mismatchAnalysis.workouts.length,0,'Different canonical identity must not count as progression or recovery evidence for the new lift');
 assert.equal(JSON.stringify([matching,mismatched]),evidenceBefore);
 console.log('PASS receipt-backed canonical identity guard across progression, history anchors and Last');
+
+// Week-specific roster parity: alternating exercises must be logged and
+// audited under their actual identity, not the odd-week slot's identity.
+const {shellDayForWeek}=await import('../modules/next-engine/shell-projection.js');
+const {captureShellVolumeSnapshot}=await import('../modules/next-engine/volume-repair.js');
+const paired=structuredClone(generated), pairedDay=paired.days[0];
+const alternate=paired.days.slice(1).flatMap(d=>d.exercises).find(other=>!pairedDay.exercises.includes(other)&&EX_BY_ID[other]);
+assert.ok(alternate);
+paired.pairs={[`${pairedDay.id}:0`]:alternate};
+assert.equal(shellDayForWeek(paired,pairedDay,1),pairedDay);
+assert.equal(shellDayForWeek(paired,pairedDay,2).exercises[0],alternate);
+const oddReceipt=snapshotNextShellPrescription(paired,pairedDay,0,EX_BY_ID[id],1);
+const evenReceipt=snapshotNextShellPrescription(paired,pairedDay,0,EX_BY_ID[alternate],2);
+assert.ok(oddReceipt&&evenReceipt);
+assert.notEqual(oddReceipt.exerciseId,evenReceipt.exerciseId);
+const projected=captureShellVolumeSnapshot(paired,2,EXERCISES,pairedDay.id);
+assert.ok(!projected.missing);
+assert.equal(projected.sessions[0].exercises[0].shellId,alternate);
+assert.equal(projected.sessions[0].exercises[0].exerciseId,evenReceipt.exerciseId);
+const pairedEntry={id:'paired-week-2',programId:paired.id,dayId:pairedDay.id,weekIndex:2,date:2_000_000,unit:'lb',perf:{[alternate]:{weight:80,reps:10,prescription:evenReceipt,sets:[{w:80,r:10,rir:2,done:true}]}}};
+const pairedAnalysis=analyzeShellHistoryForNextEngine(paired,[pairedEntry],EXERCISES);
+assert.equal(pairedAnalysis.workouts.length,1);
+assert.equal(pairedAnalysis.workouts[0].performedSets[0].exerciseId,evenReceipt.exerciseId);
+assert.equal(nextWorkoutSuggestionForShell(paired,[pairedEntry],EXERCISES,pairedDay,0,2,'lb').last,pairedEntry.perf[alternate]);
+assert.equal(pairedDay.exercises[0],id);
+console.log('PASS week-specific alternating roster across projection, receipt, volume, history and suggestion');

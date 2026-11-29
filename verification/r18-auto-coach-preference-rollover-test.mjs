@@ -23,9 +23,9 @@ assert.deepEqual(queueAutoCoachNextRoundSettings(queued,null,EXERCISES),cycle);
 assert.equal(JSON.stringify(built),pristine);
 assert.deepEqual(queued.nextEngineCycle.baseRequest,cycle.nextEngineCycle.baseRequest);
 assert.deepEqual(queued.nextEngineCycle.baseConfig,cycle.nextEngineCycle.baseConfig);
-cycle=queued;
+cycle=queuedAuto;
 const reload=()=>{const r=parseStoredData(JSON.stringify({v:STORE_VERSION,saved,cycles:[cycle],history,pinnedId:p.id}));cycle=r.cycles[0];saved=r.saved;history=r.history;p=saved.find(x=>x.id===r.pinnedId);};
-reload();assert.deepEqual(autoCoachNextRoundSettings(cycle),next);
+reload();assert.deepEqual(autoCoachNextRoundSettings(cycle),autoChoice);
 for(let i=0;i<5;i++){
     history.push(...completedHistory(p));const before=JSON.stringify({cycle,p,saved,history});
     const source=autoCoachAdvanceSource(cycle,saved,history);assert.ok(source);
@@ -42,14 +42,14 @@ for(let i=0;i<5;i++){
         assert.throws(()=>prepareCycleRolloverRecords({cycle,completed:result.cycle,successor:result.continuation,saved,cycles:[queueAutoCoachNextRoundSettings(cycle,null,EXERCISES)],history}),{code:"NEXT_CYCLE_INCOMPLETE"});
         const app=fs.readFileSync(new URL("../modules/App.js",import.meta.url),"utf8");assert.match(app,/setPendingAutoCoachAdvance\(\{cycleId:cycle.id,pinnedId,source:reviewSource,advanced\}\);\s*return;/);assert.match(app,/autoCoachAdvanceSource\(cycle,saved,history\)!==review.source/);assert.match(app,/onClick:confirmAutoCoachAdvance/);
         const successor=tx.cycles.at(-1);assert.equal(successor.nextEngineCycle.autoCoach.round,2);assert.equal(successor.nextEngineCycle.autoCoach.goal,'strength');
-        assert.equal(successor.nextEngineCycle.baseConfig.days,3);assert.equal(successor.nextEngineCycle.baseConfig.split,'full_body');assert.equal(successor.nextEngineCycle.baseConfig.goal,'strength');
+        assert.equal(successor.nextEngineCycle.baseConfig.days,3);assert.notEqual(successor.nextEngineCycle.baseConfig.split,'auto');assert.equal(successor.nextEngineCycle.adaptTrainingSplit,false);assert.equal(result.continuation.blocks[0].nextEngine.cycleTemplate.splitDecision.mode,'goal_optimized');assert.ok(result.continuation.blocks.every(b=>b.config.split===successor.nextEngineCycle.baseConfig.split));assert.equal(successor.nextEngineCycle.baseConfig.goal,'strength');
         assert.deepEqual(successor.nextEngineCycle.baseConfig.strengthPreferences,next.strengthPreferences);assert.equal(successor.nextEngineCycle.pendingPreferences,undefined);
         assert.deepEqual(successor.nextEngineCycle.baseRequest.equipment,cycle.nextEngineCycle.baseRequest.equipment);
         assert.deepEqual(tx.saved.slice(0,saved.length),saved);assert.deepEqual(tx.cycles[0].nextEngineCycle.baseConfig,cycle.nextEngineCycle.baseConfig);
         assert.ok(result.continuation.blocks.every(b=>b.days.length===3&&auditShellVolume(b,EXERCISES).issues.length===0));
         console.log(`PASS queued preference edit: ${i+1} advances, goal and schedule change at rollover, old blocks/history untouched; ${history.length} synthetic workout records`);process.exit(0);
     }
-    assert.deepEqual(result.cycle.nextEngineCycle.pendingPreferences,next);assert.deepEqual(result.cycle.nextEngineCycle.baseConfig,cycle.nextEngineCycle.baseConfig);
+    assert.deepEqual(result.cycle.nextEngineCycle.pendingPreferences,autoChoice);assert.deepEqual(result.cycle.nextEngineCycle.baseConfig,cycle.nextEngineCycle.baseConfig);
     cycle=result.cycle;p=result.nextProgram;saved=saved.map(b=>b.id===p.id?p:b);reload();
 }
 assert.fail('No successor round');

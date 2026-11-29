@@ -1,5 +1,5 @@
 import { prescribedWorkingSetRir, validateMixedLoadReceipt, mixedLoadReceiptPreview, mixedLoadTraceMatches } from './realizer-prescriptions.js';
-import { canonicalRepRange } from './shell-projection.js';
+import { canonicalRepRange, shellDayForWeek } from './shell-projection.js';
 import { machineIdOfSet, historyForMachineRecommendation, LEGACY_MACHINE_ID, UNKNOWN_GYM_ID } from './machine-instances.js';
 import { historyNumber as numberOf, convertHistoryLoad as convertLoad, observedHistoryRIR, completedHistorySets, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, validHistoryDate, resolveHistoryDayIndex, historyLoadReason, historyExerciseMatches } from './history-contract.js';
 import { advanceCycleState, createInitialCycleState, startPhase } from './cycles.js';
@@ -120,14 +120,15 @@ function plannedSessionForEntry(program, entry, legacyExercises, unit, context) 
     const found = resolveDay(program, entry);
     if (!found)
         return null;
-    const { day, dayIndex } = found;
+    const { dayIndex } = found;
+    const week = Math.max(1, Math.round(Number(entry.weekIndex) || 1));
+    const day = shellDayForWeek(program,found.day,week);
     const sourceSession = snap.program.sessions[dayIndex];
     if (!sourceSession)
         return null;
     const legacyMap = context?.legacyMap ?? legacyExerciseById(legacyExercises);
     const exercises = [];
     const legacyIds = [];
-    const week = Math.max(1, Math.round(Number(entry.weekIndex) || 1));
     for (let slot = 0; slot < (day.exercises ?? []).length; slot++) {
         const legacyId = String(day.exercises[slot] ?? '');
         if (entry.sessionLengthPlan?.programId === program.id && entry.sessionLengthPlan.dayId === day.id
@@ -204,7 +205,8 @@ function workoutFromEntry(program, entry, legacyExercises, unit, context) {
         return null;
     const performed = [];
     const ignored = [];
-    const repeatedIds = new Set((found.day.exercises ?? []).filter((id, index, all) => all.indexOf(id) !== index));
+    const executedDay=shellDayForWeek(program,found.day,entry.weekIndex);
+    const repeatedIds = new Set((executedDay.exercises ?? []).filter((id, index, all) => all.indexOf(id) !== index));
     planned.legacyIds.forEach((legacyId, slot) => {
         const ex = planned.session.exercises[slot];
         const perf = entry.perf?.[legacyId];
@@ -322,6 +324,7 @@ export function deriveLongitudinalExerciseEvidence(diagnoses, latestDecisions = 
 export function nextWorkoutSuggestionForShell(program, history, legacyExercises, day, slot, weekIndex, unit, machineSelection = null) {
     if (program?.engineSource !== 'pursuit-next')
         return null;
+    day=shellDayForWeek(program,day,weekIndex);
     const machineScoped = machineSelection?.gymId && machineSelection?.machineInstanceId;
     const comparableHistory = machineScoped
         ? historyForMachineRecommendation(history,

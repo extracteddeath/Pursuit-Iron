@@ -1,6 +1,6 @@
 import { workingSetRirRange, proposeStrengthSetScheme } from '../next-engine/realizer-prescriptions.js';
 import { LEGACY_MACHINE_ID, UNKNOWN_GYM_ID } from '../next-engine/machine-instances.js';
-import { canonicalRepRange, styleFor, engineWeekOneStyles } from '../next-engine/shell-projection.js';
+import { canonicalRepRange, styleFor, engineWeekOneStyles, shellDayForWeek } from '../next-engine/shell-projection.js';
 import { sessionPlanChange } from '../session-plan.js';
 import { loadingInventoryWithExerciseSteps, availableLoadAtOrBelow, resolveLoadingMode } from '../next-engine/loading.js';
 // Canonical prescriptions domain. Maintained production source; independent of React and browser APIs.
@@ -704,8 +704,7 @@ function engineSessionSuggestion(program, day, slot, dayPerf, unit, weekIndex, h
     // A converted/reference load or held per-set target can otherwise bypass snapping.
     const id = exerciseAt(program, day, slot, weekIndex), ex = EX_BY_ID[id];
     if (!ex) return null;
-    const effectiveDay = id === day.exercises[slot] ? day : { ...day,
-        exercises: day.exercises.map((current, index) => index === slot ? id : current) };
+    const effectiveDay = shellDayForWeek(program,day,weekIndex);
     const original = program?.custom === true && program?.engineSource !== "pursuit-next"
         ? customProgramSuggestion(program, day, slot, unit, weekIndex, history)
         : nextWorkoutSuggestionForShell(program, history || [], EXERCISES, effectiveDay, slot, weekIndex, unit);
@@ -1223,6 +1222,7 @@ function lastDayPerf(day, perf, history, program = null) {
 }
 
 function anchorPerfFor(program, day, perf, history, weekIndex) {
+    day=shellDayForWeek(program,day,weekIndex);
     const best = dayPerfFor(day, perf, history, program);
     if (!day || !Array.isArray(day.exercises))
         return best;
@@ -1277,7 +1277,7 @@ function prescribeSets(program, day, ex, slot, weekIndex, unit, sug, dayPerf, pe
     const knownLoads = priorUnit === unit ? completedHistorySets(sug?.last)
         .map(row => historyNumber(row.w)).filter(value => value > 0) : [];
     const targets = buildRuntimeSetTargets({
-        exerciseId: resolveNextShellExerciseId(program, day, slot, ex) || ex.id,
+        exerciseId: resolveNextShellExerciseId(program, shellDayForWeek(program,day,weekIndex), slot, ex) || ex.id,
         cell,
         workingLoad: percentage?.sets[0]?.weight ?? (estimateLoad || sug?.weight) ?? null,
         suggestedReps: sug?.target ?? null,

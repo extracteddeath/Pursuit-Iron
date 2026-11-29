@@ -288,6 +288,14 @@ function exerciseAt(program, day, slot, week) {
     return (Math.max(1, week) % 2 === 0) ? alt : day?.exercises?.[slot];
 }
 
+// One roster projection for the existing week-alternating slots. Do not
+// mutate the authored day or copy prescription ownership into another slot.
+function shellDayForWeek(program, day, week) {
+    if(!Array.isArray(day?.exercises))return day;
+    const exercises=day.exercises.map((id,slot)=>exerciseAt(program,day,slot,week));
+    return exercises.every((id,slot)=>id===day.exercises[slot])?day:{...day,exercises};
+}
+
 function styleFor(program, id) {
     const s = program?.progStyle?.[id];
     if (!s)
@@ -365,6 +373,7 @@ function getNextShellCell(program, day, slotIndex, weekIndex) {
 }
 
 function snapshotNextShellPrescription(program, day, slotIndex, legacyExercise, weekIndex) {
+    day=shellDayForWeek(program,day,weekIndex);
     const cell = getNextShellCell(program, day, slotIndex, weekIndex);
     if (!cell || legacyExercise?.id !== day?.exercises?.[slotIndex]) return null;
     const exerciseId = resolveNextShellExerciseId(program, day, slotIndex, legacyExercise);
@@ -425,4 +434,4 @@ class NextShellAdapterError extends Error {
     constructor(code, message, recovery) { super(message); this.name = 'NextShellAdapterError'; this.code = code; this.recovery = recovery; }
 }
 
-export { exerciseAt, styleFor, engineWeekOneStyles, EXPLICIT_EXERCISE_ALIASES, NextShellAdapterError, SHELL_PRESCRIPTION_FIELDS, canonicalRepRange, canonicalShellSetCount, clearUserPrescriptionOverride, cloneNextDayPrescriptions, getNextShellCell, hasOwn, immutableEngineSetCount, markUserPrescriptionOverride, nextExerciseIdForShellExercise, norm, overrideKeyForField, primaryPart, range, remapNextShellRoster, removeNextSlotPrescription, resolveLegacyExercise, resolveLegacyExerciseByIdentity, resolveNextShellExerciseId, shellPrescriptionFieldOwner, shellPrescriptionOwners, shellRange, snapshotNextShellPrescription, swapNextSlotPrescriptions };
+export { exerciseAt, shellDayForWeek, styleFor, engineWeekOneStyles, EXPLICIT_EXERCISE_ALIASES, NextShellAdapterError, SHELL_PRESCRIPTION_FIELDS, canonicalRepRange, canonicalShellSetCount, clearUserPrescriptionOverride, cloneNextDayPrescriptions, getNextShellCell, hasOwn, immutableEngineSetCount, markUserPrescriptionOverride, nextExerciseIdForShellExercise, norm, overrideKeyForField, primaryPart, range, remapNextShellRoster, removeNextSlotPrescription, resolveLegacyExercise, resolveLegacyExerciseByIdentity, resolveNextShellExerciseId, shellPrescriptionFieldOwner, shellPrescriptionOwners, shellRange, snapshotNextShellPrescription, swapNextSlotPrescriptions };

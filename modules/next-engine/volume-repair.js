@@ -1,5 +1,5 @@
 import { createExerciseMap } from './exercise-db.js';
-import { getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
+import { shellDayForWeek, getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
 import { advancedTechniqueFromCell } from './workout-runtime.js';
 import { normalizeRequest, createMusclePrescriptions, strengthContinuityDose } from './prescription.js';
 import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicRegionMinimum, publicMevInternalSafetyCeiling, publicRegionContribution, publicMevLedger, strengthRegionalCarryoverTarget } from './public-mev.js';
@@ -44,6 +44,7 @@ const snapshotContext = (program, legacyExercises) => {
 // volume audit and the displayed duration must not maintain different rest,
 // technique, or superset calculations.
 function projectShellSession(program, day, di, week, context) {
+    day=shellDayForWeek(program,day,week);
     const { exerciseMap, legacyMap } = context;
     let missing = false;
     const source = sessionForDay(program, day, di);

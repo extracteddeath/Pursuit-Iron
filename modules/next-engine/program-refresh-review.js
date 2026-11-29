@@ -6,6 +6,7 @@ import { generateNextProgramForShell } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
 import { auditProgram } from './arbiter.js';
+import { analyzeShellHistoryForNextEngine } from './workout-history-adapter.js';
 const clone = value => JSON.parse(JSON.stringify(value));
 const refuse = message => { throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', message); };
 
@@ -190,6 +191,15 @@ function protectRemainingPrescriptions(source, candidate, firstWeek, legacyExerc
 
 // The existing week projection and independent arbiter validate the actual
 // post-lock prescriptions. No fallback silently removes a manual lock.
+// Refresh is an optimization within the current work phase, not a recovery
+// transition. Use the same measured history authority as Auto Coach; no
+// synthetic effort or load is inferred from a missing exposure.
+function refreshHistoryContext(source,history,legacyExercises) {
+    const measured=analyzeShellHistoryForNextEngine(source,history,legacyExercises);
+    return {workoutCount:measured.workoutCount,classification:measured.classification,
+        recoveryStatus:measured.recovery.status,
+        needsRecoveryReview:measured.classification==='fatigue_limited'||measured.recovery.status==='deload_recommended'};
+}
 export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
     protectManual = true }) {
     if (!source?.id || !candidate?.id || source.id === candidate.id ||
@@ -243,7 +253,7 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         if (audit.result !== 'pass') refuse('The protected refresh could not pass the training audit for week ' + week + '.');
         weeks.push(review);
     }
-    return { candidate:protectedCandidate, weeks, firstWeek, preservedDeloadWeek:source.config?.deload ? totalWeeks(source) : null, scope:'remaining', mode:'optimize', protectManual,
+    return { candidate:protectedCandidate, weeks, firstWeek, historyContext:refreshHistoryContext(source,history,legacyExercises), preservedDeloadWeek:source.config?.deload ? totalWeeks(source) : null, scope:'remaining', mode:'optimize', protectManual,
         sourceEvidence:JSON.stringify({source,history:history.filter(h=>h.programId===source.id),issuance}),
         candidateEvidence:JSON.stringify(protectedCandidate), reviewOnly:true };
 }
@@ -264,6 +274,8 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
     if (!review?.protectManual || review.scope !== 'remaining' || !remainingRefreshIsCurrent(review,{source,history,issuance}))
         refuse('The reviewed refresh is stale or does not protect manual prescriptions.');
     assertRefreshBoundary(source,review.firstWeek,history,issuance);
+    if(refreshHistoryContext(source,history,legacyExercises).needsRecoveryReview)
+        refuse('Your completed workouts indicate accumulated fatigue. Review recovery before optimizing ordinary work weeks.');
     const candidate = review.candidate;
     // A legacy exercise ID can project more than one canonical engine identity.
     // Treat any canonical identity or ordering change as a roster change too.

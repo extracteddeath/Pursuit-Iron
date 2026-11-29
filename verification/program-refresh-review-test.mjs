@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EXERCISES, generateNextProgramForShell, generateNextCycleForShell, queueAutoCoachNextRoundSettings,
     autoCoachNextRoundSettings, cycleRoadmapForReview, compareProgramRefresh, previewStandaloneProgramRefresh,
     markUserPrescriptionOverride, getNextShellCell, reviewRemainingProgramRefresh, remainingRefreshIsCurrent, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries } from '../modules/engine-api.js';
-import { config, ids } from './m265-generation-fixture.mjs';
+import { config, ids, completedHistory } from './m265-generation-fixture.mjs';
 const options = { config, legacyExercises: EXERCISES, seed: 265265 };
 const original = generateNextProgramForShell({...options, makeId: ids('refresh-original')}).program;
 const key = original.days[0].id + ':0';
@@ -45,6 +45,8 @@ const remaining = reviewRemainingProgramRefresh({source:manual,candidate,firstWe
     history,issuance:issued,legacyExercises:EXERCISES});
 assert.equal(remaining.scope,'remaining');
 assert.equal(remaining.protectManual,true);
+assert.equal(remaining.historyContext.workoutCount,0);
+assert.equal(remaining.historyContext.needsRecoveryReview,false);
 assert.deepEqual(remaining.weeks.map(w=>w.before.week),[3,4,5,6]);
 assert.equal(JSON.stringify(candidate),candidateBefore);
 assert.ok(remaining.weeks.every(w=>!w.changesUserOwnedFields));
@@ -134,3 +136,19 @@ for(const k of Object.keys(deloadSource.nextWeekPrescriptions))assert.deepEqual(
 assert.throws(()=>reviewRemainingProgramRefresh({source:deloadSource,candidate:deloadCandidate,firstWeek:7,history:[],issuance:deloadIssuance,legacyExercises:EXERCISES}));
 assert.throws(()=>reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,history:[{programId:manual.id,weekIndex:0}],issuance:issued,legacyExercises:EXERCISES}));
 console.log('PASS preserve authored deload and refuse invalid history week');
+
+// Use actual typed workout evidence for the recovery gate, not merely the
+// existence of historical rows or an athlete's current plan settings.
+const completed=completedHistory(original).filter(h=>h.weekIndex===1);
+const freshIssuance={issuedWeeks:[1],inProgress:false};
+const measuredRefresh=reviewRemainingProgramRefresh({source:original,candidate,firstWeek:2,history:completed,issuance:freshIssuance,legacyExercises:EXERCISES});
+assert.equal(measuredRefresh.historyContext.workoutCount,completed.length);
+const fatigueHistory=Array.from({length:5},(_,i)=>{
+    const e=structuredClone(completed[0]);e.id='refresh-fatigue-'+i;e.date+=i*86400000;e.updatedAt=e.date;
+    for(const lift of Object.values(e.perf)){lift.weight=140-i*10;lift.reps=1;for(const set of lift.sets){set.w=lift.weight;set.r=1;set.rir=0;set.rirReported=true;}}
+    return e;
+});
+const fatiguedRefresh=reviewRemainingProgramRefresh({source:original,candidate,firstWeek:2,history:fatigueHistory,issuance:freshIssuance,legacyExercises:EXERCISES});
+assert.equal(fatiguedRefresh.historyContext.needsRecoveryReview,true);
+assert.throws(()=>stageRemainingRefreshRevision(fatiguedRefresh,{source:original,history:fatigueHistory,issuance:freshIssuance,legacyExercises:EXERCISES}),/Review recovery/);
+console.log('PASS measured refresh recovery gate');

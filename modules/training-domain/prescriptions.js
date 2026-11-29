@@ -1,6 +1,6 @@
 import { workingSetRirRange, proposeStrengthSetScheme } from '../next-engine/realizer-prescriptions.js';
 import { LEGACY_MACHINE_ID, UNKNOWN_GYM_ID } from '../next-engine/machine-instances.js';
-import { canonicalRepRange, styleFor, engineWeekOneStyles, shellDayForWeek } from '../next-engine/shell-projection.js';
+import { canonicalRepRange, styleFor, engineWeekOneStyles, shellDayForWeek, getNextShellCell } from '../next-engine/shell-projection.js';
 import { sessionPlanChange } from '../session-plan.js';
 import { loadingInventoryWithExerciseSteps, availableLoadAtOrBelow, resolveLoadingMode } from '../next-engine/loading.js';
 // Canonical prescriptions domain. Maintained production source; independent of React and browser APIs.
@@ -520,6 +520,16 @@ function nextEngineStyleFor(program, ex, dayId, weekIndex) {
     const days = program.days || [];
     const order = dayId ? days.filter(d => d.id === dayId).concat(days.filter(d => d.id !== dayId)) : days;
     for (const d of order) {
+        const projected=shellDayForWeek(program,d,weekIndex);
+        // A revised exercise must use its actual week/slot prescription,
+        // never the historical movement at the same index.
+        if(projected?.executableWeekIndex!=null){
+            const slot=projected.exercises.indexOf(ex.id);
+            if(slot<0)continue;
+            const st=getNextShellCell(program,projected,slot,weekIndex)?.progressionStyle;
+            if(st&&st!=="auto")return st;
+            continue;
+        }
         const slot = (d.exercises || []).indexOf(ex.id);
         if (slot < 0)
             continue;

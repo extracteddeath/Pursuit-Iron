@@ -197,6 +197,31 @@ assert.throws(()=>reviewRemainingProgramRefresh({...futureInput,history:[...acti
 assert.throws(()=>stageRemainingRefreshRevision(futureReview,{...futureInput,issuance:{...futureIssuance,cycle:{...built.cycle,name:'Changed since review'}}}),/stale/);
 console.log('PASS future forecast owner fence and stale/issued refusal');
 
+const {completedOptimizationSource,completedOptimizationCopyBlockReason,reviewCompletedOptimizationCopy}=await import('../modules/program-review.js');
+const finishedHistory=completedHistory(original);
+const completedContext={history:finishedHistory,cycles:[],saved:[original],drafts:{},inProgress:false};
+const finishedBefore=JSON.stringify(completedContext);
+assert.equal(completedOptimizationSource(original,completedContext),true);
+assert.equal(completedOptimizationSource(original,{...completedContext,history:finishedHistory.slice(0,-1)}),false);
+const reuse=reviewCompletedOptimizationCopy(original,{...structuredClone(original),id:'completed-copy'},completedContext,EXERCISES);
+assert.equal(reuse.candidate.id,'completed-copy');
+assert.equal(reuse.candidate.optimizedCopyOf.sourceId,original.id);
+assert.equal(JSON.stringify(completedContext),finishedBefore);
+assert.ok(completedOptimizationCopyBlockReason(original,{...completedContext,saved:[original,reuse.candidate]}));
+assert.ok(completedOptimizationCopyBlockReason(original,{...completedContext,inProgress:true}));
+const completedOwner={...built.cycle,activeBlock:1};
+const completedBlockContext={history:completedHistory(activeSource),cycles:[completedOwner],saved:built.blocks,drafts:{},inProgress:false};
+assert.equal(completedOptimizationSource(activeSource,completedBlockContext),true);
+assert.equal(completedOptimizationSource(activeSource,{...completedBlockContext,cycles:[built.cycle]}),false);
+const completedBlockCopy=reviewCompletedOptimizationCopy(activeSource,activeCandidate,completedBlockContext,EXERCISES);
+assert.equal(completedBlockCopy.candidate.cycleId,undefined);
+assert.equal(completedBlockCopy.candidate.nextEngine.cycleTemplate,undefined);
+assert.equal(completedBlockCopy.candidate.optimizedCopyOf.sourceId,activeSource.id);
+assert.deepEqual(completedBlockCopy.candidate.nextEngine.cycleState,activeCandidate.nextEngine.cycleState);
+assert.equal(completedOptimizationSource(futureSource,completedBlockContext),false);
+console.log('PASS completed standalone and cycle block reuse, independent copy identity and original owner protection');
+
+
 const {programmingVersionFor,isRemainingRefreshNoop}=await import('../modules/next-engine/program-refresh-review.js');
 assert.ok(programmingVersionFor(futureSource)!=null);
 assert.equal(isRemainingRefreshNoop(futureSource,futureReview,futureStaged),true);

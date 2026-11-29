@@ -17741,7 +17741,9 @@ function SettingsView({ selfTestData = null, initialFocus = null, onFocusHandled
             return;
         const t = setTimeout(() => {
             try {
-                document.querySelector(`[data-settings-anchor="${initialFocus}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                const el=document.querySelector(`[data-settings-anchor="${initialFocus}"]`);
+                if(el?.tagName==="DETAILS")el.open=true;
+                el?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
             }
             catch { }
             onFocusHandled?.();
@@ -17761,7 +17763,7 @@ function SettingsView({ selfTestData = null, initialFocus = null, onFocusHandled
                                     el.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
                                 }
                                 e.target.value = "";
-                            }, className: "wpb-settings-jump-select", children: [_jsx("option", { value: "", children: "Go to\u2026" }), [["workout", "During a workout"], ["preferences", "Training preferences"], ["training", "Gyms & equipment"], ["appearance", "Appearance"], ["profile", "Profile"], ["data", "Data"], ["backup", "Backup"], ["feedback", "Report a bug"], ["about", "About"], ["diagnostics", "Diagnostics (advanced)"]].map(([id, label]) => _jsx("option", { value: id, children: label }, id))] })] }) }), _jsxs("div", { className: "wpb-scroll wpb-page-scroll", children: [_jsx("div", { "data-settings-anchor": "training" }), _jsx(Title, { children: "Gyms & equipment" }), _jsx(UiCard, { className: "wpb-settings-card", children: _jsxs(UiAction, { variant: "text", "data-align": "start", onClick: onGyms, className: "wpb-settings-navigation", children: [_jsx(Dumbbell, { size: 17, color: C.muted }), _jsxs("div", { className: "wpb-settings-row-copy", children: [_jsx("div", { className: "wpb-settings-row-label", children: "Your gyms" }), _jsxs("div", { className: "wpb-settings-row-description", children: [gymName, gymCount > 1 ? ` · ${gymCount} saved` : ""] })] }), _jsx(ChevronRight, { size: 16, color: C.faint })] }) }), _jsx("div", { "data-settings-anchor": "appearance" }), _jsx(Title, { children: "Appearance" }), _jsx(ThemePicker, { theme, onChange: setTheme }), _jsx("div", { "data-settings-anchor": "preferences" }), _jsx(Title, { children: "Training preferences" }), _jsxs(UiCard, { className: "wpb-settings-card", children: [_jsx(Row, { label: "Weight unit", sub: "Used for logging, suggestions, and plates", right: _jsx(UiSegmented, { label: "Weight unit", options: [["kg", "kg"], ["lb", "lb"]], value: unit, onChange: setUnit }) }), setExperience && (_jsx(Row, { stack: true, label: "Training experience", sub: "Sets your weekly volume range", right: _jsx(UiSegmented, { label: "Training experience", className: "wpb-experience-segmented", optionClassName: "", options: [["novice", "New"], ["beginner", "Beginner"], ["intermediate", "Intermediate"], ["advanced", "Advanced"]], value: experience, onChange: setExperience }) })), _jsx(Row, { label: "Effort scale", sub: "Choose RIR or RPE", right: _jsx(UiSegmented, { label: "Effort scale", options: [["rir", "RIR"], ["rpe", "RPE"]], value: loadMode, onChange: setLoadMode }) }), setMinInc && (_jsx(Row, { label: "Smallest jump", sub: "Use a smaller increment with microplates", right: _jsx(UiSegmented, { label: "Smallest jump", options: unit === "lb" ? [[0, "Std"], [2.5, "2.5"], [1, "1"]] : [[0, "Std"], [1, "1"], [0.5, "0.5"]], value: minInc.v && minInc.unit !== unit ? null : (minInc.v || 0), onChange: v => setMinInc({ v, unit: v ? unit : null }) }) }))] }), plates && setPlates && (() => {
+                            }, className: "wpb-settings-jump-select", children: [_jsx("option", { value: "", children: "Go to\u2026" }), [["Training",[["workout","During a workout"],["preferences","Training preferences"],["training","Gyms & equipment"]]],["Personal",[["appearance","Appearance"],["profile","Profile"]]],["Data and support",[["data","Data"],["backup","Backup"],["feedback","Report a bug"],["about","About"],["diagnostics","Diagnostics (advanced)"]]]].map(([label,entries])=>_jsx("optgroup",{label,children:entries.map(([id,name])=>_jsx("option",{value:id,children:name},id))},label))] })] }) }), _jsxs("div", { className: "wpb-scroll wpb-page-scroll", children: [_jsx("div", { "data-settings-anchor": "training" }), _jsx(Title, { children: "Gyms & equipment" }), _jsx(UiCard, { className: "wpb-settings-card", children: _jsxs(UiAction, { variant: "text", "data-align": "start", onClick: onGyms, className: "wpb-settings-navigation", children: [_jsx(Dumbbell, { size: 17, color: C.muted }), _jsxs("div", { className: "wpb-settings-row-copy", children: [_jsx("div", { className: "wpb-settings-row-label", children: "Your gyms" }), _jsxs("div", { className: "wpb-settings-row-description", children: [gymName, gymCount > 1 ? ` · ${gymCount} saved` : ""] })] }), _jsx(ChevronRight, { size: 16, color: C.faint })] }) }), _jsx("div", { "data-settings-anchor": "appearance" }), _jsx(Title, { children: "Appearance" }), _jsx(ThemePicker, { theme, onChange: setTheme }), _jsx("div", { "data-settings-anchor": "preferences" }), _jsx(Title, { children: "Training preferences" }), _jsxs(UiCard, { className: "wpb-settings-card", children: [_jsx(Row, { label: "Weight unit", sub: "Used for logging, suggestions, and plates", right: _jsx(UiSegmented, { label: "Weight unit", options: [["kg", "kg"], ["lb", "lb"]], value: unit, onChange: setUnit }) }), setExperience && (_jsx(Row, { stack: true, label: "Training experience", sub: "Sets your weekly volume range", right: _jsx(UiSegmented, { label: "Training experience", className: "wpb-experience-segmented", optionClassName: "", options: [["novice", "New"], ["beginner", "Beginner"], ["intermediate", "Intermediate"], ["advanced", "Advanced"]], value: experience, onChange: setExperience }) })), _jsx(Row, { label: "Effort scale", sub: "Choose RIR or RPE", right: _jsx(UiSegmented, { label: "Effort scale", options: [["rir", "RIR"], ["rpe", "RPE"]], value: loadMode, onChange: setLoadMode }) }), setMinInc && (_jsx(Row, { label: "Smallest jump", sub: "Use a smaller increment with microplates", right: _jsx(UiSegmented, { label: "Smallest jump", options: unit === "lb" ? [[0, "Std"], [2.5, "2.5"], [1, "1"]] : [[0, "Std"], [1, "1"], [0.5, "0.5"]], value: minInc.v && minInc.unit !== unit ? null : (minInc.v || 0), onChange: v => setMinInc({ v, unit: v ? unit : null }) }) }))] }), plates && setPlates && (() => {
                         const cur = plates[unit] || PLATES[unit];
                         return (_jsxs(_Fragment, { children: [_jsxs(Title, { children: ["Plates available (", unit, ")"] }), _jsxs(UiCard, { className: "", children: [_jsx("div", { className: "wpb-type-section-intro", children: "Select the plates available at your gym (per side)." }), _jsx("div", { className: "wpb-s956-display-flex wpb-s956-flexwrap-wrap wpb-s956-gap-6", role: "group", "aria-label": `Available ${unit} plates per side`, children: ALL_PLATES[unit].map(p => {
                                                 const on = cur.includes(p);
@@ -18008,13 +18010,16 @@ function AutoCoachRoundPreferences({cycle,onClose,onSave}) {
     const focusTotal=Object.values(settings.focus).reduce((a,b)=>a+b,0);
     return _jsx(SessionChoiceDialog,{title:"Auto Coach · next round",onClose,dismissible:!busy,children:_jsxs("div",{className:"wpb-ui-stack",children:[
         _jsx("p",{className:"wpb-type-support-muted",children:"Save preferences for the next round. Your current round, issued workouts, history and recovery stay intact. The coach will audit the new plan at rollover; if it cannot meet the constraints, nothing advances."}),
+        _jsx("h3",{children:"Training goal and availability"}),
         _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack",disabled:busy,children:[
             field("Training goal",settings.goal,[["hypertrophy","Hypertrophy"],["strength","Strength"],["both","Strength and size"]],goal=>set({goal})),
             field("Days per week",settings.days,[2,3,4,5,6].map(n=>[n,String(n)]),v=>{const days=Number(v);set({days,split:settings.split==="auto"||splitSupportsTrainingDays(settings.split,days)?settings.split:"auto"});}),
             field("Weekly split",settings.split,[["auto","Coach selects"],...availableSplits.map(([id,row])=>[id,row.name])],split=>set({split})),
             field("Session length",settings.session,SESSIONS.map(row=>[row.id,row.label]),session=>set({session})),
+            _jsx("h3",{children:"Coaching permissions"}),
             _jsxs("label",{children:[_jsx("input",{type:"checkbox",checked:settings.adaptTrainingSplit,onChange:e=>set({adaptTrainingSplit:e.target.checked})})," Allow split changes between future blocks"]}),
             settings.split==="auto"&&_jsx("p",{className:"wpb-type-support-muted",children:"The next round starts with a coach-selected split. Between-block changes follow your separate setting."}),
+            _jsx("h3",{children:"Training priorities"}),
             settings.goal!=="hypertrophy"&&_jsxs("details",{children:[_jsx(UiSummary,{children:"Strength priorities"}),_jsx(StepBody,{stepKey:"strengthPreferences",config:{...settings,strengthPreferences:settings.strengthPreferences||undefined},set})]}),
             _jsxs("details",{children:[_jsx(UiSummary,{children:"Muscle focus"}),_jsx(StepBody,{stepKey:"focus",config:settings,set,focusTotal})]}),
             _jsxs("details",{children:[_jsx(UiSummary,{children:"Muscles to reduce"}),_jsx(StepBody,{stepKey:"reduce",config:settings,set})]})]}),
@@ -18024,22 +18029,33 @@ function AutoCoachRoundPreferences({cycle,onClose,onSave}) {
 }
 // Auto Coach owns the presentation of continuous training. The underlying
 // cycle, history, transition and preference authorities remain shared.
-function AutoCoachControlCenter({cycle,current,next,progress,cycleInfo,saved,onOpenBlock,onPreferences,onAdvance}) {
+function AutoCoachControlCenter({cycle,current,next,progress,cycleInfo,saved,history,onOpenBlock,onPreferences,onAdvance,onOptimize}) {
     const snap=cycle.nextEngineCycle, cfg=snap.baseConfig??{}, queued=snap.pendingPreferences;
     const active=cycle.activeBlock||0, goal=GOALS[cfg.goal]?.label||"Training";
     const splitName=id=>SPLITS[id]?.name||(id==="auto"?"Coach selects":"Not available");
     const capacity=id=>SESSIONS.find(s=>s.id===id)?.label||"Not available";
     const activePhase=progress.blocks[active]?.label||current?.blockLabel||"Training";
+    const evidence=useMemo(()=>blockReview(history,cycle,active),[history,cycle,active]);
+    const currentSessionCount=(history??[]).filter(h=>h?.programId===current?.id&&h.date).length;
+    const upcoming=cycleInfo?.cycle?.id===cycle.id?cycleInfo:null;
     const settingsRows=[["Goal",goal],["Training schedule",`${cfg.days??current?.days?.length??"—"} days/week`],["Session capacity",capacity(cfg.session)],["Current split",splitName(current?.config?.split)],["Future split adaptation",snap.adaptTrainingSplit?"Enabled":"Fixed"]];
     const queuedRows=queued?[["Goal",GOALS[queued.goal]?.label||"Training"],["Schedule",`${queued.days} days/week`],["Split",splitName(queued.split)],["Session capacity",capacity(queued.session)]]:[];
     return _jsxs("div",{className:"wpb-ui-stack","data-auto-coach-dashboard":true,children:[
         _jsxs("section",{className:"wpb-cycle-overview",children:[
-            _jsx(UiStatus,{className:"wpb-cycle-card-eyebrow",children:cycle.done?"Completed coaching round":"Your coaching focus"}),
+            _jsx(UiStatus,{className:"wpb-cycle-card-eyebrow",children:cycle.done?"Completed coaching round":"Auto Coach · current focus"}),
             _jsx("h2",{className:"wpb-cycle-section-title",children:cycle.done?"Round complete":activePhase}),
             _jsx("p",{className:"wpb-cycle-current-label",children:`${goal} · Round ${snap.autoCoach.round}`}),
             _jsx("p",{className:"wpb-type-support-muted",children:cycle.done?"This round is retained in your training history.":"Train the current phase. The coach uses your actual performance and recovery at the next review."}),
             _jsx("div",{role:"progressbar","aria-label":"Coaching round progress","aria-valuenow":progress.pct,"aria-valuemin":0,"aria-valuemax":100,className:"wpb-cycle-progress-track",children:_jsx("div",{className:"wpb-cycle-progress-fill",style:{width:`${progress.pct}%`}})}),
-            _jsxs("div",{className:"wpb-cycle-stats",children:[_jsx("span",{children:`Week ${progress.curWeek} of ${progress.totalWeeks}`}),_jsx("span",{children:`${progress.sessions} sessions logged`})]})
+            _jsxs("div",{className:"wpb-cycle-stats",children:[_jsx("span",{children:`Week ${progress.curWeek} of ${progress.totalWeeks}`}),_jsx("span",{children:`${progress.sessions} sessions logged`})]}),
+            upcoming?.dayLabel&&!cycle.done&&_jsx("p",{className:"wpb-cycle-current-label",children:`Next workout · ${upcoming.dayLabel}`}),
+            !cycle.done&&_jsxs("section",{"aria-label":"Coaching evidence",className:"wpb-ui-stack",children:[
+                _jsx("strong",{children:"Training evidence"}),
+                _jsx("p",{children:`${currentSessionCount} logged sessions in this phase`}),
+                _jsx("p",{className:"wpb-type-support-muted",children:evidence.ok?evidence.headline:"Not enough comparable training to assess progress yet. No performance trend is inferred."}),
+                evidence.ok&&_jsxs("details",{children:[_jsx(UiSummary,{children:"Performance evidence"}),
+                    ...(evidence.lifts??[]).filter(l=>l.state!=="thin"&&Number.isFinite(l.deltaPct)).map(l=>_jsx("p",{className:"wpb-type-support-muted",children:`${l.name}: ${l.deltaPct>0?"+":""}${l.deltaPct}% · ${l.sessions} sessions`},l.id))]})
+            ]})
         ]}),
         _jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Coach strategy",children:[
             _jsx("h2",{children:"Your coaching strategy"}),
@@ -18047,14 +18063,16 @@ function AutoCoachControlCenter({cycle,current,next,progress,cycleInfo,saved,onO
             !cycle.done&&onPreferences&&_jsx(UiAction,{onClick:onPreferences,children:queued?"Edit scheduled Auto Coach preferences":"Edit Auto Coach preferences"}),
             queued&&!cycle.done&&_jsxs("div",{className:"wpb-ui-stack",children:[_jsx("strong",{children:"Scheduled for next round"}),_jsx("dl",{className:"wpb-cycle-facts",children:queuedRows.flatMap(([label,value])=>[_jsx("dt",{children:label},label+"-label"),_jsx("dd",{children:value},label+"-value")])}),_jsx("p",{className:"wpb-type-support-muted",children:"Your current training is unchanged until you approve the next round."})]})
         ]}),
-        _jsx("h2",{className:"wpb-cycle-section-title",children:"Training roadmap"}),
-        _jsx(CycleBlockRows,{cycle,progress,saved,cycleInfo,onOpenBlock}),
         !cycle.done&&_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Next coaching review",children:[
             _jsx(UiStatus,{className:"wpb-cycle-card-eyebrow",children:"Next coaching review"}),
             _jsx("h2",{children:next?.blockLabel||next?.name||"Next coached round"}),
             _jsx("p",{className:"wpb-type-support-muted",children:"Upcoming phases are forecasts. Completed workouts, recovery and your preferences determine the reviewed proposal; nothing advances without your approval."}),
             onAdvance&&_jsx(UiAction,{onClick:()=>onAdvance(cycle),children:"Review next transition"})
-        ]})
+        ]}),
+        _jsx("h2",{className:"wpb-cycle-section-title",children:"Training roadmap"}),
+        _jsx("p",{className:"wpb-type-support-muted",children:"Completed phases are history. Upcoming phases are forecasts, not committed workouts."}),
+        _jsx(CycleBlockRows,{cycle,progress,saved,cycleInfo,onOpenBlock}),
+        onOptimize&&_jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize cycle",supporting:"Review programming improvements without advancing your coaching round",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:()=>onOptimize(cycle.blockIds)})
     ]});
 }
 function CycleDetail({ cycle, saved = [], history = [], cycleInfo = null, onBack, onOpenBlock, onAdvance, onDelete, onSetIcon, onNextWorkout, onUpgradeAdaptive, onAutoCoachSettings, onOptimize }) {
@@ -18079,7 +18097,7 @@ function CycleDetail({ cycle, saved = [], history = [], cycleInfo = null, onBack
             _jsx("span", { className: "wpb-cycle-title-icon", children: _jsx(Ic, { size: 24, color: iconColorOf(cycle) }) }),
             _jsx("h1", { className: "wpb-cycle-heading", children: cycle.name }),
             _jsx(UiAction, { variant: "icon", "aria-label": "Cycle options", onClick: () => setOptions(true), children: _jsx(MoreHorizontal, { size: 22 }) })] }),
-        _jsxs("div", { className: "wpb-scroll wpb-page-scroll wpb-cycle-scroll", children: [onOptimize && _jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize cycle",supporting:"Review current and upcoming blocks together",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:()=>onOptimize(cycle.blockIds)}), ...(coached ? [_jsx(AutoCoachControlCenter,{cycle,current,next,progress:P,cycleInfo,saved,onOpenBlock,onPreferences:onAutoCoachSettings?()=>setPreferencesOpen(true):null,onAdvance})] : [
+        _jsxs("div", { className: "wpb-scroll wpb-page-scroll wpb-cycle-scroll", children: [!coached && onOptimize && _jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize cycle",supporting:"Review current and upcoming blocks together",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:()=>onOptimize(cycle.blockIds)}), ...(coached ? [_jsx(AutoCoachControlCenter,{cycle,current,next,progress:P,cycleInfo,saved,history,onOpenBlock,onPreferences:onAutoCoachSettings?()=>setPreferencesOpen(true):null,onAdvance,onOptimize})] : [
             _jsxs("section", { className: "wpb-cycle-overview", children: [
                 _jsxs("div", { className: "wpb-cycle-overview-heading", children: [
                     _jsx("span", { className: "wpb-cycle-week-heading", children: cycle.nextEngineCycle?.autoCoach ? `Auto Coach · Round ${cycle.nextEngineCycle.autoCoach.round} · ${cycle.done ? "Complete" : `Week ${P.curWeek} of ${P.totalWeeks}`}` : cycle.done ? "Cycle complete" : `Week ${P.curWeek} of ${P.totalWeeks}` }), _jsx("span", { className: "wpb-cycle-percent", children: `${P.pct}%` })] }),
@@ -20598,11 +20616,30 @@ function App() {
         });
         const groups=cycles.filter(c=>!c.done&&Array.isArray(c.blockIds)&&(!ids||ids.length>1&&c.blockIds.every(id=>wanted.has(id))))
             .map(c=>({id:c.id,evidence:programReviewKey(c),required:c.blockIds.slice(c.activeBlock)}));
-        setOptimizationScope({items:guardOptimizationGroups(items,groups),groups,phase:'choose'});
+        const guarded=guardOptimizationGroups(items,groups);
+        setOptimizationScope({items:guarded,groups,phase:'choose',selectionEnabled:!ids,
+            scopeLabel:!ids?'Your program library':groups.length?'Entire cycle · current and upcoming blocks':'Selected training program',
+            selectedIds:guarded.filter(item=>!item.reason).map(item=>item.id)});
     };
+    const selectOptimizationScope = id => setOptimizationScope(scope=>{
+        if(!scope?.selectionEnabled||scope.phase!=='choose')return scope;
+        const allowed=new Set(scope.items.filter(item=>!item.reason).map(item=>item.id));
+        const selected=new Set((scope.selectedIds??[]).filter(key=>allowed.has(key)));
+        if(id===null)return {...scope,selectedIds:selected.size?[]:[...allowed]};
+        if(!allowed.has(id))return scope;
+        const group=scope.groups.find(g=>g.required.includes(id));
+        const keys=(group?.required??[id]).filter(key=>allowed.has(key));
+        if(selected.has(id))keys.forEach(key=>selected.delete(key));else keys.forEach(key=>selected.add(key));
+        return {...scope,selectedIds:[...selected]};
+    });
     const previewOptimizationScope = async () => {
         if(!optimizationScope || optimizationScope.phase!=='choose' || cycleAdvanceFlight.current)return;
-        const scope=optimizationScope;
+        const original=optimizationScope;
+        const selected=new Set(original.selectedIds??original.items.map(i=>i.id));
+        if(!original.items.some(i=>selected.has(i.id)&&!i.reason))return;
+        const scope={...original,items:original.items.filter(i=>i.reason||selected.has(i.id)),
+            groups:original.groups.filter(g=>g.required.some(id=>selected.has(id)||original.items.some(i=>i.id===id&&i.groupBlocked))),
+            excludedCount:original.items.filter(i=>!i.reason&&!selected.has(i.id)).length};
         setOptimizationScope({...scope,phase:'preparing'});
         const items=[];
         try{
@@ -20618,7 +20655,7 @@ function App() {
                 }
             }
             setOptimizationScope({...scope,items:guardOptimizationGroups(items,scope.groups??[],true),phase:'review'});
-        }catch(error){setOptimizationScope({...scope,phase:'choose',error:'Preview cancelled. Nothing changed.'});}
+        }catch(error){setOptimizationScope({...original,phase:'choose',error:'Preview cancelled. Nothing changed.'});}
     };
     const applyOptimizationScope = async () => {
         const scope=optimizationScope;
@@ -20681,7 +20718,7 @@ function App() {
             if(restoredIds.size)setLegacyStore(st=>({...st,saved:st.saved.filter(p=>!restoredIds.has(p.id))}));
             if(program && replacements.has(program.id))setProgram(replacements.get(program.id));
             setOptimizationScope(null);
-            setAppToast({msg:eligible.length+' reviewed program upgrade(s) saved. Blocked programs and workout history are unchanged.'});
+            setAppToast({msg:eligible.length+' reviewed program upgrade(s) saved. Other programs and workout history are unchanged. Earlier layouts are available for eligible restores.'});
         }catch(error){setOptimizationScope({...scope,saving:false,error:String(error?.message||'Could not save the upgrades. Nothing changed.')});}
         finally{cycleAdvanceFlight.current=false;}
     };
@@ -22196,7 +22233,7 @@ function App() {
                             (pendingAutoCoachAdvance.advanced.continuation?.blocks||[pendingAutoCoachAdvance.advanced.nextProgram]).filter(Boolean).map(p=>_jsxs("details",{children:[_jsx(UiSummary,{children:`${p.blockLabel||p.name} · ${p.config.weeks} weeks · ${p.days.length} days/week · ${SPLITS[p.config.split]?.name||p.config.split}`}),
                                 p.days.map(day=>_jsxs("div",{children:[_jsx("strong",{children:displayDayName(day.label,p)}),_jsx("ul",{children:day.exercises.map((_,slot)=>{const id=exerciseAt(p,day,slot,1);const cell=getNextShellCell(p,day,slot,1);return _jsx("li",{children:`${EX_BY_ID[id]?.name||id} · Week 1: ${cell?.sets??"—"} sets × ${cell?.reps??"—"}`},slot);})})]},day.id))]},p.id)),
                             _jsx(UiAction,{variant:"primary",disabled:autoCoachAdvanceSaving,onClick:confirmAutoCoachAdvance,children:autoCoachAdvanceSaving?"Saving…":"Approve and advance"}),
-                            _jsx(UiAction,{disabled:autoCoachAdvanceSaving,onClick:()=>setPendingAutoCoachAdvance(null),children:"Keep current round"})]})}), optimizationScope && _jsx(ProgrammingOptimizationReview,{scope:optimizationScope,onClose:()=>setOptimizationScope(null),onPreview:previewOptimizationScope,onApply:applyOptimizationScope}), pendingProgramReview && _jsx(ProgramRevisionReview, { review: pendingProgramReview, onApply: applyProgramReview, onClose: () => {if(!pendingProgramReview.saving)setPendingProgramReview(null);} }), generationTask && view !== "wizard" && view !== "cycleWizard" && _jsx(GenerationProgress, { label: generationTask.label, onCancel: () => generationTask.controller.abort() }), loaded && seenIntroV < INTRO_VERSION && (_jsxs("div", { className: "wpb-onboarding", style: { position: "absolute", inset: 0, zIndex: 90, background: C.bg, display: "flex", flexDirection: "column", animation: "fadeIn .25s both" }, children: [_jsx("div", { className: "wpb-scroll wpb-onboarding-scroll wpb-b965-layout-45", children: _jsxs("div", { className: "wpb-onboarding-content", children: [_jsx("div", { className: "wpb-onboarding-mark", style: { width: 56, height: 56, borderRadius: 16, background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 20 }, children: _jsx("svg", { width: "28", height: "28", viewBox: "0 0 28 28", "aria-hidden": "true", children: _jsxs("g", { fill: C.accentText, children: [_jsx("rect", { x: "1", y: "10", width: "3.4", height: "8", rx: "1.4" }), _jsx("rect", { x: "5.6", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "10.8", y: "12.4", width: "6.4", height: "3.2", rx: "1.6" }), _jsx("rect", { x: "17.8", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "23.6", y: "10", width: "3.4", height: "8", rx: "1.4" })] }) }) }), _jsx("div", { className: "wpb-onboarding-kicker", style: { fontSize: 14, fontWeight: 700, letterSpacing: 1.4, textTransform: "uppercase", color: C.accentInk, marginBottom: 8 }, children: "Pursuit Iron \u00B7 Strength Coach" }), _jsxs("div", { className: "wpb-onboarding-title wpb-s960-fontsize-28px wpb-s956-fontweight-700 wpb-s960-letterspacing-neg-0-6px wpb-s960-lineheight-1-15", children: ["Your training,", _jsx("br", {}), "built around you."] }), _jsx("div", { className: "wpb-onboarding-copy", style: { fontSize: 16, color: C.muted, marginTop: 12, lineHeight: 1.5 }, children: "Build around your goal, schedule, and equipment. Log what you actually did; the next prescription stays grounded in that history. Your data remains on this device unless you export it." }), _jsx("div", { className: "wpb-onboarding-features wpb-s960-margintop-22px", children: [
+                            _jsx(UiAction,{disabled:autoCoachAdvanceSaving,onClick:()=>setPendingAutoCoachAdvance(null),children:"Keep current round"})]})}), optimizationScope && _jsx(ProgrammingOptimizationReview,{scope:optimizationScope,onClose:()=>setOptimizationScope(null),onPreview:previewOptimizationScope,onApply:applyOptimizationScope,onSelection:selectOptimizationScope}), pendingProgramReview && _jsx(ProgramRevisionReview, { review: pendingProgramReview, onApply: applyProgramReview, onClose: () => {if(!pendingProgramReview.saving)setPendingProgramReview(null);} }), generationTask && view !== "wizard" && view !== "cycleWizard" && _jsx(GenerationProgress, { label: generationTask.label, onCancel: () => generationTask.controller.abort() }), loaded && seenIntroV < INTRO_VERSION && (_jsxs("div", { className: "wpb-onboarding", style: { position: "absolute", inset: 0, zIndex: 90, background: C.bg, display: "flex", flexDirection: "column", animation: "fadeIn .25s both" }, children: [_jsx("div", { className: "wpb-scroll wpb-onboarding-scroll wpb-b965-layout-45", children: _jsxs("div", { className: "wpb-onboarding-content", children: [_jsx("div", { className: "wpb-onboarding-mark", style: { width: 56, height: 56, borderRadius: 16, background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 20 }, children: _jsx("svg", { width: "28", height: "28", viewBox: "0 0 28 28", "aria-hidden": "true", children: _jsxs("g", { fill: C.accentText, children: [_jsx("rect", { x: "1", y: "10", width: "3.4", height: "8", rx: "1.4" }), _jsx("rect", { x: "5.6", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "10.8", y: "12.4", width: "6.4", height: "3.2", rx: "1.6" }), _jsx("rect", { x: "17.8", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "23.6", y: "10", width: "3.4", height: "8", rx: "1.4" })] }) }) }), _jsx("div", { className: "wpb-onboarding-kicker", style: { fontSize: 14, fontWeight: 700, letterSpacing: 1.4, textTransform: "uppercase", color: C.accentInk, marginBottom: 8 }, children: "Pursuit Iron \u00B7 Strength Coach" }), _jsxs("div", { className: "wpb-onboarding-title wpb-s960-fontsize-28px wpb-s956-fontweight-700 wpb-s960-letterspacing-neg-0-6px wpb-s960-lineheight-1-15", children: ["Your training,", _jsx("br", {}), "built around you."] }), _jsx("div", { className: "wpb-onboarding-copy", style: { fontSize: 16, color: C.muted, marginTop: 12, lineHeight: 1.5 }, children: "Build around your goal, schedule, and equipment. Log what you actually did; the next prescription stays grounded in that history. Your data remains on this device unless you export it." }), _jsx("div", { className: "wpb-onboarding-features wpb-s960-margintop-22px", children: [
                                                 [Wand2, "Built for your setup", "Goals, days, equipment, and session length shape the program instead of forcing one template."],
                                                 [Activity, "Log without friction", "Weight, reps, effort, rest, and the next target stay within reach while you train."],
                                                 [TrendingUp, "Progress you can inspect", "Lift trends, records, volume, measurements, and cycle history stay connected to the work that created them."],

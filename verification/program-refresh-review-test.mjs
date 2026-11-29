@@ -484,6 +484,41 @@ console.log('PASS current-version no-op and explicit version-only upgrade detect
     assert.deepEqual(protectedOptimization.staged.nextEngine.request.customExercises,[customDef]);
     console.log('PASS exact registered catalog eligibility and layout-constrained optimization retains actual custom movement');
 
+    const complete=completedHistory(original);
+    for(const log of complete.filter(h=>h.dayId===day.id)){
+        const roster=snapshotIssuedShellRoster(cold,cold.days[0],log.weekIndex,{...EX_BY_ID,[customId]:registered});
+        log.issuedRoster=roster;
+        log.perf[customId]={...log.perf[oldId],prescription:roster.slots[slot].prescription};
+        delete log.perf[oldId];
+    }
+    const completed={history:complete,cycles:[],saved:[cold],drafts:{},inProgress:false};
+    assert.equal(completedOptimizationCopyBlockReason(cold,completed,registeredCatalog),'');
+    assert.ok(completedOptimizationCopyBlockReason(cold,completed,EXERCISES));
+    const reused=reviewCompletedOptimizationCopy(cold,{...structuredClone(replacement),id:'completed-custom-copy'},completed,registeredCatalog);
+    const copy=JSON.parse(JSON.stringify(reused.candidate));
+    const reference=copy.optimizedCopyOf.startingReferences.find(r=>r.legacyId===customId);
+    assert.ok(reference?.customDefinitionEvidence);
+    const copyDay=copy.days.find(d=>d.id===reference.dayId),copySlot=shellDayForWeek(copy,copyDay,1).exercises.indexOf(customId);
+    assert.ok(copySlot>=0);
+    const target=getNextShellCell(copy,copyDay,copySlot,1);
+    const history=structuredClone(complete);
+    const sourceEntry=history.find(h=>h.id===reference.historyEntryId);
+    const reps=Number(String(target.reps).match(/\d+/)[0]),rir=Number(String(target.rir).match(/\d+/)[0]);
+    sourceEntry.perf[customId].sets.forEach(row=>Object.assign(row,{w:100,r:reps,rir,rirReported:true}));
+    const start=nextWorkoutSuggestionForShell(copy,history,registeredCatalog,copyDay,copySlot,1,'lb');
+    const freeWeight=registered.equip.some(e=>['barbell','dumbbell','kettlebell','ezbar','trapbar'].includes(e))&&
+        !registered.equip.some(e=>['smith','cable','machine','band','bands'].includes(e));
+    assert.equal(start.reasonCode,freeWeight?'optimized_copy_reference':'optimized_copy_reference_review');
+    if(freeWeight)assert.equal(start.weight,100);
+    const changed=structuredClone(copy);
+    changed.nextEngine.request.customExercises[0].name='Changed physical movement';
+    assert.equal(nextWorkoutSuggestionForShell(changed,history,registeredCatalog,copyDay,copySlot,1,'lb').weight,null);
+    const absentReceipt=structuredClone(history);
+    delete absentReceipt.find(h=>h.id===reference.historyEntryId).issuedRoster;
+    assert.equal(nextWorkoutSuggestionForShell(copy,absentReceipt,registeredCatalog,copyDay,copySlot,1,'lb').weight,null);
+    console.log('PASS completed custom catalog copy preserves movement and exact reviewed physical reference evidence');
+
+
 
 }
 

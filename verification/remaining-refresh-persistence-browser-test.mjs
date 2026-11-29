@@ -395,7 +395,7 @@ try{
  await page.evaluate(()=>{window.rejectBatchWrite=false;});
  await page.waitForSelector('[data-testid="optimization-outcome"]',{visible:true});
  assert.ok(await page.$eval('[data-testid="optimization-outcome"]',el=>el.innerText.includes('first affected week')&&el.innerText.includes('planned sets')));
- await page.screenshot({path:'verification/1223-mobile-auto-coach-cycle-optimization.png'});
+ await page.screenshot({path:'verification/1223-mobile-bulk-optimization.png'});
  await clickLabel('Apply reviewed upgrades');
  await page.waitForFunction(ids=>ids.every(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.layoutHistory?.[0]?.refreshBoundary),{timeout:120000},[editedSource.id,cloneId]);
  const batchAfter=await store();
@@ -666,6 +666,8 @@ try{
  await clickLabel('Optimize cycle');
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ await page.waitForSelector('[data-testid="optimization-outcome"]',{visible:true});
+ await page.screenshot({path:'verification/1223-mobile-auto-coach-cycle-optimization.png'});
  await clickLabel('Apply reviewed upgrades');
  await page.waitForFunction(ids=>ids.every(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.layoutHistory?.[0]?.refreshBoundary),{timeout:120000},cyclePrograms.map(p=>p.id));
  const cycleAfter=await store();
@@ -801,6 +803,30 @@ try{
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(rotatedBefore));
+ // Choose a single standalone plan while deselecting the cycle as one unit.
+ await clickLabel('Upgrade all programming');
+ const cycleChoice='[role="dialog"] button[aria-label$="(entire cycle)"]';
+ await page.waitForSelector(cycleChoice,{visible:true});
+ assert.equal(await page.$eval(cycleChoice,els=>els.length),1);
+ assert.equal(await page.$eval(cycleChoice,el=>el.getAttribute('aria-pressed')),'true');
+ await page.click(cycleChoice);
+ assert.equal(await page.$eval(cycleChoice,el=>el.getAttribute('aria-pressed')),'false');
+ await page.screenshot({path:'verification/1223-mobile-selected-library-scope.png'});
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ assert.equal(await page.$eval('[role="dialog"] [role="status"]',els=>els.filter(el=>el.textContent==='Not selected').length),rotated.programs.length);
+ assert.deepEqual(stable(await store()),stable(rotatedBefore));
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion==='0.65.10',{timeout:120000},standalone.id);
+ const selectedAfter=await store();
+ for(const p of rotated.programs)assert.deepEqual(selectedAfter.saved.find(n=>n.id===p.id),rotatedBefore.saved.find(n=>n.id===p.id));
+ assert.deepEqual(selectedAfter.cycles,rotatedBefore.cycles);
+ assert.deepEqual(selectedAfter.history,rotatedBefore.history);
+ assert.equal(selectedAfter.pinnedId,rotatedBefore.pinnedId);
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(selectedAfter));
+ await page.locator('[data-tab="plan"]').click();
+ console.log('PASS selected library optimization changes only the standalone plan; unselected cycle preserved across cold reload');
  // Whole cycle: every current and future block must be ready or a valid
  // no-op. No mutation during preview.
  await clickLabel('Optimize cycle');
@@ -808,7 +834,7 @@ try{
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
  assert.ok(!(await page.evaluate(()=>document.body.innerText.includes('Cycle needs attention'))));
  await clickLabel('Keep current programming');
- assert.deepEqual(stable(await store()),stable(rotatedBefore));
+ assert.deepEqual(stable(await store()),stable(selectedAfter));
  await clickLabel('Upgrade all programming');
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});

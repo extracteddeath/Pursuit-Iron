@@ -400,7 +400,7 @@ function linkedLegacyRemainingAudit(program,week,boundary,request,authoredFinish
     }
     return {snap,blocking,historical};
 }
-function repairLinkedLegacyRemainingLayout(program,boundary,request,authoredFinisherDays){
+function repairLinkedLegacyRemainingLayout(program,boundary,request,authoredFinisherDays,retainedExerciseKeys){
     let current=clone(program),changed=false;
     const map=createExerciseMap(request.customExercises),legacy=Object.values(EX_BY_ID);
     const isLocked=(dayId,week)=>week===boundary.firstWeek&&boundary.protectedDayIds.includes(dayId);
@@ -425,7 +425,8 @@ function repairLinkedLegacyRemainingLayout(program,boundary,request,authoredFini
             });
             const owned=row=>fields.filter(f=>row.cell.ownership?.[f]==='user');
             const finisher=authoredFinisherDays.has(day.id)?authoredCurlFinisher(session.exercises,map):null;
-            const retained=row=>row.e===finisher?.a||row.e===finisher?.b||row.slot===day.primaryIndex||strength.has(row.e.role)||owned(row).length>0||
+            const retained=row=>retainedExerciseKeys.has(JSON.stringify([day.id,row.e.shellId]))||
+                row.e===finisher?.a||row.e===finisher?.b||row.slot===day.primaryIndex||strength.has(row.e.role)||owned(row).length>0||
                 owns(current.exLoadInc,row.e.shellId)||owns(current.progStyle,row.e.shellId);
             let rows=[...original];
             // Use the same semantic economy rules that raised the audit
@@ -507,6 +508,12 @@ function repairLinkedLegacyRemainingLayout(program,boundary,request,authoredFini
 
 export function reviewLinkedLegacyOptimization(source,candidate,context){
     const input=linkedMigrationInputs(source,context),{settings,slots,manual,boundary}=input;
+    const requested=context.retainedExerciseKeys??[];
+    const validKeys=new Set([...slots.values()].map(row=>JSON.stringify([row.day.id,row.id])));
+    if(!Array.isArray(requested)||new Set(requested).size!==requested.length||
+        requested.some(key=>typeof key!=='string'||!validKeys.has(key)))
+        throw new Error('A selected exercise no longer belongs to this saved workout. Review again.');
+    const retainedExerciseKeys=new Set(requested);
     if(!candidate?.id||candidate.id===source.id||context.saved.some(p=>p.id===candidate.id)||
         candidate.engineSource!=='pursuit-next'||candidate.nextEngine?.program?.audit?.result!=='pass'||
         candidate.nextEngine.program.phase!==settings.phase||
@@ -622,7 +629,7 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
         const exercises=day.exercises.map((id,slot)=>({exerciseId:slots.get(day.id+':'+slot)?.nextId}));
         return !!authoredCurlFinisher(exercises,map);
     }).map(day=>day.id));
-    const repaired=repairLinkedLegacyRemainingLayout(upgraded,boundary,request,authoredFinisherDays);
+    const repaired=repairLinkedLegacyRemainingLayout(upgraded,boundary,request,authoredFinisherDays,retainedExerciseKeys);
     upgraded=repaired.program;
     const historicalNotes=[];
     for(let week=boundary.firstWeek;week<=work;week++){
@@ -647,6 +654,8 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
             resolveNextShellExerciseId(upgraded,projected,i,EX_BY_ID[id],week)===row.nextId);
         const protectedSession=isProtectedSession(row.day,week);
         if(protectedSession&&slot!==row.slot)throw new Error('An earlier workout layout would change.');
+        if(retainedExerciseKeys.has(JSON.stringify([row.day.id,row.id]))&&slot<0)
+            throw new Error('A selected exercise could not be retained. Nothing changed.');
         if(!protectedSession&&!protectedFields(key).size)continue;
         const actual=slot>=0?getNextShellCell(upgraded,projected,slot,week):null;
         if(!actual||actual.missing||
@@ -669,7 +678,7 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
     changes.count+=settings.changes.filter(c=>c.label==='Cycle working weeks').length+repaired.notes.length+historicalNotes.length;
     return {inPlace:true,sourceEvidence:programReviewKey(source),ownerEvidence:settings.ownerEvidence,
         historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),generationCandidate:clone(candidate),
-        candidate:staged,cycleCandidate:settings.cycle,changes,loadReferences:[]};
+        candidate:staged,cycleCandidate:settings.cycle,changes,loadReferences:[],retainedExerciseKeys:[...retainedExerciseKeys].sort()};
 }
 // A program-level undo may cross a cycle-owner migration. Restore the
 // owner in the same transaction; never rewind a subsequently edited or
@@ -885,6 +894,7 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
 // normal program identity/revision and calendar authorities.
 export function reviewAuthoredOptimizationContinuation(source,candidate,context){
     if(linkedLegacyOptimization(source,context))return reviewLinkedLegacyOptimization(source,candidate,context);
+    if(context.retainedExerciseKeys?.length)throw new Error('Exercise retention choices require a compatible active custom block.');
     if(!source?.id)throw new Error('A saved routine with reconstructible prescriptions is required.');
     if(source.cycleId)throw new Error('This linked block is protected; review an independent upgraded copy instead.');
     const continuous=source.config?.endless===true;

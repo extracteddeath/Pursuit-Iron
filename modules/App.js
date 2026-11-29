@@ -20540,8 +20540,8 @@ function App() {
         try{inProgress=!!JSON.parse(localStorage.getItem(LIVE_KEY)||'null')||!!liveSession;}catch{}
         return {history,cycles,saved:withLegacy(saved,'saved'),drafts,inProgress};
     };
-    const prepareLegacyOptimization = async source => {
-        const context=legacyCopyContext(),blocked=legacyOptimizationCopyBlockReason(source,context);
+    const prepareLegacyOptimization = async (source,retainedExerciseKeys=[]) => {
+        const context={...legacyCopyContext(),retainedExerciseKeys},blocked=legacyOptimizationCopyBlockReason(source,context);
         if(blocked)throw new Error(blocked);
         const settings=reviewLegacyOptimizationSettings(source,context),linked=linkedLegacyOptimization(source,context);
         const result=await runGeneration('program',{config:settings.config,migrationPhase:linked?settings.phase:undefined,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Reviewing optimized programming');
@@ -20580,7 +20580,9 @@ function App() {
             const archived=!saved.some(s=>s.id===p.id),legacyCopy=p.engineSource!=='pursuit-next',completed=!archived&&completedOptimizationSource(p,{history,cycles});
             const completedCopy=completed&&ids?.length===1;
             const reason=completedCopy?completedOptimizationCopyBlockReason(p,legacyCopyContext()):completed?'Completed training is protected. Open this program individually to review an optimized copy.':legacyCopy?legacyOptimizationCopyBlockReason(p,legacyCopyContext()):optimizationBlockReason(p);
-            return {id:p.id,name:p.name||'Untitled program',version:programmingVersionFor(p)??p.engineV??null,archived,legacyCopy,completedCopy,reason};
+            const retentionOptions=!reason&&legacyCopy&&linkedLegacyOptimization(p,legacyCopyContext())?
+                p.days.map(day=>({id:day.id,label:day.label,exercises:day.exercises.map(id=>({key:JSON.stringify([day.id,id]),name:EX_BY_ID[id]?.name||id}))})):[];
+            return {id:p.id,name:p.name||'Untitled program',version:programmingVersionFor(p)??p.engineV??null,archived,legacyCopy,completedCopy,reason,retentionOptions,retainedExerciseKeys:[]};
         });
         const groups=cycles.filter(c=>!c.done&&Array.isArray(c.blockIds)&&(!ids||ids.length>1&&c.blockIds.every(id=>wanted.has(id))))
             .map(c=>({id:c.id,evidence:programReviewKey(c),required:c.blockIds.slice(c.activeBlock)}));
@@ -20589,6 +20591,18 @@ function App() {
         setOptimizationScope({items:guarded,groups,phase:'choose',selectionUnits,selectedUnitIds:selectionUnits?.map(unit=>unit.key)??null});
     };
     const toggleOptimizationSelection = key => setOptimizationScope(scope=>toggleOptimizationScopeSelection(scope,key));
+    const toggleOptimizationRetention=(id,key)=>setOptimizationScope(scope=>{
+        if(!scope||scope.phase!=='choose')return scope;
+        return {...scope,items:scope.items.map(item=>{
+            if(item.id!==id||item.reason||!item.retentionOptions?.some(day=>day.exercises.some(ex=>ex.key===key)))return item;
+            const selected=new Set(item.retainedExerciseKeys);
+            if(selected.has(key))selected.delete(key);else selected.add(key);
+            return {...item,retainedExerciseKeys:[...selected].sort()};
+        })};
+    });
+    const editOptimizationRetention=()=>setOptimizationScope(scope=>
+        scope?.phase==='review'&&!scope.saving&&scope.choiceSnapshot?
+            {...scope.choiceSnapshot,error:null}:scope);
     const previewOptimizationScope = async () => {
         if(!optimizationScope || optimizationScope.phase!=='choose' || cycleAdvanceFlight.current)return;
         const scope=optimizationScope;
@@ -20603,14 +20617,14 @@ function App() {
                 if(selected&&!selected.has(item.id)){items.push({...item,excluded:true});continue;}
                 try{
                     const source=(item.archived?legacyStore.saved:saved).find(p=>p.id===item.id);
-                    const review=item.completedCopy?await prepareCompletedOptimization(source):item.legacyCopy?await prepareLegacyOptimization(source):await prepareOptimization(source);
+                    const review=item.completedCopy?await prepareCompletedOptimization(source):item.legacyCopy?await prepareLegacyOptimization(source,item.retainedExerciseKeys):await prepareOptimization(source);
                     items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?(review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'):''});
                 }catch(error){
                     if(error?.name==='AbortError')throw error;
                     items.push({...item,reason:String(error?.message||'Unable to review safely.')});
                 }
             }
-            setOptimizationScope({...scope,groups:activeGroups,items:guardOptimizationGroups(items,activeGroups,true),phase:'review'});
+            setOptimizationScope({...scope,choiceSnapshot:scope,groups:activeGroups,items:guardOptimizationGroups(items,activeGroups,true),phase:'review'});
         }catch(error){setOptimizationScope({...scope,phase:'choose',error:'Preview cancelled. Nothing changed.'});}
     };
     const applyOptimizationScope = async () => {
@@ -20649,7 +20663,7 @@ function App() {
                     const source=(item.archived?legacyStore.saved:saved).find(p=>p.id===item.id), context=legacyCopyContext();
                     const blocked=legacyOptimizationCopyBlockReason(source,context), review=item.review.copyReview;
                     if(blocked || programReviewKey(source)!==review.sourceEvidence || (review.ownerEvidence!=null&&programReviewKey(context.cycles.find(c=>c.id===source?.cycleId)??null)!==review.ownerEvidence) || programReviewKey(context.history.filter(h=>h.programId===item.id))!==review.historyEvidence || copies.some(p=>p.id===review.candidate.id))throw new Error(blocked||'The original plan or workout evidence changed. Review again.');
-                    const fresh=review.inPlace?reviewAuthoredOptimizationContinuation(source,review.generationCandidate,context):reviewLegacyOptimizationCopy(source,review.generationCandidate,context);
+                    const fresh=review.inPlace?reviewAuthoredOptimizationContinuation(source,review.generationCandidate,{...context,retainedExerciseKeys:review.retainedExerciseKeys??[]}):reviewLegacyOptimizationCopy(source,review.generationCandidate,context);
                     if(programReviewKey(fresh.candidate)!==programReviewKey(review.candidate)||programReviewKey(fresh.cycleCandidate??null)!==programReviewKey(review.cycleCandidate??null)||programReviewKey(fresh.loadReferences)!==programReviewKey(review.loadReferences))throw new Error('The reviewed program or physical load references changed. Review again.');
                     const upgraded={...fresh.candidate,generationRoute:GENERATION_ROUTE,updatedAt:Date.now()};
                     if(fresh.inPlace){
@@ -22190,7 +22204,7 @@ function App() {
                             (pendingAutoCoachAdvance.advanced.continuation?.blocks||[pendingAutoCoachAdvance.advanced.nextProgram]).filter(Boolean).map(p=>_jsxs("details",{children:[_jsx(UiSummary,{children:`${p.blockLabel||p.name} · ${p.config.weeks} weeks · ${p.days.length} days/week · ${SPLITS[p.config.split]?.name||p.config.split}`}),
                                 p.days.map(day=>_jsxs("div",{children:[_jsx("strong",{children:displayDayName(day.label,p)}),_jsx("ul",{children:day.exercises.map((_,slot)=>{const id=exerciseAt(p,day,slot,1);const cell=getNextShellCell(p,day,slot,1);return _jsx("li",{children:`${EX_BY_ID[id]?.name||id} · Week 1: ${cell?.sets??"—"} sets × ${cell?.reps??"—"}`},slot);})})]},day.id))]},p.id)),
                             _jsx(UiAction,{variant:"primary",disabled:autoCoachAdvanceSaving,onClick:confirmAutoCoachAdvance,children:autoCoachAdvanceSaving?"Saving…":"Approve and advance"}),
-                            _jsx(UiAction,{disabled:autoCoachAdvanceSaving,onClick:()=>setPendingAutoCoachAdvance(null),children:"Keep current round"})]})}), optimizationScope && _jsx(ProgrammingOptimizationReview,{scope:optimizationScope,onClose:()=>setOptimizationScope(null),onPreview:previewOptimizationScope,onApply:applyOptimizationScope,onSelection:toggleOptimizationSelection}), pendingProgramReview && _jsx(ProgramRevisionReview, { review: pendingProgramReview, onApply: applyProgramReview, onClose: () => {if(!pendingProgramReview.saving)setPendingProgramReview(null);} }), generationTask && view !== "wizard" && view !== "cycleWizard" && _jsx(GenerationProgress, { label: generationTask.label, onCancel: () => generationTask.controller.abort() }), loaded && seenIntroV < INTRO_VERSION && (_jsxs("div", { className: "wpb-onboarding", style: { position: "absolute", inset: 0, zIndex: 90, background: C.bg, display: "flex", flexDirection: "column", animation: "fadeIn .25s both" }, children: [_jsx("div", { className: "wpb-scroll wpb-onboarding-scroll wpb-b965-layout-45", children: _jsxs("div", { className: "wpb-onboarding-content", children: [_jsx("div", { className: "wpb-onboarding-mark", style: { width: 56, height: 56, borderRadius: 16, background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 20 }, children: _jsx("svg", { width: "28", height: "28", viewBox: "0 0 28 28", "aria-hidden": "true", children: _jsxs("g", { fill: C.accentText, children: [_jsx("rect", { x: "1", y: "10", width: "3.4", height: "8", rx: "1.4" }), _jsx("rect", { x: "5.6", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "10.8", y: "12.4", width: "6.4", height: "3.2", rx: "1.6" }), _jsx("rect", { x: "17.8", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "23.6", y: "10", width: "3.4", height: "8", rx: "1.4" })] }) }) }), _jsx("div", { className: "wpb-onboarding-kicker", style: { fontSize: 14, fontWeight: 700, letterSpacing: 1.4, textTransform: "uppercase", color: C.accentInk, marginBottom: 8 }, children: "Pursuit Iron \u00B7 Strength Coach" }), _jsxs("div", { className: "wpb-onboarding-title wpb-s960-fontsize-28px wpb-s956-fontweight-700 wpb-s960-letterspacing-neg-0-6px wpb-s960-lineheight-1-15", children: ["Your training,", _jsx("br", {}), "built around you."] }), _jsx("div", { className: "wpb-onboarding-copy", style: { fontSize: 16, color: C.muted, marginTop: 12, lineHeight: 1.5 }, children: "Build around your goal, schedule, and equipment. Log what you actually did; the next prescription stays grounded in that history. Your data remains on this device unless you export it." }), _jsx("div", { className: "wpb-onboarding-features wpb-s960-margintop-22px", children: [
+                            _jsx(UiAction,{disabled:autoCoachAdvanceSaving,onClick:()=>setPendingAutoCoachAdvance(null),children:"Keep current round"})]})}), optimizationScope && _jsx(ProgrammingOptimizationReview,{scope:optimizationScope,onClose:()=>setOptimizationScope(null),onPreview:previewOptimizationScope,onApply:applyOptimizationScope,onSelection:toggleOptimizationSelection,onRetention:toggleOptimizationRetention,onEditRetention:editOptimizationRetention}), pendingProgramReview && _jsx(ProgramRevisionReview, { review: pendingProgramReview, onApply: applyProgramReview, onClose: () => {if(!pendingProgramReview.saving)setPendingProgramReview(null);} }), generationTask && view !== "wizard" && view !== "cycleWizard" && _jsx(GenerationProgress, { label: generationTask.label, onCancel: () => generationTask.controller.abort() }), loaded && seenIntroV < INTRO_VERSION && (_jsxs("div", { className: "wpb-onboarding", style: { position: "absolute", inset: 0, zIndex: 90, background: C.bg, display: "flex", flexDirection: "column", animation: "fadeIn .25s both" }, children: [_jsx("div", { className: "wpb-scroll wpb-onboarding-scroll wpb-b965-layout-45", children: _jsxs("div", { className: "wpb-onboarding-content", children: [_jsx("div", { className: "wpb-onboarding-mark", style: { width: 56, height: 56, borderRadius: 16, background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 20 }, children: _jsx("svg", { width: "28", height: "28", viewBox: "0 0 28 28", "aria-hidden": "true", children: _jsxs("g", { fill: C.accentText, children: [_jsx("rect", { x: "1", y: "10", width: "3.4", height: "8", rx: "1.4" }), _jsx("rect", { x: "5.6", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "10.8", y: "12.4", width: "6.4", height: "3.2", rx: "1.6" }), _jsx("rect", { x: "17.8", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "23.6", y: "10", width: "3.4", height: "8", rx: "1.4" })] }) }) }), _jsx("div", { className: "wpb-onboarding-kicker", style: { fontSize: 14, fontWeight: 700, letterSpacing: 1.4, textTransform: "uppercase", color: C.accentInk, marginBottom: 8 }, children: "Pursuit Iron \u00B7 Strength Coach" }), _jsxs("div", { className: "wpb-onboarding-title wpb-s960-fontsize-28px wpb-s956-fontweight-700 wpb-s960-letterspacing-neg-0-6px wpb-s960-lineheight-1-15", children: ["Your training,", _jsx("br", {}), "built around you."] }), _jsx("div", { className: "wpb-onboarding-copy", style: { fontSize: 16, color: C.muted, marginTop: 12, lineHeight: 1.5 }, children: "Build around your goal, schedule, and equipment. Log what you actually did; the next prescription stays grounded in that history. Your data remains on this device unless you export it." }), _jsx("div", { className: "wpb-onboarding-features wpb-s960-margintop-22px", children: [
                                                 [Wand2, "Built for your setup", "Create a program, a multi-phase cycle, or Auto Coach. Your goal, schedule and gym shape the training."],
                                                 [Activity, "Log without friction", "Weight, reps, effort, rest, and the next target stay within reach while you train."],
                                                 [TrendingUp, "Progress you can inspect", "Lift trends, records, volume, measurements, and cycle history stay connected to the work that created them."],

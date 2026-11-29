@@ -1393,6 +1393,14 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(redundantExercisePairs(pair,EXERCISE_MAP,()=> 'normal').length,1,'Generic generation still consolidates');
     assert.equal(authoredCurlFinisher([...pair].reverse(),EXERCISE_MAP),null);
     assert.equal(authoredCurlFinisher([pair[0],{exerciseId:'cross-hammer',role:'hypertrophy_isolation'},pair[1]],EXERCISE_MAP),null);
+    const keep=id=>JSON.stringify([upper.id,id]);
+    const kept=reviewLinkedLegacyOptimization(source,candidate,{...context,retainedExerciseKeys:[keep('seated-db-lat-raise')]});
+    const keptUpper=shellDayForWeek(kept.candidate,upper,10);
+    assert.ok(keptUpper.exercises.includes('seated-db-lat-raise')&&!keptUpper.exercises.includes('cable-lat-raise'),'Selected accessory stays; alternative consolidates');
+    assert.deepEqual(kept.retainedExerciseKeys,[keep('seated-db-lat-raise')]);
+    assert.throws(()=>reviewLinkedLegacyOptimization(source,candidate,{...context,retainedExerciseKeys:[keep('cable-lat-raise'),keep('seated-db-lat-raise')]}),/programming adjustment|cannot|could not/i);
+    assert.throws(()=>reviewLinkedLegacyOptimization(source,candidate,{...context,retainedExerciseKeys:[keep('unknown')]}),/no longer belongs/);
+    assert.equal(JSON.stringify(context),frozen,'Retention review does not mutate source');
     for(const week of presentation.weeks)for(const day of week.days)for(const row of day.rows)
         assert.ok(!row.before||!row.after||row.before.id===row.after.id,'Every paired prescription has the same exercise identity');
 

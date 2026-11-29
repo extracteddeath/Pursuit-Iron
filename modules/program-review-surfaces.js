@@ -206,13 +206,15 @@ export function toggleOptimizationScopeSelection(scope,key){
     if(selected.has(key))selected.delete(key);else selected.add(key);
     return {...scope,selectedUnitIds:[...selected]};
 }
-export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,onSelection}) {
+export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,onSelection,onRetention,onEditRetention}) {
     const ready=scope.items.filter(i=>i.review&&!i.reason);
     const current=scope.items.filter(i=>i.review?.noChange&&!i.groupBlocked);
     const attention=scope.items.filter(i=>i.reason&&(i.groupBlocked||!i.review?.noChange));
     const excluded=scope.items.filter(i=>i.excluded);
     const selectionEmpty=!!scope.selectionUnits&&!scope.selectedUnitIds.length;
     const groups=[...new Set(scope.items.filter(i=>i.groupBlocked).map(i=>i.reason))];
+    const selectedPlans=scope.selectionUnits?new Set(scope.selectionUnits.filter(u=>scope.selectedUnitIds.includes(u.key)).flatMap(u=>u.ids)):null;
+    const retentionItems=scope.items.filter(i=>i.retentionOptions?.length&&(!selectedPlans||selectedPlans.has(i.id))&&!i.excluded);
     return _jsx(SessionChoiceDialog,{
         title:"Optimize programming",
         dismissible:!scope.saving&&scope.phase!=="preparing",
@@ -241,6 +243,15 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                     ...scope.selectionUnits.map(unit=>_jsx(UiChoice,{kind:"filter",selected:scope.selectedUnitIds.includes(unit.key),"aria-label":`Include ${unit.label}${unit.cycle?" (entire cycle)":""}`,onClick:()=>onSelection(unit.key),children:unit.cycle?`${unit.label} · ${unit.ids.length} blocks`:unit.label},unit.key))
                 ]})
             ]}),
+            scope.phase==="choose"&&retentionItems.filter(i=>!i.reason).map(item=>_jsxs("details",{className:"wpb-save-review-details",children:[
+                _jsx(UiSummary,{children:`Keep exercises · ${item.name} · ${item.retainedExerciseKeys.length} selected`}),
+                _jsx("p",{className:"wpb-type-support-muted",children:"Optional: keep selected exercises in this block's remaining workouts. Sets and reps may still improve. If your choices cannot pass the training audit, no upgrade will be applied."}),
+                ...item.retentionOptions.map(day=>_jsxs("details",{className:"wpb-save-review-details",children:[
+                    _jsx(UiSummary,{children:day.label}),
+                    _jsx("div",{className:"wpb-ui-stack",children:day.exercises.map(ex=>_jsx(UiChoice,{kind:"filter",selected:item.retainedExerciseKeys.includes(ex.key),"aria-label":`Keep ${ex.name} on ${day.label}`,onClick:()=>onRetention(item.id,ex.key),children:ex.name},ex.key))})
+                ]},day.id))
+            ]},item.id)),
+            scope.phase==="review"&&retentionItems.length>0&&_jsx(UiAction,{variant:"tonal",disabled:scope.saving,onClick:onEditRetention,children:"Change exercises to keep"}),
             _jsx(UiStatus,{role:"status",children:scope.phase==="review"
                 ?`${ready.length} ready · ${current.length} up to date · ${attention.length} need attention${excluded.length?` · ${excluded.length} not selected`:""}`
                 :`${scope.items.length} saved ${scope.items.length===1?"program":"programs"} to review`}),
@@ -259,6 +270,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                     _jsx(UiSummary,{children:"View exact week and exercise changes"}),
                     _jsx(RemainingRefreshDetails,{refresh:item.review.remainingRefresh})
                 ]}),
+                item.review?.copyReview?.retainedExerciseKeys?.length>0&&!item.groupBlocked&&!item.reason&&_jsx("p",{className:"wpb-type-support-muted",children:"Kept by your choice: "+item.retentionOptions.flatMap(day=>day.exercises.filter(ex=>item.review.copyReview.retainedExerciseKeys.includes(ex.key)).map(ex=>day.label+" · "+ex.name)).join("; ")}),
                 item.review?.copyReview?.inPlace&&!item.groupBlocked&&_jsx(ContinuationOutcome,{review:item.review.copyReview}),
                 item.review?.copyReview&&!item.review.copyReview.inPlace&&!item.groupBlocked&&_jsxs("details",{children:[
                     _jsx(UiSummary,{children:`View copy changes · ${item.review.copyReview.changes.count} changes · ${item.review.copyReview.loadReferences?.length??0} physical load references`}),

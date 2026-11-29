@@ -88,9 +88,10 @@ function nextExerciseIdForShellExercise(exercise) {
 }
 
 function resolveNextShellExerciseId(program, day, slotIndex, legacyExercise, weekIndex = day?.executableWeekIndex) {
-    const legacyId = String(legacyExercise?.id ?? day?.exercises?.[slotIndex] ?? '');
+    const legacyId = String(day?.exercises?.[slotIndex] ?? '');
     const identity=weekRosterIdentity(program,day,slotIndex,weekIndex);
-    if(identity!==undefined) return identity && identity.legacyId===legacyId ? identity.exerciseId : null;
+    if(identity!==undefined) return identity &&
+        identity.legacyId===String(legacyExercise?.id ?? legacyId) ? identity.exerciseId : null;
     const meta = program?.overrides?.[`${day?.id}:${slotIndex}`];
     if (meta?.nextExerciseId && meta.legacyExerciseId === legacyId)
         return String(meta.nextExerciseId);

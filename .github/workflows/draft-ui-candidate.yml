@@ -69,8 +69,23 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
+      - name: Check out exact predecessor for generation differential
+        if: ${{ matrix.group == 'adaptation' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .baseline-generation
+          persist-credentials: false
       - name: Run existing programming audit group
-        run: node scripts/verify-engine-contracts.mjs ${{ matrix.group }}
+        shell: bash
+        env:
+          AUDIT_GROUP: ${{ matrix.group }}
+        run: |
+          if [[ "$AUDIT_GROUP" == adaptation ]]; then
+            export ENGINE_COMPARE_BASE="$RUNNER_TEMP/pursuit-base-generation"
+            mv .baseline-generation "$ENGINE_COMPARE_BASE"
+          fi
+          node scripts/verify-engine-contracts.mjs "$AUDIT_GROUP"
 
   ui-browser:
     if: ${{ github.event.pull_request.draft }}

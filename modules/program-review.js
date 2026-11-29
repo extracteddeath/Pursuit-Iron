@@ -1185,9 +1185,9 @@ export function reviewFreshCycleRestartSource(cycle,context,legacyExercises=Obje
     if(context.cycles?.filter(c=>c.id===cycle.id).length!==1||
         programReviewKey(context.cycles.find(c=>c.id===cycle.id))!==programReviewKey(cycle))
         refuse('The saved cycle owner changed. Review again.');
-    if(snap.legacyFirstBlock||snap.legacyFirstBlockId||snap.recoveryInsertions||
-        snap.pendingPreferences||meta.some(m=>m?.inserted))
-        refuse('Converted, recovery-adjusted or pending-preference cycles require separate restart review.');
+    if(snap.recoveryInsertions||snap.pendingPreferences||meta.some(m=>m?.inserted))
+        refuse('Recovery-adjusted or pending-preference cycles require separate restart review.');
+    const migratedEntry=freshMigratedCycleEntrySource(cycle,context);
     if(context.cycles.some(c=>c.optimizedCopyOf?.sourceId===cycle.id))
         refuse('An optimized copy of this cycle already exists.');
     const history=context.history??[];
@@ -1197,9 +1197,9 @@ export function reviewFreshCycleRestartSource(cycle,context,legacyExercises=Obje
         const future=!cycle.done&&index>cycle.activeBlock;
         if(matches.length!==1||!p||p.engineSource!=='pursuit-next'||p.cycleId!==cycle.id||p.cycleIndex!==index||
             m?.id!==id||m.plannedIndex!==index||!spec||m.phase!==spec.phase||m.weeks!==spec.weeks||
-            template?.plannedIndex!==index||template.blockIndex!==index||template.phase!==spec.phase||
+            (!(migratedEntry&&index===0)&&(template?.plannedIndex!==index||template.blockIndex!==index||template.phase!==spec.phase||!!template.preview!==future))||
             p.nextEngine?.program?.phase!==spec.phase||programWorkingWeeks(p)!==spec.weeks||
-            !!m.preview!==future||!!template.preview!==future)
+            !!m.preview!==future)
             refuse('A saved phase or its ownership cannot be verified for a fresh cycle.');
         if(context.drafts?.[id])refuse('Save or discard all cycle block drafts first.');
         if(p.config?.endless||p.config?.percentScheme||!p.nextEngine?.request||!p.days?.length)
@@ -1212,7 +1212,7 @@ export function reviewFreshCycleRestartSource(cycle,context,legacyExercises=Obje
     });
     return {cycleEvidence:programReviewKey(cycle),blockEvidence:blocks.map(programReviewKey),
         historyEvidence:programReviewKey(history.filter(h=>ids.includes(h.programId))),
-        phaseSpecs:clone(snap.plannedBlocks)};
+        phaseSpecs:clone(snap.plannedBlocks),migratedEntry:!!migratedEntry};
 }
 
 export function completedOptimizationCopyBlockReason(source,context,legacyExercises=Object.values(EX_BY_ID)){
@@ -1281,6 +1281,21 @@ export function freshCycleRestartGenerationOptions(cycle,context,legacyExercises
     return {...opts,seed:cycle.seed};
 }
 
+// For a migrated custom first block, rebuild its actual authored entry
+// before invoking the same canonical conversion that constructs its successors.
+export async function generateFreshCycleRestartCandidate(cycle,context,legacyExercises,retentionByBlock,runGeneration,banned,makeId){
+    const opts=freshCycleRestartGenerationOptions(cycle,context,legacyExercises);
+    const migrated=freshMigratedCycleEntrySource(cycle,context);
+    if(!migrated)return runGeneration('cycle',{...opts,banned,legacyExercises,makeId},'Reviewing all phases from Week 1');
+    const result=await runGeneration('program',{config:migrated.settings.config,migrationPhase:migrated.settings.phase,
+        banned,legacyExercises,seed:migrated.source.seed,makeId},'Rebuilding the custom first phase from Week 1');
+    const review=reviewFreshMigratedCycleEntry(cycle,result.program,context,legacyExercises,retentionByBlock[migrated.source.id]??[]);
+    const converted=await runGeneration('convert_cycle',{program:review.candidate,templateId:'custom',name:opts.config.name,
+        blocks:cycle.nextEngineCycle.plannedBlocks.slice(1),adaptBetweenBlocks:opts.adaptBetweenBlocks,
+        adaptTrainingSplit:opts.adaptTrainingSplit,banned,legacyExercises,seed:cycle.seed,makeId},'Building later phases from the reviewed first phase');
+    return {cycle:{...converted.cycle,startedAt:null},blocks:converted.allBlocks,migrationCandidate:result.program};
+}
+
 export function reviewFreshCycleRestart(cycle,built,context,legacyExercises,retentionByBlock={}){
     const evidence=reviewFreshCycleRestartSource(cycle,context,legacyExercises);
     const fresh=built?.cycle, blocks=built?.blocks, ids=cycle.blockIds;
@@ -1304,11 +1319,16 @@ export function reviewFreshCycleRestart(cycle,built,context,legacyExercises,rete
             meta.phase!==spec.phase||meta.weeks!==spec.weeks||ctx?.phase!==spec.phase||
             ctx.plannedIndex!==index||ctx.blockIndex!==index||!!ctx.preview!==(index>0)||
             !!meta.preview!==(index>0)||programWorkingWeeks(candidate)!==spec.weeks||
-            candidate.nextEngine.program?.audit?.result!=='pass'||
+            (!(evidence.migratedEntry&&index===0)&&candidate.nextEngine.program?.audit?.result!=='pass')||
             fresh.nextEngineCycle.plannedBlocks[index]?.phase!==spec.phase||
             fresh.nextEngineCycle.plannedBlocks[index]?.weeks!==spec.weeks)
             throw new Error('A fresh phase does not match the authored cycle roadmap.');
-        const review=reviewFreshProgramCopy(source,candidate,{...context,retainedExerciseKeys:retentionByBlock[id]??[]},legacyExercises);
+        const migrated=evidence.migratedEntry&&index===0;
+        const review=migrated?reviewFreshMigratedCycleEntry(cycle,built.migrationCandidate,context,legacyExercises,retentionByBlock[id]??[]):
+            reviewFreshProgramCopy(source,candidate,{...context,retainedExerciseKeys:retentionByBlock[id]??[]},legacyExercises);
+        if(migrated&&(['id','days','overrides','nextWeekPrescriptions','schedule','progStyle','exLoadInc'].some(k=>
+            programReviewKey(review.candidate[k])!==programReviewKey(candidate[k]))))
+            throw new Error('The generated cycle no longer matches the reviewed custom first phase.');
         const copy={...review.candidate,cycleId:fresh.id,cycleIndex:index,blockLabel:candidate.blockLabel,
             blockNote:candidate.blockNote,name:candidate.name,
             nextEngine:{...review.candidate.nextEngine,baseRequest:clone(candidate.nextEngine.baseRequest??candidate.nextEngine.request),
@@ -1316,7 +1336,7 @@ export function reviewFreshCycleRestart(cycle,built,context,legacyExercises,rete
         copy.optimizedCopyOf={...copy.optimizedCopyOf,sourceCycleId:cycle.id,retainedExerciseKeys:review.retainedExerciseKeys};
         const request=normalizeRequest(copy.nextEngine.request);
         // Re-audit every executable week, including the preserved recovery week.
-        for(let week=1;week<=weeksOf(copy)+(copy.config?.deload?1:0);week++){
+        for(let week=1;!migrated&&week<=weeksOf(copy)+(copy.config?.deload?1:0);week++){
             const snap=captureShellVolumeSnapshot(copy,week,legacyExercises);
             if(!snap||snap.missing||snap.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||
                 auditProgram({...copy.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
@@ -1356,8 +1376,7 @@ export async function prepareOptimizationScopeReview(scope,{
 }){
     if(scope.freshCycleId){
         const owner=cycles.find(c=>c.id===scope.freshCycleId),context=legacyCopyContext();
-        const opts=freshCycleRestartGenerationOptions(owner,context,legacyExercises);
-        const built=await runGeneration('cycle',{...opts,banned,legacyExercises,makeId},'Reviewing all phases from Week 1');
+        const built=await generateFreshCycleRestartCandidate(owner,context,legacyExercises,retentionForCycle(scope),runGeneration,banned,makeId);
         const cycleReview=reviewFreshCycleRestart(owner,built,context,legacyExercises,retentionForCycle(scope));
         return {...scope,choiceSnapshot:scope,cycleReview,phase:'review',error:null,items:scope.items.map((item,index)=>({...item,review:{copyReview:cycleReview.reviews[index],targetVersion:cycleReview.reviews[index].candidate.engineSourceVersion,message:'Separate fresh phase · original training remains unchanged.'}}))};
     }

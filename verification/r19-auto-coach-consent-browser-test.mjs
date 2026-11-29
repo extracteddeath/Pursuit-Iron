@@ -55,6 +55,11 @@ try{
    assert.match(dashboard,/Your coaching strategy/);assert.match(dashboard,/Training roadmap/);assert.match(dashboard,/Next coaching review/i);
    assert.ok(await page.$('[data-auto-coach-dashboard] section[aria-label="Next coaching review"]'),'Review panel retains its accessible name');
    assert.ok(await page.$eval('[data-auto-coach-dashboard]',el=>el.scrollWidth<=el.clientWidth+1),'Coach dashboard stays within the phone viewport');
+   assert.ok(await page.$('[data-auto-coach-dashboard] [aria-label="Coaching evidence"]'));
+   assert.match(dashboard,/logged sessions in this phase/);
+   assert.match(dashboard,/Upcoming phases are forecasts/);
+   await page.screenshot({path:path.join(root,`verification/polish-auto-coach-dashboard-${width}.png`)});
+
   };
   const openPrefs=async(queued=false)=>{await openCycle();await press('.wpb-cycle-detail',queued?'Edit scheduled Auto Coach preferences':'Edit Auto Coach preferences');await page.waitForSelector(dialog,{visible:true});};
   const setNext=async()=>{
@@ -82,6 +87,9 @@ try{
    await page.waitForSelector(review,{visible:true,timeout:120000});
   };
   await openPrefs();await setNext();
+  assert.match(await page.$eval(dialog,d=>d.innerText),/Training goal and availability/);
+  assert.match(await page.$eval(dialog,d=>d.innerText),/Coaching permissions/);
+  await page.screenshot({path:path.join(root,`verification/polish-auto-coach-preferences-${width}.png`)});
   const bounds=await page.$eval(dialog,d=>({overflow:d.scrollWidth>d.clientWidth+1,width:d.getBoundingClientRect().width}));
   assert.ok(!bounds.overflow&&bounds.width<=width+1,JSON.stringify(bounds));
   const before=await store();await page.click(dialog+' [aria-label="Close Auto Coach · next round"]');await page.waitForSelector(dialog,{hidden:true});

@@ -791,6 +791,33 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
  await page.locator('[data-tab="plan"]').click();
  const rotatedBefore=await store();
+ // Capture actual selection and impact screens in the real app. The entire
+ // cycle is selected atomically and can be excluded from a library review.
+ await clickLabel('Upgrade all programming');
+ const optDialog='[role="dialog"][aria-label="Optimize programming"]';
+ await page.waitForSelector(optDialog,{visible:true});
+ const selection=optDialog+' input[type="checkbox"]';
+ const state=()=>page.$eval(selection,els=>els.map(e=>({label:e.getAttribute('aria-label'),checked:e.checked})));
+ const initialSelection=await state();
+ assert.ok(initialSelection.length>=4&&initialSelection.every(e=>e.checked));
+ await page.screenshot({path:path.join(root,'verification/polish-optimize-scope-393.png')});
+ const toggle=async label=>page.evaluate(({selector,label})=>[...document.querySelectorAll(selector)].find(e=>e.getAttribute('aria-label')===label).click(),{selector:selection,label});
+ const cycleLabel=initialSelection.find(e=>e.label!=='Include '+standalone.name).label;
+ await toggle(cycleLabel);
+ assert.deepEqual((await state()).filter(e=>e.checked).map(e=>e.label),['Include '+standalone.name]);
+ await toggle(cycleLabel);
+ assert.ok((await state()).every(e=>e.checked));
+ await toggle('Include '+standalone.name);
+ assert.ok((await state()).filter(e=>e.checked).length===initialSelection.length-1);
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ assert.ok(await page.$(optDialog+' [data-optimization-impact]'));
+ assert.match(await page.$eval(optDialog,d=>d.innerText),/1 unselected programs/);
+ assert.ok(!(await page.$eval(optDialog,d=>d.innerText)).includes(standalone.name));
+ await page.screenshot({path:path.join(root,'verification/polish-optimize-impact-393.png')});
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(rotatedBefore));
+
  // Individual block: the Plan entry reviews just the selected program.
  await clickLabel('Optimize programming');
  await clickLabel('Review available upgrades');

@@ -6,7 +6,9 @@ import { generateNextProgramForShell } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
 import { auditProgram } from './arbiter.js';
-import { analyzeShellHistoryForNextEngine } from './workout-history-adapter.js';
+import { analyzeShellHistoryForNextEngine, validIssuedRoster } from './workout-history-adapter.js';
+import { normalizeHistoryEntries } from './history-contract.js';
+import { nextSessionCursor } from '../training-domain/programs.js';
 const clone = value => JSON.parse(JSON.stringify(value));
 const refuse = message => { throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', message); };
 
@@ -150,6 +152,28 @@ export function isRemainingRefreshNoop(source, refresh, staged) {
 function protectedDayIds(issuance, week) {
     return new Set((issuance.issuedSessions ?? []).filter(s=>s.weekIndex===week).map(s=>s.dayId));
 }
+// The continuous cursor is chronological; week numbers alone are not issuance
+// identities. Permit a new wave only after a complete, unique recovery rotation
+// and only when every earlier workout has independently valid issued receipts.
+const waveHistoryKeys = (program,history) => history.filter(h=>h.programId===program.id)
+    .map(h=>JSON.stringify([h.id,h.date,h.updatedAt??null])).sort();
+export function endlessWaveBoundary(source,history) {
+    if(!source?.config?.endless||source.config.deload!==true||source.cycleId||!Array.isArray(history))return null;
+    const rows=history.filter(h=>h.programId===source.id);
+    if(!rows.length)return null;
+    const days=source.days.map(d=>d.id), normalized=normalizeHistoryEntries(history,source.id);
+    const entries=normalized.entries;
+    if(normalized.excluded.length||entries.length!==rows.length||entries.length<=days.length||
+        new Set(entries.map(h=>h.id)).size!==entries.length||new Set(entries.map(h=>Number(h.date))).size!==entries.length||
+        entries.some(h=>!h.id||!days.includes(h.dayId)||!Number.isInteger(h.weekIndex)||h.weekIndex<1||h.weekIndex>totalWeeks(source)||
+            !validIssuedRoster(source,h,h.dayId)||new Set(h.issuedRoster.slots.map(r=>r.legacyId)).size!==h.issuedRoster.slots.length))return null;
+    const recovery=entries.slice(-days.length);
+    if(recovery.some(h=>h.weekIndex!==totalWeeks(source))||new Set(recovery.map(h=>h.dayId)).size!==days.length||
+        entries.at(-days.length-1)?.weekIndex===totalWeeks(source))return null;
+    const cursor=nextSessionCursor(source,history);
+    if(cursor.weekIndex!==1||cursor.deload||!cursor.endless)return null;
+    return {schemaVersion:1,historyKeys:waveHistoryKeys(source,history),nextDayId:days[cursor.dayIndex]};
+}
 function assertRefreshBoundary(source, firstWeek, history, issuance) {
     if (!Array.isArray(history) || !issuance || !Array.isArray(issuance.issuedWeeks) ||
         typeof issuance.inProgress !== 'boolean' || !Number.isInteger(firstWeek) ||
@@ -159,10 +183,12 @@ function assertRefreshBoundary(source, firstWeek, history, issuance) {
     // finite remaining-week fence cannot identify a previously issued wave.
     // Only a genuinely unstarted continuous template can use this authority;
     // started Endless plans need a separately audited chronological migration.
+    const ongoingWave=source.config?.endless&&history.some(h=>h.programId===source.id);
     if(source.config?.endless && (source.cycleId || source.config.deload!==true ||
         firstWeek!==1 || issuance.issuedWeeks.length || (issuance.issuedSessions??[]).length ||
-        history.some(h=>h.programId===source.id)))
-        refuse('An ongoing continuous plan needs a protected wave-aware migration. Only an unstarted plan with its recovery week intact is eligible.');
+        (ongoingWave && (!issuance.endlessWave || !same(issuance.endlessWave,endlessWaveBoundary(source,history))))))
+        refuse('An ongoing continuous plan needs a protected wave-aware migration. Finish the recovery rotation and verify every issued workout before optimizing.');
+    if(issuance.endlessWave&&!ongoingWave)refuse('The continuous wave evidence is unavailable.');
     // The engine must independently fence a linked block. A caller cannot
     // present the preview or completed predecessor as the active program.
     if(source.cycleId) {
@@ -188,7 +214,7 @@ function assertRefreshBoundary(source, firstWeek, history, issuance) {
         refuse('Finish the current workout or choose a later unissued week.');
     const covered=protectedDayIds(issuance,firstWeek);
     if (covered.size===days.size) refuse('All sessions in this week are already protected. Choose the next week.');
-    if (history.some(h => h.programId === source.id && (!Number.isInteger(h.weekIndex) ||
+    if (!ongoingWave && history.some(h => h.programId === source.id && (!Number.isInteger(h.weekIndex) ||
         h.weekIndex < 1 || h.weekIndex > firstWeek || (h.weekIndex===firstWeek&&!covered.has(h.dayId)))))
         refuse('A logged workout overlaps the proposed refresh. Verify its saved day and week.');
 }
@@ -444,6 +470,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
         !same(source.ss ?? {},candidate.ss ?? {}) ||
         !same(source.pairs ?? {},candidate.pairs ?? {}) ||
         !same(source.rounds ?? {},candidate.rounds ?? {});
+    if(issuance.endlessWave&&rosterChanged)refuse('Continuous wave optimization must preserve all exercise identities and shared groups.');
     const started=source.cycleId||review.firstWeek!==1||issuance.issuedWeeks.length||
         (issuance.issuedSessions??[]).length||history.some(h=>h.programId===source.id)||hasExplicitWeekRoster(source);
     if(rosterChanged && !started)
@@ -523,6 +550,12 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
             refuse('An earlier protected training week would change.');
     if(source.config?.deload && !same(reviewWeek(staged,totalWeeks(source),legacyExercises),reviewWeek(source,totalWeeks(source),legacyExercises)))
         refuse('The authored recovery week would change.');
+    if(issuance.endlessWave){
+        const replay=p=>analyzeShellHistoryForNextEngine(p,history,legacyExercises).workouts;
+        const before=replay(source),after=replay(staged);
+        if(before.length!==issuance.endlessWave.historyKeys.length||!same(before,after))
+            refuse('Continuous optimization would alter historical workout replay.');
+    }
     return staged;
 }
 
@@ -532,6 +565,7 @@ export function refreshUndoBoundary(review) {
     const evidence=JSON.parse(review.sourceEvidence);
     if(review.mode==='manual_week')return {firstWeek:review.edit.week,
         protectedDayIds:evidence.source.days.filter(d=>d.id!==review.edit.dayId).map(d=>d.id)};
+    if(evidence.issuance.endlessWave)return {firstWeek:1,protectedDayIds:[],waveHistoryKeys:evidence.issuance.endlessWave.historyKeys};
     const protectedSessions=evidence.issuance.issuedSessions ?? [];
     return {firstWeek:review.firstWeek,protectedDayIds:protectedSessions.filter(s=>s.weekIndex===review.firstWeek).map(s=>s.dayId)};
 }
@@ -544,11 +578,18 @@ export function combineRefreshUndoBoundaries(boundaries) {
     const firstWeek=Math.min(...boundaries.map(b=>b.firstWeek));
     const earliest=boundaries.filter(b=>b.firstWeek===firstWeek);
     const protectedDayIds=[...new Set(earliest[0].protectedDayIds)].filter(id=>earliest.every(b=>b.protectedDayIds.includes(id)));
+    const waveBoundaries=boundaries.filter(b=>Array.isArray(b.waveHistoryKeys));
+    if(waveBoundaries.length){
+        if(waveBoundaries.length!==boundaries.length||waveBoundaries.some(b=>!same(b.waveHistoryKeys,waveBoundaries[0].waveHistoryKeys)))
+            refuse('Cannot combine revisions across different continuous waves.');
+        return {firstWeek,protectedDayIds,waveHistoryKeys:waveBoundaries[0].waveHistoryKeys};
+    }
     return {firstWeek,protectedDayIds};
 }
 export function refreshUndoAllowed(program, boundary, history, inProgress) {
     if(!program?.id||!Number.isInteger(boundary?.firstWeek)||boundary.firstWeek<1||!Array.isArray(boundary.protectedDayIds)||
         !Array.isArray(history)||inProgress!==false)return false;
+    if(Array.isArray(boundary.waveHistoryKeys))return program.config?.endless===true&&same(boundary.waveHistoryKeys,waveHistoryKeys(program,history));
     const protectedIds=new Set(boundary.protectedDayIds);
     return !history.some(h=>h.programId===program.id&&(!Number.isInteger(h.weekIndex)||
         h.weekIndex<1||h.weekIndex>boundary.firstWeek||(h.weekIndex===boundary.firstWeek&&!protectedIds.has(h.dayId))));

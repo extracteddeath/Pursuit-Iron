@@ -1,3 +1,9 @@
+## Build 1069 — Optimized cycle restarts and protected exercise choices
+
+- Create an independent reviewed cycle from Week 1, including supported migrated custom cycles; preserve original workouts, manual targets and verified starting-load references.
+- Keep selected exercise identities and review future split adaptation with clear phase comparisons, compact controls and consistent public split names.
+- Preserve useful established strength accessory coverage within audited session, equipment and recovery limits.
+
 ## Build 1068 — Clearer programming reviews and authored finishers
 
 - Review in-place upgrades by actual remaining workouts and exercise identities, with clearer spacing and fixed review actions.

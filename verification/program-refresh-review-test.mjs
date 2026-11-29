@@ -636,6 +636,35 @@ console.log('PASS compatible started custom routine migration retains all author
     assert.throws(()=>reviewAuthoredOptimizationContinuation(source,customCandidate,{...context,inProgress:true}),/Finish or discard/);
     assert.throws(()=>reviewAuthoredOptimizationContinuation(customSource,customCandidate,customContext),/Completed training/);
     console.log('PASS receipt-backed in-place authored continuation, original day IDs, cold cursor, physical evidence and refusal fences');
+
+    const {snapshotIssuedShellRoster}=await import('../modules/next-engine/shell-projection.js');
+    const {EX_BY_ID}=await import('../modules/engine-api.js');
+    const retired={...structuredClone(source),id:'receipt-backed-generated-archive',engineV:32};
+    delete retired.custom;retired.overrides={};
+    // Retired generated prescriptions are unavailable. A complete issued
+    // roster is the actual historical authority, not the current generator.
+    const issuedDay=history[0].dayId,oldDay=customCandidate.days[0];
+    const archivedReceipt=snapshotIssuedShellRoster(customCandidate,oldDay,1,EX_BY_ID);
+    archivedReceipt.programId=retired.id;archivedReceipt.dayId=issuedDay;
+    const measured=[{...structuredClone(history[0]),programId:retired.id,issuedRoster:archivedReceipt}];
+    const retiredContext={...context,saved:[retired],history:measured};
+    const unchanged=JSON.stringify(retiredContext);
+    const continued=reviewAuthoredOptimizationContinuation(retired,customCandidate,retiredContext);
+    assert.equal(continued.inPlace,true);
+    assert.equal(continued.candidate.id,retired.id);
+    assert.equal(continued.candidate.custom,undefined);
+    assert.deepEqual(continued.candidate.days,retired.days);
+    assert.deepEqual(nextSessionCursor(continued.candidate,measured),nextSessionCursor(retired,measured));
+    const nextDay=continued.candidate.days.find(d=>d.id===issuedDay);
+    const savedReceipt=snapshotIssuedShellRoster(continued.candidate,nextDay,1,EX_BY_ID);
+    assert.deepEqual(savedReceipt.slots.map(r=>[r.legacyId,r.prescription.exerciseId,r.prescription.sets,r.prescription.reps,r.prescription.rir,r.prescription.rest]),archivedReceipt.slots.map(r=>[r.legacyId,r.prescription.exerciseId,r.prescription.sets,r.prescription.reps,r.prescription.rir,r.prescription.rest]));
+    assert.equal(JSON.stringify(retiredContext),unchanged);
+    const incomplete=structuredClone(measured);incomplete[0].issuedRoster.slots.pop();
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(retired,customCandidate,{...retiredContext,history:incomplete}),/complete, unique issued workout receipt/);
+    const missing=structuredClone(measured);delete missing[0].issuedRoster;
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(retired,customCandidate,{...retiredContext,history:missing}),/complete, unique issued workout receipt/);
+    console.log('PASS generated archive in-place continuation from complete issued receipts and missing receipt refusal');
+
 }
 
 

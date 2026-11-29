@@ -367,6 +367,21 @@ try{
             assert.equal(enlarged.homeOrbitVisible,false,
               'B1035: Home has no unlabeled rotation dial competing with the workout heading: '+JSON.stringify({theme,width}));
           if(route==='plan'&&width===320){
+            const upgradeReading=await page.evaluate(()=>{
+              const rows=[...document.querySelectorAll('.wpb-plan-view .wpb-ui-list-item')];
+              return rows.filter(row=>row.querySelector('.wpb-ui-list-headline')?.textContent.includes('Optimize'))
+                .map(row=>{
+                  const box=row.getBoundingClientRect();
+                  return [...row.querySelectorAll('.wpb-ui-list-headline,.wpb-ui-list-supporting')].every(label=>{
+                    const range=document.createRange();range.selectNodeContents(label);
+                    const own=label.getBoundingClientRect();
+                    return label.scrollWidth<=label.clientWidth+1&&label.scrollHeight<=label.clientHeight+1&&
+                      [...range.getClientRects()].every(r=>r.left>=box.left-1&&r.right<=box.right+1&&r.top>=own.top-1&&r.bottom<=own.bottom+1);
+                  });
+                });
+            });
+            assert.ok(upgradeReading.length>0&&upgradeReading.every(Boolean),
+              '200% Plan optimization routes retain complete visible title and supporting copy');
             assert.ok(enlarged.planReading?.titleFits,
               '200% Plan title wraps within the page instead of clipping: '+JSON.stringify({theme,width,enlarged}));
             assert.ok(enlarged.planReading.modes.length===4&&enlarged.planReading.modes.every(

@@ -374,6 +374,7 @@ for(const day of customCandidate.days)for(let slot=0;slot<day.exercises.length;s
 assert.ok(customCopy.loadReferences.length>0);
 console.log('PASS compatible started custom routine migration retains all authored targets, exact roster and physical load references');
 
+{
 const waveCandidate=generateNextProgramForShell({...options,config:{...config,weeks:2,noSupersets:true},makeId:ids('authored-wave')}).program;
 const waveSource={id:'authored-wave-source',custom:true,name:'Authored wave',engineV:33,config:structuredClone(waveCandidate.config),
     weeks:2,days:structuredClone(waveCandidate.days),schedule:structuredClone(waveCandidate.schedule),overrides:{}};
@@ -407,6 +408,8 @@ outer:for(const day of waveCandidate.days)for(let slot=0;slot<day.exercises.leng
 }
 assert.ok(waveProof,'A passing authored week-varying accessory target is required');
 console.log('PASS protected authored week-varying set ownership with unchanged historical source');
+}
+
 
 
 

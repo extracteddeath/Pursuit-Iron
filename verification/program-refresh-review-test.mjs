@@ -442,6 +442,45 @@ console.log('PASS measured transition retains manual forecast ownership, exact p
         }
     }
     assert.ok(protectedProof,'Actual measured transition must retain a compatible explicit forecast target');
+
+    // Reconcile an actual measured proposal with copy-retention provenance.
+    // A retained physical exercise must survive by exact weekday, identity
+    // and role; an unmatchable choice must stop activation without mutation.
+    let retainedProof=false,missingProof=false;
+    for(const oldSession of oldSnap.sessions){
+        const newSession=newSnap.sessions.find(d=>d.day===oldSession.day);
+        for(const ex of oldSession.exercises){
+            const match=newSession?.exercises.find(e=>e.exerciseId===ex.exerciseId&&e.shellId===ex.shellId&&e.role===ex.role);
+            const copied=structuredClone(forecast),key=JSON.stringify([oldSession.shellDayId,ex.shellId]);
+            copied.optimizedCopyOf={sourceId:'original-forecast',sourceCycleId:'original-cycle',
+                retainedExerciseKeys:[key],startingReferences:[]};
+            const input={cycle:owner,saved:stagedBlocks.map(p=>p.id===copied.id?copied:p),
+                history:observations,advanced:actual,legacyExercises:EXERCISES};
+            const frozen=JSON.stringify(input);
+            if(!match&&!missingProof){
+                assert.throws(()=>reconcileOptimizedForecastTransition(input),/cannot retain the selected copied exercise/);
+                missingProof=true;
+            }else if(match&&!retainedProof){
+                try{
+                    const next=reconcileOptimizedForecastTransition(input).nextProgram;
+                    assert.equal(next.optimizedCopyOf.sourceCycleId,'original-cycle');
+                    assert.deepEqual(next.optimizedCopyOf.retainedExerciseKeys,[JSON.stringify([newSession.shellDayId,match.shellId])]);
+                    retainedProof=true;
+                }catch(error){
+                    if(!/selected copied exercise/.test(error.message))throw error;
+                }
+            }
+            assert.equal(JSON.stringify(input),frozen);
+        }
+    }
+    assert.ok(retainedProof,'An actual compatible measured proposal retains the copied exercise');
+    if(!missingProof){
+        const copied={...forecast,optimizedCopyOf:{sourceId:'original-forecast',sourceCycleId:'original-cycle',
+            retainedExerciseKeys:[JSON.stringify(['unknown-day','unknown-exercise'])],startingReferences:[]}};
+        assert.throws(()=>reconcileOptimizedForecastTransition({cycle:owner,saved:stagedBlocks.map(p=>p.id===copied.id?copied:p),
+            history:observations,advanced:actual,legacyExercises:EXERCISES}),/cannot be verified/);
+    }
+    console.log('PASS measured forecast activation preserves copied exercise identity or refuses unsafe activation');
     assert.throws(()=>reconcileOptimizedForecastTransition({cycle:owner,saved:stagedBlocks,
         history:[...observations,{programId:forecast.id}],advanced:actual,legacyExercises:EXERCISES}),/no longer an unissued/);
     console.log('PASS actual optimized Auto Coach measured transition, compatible manual ownership and issued forecast refusal');

@@ -128,6 +128,25 @@ function OptimizationReason({reason}){
         ]})
     ]});
 }
+// Surface the first affected week's computed outcomes before technical details.
+function OptimizationOutcome({refresh}){
+    const week=refresh.weeks?.[0];
+    if(!week)return null;
+    const sessions=week.after.sessions.flatMap(day=>{
+        const prior=week.before.sessions.find(d=>d.day===day.day);
+        if(!prior||!Number.isFinite(prior.estimatedMinutes)||!Number.isFinite(day.estimatedMinutes))return [];
+        const before=Math.round(prior.estimatedMinutes),after=Math.round(day.estimatedMinutes);
+        return before===after?[]:[{label:day.label,day:day.day,before,after}];
+    });
+    return _jsxs("div",{className:"wpb-ui-stack","data-testid":"optimization-outcome",children:[
+        _jsx("strong",{children:`Week ${week.before.week} · first affected week`}),
+        _jsx("p",{children:`${week.before.sets} → ${week.after.sets} planned sets · ${week.changes.length} exercise or prescription changes`}),
+        ...sessions.map(day=>_jsx("p",{className:"wpb-type-support-muted",children:`${day.label}: ${day.before} → ${day.after} min estimated`},day.day)),
+        ...(week.regionChanges??[]).map(row=>_jsx("p",{className:"wpb-type-support-muted",children:`${row.region.replaceAll('_',' ')}: ${fmtSets(row.before)} → ${fmtSets(row.after)} regional sets`},'region-'+row.region)),
+        ...(week.frequencyChanges??[]).map(row=>_jsx("p",{className:"wpb-type-support-muted",children:`${row.name}: ${row.before} → ${row.after} training days per week`},'frequency-'+row.exerciseId)),
+        _jsx("p",{className:"wpb-type-support-muted",children:"Later weeks and exact exercise targets are in the detailed review below."})
+    ]});
+}
 export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply}) {
     const ready=scope.items.filter(i=>i.review&&!i.reason);
     const current=scope.items.filter(i=>i.review?.noChange&&!i.groupBlocked);
@@ -143,6 +162,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply})
                     ?"Your reviewed programs are up to date. Nothing needs to change."
                     :"No upgrades can be applied yet. Your current programming is unchanged.")
                 :"Review changes to exercises, sets, reps and recovery before applying. Your completed workouts and manual targets stay protected."}),
+            scope.phase==="choose"&&_jsx("p",{className:"wpb-type-support-muted",children:"Linked cycle blocks are applied together or left unchanged. Completed programs are reviewed for a separate copy, not rewritten."}),
             _jsx(UiStatus,{children:scope.phase==="review"
                 ?`${ready.length} ready · ${current.length} up to date · ${attention.length} need attention`
                 :`${scope.items.length} saved ${scope.items.length===1?"program":"programs"} to review`}),
@@ -153,16 +173,20 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply})
             ]},reason)),
             ...scope.items.map(item=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
                 _jsx("strong",{children:item.name}),
-                item.version!=null&&_jsx("p",{children:"Saved programming version: "+item.version}),
                 _jsx("p",{role:"status",children:item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?"Ready to apply":"Available for review"}),
                 item.reason&&!item.groupBlocked&&!item.review?.noChange&&_jsx(OptimizationReason,{reason:item.reason}),
                 item.review&&!item.review.noChange&&!item.groupBlocked&&_jsx("p",{className:"wpb-type-support-muted",children:item.review.message}),
-                item.review?.targetVersion!=null&&item.review.targetVersion!==item.version&&_jsx("p",{children:"Reviewed programming version: "+item.review.targetVersion}),
+                item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsx(OptimizationOutcome,{refresh:item.review.remainingRefresh}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsxs("details",{children:[
-                    _jsx("summary",{children:"View reviewed training changes"}),
+                    _jsx("summary",{children:"View exact week and exercise changes"}),
                     _jsx(RemainingRefreshDetails,{refresh:item.review.remainingRefresh})
                 ]}),
-                item.review?.copyReview&&!item.groupBlocked&&_jsx(ProgramChangeDetails,{changes:item.review.copyReview.changes,loadReferences:item.review.copyReview.loadReferences,emptyText:"The reviewed copy retains the visible settings and layout."})
+                item.review?.copyReview&&!item.groupBlocked&&_jsx(ProgramChangeDetails,{changes:item.review.copyReview.changes,loadReferences:item.review.copyReview.loadReferences,emptyText:"The reviewed copy retains the visible settings and layout."}),
+                (item.version!=null||item.review?.targetVersion!=null)&&_jsxs("details",{className:"wpb-save-review-details",children:[
+                    _jsx("summary",{children:"Programming version details"}),
+                    item.version!=null&&_jsx("p",{className:"wpb-type-support-muted",children:"Saved programming version: "+item.version}),
+                    item.review?.targetVersion!=null&&item.review.targetVersion!==item.version&&_jsx("p",{className:"wpb-type-support-muted",children:"Reviewed programming version: "+item.review.targetVersion})
+                ]})
             ]},item.id)),
             scope.error&&_jsx("p",{role:"alert",children:scope.error}),
             scope.phase==="choose"&&_jsx(UiAction,{variant:"primary",disabled:!scope.items.some(i=>!i.reason),onClick:onPreview,children:"Review available upgrades"}),

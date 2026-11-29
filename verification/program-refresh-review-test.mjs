@@ -221,6 +221,35 @@ assert.deepEqual(completedBlockCopy.candidate.nextEngine.cycleState,activeCandid
 assert.equal(completedOptimizationSource(futureSource,completedBlockContext),false);
 console.log('PASS completed standalone and cycle block reuse, independent copy identity and original owner protection');
 
+// Generate and independently stage every active/future Auto Coach block
+// using its saved phase request (not a cloned forecast or standalone goal).
+const {cycleOptimizationGroupReason}=await import('../modules/next-engine/program-refresh-review.js');
+const wholeCycleSource=JSON.stringify({cycle:built.cycle,blocks:built.blocks,history:activeHistory});
+const wholeItems=[];
+for(const source of built.blocks){
+    const future=source.id!==activeSource.id;
+    const issuance=future?{...futureIssuance}:{...activeIssuance,firstWeek:2};
+    const candidate=generateNextProgramForShell({config:{...source.config,
+        ...(source.nextEngine.request.equipment?.loading?{loadingInventory:source.nextEngine.request.equipment.loading}:{})},
+        refreshSource:source,legacyExercises:EXERCISES,seed:source.seed,makeId:ids('whole-'+source.id)}).program;
+    const input={source,candidate,firstWeek:future?1:2,history:activeHistory,issuance,legacyExercises:EXERCISES};
+    const refresh=reviewRemainingProgramRefresh(input);
+    const staged=stageRemainingRefreshRevision(refresh,input);
+    assert.equal(staged.id,source.id);
+    assert.equal(staged.cycleId,built.cycle.id);
+    assert.equal(staged.cycleIndex,source.cycleIndex);
+    assert.deepEqual(staged.nextEngine,source.nextEngine);
+    wholeItems.push({id:source.id,name:source.name,reason:'',review:{remainingRefresh:refresh},staged});
+}
+assert.equal(cycleOptimizationGroupReason(built.cycle,wholeItems,{reviewed:true}),'');
+assert.equal(JSON.stringify({cycle:built.cycle,blocks:built.blocks,history:activeHistory}),wholeCycleSource);
+assert.ok(cycleOptimizationGroupReason(built.cycle,wholeItems.slice(1),{reviewed:true}));
+assert.ok(cycleOptimizationGroupReason(built.cycle,wholeItems.map((item,i)=>i===1?{...item,reason:'Manual target cannot be preserved'}:item),{reviewed:true}));
+assert.equal(cycleOptimizationGroupReason(built.cycle,wholeItems.map((item,i)=>i===1?{...item,reason:'Already optimized',review:{...item.review,noChange:true}}:item),{reviewed:true}),'');
+assert.ok(cycleOptimizationGroupReason(built.cycle,wholeItems.map((item,i)=>i===1?{...item,review:{...item.review,readOnly:true}}:item),{reviewed:true}));
+console.log('PASS actual whole Auto Coach round generation, protected staging, no-op and blocked-sibling group gates');
+
+
 
 const {programmingVersionFor,isRemainingRefreshNoop}=await import('../modules/next-engine/program-refresh-review.js');
 assert.ok(programmingVersionFor(futureSource)!=null);

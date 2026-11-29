@@ -175,6 +175,29 @@ for(const owner of [null,{...built.cycle,done:true},{...built.cycle,activeBlock:
 assert.throws(()=>stageRemainingRefreshRevision(activeReview,{...activeInput,issuance:{...activeIssuance,cycle:{...built.cycle,activeBlock:1}}}),/stale/);
 console.log('PASS started active-cycle refresh ownership, preserved earlier prescriptions, and stale transition refusal');
 
+// Future forecasts are opt-in and never impersonate an active block. They
+// must have a real cycle owner, intact preview metadata and no issuance.
+const futureSource=built.blocks[1];
+const futureCandidate={...structuredClone(futureSource),id:'future-refresh-candidate'};
+const futureIssuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:true};
+const futureInput={source:futureSource,candidate:futureCandidate,firstWeek:1,history:activeHistory,issuance:futureIssuance,legacyExercises:EXERCISES};
+const futureBefore=JSON.stringify(futureInput);
+const futureReview=reviewRemainingProgramRefresh(futureInput);
+const futureStaged=stageRemainingRefreshRevision(futureReview,futureInput);
+assert.equal(futureStaged.id,futureSource.id);
+assert.equal(futureStaged.cycleId,built.cycle.id);
+assert.deepEqual(futureStaged.nextEngine,futureSource.nextEngine);
+assert.equal(JSON.stringify(futureInput),futureBefore);
+for(const issuance of [{...futureIssuance,futurePreview:false},{...futureIssuance,inProgress:true},
+    {...futureIssuance,cycle:{...built.cycle,activeBlock:1}},
+    {...futureIssuance,cycle:{...built.cycle,done:true}},
+    {...futureIssuance,issuedSessions:[{weekIndex:1,dayId:futureSource.days[0].id}]}])
+    assert.throws(()=>reviewRemainingProgramRefresh({...futureInput,issuance}));
+assert.throws(()=>reviewRemainingProgramRefresh({...futureInput,history:[...activeHistory,{programId:futureSource.id,weekIndex:1,dayId:futureSource.days[0].id}]}));
+assert.throws(()=>stageRemainingRefreshRevision(futureReview,{...futureInput,issuance:{...futureIssuance,cycle:{...built.cycle,name:'Changed since review'}}}),/stale/);
+console.log('PASS future forecast owner fence and stale/issued refusal');
+
+
 
 // Find an audited, user-edited accessory slot in the existing generated
 // active block. A refresh back to the independently generated roster must

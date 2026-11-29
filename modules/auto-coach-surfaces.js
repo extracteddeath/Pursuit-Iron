@@ -2,7 +2,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useState, useRef } from 'react';
 import { SPLITS, SESSIONS, splitSupportsTrainingDays, autoCoachNextRoundSettings } from './engine-api.js';
-import { UiAction, UiField, UiSummary } from './ui-primitives.js';
+import { UiAction, UiChoice, UiField, UiSummary } from './ui-primitives.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 
 export function AutoCoachRoundPreferences({cycle,onClose,onSave,StepBody}) {
@@ -20,7 +20,10 @@ export function AutoCoachRoundPreferences({cycle,onClose,onSave,StepBody}) {
     };
     const availableSplits=Object.entries(SPLITS).filter(([id])=>splitSupportsTrainingDays(id,settings.days));
     const focusTotal=Object.values(settings.focus).reduce((a,b)=>a+b,0);
-    return _jsx(SessionChoiceDialog,{title:"Auto Coach · next round",onClose,dismissible:!busy,children:_jsxs("div",{className:"wpb-ui-stack",children:[
+    return _jsx(SessionChoiceDialog,{title:"Auto Coach · next round",onClose,dismissible:!busy,className:"wpb-program-revision",footer:_jsxs("div",{className:"wpb-program-revision-footer",children:[
+        _jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>submit(settings),children:busy?"Saving…":"Save for next round"}),
+        cycle.nextEngineCycle.pendingPreferences&&_jsx(UiAction,{disabled:busy,onClick:()=>submit(null),children:"Clear scheduled changes"})
+    ]}),children:_jsxs("div",{className:"wpb-ui-stack",children:[
         _jsx("p",{className:"wpb-type-support-muted",children:"Save preferences for the next round. Your current round, issued workouts, history and recovery stay intact. The coach will audit the new plan at rollover; if it cannot meet the constraints, nothing advances."}),
         _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack",disabled:busy,children:[
             _jsx("legend",{children:"Next-round preferences"}),
@@ -31,13 +34,11 @@ export function AutoCoachRoundPreferences({cycle,onClose,onSave,StepBody}) {
             field("Weekly split",settings.split,[["auto","Coach selects"],...availableSplits.map(([id,row])=>[id,row.name])],split=>set({split})),
             field("Session length",settings.session,SESSIONS.map(row=>[row.id,row.label]),session=>set({session})),
             _jsx("h3",{children:"Adaptation permissions"}),
-            _jsxs("label",{children:[_jsx("input",{type:"checkbox",checked:settings.adaptTrainingSplit,onChange:e=>set({adaptTrainingSplit:e.target.checked})})," Allow split changes between future blocks"]}),
+            _jsx(UiChoice,{kind:"filter",selected:settings.adaptTrainingSplit,onClick:()=>set({adaptTrainingSplit:!settings.adaptTrainingSplit}),children:"Allow split changes between future blocks"}),
             settings.split==="auto"&&_jsx("p",{className:"wpb-type-support-muted",children:"The next round starts with a coach-selected split. Between-block changes follow your separate setting."}),
             _jsx("h3",{children:"Training priorities"}),
             settings.goal!=="hypertrophy"&&_jsxs("details",{children:[_jsx(UiSummary,{children:"Strength priorities"}),_jsx(StepBody,{stepKey:"strengthPreferences",config:{...settings,strengthPreferences:settings.strengthPreferences||undefined},set})]}),
             _jsxs("details",{children:[_jsx(UiSummary,{children:"Muscle focus"}),_jsx(StepBody,{stepKey:"focus",config:settings,set,focusTotal})]}),
             _jsxs("details",{children:[_jsx(UiSummary,{children:"Muscles to reduce"}),_jsx(StepBody,{stepKey:"reduce",config:settings,set})]})]}),
-        error&&_jsx("p",{role:"alert",className:"wpb-build-alert",children:error}),
-        _jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>submit(settings),children:busy?"Saving…":"Save for next round"}),
-        cycle.nextEngineCycle.pendingPreferences&&_jsx(UiAction,{disabled:busy,onClick:()=>submit(null),children:"Clear scheduled changes"})]})});
+        error&&_jsx("p",{role:"alert",className:"wpb-build-alert",children:error})]})});
 }

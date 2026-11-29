@@ -97,6 +97,7 @@ try{
         await page.goto('http://127.0.0.1:8800/',{waitUntil:'networkidle0'});
         await page.click('[data-tab="settings"]');
         await page.waitForSelector('.wpb-settings');
+        assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('.wpb-settings-jump-select optgroup'),el=>el.label)),['Training','Personal','Data & support']);
         for(const [section,heading] of [['rest','Rest timer'],['reminders','Training reminders']]){
           await page.select('.wpb-settings select[aria-label="Go to Settings section"]',section);
           await page.waitForFunction(heading=>document.activeElement?.getAttribute('role')==='heading'&&document.activeElement.textContent===heading,{},heading);

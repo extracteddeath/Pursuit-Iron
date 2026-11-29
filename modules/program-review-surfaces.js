@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { UiAction, UiCard, UiStatus, UiSheetClose, UiSheetHeading, UiSummary, UiChoice } from './ui-primitives.js';
 import { fmtSets, programChangeLabels, PROG_STYLES, SPLITS } from './engine-api.js';
 import { publicSplitName } from './next-engine/method-policy.js';
-import { reviewProgramChanges, reviewContinuationChanges, optimizationRetentionOptions, programReviewKey, linkedLegacyOptimization, completedOptimizationSource, completedOptimizationCopyBlockReason, legacyOptimizationCopyBlockReason } from './program-review.js';
+import { reviewProgramChanges, reviewContinuationChanges, optimizationRetentionOptions, programReviewKey, linkedLegacyOptimization, completedOptimizationSource, completedOptimizationCopyBlockReason, legacyOptimizationCopyBlockReason, reviewFreshCycleRestartSource } from './program-review.js';
 import { programmingVersionFor } from './next-engine/program-refresh-review.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
@@ -219,27 +219,27 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
     const retentionItems=scope.items.filter(i=>i.retentionOptions?.length&&(!selectedPlans||selectedPlans.has(i.id))&&!i.excluded);
     const retentionCount=retentionItems.filter(item=>!item.reason).reduce((sum,item)=>sum+item.retainedExerciseKeys.length,0);
     return _jsx(SessionChoiceDialog,{
-        title:scope.freshRestart?"Optimized copy from Week 1":"Optimize programming",
+        title:scope.freshCycleId?"Optimized cycle from Week 1":scope.freshRestart?"Optimized copy from Week 1":"Optimize programming",
         dismissible:!scope.saving&&scope.phase!=="preparing",
         onClose:()=>{if(!scope.saving&&scope.phase!=="preparing")onClose();},
         className:"wpb-program-revision wpb-plan-changes-dialog",
         footer:_jsxs("div",{className:"wpb-program-revision-footer",children:[
-            scope.phase==="choose"&&_jsx(UiAction,{variant:"primary",disabled:selectionEmpty||!scope.items.some(i=>!i.reason),onClick:onPreview,children:scope.freshRestart?"Review fresh copy":"Review available upgrades"}),
+            scope.phase==="choose"&&_jsx(UiAction,{variant:"primary",disabled:selectionEmpty||!scope.items.some(i=>!i.reason),onClick:onPreview,children:scope.freshCycleId?"Review fresh cycle":scope.freshRestart?"Review fresh copy":"Review available upgrades"}),
             scope.phase==="preparing"&&_jsx("p",{role:"status",children:"Preparing reviewed upgrades…"}),
-            scope.phase==="review"&&_jsx(UiAction,{variant:"primary",disabled:scope.saving||!ready.length,onClick:onApply,children:scope.saving?"Saving…":scope.freshRestart?"Save optimized copy":"Apply reviewed upgrades"}),
+            scope.phase==="review"&&_jsx(UiAction,{variant:"primary",disabled:scope.saving||!ready.length||(scope.freshCycleId&&ready.length!==scope.items.length),onClick:onApply,children:scope.saving?"Saving…":scope.freshCycleId?"Save optimized cycle":scope.freshRestart?"Save optimized copy":"Apply reviewed upgrades"}),
             _jsx(UiAction,{disabled:scope.saving||scope.phase==="preparing",onClick:()=>onClose(),children:"Keep current programming"})
         ]}),
         children:_jsxs("div",{className:"wpb-ui-stack wpb-plan-changes-body wpb-scroll",children:[
             _jsx("p",{className:"wpb-type-body-muted",children:scope.phase==="review"
-                ?(ready.length?"Review complete. Apply only the available changes.":current.length>0&&current.length+excluded.length===scope.items.length
+                ?(ready.length?(scope.freshCycleId?"All phases reviewed. Save the entire copy together, or keep your current programming.":"Review complete. Apply only the available changes."):current.length>0&&current.length+excluded.length===scope.items.length
                     ?"Your reviewed programs are up to date. Nothing needs to change."
                     :"No upgrades can be applied yet. Your current programming is unchanged.")
                 :"Review changes to exercises, sets, reps and recovery before applying. Your completed workouts and manual targets stay protected."}),
             scope.phase==="choose"&&_jsxs("div",{className:"wpb-ui-stack",children:[
                 _jsx("h3",{children:"Review scope"}),
-                _jsx("p",{children:scope.items.length===1?"One saved program":`${scope.items.length} saved programs`}),
+                _jsx("p",{children:scope.freshCycleId?`${scope.cycleName} · ${scope.items.length} phases`:scope.items.length===1?"One saved program":`${scope.items.length} saved programs`}),
                 !!scope.groups?.length&&_jsx("p",{className:"wpb-type-support-muted",children:`${scope.groups.length} linked ${scope.groups.length===1?"cycle":"cycles"}: current and upcoming blocks are reviewed and applied together or left unchanged.`}),
-                _jsx("p",{className:"wpb-type-support-muted",children:scope.freshRestart?"Create an independent, unstarted program optimized from Week 1. The original program, cycle, completed workouts and active training remain unchanged. A linked block becomes a standalone copy, not a duplicate of the entire cycle.":"An active program is optimized only from its next uncompleted workout. Completed weeks keep their original prescriptions. To train from Week 1, review a separate optimized copy from the saved program page. Unavailable programs are excluded."}),
+                _jsx("p",{className:"wpb-type-support-muted",children:scope.freshCycleId?"Create a separate, unstarted cycle from Week 1 of its first phase. All phases are reviewed together. Your original cycle, workouts, and active training stay unchanged. Starting loads are reviewed references, not earned progression.":scope.freshRestart?"Create an independent, unstarted program optimized from Week 1. The original program, cycle, completed workouts and active training remain unchanged. A linked block becomes a standalone copy, not a duplicate of the entire cycle.":"An active program is optimized only from its next uncompleted workout. Completed weeks keep their original prescriptions. To train from Week 1, review a separate optimized copy from the saved program page. Unavailable programs are excluded."}),
                 scope.selectionUnits?.length>0&&_jsxs("fieldset",{className:"wpb-ui-stack",children:[
                     _jsx("legend",{children:"Choose plans to review"}),
                     _jsx("p",{className:"wpb-type-support-muted",children:"All eligible plans are selected initially. Each active cycle is one choice."}),
@@ -249,7 +249,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
             scope.phase==="choose"&&retentionItems.some(i=>!i.reason)&&_jsx(UiStatus,{role:"status",children:retentionCount?`${retentionCount} exercise ${retentionCount===1?"choice":"choices"} selected to keep`:"Optional · choose exercises you want to keep"}),
             scope.phase==="choose"&&retentionItems.filter(i=>!i.reason).map(item=>_jsxs("details",{className:"wpb-save-review-details",children:[
                 _jsx(UiSummary,{children:`Keep exercises · ${item.name} · ${item.retainedExerciseKeys.length} selected`}),
-                _jsx("p",{className:"wpb-type-support-muted",children:scope.freshRestart?"Optional: keep selected exercises in the fresh program. Sets and reps may still improve. If your choices cannot pass the training audit, the copy will not be saved.":"Optional: keep selected exercises in this block's remaining workouts. Sets and reps may still improve. If your choices cannot pass the training audit, no upgrade will be applied."}),
+                _jsx("p",{className:"wpb-type-support-muted",children:scope.freshCycleId?"Optional: keep exercises in this phase of the fresh cycle. Every phase must pass review, or no copy is saved.":scope.freshRestart?"Optional: keep selected exercises in the fresh program. Sets and reps may still improve. If your choices cannot pass the training audit, the copy will not be saved.":"Optional: keep selected exercises in this block's remaining workouts. Sets and reps may still improve. If your choices cannot pass the training audit, no upgrade will be applied."}),
                 ...item.retentionOptions.map(day=>_jsxs("details",{className:"wpb-save-review-details",children:[
                     _jsx(UiSummary,{"data-retention-day":day.id,children:`${day.label} · ${day.exercises.filter(ex=>item.retainedExerciseKeys.includes(ex.key)).length}/${day.exercises.length} kept`}),
                     _jsx("div",{className:"wpb-ui-stack",children:day.exercises.map(ex=>_jsx(UiChoice,{kind:"filter",selected:item.retainedExerciseKeys.includes(ex.key),"aria-label":`Keep ${ex.name} on ${day.label}`,onClick:()=>onRetention(item.id,ex.key),children:ex.name},ex.key))})
@@ -299,6 +299,20 @@ export function guardOptimizationGroups(items,groups,reviewed,cycles,cycleOptimi
             if(reason)guarded=guarded.map(item=>group.required.includes(item.id)?{...item,reason:reason,groupBlocked:true}:item);
         }
         return guarded;
+}
+
+export function buildFreshCycleRestartScope(cycle,context,legacyExercises){
+    let reason='';
+    try{reviewFreshCycleRestartSource(cycle,context,legacyExercises);}
+    catch(error){reason=String(error?.message||'This cycle cannot safely be restarted.');}
+    const items=(cycle.blockIds??[]).map((id,index)=>{
+        const program=context.saved.find(p=>p.id===id);
+        return {id,name:program?.blockLabel??program?.name??'Phase '+(index+1),
+            version:programmingVersionFor(program),freshRestart:true,completedCopy:true,reason,
+            retentionOptions:reason||!program?[]:optimizationRetentionOptions(program,[]),retainedExerciseKeys:[]};
+    });
+    return {items,groups:[],phase:'choose',freshRestart:true,freshCycleId:cycle.id,
+        cycleName:cycle.name,error:reason||null,selectionUnits:null,selectedUnitIds:null};
 }
 
 export function buildOptimizationScope(ids,{saved,legacyStore,cycles,history,legacyCopyContext,optimizationBlockReason,cycleOptimizationGroupReason,freshRestart=false}){

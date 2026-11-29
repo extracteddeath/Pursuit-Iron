@@ -35,6 +35,7 @@ export const programReviewKey = program => JSON.stringify(program);
 const text = value => Array.isArray(value) ? value.join('–') : String(value ?? '');
 const cellText = (program, day, slot, week) => {
     const id=exerciseAt(program,day,slot,week);
+    if(!id)return 'Not scheduled in this week';
     const cell = computeCell(program, day, id, slot, week);
     if (!cell || cell.missing) return 'Prescription unavailable';
     const style = cell.progressionStyle || program.progStyle?.[id];

@@ -244,6 +244,27 @@ assert.throws(()=>reviewRemainingProgramRefresh({...endlessInput,candidate:{...e
 assert.equal(refreshUndoAllowed(endlessStaged,refreshUndoBoundary(endlessReview),[{programId:endlessSource.id,weekIndex:1,dayId:endlessSource.days[0].id}],false),false);
 console.log('PASS unstarted continuous review, recovery preservation and refusal of issued waves');
 
+const {endlessWaveBoundary}=await import('../modules/next-engine/program-refresh-review.js');
+const {snapshotIssuedShellRoster:waveRoster}=await import('../modules/next-engine/shell-projection.js');
+const waveHistory=completedHistory({...endlessSource,config:{...endlessSource.config,weeks:6}}).map(h=>({
+    ...h,issuedRoster:waveRoster(endlessSource,endlessSource.days.find(d=>d.id===h.dayId),h.weekIndex,EX_BY_ID)
+}));
+const wave=endlessWaveBoundary(endlessSource,waveHistory);
+assert.ok(wave,'A full recovery rotation with all chronological receipts is eligible');
+assert.equal(endlessWaveBoundary(endlessSource,waveHistory.slice(0,-1)),null);
+assert.equal(endlessWaveBoundary(endlessSource,waveHistory.map((h,i)=>i===0?{...h,issuedRoster:null}:h)),null);
+const waveInput={...endlessInput,candidate:{...structuredClone(endlessSource),id:'next-wave-candidate'},history:waveHistory,issuance:{...endlessInput.issuance,endlessWave:wave}};
+const waveReview=reviewRemainingProgramRefresh(waveInput);
+assert.ok(waveReview.weeks.length===5);
+assert.throws(()=>reviewRemainingProgramRefresh({...waveInput,issuance:{...waveInput.issuance,endlessWave:{...wave,historyKeys:[]}}}),/wave-aware migration/);
+const waveUndo=refreshUndoBoundary(waveReview);
+assert.equal(refreshUndoAllowed(endlessSource,waveUndo,waveHistory,false),true);
+assert.equal(refreshUndoAllowed(endlessSource,waveUndo,[...waveHistory,{...waveHistory[0],id:'new-wave-workout'}],false),false);
+assert.equal(refreshUndoAllowed(endlessSource,waveUndo,waveHistory,true),false);
+assert.deepEqual(combineRefreshUndoBoundaries([waveUndo,waveUndo]),waveUndo);
+console.log('PASS chronological recovery rotation, verified receipts, stale-wave refusal and chronological undo');
+
+
 
 
 

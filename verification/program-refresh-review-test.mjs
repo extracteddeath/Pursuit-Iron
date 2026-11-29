@@ -334,6 +334,19 @@ assert.ok(legacyOptimizationCopyBlockReason(startedArchive,{...startedContext,hi
 assert.throws(()=>reviewLegacyOptimizationCopy(startedArchive,{...original,id:'removed-authored',days:original.days.map((d,i)=>i?d:{...d,exercises:d.exercises.slice(1)})},startedContext),/manually configured/);
 console.log('PASS started archive copy with actual same-day physical load references and protected manual ownership');
 
+// A schedule is a weekday mapping, not a serialization order.
+const reorderedArchive={...startedArchive,schedule:Object.fromEntries(Object.entries(startedArchive.schedule).reverse())};
+assert.deepEqual(reviewLegacyOptimizationCopy(reorderedArchive,{...structuredClone(original),id:'reordered-schedule-copy'},
+    {...startedContext,saved:[reorderedArchive]}).candidate.schedule,original.schedule);
+// Corrupt boolean loads must never masquerade as a physical 1 lb reference.
+const malformedLoads=structuredClone(archivedHistory);
+for(const h of malformedLoads)for(const perf of Object.values(h.perf??{}))for(const set of perf.sets??[])set.w=true;
+const malformedReview=reviewLegacyOptimizationCopy(startedArchive,{...structuredClone(original),id:'invalid-load-copy'},
+    {...startedContext,history:malformedLoads});
+assert.deepEqual(malformedReview.loadReferences,[]);
+console.log('PASS legacy optimization compares weekday mappings and excludes malformed physical loads');
+
+
 // Actual generated, one-week compatible authored routine. Every executable
 // value is carried through the independent audit, not silently regenerated.
 const customCandidate=generateNextProgramForShell({...options,config:{...config,weeks:1,noSupersets:true},makeId:ids('authored-copy')}).program;

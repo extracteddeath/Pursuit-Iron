@@ -1,5 +1,5 @@
 import { GymLoadFields } from './gym-load-fields.js';
-import { shellDayForWeek } from './next-engine/shell-projection.js';
+import { shellDayForWeek, hasExplicitWeekRoster, weekRosterEditAllowed } from './next-engine/shell-projection.js';
 import { exerciseBenchLevel, exerciseAttachmentFacet, matchesVariantFacets } from './exercise-variant-browse.js';
 import { ExercisePickerSheet as VariantExercisePickerSheet, ExerciseVariantFacetFilters } from './exercise-picker-sheet.js';
 import { PlateCalcSheet } from './loading-calculator.js';
@@ -20431,6 +20431,15 @@ function App() {
      * the other keeps the old value.
      * `commitProgram` is now the one way to change the open program, so a future caller cannot make
      * this mistake by forgetting the second line. */
+    const setEditorProgram = next => {
+        if(!hasExplicitWeekRoster(program))return setProgram(next);
+        const edited=typeof next==='function'?next(program):next;
+        if(!weekRosterEditAllowed(program,edited)){
+            setAppToast({msg:'Use Refresh remaining programming to change this revised roster without changing completed weeks.'});
+            return;
+        }
+        setProgram(edited);
+    };
     const commitProgram = (next) => {
         // Keep React updater callbacks pure. The old implementation called setSaved from inside a
         // setProgram updater; React may replay updater functions, which made persistence a side effect
@@ -20439,6 +20448,10 @@ function App() {
         const p = typeof next === "function" ? next(program) : next;
         if (!p)
             return;
+        if(!weekRosterEditAllowed(program,p)){
+            setAppToast({msg:'Use Refresh remaining programming to protect the completed weeks.'});
+            return;
+        }
         setProgram(p);
         if (p.id)
             setSaved(list => list.map(x => x.id === p.id ? p : x));
@@ -20537,6 +20550,7 @@ function App() {
                     return;
                 }
             }
+            if(hasExplicitWeekRoster(program))throw new Error('Use Refresh remaining programming or a protected refresh restore for this revised program.');
             const next = withProgramRevision(program, review.after, review.label);
             commitProgram(next);
             setPendingProgramReview(null);
@@ -21363,7 +21377,8 @@ function App() {
         setAppToast({ msg: `Saved "${nm}" to your library` });
     };
     const pendingProgramUpdate = !sessionDay && history.find(h => h.programUpdateStatus === 'pending' && (h.progressionChanges || h.programExerciseChanges?.length));
-    const validProgramSetCounts = (pendingProgramUpdate?.programExerciseChanges || []).every(change => Number.isInteger(Number(change.sets)) && Number(change.sets) >= 1 && Number(change.sets) <= 20);
+    const validProgramSetCounts = !hasExplicitWeekRoster(saved.find(p=>p.id===pendingProgramUpdate?.programId)) &&
+        (pendingProgramUpdate?.programExerciseChanges || []).every(change => Number.isInteger(Number(change.sets)) && Number(change.sets) >= 1 && Number(change.sets) <= 20);
     useEffect(() => { setProgramUpdateError(''); }, [pendingProgramUpdate?.id]);
     const applyProgramChoices = target => withWorkoutProgramReview(target, pendingProgramUpdate);
     const completeProgramUpdate = async apply => {
@@ -21868,7 +21883,7 @@ function App() {
                                                an unsaved edit". An unsaved swap is meant to live in a draft until the lifter
                                                commits it. Only the engine card's two answers are immediate decisions rather than
                                                edits, so only they get `onCommitProgram`. */
-                                            program: program, setProgram: setProgram, onCommitProgram: commitProgram, onReviewProgram: stageProgramReview, onReset: resetProgram,
+                                            program: program, setProgram: setEditorProgram, onCommitProgram: commitProgram, onReviewProgram: stageProgramReview, onReset: resetProgram,
                                             /* THE ACTIVE GYM'S KIT, for swap alternatives only. Haiden's call, and the right one:
                                                what you can swap to is a question about the room you are standing in, not about the
                                                room the program was written for. The program's own `config.equipment` still governs

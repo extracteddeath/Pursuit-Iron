@@ -103,6 +103,7 @@ function resolveNextShellExerciseId(program, day, slotIndex, legacyExercise, wee
 
 function remapNextShellRoster(program, days, legacyExercises) {
     if (program?.engineSource !== 'pursuit-next') return { ...program, days };
+    if(hasExplicitWeekRoster(program))return program;
     const legacyMap = new Map(legacyExercises.map(ex => [ex.id, ex]));
     let next = { ...program, days };
     for (const day of days) {
@@ -293,6 +294,21 @@ function weekRosterIdentity(program,day,slot,week) {
     const identity=cell.rosterIdentity;
     return identity?.schemaVersion===1 && typeof identity.legacyId==='string' && identity.legacyId.length>0 &&
         EXERCISE_MAP.has(identity.exerciseId) ? identity : null;
+}
+// The week cell is durable; neither a bounded undo journal nor an
+// exercise-wide cache may decide whether a revised roster exists.
+export function hasExplicitWeekRoster(program) {
+    return Object.values(program?.nextWeekPrescriptions??{}).some(weeks=>
+        Object.values(weeks??{}).some(cell=>Object.prototype.hasOwnProperty.call(cell??{},'rosterIdentity')));
+}
+// Existing whole-block editors cannot yet safely reindex historical slots.
+// Metadata-only edits are harmless; a reviewed remaining refresh or fenced
+// restore uses its existing separate transaction, not this legacy edit path.
+export function weekRosterEditAllowed(before,after) {
+    if(!hasExplicitWeekRoster(before))return true;
+    if(!after||before.id!==after.id)return false;
+    const strip=({name,description,folder,updatedAt,edited,...training})=>training;
+    return JSON.stringify(strip(before))===JSON.stringify(strip(after));
 }
 function exerciseAt(program, day, slot, week) {
     const identity=weekRosterIdentity(program,day,slot,week);

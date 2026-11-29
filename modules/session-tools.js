@@ -1,3 +1,4 @@
+import { hasExplicitWeekRoster } from './next-engine/shell-projection.js';
 import { startingEstimateText } from './training-domain/starting-load.js';
 import { sessionPlanChange } from './session-plan.js';
 import { completedHistorySets, convertHistoryLoad, normalizeHistoryRevisions } from './next-engine/history-contract.js';
@@ -42,6 +43,7 @@ const progressionOriginKey = value => JSON.stringify([value.schema, value.progra
 // One apply boundary is shared by saved programs, drafts and the active view.
 // Validate everything before the caller persists any part of the review.
 export function withWorkoutProgramReview(program, review) {
+    if(hasExplicitWeekRoster(program))throw new Error('This program has week-specific revisions. Keep the workout changes for this session only or refresh remaining programming.');
     if (!program || program.id !== review.programId)
         throw new Error('This program is no longer the one reviewed. Keep these changes for the session only.');
     for (const [id, style] of Object.entries(review.progressionChanges || {})) {
@@ -245,6 +247,7 @@ function swapWorkoutDay(p, dayId, fromId, toId) {
     } };
 }
 export function beginWorkoutProgramSwap(program, saved = [], dayId, fromId, toId) {
+    if(hasExplicitWeekRoster(program)||program?.cycleId&&saved.some(p=>p.cycleId===program.cycleId&&hasExplicitWeekRoster(p)))return null;
     const active = swapWorkoutDay(program, dayId, fromId, toId);
     if (!active) return null;
     const changed = [];
@@ -263,7 +266,8 @@ export function beginWorkoutProgramSwap(program, saved = [], dayId, fromId, toId
         receipt: { dayId, fromId, toId, active: { ...active, id: program.id }, saved: changed } };
 }
 export function undoWorkoutProgramSwap(program, saved = [], receipt) {
-    if (!receipt || program?.id !== receipt.active?.id) return null;
+    if (!receipt || program?.id !== receipt.active?.id || hasExplicitWeekRoster(program) ||
+        receipt.saved.some(item=>hasExplicitWeekRoster(saved.find(p=>p.id===item.id)))) return null;
     const { dayId, fromId, toId } = receipt;
     const rosterValid = (current, slot) => {
         const day = current?.days?.find(d => d.id === dayId);

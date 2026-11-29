@@ -1447,7 +1447,7 @@ export function previewWorkoutTopBackoff({program,day,row,weekIndex,unit,occurre
                 ||String(s.weight)!==String(s.target.w)||String(s.reps)!==String(s.target.prefillReps);
         })) return null;
     const request=program.nextEngine.request;
-    const id=resolveNextShellExerciseId(program,day,row.slot,ex),def=NEXT_EXERCISE_MAP.get(id);
+    const id=resolveNextShellExerciseId(program,day,row.slot,ex,weekIndex),def=NEXT_EXERCISE_MAP.get(id);
     if (!def?.flags.compound||def.flags.bodyweight) return null;
     const baseReps=cellRepRange(cell,program,ex,row.slot===day.primaryIndex), baseRir=effortBounds(cell.rir);
     if (!Array.isArray(baseRir)||!baseRir.every(Number.isInteger)||baseRir[1]>5) return null;

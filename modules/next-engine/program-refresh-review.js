@@ -1,7 +1,7 @@
 // Read-only presentation of audited cycle/program data. Never issues a workout
 // or rewrites an authored program, active cycle, or training history.
 import { captureShellVolumeSnapshot } from './volume-repair.js';
-import { getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError } from './shell-projection.js';
+import { getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster } from './shell-projection.js';
 import { generateNextProgramForShell } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
@@ -148,22 +148,32 @@ function assertRefreshBoundary(source, firstWeek, history, issuance) {
 
 // A partial week is reviewed as the actual hybrid of protected source
 // sessions and proposed unissued sessions, never as an entirely new week.
-function preserveIssuedSessions(source, candidate, firstWeek, issuance) {
+function preserveIssuedSessions(source, candidate, firstWeek, issuance, legacyExercises) {
     const covered=protectedDayIds(issuance,firstWeek);
     if(!covered.size)return candidate;
     const out=clone(candidate);
+    const priorView=reviewWeek(source,firstWeek,legacyExercises);
     for(const id of covered){
         const prior=source.days.find(d=>d.id===id), next=out.days.find(d=>d.id===id);
-        if(!next||!same(prior.exercises,next.exercises)||prior.primaryIndex!==next.primaryIndex||
+        if(!next||prior.exercises.length!==next.exercises.length||prior.primaryIndex!==next.primaryIndex||
             prior.type!==next.type||prior.focus!==next.focus)
-            refuse('The proposed roster changes an already issued session in the current week.');
+            refuse('The proposed roster changes the slot structure of an already issued session.');
+        const priorRows=priorView.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id))?.exercises;
+        if(!priorRows||priorRows.length!==prior.exercises.length)refuse('A protected workout has unresolved identity.');
         for(let slot=0;slot<prior.exercises.length;slot++){
             const key=id+':'+slot;
             for(const field of ['ss','pairs','rounds'])if(!same(source[field]?.[key],out[field]?.[key]))
                 refuse('The proposed layout changes shared metadata on an issued session.');
             if(!source.nextWeekPrescriptions?.[key]?.[firstWeek]||!out.nextWeekPrescriptions?.[key])
                 refuse('A protected session is missing a saved prescription.');
-            out.nextWeekPrescriptions[key][firstWeek]=clone(source.nextWeekPrescriptions[key][firstWeek]);
+            const row=priorRows.find(e=>e.slot===slot);
+            if(!row)refuse('A protected slot has unresolved identity.');
+            const original=clone(source.nextWeekPrescriptions[key][firstWeek]);
+            const meta=out.overrides?.[key];
+            if(original.rosterIdentity || next.exercises[slot]!==row.legacyId ||
+                (meta?.legacyExerciseId===row.legacyId && meta.nextExerciseId!==row.exerciseId))
+                original.rosterIdentity={schemaVersion:1,legacyId:row.legacyId,exerciseId:row.exerciseId};
+            out.nextWeekPrescriptions[key][firstWeek]=original;
         }
     }
     return out;
@@ -235,7 +245,7 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         refuse('The refreshed candidate changes the saved training preferences, schedule, or gym restrictions.');
     const protectedCandidate = preserveIssuedSessions(source, protectManual
         ? protectRemainingPrescriptions(source, candidate, firstWeek, legacyExercises)
-        : clone(candidate), firstWeek, issuance);
+        : clone(candidate), firstWeek, issuance, legacyExercises);
     const request = normalizeRequest(protectedCandidate.nextEngine.request);
     const weeks = [];
     for (let week = firstWeek; week <= lastWorkWeek(source); week++) {
@@ -292,11 +302,21 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
     const roster = p => ({days:p.days.map(d=>[d.id,d.type,d.focus,d.primaryIndex,d.exercises]),
         canonical:Array.from({length:lastWorkWeek(p)-review.firstWeek+1},(_,i)=>
             reviewWeek(p,review.firstWeek+i,legacyExercises).sessions.map(d=>d.exercises.map(e=>[e.slot,e.legacyId,e.exerciseId])))});
-    if (!same(roster(source),roster(candidate)) ||
+    const rosterChanged=!same(roster(source),roster(candidate)) ||
         !same(source.ss ?? {},candidate.ss ?? {}) ||
         !same(source.pairs ?? {},candidate.pairs ?? {}) ||
-        !same(source.rounds ?? {},candidate.rounds ?? {}))
+        !same(source.rounds ?? {},candidate.rounds ?? {});
+    const started=source.cycleId||review.firstWeek!==1||issuance.issuedWeeks.length||
+        (issuance.issuedSessions??[]).length||history.some(h=>h.programId===source.id)||hasExplicitWeekRoster(source);
+    if(rosterChanged && !started)
         return stageUnissuedRosterRefresh(review,{source,history,issuance,legacyExercises});
+    if(rosterChanged) {
+        const shape=p=>p.days.map(d=>[d.id,d.type,d.focus,d.primaryIndex,d.exercises.length]);
+        if(!same(shape(source),shape(candidate)) || ['ss','pairs','rounds','slotBias','weekOff'].some(f=>!same(source[f]??{},candidate[f]??{})))
+            refuse('This refresh changes shared slot structure. Additions, removals and group changes need a separate reviewed layout.');
+        if(source.config?.percentScheme || history.some(h=>h.programId===source.id&&!source.days.some(d=>d.id===h.dayId)))
+            refuse('The completed day identities or percentage plan cannot safely support a roster replacement.');
+    }
     const staged = clone(source);
     for (const day of source.days) for (let slot=0;slot<day.exercises.length;slot++) {
         const key = day.id + ':' + slot;
@@ -308,7 +328,16 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
             const proposed = getNextShellCell(candidate,candidate.days.find(d=>d.id===day.id),slot,week);
             if (!original || !proposed || original.role !== proposed.role)
                 refuse('The proposed strength or accessory role changed. Review a roster-aware revision.');
-            staged.nextWeekPrescriptions[key][week] = clone(candidate.nextWeekPrescriptions[key][week]);
+            const raw=clone(candidate.nextWeekPrescriptions[key][week]);
+            if(rosterChanged || hasExplicitWeekRoster(source)) {
+                const reviewed=review.weeks.find(w=>w.after.week===week)?.after.sessions
+                    .flatMap(d=>d.exercises).find(e=>e.shellDayId===day.id&&e.slot===slot);
+                if(!reviewed)refuse('The replacement slot was not included in the reviewed week.');
+                // Keep original authored slots and all prior week cells. The
+                // approved identity belongs only to this unissued week cell.
+                raw.rosterIdentity={schemaVersion:1,legacyId:reviewed.legacyId,exerciseId:reviewed.exerciseId};
+            }
+            staged.nextWeekPrescriptions[key][week] = raw;
         }
     }
     const request = normalizeRequest(staged.nextEngine.request);

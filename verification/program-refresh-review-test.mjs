@@ -174,3 +174,63 @@ for(const owner of [null,{...built.cycle,done:true},{...built.cycle,activeBlock:
     assert.throws(()=>reviewRemainingProgramRefresh({...activeInput,issuance:{...activeIssuance,cycle:owner}}),/active saved cycle/);
 assert.throws(()=>stageRemainingRefreshRevision(activeReview,{...activeInput,issuance:{...activeIssuance,cycle:{...built.cycle,activeBlock:1}}}),/stale/);
 console.log('PASS started active-cycle refresh ownership, preserved earlier prescriptions, and stale transition refusal');
+
+
+// Find an audited, user-edited accessory slot in the existing generated
+// active block. A refresh back to the independently generated roster must
+// keep its completed occurrence and the issued day of the partial week.
+const {EX_BY_ID,nextExerciseIdForShellExercise,captureShellVolumeSnapshot,repairShellVolume,parseStoredData,STORE_VERSION,computeCell}=await import('../modules/engine-api.js');
+const {shellDayForWeek,hasExplicitWeekRoster,weekRosterEditAllowed}=await import('../modules/next-engine/shell-projection.js');
+const {normalizeRequest}=await import('../modules/next-engine/prescription.js');
+const {auditProgram}=await import('../modules/next-engine/arbiter.js');
+const {beginWorkoutProgramSwap,withWorkoutProgramReview}=await import('../modules/session-tools.js');
+const request=normalizeRequest(activeSource.nextEngine.request);
+let editedSource,changedDay,changedSlot,oldId,newId;
+outer:for(const day of activeSource.days)for(let slot=0;slot<day.exercises.length;slot++){
+    const key=day.id+':'+slot,cell=getNextShellCell(activeSource,day,slot,1),prior=EX_BY_ID[day.exercises[slot]];
+    if(!prior||!['hypertrophy_isolation','hypertrophy_compound'].includes(cell.role)||
+        activeSource.ss?.[key]||activeSource.ss?.[day.id+':'+(slot-1)]||cell.tech)continue;
+    for(const alt of EXERCISES.filter(e=>e.part===prior.part&&e.type===prior.type&&!day.exercises.includes(e.id)).slice(0,25)){
+        const canonical=nextExerciseIdForShellExercise(alt);
+        if(!canonical||canonical===activeSource.overrides[key]?.nextExerciseId)continue;
+        const proposal=structuredClone(activeSource),pd=proposal.days.find(d=>d.id===day.id);
+        pd.exercises[slot]=alt.id;
+        proposal.overrides[key]={...proposal.overrides[key],legacyExerciseId:alt.id,nextExerciseId:canonical};
+        let valid=true;
+        for(let week=1;week<=proposal.config.weeks;week++){
+            const snap=captureShellVolumeSnapshot(proposal,week,EXERCISES);
+            if(!snap||snap.missing||auditProgram({...proposal.nextEngine.program,sessions:snap.sessions,
+                events:snap.events,muscleLedger:snap.muscleLedger},request).result!=='pass'){valid=false;break;}
+        }
+        if(valid){editedSource=proposal;changedDay=pd;changedSlot=slot;oldId=alt.id;newId=prior.id;break outer;}
+    }
+}
+assert.ok(editedSource,'fixture requires an independently audited historical accessory edit');
+const editedHistory=completedHistory(editedSource).filter(h=>h.weekIndex===1||h.weekIndex===2&&h.dayId===changedDay.id);
+const editedIssuance={issuedWeeks:[1],issuedSessions:[{weekIndex:2,dayId:changedDay.id}],inProgress:false,cycle:built.cycle};
+const rosterInput={source:editedSource,candidate:activeCandidate,firstWeek:2,history:editedHistory,issuance:editedIssuance,legacyExercises:EXERCISES};
+const editedBefore=JSON.stringify(rosterInput);
+const rosterReview=reviewRemainingProgramRefresh(rosterInput);
+const rosterStage=stageRemainingRefreshRevision(rosterReview,rosterInput);
+assert.equal(JSON.stringify(rosterInput),editedBefore);
+assert.equal(rosterStage.id,editedSource.id);assert.equal(rosterStage.cycleId,built.cycle.id);
+assert.deepEqual(rosterStage.days,editedSource.days);
+assert.deepEqual(rosterStage.overrides,editedSource.overrides);
+assert.deepEqual(rosterStage.nextEngine,editedSource.nextEngine);
+assert.ok(hasExplicitWeekRoster(rosterStage));
+assert.equal(shellDayForWeek(rosterStage,changedDay,1).exercises[changedSlot],oldId);
+assert.equal(shellDayForWeek(rosterStage,changedDay,2).exercises[changedSlot],oldId);
+assert.equal(shellDayForWeek(rosterStage,changedDay,3).exercises[changedSlot],newId);
+assert.equal(computeCell(rosterStage,changedDay,newId,changedSlot,3).sets,
+    getNextShellCell(activeCandidate,activeCandidate.days.find(d=>d.id===changedDay.id),changedSlot,3).sets);
+const restored=parseStoredData(JSON.stringify({v:STORE_VERSION,saved:[rosterStage,...built.blocks.slice(1)],cycles:[built.cycle],history:editedHistory,pinnedId:rosterStage.id}));
+const coldRoster=restored.saved.find(p=>p.id===rosterStage.id);
+assert.equal(shellDayForWeek(coldRoster,changedDay,1).exercises[changedSlot],oldId);
+assert.equal(shellDayForWeek(coldRoster,changedDay,3).exercises[changedSlot],newId);
+assert.deepEqual(restored.history,editedHistory);
+assert.equal(repairShellVolume(coldRoster,EXERCISES).changed,false);
+assert.equal(weekRosterEditAllowed(coldRoster,{...coldRoster,name:'Renamed'}),true);
+assert.equal(weekRosterEditAllowed(coldRoster,{...coldRoster,days:activeCandidate.days}),false);
+assert.equal(beginWorkoutProgramSwap(coldRoster,restored.saved,changedDay.id,oldId,newId),null);
+assert.throws(()=>withWorkoutProgramReview(coldRoster,{programId:coldRoster.id}),/week-specific/);
+console.log('PASS started active-cycle fixed-slot roster refresh, partial-week protection, cold reload and edit/repair fencing');

@@ -49,6 +49,38 @@ assert.throws(()=>reviewFreshCycleRestartSource(built.cycle,{...restartCycleCont
 assert.throws(()=>reviewFreshCycleRestartSource(cycle,{...restartCycleContext,cycles:[cycle]},EXERCISES),/pending-preference/);
 console.log('PASS whole-cycle fresh restart source preflight, exact roadmap and preview ownership');
 
+const {freshCycleRestartGenerationOptions,reviewFreshCycleRestart,stageFreshCycleRestart}=await import('../modules/program-review.js');
+const cycleRestartSaved=structuredClone(built.blocks);
+const restartDay=cycleRestartSaved[0].days[0],restartSlot=restartDay.id+':0';
+const restartRest=getNextShellCell(cycleRestartSaved[0],restartDay,0,1).rest;
+cycleRestartSaved[0].overrides[restartSlot]=markUserPrescriptionOverride(cycleRestartSaved[0].overrides[restartSlot],'rest',restartRest);
+const restartHistory=completedHistory(cycleRestartSaved[0]).slice(0,1);
+const partialCycleContext={...restartCycleContext,saved:cycleRestartSaved,history:restartHistory};
+const partialCycleFrozen=JSON.stringify(partialCycleContext);
+const restartChoices={[cycleRestartSaved[0].id]:[JSON.stringify([restartDay.id,restartDay.exercises[0]])]};
+const restartBuilt=generateNextCycleForShell({...freshCycleRestartGenerationOptions(built.cycle,partialCycleContext,EXERCISES),legacyExercises:EXERCISES,makeId:ids('fresh-cycle-review')});
+const restartReview=reviewFreshCycleRestart(built.cycle,restartBuilt,partialCycleContext,EXERCISES,restartChoices);
+const restartStaged=stageFreshCycleRestart(restartReview,built.cycle,partialCycleContext,EXERCISES,restartChoices);
+assert.equal(restartStaged.cycle.activeBlock,0);
+assert.equal(restartStaged.cycle.startedAt,null);
+assert.notEqual(restartStaged.cycle.id,built.cycle.id);
+assert.equal(restartStaged.cycle.optimizedCopyOf.sourceId,built.cycle.id);
+assert.deepEqual(restartStaged.cycle.blockIds,restartStaged.blocks.map(p=>p.id));
+assert.deepEqual(restartStaged.cycle.blockMeta.map(m=>[m.phase,m.weeks]),built.cycle.blockMeta.map(m=>[m.phase,m.weeks]));
+assert.ok(restartStaged.blocks.every((p,i)=>p.cycleId===restartStaged.cycle.id&&p.cycleIndex===i&&p.optimizedCopyOf.sourceId===cycleRestartSaved[i].id&&!built.cycle.blockIds.includes(p.id)));
+assert.equal(getNextShellCell(restartStaged.blocks[0],restartStaged.blocks[0].days[0],0,1).ownership.rest,'user');
+assert.equal(getNextShellCell(restartStaged.blocks[0],restartStaged.blocks[0].days[0],0,1).rest,restartRest);
+assert.deepEqual(restartStaged.blocks[0].optimizedCopyOf.retainedExerciseKeys,restartChoices[cycleRestartSaved[0].id]);
+assert.equal(restartReview.reviews[0].refresh.firstWeek,1);
+assert.ok(restartReview.reviews[0].loadReferences.length>0);
+assert.equal(JSON.stringify(partialCycleContext),partialCycleFrozen);
+assert.throws(()=>stageFreshCycleRestart(restartReview,built.cycle,{...partialCycleContext,history:[]},EXERCISES,restartChoices));
+assert.throws(()=>stageFreshCycleRestart({...restartReview,candidateCycle:{...restartReview.candidateCycle,name:'unreviewed'}},built.cycle,partialCycleContext,EXERCISES,restartChoices));
+assert.throws(()=>stageFreshCycleRestart(restartReview,built.cycle,{...partialCycleContext,cycles:[built.cycle,restartStaged.cycle]},EXERCISES,restartChoices),/already exists/);
+assert.throws(()=>reviewFreshCycleRestart(built.cycle,{...restartBuilt,blocks:restartBuilt.blocks.slice(1)},partialCycleContext,EXERCISES,restartChoices),/complete unstarted/);
+console.log('PASS actual canonical whole-cycle restart from Week 1 with protected manual target, retained exercise, source loads and atomic staging');
+
+
 
 const issued = {issuedWeeks:[1,2],inProgress:false};
 const history = [{id:'logged-week-2',programId:original.id,weekIndex:2}];

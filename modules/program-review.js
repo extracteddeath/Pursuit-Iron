@@ -263,9 +263,20 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
     const copy={...protectedCopy,name:(source.name||'Program')+' · Optimized copy',
         folder:source.folder,description:source.description,
         optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??source.engineV??null,targetVersion:candidate.engineSourceVersion??null}};
+    const loadReferences=referenceRows(source,copy,context.history);
+    // Store only reviewed identity links, never copied weights or synthetic
+    // history. Runtime resolves the original completed exposure again.
+    copy.optimizedCopyOf.startingReferences=loadReferences.flatMap(row=>{
+        const target=copy.days.find(d=>d.id===row.dayId), prior=source.days.find(d=>d.id===row.sourceDayId);
+        const slot=target?.exercises.indexOf(row.legacyId);
+        const meta=copy.overrides?.[row.dayId+':'+slot];
+        const exerciseId=nextExerciseIdForShellExercise(EX_BY_ID[row.legacyId]);
+        if(!target||!prior||target.label!==prior.label||slot<0||!exerciseId||
+            meta?.legacyExerciseId!==row.legacyId||meta.nextExerciseId!==exerciseId)return [];
+        return [{dayId:row.dayId,sourceDayId:row.sourceDayId,legacyId:row.legacyId,exerciseId,historyEntryId:row.historyEntryId}];
+    });
     return {sourceEvidence:programReviewKey(source),historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
-        generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),
-        loadReferences:referenceRows(source,copy,context.history)};
+        generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),loadReferences};
 }
 
 // Completed-program reuse is an explicit copy, not an in-place refresh or

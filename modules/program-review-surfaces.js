@@ -27,6 +27,7 @@ function RemainingRefreshDetails({refresh}) {
     const value = ex => ex ? `${ex.sets} × ${ex.reps.join('–')} · ${ex.rir.join('–')} RIR · ${ex.restSeconds}s rest${ex.technique ? ' · ' + ex.technique : ''}${ex.progressionStyle ? ' · ' + (PROG_STYLES[ex.progressionStyle] || ex.progressionStyle) : ''}` : 'Not scheduled';
     return _jsxs("div",{className:"wpb-program-change-details",children:[
         _jsx("p",{className:"wpb-program-review-status",children:`Weeks ${refresh.firstWeek}–${refresh.weeks.at(-1)?.before.week} · manual prescriptions protected`}),
+        refresh.preservedDeloadWeek!=null&&_jsx("p",{className:"wpb-type-support-muted",children:`Week ${refresh.preservedDeloadWeek} is your existing deload and stays unchanged.`}),
         ...refresh.weeks.map(week=>_jsxs("details",{className:"wpb-save-review-details",open:week.before.week===refresh.firstWeek,children:[
             _jsx("summary",{children:`Week ${week.before.week} · ${week.before.sets} → ${week.after.sets} sets · ${week.changes.length} exercise changes`}),
             ...week.after.sessions.map(day=>{

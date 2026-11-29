@@ -111,3 +111,17 @@ for(const variant of ['barbell_bench','inc-bb-bench']){
     assert.equal(builtVariant.nextEngine.request.goal.liftFrequency.bench_press,2);
 }
 console.log('PASS explicit flat and incline barbell secondary practice');
+
+// Authored deload remains a distinct, unchanged executable recovery week.
+const deloadConfig={...config,deload:true};
+const deloadSource=generateNextProgramForShell({...options,config:deloadConfig,makeId:ids('deload-source')}).program;
+const deloadCandidate=generateNextProgramForShell({...options,config:deloadConfig,refreshSource:deloadSource,seed:deloadSource.seed,makeId:ids('deload-candidate')}).program;
+const deloadIssuance={issuedWeeks:[],inProgress:false};
+const deloadReview=reviewRemainingProgramRefresh({source:deloadSource,candidate:deloadCandidate,firstWeek:1,history:[],issuance:deloadIssuance,legacyExercises:EXERCISES});
+assert.equal(deloadReview.preservedDeloadWeek,7);
+assert.deepEqual(deloadReview.weeks.map(w=>w.before.week),[1,2,3,4,5,6]);
+const deloadStaged=stageRemainingRefreshRevision(deloadReview,{source:deloadSource,history:[],issuance:deloadIssuance,legacyExercises:EXERCISES});
+for(const k of Object.keys(deloadSource.nextWeekPrescriptions))assert.deepEqual(deloadStaged.nextWeekPrescriptions[k][7],deloadSource.nextWeekPrescriptions[k][7]);
+assert.throws(()=>reviewRemainingProgramRefresh({source:deloadSource,candidate:deloadCandidate,firstWeek:7,history:[],issuance:deloadIssuance,legacyExercises:EXERCISES}));
+assert.throws(()=>reviewRemainingProgramRefresh({source:manual,candidate,firstWeek:3,history:[{programId:manual.id,weekIndex:0}],issuance:issued,legacyExercises:EXERCISES}));
+console.log('PASS preserve authored deload and refuse invalid history week');

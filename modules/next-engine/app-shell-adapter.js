@@ -1,6 +1,6 @@
 import { defaultLoadingInventoryFor, loadingInventoryInUnit } from './loading.js';
 import { validateEngineProgram } from './domain-contracts.js';
-import { NextShellAdapterError, canonicalRepRange, canonicalShellSetCount, clearUserPrescriptionOverride, cloneNextDayPrescriptions, getNextShellCell, markUserPrescriptionOverride, nextExerciseIdForShellExercise, norm, range, remapNextShellRoster, removeNextSlotPrescription, resolveLegacyExercise, resolveLegacyExerciseByIdentity, resolveNextShellExerciseId, shellPrescriptionFieldOwner, shellPrescriptionOwners, snapshotNextShellPrescription, swapNextSlotPrescriptions } from './shell-projection.js';
+import { NextShellAdapterError, canonicalRepRange, canonicalShellSetCount, clearUserPrescriptionOverride, cloneNextDayPrescriptions, getNextShellCell, markUserPrescriptionOverride, nextExerciseIdForShellExercise, norm, range, remapNextShellRoster, removeNextSlotPrescription, resolveLegacyExercise, resolveLegacyExerciseByIdentity, resolveNextShellExerciseId, shellPrescriptionFieldOwner, shellPrescriptionOwners, snapshotNextShellPrescription, snapshotIssuedShellRoster, swapNextSlotPrescriptions } from './shell-projection.js';
 import { firstPassingCapacityProgram, alternateSeedCandidates } from './capacity-generation.js';
 import { generateProgram } from './generate.js';
 import { EXERCISE_MAP } from './exercise-db.js';
@@ -307,7 +307,7 @@ export { clearUserPrescriptionOverride };
 export { getNextShellCell };
 // A completed exposure owns its historical target. Later plan edits must not rewrite the question
 // that the lifter was asked to complete; this snapshot is history, never a current-plan override.
-export { snapshotNextShellPrescription };
+export { snapshotNextShellPrescription, snapshotIssuedShellRoster };
 export { cloneNextDayPrescriptions };
 export { swapNextSlotPrescriptions };
 export { removeNextSlotPrescription };

@@ -44,6 +44,11 @@ jobs:
           node scripts/verify-release.mjs
       - name: Verify all UI integration source contracts
         run: node scripts/verify-engine-contracts.mjs integration
+      - name: Verify refresh candidate measured history and automatic coaching rollover
+        if: ${{ github.event.pull_request.number == 1215 }}
+        run: |
+          node verification/m225-history-provenance-test.mjs
+          node verification/r18-auto-coach-preference-rollover-test.mjs
       - name: Validate web exercise variant facets and complete-picker pagination
         run: node verification/b1012-exercise-variant-browse-test.mjs
 

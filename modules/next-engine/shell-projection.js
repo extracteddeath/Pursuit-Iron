@@ -383,6 +383,18 @@ function snapshotNextShellPrescription(program, day, slotIndex, legacyExercise, 
         ...(cell.effortProfile === 'progressive_rir_v1' ? {effortProfile:cell.effortProfile} : {}) };
 }
 
+// Persist the issued day independently of the bounded program undo journal.
+// The existing prescription snapshot is the sole authority for each slot.
+function snapshotIssuedShellRoster(program, day, weekIndex, legacyById) {
+    if(program?.engineSource!=='pursuit-next'||!day?.id||!Number.isInteger(weekIndex)||weekIndex<1)return undefined;
+    const projected=shellDayForWeek(program,day,weekIndex);
+    const slots=projected.exercises.map((legacyId,slot)=>({
+        legacyId,prescription:snapshotNextShellPrescription(program,projected,slot,legacyById[legacyId],weekIndex)
+    }));
+    if(!slots.length||slots.some(s=>!s.prescription))return undefined;
+    return {schemaVersion:1,programId:program.id,dayId:day.id,weekIndex,slots};
+}
+
 function cloneNextDayPrescriptions(store, fromDayId, toDayId) {
     if (!store)
         return store;
@@ -434,4 +446,4 @@ class NextShellAdapterError extends Error {
     constructor(code, message, recovery) { super(message); this.name = 'NextShellAdapterError'; this.code = code; this.recovery = recovery; }
 }
 
-export { exerciseAt, shellDayForWeek, styleFor, engineWeekOneStyles, EXPLICIT_EXERCISE_ALIASES, NextShellAdapterError, SHELL_PRESCRIPTION_FIELDS, canonicalRepRange, canonicalShellSetCount, clearUserPrescriptionOverride, cloneNextDayPrescriptions, getNextShellCell, hasOwn, immutableEngineSetCount, markUserPrescriptionOverride, nextExerciseIdForShellExercise, norm, overrideKeyForField, primaryPart, range, remapNextShellRoster, removeNextSlotPrescription, resolveLegacyExercise, resolveLegacyExerciseByIdentity, resolveNextShellExerciseId, shellPrescriptionFieldOwner, shellPrescriptionOwners, shellRange, snapshotNextShellPrescription, swapNextSlotPrescriptions };
+export { exerciseAt, shellDayForWeek, snapshotIssuedShellRoster, styleFor, engineWeekOneStyles, EXPLICIT_EXERCISE_ALIASES, NextShellAdapterError, SHELL_PRESCRIPTION_FIELDS, canonicalRepRange, canonicalShellSetCount, clearUserPrescriptionOverride, cloneNextDayPrescriptions, getNextShellCell, hasOwn, immutableEngineSetCount, markUserPrescriptionOverride, nextExerciseIdForShellExercise, norm, overrideKeyForField, primaryPart, range, remapNextShellRoster, removeNextSlotPrescription, resolveLegacyExercise, resolveLegacyExerciseByIdentity, resolveNextShellExerciseId, shellPrescriptionFieldOwner, shellPrescriptionOwners, shellRange, snapshotNextShellPrescription, swapNextSlotPrescriptions };

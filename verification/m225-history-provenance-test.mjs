@@ -349,3 +349,19 @@ assert.equal(pairedAnalysis.workouts[0].performedSets[0].exerciseId,evenReceipt.
 assert.equal(nextWorkoutSuggestionForShell(paired,[pairedEntry],EXERCISES,pairedDay,0,2,'lb').last,pairedEntry.perf[alternate]);
 assert.equal(pairedDay.exercises[0],id);
 console.log('PASS week-specific alternating roster across projection, receipt, volume, history and suggestion');
+
+// A saved issued roster outlives the ordinary program revision journal.
+const {snapshotIssuedShellRoster}=await import('../modules/next-engine/shell-projection.js');
+const issuedRoster=snapshotIssuedShellRoster(paired,pairedDay,2,EX_BY_ID);
+assert.equal(issuedRoster.slots[0].legacyId,alternate);
+const revised=structuredClone(paired);
+delete revised.pairs;
+const archivedEntry=JSON.parse(JSON.stringify({...pairedEntry,issuedRoster}));
+const archiveBefore=JSON.stringify(archivedEntry);
+const replayed=analyzeShellHistoryForNextEngine(revised,[archivedEntry],EXERCISES);
+assert.equal(replayed.workouts.length,1);
+assert.equal(replayed.workouts[0].performedSets[0].exerciseId,evenReceipt.exerciseId);
+assert.equal(JSON.stringify(archivedEntry),archiveBefore);
+assert.equal(analyzeShellHistoryForNextEngine(revised,[{...archivedEntry,issuedRoster:{...issuedRoster,weekIndex:3}}],EXERCISES).workouts.length,0);
+assert.equal(analyzeShellHistoryForNextEngine(revised,[pairedEntry],EXERCISES).workouts.length,0);
+console.log('PASS durable issued roster reconstruction after a saved roster revision and cold JSON reload');

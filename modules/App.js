@@ -58,7 +58,7 @@ import {
     historyDayIndex, historyForProgram, earlierPassIds, homeProgramGroups, INVENTORY_KEYS, isAssistedEx, isBarLike,
     isMachineLike, isRuntimeProgram, isStretchFocus, isWorkSet, landmarkFor, lastDayPerf, lastSetEffort,
     lengthUnitFor, liftBests, linearInc, liveCoachForContext, liveEffortFeedback, loadableAtOrBelow,
-    loadingInventoryInUnit, loadStep, loggedSubVolume, loggedVolume, loggedWorkoutPerformance, makeMyoMini,
+    loadingInventoryInUnit, loadStep, loggedSubVolume, loggedVolume, loggedWorkoutPerformance, snapshotIssuedShellRoster, makeMyoMini,
     markUserPrescriptionOverride, mavFor, mergedSetCount, mergeSessionData, mergeStandaloneIntoGeneratedCycle,
     mergeStores, prepareCycleRolloverRecords, autoCoachAdvanceSource, movePattern, MRV_GRAIN, muscleRecovery, MYO_MINI_SETS, newGymId,
     EXERCISE_MAP as NEXT_EXERCISE_MAP, nextCycleTemplatesForShell, nextDueDayId, nextEngineStyleFor,
@@ -11198,6 +11198,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
     // recomputed every render and turns truthy as soon as this session starts autosaving itself, so it
     // cannot be used later to answer the question it answers here.
     const resumedRef = useRef(!!liveMatch);
+    const [issuedRoster] = useState(()=>liveMatch ? liveMatch.issuedRoster : snapshotIssuedShellRoster(program,day,weekIndex,EX_BY_ID));
     const [fbPump, setFbPump] = useState(liveMatch?.fbPump || {}); // part -> "flat" | "good" | "huge"
     const [fbSore, setFbSore] = useState(liveMatch?.fbSore || {}); // part -> "sore" | "ontime" | "fresh"
     // Derived numeric per-muscle volume nudge the engine consumes (−1/0/+1), from the two RP axes.
@@ -11320,7 +11321,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
             return false;
         try {
             if (!appStorageOwnership.writable()) throw new Error('Another window owns device storage.');
-            localStorage.setItem(LIVE_KEY, JSON.stringify({ schemaVersion: 2, programId: program.id, dayId: day.id, weekIndex, dayExSig, gymId:sessionGymId, startedAt: startRef.current, elapsedMs: runElapsedMs(), savedAt: Date.now(), data, readiness, injuryReports, sessionProgressions, sessionProgressionOrigins, sessionLengthPlan: day.sessionLengthPlan, sessionNote, sessionNoteRepeat, exIdx, focusPin, fbPump, fbSore, runPaused, restEndMs: restEndRef.current, restSource: restSourceRef.current, restMax, restPaused: paused, restRemain: paused ? rest : 0, sessionId: sessionIdRef.current }));
+            localStorage.setItem(LIVE_KEY, JSON.stringify({ schemaVersion: 2, programId: program.id, dayId: day.id, weekIndex, dayExSig, gymId:sessionGymId, startedAt: startRef.current, elapsedMs: runElapsedMs(), savedAt: Date.now(), data, readiness, injuryReports, sessionProgressions, sessionProgressionOrigins, sessionLengthPlan: day.sessionLengthPlan, issuedRoster, sessionNote, sessionNoteRepeat, exIdx, focusPin, fbPump, fbSore, runPaused, restEndMs: restEndRef.current, restSource: restSourceRef.current, restMax, restPaused: paused, restRemain: paused ? rest : 0, sessionId: sessionIdRef.current }));
             setSaveError(false);
             return true;
         }
@@ -12425,6 +12426,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
                 engineV: program.engineV || 1, // which engine issued this session's prescriptions
                 weekIndex, // the block week this session belongs to — lets the program view mark a day done
                 sessionLengthPlan: day.sessionLengthPlan,
+                issuedRoster,
                 timeLimited: day.sessionLengthPlan?.changed || undefined,
                 prescriptionEdited: day.sessionLengthPlan?.changed || undefined,
                 setsDone: doneSets, totalSets, volume: Math.round(volume), unit,

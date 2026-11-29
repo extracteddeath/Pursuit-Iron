@@ -93,8 +93,8 @@ function resolveNextExerciseId(program, day, slot, sourceSession, legacyMap) {
     const catalog = [...EXERCISE_MAP.values()].find(def => norm(def.name) === nameKey);
     return catalog?.id ?? null;
 }
-function historicalShellCell(program, day, slot, week, perf, exerciseId) {
-    const current = getNextShellCell(program, day, slot, week);
+function historicalShellCell(program, day, slot, week, perf, exerciseId, issuedCell = null) {
+    const current = issuedCell ?? getNextShellCell(program, day, slot, week);
     const saved = perf?.prescription;
     if (!historyExerciseMatches(perf,exerciseId)) return null;
     if (!current || saved?.schemaVersion !== 1)
@@ -122,7 +122,15 @@ function plannedSessionForEntry(program, entry, legacyExercises, unit, context) 
         return null;
     const { dayIndex } = found;
     const week = Math.max(1, Math.round(Number(entry.weekIndex) || 1));
-    const day = shellDayForWeek(program,found.day,week);
+    const issued=entry.issuedRoster;
+    // Invalid explicit provenance never falls back to the current roster.
+    if(issued!=null&&(issued.schemaVersion!==1||issued.programId!==program.id||issued.dayId!==found.day.id||
+        issued.weekIndex!==entry.weekIndex||!Array.isArray(issued.slots)||!issued.slots.length||
+        issued.slots.some(row=>typeof row?.legacyId!=='string'||row.prescription?.schemaVersion!==1||
+            !EXERCISE_MAP.has(row.prescription.exerciseId)||!canonicalRepRange(row.prescription.reps)||
+            !Number.isInteger(row.prescription.sets)||row.prescription.sets<1||row.prescription.sets>20||
+            !rangeOf(row.prescription.rir,null)||row.prescription.rest==null||!Number.isFinite(Number(row.prescription.rest)))))return null;
+    const day = issued ? {...found.day,exercises:issued.slots.map(row=>row.legacyId)} : shellDayForWeek(program,found.day,week);
     const sourceSession = snap.program.sessions[dayIndex];
     if (!sourceSession)
         return null;
@@ -136,16 +144,17 @@ function plannedSessionForEntry(program, entry, legacyExercises, unit, context) 
             && !entry.perf?.[legacyId]) continue;
         if (!legacyId)
             continue;
-        const nextId = resolveNextExerciseId(program, day, slot, sourceSession, legacyMap);
+        const issuedCell=issued?.slots[slot]?.prescription??null;
+        const nextId = issuedCell?.exerciseId ?? resolveNextExerciseId(program, day, slot, sourceSession, legacyMap);
         if (!nextId)
             continue;
         const fallbackWeek = Math.max(...Object.keys(program?.nextWeekPrescriptions?.[`${day.id}:${slot}`] ?? {}).map(Number).filter(Number.isFinite), 1);
-        const cell = historicalShellCell(program, day, slot, week, entry.perf?.[legacyId], nextId)
-            ?? historicalShellCell(program, day, slot, fallbackWeek, entry.perf?.[legacyId], nextId);
+        const cell = historicalShellCell(program, day, slot, week, entry.perf?.[legacyId], nextId,issuedCell)
+            ?? (issued ? null : historicalShellCell(program, day, slot, fallbackWeek, entry.perf?.[legacyId], nextId));
         const repBounds = canonicalRepRange(cell?.reps);
         if (!cell || !repBounds)
             continue;
-        const sourceEx = sourceSession.exercises.find(ex => ex.exerciseId === nextId) ?? sourceSession.exercises[slot];
+        const sourceEx = sourceSession.exercises.find(ex => ex.exerciseId === nextId) ?? (issued ? undefined : sourceSession.exercises[slot]);
         const legacy = legacyMap.get(legacyId);
         // The persisted map is keyed by exercise ID: repeated planned slots cannot
         // consume its single performance entry more than once during adaptation.
@@ -192,7 +201,7 @@ function plannedSessionForEntry(program, entry, legacyExercises, unit, context) 
     }
     if (!exercises.length)
         return null;
-    return { session: { ...sourceSession, id: String(day.id), name: String(day.label || sourceSession.name), intent: String(day.focus || day.type || sourceSession.intent), exercises }, legacyIds };
+    return { session: { ...sourceSession, id: String(day.id), name: String(day.label || sourceSession.name), intent: String(day.focus || day.type || sourceSession.intent), exercises }, legacyIds, dayExercises:day.exercises };
 }
 function workoutFromEntry(program, entry, legacyExercises, unit, context) {
     if (!validHistoryDate(entry)) return null;
@@ -205,8 +214,7 @@ function workoutFromEntry(program, entry, legacyExercises, unit, context) {
         return null;
     const performed = [];
     const ignored = [];
-    const executedDay=shellDayForWeek(program,found.day,entry.weekIndex);
-    const repeatedIds = new Set((executedDay.exercises ?? []).filter((id, index, all) => all.indexOf(id) !== index));
+    const repeatedIds = new Set(planned.dayExercises.filter((id, index, all) => all.indexOf(id) !== index));
     planned.legacyIds.forEach((legacyId, slot) => {
         const ex = planned.session.exercises[slot];
         const perf = entry.perf?.[legacyId];

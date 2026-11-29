@@ -463,6 +463,28 @@ console.log('PASS current-version no-op and explicit version-only upgrade detect
     assert.equal(validIssuedRoster(cold,forged,day.id),false);
     console.log('PASS exact saved custom movement projection, issued receipt, cold physical history and unknown identity refusal');
 
+    const {savedCustomCatalogBlockReason}=await import('../modules/program-review.js');
+    const {reviewCompatibleProgramOptimization}=await import('../modules/next-engine/program-refresh-review.js');
+    // Names are not identity. This fixture may have an alias name in the
+    // built-in engine catalog; an exact custom shell definition must agree.
+    const registered={...customLegacy,name:customDef.name};
+    const registeredCatalog=[...EXERCISES,registered];
+    assert.equal(savedCustomCatalogBlockReason(cold,registeredCatalog),'');
+    assert.ok(savedCustomCatalogBlockReason(cold,EXERCISES));
+    assert.ok(savedCustomCatalogBlockReason(cold,[...EXERCISES,{...registered,name:'Changed catalog name'}]));
+    const replacement={...structuredClone(original),id:'custom-roster-optimization-candidate'};
+    replacement.nextEngine.request.customExercises=[customDef];
+    const requestInput={source:cold,candidate:replacement,firstWeek:1,history:[],
+        issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises:registeredCatalog};
+    assert.throws(()=>reviewRemainingProgramRefresh(requestInput),/removes a saved custom exercise/);
+    const protectedOptimization=reviewCompatibleProgramOptimization(requestInput);
+    assert.equal(protectedOptimization.layoutConstrained,true);
+    for(let week=1;week<=cold.config.weeks;week++)
+        assert.equal(shellDayForWeek(protectedOptimization.staged,protectedOptimization.staged.days[0],week).exercises[slot],customId);
+    assert.deepEqual(protectedOptimization.staged.nextEngine.request.customExercises,[customDef]);
+    console.log('PASS exact registered catalog eligibility and layout-constrained optimization retains actual custom movement');
+
+
 }
 
 

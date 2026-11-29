@@ -452,11 +452,20 @@ console.log('PASS durable explicit week-cell identity across cold projection, re
 const {sessionPrescriptionRows,summarizeSession,daysInWeek,programPrescriptionIssues}=await import('../modules/engine-api.js');
 const {weekRosterSlotCount,getNextShellCell}=await import('../modules/next-engine/shell-projection.js');
 const resized=structuredClone(explicitReload),rd=resized.days[0];
-const originalCount=rd.exercises.length;
-assert.equal(originalCount,1);
+// Isolate a one-slot authored session deliberately; the generated fixture
+// above contains multiple exercises. Leave the original fixture intact.
+const generatedRoster=explicitReload.days[0].exercises.slice();
+assert.ok(generatedRoster.length>1);
+assert.equal(generatedRoster[0],id);
+rd.exercises=[id];
+rd.primaryIndex=0;
+const authoredBefore=JSON.stringify(resized.days);
 resized.nextWeekPrescriptions[explicitSlot][2].rosterLength=2;
-resized.nextWeekPrescriptions[rd.id+':1']={2:{...structuredClone(resized.nextWeekPrescriptions[explicitSlot][2]),rosterLength:undefined,
-    rosterIdentity:{schemaVersion:1,legacyId:id,exerciseId:oddReceipt.exerciseId}}};
+const appendedKey=rd.id+':1';
+const addedCell=structuredClone(resized.nextWeekPrescriptions[explicitSlot][2]);
+delete addedCell.rosterLength;
+addedCell.rosterIdentity={schemaVersion:1,legacyId:id,exerciseId:oddReceipt.exerciseId};
+resized.nextWeekPrescriptions[appendedKey]={...resized.nextWeekPrescriptions[appendedKey],2:addedCell};
 const coldResized=JSON.parse(JSON.stringify(resized));
 assert.equal(weekRosterSlotCount(coldResized,rd,2),2);
 assert.deepEqual(shellDayForWeek(coldResized,rd,2).exercises,[alternate,id]);
@@ -475,4 +484,6 @@ assert.equal(weekRosterSlotCount(coldResized,rd,2),null);
 assert.equal(snapshotIssuedShellRoster(coldResized,rd,2,EX_BY_ID),undefined);
 assert.equal(captureShellVolumeSnapshot(coldResized,2,EXERCISES,rd.id).missing,true);
 assert.equal(programPrescriptionIssues(coldResized,rd,2)[0].code,'invalid_roster');
+assert.equal(JSON.stringify(coldResized.days),authoredBefore);
+assert.deepEqual(explicitReload.days[0].exercises,generatedRoster);
 console.log('PASS variable-length weekly projection across summary, calendar, receipt and volume; incomplete roster fails closed');

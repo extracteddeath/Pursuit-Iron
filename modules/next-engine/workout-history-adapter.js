@@ -137,7 +137,7 @@ function validIssuedRir(value) {
 }
 // Use exactly the same archived-roster boundary for analysis and load
 // references. A rejected history entry must not supply a fallback weight.
-function validIssuedRoster(program, entry, dayId) {
+export function validIssuedRoster(program, entry, dayId) {
     const issued=entry.issuedRoster;
     return !!issued && issued.schemaVersion===1 && issued.programId===program.id &&
         entry.programId===program.id && issued.dayId===dayId &&

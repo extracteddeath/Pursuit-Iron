@@ -219,12 +219,13 @@ async function backupContracts(browser, url, width, theme) {
         try {
             await page.waitForFunction(() => !document.querySelector('.wpb-backup textarea'), { timeout: 5000 });
         } catch (error) {
-            console.error('BACKUP_CLOSE_STATE', JSON.stringify(await page.evaluate(() => ({
+            const closeState = await page.evaluate(() => ({
                 trace: window.backupActionTrace, busy: document.querySelector('.wpb-backup')?.getAttribute('aria-busy'),
                 buttons: [...document.querySelectorAll('.wpb-backup button')].map(el => ({ label: el.textContent.trim(), disabled: el.disabled })),
                 active: document.activeElement?.tagName, fontSize: getComputedStyle(document.documentElement).fontSize,
                 page: document.querySelector('.wpb-tab[aria-current="page"]')?.getAttribute('aria-label')
-            })))));
+            }));
+            console.error('BACKUP_CLOSE_STATE', JSON.stringify(closeState));
             throw error;
         }
         assert.equal(await page.$eval('.wpb-backup', el => el.getAttribute('aria-busy')), 'false', 'Done returns to idle backup actions after text reflow');

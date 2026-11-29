@@ -687,8 +687,8 @@ try{
  // Production mobile journey for the anonymized legacy first-block cycle.
  // Use the same fixture as the source contract, and the real generation,
  // review, persistence and earlier-layout UI rather than an injected result.
- const {legacyCustomCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
- const legacyFixture=legacyCustomCycleFixture();
+ const {defectiveLegacyCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+ const legacyFixture=defectiveLegacyCycleFixture();
  const legacyId=legacyFixture.source.id;
  const legacyCycleContext=await browser.createBrowserContext();
  page=await legacyCycleContext.newPage();
@@ -737,6 +737,14 @@ try{
  assert.equal(legacyAfter.cycles[0].blockMeta[0].weeks,10);
  assert.equal(legacyAfter.cycles[0].nextEngineCycle.plannedBlocks[0].weeks,10);
  assert.equal(legacyMigrated.nextEngine.legacyMeasuredHistory.occurrences.length,41);
+ const {shellDayForWeek}=await import('../modules/next-engine/shell-projection.js');
+ const upper=legacyFixture.source.days[0],pull=legacyFixture.source.days[3];
+ assert.deepEqual(shellDayForWeek(legacyMigrated,upper,9).exercises,upper.exercises);
+ const repairedPull=shellDayForWeek(legacyMigrated,pull,9);
+ assert.ok(repairedPull.exercises.includes('reverse-curl')&&!repairedPull.exercises.includes('hammer'));
+ assert.equal(getNextShellCell(legacyMigrated,pull,repairedPull.exercises.indexOf('reverse-curl'),9).ownership.sets,'user');
+ assert.equal(shellDayForWeek(legacyMigrated,upper,10).exercises.filter(id=>['cable-lat-raise','seated-db-lat-raise'].includes(id)).length,1);
+ assert.deepEqual(shellDayForWeek(legacyMigrated,upper,11).exercises,upper.exercises);
  assert.deepEqual(legacyAfter.history,legacyBefore.history);
  assert.deepEqual(legacyAfter.perf,legacyBefore.perf);
  assert.equal(legacyAfter.saved.length,legacyBefore.saved.length);

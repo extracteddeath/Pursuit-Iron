@@ -1303,3 +1303,36 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.match(legacyOptimizationCopyBlockReason(missingManual,{...ctx,saved:[missingManual]}),/manually owned target has no explicit saved value/);
     console.log('PASS compatible linked legacy migration review, same owner/calendar, actual remaining audit, measured history fence and atomic owner undo/redo');
 }
+
+
+// Full synthetic reproduction of the reported mixed-epoch shape: actual
+// five-day topology, stale 1-day/6-week metadata, 41 old measurements, a
+// partial ninth week, explicit manual vs engine ownership, and later slots.
+{
+    const {legacyCustomCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+    const {reviewLinkedLegacyOptimization,stageLinkedCycleRevisionRestore}=await import('../modules/program-review.js');
+    const {computeCell,nextSessionCursor}=await import('../modules/engine-api.js');
+    const {source,owner,future,history,candidate,manual,automatic}=legacyCustomCycleFixture();
+    const ctx={saved:[source,...future],cycles:[owner],history,drafts:{},inProgress:false};
+    const frozen=JSON.stringify(ctx);
+    assert.equal(legacyOptimizationCopyBlockReason(source,ctx),'');
+    const reviewed=reviewLinkedLegacyOptimization(source,candidate,ctx),migrated=JSON.parse(JSON.stringify(reviewed.candidate));
+    assert.equal(migrated.config.days,5);assert.equal(migrated.config.split,'ulppl');
+    assert.equal(migrated.config.weeks,10);assert.equal(reviewed.cycleCandidate.blockMeta[0].weeks,10);
+    assert.equal(reviewed.cycleCandidate.nextEngineCycle.plannedBlocks[0].weeks,10);
+    assert.deepEqual(migrated.days,source.days);assert.deepEqual(migrated.schedule,source.schedule);
+    assert.deepEqual(migrated.exLoadInc,source.exLoadInc);
+    assert.equal(migrated.nextEngine.legacyMeasuredHistory.occurrences.length,41);
+    assert.deepEqual(nextSessionCursor(migrated,history),nextSessionCursor(source,history));
+    const get=(p,key,w)=>{const [id,slot]=key.split(':');const day=p.days.find(d=>d.id===id);return computeCell(p,day,day.exercises[Number(slot)],Number(slot),w);};
+    for(const week of [1,8,9,10]){
+        assert.equal(get(migrated,manual.key,week).sets,get(source,manual.key,week).sets);
+        assert.equal(get(migrated,manual.key,week).ownership.sets,'user');
+        assert.equal(get(migrated,manual.key,week).ownership.rest,'user');
+        assert.equal(get(migrated,automatic.key,week).ownership.sets,'engine');
+    }
+    assert.deepEqual(reviewed.cycleCandidate.blockMeta.slice(1),owner.blockMeta.slice(1));
+    assert.deepEqual(stageLinkedCycleRevisionRestore(migrated,migrated.layoutHistory,[reviewed.cycleCandidate]).cycles,[owner]);
+    assert.equal(JSON.stringify(ctx),frozen);
+    console.log('PASS synthetic 10-week five-day linked legacy cycle, 41 measured occurrences, ownership, duration repair and protected cycle undo');
+}

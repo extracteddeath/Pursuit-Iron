@@ -92,7 +92,7 @@ import {
 import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_SETUP_DRAFT_KEY } from './cycle-setup-drafts.js';
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
-import { reviewProgramChanges, programReviewKey, withProgramRevision, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
+import { reviewProgramChanges, programReviewKey, withProgramRevision, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
 const __APP_VERSION__='4.0.0'; const __BUILD__='1062';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
@@ -20512,7 +20512,8 @@ function App() {
             if(owner.blockIds?.[source.cycleIndex]!==source.id||owner.blockMeta?.[source.cycleIndex]?.id!==source.id||owner.blockMeta[source.cycleIndex].preview!==true||source.nextEngine?.cycleTemplate?.preview!==true||history.some(h=>h.programId===source.id))return 'Future forecast ownership or issuance cannot be verified.';
         }
         const request=source.nextEngine?.request;
-        if(!request || Object.keys(request.customExercises??{}).length) return 'Missing supported generation request or custom catalog entries; protected migration required.';
+        if(!request) return 'Missing supported generation request; protected migration required.';
+        if(Object.keys(request.customExercises??{}).length)return savedCustomCatalogBlockReason(source,EXERCISES);
         return '';
     };
     const prepareOptimization = async source => {

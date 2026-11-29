@@ -998,7 +998,7 @@ export function autoCoachNextRoundSettings(cycle) {
         throw new NextShellAdapterError('NEXT_AUTO_COACH_SETTINGS','This is not an Auto Coach cycle.');
     const cfg = snap.baseConfig;
     return clone(snap.pendingPreferences ?? {
-        goal:cfg.goal, days:Number(cfg.days), split:cfg.split, session:cfg.session,
+        goal:cfg.goal, days:Number(cfg.days), split:snap.autoCoach.splitPreference ?? cfg.split, session:cfg.session,
         focus:cfg.focus ?? (cfg.focusList ?? []).reduce((out,k)=>({...out,[k]:(out[k]??0)+1}),{}), reduce:cfg.reduce ?? [], strengthPreferences:cfg.strengthPreferences ?? null,
         adaptTrainingSplit:!!snap.adaptTrainingSplit
     });
@@ -1098,7 +1098,10 @@ function buildAutoCoachCycle(options, continuation = null) {
     const built = generateCycleCore({...options,...plan,config,adaptBetweenBlocks:true,
         adaptTrainingSplit:options.adaptTrainingSplit===true,selectEntrySplit,autoCoachMode:true},continuation);
     built.cycle.onComplete='loop';
-    built.cycle.nextEngineCycle.autoCoach={version:1,round,goal:config.goal};
+    // The realized split remains concrete in baseConfig and every issued
+    // block. Preserve the athlete's entry-split preference separately so
+    // another round can optimize again without changing a live schedule.
+    built.cycle.nextEngineCycle.autoCoach={version:1,round,goal:config.goal,splitPreference:selectEntrySplit?'auto':config.split};
     if(continuation) built.cycle.continuedFrom=continuation.cycle.id;
     return built;
 }
@@ -1640,6 +1643,10 @@ export function advanceNextCycleForShell(options) {
                 baseConfig:config,baseRequest:request,adaptTrainingSplit:settings.adaptTrainingSplit}};
         }
         const repeat=repeatCycleOptions(successorSource);
+        // A newly consented edit wins; otherwise carry the original entry
+        // policy across rounds. Older saves safely retain their concrete split.
+        repeat.config.split=cycle.nextEngineCycle.pendingPreferences?.split
+            ?? cycle.nextEngineCycle.autoCoach.splitPreference ?? repeat.config.split;
         const continued=buildAutoCoachCycle({...repeat,templateId:'auto_coach',legacyExercises:options.legacyExercises,
             makeId:options.makeId,seed:((Math.imul(cycle.seed??1,1664525)+1013904223)>>>0)||1}, {cycle:successorSource,current,analysis});
         const occupied=new Set([cycle.id,...cycle.blockIds,...options.history.map(e=>e.programId)]);

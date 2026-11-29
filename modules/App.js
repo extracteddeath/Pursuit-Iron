@@ -92,7 +92,7 @@ import {
 import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_SETUP_DRAFT_KEY } from './cycle-setup-drafts.js';
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
-import { reviewProgramChanges, programReviewKey, withProgramRevision, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy } from './program-review.js';
+import { reviewProgramChanges, programReviewKey, withProgramRevision, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
 const __APP_VERSION__='4.0.0'; const __BUILD__='1062';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
@@ -20539,6 +20539,7 @@ function App() {
         try {
             if(!program || !sameProgramContent(program,saved.find(p=>p.id===program.id)))
                 throw new Error('Save your current program before refreshing its remaining workouts.');
+            if(completedOptimizationSource(program,{history,cycles})){openOptimizationScope([program.id]);return;}
             const review=await prepareOptimization(program);
             stageProgramReview(review.noChange?{...review,readOnly:true,readOnlyReason:'Already optimized for this programming version and remaining schedule.'}:review);
         }catch(error){if(error?.name!=='AbortError')setAppToast({msg:String(error?.message||'Could not review the refresh. Nothing changed.')});}
@@ -20546,7 +20547,7 @@ function App() {
     const legacyCopyContext = () => {
         let inProgress=true;
         try{inProgress=!!JSON.parse(localStorage.getItem(LIVE_KEY)||'null')||!!liveSession;}catch{}
-        return {history,saved:withLegacy(saved,'saved'),drafts,inProgress};
+        return {history,cycles,saved:withLegacy(saved,'saved'),drafts,inProgress};
     };
     const prepareLegacyOptimization = async source => {
         const context=legacyCopyContext(),blocked=legacyOptimizationCopyBlockReason(source,context);
@@ -20555,11 +20556,24 @@ function App() {
         const copyReview=reviewLegacyOptimizationCopy(source,result.program,context);
         return {copyReview,targetVersion:result.program.engineSourceVersion,message:'Creates a separate, unstarted optimized copy. The archived plan and all workout records stay unchanged. Your active program will not switch.'};
     };
+    const prepareCompletedOptimization = async source => {
+        const context=legacyCopyContext(),blocked=completedOptimizationCopyBlockReason(source,context);
+        if(blocked)throw new Error(blocked);
+        const request=source.nextEngine.request;
+        const config={...source.config,...(request.equipment?.loading?{loadingInventory:request.equipment.loading}:{})};
+        const result=await runGeneration('program',{config,refreshSource:source,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Reviewing a completed program copy');
+        const copyReview=reviewCompletedOptimizationCopy(source,result.program,context,EXERCISES);
+        return {copyReview,targetVersion:result.program.engineSourceVersion,message:'Creates a separate, unstarted optimized copy. Completed training stays with the original program and cycle. Review starting loads before training; the copy is not automatically activated.'};
+    };
     const openOptimizationScope = ids => {
         const all=[...saved,...(legacyStore.saved??[]).filter(p=>!saved.some(s=>s.id===p.id))];
         const wanted=new Set(ids??all.map(p=>p.id));
-        const items=all.filter(p=>wanted.has(p.id)).map(p=>({id:p.id,name:p.name||'Untitled program',
-            version:programmingVersionFor(p)??p.engineV??null, archived:!saved.some(s=>s.id===p.id), reason:saved.some(s=>s.id===p.id)?optimizationBlockReason(p):legacyOptimizationCopyBlockReason(p,legacyCopyContext())}));
+        const items=all.filter(p=>wanted.has(p.id)).map(p=>{
+            const archived=!saved.some(s=>s.id===p.id),completed=!archived&&completedOptimizationSource(p,{history,cycles});
+            const completedCopy=completed&&ids?.length===1;
+            const reason=completedCopy?completedOptimizationCopyBlockReason(p,legacyCopyContext()):completed?'Completed training is protected. Open this program individually to review an optimized copy.':archived?legacyOptimizationCopyBlockReason(p,legacyCopyContext()):optimizationBlockReason(p);
+            return {id:p.id,name:p.name||'Untitled program',version:programmingVersionFor(p)??p.engineV??null,archived,completedCopy,reason};
+        });
         setOptimizationScope({items,phase:'choose'});
     };
     const previewOptimizationScope = async () => {
@@ -20572,7 +20586,7 @@ function App() {
                 if(item.reason){items.push(item);continue;}
                 try{
                     const source=(item.archived?legacyStore.saved:saved).find(p=>p.id===item.id);
-                    const review=item.archived?await prepareLegacyOptimization(source):await prepareOptimization(source);
+                    const review=item.completedCopy?await prepareCompletedOptimization(source):item.archived?await prepareLegacyOptimization(source):await prepareOptimization(source);
                     items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?'Already optimized for this programming version and remaining schedule.':''});
                 }catch(error){
                     if(error?.name==='AbortError')throw error;
@@ -20592,6 +20606,14 @@ function App() {
         try{
             const replacements=new Map(),copies=[];
             for(const item of eligible){
+                if(item.completedCopy&&item.review.copyReview){
+                    const source=saved.find(p=>p.id===item.id),context=legacyCopyContext(),review=item.review.copyReview;
+                    if(programReviewKey(source)!==review.sourceEvidence||programReviewKey(context.cycles.find(c=>c.id===source?.cycleId)??null)!==review.ownerEvidence||programReviewKey(context.history.filter(h=>h.programId===item.id))!==review.historyEvidence)throw new Error('The completed source or its history changed. Review again.');
+                    const fresh=reviewCompletedOptimizationCopy(source,review.generationCandidate,context,EXERCISES);
+                    if(programReviewKey(fresh.candidate)!==programReviewKey(review.candidate)||copies.some(p=>p.id===fresh.candidate.id))throw new Error('The copy changed. Review again.');
+                    copies.push({...fresh.candidate,generationRoute:GENERATION_ROUTE});
+                    continue;
+                }
                 if(item.review.copyReview){
                     const source=legacyStore.saved.find(p=>p.id===item.id), context=legacyCopyContext();
                     const blocked=legacyOptimizationCopyBlockReason(source,context), review=item.review.copyReview;

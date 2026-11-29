@@ -23,7 +23,7 @@ import { ContextMenu } from './ui-menu.js';
 import { PinnedNoteEditor, SetupFieldsDisplay } from './exercise-notes.js';
 import { VolumeBars, VolumeRampTable } from './program-volume-surfaces.js';
 import { WeeklyScheduleSheet } from './program-schedule-sheet.js';
-import { buildOptimizationScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, CycleTransitionSummary, ProgrammingOptimizationReview } from './program-review-surfaces.js';
+import { buildOptimizationScope, buildFreshCycleRestartScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, CycleTransitionSummary, ProgrammingOptimizationReview } from './program-review-surfaces.js';
 import { AutoCoachRoundPreferences, CycleFutureSplitChoices } from './auto-coach-surfaces.js';
 import { sessionLoadText, sessionTargetsText, PlanChangeBanner, HomeSessionOutline, SessionGamePlan, PlanChangesDialog } from './plan-session-surfaces.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
@@ -94,7 +94,7 @@ import {
 import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_SETUP_DRAFT_KEY } from './cycle-setup-drafts.js';
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
-import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
+import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy, freshCycleRestartGenerationOptions, reviewFreshCycleRestart, stageFreshCycleRestart } from './program-review.js';
 const __APP_VERSION__='4.0.0'; const __BUILD__='1068';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
@@ -18044,7 +18044,7 @@ function AutoCoachControlCenter({cycle,current,next,progress,cycleInfo,saved,onO
         ]})
     ]});
 }
-function CycleDetail({ cycle, saved = [], history = [], cycleInfo = null, onBack, onOpenBlock, onAdvance, onDelete, onSetIcon, onNextWorkout, onUpgradeAdaptive, onAutoCoachSettings, onOptimize }) {
+function CycleDetail({ cycle, saved = [], history = [], cycleInfo = null, onBack, onOpenBlock, onAdvance, onDelete, onSetIcon, onNextWorkout, onUpgradeAdaptive, onAutoCoachSettings, onOptimize, onRestartCycle }) {
     const [iconSheet, setIconSheet] = useState(false), [options, setOptions] = useState(false);
     const [preferencesOpen,setPreferencesOpen]=useState(false);
     const P = cycleProgress(cycle, saved, history, cycleInfo), active = cycle.activeBlock || 0;
@@ -18066,7 +18066,7 @@ function CycleDetail({ cycle, saved = [], history = [], cycleInfo = null, onBack
             _jsx("span", { className: "wpb-cycle-title-icon", children: _jsx(Ic, { size: 24, color: iconColorOf(cycle) }) }),
             _jsx("h1", { className: "wpb-cycle-heading", children: cycle.name }),
             _jsx(UiAction, { variant: "icon", "aria-label": "Cycle options", onClick: () => setOptions(true), children: _jsx(MoreHorizontal, { size: 22 }) })] }),
-        _jsxs("div", { className: "wpb-scroll wpb-page-scroll wpb-cycle-scroll", children: [!coached && onOptimize && _jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize cycle","data-testid":"optimize-programming",supporting:"Review current and upcoming blocks together",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:()=>onOptimize(cycle.blockIds)}), ...(coached ? [_jsx(AutoCoachControlCenter,{cycle,current,next,progress:P,cycleInfo,saved,onOpenBlock,onPreferences:onAutoCoachSettings?()=>setPreferencesOpen(true):null,onAdvance,onOptimize})] : [
+        _jsxs("div", { className: "wpb-scroll wpb-page-scroll wpb-cycle-scroll", children: [onRestartCycle&&cycle.engineSource==="pursuit-next"&&_jsx(UiListItem,{leading:_jsx(Copy,{size:20,"aria-hidden":true}),headline:"Restart with optimized cycle",supporting:"From Week 1 · original training stays intact",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),"data-testid":"restart-optimized-cycle",onClick:()=>onRestartCycle(cycle)}),!coached && onOptimize && _jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize cycle","data-testid":"optimize-programming",supporting:"Review current and upcoming blocks together",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:()=>onOptimize(cycle.blockIds)}), ...(coached ? [_jsx(AutoCoachControlCenter,{cycle,current,next,progress:P,cycleInfo,saved,onOpenBlock,onPreferences:onAutoCoachSettings?()=>setPreferencesOpen(true):null,onAdvance,onOptimize})] : [
             _jsxs("section", { className: "wpb-cycle-overview", children: [
                 _jsxs("div", { className: "wpb-cycle-overview-heading", children: [
                     _jsx("span", { className: "wpb-cycle-week-heading", children: cycle.nextEngineCycle?.autoCoach ? `Auto Coach · Round ${cycle.nextEngineCycle.autoCoach.round} · ${cycle.done ? "Complete" : `Week ${P.curWeek} of ${P.totalWeeks}`}` : cycle.done ? "Cycle complete" : `Week ${P.curWeek} of ${P.totalWeeks}` }), _jsx("span", { className: "wpb-cycle-percent", children: `${P.pct}%` })] }),
@@ -20563,6 +20563,8 @@ function App() {
     };
     const guardOptimizationGroupsForOwner=(items,groups,reviewed=false)=>guardOptimizationGroups(items,groups,reviewed,cycles,cycleOptimizationGroupReason);
     const openOptimizationScope=(ids,freshRestart=false)=>setOptimizationScope(buildOptimizationScope(ids,{saved,legacyStore,cycles,history,legacyCopyContext,optimizationBlockReason,cycleOptimizationGroupReason,freshRestart:freshRestart===true}));
+    const openFreshCycleRestart=cycle=>setOptimizationScope(buildFreshCycleRestartScope(cycle,legacyCopyContext(),EXERCISES));
+    const retentionForCycle=scope=>Object.fromEntries(scope.items.map(item=>[item.id,item.retainedExerciseKeys??[]]));
     const toggleOptimizationSelection = key => setOptimizationScope(scope=>toggleOptimizationScopeSelection(scope,key));
     const toggleOptimizationRetention=(id,key)=>setOptimizationScope(scope=>toggleOptimizationRetentionChoice(scope,id,key));
     const editOptimizationRetention=()=>setOptimizationScope(scope=>scope?.phase==='review'&&!scope.saving&&scope.choiceSnapshot?{...scope.choiceSnapshot,error:null}:scope);
@@ -20575,6 +20577,14 @@ function App() {
         setOptimizationScope({...scope,phase:'preparing'});
         const items=[];
         try{
+            if(scope.freshCycleId){
+                const owner=cycles.find(c=>c.id===scope.freshCycleId),context=legacyCopyContext();
+                const opts=freshCycleRestartGenerationOptions(owner,context,EXERCISES);
+                const built=await runGeneration('cycle',{...opts,banned,legacyExercises:EXERCISES,makeId:uid},'Reviewing all phases from Week 1');
+                const cycleReview=reviewFreshCycleRestart(owner,built,context,EXERCISES,retentionForCycle(scope));
+                setOptimizationScope({...scope,choiceSnapshot:scope,cycleReview,phase:'review',error:null,items:scope.items.map((item,index)=>({...item,review:{copyReview:cycleReview.reviews[index],targetVersion:cycleReview.reviews[index].candidate.engineSourceVersion,message:'Separate fresh phase · original training remains unchanged.'}}))});
+                return;
+            }
             for(const item of scope.items){
                 if(item.reason){items.push(item);continue;}
                 if(selected&&!selected.has(item.id)){items.push({...item,excluded:true});continue;}
@@ -20588,7 +20598,7 @@ function App() {
                 }
             }
             setOptimizationScope({...scope,choiceSnapshot:scope,groups:activeGroups,items:guardOptimizationGroupsForOwner(items,activeGroups,true),phase:'review'});
-        }catch(error){setOptimizationScope({...scope,phase:'choose',error:'Preview cancelled. Nothing changed.'});}
+        }catch(error){setOptimizationScope({...scope,phase:'choose',error:error?.name==='AbortError'?'Preview cancelled. Nothing changed.':String(error?.message||'Unable to review safely. Nothing changed.')});}
     };
     const applyOptimizationScope = async () => {
         const scope=optimizationScope;
@@ -20598,6 +20608,18 @@ function App() {
         cycleAdvanceFlight.current=true;
         setOptimizationScope({...scope,saving:true,error:null});
         try{
+            if(scope.freshCycleId){
+                const owner=cycles.find(c=>c.id===scope.freshCycleId);
+                if(!scope.cycleReview||eligible.length!==scope.items.length)throw new Error('All phases must pass the same review.');
+                const staged=stageFreshCycleRestart(scope.cycleReview,owner,legacyCopyContext(),EXERCISES,retentionForCycle(scope));
+                requireCompleteCycleShell(staged.cycle,staged.blocks);
+                const nextSaved=[...saved,...staged.blocks.map(p=>({...p,generationRoute:GENERATION_ROUTE}))];
+                const nextCycles=[...cycles,{...staged.cycle,generationRoute:GENERATION_ROUTE}];
+                if(!await persistAppStore({saved:nextSaved,cycles:nextCycles}))throw new Error('Could not save the reviewed cycle. Nothing changed. Try again.');
+                setSavedRaw(nextSaved);setCyclesRaw(nextCycles);setOptimizationScope(null);
+                setAppToast({msg:'Optimized cycle saved from Week 1. Your active training and history are unchanged.'});
+                return;
+            }
             for(const group of scope.groups??[]){
                 if(!eligible.some(item=>group.required.includes(item.id)))continue;
                 const owner=cycles.find(c=>c.id===group.id);
@@ -21960,7 +21982,7 @@ function App() {
                                     if (!dc)
                                         return _jsx(CyclesView, { onBack: goBack, cycles: cycles, saved: saved, onNew: () => pushView("cycleWizard", "cycles"), onOpenBlock: (c, i) => openCycleBlock(c, i, "cycles"), onCompleteBlock: completeCycleBlock, onDelete: deleteCycle, onOpenCycle: (c) => openCycleDetail(c.id, "cycles") });
                                     const ci = liveCycleInfo;
-                                    return _jsx(CycleDetail, { onOptimize:openOptimizationScope, cycle: dc, saved: saved, history: history, cycleInfo: ci, onBack: goBack, onOpenBlock: (c, i) => openCycleBlock(c, i, "cycleDetail"), onNextWorkout: ci?.cycle.id === dc.id && upNext ? () => { setPreviewTarget({ programId: upNext.program.id, dayId: upNext.day.id, weekIndex: upNext.weekIndex }); openWithDraft(upNext.program); pushView("nextWorkout", "cycleDetail"); } : null, onAdvance: completeCycleBlock, onDelete: deleteCycle, onUpgradeAdaptive: upgradeAdaptiveCycle, onAutoCoachSettings: saveAutoCoachSettings, onSetIcon: (cid, patch) => setCycles(prev => prev.map(c => c.id === cid ? { ...c, ...patch } : c)) });
+                                    return _jsx(CycleDetail, { onOptimize:openOptimizationScope, onRestartCycle:openFreshCycleRestart, cycle: dc, saved: saved, history: history, cycleInfo: ci, onBack: goBack, onOpenBlock: (c, i) => openCycleBlock(c, i, "cycleDetail"), onNextWorkout: ci?.cycle.id === dc.id && upNext ? () => { setPreviewTarget({ programId: upNext.program.id, dayId: upNext.day.id, weekIndex: upNext.weekIndex }); openWithDraft(upNext.program); pushView("nextWorkout", "cycleDetail"); } : null, onAdvance: completeCycleBlock, onDelete: deleteCycle, onUpgradeAdaptive: upgradeAdaptiveCycle, onAutoCoachSettings: saveAutoCoachSettings, onSetIcon: (cid, patch) => setCycles(prev => prev.map(c => c.id === cid ? { ...c, ...patch } : c)) });
                                 })())
                                     : view === "blockReview" ? ((() => {
                                         const rc = cycles.find(c => c.id === reviewOf?.cycleId);

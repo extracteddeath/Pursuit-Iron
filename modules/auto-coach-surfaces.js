@@ -33,7 +33,7 @@ export function AutoCoachRoundPreferences({cycle,onClose,onSave,StepBody}) {
             _jsx("div",{role:"group","aria-label":"Training goal",className:"wpb-ui-stack",children:[["hypertrophy","Hypertrophy"],["strength","Strength"],["both","Strength and size"]].map(([goal,label])=>_jsx(UiChoice,{kind:"filter",selected:settings.goal===goal,onClick:()=>set({goal}),children:label},goal))}),
             _jsx("h3",{children:"Availability and schedule"}),
             field("Days per week",settings.days,[2,3,4,5,6].map(n=>[n,String(n)]),v=>{const days=Number(v);set({days,split:settings.split==="auto"||splitSupportsTrainingDays(settings.split,days)?settings.split:"auto"});}),
-            field("Weekly split",settings.split,[["auto","Coach selects"],...availableSplits.map(([id,row])=>[id,row.name])],split=>set({split})),
+            field("Weekly split",settings.split,[["auto","Coach selects"],...availableSplits.map(([id,row])=>[id,publicSplitName(id,row.name)])],split=>set({split})),
             field("Session length",settings.session,SESSIONS.map(row=>[row.id,row.label]),session=>set({session})),
             _jsx("h3",{children:"Adaptation permissions"}),
             _jsx(UiChoice,{kind:"filter",selected:settings.adaptTrainingSplit,onClick:()=>set({adaptTrainingSplit:!settings.adaptTrainingSplit}),children:"Allow split changes between future blocks"}),
@@ -51,13 +51,19 @@ export function CycleFutureSplitChoices({cycle,current,onRefresh}) {
     const preferred=[stored,current?.config?.split,cycle.nextEngineCycle?.baseConfig?.split].find(split=>fixedOptions.includes(split));
     const [choice,setChoice]=useState(()=>cycle.adaptTrainingSplit?"adaptive":preferred??"adaptive");
     const currentChoice=choice==="adaptive"||fixedOptions.includes(choice)?choice:"adaptive";
-    const ordered=preferred?[preferred,...fixedOptions.filter(split=>split!==preferred)]:fixedOptions;
-    return _jsxs("fieldset",{className:"wpb-ui-stack",children:[
+    const featured=preferred??fixedOptions[0];
+    const other=fixedOptions.filter(split=>split!==featured);
+    const splitChoice=split=>_jsx(UiChoice,{kind:"filter",selected:currentChoice===split,onClick:()=>setChoice(split),children:"Keep "+publicSplitName(split)+" for future blocks"},split);
+    return _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack",children:[
         _jsx("legend",{children:"Future training splits"}),
-        _jsx("p",{className:"wpb-type-support-muted",children:"Current and completed workouts stay unchanged. Choose how unissued future blocks use your weekly structure."}),
+        _jsx("p",{className:"wpb-type-support-muted",children:"Current and completed workouts stay unchanged."}),
         _jsx(UiChoice,{kind:"filter",selected:currentChoice==="adaptive",onClick:()=>setChoice("adaptive"),children:"Optimize each phase"}),
-        ...ordered.map(split=>_jsx(UiChoice,{kind:"filter",selected:currentChoice===split,onClick:()=>setChoice(split),children:"Keep "+publicSplitName(split)+" for future blocks"},split)),
-        !ordered.length&&_jsx("p",{className:"wpb-type-support-muted",children:"Your authored phase schedules do not share one compatible fixed split."}),
+        featured&&splitChoice(featured),
+        !fixedOptions.length&&_jsx("p",{className:"wpb-type-support-muted",children:"Your authored phase schedules do not share one compatible fixed split."}),
+        other.length>0&&_jsxs("details",{children:[
+            _jsx(UiSummary,{children:other.includes(currentChoice)?"Other splits · "+publicSplitName(currentChoice)+" selected":"Other compatible splits · "+other.length}),
+            _jsx("div",{className:"wpb-ui-stack",children:other.map(splitChoice)})
+        ]}),
         _jsx(UiAction,{variant:"tonal",onClick:()=>onRefresh(currentChoice==="adaptive"?null:currentChoice),children:currentChoice==="adaptive"?(cycle.adaptExercises&&cycle.adaptTrainingSplit?"Refresh future blocks for this gym":"Upgrade future blocks to adaptive"):"Apply fixed split to future previews"})
     ]});
 }

@@ -155,6 +155,14 @@ function assertRefreshBoundary(source, firstWeek, history, issuance) {
         typeof issuance.inProgress !== 'boolean' || !Number.isInteger(firstWeek) ||
         firstWeek < 1 || firstWeek > lastWorkWeek(source))
         refuse('Choose the first unissued training session and verify workout issuance.');
+    // Endless weeks repeat their numbers after each recovery rotation. A
+    // finite remaining-week fence cannot identify a previously issued wave.
+    // Only a genuinely unstarted continuous template can use this authority;
+    // started Endless plans need a separately audited chronological migration.
+    if(source.config?.endless && (source.cycleId || source.config.deload!==true ||
+        firstWeek!==1 || issuance.issuedWeeks.length || (issuance.issuedSessions??[]).length ||
+        history.some(h=>h.programId===source.id)))
+        refuse('An ongoing continuous plan needs a protected wave-aware migration. Only an unstarted plan with its recovery week intact is eligible.');
     // The engine must independently fence a linked block. A caller cannot
     // present the preview or completed predecessor as the active program.
     if(source.cycleId) {
@@ -313,7 +321,7 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
     // physical inventory, equipment restrictions or training schedule.
     const dayPolicy = req => req.schedule.days.map(d => [d.day,d.maxMinutes,d.maxBarbellMovements ?? null]);
     const settings = ['goal','experience','days','split','session','unit','progression','progressionStyle',
-        'strengthPreferences','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload'];
+        'strengthPreferences','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload','endless'];
     if (settings.some(key => !same(source.config?.[key],candidate.config?.[key])) ||
         !same(sourceRequest.goal,proposedRequest.goal) ||
         !same(sourceRequest.equipment,proposedRequest.equipment) ||

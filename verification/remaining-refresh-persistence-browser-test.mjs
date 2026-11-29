@@ -345,7 +345,8 @@ try{
  const cloneId=editedSource.id+'-batch-copy';
  const second={...structuredClone(editedSource),id:cloneId,name:'Second saved program'};
  const blocked={...structuredClone(editedSource),id:editedSource.id+'-endless',name:'Protected endless plan',config:{...editedSource.config,endless:true}};
- const batchSeed={...seed,saved:[editedSource,second,blocked],history:[...history,...history.filter(h=>h.programId===editedSource.id).map((h,i)=>({...h,id:'batch-history-'+i,programId:cloneId}))]};
+ const archived={id:'legacy-unstarted-mobile',name:'Unstarted older program',engineV:32,seed:original.seed,config:structuredClone(original.config),weeks:original.weeks,days:structuredClone(original.days),schedule:structuredClone(original.schedule)};
+ const batchSeed={...seed,saved:[editedSource,second,blocked,archived],history:[...history,...history.filter(h=>h.programId===editedSource.id).map((h,i)=>({...h,id:'batch-history-'+i,programId:cloneId}))]};
  await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},batchSeed);
  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
  await page.locator('[data-tab="plan"]').click();
@@ -355,6 +356,12 @@ try{
    assert.fail('Missing button '+label);
  };
  const batchBefore=await store();
+ assert.ok(await page.$('[data-testid="legacy-programs"]'),'Archived source has a visible optimization entry');
+ await press('[data-testid="legacy-programs"]','Optimize programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Creates a separate, unstarted optimized copy'),{timeout:120000});
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(batchBefore));
  await clickLabel('Upgrade all programming');
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
@@ -363,15 +370,43 @@ try{
  assert.deepEqual(stable(await store()),stable(batchBefore));
  await clickLabel('Upgrade all programming');
  await clickLabel('Review available upgrades');
+ // Force a quota failure on the actual reviewed batch write. A copy and
+ // every refreshed program must be committed together, or none of them.
+ await page.evaluate(()=>{
+   const native=Storage.prototype.setItem;
+   window.rejectBatchWrite=true;window.batchWriteAttempts=0;
+   Storage.prototype.setItem=function(key,text){
+     if(key==='wpb:v1'&&window.rejectBatchWrite&&JSON.parse(text).saved?.some(p=>p.optimizedCopyOf||p.layoutHistory?.[0]?.refreshBoundary)){
+       window.batchWriteAttempts++;throw new DOMException('Simulated full storage','QuotaExceededError');
+     }
+     return native.call(this,key,text);
+   };
+ });
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Could not save the reviewed upgrades. Nothing changed.'),{timeout:120000});
+ assert.ok(await page.evaluate(()=>window.batchWriteAttempts>0));
+ assert.deepEqual(stable(await store()),stable(batchBefore));
+ await page.evaluate(()=>{window.rejectBatchWrite=false;});
  await clickLabel('Apply reviewed upgrades');
  await page.waitForFunction(ids=>ids.every(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.layoutHistory?.[0]?.refreshBoundary),{timeout:120000},[editedSource.id,cloneId]);
  const batchAfter=await store();
  assert.deepEqual(batchAfter.history,batchBefore.history);
  assert.deepEqual(batchAfter.saved.find(p=>p.id===blocked.id),batchBefore.saved.find(p=>p.id===blocked.id));
+ assert.deepEqual(batchAfter.saved.find(p=>p.id===archived.id),batchBefore.saved.find(p=>p.id===archived.id));
+ const copies=batchAfter.saved.filter(p=>p.optimizedCopyOf?.sourceId===archived.id);
+ assert.equal(copies.length,1);
+ assert.notEqual(copies[0].id,archived.id);
+ assert.equal(batchAfter.pinnedId,batchBefore.pinnedId);
+ assert.deepEqual(batchAfter.perf,batchBefore.perf);
  await page.reload({waitUntil:'networkidle0'});
  assert.deepEqual(stable(await store()),stable(batchAfter));
  assert.deepEqual(errors,[]);
- console.log('PASS real mobile library batch review, cancel, atomic eligible upgrades, blocked plan and cold reload');
+ await page.locator('[data-tab="plan"]').click();
+ await press('[data-testid="legacy-programs"]','Optimize programming');
+ await page.waitForFunction(()=>document.body.innerText.includes('An optimized copy already exists in your library.'));
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(batchAfter));
+ console.log('PASS real mobile legacy copy, batch cancel, rejected write, atomic retry, duplicate refusal, blocked plan and cold reload');
  await batchContext.close();
 
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

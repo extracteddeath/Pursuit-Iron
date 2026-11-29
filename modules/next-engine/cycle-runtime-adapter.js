@@ -1108,6 +1108,43 @@ function buildAutoCoachCycle(options, continuation = null) {
 export function generateNextCycleForShell(options) {
     return options.templateId==='auto_coach' ? buildAutoCoachCycle(options) : generateCycleCore(options);
 }
+// Shared authored-entry capacity authority for future-only generation and
+// conversion of a freshly audited custom restart. The same coverage refusal
+// applies; no change to time, split permission or required lift practice.
+function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sourceDays){
+    const sourceContinuity=!!sourceSnapshot;
+    const exerciseMap = sourceContinuity ? createExerciseMap(request.customExercises) : null;
+    // Keep actual successful, available custom movements in preference
+    // order. The existing strength anchors, equipment bans, muscle-dose
+    // audit and session clock remain authoritative.
+    const priorPreferred = sourceContinuity ? [...new Set(
+        sourceSnapshot.sessions.flatMap(day => day.exercises.map(ex => ex.exerciseId))
+    )].filter(id => exerciseMap.has(id) &&
+        !(request.preferences?.avoidedExercises ?? []).includes(id)) : [];
+    const sourcedRequest = priorPreferred.length ? {
+        ...request, preferences: { ...request.preferences, preferredExercises: [
+            ...new Set([...(request.preferences?.preferredExercises ?? []), ...priorPreferred])
+        ] }
+    } : request;
+    const attempt = firstPassingCapacityProgram(sourcedRequest, blockConfigForSpec(config, spec), {
+        phase: spec.phase, blockWeeks: spec.weeks,
+        progressionStyle: sourcedRequest.preferences?.progressionStyle,
+        preservePriorExerciseVariety: sourceContinuity
+    });
+    checkRequestedPractice(attempt.result.program, spec, attempt.request);
+    if (sourceContinuity && attempt.result.program.audit.result === 'pass') {
+        const drop = reviewConvertedStrengthExerciseCoverage(
+            sourceSnapshot, attempt.result.program, sourceDays);
+        if (drop)
+            throw new NextShellAdapterError('NEXT_CYCLE_CONVERTED_STRENGTH_EXERCISE_CLIFF',
+                drop.code === 'SOURCE_EXERCISE_ROSTER_UNVERIFIED'
+                    ? 'Cannot verify the saved custom-program exercise roster. No upcoming block was changed.'
+                    : `Rebuilt strength ${drop.day ?? 'week'} would reduce distinct exercises from ${drop.sourceExercises} to ${drop.strengthExercises}. A strength block may reduce sets and use longer rests, but cannot silently discard this much established movement coverage. Change your time, split, or gym settings and rebuild again.`);
+    }
+
+    return attempt;
+}
+
 function generateCycleCore(options, continuation = null) {
     const templateId = options.templateId;
     const isCustom = templateId === 'custom';
@@ -1186,34 +1223,8 @@ function generateCycleCore(options, continuation = null) {
         }
         const sourceContinuity = sourceHasVariety &&
             candidateSpec.phase === 'strength_accumulation';
-        const exerciseMap = sourceContinuity ? createExerciseMap(request.customExercises) : null;
-        // Keep actual successful, available custom movements in preference
-        // order. The existing strength anchors, equipment bans, muscle-dose
-        // audit and session clock remain authoritative.
-        const priorPreferred = sourceContinuity ? [...new Set(
-            priorSourceSnapshot.sessions.flatMap(day => day.exercises.map(ex => ex.exerciseId))
-        )].filter(id => exerciseMap.has(id) &&
-            !(request.preferences?.avoidedExercises ?? []).includes(id)) : [];
-        const sourcedRequest = priorPreferred.length ? {
-            ...request, preferences: { ...request.preferences, preferredExercises: [
-                ...new Set([...(request.preferences?.preferredExercises ?? []), ...priorPreferred])
-            ] }
-        } : request;
-        const attempt = firstPassingCapacityProgram(sourcedRequest, blockConfigForSpec(options.config, candidateSpec), {
-            phase: candidateSpec.phase, blockWeeks: candidateSpec.weeks,
-            progressionStyle: sourcedRequest.preferences?.progressionStyle,
-            preservePriorExerciseVariety: sourceContinuity
-        });
-        checkRequestedPractice(attempt.result.program, candidateSpec, attempt.request);
-        if (sourceContinuity && attempt.result.program.audit.result === 'pass') {
-            const drop = reviewConvertedStrengthExerciseCoverage(
-                priorSourceSnapshot, attempt.result.program, options.previousShell.days);
-            if (drop)
-                throw new NextShellAdapterError('NEXT_CYCLE_CONVERTED_STRENGTH_EXERCISE_CLIFF',
-                    drop.code === 'SOURCE_EXERCISE_ROSTER_UNVERIFIED'
-                        ? 'Cannot verify the saved custom-program exercise roster. No upcoming block was changed.'
-                        : `Rebuilt strength ${drop.day ?? 'week'} would reduce distinct exercises from ${drop.sourceExercises} to ${drop.strengthExercises}. A strength block may reduce sets and use longer rests, but cannot silently discard this much established movement coverage. Change your time, split, or gym settings and rebuild again.`);
-        }
+        const attempt=authoredStrengthCapacityAttempt(request,options.config,candidateSpec,
+            sourceContinuity?priorSourceSnapshot:null,options.previousShell?.days??[]);
         return { next: attempt.result.program, request: attempt.request, previous: null, entryAttempt: attempt };
     }, options.previousShell ? { previousShell: options.previousShell, previousVolumeSnapshot: options.previousVolumeSnapshot, legacyExercises: options.legacyExercises } : null);
     const entryAttempt = entrySelection.entryAttempt;
@@ -1409,6 +1420,20 @@ export function convertProgramToNextCycleForShell(options) {
             let request = requestForBlock(baseRequest, baseConfig, candidateSpec, options.legacyExercises);
             if (!requiresExerciseRebuild(previous,candidateSpec,!!options.adaptBetweenBlocks,baseConfig))
                 request=requestForLockedConversion(request,baseRequest,previous,candidateSpec);
+            // The historical conversion transition can underfill an authored
+            // Legs day when the fresh custom roster has many movements.
+            // Use the same capacity-aware search as ordinary legacy future
+            // generation; keep all existing continuity/volume checks.
+            if(i===1&&current.custom===true&&current.optimizedCopyOf?.sourceCycleId&&
+                source.phase==='hypertrophy_accumulation'&&candidateSpec.phase==='strength_accumulation'&&
+                requiresExerciseRebuild(previous,candidateSpec,!!options.adaptBetweenBlocks,baseConfig)){
+                const snapshot=captureShellVolumeSnapshot(current,currentWeeks,options.legacyExercises);
+                if(!snapshot||snapshot.missing)throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_PRIOR_MISSING','The freshly reviewed custom entry is missing executable prescriptions.');
+                const attempt=authoredStrengthCapacityAttempt(request,baseConfig,candidateSpec,snapshot,current.days);
+                const next=protectStrengthEntry(previous,attempt.result.program,candidateSpec,attempt.request);
+                checkRequestedPractice(next,candidateSpec,attempt.request);
+                return {next,request:attempt.request,previous};
+            }
             const normalized = normalizeRequest(request);
             let next;
             if (requiresExerciseRebuild(previous, candidateSpec, !!options.adaptBetweenBlocks, baseConfig)) {

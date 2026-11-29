@@ -181,7 +181,6 @@ console.log('PASS started active-cycle refresh ownership, preserved earlier pres
 // keep its completed occurrence and the issued day of the partial week.
 const {EX_BY_ID,nextExerciseIdForShellExercise,captureShellVolumeSnapshot,repairShellVolume,parseStoredData,STORE_VERSION,computeCell}=await import('../modules/engine-api.js');
 const {shellDayForWeek,hasExplicitWeekRoster,weekRosterEditAllowed}=await import('../modules/next-engine/shell-projection.js');
-const {beginWorkoutProgramSwap,withWorkoutProgramReview}=await import('../modules/session-tools.js');
 const {editedSource,changedDay,changedSlot,oldId,newId}=auditedAccessoryEdit(activeSource);
 const editedHistory=completedHistory(editedSource).filter(h=>h.weekIndex===1||h.weekIndex===2&&h.dayId===changedDay.id);
 const editedIssuance={issuedWeeks:[1],issuedSessions:[{weekIndex:2,dayId:changedDay.id}],inProgress:false,cycle:built.cycle};
@@ -208,8 +207,18 @@ assert.deepEqual(restored.history,editedHistory);
 assert.equal(repairShellVolume(coldRoster,EXERCISES).changed,false);
 assert.equal(weekRosterEditAllowed(coldRoster,{...coldRoster,name:'Renamed'}),true);
 assert.equal(weekRosterEditAllowed(coldRoster,{...coldRoster,days:activeCandidate.days}),false);
-assert.equal(beginWorkoutProgramSwap(coldRoster,restored.saved,changedDay.id,oldId,newId),null);
-assert.throws(()=>withWorkoutProgramReview(coldRoster,{programId:coldRoster.id}),/week-specific/);
+// These two application adapter checks require the app's session-tools
+// module, which is intentionally outside the canonical engine export.
+// The standalone runner supplies this explicit flag; full-repo contracts
+// must always import the adapter and execute both assertions.
+if(!process.argv.includes('--standalone-engine-export')){
+    const {beginWorkoutProgramSwap,withWorkoutProgramReview}=await import('../modules/session-tools.js');
+    assert.equal(beginWorkoutProgramSwap(coldRoster,restored.saved,changedDay.id,oldId,newId),null);
+    assert.throws(()=>withWorkoutProgramReview(coldRoster,{programId:coldRoster.id}),/week-specific/);
+    console.log('PASS application workout-edit fencing for revised roster');
+}else{
+    console.log('Standalone engine: application adapter assertions are covered by full-repository integration contracts.');
+}
 console.log('PASS started active-cycle fixed-slot roster refresh, partial-week protection, cold reload and edit/repair fencing');
 
 

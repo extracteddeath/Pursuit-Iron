@@ -744,7 +744,12 @@ try{
  assert.deepEqual(nextSessionCursor(legacyMigrated,legacyAfter.history),nextSessionCursor(legacyFixture.source,legacyBefore.history));
  await page.reload({waitUntil:'networkidle0'});
  assert.deepEqual(stable(await store()),stable(legacyAfter));
- await openProgram();
+ // The library's cycle heading opens CycleDetail, not ProgramView.
+ // Navigate through the current block exactly as a lifter would.
+ await page.locator('[data-tab="plan"]').click();
+ await page.locator('.hp-open').click();
+ await page.locator('.wpb-cycle-block-row[data-state="active"]').click();
+ await page.waitForSelector('button[title="Program details"]',{visible:true});
  await page.locator('button[title="Program details"]').click();
  await page.locator('[data-restore-program-layout="0"]').click();
  await page.waitForSelector('[data-program-review]',{visible:true});

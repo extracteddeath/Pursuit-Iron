@@ -35,8 +35,11 @@ export function RemainingRefreshDetails({refresh}) {
                 const prior=week.before.sessions.find(d=>d.day===day.day);
                 return _jsx("p",{className:"wpb-type-support-muted",children:`${day.label}: ${Math.round(prior?.estimatedMinutes ?? 0)} → ${Math.round(day.estimatedMinutes)} min`},day.day);
             }),
+            ...(week.regionChanges??[]).map(row=>_jsx("p",{className:"wpb-type-support-muted",children:`${row.region.replaceAll('_',' ')}: ${fmtSets(row.before)} → ${fmtSets(row.after)} regional sets`},'region-'+row.region)),
+            ...(week.frequencyChanges??[]).map(row=>_jsx("p",{className:"wpb-type-support-muted",children:`${row.name}: ${row.before} → ${row.after} training days per week`},'frequency-'+row.exerciseId)),
             ...week.changes.map((change,i)=>_jsxs("article",{className:"wpb-program-review-row",children:[
                 _jsx("strong",{children:(change.after??change.before).name}),
+                change.changedFields?.includes('slot')&&_jsx("p",{className:"wpb-type-support-muted",children:`Exercise order: ${change.before.slot+1} → ${change.after.slot+1}`}),
                 _jsx("small",{children:`${change.kind==='added'?'Added':change.kind==='removed'?'Removed':'Updated'} · ${[...week.after.sessions,...week.before.sessions].find(d=>d.exercises.some(e=>e.key===(change.after??change.before).key))?.label??'Training day'}`}),
                 _jsx("div",{className:"wpb-program-review-columns",children:[
                     _jsxs("div",{children:[_jsx("h4",{children:"Before"}),_jsx("p",{children:value(change.before)})]}),

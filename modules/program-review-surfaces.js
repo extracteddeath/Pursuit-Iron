@@ -166,7 +166,8 @@ function ContinuationOutcome({review}){
         _jsx("p",{children:`Weeks ${summary.firstWeek}–${summary.lastWeek} · ${visits} remaining workout${visits===1?'':'s'} with changes`}),
         _jsx("p",{className:"wpb-type-support-muted",children:"Completed workouts and manually owned targets stay unchanged. No workout history is rewritten."}),
         summary.protectedDayCount>0&&_jsx("p",{className:"wpb-type-support-muted",children:`${summary.protectedDayCount} completed workout${summary.protectedDayCount===1?'':'s'} this week stay unchanged.`}),
-        summary.historicalOccurrences>0&&_jsx("p",{className:"wpb-type-support-muted",children:`${summary.historicalOccurrences} historical exercise occurrences retained. These are not new weight targets.`}),
+        summary.historicalOccurrences>0&&_jsx("p",{className:"wpb-type-support-muted",children:`${summary.historicalOccurrences} completed workouts retained as historical evidence. These are not new weight targets.`}),
+        ...summary.retainedFinishers.map(item=>_jsx("p",{className:"wpb-type-support-muted",children:`${item.day}: Hammer Curl + Reverse EZ-Bar Curl finisher kept · ${item.weeks.length===1?'week '+item.weeks[0]:'weeks '+item.weeks.join(', ')}`},item.day)),
         duration&&_jsx("p",{children:`Cycle record corrected: ${duration.before} → ${duration.after} working weeks (matches your saved block).`}),
         ...summary.weeks.map(w=>_jsxs("details",{className:"wpb-save-review-details",children:[
             _jsx(UiSummary,{children:`Week ${w.week} · ${w.days.length} workout${w.days.length===1?'':'s'} updated`}),

@@ -1365,7 +1365,7 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     }
     const pull9=shellDayForWeek(migrated,pull,9);
     assert.ok(pull9.exercises.includes('reverse-curl'));
-    assert.ok(!pull9.exercises.includes('hammer'));
+    assert.ok(pull9.exercises.includes('hammer')&&pull9.exercises.at(-1)==='reverse-curl','Keep the authored neutral/pronated finisher');
     const reverse=getNextShellCell(migrated,pull,pull9.exercises.indexOf('reverse-curl'),9);
     assert.equal(reverse.ownership.sets,'user');assert.equal(reverse.sets,3);
     const upper10=shellDayForWeek(migrated,upper,10);
@@ -1384,7 +1384,15 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(presentation.historicalOccurrences,41);
     assert.ok(!presentation.weeks.find(w=>w.week===9)?.days.some(d=>d.id===upper.id),'Completed Upper is excluded from remaining changes');
     const pullReview=presentation.weeks.find(w=>w.week===9).days.find(d=>d.id===pull.id);
-    assert.ok(pullReview.rows.some(row=>row.before?.id==='hammer'&&row.after===null),'Removed Hammer Curl is not a positional substitution');
+    assert.ok(!pullReview.rows.some(row=>row.before?.id==='hammer'&&row.after===null),'Intentional Hammer Curl is retained');
+    assert.deepEqual(presentation.retainedFinishers.find(x=>x.day==='Pull')?.weeks,[9,10]);
+    const {authoredCurlFinisher,redundantExercisePairs}=await import('../modules/next-engine/exercise-economy.js');
+    const {EXERCISE_MAP}=await import('../modules/next-engine/exercise-db.js');
+    const pair=[{exerciseId:'hammer',role:'hypertrophy_isolation'},{exerciseId:'reverse-curl',role:'hypertrophy_isolation'}];
+    assert.ok(authoredCurlFinisher(pair,EXERCISE_MAP));
+    assert.equal(redundantExercisePairs(pair,EXERCISE_MAP,()=> 'normal').length,1,'Generic generation still consolidates');
+    assert.equal(authoredCurlFinisher([...pair].reverse(),EXERCISE_MAP),null);
+    assert.equal(authoredCurlFinisher([pair[0],{exerciseId:'cross-hammer',role:'hypertrophy_isolation'},pair[1]],EXERCISE_MAP),null);
     for(const week of presentation.weeks)for(const day of week.days)for(const row of day.rows)
         assert.ok(!row.before||!row.after||row.before.id===row.after.id,'Every paired prescription has the same exercise identity');
 

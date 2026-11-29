@@ -168,7 +168,7 @@ export function auditProgram(program, request, options) {
     // Every generated program runs the objective coach guardrail layer before it can be returned.
     // These are concrete, machine-checkable prescription invariants—not a claim that software can
     // replace a human coach's judgment. Human blind review remains a sampled validation layer.
-    for (const finding of evaluateObjectiveCoachGuardrails(program, request)) {
+    for (const finding of evaluateObjectiveCoachGuardrails(program, request, options)) {
         if (finding.code === 'SESSION_TIME_CAP_EXCEEDED')
             continue; // already enforced above as critical
         const severity = finding.code === 'STRENGTH_AFTER_HYPERTROPHY' || finding.code === 'LOWER_DAY_IDENTITY_DILUTED' || finding.code === 'REDUNDANT_ACCESSORY_FAMILY' || finding.code === 'REDUNDANT_COMPOUND_OVERLAP' || finding.code === 'REDUNDANT_SEMANTIC_OVERLAP' || finding.code === 'LOCAL_PREFATIGUE_BEFORE_COMPOUND' ? 'major' : 'warning';

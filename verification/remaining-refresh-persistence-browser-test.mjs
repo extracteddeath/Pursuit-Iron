@@ -719,10 +719,10 @@ try{
  };
  await legacyReview();
  const continuation=await page.waitForSelector('[data-testid="continuation-outcome"]',{visible:true});
- assert.ok(await continuation.evaluate(el=>el.innerText.includes('Update this block')&&el.innerText.includes('41 historical exercise occurrences')&&el.innerText.includes('Weeks 9–10')));
+ assert.ok(await continuation.evaluate(el=>el.innerText.includes('Update this block')&&el.innerText.includes('41 completed workouts retained')&&el.innerText.includes('Weeks 9–10')));
  assert.ok(!(await continuation.evaluate(el=>el.innerText.includes('View copy changes'))),'In-place continuation is not labeled a copy');
  await continuation.evaluate(el=>[...el.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Week 9')).click());
- assert.ok(await continuation.evaluate(el=>el.innerText.includes('Hammer Curl')&&el.innerText.includes('Removed')));
+ assert.ok(await continuation.evaluate(el=>el.innerText.includes('Hammer Curl + Reverse EZ-Bar Curl finisher kept')));
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(legacyBefore));
  await legacyReview();
@@ -754,7 +754,7 @@ try{
  const upper=legacyFixture.source.days[0],pull=legacyFixture.source.days[3];
  assert.deepEqual(shellDayForWeek(legacyMigrated,upper,9).exercises,upper.exercises);
  const repairedPull=shellDayForWeek(legacyMigrated,pull,9);
- assert.ok(repairedPull.exercises.includes('reverse-curl')&&!repairedPull.exercises.includes('hammer'));
+ assert.ok(repairedPull.exercises.includes('hammer')&&repairedPull.exercises.at(-1)==='reverse-curl');
  assert.equal(getNextShellCell(legacyMigrated,pull,repairedPull.exercises.indexOf('reverse-curl'),9).ownership.sets,'user');
  assert.equal(shellDayForWeek(legacyMigrated,upper,10).exercises.filter(id=>['cable-lat-raise','seated-db-lat-raise'].includes(id)).length,1);
  assert.deepEqual(shellDayForWeek(legacyMigrated,upper,11).exercises,upper.exercises);

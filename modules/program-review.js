@@ -12,7 +12,7 @@ import { prescriptionForSimulationWeek } from './next-engine/simulation.js';
 import { reconcileShellWeekDose, enforceShellWeekCapacity } from './next-engine/volume-repair.js';
 import { normalizeRequest } from './next-engine/prescription.js';
 import { auditProgram } from './next-engine/arbiter.js';
-import { redundantExercisePairs } from './next-engine/exercise-economy.js';
+import { redundantExercisePairs, authoredCurlFinisher } from './next-engine/exercise-economy.js';
 import { ENGINE_VERSION as CURRENT_PROGRAMMING_VERSION } from './next-engine/config.js';
 
 // This is a discovery hint, not eligibility or an approval. The existing
@@ -135,12 +135,17 @@ export function reviewContinuationChanges(review) {
             return [id+':'+occurrence,{id,slot,name:EX_BY_ID[id]?.name||id,target:cellText(program,resolved,slot,week)}];
         }));
     };
-    const weeks=[];
+    const weeks=[],retainedFinishers=new Map();
     for(let week=boundary.firstWeek;week<=last;week++){
         const days=[];
         for(const day of after.days){
             if(week===boundary.firstWeek&&boundary.protectedDayIds?.includes(day.id))continue;
             const a=project(before,before.days.find(d=>d.id===day.id),week),b=project(after,day,week);
+            const retainedFinisher=rows=>rows.has('hammer:1')&&[...rows.values()].at(-1)?.id==='reverse-curl';
+            if(retainedFinisher(a)&&retainedFinisher(b)){
+                const item=retainedFinishers.get(day.id)??{day:day.label,weeks:[]};
+                item.weeks.push(week);retainedFinishers.set(day.id,item);
+            }
             const rows=[...new Set([...a.keys(),...b.keys()])].flatMap(key=>{
                 const old=a.get(key),next=b.get(key);
                 if(old&&next&&old.slot===next.slot&&old.target===next.target)return [];
@@ -150,7 +155,7 @@ export function reviewContinuationChanges(review) {
         }
         if(days.length)weeks.push({week,days});
     }
-    return {firstWeek:boundary.firstWeek,lastWeek:last,weeks,
+    return {firstWeek:boundary.firstWeek,lastWeek:last,weeks,retainedFinishers:[...retainedFinishers.values()],
         protectedDayCount:boundary.protectedDayIds?.length??0,
         historicalOccurrences:after.nextEngine?.legacyMeasuredHistory?.occurrences?.length??0};
 }
@@ -375,11 +380,11 @@ const legacyLocalQualityCodes=new Set([
     'COACH_LOCAL_PREFATIGUE_BEFORE_COMPOUND','COACH_STRENGTH_AFTER_HYPERTROPHY',
     'COACH_REDUNDANT_SEMANTIC_OVERLAP','COACH_REDUNDANT_ACCESSORY_FAMILY',
     'COACH_REDUNDANT_COMPOUND_OVERLAP']);
-function linkedLegacyRemainingAudit(program,week,boundary,request){
+function linkedLegacyRemainingAudit(program,week,boundary,request,authoredFinisherDays){
     const snap=captureShellVolumeSnapshot(program,week,Object.values(EX_BY_ID));
     if(!snap||snap.missing)return {snap,blocking:[{code:'MISSING_PROJECTION',message:'A saved prescription is unavailable.'}],historical:[]};
     const audit=auditProgram({...program.nextEngine.program,sessions:snap.sessions,events:snap.events,
-        muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true});
+        muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true,authoredFinisherDays});
     const protectedSessions=snap.sessions.filter(s=>week===boundary.firstWeek&&boundary.protectedDayIds.includes(s.shellDayId));
     const protectedIds=new Set(protectedSessions.map(s=>s.id));
     const techniqueCount=sessions=>sessions.reduce((n,s)=>n+s.exercises.filter(e=>e.advancedTechnique).length,0);
@@ -395,7 +400,7 @@ function linkedLegacyRemainingAudit(program,week,boundary,request){
     }
     return {snap,blocking,historical};
 }
-function repairLinkedLegacyRemainingLayout(program,boundary,request){
+function repairLinkedLegacyRemainingLayout(program,boundary,request,authoredFinisherDays){
     let current=clone(program),changed=false;
     const map=createExerciseMap(request.customExercises),legacy=Object.values(EX_BY_ID);
     const isLocked=(dayId,week)=>week===boundary.firstWeek&&boundary.protectedDayIds.includes(dayId);
@@ -405,7 +410,7 @@ function repairLinkedLegacyRemainingLayout(program,boundary,request){
     const value=(f,x)=>f==='reps'?canonicalRepRange(x):f==='rir'?effortBounds(x):x??null;
     const same=(f,a,b)=>programReviewKey(value(f,a))===programReviewKey(value(f,b));
     for(let week=boundary.firstWeek;week<=weeksOf(current);week++){
-        const initial=linkedLegacyRemainingAudit(current,week,boundary,request);
+        const initial=linkedLegacyRemainingAudit(current,week,boundary,request,authoredFinisherDays);
         if(!initial.snap||initial.snap.missing)throw new Error('The remaining legacy roster could not be read.');
         for(const session of initial.snap.sessions){
             if(isLocked(session.shellDayId,week))continue;
@@ -419,14 +424,16 @@ function repairLinkedLegacyRemainingLayout(program,boundary,request){
                 return {e,cell,raw,slot:e.shellSlot};
             });
             const owned=row=>fields.filter(f=>row.cell.ownership?.[f]==='user');
-            const retained=row=>row.slot===day.primaryIndex||strength.has(row.e.role)||owned(row).length>0||
+            const finisher=authoredFinisherDays.has(day.id)?authoredCurlFinisher(session.exercises,map):null;
+            const retained=row=>row.e===finisher?.a||row.e===finisher?.b||row.slot===day.primaryIndex||strength.has(row.e.role)||owned(row).length>0||
                 owns(current.exLoadInc,row.e.shellId)||owns(current.progStyle,row.e.shellId);
             let rows=[...original];
             // Use the same semantic economy rules that raised the audit
             // finding. Preserve the manual variant if only one of a pair
             // is protected. Never silently remove a protected exercise.
             for(let guard=0;guard<40;guard++){
-                const pair=redundantExercisePairs(rows.map(r=>r.e),map,m=>request.goal.musclePriorities[m])[0];
+                const pair=redundantExercisePairs(rows.map(r=>r.e),map,m=>request.goal.musclePriorities[m])
+                    .find(p=>!finisher||p.a!==finisher.a||p.b!==finisher.b);
                 if(!pair)break;
                 const a=rows.find(r=>r.e===pair.a),b=rows.find(r=>r.e===pair.b);
                 const removable=[a,b].filter(r=>r&&!retained(r));
@@ -609,11 +616,20 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
     // Repair structural issues in eligible remaining sessions before
     // refusing an otherwise compatible migration. The old completed day's
     // roster stays byte-for-byte intact, including its past imperfections.
-    const repaired=repairLinkedLegacyRemainingLayout(upgraded,boundary,request);
+    // The exact existing custom roster is the evidence for this exception,
+    // not an invented preference or an automatic extra exercise.
+    const authoredFinisherDays=new Set(source.days.filter(day=>{
+        const exercises=day.exercises.map((id,slot)=>({exerciseId:slots.get(day.id+':'+slot)?.nextId}));
+        return !!authoredCurlFinisher(exercises,map);
+    }).map(day=>day.id));
+    const repaired=repairLinkedLegacyRemainingLayout(upgraded,boundary,request,authoredFinisherDays);
     upgraded=repaired.program;
     const historicalNotes=[];
     for(let week=boundary.firstWeek;week<=work;week++){
-        const {snap,blocking,historical}=linkedLegacyRemainingAudit(upgraded,week,boundary,request);
+        const {snap,blocking,historical}=linkedLegacyRemainingAudit(upgraded,week,boundary,request,authoredFinisherDays);
+        if(snap?.sessions.some(s=>authoredFinisherDays.has(s.shellDayId)&&!isProtectedSession(source.days.find(d=>d.id===s.shellDayId),week)&&
+            !authoredCurlFinisher(s.exercises,map)))
+            throw new Error('The saved Hammer Curl and Reverse EZ-Bar Curl finisher cannot both be retained safely. Your original program is unchanged.');
         if(!snap||snap.missing||snap.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||blocking.length){
             const detail=blocking.map(f=>f.message).join('; ');
             throw new Error('Remaining week '+week+' still needs a programming adjustment'+(detail?' ('+detail+')':'')+

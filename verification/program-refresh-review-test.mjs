@@ -35,6 +35,21 @@ assert.equal(JSON.stringify({cycle,blocks:built.blocks}),saved);
 assert.throws(()=>cycleRoadmapForReview(cycle,built.blocks.slice(1)));
 console.log('PASS read-only roadmap and refresh review');
 
+const {reviewFreshCycleRestartSource}=await import('../modules/program-review.js');
+const restartCycleContext={cycles:[built.cycle],saved:built.blocks,history:[],drafts:{},inProgress:false};
+const restartCycleBefore=JSON.stringify(restartCycleContext);
+const cycleRestartSource=reviewFreshCycleRestartSource(built.cycle,restartCycleContext,EXERCISES);
+assert.deepEqual(cycleRestartSource.phaseSpecs,built.cycle.nextEngineCycle.plannedBlocks);
+assert.equal(cycleRestartSource.blockEvidence.length,built.blocks.length);
+assert.equal(JSON.stringify(restartCycleContext),restartCycleBefore);
+assert.throws(()=>reviewFreshCycleRestartSource(built.cycle,{...restartCycleContext,saved:built.blocks.slice(1)},EXERCISES),/ownership/);
+assert.throws(()=>reviewFreshCycleRestartSource(built.cycle,{...restartCycleContext,inProgress:true},EXERCISES),/workout in progress/);
+assert.throws(()=>reviewFreshCycleRestartSource(built.cycle,{...restartCycleContext,drafts:{[built.blocks[1].id]:{}}},EXERCISES),/drafts/);
+assert.throws(()=>reviewFreshCycleRestartSource(built.cycle,{...restartCycleContext,history:[{programId:built.blocks[1].id}]},EXERCISES),/preview already/);
+assert.throws(()=>reviewFreshCycleRestartSource(cycle,{...restartCycleContext,cycles:[cycle]},EXERCISES),/pending-preference/);
+console.log('PASS whole-cycle fresh restart source preflight, exact roadmap and preview ownership');
+
+
 const issued = {issuedWeeks:[1,2],inProgress:false};
 const history = [{id:'logged-week-2',programId:original.id,weekIndex:2}];
 const manual = {...original,overrides:{...original.overrides,

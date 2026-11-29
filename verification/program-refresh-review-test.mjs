@@ -535,6 +535,45 @@ assert.ok(customCopy.loadReferences.length>0);
 console.log('PASS compatible started custom routine migration retains all authored targets, exact roster and physical load references');
 
 {
+    const {reviewAuthoredOptimizationContinuation}=await import('../modules/program-review.js');
+    const {nextSessionCursor}=await import('../modules/training-domain/programs.js');
+    const {nextWorkoutSuggestionForShell}=await import('../modules/next-engine/workout-history-adapter.js');
+    const source=structuredClone(customSource);
+    const dayIds=new Map(source.days.map((d,i)=>[d.id,'authored-day-'+i]));
+    source.days=source.days.map(d=>({...d,id:dayIds.get(d.id)}));
+    source.schedule=Object.fromEntries(Object.entries(source.schedule).map(([k,id])=>[k,dayIds.get(id)]));
+    source.overrides=Object.fromEntries(Object.entries(source.overrides).map(([k,v])=>{
+        const old=[...dayIds.keys()].find(id=>k.startsWith(id+':'));
+        return [dayIds.get(old)+k.slice(old.length),v];
+    }));
+    const history=customHistory.slice(0,1).map(h=>({...h,dayId:dayIds.get(h.dayId)}));
+    const context={...customContext,saved:[source],history};
+    const before=JSON.stringify(context);
+    const review=reviewAuthoredOptimizationContinuation(source,customCandidate,context);
+    const staged=JSON.parse(JSON.stringify(review.candidate));
+    assert.equal(review.inPlace,true);
+    assert.equal(staged.id,source.id);
+    assert.equal(staged.engineSource,'pursuit-next');
+    assert.equal(staged.optimizedCopyOf,undefined);
+    assert.deepEqual(staged.days,source.days);
+    assert.deepEqual(staged.schedule,source.schedule);
+    assert.deepEqual(staged.layoutHistory[0].program,source);
+    assert.deepEqual(nextSessionCursor(staged,history),nextSessionCursor(source,history));
+    assert.equal(JSON.stringify(context),before);
+    const day=staged.days.find(d=>d.id===history[0].dayId);
+    const suggestion=nextWorkoutSuggestionForShell(staged,history,EXERCISES,day,0,1,'lb');
+    assert.ok(suggestion?.weight>0&&suggestion.last);
+    const noReceipt=structuredClone(history);
+    delete noReceipt[0].perf[day.exercises[0]].prescription;
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(source,customCandidate,{...context,history:noReceipt}),/compatible prescription receipt/);
+    assert.throws(()=>reviewAuthoredOptimizationContinuation({...source,exLoadInc:{[day.exercises[0]]:2.5}},customCandidate,context),/Additional saved settings/);
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(source,customCandidate,{...context,inProgress:true}),/Finish or discard/);
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(customSource,customCandidate,customContext),/Completed training/);
+    console.log('PASS receipt-backed in-place authored continuation, original day IDs, cold cursor, physical evidence and refusal fences');
+}
+
+
+{
 const waveCandidate=generateNextProgramForShell({...options,config:{...config,weeks:2,noSupersets:true},makeId:ids('authored-wave')}).program;
 const waveSource={id:'authored-wave-source',custom:true,name:'Authored wave',engineV:33,config:structuredClone(waveCandidate.config),
     weeks:2,days:structuredClone(waveCandidate.days),schedule:structuredClone(waveCandidate.schedule),overrides:{}};

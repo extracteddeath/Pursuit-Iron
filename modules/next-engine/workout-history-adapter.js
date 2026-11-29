@@ -1,7 +1,7 @@
 import { prescribedWorkingSetRir, validateMixedLoadReceipt, mixedLoadReceiptPreview, mixedLoadTraceMatches } from './realizer-prescriptions.js';
 import { canonicalRepRange, shellDayForWeek, savedExerciseIdentity } from './shell-projection.js';
 import { machineIdOfSet, historyForMachineRecommendation, LEGACY_MACHINE_ID, UNKNOWN_GYM_ID } from './machine-instances.js';
-import { historyNumber as numberOf, convertHistoryLoad as convertLoad, observedHistoryRIR, completedHistorySets, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, validHistoryDate, resolveHistoryDayIndex, historyLoadReason, historyExerciseMatches } from './history-contract.js';
+import { historyNumber as numberOf, convertHistoryLoad as convertLoad, observedHistoryRIR, completedHistorySets, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, validHistoryDate, resolveHistoryDayIndex, historyLoadReason, historyExerciseMatches, isLegacyMeasuredHistory, legacyMeasuredOccurrenceMatches } from './history-contract.js';
 import { advanceCycleState, createInitialCycleState, startPhase } from './cycles.js';
 import { evaluateWorkoutProgression } from './performance.js';
 import { assessRecovery, recoverySignalForDecision } from './recovery.js';
@@ -159,6 +159,15 @@ function issuedCellForExercise(entry, legacyId, nextId) {
         ? matches[0].prescription : null;
 }
 export function eligibleHistoryReference(program, entry, legacyId, nextId) {
+    if(isLegacyMeasuredHistory(program,entry)){
+        const perf=entry?.perf?.[legacyId],receipt=perf?.prescription;
+        // Old custom receipts identify the shell movement, not the current
+        // canonical engine alias. Never accept a substituted explicit ID.
+        return legacyMeasuredOccurrenceMatches(program,entry)&&!!perf&&
+            (receipt==null || (receipt.schemaVersion===1&&
+                (receipt.exerciseId===nextId||receipt.custom===true&&receipt.exerciseId===legacyId)))&&
+            (entry.issuedRoster==null||validIssuedRoster(program,entry,entry.dayId)&&!!issuedCellForExercise(entry,legacyId,nextId));
+    }
     if (!historyExerciseMatches(entry?.perf?.[legacyId],nextId)) return false;
     if (entry.issuedRoster==null) return true;
     const found=resolveDay(program,entry);
@@ -251,7 +260,7 @@ function plannedSessionForEntry(program, entry, legacyExercises, unit, context) 
     return { session: { ...sourceSession, id: String(day.id), name: String(day.label || sourceSession.name), intent: String(day.focus || day.type || sourceSession.intent), exercises }, legacyIds, dayExercises:day.exercises };
 }
 function workoutFromEntry(program, entry, legacyExercises, unit, context) {
-    if (!validHistoryDate(entry)) return null;
+    if (!validHistoryDate(entry)||isLegacyMeasuredHistory(program,entry)) return null;
     const targetUnit = programUnit(program, unit, entry.unit);
     const planned = plannedSessionForEntry(program, entry, legacyExercises, targetUnit, context);
     if (!planned)
@@ -457,6 +466,27 @@ export function nextWorkoutSuggestionForShell(program, history, legacyExercises,
     const latest = latestShellEntries(history, program, legacyId, day, normalizedHistory, nextId);
     const lastEntry = latest.comparable;
     const referenceEntry = lastEntry ?? latest.reference;
+    if(referenceEntry&&isLegacyMeasuredHistory(program,referenceEntry)){
+        const perf=referenceEntry.perf?.[legacyId],sets=completedHistorySets(perf);
+        const eq=legacyExerciseById(legacyExercises).get(legacyId)?.equip??[];
+        const scoped=!!machineScoped&&referenceEntry.gymId===machineSelection.gymId&&
+            sets.every(set=>machineIdOfSet(set,perf)===machineSelection.machineInstanceId);
+        const freeWeight=!machineScoped&&eq.some(e=>['barbell','dumbbell','kettlebell','ezbar','trapbar'].includes(e))&&
+            !eq.some(e=>['smith','cable','machine','band','bands'].includes(e))&&
+            sets.every(set=>machineIdOfSet(set,perf)===LEGACY_MACHINE_ID);
+        const weights=sets.map(set=>numberOf(set.w));
+        const flags=progressionExposureContext([referenceEntry,perf,...sets]);
+        const verified=!!lastEntry&&lastEntry.dayId===day.id&&(scoped||freeWeight)&&
+            ['lb','kg'].includes(referenceEntry.unit)&&sets.length>0&&
+            weights.every(weight=>weight>0&&weight===weights[0])&&
+            !flags.interrupted&&!flags.nonComparable&&!flags.badDay&&!sets.some(set=>set.painFlag===true)&&
+            !perf?.prescription?.mixedLoadReceipt&&!perf?.prescription?.mixedLoadStatus&&
+            !sets.some(set=>set.decisionTrace?.mixedLoad);
+        return {unit:evaluationUnit,weight:verified?convertLoad(weights[0],referenceEntry.unit,evaluationUnit):null,
+            dir:'hold',reps,last:perf,lastUnit:referenceEntry.unit,sourceEntryId:referenceEntry.id,
+            action:'initial',referenceOnly:true,reasonCode:'legacy_measured_reference',
+            reason:verified?'Hold the verified original-day working load for a new comparable exposure. Older measurements do not establish progression against new targets.':'Review the original working load before starting. Older measurements lack comparable day, equipment or uniform-load evidence.'};
+    }
     if(!referenceEntry){
         const copyReference=optimizedCopyStartingReference(program,comparableHistory,legacyExerciseById(legacyExercises).get(legacyId),day,nextId,cell,evaluationUnit,machineSelection);
         if(copyReference)return copyReference;
@@ -775,7 +805,7 @@ export function analyzeShellHistoryForNextEngine(program, history, legacyExercis
         .filter(({ entry, workout }) => {
             if (workout && workout.performedSets.length) return true;
             normalized.excluded.push({ id: workout?.historyId ?? entry?.id ?? null,
-                reason: workout ? 'no_completed_working_sets' : 'unresolved_session' });
+                reason: isLegacyMeasuredHistory(program,entry)?'legacy_measured_reference_only':workout ? 'no_completed_working_sets' : 'unresolved_session' });
             return false;
         }).map(({ workout }) => workout);
     let cycleState = { ...snap.cycleState };

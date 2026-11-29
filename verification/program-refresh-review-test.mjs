@@ -1196,3 +1196,50 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(programmingUpgradeAvailable(null),false);
     console.log('PASS programming upgrade discovery, numeric version ordering, applied version, legacy copy and freestyle fences');
 }
+
+// Independently exercised migrated-history contract. The fixture is entirely
+// synthetic; no real backup data, personal history or load is committed.
+{
+    const {legacyMeasuredHistoryBoundary,isLegacyMeasuredHistory}=await import('../modules/next-engine/history-contract.js');
+    const {nextWorkoutSuggestionForShell,analyzeShellHistoryForNextEngine}=await import('../modules/next-engine/workout-history-adapter.js');
+    const source={...structuredClone(customSource),id:'legacy-measured-synthetic'};
+    const migrated={...structuredClone(customCandidate),id:source.id};
+    const day=migrated.days.find(d=>d.exercises.some(id=>{
+        const ex=EXERCISES.find(e=>e.id===id);
+        return ex?.equip.some(e=>['barbell','dumbbell','ezbar','trapbar','kettlebell'].includes(e))&&
+            !ex.equip.some(e=>['smith','cable','machine','band','bands'].includes(e));
+    }));
+    assert.ok(day);
+    const slot=day.exercises.findIndex(id=>{
+        const ex=EXERCISES.find(e=>e.id===id);
+        return ex?.equip.some(e=>['barbell','dumbbell','ezbar','trapbar','kettlebell'].includes(e))&&
+            !ex.equip.some(e=>['smith','cable','machine','band','bands'].includes(e));
+    });
+    const id=day.exercises[slot];
+    const history=[{id:'older-observation',programId:source.id,dayId:day.id,dayLabel:day.label,
+        weekIndex:1,date:1700000000000,unit:'lb',perf:{[id]:{prescription:{schemaVersion:1,custom:true,exerciseId:id},
+            sets:[{w:100,r:10,rir:2,rirReported:true},{w:100,r:10,rir:2,rirReported:true}]}}}];
+    const before=JSON.stringify(history);
+    const boundary=legacyMeasuredHistoryBoundary(source,history,{weekIndex:1});
+    assert.ok(boundary);
+    migrated.nextEngine.legacyMeasuredHistory=boundary;
+    const cold=JSON.parse(JSON.stringify(migrated));
+    assert.equal(isLegacyMeasuredHistory(cold,history[0]),true);
+    assert.equal(analyzeShellHistoryForNextEngine(cold,history,EXERCISES).workouts.length,0);
+    const read=h=>nextWorkoutSuggestionForShell(cold,h,EXERCISES,day,slot,1,'lb');
+    const suggestion=read(history);
+    assert.equal(suggestion.reasonCode,'legacy_measured_reference');
+    assert.equal(suggestion.weight,100);
+    assert.equal(suggestion.dir,'hold');
+    assert.equal(suggestion.referenceOnly,true);
+    const edited=structuredClone(history);edited[0].perf[id].sets.forEach(set=>set.w=105);
+    assert.equal(read(edited).weight,105);
+    edited[0].perf[id].sets[1].w=110;
+    assert.equal(read(edited).weight,null);
+    const wrong=structuredClone(history);wrong[0].perf[id].sets.forEach(set=>set.machineInstanceId='unverified-other-machine');
+    assert.equal(read(wrong).weight,null);
+    assert.equal(JSON.stringify(history),before);
+    assert.equal(legacyMeasuredHistoryBoundary(source,[...history,{...history[0],id:'duplicate-day'}],{weekIndex:1}),null);
+    assert.equal(legacyMeasuredHistoryBoundary(source,history,{weekIndex:2}),null);
+    console.log('PASS durable measured-only migration fence, cold same-day load reference, correction, mixed/machine refusal and no fabricated progression');
+}

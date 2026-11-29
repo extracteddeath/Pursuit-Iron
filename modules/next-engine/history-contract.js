@@ -138,3 +138,55 @@ export function historyLoadReason(reason, unit) {
     return typeof reason === 'string' ? reason.replace(/\b(\d+(?:\.\d+)?)\s*(lb|kg)\b/g,
         (_, value, from) => `${Math.round(convertHistoryLoad(value, from, unit) * 100) / 100} ${unit}`) : reason;
 }
+
+// A converted authored block may have years of real working sets but no
+// canonical issued-roster receipts. Keep measured occurrences separate from
+// target-based progression; do not reconstruct a receipt from a new plan.
+export function legacyMeasuredHistoryBoundary(source,history,cursor) {
+    const normalized=normalizeHistoryEntries(history,source?.id);
+    const days=new Set((source?.days??[]).map(d=>d.id));
+    const firstWeek=cursor?.weekIndex;
+    if(!source?.id||source.custom!==true||source.engineSource==='pursuit-next'||
+        source.config?.endless||!Number.isInteger(firstWeek)||firstWeek<1||
+        firstWeek>Number(source.config?.weeks??source.weeks)||normalized.excluded.length||
+        !normalized.entries.length||!days.size)return null;
+    const seen=new Set(),occurrences=[];
+    for(const row of normalized.entries){
+        const key=JSON.stringify([row.weekIndex,row.dayId]);
+        if(typeof row.id!=='string'||!row.id||!days.has(row.dayId)||
+            !Number.isInteger(row.weekIndex)||row.weekIndex<1||row.weekIndex>firstWeek||
+            !['lb','kg'].includes(row.unit)||seen.has(key)||
+            !Object.values(row.perf??{}).some(perf=>completedHistorySets(perf).length))return null;
+        seen.add(key);
+        occurrences.push({id:row.id,dayId:row.dayId,weekIndex:row.weekIndex,date:Number(row.date)});
+    }
+    // A missing earlier occurrence is not proof of a completed week.
+    for(let week=1;week<firstWeek;week++)for(const day of days)
+        if(!seen.has(JSON.stringify([week,day])))return null;
+    const protectedDayIds=[...days].filter(day=>seen.has(JSON.stringify([firstWeek,day])));
+    if(protectedDayIds.length===days.size)return null;
+    return {schemaVersion:1,programId:source.id,firstWeek,protectedDayIds,occurrences};
+}
+
+// The boundary is durable engine metadata, not a bounded undo snapshot.
+// Even a subsequently imported or corrected earlier row may not acquire
+// earned progression from a newly generated target.
+export function isLegacyMeasuredHistory(program,entry) {
+    const boundary=program?.nextEngine?.legacyMeasuredHistory;
+    if(boundary==null||!entry||entry.programId!==program.id)return false;
+    // An invalid migration fence cannot authorize target-based replay.
+    if(boundary.schemaVersion!==1||boundary.programId!==program.id||
+        !Number.isInteger(boundary.firstWeek)||boundary.firstWeek<1||
+        !Array.isArray(boundary.protectedDayIds)||!Array.isArray(boundary.occurrences))return true;
+    return boundary.occurrences.some(row=>row.id===entry.id)||
+        !Number.isInteger(entry.weekIndex)||entry.weekIndex<boundary.firstWeek||
+        (entry.weekIndex===boundary.firstWeek&&boundary.protectedDayIds.includes(entry.dayId));
+}
+
+export function legacyMeasuredOccurrenceMatches(program,entry) {
+    const boundary=program?.nextEngine?.legacyMeasuredHistory;
+    if(!isLegacyMeasuredHistory(program,entry)||!Array.isArray(boundary?.occurrences)||
+        boundary.schemaVersion!==1||boundary.programId!==program.id)return false;
+    return boundary.occurrences.filter(row=>row.id===entry.id&&row.dayId===entry.dayId&&
+        row.weekIndex===entry.weekIndex&&row.date===Number(entry.date)).length===1;
+}

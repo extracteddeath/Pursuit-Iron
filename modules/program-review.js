@@ -186,10 +186,17 @@ export function reviewLegacyOptimizationSettings(source,{cycles=[]}={}){
         if(source.cycleId){
             owner=cycles.find(c=>c.id===source.cycleId);
             const index=source.cycleIndex;
-            if(!owner||!Number.isInteger(index)||owner.blockIds?.[index]!==source.id||
-                owner.blockMeta?.[index]?.id!==source.id)
+            if(!owner||!Number.isInteger(index)||owner.blockIds?.[index]!==source.id)
                 return {reason:'The saved cycle block identity cannot be verified.',changes};
-            const meta=owner.blockMeta[index],planned=owner.nextEngineCycle?.plannedBlocks;
+            const meta=owner.blockMeta?.[index],planned=owner.nextEngineCycle?.plannedBlocks;
+            // A legacy independent copy never rewrites its owner. Preserve
+            // that path for older minimal cycle containers, but do not
+            // infer a phase or duration for an in-place migration.
+            if(!meta&&!changes.length&&planned==null)
+                return {reason:'',config:cfg,changes,phase:null,cycle:null,
+                    sourceEvidence:programReviewKey(source),ownerEvidence:programReviewKey(owner)};
+            if(meta?.id!==source.id)
+                return {reason:'The saved cycle block identity cannot be verified.',changes};
             phase=meta.phase??null;
             if(Array.isArray(planned)&&planned[index]?.phase!==phase)
                 return {reason:'The cycle phase metadata disagrees; confirm the intended phase.',changes};

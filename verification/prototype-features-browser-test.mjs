@@ -127,6 +127,14 @@ try {
     await clickText(page, '[data-pain-check] button', 'Next');
     const plan = await page.$eval('.wpb-pain-plan', p => p.innerText);
     assert.match(plan, /half of/);
+    // Wait for the modal's opening animation, not for the button to pass
+    // the hit test. The preceding failure captured its full offscreen
+    // translateY animation frame. Keep the immediate post-animation
+    // obstruction diagnostic and assertion unchanged.
+    await page.waitForFunction(() => {
+      const panel=document.querySelector('[data-pain-check] .wpb-ui-modal-sheet-panel');
+      return !!panel && panel.getAnimations().every(a=>a.playState!=='running'&&a.playState!=='pending');
+    }, {timeout:5000});
     // Preserve the immediate hit-test gate; capture the actual obstruction instead
     // of allowing retries to hide clipping, scroll or stacking-context failures.
     const footer = await page.evaluate(() => {

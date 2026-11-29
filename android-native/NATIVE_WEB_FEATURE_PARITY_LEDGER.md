@@ -4,6 +4,55 @@
 
 **Status vocabulary:** **Implemented/source-tested** = exact behavior is in native source, with explicit tests/CI required before release; **Partial** = some native behavior exists but meaningful web capability is missing; **Open** = not verified in current Kotlin rebuild and must not be advertised as available; **Adapt** = web-specific mechanism not appropriate for native Android, preserve the user value by a native equivalent. No status is a release sign-off without real phone/foldable/TalkBack acceptance.
 
+## Build 1067 cutover reconciliation — November 29, 2026
+
+**Immutable references:** deployed web Build 1067, Engine 0.65.10,
+`a82631cbb21121a19d1f53b49176937662a90fa3` (PR #1225); hosted integrity
+run [46308763890](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46308763890)
+verified 159/159 files. Native integration baseline
+`018c70838f609cf7b8815dfbb632fd8c8cc5613c` (merged #1211, incorporating
+#1208–#1211) on `architecture/kotlin-engine-rebuild`, not web main.
+Build 1063 remains an archival comparison; new acceptance must also cover
+Build 1067. Web remains a CI comparison only, never a native runtime dependency.
+
+**Source inventory (not acceptance):** 372 distinct `entry` declarations
+in `StarterExerciseTranche.kt` and 14 typed measurement definitions in
+`MeasuredExerciseDomain.kt`. These are not an additive exact web match count.
+Both live web catalog blobs differ from the frozen native branch:
+`exercise-db.js` live `a190890819eb60836ede443d081a70851a5d5e1f`
+vs frozen `4d61f68939e2917a71f640f287be302202a50a6a`;
+`extended-exercise-catalog.js` live `cc2a6bb472df03d99001cb452df003d60c7920b9`
+vs frozen `f49b3bada71d5d167b17e9f367637debddbaa65a`.
+Do not reuse the historical 369/383 count as current parity. Run a matched
+effective-ID inventory on the immutable live reference, then separately
+verify typed measurement, issuance, physical stock, progression and history.
+
+| #557 gate | Existing native source owners / test anchors | Remaining acceptance |
+| --- | --- | --- |
+| 3A integration | #1211 integrated on native branch; no merge from web main required | Re-run native Kotlin and Compose gates on the new candidate; reconcile advanced parity work only from actual available source, not prior pass labels. |
+| 3B lifecycle and Leveling | `DoubleProgressionLevelingDomain`, `NativeKotlinGeneratedProgramJourneyTest`, `NativeKotlinFourSetLoadStabilityTest` | Current draft-only Leveling must preserve completed and issued targets, no future mutation; end-to-end workout, corrections, Finish, cold recovery and display acceptance across all progression/measurement modes. |
+| 3C–3D catalog/history | `StarterExerciseTranche`, `MeasuredExerciseDomain`, `NativeKotlinHistoryTransactionCoordinator` | Exact Build 1067 catalog inventory; verify attachments, physical load identity, custom and typed history, machine A/B and migration; no synthetic receipt or rep approximation. |
+| 3E Auto Coach | `AdaptiveCycleOptionReviewDomain`, `AdaptiveBlockOptionGenerationDomain`, `NativeKotlinAdaptiveCycleDraftAcceptance`, `NativeKotlinAdaptiveCyclePermissionFileStore` | Existing review options explicitly cannot auto-apply or issue. Complete independent preference ownership, exact/minimum exposure controls, consented successor issuance, measured recovery, date/event/taper handling and dedicated Compose dashboard. |
+| 3E calendar | `AdaptiveScheduleCalendarSearchDomain`, `KotlinObservedScheduleWeekDomain`, `NativeKotlinActivatedBlockCalendarFileStore`, `NativeKotlinRecoveryScheduleFence` | Dated observations explicitly do not prove adherence or authorize progression. Add owner-fenced issuance, rescheduling, missed workouts and overlap protection; verify immutable completed history and cold restart. |
+| 3E Optimize and Endless | `ReviewedFutureWeekProgressionDomain`, `NativeKotlinFutureWeekDraftAcceptance`, `NativeKotlinReviewedFutureWeekProposal` | Existing bounded future-week proposal is not whole-program optimization. Reuse revision/consent/history owners for unissued individual, whole-cycle and selected-only atomic bulk preview/commit/undo, started custom and legacy, completed reuse, chronological Endless and Auto Coach; protect exact manual prescriptions and issued/history records. No fabricated measured loads. |
+| 3F science | `CoachAthleteProgramGenerator`, `CoachGoalProgramPolicyDomain`, `GeneratedProgramQualityMatrixTest` | Matched Build 1067 vs Kotlin actual emitted prescriptions, all split/goal/time/equipment cases, MEV/MAV/MRV, exposures, continuity, accessory consolidation and realistic duration; no superiority claim without evidence. |
+| 4 Compose | `NativeKotlinAdaptiveCyclePermissionsPanel`, `NativeKotlinFutureWeekCoachScreen`, `NativeKotlinFirstBlockCalendarPanel` | Native-specific outcome-led Optimize review and Auto Coach control center, settings discoverability, full workout lifecycle, accessibility and full UI completion before any APK. |
+
+Web acceptance references: `verification/m234-candidate-optimization-test.mjs`,
+`verification/m326-cycle-refresh-test.mjs`,
+`verification/program-refresh-review-test.mjs`,
+`verification/remaining-refresh-persistence-browser-test.mjs`,
+`verification/r16-auto-coach-matrix-test.mjs`,
+`verification/r18-auto-coach-preference-rollover-test.mjs`,
+`verification/r19-auto-coach-chronology-test.mjs`,
+`verification/r19-auto-coach-consent-browser-test.mjs`. Port behavior and
+protected invariants rather than JS implementation or cosmetic components.
+
+**Status:** source reconciliation only. No new engine/UI acceptance, full
+Stage 3 completion, native APK/AAB, physical-device proof or submission.
+Next implementation must extend existing Kotlin owners, not introduce a
+parallel planner or copy web runtime into native.
+
 ## Neck physical-loading and muscle-scope checkpoint — November 18, 2026
 
 The Kotlin catalog now contains **369 of 383** exact source-matched web

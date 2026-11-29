@@ -55,7 +55,7 @@ jobs:
   # Programming changes need the existing full audit groups before release
   # finalization, not merely the faster UI integration contracts.
   draft-programming-audits:
-    if: ${{ github.event.pull_request.draft && (github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217 || github.event.pull_request.number == 1218 || github.event.pull_request.number == 1220 || github.event.pull_request.number == 1222) }}
+    if: ${{ github.event.pull_request.draft && (github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217 || github.event.pull_request.number == 1218 || github.event.pull_request.number == 1220 || github.event.pull_request.number == 1222 || github.event.pull_request.number == 1225) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:

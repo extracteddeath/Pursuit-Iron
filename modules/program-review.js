@@ -1,4 +1,6 @@
-import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries } from './engine-api.js';
+import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds } from './engine-api.js';
+import { normalizeRequest } from './next-engine/prescription.js';
+import { auditProgram } from './next-engine/arbiter.js';
 
 // Reviews read the same week cells as Plan and Workout. The generated/repair result is retained
 // and applied verbatim; pressing Apply never rolls the generator a second time.
@@ -113,23 +115,121 @@ export function withProgramRevision(before, after, label, now = Date.now()) {
 // Do not move old workout records or guess which legacy slot fields were
 // generated versus explicitly authored. The caller supplies live issuance,
 // drafts and the complete saved library when reviewing AND applying.
+// Only explicit legacy fields with canonical meanings can migrate. Older
+// generated cells cannot be reconstructed from an obsolete generator.
+const migrationFields={sets:'sets',reps:'reps',rir:'rir',rest:'rest',techOverride:'tech',progressionStyle:'progressionStyle'};
+const owns=(obj,key)=>Object.prototype.hasOwnProperty.call(obj??{},key);
+const knownSourceHistory=(source,history)=>{
+    const normalized=normalizeHistoryEntries(history,source.id);
+    const total=weeksOf(source)+(source.config?.deload?1:0);
+    if(normalized.excluded.length||normalized.entries.some(h=>!h.id||!source.days.some(d=>d.id===h.dayId)||
+        !['lb','kg'].includes(h.unit)||!Number.isInteger(h.weekIndex)||h.weekIndex<1||h.weekIndex>total))return null;
+    return normalized.entries;
+};
 export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],drafts={},inProgress=false}={}){
-    if(!source?.id || source.engineSource==='pursuit-next' || source.cycleId || source.custom || source.quick || source.config?.endless || source.config?.split==='custom')
+    if(!source?.id || source.engineSource==='pursuit-next' || source.cycleId || source.quick || source.config?.endless)
         return 'This plan needs a different protected migration.';
     if(inProgress) return 'Finish or discard the workout in progress first.';
-    if(drafts[source.id]) return 'Save or discard the archived draft first.';
-    if(history.some(h=>h.programId===source.id)) return 'This archived plan has logged workouts; a continuation migration must preserve its original physical load and day identities.';
+    if(drafts[source.id]) return 'Save or discard the original draft first.';
     if(saved.some(p=>p.optimizedCopyOf?.sourceId===source.id)) return 'An optimized copy already exists in your library.';
     const cfg=source.config;
     if(!cfg || !Array.isArray(source.days) || !source.days.length || Number(cfg.days)!==source.days.length ||
         !Number.isInteger(cfg.weeks) || cfg.weeks<1 || !['strength','hypertrophy','both'].includes(cfg.goal) ||
         !['novice','intermediate','advanced'].includes(cfg.experience) ||
-        !cfg.split || !cfg.session || !Array.isArray(cfg.equipment) || !cfg.equipment.length)
-        return 'The archived training settings are incomplete; review a migration separately.';
-    if(cfg.progression==='manual' || cfg.percentScheme || ['overrides','progStyle','progStyleLifter','trainingMax','pairs','rounds','ss','slotBias','weekOff','autoVolume','nextWeekPrescriptions','layoutHistory'].some(k=>Object.keys(source[k]??{}).length) ||
-        source.days.some(d=>d.note || !Array.isArray(d.exercises) || !d.exercises.length || d.exercises.some(id=>!EX_BY_ID[id] || EX_BY_ID[id].custom)))
-        return 'Authored targets, custom exercises or layout metadata require a protected manual migration.';
+        !cfg.split || !cfg.session || !Array.isArray(cfg.equipment) || !cfg.equipment.length ||
+        new Set(source.days.map(d=>d.id)).size!==source.days.length)
+        return 'The saved training settings are incomplete; review a migration separately.';
+    if(knownSourceHistory(source,history)===null)
+        return 'The original workout identities, dates, weeks or units cannot be verified. Keep the saved source intact.';
+    if(cfg.percentScheme || ['progStyleLifter','trainingMax','pairs','rounds','ss','slotBias','weekOff','autoVolume','nextWeekPrescriptions','layoutHistory'].some(k=>Object.keys(source[k]??{}).length) ||
+        source.days.some(d=>d.note || !Array.isArray(d.exercises) || !d.exercises.length ||
+            new Set(d.exercises).size!==d.exercises.length||d.exercises.some(id=>!EX_BY_ID[id]||EX_BY_ID[id].custom||!nextExerciseIdForShellExercise(EX_BY_ID[id]))) ||
+        Object.entries(source.overrides??{}).some(([key,row])=>{
+            const day=source.days.find(d=>key.startsWith(d.id+':'));
+            const slot=day?Number(key.slice(day.id.length+1)):-1;
+            return !day||!Number.isInteger(slot)||slot<0||slot>=day.exercises.length||Object.keys(row??{}).some(k=>!owns(migrationFields,k));
+        })||Object.keys(source.progStyle??{}).some(id=>!source.days.some(d=>d.exercises.includes(id))))
+        return 'Custom exercise definitions, groups or unresolved slot metadata require a separate protected migration.';
+    if(cfg.progression==='manual'&&!source.custom&&source.days.some(d=>d.exercises.some((_,slot)=>
+        ['sets','reps','rir','rest'].some(k=>!owns(source.overrides?.[d.id+':'+slot],k)))))
+        return 'The original manual targets cannot all be recovered from this archive.';
     return '';
+}
+
+function referenceRows(source,copy,history){
+    const entries=knownSourceHistory(source,history)??[];
+    const rows=[];
+    copy.days.forEach((day,index)=>{
+        const prior=source.days[index];
+        for(const id of day.exercises){
+            if(!prior.exercises.includes(id))continue;
+            const canonical=nextExerciseIdForShellExercise(EX_BY_ID[id]);
+            const entry=entries.slice().reverse().find(h=>h.dayId===prior.id&&historyExerciseMatches(h.perf?.[id],canonical)&&
+                completedHistorySets(h.perf?.[id]).some(set=>Number.isFinite(Number(set.w))&&Number(set.w)>0));
+            if(!entry)continue;
+            const sets=completedHistorySets(entry.perf[id]).filter(set=>Number.isFinite(Number(set.w))&&Number(set.w)>0)
+                .map(set=>({weight:Number(set.w),reps:Number(set.r)}));
+            rows.push({dayId:day.id,dayLabel:day.label,sourceDayId:prior.id,legacyId:id,name:EX_BY_ID[id].name,
+                historyEntryId:entry.id,unit:entry.unit,sets});
+        }
+    });
+    return rows;
+}
+function applyAuthoredCopyTargets(source,candidate){
+    const copy=clone(candidate), manual=source.custom===true;
+    const total=weeksOf(source)+(source.config?.deload?1:0);
+    for(let di=0;di<source.days.length;di++){
+        const day=source.days[di],target=copy.days[di];
+        if(manual&&JSON.stringify(day.exercises)!==JSON.stringify(target.exercises))
+            throw new Error('The generated layout cannot preserve this authored routine exactly. Choose a reviewed migration that retains every exercise.');
+        for(let slot=0;slot<day.exercises.length;slot++){
+            const id=day.exercises[slot],override=source.overrides?.[day.id+':'+slot]??{};
+            const fields=manual?['sets','reps','rir','rest','tech','progressionStyle']:Object.keys(override).map(k=>migrationFields[k]);
+            if(owns(source.progStyle,id)&&!fields.includes('progressionStyle'))fields.push('progressionStyle');
+            if(!fields.length)continue;
+            const nextSlot=target.exercises.indexOf(id);
+            if(nextSlot<0||target.exercises.lastIndexOf(id)!==nextSlot)
+                throw new Error('The optimized copy cannot retain a manually configured exercise: '+EX_BY_ID[id].name+'.');
+            const key=target.id+':'+nextSlot;
+            for(const field of fields){
+                const values=Array.from({length:total},(_,i)=>{
+                    const cell=manual?computeCell(source,day,id,slot,i+1):null;
+                    if(manual&&(!cell||cell.missing))throw new Error('An authored prescription is unavailable.');
+                    const legacyKey=field==='tech'?'techOverride':field;
+                    return field==='progressionStyle'&&owns(source.progStyle,id)?source.progStyle[id]:manual?cell[field]:override[legacyKey];
+                });
+                const canonical=value=>{
+                    if(field==='sets'){const n=Number(value);if(Number.isInteger(n)&&n>=1&&n<=20)return n;}
+                    if(field==='reps'||field==='rir'){
+                        const pair=field==='reps'?canonicalRepRange(value):effortBounds(value);
+                        if(pair&&pair[0]<=pair[1]&&(field==='reps'?pair[0]>0:pair[0]>=0&&pair[1]<=10))
+                            return pair[0]===pair[1]?String(pair[0]):pair.join('-');
+                    }
+                    if(field==='rest'&&value!=null&&Number.isFinite(Number(value))&&Number(value)>=0)return Number(value);
+                    if(field==='tech'&&(value==null||typeof value==='string'))return value??null;
+                    if(field==='progressionStyle'&&typeof value==='string'&&(value==='auto'||owns(PROG_STYLES,value)))return value;
+                    throw new Error('A manual '+field+' value cannot be represented safely.');
+                };
+                const normalized=values.map(canonical);
+                if(normalized.some(v=>JSON.stringify(v)!==JSON.stringify(normalized[0])))
+                    throw new Error('A week-varying authored '+field+' target requires a dedicated protected migration.');
+                copy.overrides[key]=markUserPrescriptionOverride(copy.overrides[key],field,normalized[0]);
+                for(let w=1;w<=total;w++){
+                    const cell=getNextShellCell(copy,target,nextSlot,w);
+                    if(!cell||!cell.ownership||cell.ownership[field]!=='user'||canonical(cell[field])!==normalized[0])
+                        throw new Error('A manual target could not retain its exact value and ownership.');
+                }
+            }
+        }
+    }
+    const req=normalizeRequest(copy.nextEngine.request);
+    for(let w=1;w<=weeksOf(copy);w++){
+        const snap=captureShellVolumeSnapshot(copy,w,Object.values(EX_BY_ID));
+        if(!snap||snap.missing||snap.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+            auditProgram({...copy.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},req,{skipRecoveryRealization:true}).result!=='pass')
+            throw new Error('The protected authored targets do not pass the programming audit for week '+w+'.');
+    }
+    return copy;
 }
 export function reviewLegacyOptimizationCopy(source,candidate,context){
     const blocked=legacyOptimizationCopyBlockReason(source,context);
@@ -139,17 +239,18 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
         JSON.stringify(source.config)!==JSON.stringify(candidate.config) ||
         candidate.days.length!==source.days.length || weeksOf(candidate)!==weeksOf(source))
         throw new Error('A separately identified passing candidate with the saved settings is required.');
-    // A saved weekday assignment is athlete-owned. A different generated
-    // schedule must not be silently substituted, even in this copy path.
     const weekdayLayout=p=>Object.entries(p.schedule??{}).map(([weekday,id])=>[weekday,p.days.findIndex(d=>d.id===id)]);
     if(Object.keys(source.schedule??{}).length && JSON.stringify(weekdayLayout(source))!==JSON.stringify(weekdayLayout(candidate)))
-        throw new Error('The archived weekday schedule needs a protected migration.');
-    const copy={...clone(candidate),name:(source.name||'Program')+' · Optimized copy',
+        throw new Error('The original weekday schedule needs a protected migration.');
+    const authored=source.custom||Object.keys(source.overrides??{}).length||Object.keys(source.progStyle??{}).length;
+    const protectedCopy=authored?applyAuthoredCopyTargets(source,candidate):clone(candidate);
+    const copy={...protectedCopy,name:(source.name||'Program')+' · Optimized copy',
         folder:source.folder,description:source.description,
         optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??source.engineV??null,targetVersion:candidate.engineSourceVersion??null}};
-    return {sourceEvidence:programReviewKey(source),candidate:copy,changes:reviewProgramChanges(source,copy)};
+    return {sourceEvidence:programReviewKey(source),historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
+        generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),
+        loadReferences:referenceRows(source,copy,context.history)};
 }
-
 
 // Completed-program reuse is an explicit copy, not an in-place refresh or
 // historical load migration. The source remains in its original cycle/store.

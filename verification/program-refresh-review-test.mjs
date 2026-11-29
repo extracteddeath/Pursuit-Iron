@@ -227,6 +227,24 @@ assert.ok(legacyOptimizationCopyBlockReason(archived,{...archiveContext,inProgre
 assert.throws(()=>reviewLegacyOptimizationCopy(archived,{...original,id:archived.id},archiveContext));
 console.log('PASS unstarted archive optimized copy, original identity, duplicate and manual migration fences');
 
+const endlessConfig={...config,endless:true,weeks:5,deload:true};
+const endlessSource=generateNextProgramForShell({...options,config:endlessConfig,makeId:ids('endless-refresh')}).program;
+const endlessCandidate=generateNextProgramForShell({...options,config:endlessSource.config,refreshSource:endlessSource,seed:endlessSource.seed,makeId:ids('endless-candidate')}).program;
+const endlessInput={source:endlessSource,candidate:endlessCandidate,firstWeek:1,history:[],issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises:EXERCISES};
+const endlessReview=reviewRemainingProgramRefresh(endlessInput);
+const endlessStaged=stageRemainingRefreshRevision(endlessReview,endlessInput);
+assert.equal(endlessStaged.id,endlessSource.id);
+assert.equal(endlessStaged.config.endless,true);
+assert.equal(endlessStaged.config.deload,true);
+assert.equal(endlessReview.preservedDeloadWeek,6);
+for(const slot of Object.keys(endlessSource.nextWeekPrescriptions))
+    assert.deepEqual(endlessStaged.nextWeekPrescriptions[slot][6],endlessSource.nextWeekPrescriptions[slot][6]);
+assert.throws(()=>reviewRemainingProgramRefresh({...endlessInput,history:[{programId:endlessSource.id,weekIndex:1,dayId:endlessSource.days[0].id}]}),/wave-aware migration/);
+assert.throws(()=>reviewRemainingProgramRefresh({...endlessInput,candidate:{...endlessCandidate,config:{...endlessCandidate.config,endless:false}}}),/saved training preferences/);
+assert.equal(refreshUndoAllowed(endlessStaged,refreshUndoBoundary(endlessReview),[{programId:endlessSource.id,weekIndex:1,dayId:endlessSource.days[0].id}],false),false);
+console.log('PASS unstarted continuous review, recovery preservation and refusal of issued waves');
+
+
 
 
 

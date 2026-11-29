@@ -374,6 +374,41 @@ for(const day of customCandidate.days)for(let slot=0;slot<day.exercises.length;s
 assert.ok(customCopy.loadReferences.length>0);
 console.log('PASS compatible started custom routine migration retains all authored targets, exact roster and physical load references');
 
+const waveCandidate=generateNextProgramForShell({...options,config:{...config,weeks:2,noSupersets:true},makeId:ids('authored-wave')}).program;
+const waveSource={id:'authored-wave-source',custom:true,name:'Authored wave',engineV:33,config:structuredClone(waveCandidate.config),
+    weeks:2,days:structuredClone(waveCandidate.days),schedule:structuredClone(waveCandidate.schedule),overrides:{}};
+for(const day of waveCandidate.days)for(let slot=0;slot<day.exercises.length;slot++){
+    const cell=getNextShellCell(waveCandidate,day,slot,1);
+    waveSource.overrides[day.id+':'+slot]={sets:cell.sets,reps:cell.reps,rir:cell.rir,rest:cell.rest,techOverride:cell.tech??null,progressionStyle:cell.progressionStyle};
+}
+const waveHistory=completedHistory(waveCandidate).filter(h=>h.weekIndex===1).map(h=>({...h,programId:waveSource.id}));
+let waveProof=false;
+outer:for(const day of waveCandidate.days)for(let slot=0;slot<day.exercises.length;slot++){
+    const cell=getNextShellCell(waveCandidate,day,slot,1);
+    if(cell.role!=='hypertrophy_isolation'||cell.tech)continue;
+    for(const delta of [-1,1]){
+        const count=cell.sets+delta;
+        if(count<1||count>20)continue;
+        const authored=structuredClone(waveSource);
+        authored.overrides[day.id+':'+slot].sets=[cell.sets,count];
+        const context={...archiveContext,saved:[authored],history:waveHistory};
+        const evidence=JSON.stringify(context);
+        let result;
+        try{result=reviewLegacyOptimizationCopy(authored,waveCandidate,context);}
+        catch(err){if(!String(err.message).includes('do not pass the programming audit'))throw err;continue;}
+        for(let week=1;week<=2;week++){
+            const projected=getNextShellCell(result.candidate,result.candidate.days.find(d=>d.id===day.id),slot,week);
+            assert.equal(projected.sets,week===1?cell.sets:count);
+            assert.equal(projected.ownership.sets,'user');
+        }
+        assert.equal(JSON.stringify(context),evidence);
+        waveProof=true;break outer;
+    }
+}
+assert.ok(waveProof,'A passing authored week-varying accessory target is required');
+console.log('PASS protected authored week-varying set ownership with unchanged historical source');
+
+
 
 const endlessConfig={...config,endless:true,weeks:5,deload:true};
 const endlessSource=generateNextProgramForShell({...options,config:endlessConfig,makeId:ids('endless-refresh')}).program;

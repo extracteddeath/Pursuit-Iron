@@ -1,4 +1,5 @@
 import { createExerciseMap } from './exercise-db.js';
+import { progressionInstruction } from './progression-style.js';
 import { hasExplicitWeekRoster, shellDayForWeek, getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
 import { advancedTechniqueFromCell } from './workout-runtime.js';
 import { normalizeRequest, createMusclePrescriptions, strengthContinuityDose } from './prescription.js';
@@ -55,8 +56,11 @@ function projectShellSession(program, day, di, week, context) {
         const def = exerciseMap.get(exerciseId);
         const cell = getNextShellCell(program, day, slot, week);
         if (!def || !cell || !Number.isFinite(cell.sets)) { missing = true; return null; }
-        const original = source.exercises.find(e => e.exerciseId === exerciseId) ?? source.exercises[slot];
+        const canonical = source.exercises.find(e => e.exerciseId === exerciseId);
+        const original = canonical ?? (day.executableWeekIndex == null ? source.exercises[slot] : undefined);
         return { ...original, exerciseId, name: def.name, sets: cell.sets, role: cell.role,
+            progression: day.executableWeekIndex != null || !original?.progression
+                ? progressionInstruction(cell.progressionStyle) : original.progression,
             progressionStyle: cell.progressionStyle,
             progressionSelection: cell.ownership.progressionStyle === 'user'
                 ? { ...original?.progressionSelection, source: 'manual', confidence: 'high', reason: 'You selected this progression method.' }

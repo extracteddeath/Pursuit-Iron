@@ -288,7 +288,13 @@ function linkedMigrationInputs(source,context,settings=reviewLegacyOptimizationS
         // An explicit owner without a reconstructible value is not license
         // to guess a target from a newer generator. The existing legacy
         // executable cell can supply it only for a known authored field.
-        for(const [field,owner] of Object.entries(row.prescriptionOwners??{}))if(owner==='user')fields.push(field);
+        for(const [field,owner] of Object.entries(row.prescriptionOwners??{}))if(owner==='user'){
+            if(!Object.keys(row).some(k=>migrationFields[k]===field)&&
+                !(field==='sets'&&owns(source.slotBias,key))&&
+                !(field==='progressionStyle'&&owns(source.progStyle,found.id)))
+                reject('A manually owned target has no explicit saved value. Review the original exercise settings.');
+            fields.push(field);
+        }
         manual.set(key,new Set(fields));
     }
     for(const [key] of Object.entries(source.slotBias??{})){
@@ -446,6 +452,10 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
         throw new Error('The original workout calendar cannot safely continue.');
     const staged=withProgramRevision(source,upgraded,'Optimize legacy custom cycle continuation',source.updatedAt??source.createdAt??0);
     staged.layoutHistory[0].refreshBoundary={firstWeek:boundary.firstWeek,protectedDayIds:boundary.protectedDayIds};
+    const originalOwner=context.cycles.find(c=>c.id===source.cycleId);
+    staged.layoutHistory[0].cycleRevision={before:clone(originalOwner),after:clone(settings.cycle)};
+    if(JSON.stringify(staged.layoutHistory).length>1500000)
+        throw new Error('The original program and cycle are too large to keep a protected undo copy. Export them before migrating.');
     staged.programmingRefresh={targetVersion:candidate.engineSourceVersion,firstWeek:boundary.firstWeek,scope:'remaining'};
     const changes=reviewProgramChanges(source,staged);
     changes.config.push(...settings.changes.filter(c=>c.label==='Cycle working weeks'));
@@ -453,6 +463,27 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
     return {inPlace:true,sourceEvidence:programReviewKey(source),ownerEvidence:settings.ownerEvidence,
         historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),generationCandidate:clone(candidate),
         candidate:staged,cycleCandidate:settings.cycle,changes,loadReferences:[]};
+}
+// A program-level undo may cross a cycle-owner migration. Restore the
+// owner in the same transaction; never rewind a subsequently edited or
+// advanced cycle, and do not rewrite independent sibling program revisions.
+export function stageLinkedCycleRevisionRestore(program,revisions,cycles){
+    const entries=revisions.filter(r=>r.cycleRevision!=null);
+    if(!entries.length)return null;
+    const owner=cycles.find(c=>c.id===program.cycleId);
+    const valid=c=>c?.id===program.cycleId&&c.done===false&&
+        c.activeBlock===program.cycleIndex&&c.blockIds?.[program.cycleIndex]===program.id&&
+        c.blockMeta?.[program.cycleIndex]?.id===program.id;
+    if(!valid(owner))throw new Error('The cycle has changed or advanced; its previous programming cannot be restored safely.');
+    let current=owner;
+    for(const entry of entries){
+        const {before,after}=entry.cycleRevision;
+        if(!valid(before)||!valid(after)||programReviewKey(current)!==programReviewKey(after))
+            throw new Error('The saved cycle changed after optimization. Keep the current cycle and its training history intact.');
+        current=before;
+    }
+    return {cycles:cycles.map(c=>c.id===owner.id?clone(current):c),
+        redo:{before:clone(owner),after:clone(current)}};
 }
 export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],drafts={},cycles=[],inProgress=false}={}){
     if(!source?.id)return 'The saved program is unavailable.';

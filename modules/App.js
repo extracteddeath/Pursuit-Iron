@@ -5369,12 +5369,17 @@ function saveStore(data) {
     let text;
     try {
         text = JSON.stringify(data);
-        MEM.data = JSON.parse(text);
     }
     catch {
         return Promise.resolve(false);
     }
-    const pending = storeSaveQueue.then(() => writeStoreText(KEY, text));
+    const pending = storeSaveQueue.then(async () => {
+        const committed=await writeStoreText(KEY,text);
+        // A rejected transaction must not become the apparent saved state
+        // through the in-memory fallback when a backend becomes unavailable.
+        if(committed)MEM.data=JSON.parse(text);
+        return committed;
+    });
     storeSaveQueue = pending.catch(() => false);
     return pending;
 }
@@ -19510,6 +19515,10 @@ function App() {
     useEffect(() => {
         if (!loaded || safeStart)
             return;
+        // The reviewed refresh owns the queued store write until its state
+        // is published. A background effect cannot enqueue the old roster
+        // behind that write while the modal is saving.
+        if(cycleAdvanceFlight.current && (pendingProgramReview?.remainingRefresh || pendingProgramReview?.restoreRevisionAt!=null))return;
         (async () => {
             const ok = await persistAppStore();
             // If the device couldn't persist (quota full, private-mode block), tell the user ONCE so they
@@ -20507,14 +20516,17 @@ function App() {
         if(review.remainingRefresh){
             if(cycleAdvanceFlight.current)return;
             cycleAdvanceFlight.current=true;
-            setPendingProgramReview(prev=>({...prev,saving:true}));
+            setPendingProgramReview(prev=>({...prev,saving:true,saveError:null}));
             try{
                 const current=saved.find(p=>p.id===program.id);
                 const after=stageRemainingRefreshRevision(review.remainingRefresh,{source:current,history,issuance:readRefreshIssuance(current),legacyExercises:EXERCISES});
                 const next={...withProgramRevision(current,after,review.label),updatedAt:Date.now()};
                 next.layoutHistory[0].refreshBoundary=refreshUndoBoundary(review.remainingRefresh);
                 const nextSaved=saved.map(p=>p.id===next.id?next:p);
-                if(!await persistAppStore({saved:nextSaved}))throw new Error('Could not save the reviewed refresh. Nothing changed.');
+                if(!await persistAppStore({saved:nextSaved})){
+                    setPendingProgramReview(prev=>prev?{...prev,saving:false,saveError:'Could not save the reviewed refresh. Nothing changed. Try again or keep your current plan.'}:null);
+                    return;
+                }
                 setSavedRaw(nextSaved);setProgram(next);setPendingProgramReview(null);
                 setAppToast({msg:'Remaining programming refreshed. Earlier weeks and manual prescriptions are unchanged.'});
             }catch(error){setPendingProgramReview(null);setAppToast({msg:error.message||'Could not save the reviewed refresh. Nothing changed.'});}

@@ -1,4 +1,6 @@
-import { EXERCISES, EX_BY_ID, getNextShellCell, snapshotNextShellPrescription } from '../modules/engine-api.js';
+import { normalizeRequest } from '../modules/next-engine/prescription.js';
+import { auditProgram } from '../modules/next-engine/arbiter.js';
+import { EXERCISES, EX_BY_ID, getNextShellCell, snapshotNextShellPrescription, nextExerciseIdForShellExercise, captureShellVolumeSnapshot } from '../modules/engine-api.js';
 
 export const equipment = ['barbell','rack','bench','dumbbell','cable','machine','smith','pullup','dip','legpress','hacksquat','legext','legcurl','calfmachine'];
 export const config = { name: 'Worker integration', unit: 'lb', goal: 'both', experience: 'intermediate', split: 'upper_lower', days: 4,
@@ -20,4 +22,32 @@ export function completedHistory(program) {
             date: start + history.length * 86400000, updatedAt: start + history.length * 86400000, unit: 'lb', perf });
     }
     return history;
+}
+
+// Reusable audited historical roster edit for source and real browser refresh tests.
+export function auditedAccessoryEdit(program){
+const request=normalizeRequest(program.nextEngine.request);
+let editedSource,changedDay,changedSlot,oldId,newId;
+outer:for(const day of program.days)for(let slot=0;slot<day.exercises.length;slot++){
+    const key=day.id+':'+slot,cell=getNextShellCell(program,day,slot,1),prior=EX_BY_ID[day.exercises[slot]];
+    if(!prior||!['hypertrophy_isolation','hypertrophy_compound'].includes(cell.role)||
+        program.ss?.[key]||program.ss?.[day.id+':'+(slot-1)]||cell.tech)continue;
+    for(const alt of EXERCISES.filter(e=>e.part===prior.part&&e.type===prior.type&&!day.exercises.includes(e.id)).slice(0,25)){
+        const canonical=nextExerciseIdForShellExercise(alt);
+        if(!canonical||canonical===program.overrides[key]?.nextExerciseId)continue;
+        const proposal=structuredClone(program),pd=proposal.days.find(d=>d.id===day.id);
+        pd.exercises[slot]=alt.id;
+        proposal.overrides[key]={...proposal.overrides[key],legacyExerciseId:alt.id,nextExerciseId:canonical};
+        let valid=true;
+        for(let week=1;week<=proposal.config.weeks;week++){
+            const snap=captureShellVolumeSnapshot(proposal,week,EXERCISES);
+            if(!snap||snap.missing||auditProgram({...proposal.nextEngine.program,sessions:snap.sessions,
+                events:snap.events,muscleLedger:snap.muscleLedger},request).result!=='pass'){valid=false;break;}
+        }
+        if(valid){editedSource=proposal;changedDay=pd;changedSlot=slot;oldId=alt.id;newId=prior.id;break outer;}
+    }
+}
+if(!editedSource)throw new Error('Fixture requires an independently audited historical accessory edit');
+
+return {editedSource,changedDay,changedSlot,oldId,newId};
 }

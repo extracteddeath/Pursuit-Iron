@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EXERCISES, generateNextProgramForShell, generateNextCycleForShell, queueAutoCoachNextRoundSettings,
     autoCoachNextRoundSettings, cycleRoadmapForReview, compareProgramRefresh, previewStandaloneProgramRefresh,
     markUserPrescriptionOverride, getNextShellCell, reviewRemainingProgramRefresh, remainingRefreshIsCurrent, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries } from '../modules/engine-api.js';
-import { config, ids, completedHistory } from './m265-generation-fixture.mjs';
+import { config, ids, completedHistory, auditedAccessoryEdit } from './m265-generation-fixture.mjs';
 const options = { config, legacyExercises: EXERCISES, seed: 265265 };
 const original = generateNextProgramForShell({...options, makeId: ids('refresh-original')}).program;
 const key = original.days[0].id + ':0';
@@ -181,31 +181,8 @@ console.log('PASS started active-cycle refresh ownership, preserved earlier pres
 // keep its completed occurrence and the issued day of the partial week.
 const {EX_BY_ID,nextExerciseIdForShellExercise,captureShellVolumeSnapshot,repairShellVolume,parseStoredData,STORE_VERSION,computeCell}=await import('../modules/engine-api.js');
 const {shellDayForWeek,hasExplicitWeekRoster,weekRosterEditAllowed}=await import('../modules/next-engine/shell-projection.js');
-const {normalizeRequest}=await import('../modules/next-engine/prescription.js');
-const {auditProgram}=await import('../modules/next-engine/arbiter.js');
 const {beginWorkoutProgramSwap,withWorkoutProgramReview}=await import('../modules/session-tools.js');
-const request=normalizeRequest(activeSource.nextEngine.request);
-let editedSource,changedDay,changedSlot,oldId,newId;
-outer:for(const day of activeSource.days)for(let slot=0;slot<day.exercises.length;slot++){
-    const key=day.id+':'+slot,cell=getNextShellCell(activeSource,day,slot,1),prior=EX_BY_ID[day.exercises[slot]];
-    if(!prior||!['hypertrophy_isolation','hypertrophy_compound'].includes(cell.role)||
-        activeSource.ss?.[key]||activeSource.ss?.[day.id+':'+(slot-1)]||cell.tech)continue;
-    for(const alt of EXERCISES.filter(e=>e.part===prior.part&&e.type===prior.type&&!day.exercises.includes(e.id)).slice(0,25)){
-        const canonical=nextExerciseIdForShellExercise(alt);
-        if(!canonical||canonical===activeSource.overrides[key]?.nextExerciseId)continue;
-        const proposal=structuredClone(activeSource),pd=proposal.days.find(d=>d.id===day.id);
-        pd.exercises[slot]=alt.id;
-        proposal.overrides[key]={...proposal.overrides[key],legacyExerciseId:alt.id,nextExerciseId:canonical};
-        let valid=true;
-        for(let week=1;week<=proposal.config.weeks;week++){
-            const snap=captureShellVolumeSnapshot(proposal,week,EXERCISES);
-            if(!snap||snap.missing||auditProgram({...proposal.nextEngine.program,sessions:snap.sessions,
-                events:snap.events,muscleLedger:snap.muscleLedger},request).result!=='pass'){valid=false;break;}
-        }
-        if(valid){editedSource=proposal;changedDay=pd;changedSlot=slot;oldId=alt.id;newId=prior.id;break outer;}
-    }
-}
-assert.ok(editedSource,'fixture requires an independently audited historical accessory edit');
+const {editedSource,changedDay,changedSlot,oldId,newId}=auditedAccessoryEdit(activeSource);
 const editedHistory=completedHistory(editedSource).filter(h=>h.weekIndex===1||h.weekIndex===2&&h.dayId===changedDay.id);
 const editedIssuance={issuedWeeks:[1],issuedSessions:[{weekIndex:2,dayId:changedDay.id}],inProgress:false,cycle:built.cycle};
 const rosterInput={source:editedSource,candidate:activeCandidate,firstWeek:2,history:editedHistory,issuance:editedIssuance,legacyExercises:EXERCISES};

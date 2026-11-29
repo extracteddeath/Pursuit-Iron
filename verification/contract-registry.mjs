@@ -259,6 +259,7 @@ export const browserShards = Object.freeze({
         'b893-custom-cycle-browser-test.mjs',
         'b890-cycle-browsing-browser-test.mjs',
         'r19-auto-coach-consent-browser-test.mjs',
+        'remaining-refresh-persistence-browser-test.mjs',
         'm324-session-summary-browser-test.mjs',
         'm199-volume-repair-browser-test.mjs',
         'm215-cycle-duration-browser-test.mjs',

@@ -12,7 +12,8 @@ assert.equal((home.match(/style:\s*\{/g)||[]).length,16,'Home template inline ow
 assert.ok(app.includes('lifts.map(([id,name])=>_jsxs(UiCard,{className:"wpb-ui-stack"'),'Auto Coach strength priorities retain the shared card owner');
 // Auto Coach adds one setup card call and two semantic dashboard cards.
 assert.ok(app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Coach strategy"') && app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Next coaching review"'),'Coach panels retain shared surface ownership');
-assert.equal(report.shared.Card.appCalls,33,'Three template actions must use UiCard with native button semantics (B1026 moved the recap card out; B1028 made the Strength Score a UiCard; B1040 groups Plan\'s program routes in one UiCard)');
+assert.ok(app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[_jsx("strong",{children:item.name})'),'Optimization preview entries retain shared card ownership');
+assert.equal(report.shared.Card.appCalls,34,'Three template actions must use UiCard with native button semantics (B1026 moved the recap card out; B1028 made the Strength Score a UiCard; B1040 groups Plan\'s program routes in one UiCard)');
 for(const owner of ['wpb-template-card','wpb-template-featured','wpb-template-row','wpb-template-sheet','wpb-template-search-input','wpb-template-filter','wpb-template-gym-choice','wpb-template-filter-clear','wpb-template-browse-link'])
  assert.ok(home.includes(owner)&&css.includes('.'+owner),'Missing shared template owner '+owner);
 assert.ok(home.includes('as: "button", type: "button", onClick: () => onTemplate(t)'),

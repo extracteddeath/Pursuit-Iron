@@ -47,7 +47,33 @@ for(let i=0;i<5;i++){
         assert.deepEqual(successor.nextEngineCycle.baseRequest.equipment,cycle.nextEngineCycle.baseRequest.equipment);
         assert.deepEqual(tx.saved.slice(0,saved.length),saved);assert.deepEqual(tx.cycles[0].nextEngineCycle.baseConfig,cycle.nextEngineCycle.baseConfig);
         assert.ok(result.continuation.blocks.every(b=>b.days.length===3&&auditShellVolume(b,EXERCISES).issues.length===0));
-        console.log(`PASS queued preference edit: ${i+1} advances, goal and schedule change at rollover, old blocks/history untouched; ${history.length} synthetic workout records`);process.exit(0);
+        console.log(`PASS queued preference edit: ${i+1} advances, goal and schedule change at rollover, old blocks/history untouched; ${history.length} synthetic workout records`);
+        assert.equal(successor.nextEngineCycle.autoCoach.splitPreference,'auto');
+        assert.equal(autoCoachNextRoundSettings(successor).split,'auto');
+        const cold=parseStoredData(JSON.stringify({v:STORE_VERSION,saved:tx.saved,cycles:tx.cycles,history,pinnedId:result.continuation.blocks[0].id}));
+        let active=cold.cycles.at(-1),activeProgram=cold.saved.find(b=>b.id===cold.pinnedId),records=cold.saved,logs=cold.history;
+        assert.equal(autoCoachNextRoundSettings(active).split,'auto');
+        for(let j=0;j<5;j++){
+            logs=[...logs,...completedHistory(activeProgram)];
+            const before=JSON.stringify({active,activeProgram,records,logs});
+            const advanced=advanceNextCycleForShell({cycle:active,activeProgram,history:logs,legacyExercises:EXERCISES,makeId:ids('r18-second-'+j)});
+            assert.equal(JSON.stringify({active,activeProgram,records,logs}),before);
+            if(advanced.continuation){
+                const third=advanced.continuation.cycle;
+                assert.equal(third.nextEngineCycle.autoCoach.round,3);
+                assert.equal(third.nextEngineCycle.autoCoach.splitPreference,'auto');
+                assert.equal(third.nextEngineCycle.adaptTrainingSplit,false);
+                assert.equal(advanced.continuation.blocks[0].nextEngine.cycleTemplate.splitDecision.mode,'goal_optimized');
+                assert.ok(advanced.continuation.blocks.every(b=>b.config.split===third.nextEngineCycle.baseConfig.split));
+                const committed=prepareCycleRolloverRecords({cycle:active,completed:advanced.cycle,successor:advanced.continuation,saved:records,cycles:[cold.cycles[0],active],history:logs});
+                assert.deepEqual(committed.saved.slice(0,records.length),records);
+                console.log('PASS consecutive automatic round entry optimization after cold reload without a new preference edit');
+                process.exit(0);
+            }
+            active=advanced.cycle;activeProgram=advanced.nextProgram;
+            records=records.some(b=>b.id===activeProgram.id)?records.map(b=>b.id===activeProgram.id?activeProgram:b):[...records,activeProgram];
+        }
+        assert.fail('No third Auto Coach round');
     }
     assert.deepEqual(result.cycle.nextEngineCycle.pendingPreferences,autoChoice);assert.deepEqual(result.cycle.nextEngineCycle.baseConfig,cycle.nextEngineCycle.baseConfig);
     cycle=result.cycle;p=result.nextProgram;saved=saved.map(b=>b.id===p.id?p:b);reload();

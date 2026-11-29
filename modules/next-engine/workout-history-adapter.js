@@ -388,6 +388,12 @@ function optimizedCopyStartingReference(program,history,legacyExercise,day,nextI
         reasonCode:'optimized_copy_reference_review',reason:'Review the original working load before training this optimized copy.'});
     if(matches.length!==1||program.config?.percentScheme)return blocked();
     const ref=matches[0], scoped=machineSelection?.gymId&&machineSelection?.machineInstanceId;
+    const isCustom=!EXERCISE_MAP.has(nextId);
+    if(isCustom){
+        const def=program.nextEngine?.request?.customExercises?.find(d=>d.id===nextId);
+        if(legacyExercise?.custom!==true||nextId!==ref.legacyId||!def||!ref.customDefinitionEvidence||
+            JSON.stringify(def)!==ref.customDefinitionEvidence)return blocked();
+    }else if(ref.customDefinitionEvidence)return blocked();
     const eq=legacyExercise?.equip??[];
     // Unscoped stacks, assisted and machine loads cannot be moved across
     // physical equipment. Only external free weights are safe unscoped.
@@ -395,7 +401,8 @@ function optimizedCopyStartingReference(program,history,legacyExercise,day,nextI
         eq.some(e=>['smith','cable','machine','band','bands'].includes(e))))return blocked();
     const entry=normalizeHistoryEntries(history,origin.sourceId).entries.find(h=>h.id===ref.historyEntryId&&h.dayId===ref.sourceDayId);
     if(!entry||!['lb','kg'].includes(entry.unit)||Number(entry.date)>Date.now()||
-        !eligibleHistoryReference({id:origin.sourceId,days:[{id:ref.sourceDayId}]},entry,ref.legacyId,nextId))return blocked();
+        (isCustom&&!entry.issuedRoster)||
+        !eligibleHistoryReference({id:origin.sourceId,days:[{id:ref.sourceDayId}],nextEngine:program.nextEngine},entry,ref.legacyId,nextId))return blocked();
     const perf=entry.perf?.[ref.legacyId], sets=completedHistorySets(perf);
     if(!sets.length||(!scoped&&sets.some(s=>machineIdOfSet(s,perf)!==LEGACY_MACHINE_ID))||
         (scoped&&((entry.gymId??UNKNOWN_GYM_ID)!==machineSelection.gymId||

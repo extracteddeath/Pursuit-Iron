@@ -1,4 +1,5 @@
 import { GymLoadFields } from './gym-load-fields.js';
+import { shellDayForWeek } from './next-engine/shell-projection.js';
 import { exerciseBenchLevel, exerciseAttachmentFacet, matchesVariantFacets } from './exercise-variant-browse.js';
 import { ExercisePickerSheet as VariantExercisePickerSheet, ExerciseVariantFacetFilters } from './exercise-picker-sheet.js';
 import { PlateCalcSheet } from './loading-calculator.js';
@@ -10890,6 +10891,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
     });
     // Keep authored slot positions stable; unavailable lifts are skipped while building execution rows.
     const day = useMemo(() => sessionLengthPlan ? { ...rawDay, sessionLengthPlan } : rawDay, [rawDay, sessionLengthPlan]);
+    const executableDay = useMemo(() => shellDayForWeek(program,day,weekIndex), [program,day,weekIndex]);
     const [histEdit, setHistEdit] = useState(null); // { histId, exId, w, r }
     // Phone-width set rows stay single-line, but the fixed reference columns and controls compact
     // through 520 CSS px so Load/Reps keep usable width on common Android viewports. Keep this
@@ -10905,10 +10907,10 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
     // here keeps them consistent by construction.
     const lifterModel = useMemo(() => buildLifterModel(history, perf, program), [history, perf, program]);
     const coachSource = useMemo(() => {
-        const facts = coachFacts(lifterModel, day, history);
+        const facts = coachFacts(lifterModel, executableDay, history);
         const plan = workoutPlanCoachFact(program, day, weekIndex);
         return plan ? [...facts, { ...plan, key: "session-plan", scope: "session", priority: 20 }] : facts;
-    }, [lifterModel, day, history, program, weekIndex]);
+    }, [lifterModel, day, executableDay, history, program, weekIndex]);
     const [coachExpand, setCoachExpand] = useState(false);
     const [techCueOpen, setTechCueOpen] = useState(null);
     /* The LAST TIME column must show LAST TIME — the most recent session of this day, RAW, exactly as
@@ -10918,13 +10920,13 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
        against a session the lifter isn't looking at. Kept separate from the anchor regardless, because
        a column reporting what you did must not be re-interpreted by the RIR calibration the engine
        applies before reading effort. The two now share one implementation of "last session". */
-    const lastPerf = useMemo(() => lastDayPerf(day, perf, history, program), [history, day, perf, program]);
+    const lastPerf = useMemo(() => lastDayPerf(executableDay, perf, history, program), [history, executableDay, perf, program]);
     const dayPerf = useMemo(() => {
         return calibratedAnchorPerf(program, day, perf, history, weekIndex, lifterModel.effort);
     }, [history, day, perf, program, weekIndex, lifterModel]);
     /* ⚠ ASK WHAT THE SLOT HOLDS THIS WEEK — see the note in the audit loop above. */
     const suggestions = useMemo(() => day.exercises.map((_id, slot) => sessionSuggestion(program, day, slot, dayPerf, unit, weekIndex, history)), [day, program, dayPerf, unit, weekIndex]);
-    const workoutPlateaus = useMemo(() => Object.fromEntries(day.exercises.map(id => [id, workoutPlateau(program, day, id, history)])), [program, day, history]);
+    const workoutPlateaus = useMemo(() => Object.fromEntries(executableDay.exercises.map(id => [id, workoutPlateau(program, executableDay, id, history)])), [program, executableDay, history]);
     const buildSets = (ex, slot, sug, withWarm) => prescribeSets(program, day, ex, slot, weekIndex, unit, sug, dayPerf, perf, history, withWarm);
     // Live-session autosave: an in-progress workout (logged sets, timing) is persisted to localStorage
     // on every change so an accidental close, reload, or PWA update never loses logged work. The data
@@ -13569,7 +13571,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
                     }).filter(Boolean);
                     // Estimated 1RM from the main lift's top set (AMRAP) — most meaningful on percentage programs
                     const mainE1rm = (() => {
-                        const mainId = day.exercises[day.primaryIndex];
+                        const mainId = exerciseAt(program,day,day.primaryIndex,weekIndex);
                         const e = data.find(x => x.id === mainId);
                         if (!e)
                             return null;
@@ -21514,7 +21516,7 @@ function App() {
         const readyByPart = Object.fromEntries(rec.map(r => [r.part, r.readiness]));
         const dayScore = (day) => {
             let sum = 0, wsum = 0;
-            day.exercises.forEach(id => {
+            shellDayForWeek(active,day,weekIndex).exercises.forEach(id => {
                 const ex = EX_BY_ID[id];
                 if (!ex)
                     return;
@@ -21966,7 +21968,7 @@ function App() {
                         })() }), pendingAutoCoachAdvance && _jsx(SessionChoiceDialog,{title:"Review Auto Coach transition",dismissible:!autoCoachAdvanceSaving,onClose:()=>setPendingAutoCoachAdvance(null),children:_jsxs("div",{className:"wpb-ui-stack",children:[
                             _jsx("p",{children:pendingAutoCoachAdvance.advanced.insertedRecovery?"Your completed workouts indicate recovery is needed. Review this proposed recovery block before changing your plan.":pendingAutoCoachAdvance.advanced.continuation?"Review the actual generated next round. Your completed round remains saved.":"Review your proposed next block. Nothing changes until you approve."}),
                             (pendingAutoCoachAdvance.advanced.continuation?.blocks||[pendingAutoCoachAdvance.advanced.nextProgram]).filter(Boolean).map(p=>_jsxs("details",{children:[_jsx(UiSummary,{children:`${p.blockLabel||p.name} · ${p.config.weeks} weeks · ${p.days.length} days/week · ${SPLITS[p.config.split]?.name||p.config.split}`}),
-                                p.days.map(day=>_jsxs("div",{children:[_jsx("strong",{children:displayDayName(day.label,p)}),_jsx("ul",{children:day.exercises.map((id,slot)=>{const cell=getNextShellCell(p,day,slot,1);return _jsx("li",{children:`${EX_BY_ID[id]?.name||id} · Week 1: ${cell?.sets??"—"} sets × ${cell?.reps??"—"}`},slot);})})]},day.id))]},p.id)),
+                                p.days.map(day=>_jsxs("div",{children:[_jsx("strong",{children:displayDayName(day.label,p)}),_jsx("ul",{children:day.exercises.map((_,slot)=>{const id=exerciseAt(p,day,slot,1);const cell=getNextShellCell(p,day,slot,1);return _jsx("li",{children:`${EX_BY_ID[id]?.name||id} · Week 1: ${cell?.sets??"—"} sets × ${cell?.reps??"—"}`},slot);})})]},day.id))]},p.id)),
                             _jsx(UiAction,{variant:"primary",disabled:autoCoachAdvanceSaving,onClick:confirmAutoCoachAdvance,children:autoCoachAdvanceSaving?"Saving…":"Approve and advance"}),
                             _jsx(UiAction,{disabled:autoCoachAdvanceSaving,onClick:()=>setPendingAutoCoachAdvance(null),children:"Keep current round"})]})}), pendingProgramReview && _jsx(ProgramRevisionReview, { review: pendingProgramReview, onApply: applyProgramReview, onClose: () => {if(!pendingProgramReview.saving)setPendingProgramReview(null);} }), generationTask && view !== "wizard" && view !== "cycleWizard" && _jsx(GenerationProgress, { label: generationTask.label, onCancel: () => generationTask.controller.abort() }), loaded && seenIntroV < INTRO_VERSION && (_jsxs("div", { className: "wpb-onboarding", style: { position: "absolute", inset: 0, zIndex: 90, background: C.bg, display: "flex", flexDirection: "column", animation: "fadeIn .25s both" }, children: [_jsx("div", { className: "wpb-scroll wpb-onboarding-scroll wpb-b965-layout-45", children: _jsxs("div", { className: "wpb-onboarding-content", children: [_jsx("div", { className: "wpb-onboarding-mark", style: { width: 56, height: 56, borderRadius: 16, background: C.accent, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 20 }, children: _jsx("svg", { width: "28", height: "28", viewBox: "0 0 28 28", "aria-hidden": "true", children: _jsxs("g", { fill: C.accentText, children: [_jsx("rect", { x: "1", y: "10", width: "3.4", height: "8", rx: "1.4" }), _jsx("rect", { x: "5.6", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "10.8", y: "12.4", width: "6.4", height: "3.2", rx: "1.6" }), _jsx("rect", { x: "17.8", y: "6.5", width: "4.6", height: "15", rx: "2" }), _jsx("rect", { x: "23.6", y: "10", width: "3.4", height: "8", rx: "1.4" })] }) }) }), _jsx("div", { className: "wpb-onboarding-kicker", style: { fontSize: 14, fontWeight: 700, letterSpacing: 1.4, textTransform: "uppercase", color: C.accentInk, marginBottom: 8 }, children: "Pursuit Iron \u00B7 Strength Coach" }), _jsxs("div", { className: "wpb-onboarding-title wpb-s960-fontsize-28px wpb-s956-fontweight-700 wpb-s960-letterspacing-neg-0-6px wpb-s960-lineheight-1-15", children: ["Your training,", _jsx("br", {}), "built around you."] }), _jsx("div", { className: "wpb-onboarding-copy", style: { fontSize: 16, color: C.muted, marginTop: 12, lineHeight: 1.5 }, children: "Build around your goal, schedule, and equipment. Log what you actually did; the next prescription stays grounded in that history. Your data remains on this device unless you export it." }), _jsx("div", { className: "wpb-onboarding-features wpb-s960-margintop-22px", children: [
                                                 [Wand2, "Built for your setup", "Goals, days, equipment, and session length shape the program instead of forcing one template."],

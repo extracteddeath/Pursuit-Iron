@@ -411,3 +411,14 @@ invalidLoad.id='corrupt-newer';invalidLoad.date+=86400000;
 assert.equal(nextWorkoutSuggestionForShell(paired,[validLoad,invalidLoad],EXERCISES,pairedDay,0,2,'lb').last,validLoad.perf[alternate],
     'a corrupt newer workout must not mask the last verified load');
 console.log('PASS issued roster validates load-reference identity and rejects invalid fallback weights');
+
+// The visible Last and the anchor cache must respect the same issued roster
+// boundary as engine recommendations, including cached malformed evidence.
+const evenDay=shellDayForWeek(paired,pairedDay,2);
+assert.equal(lastDayPerf(evenDay,{},[validLoad,invalidLoad],paired)[alternate],validLoad.perf[alternate]);
+assert.equal(dayPerfFor(evenDay,{},[validLoad,invalidLoad],paired)[alternate],validLoad.perf[alternate]);
+assert.equal(lastDayPerf(evenDay,invalidLoad.perf,[invalidLoad],paired)[alternate],undefined);
+assert.equal(dayPerfFor(evenDay,invalidLoad.perf,[invalidLoad],paired)[alternate],undefined);
+assert.equal(lastDayPerf(evenDay,wrongIdentity.perf,[wrongIdentity],paired)[alternate],undefined);
+assert.equal(dayPerfFor(evenDay,wrongIdentity.perf,[wrongIdentity],paired)[alternate],undefined);
+console.log('PASS visible Last and historical anchors reject invalid issued-roster cache evidence');

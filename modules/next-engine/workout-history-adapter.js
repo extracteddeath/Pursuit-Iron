@@ -157,7 +157,7 @@ function issuedCellForExercise(entry, legacyId, nextId) {
     return matches.length===1 && matches[0].prescription.exerciseId===nextId
         ? matches[0].prescription : null;
 }
-function eligibleHistoryReference(program, entry, legacyId, nextId) {
+export function eligibleHistoryReference(program, entry, legacyId, nextId) {
     if (!historyExerciseMatches(entry?.perf?.[legacyId],nextId)) return false;
     if (entry.issuedRoster==null) return true;
     const found=resolveDay(program,entry);

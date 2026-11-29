@@ -334,6 +334,51 @@ assert.ok(legacyOptimizationCopyBlockReason(startedArchive,{...startedContext,hi
 assert.throws(()=>reviewLegacyOptimizationCopy(startedArchive,{...original,id:'removed-authored',days:original.days.map((d,i)=>i?d:{...d,exercises:d.exercises.slice(1)})},startedContext),/manually configured/);
 console.log('PASS started archive copy with actual same-day physical load references and protected manual ownership');
 
+{
+    const {nextWorkoutSuggestionForShell}=await import('../modules/next-engine/workout-history-adapter.js');
+    const {sessionSuggestion,prescribeSets}=await import('../modules/training-domain/prescriptions.js');
+    const copy=JSON.parse(JSON.stringify(startedReview.candidate));
+    const seed=copy.optimizedCopyOf.startingReferences.find(row=>{
+        const ex=EXERCISES.find(e=>e.id===row.legacyId);
+        return ex?.equip.some(e=>['barbell','dumbbell','kettlebell','ezbar','trapbar'].includes(e))&&
+            !ex.equip.some(e=>['smith','cable','machine','band','bands'].includes(e));
+    });
+    assert.ok(seed,'An actual reviewed free-weight exposure is required');
+    const day=copy.days.find(d=>d.id===seed.dayId),slot=day.exercises.indexOf(seed.legacyId);
+    const ex=EXERCISES.find(e=>e.id===seed.legacyId);
+    const input=structuredClone(archivedHistory), before=JSON.stringify(input);
+    const originalEntry=input.find(h=>h.id===seed.historyEntryId), originalPerf=originalEntry.perf[seed.legacyId];
+    const read=h=>nextWorkoutSuggestionForShell(copy,h,EXERCISES,day,slot,1,'lb');
+    const suggested=read(input);
+    assert.equal(suggested.reasonCode,'optimized_copy_reference');
+    assert.equal(suggested.sourceEntryId,seed.historyEntryId);
+    assert.equal(suggested.weight,originalPerf.sets[0].w);
+    assert.equal(suggested.referenceOnly,true);
+    assert.equal(suggested.action,'initial');
+    const shellSuggestion=sessionSuggestion(copy,day,slot,{},'lb',1,input);
+    const issued=prescribeSets(copy,day,ex,slot,1,'lb',shellSuggestion,{}, {},input,false).filter(row=>!row.warm);
+    assert.ok(issued.length>0&&issued.every(row=>Number(row.weight)>0&&Number(row.weight)<=suggested.weight));
+    assert.ok(issued.every(row=>row.target?.decisionTrace?.evaluation?.reasonCode==='optimized_copy_reference'));
+    assert.equal(JSON.stringify(input),before);
+    const edited=structuredClone(input);
+    const updated=edited.find(h=>h.id===seed.historyEntryId);
+    updated.perf[seed.legacyId].sets.forEach(set=>set.w=80);
+    assert.equal(read(edited).weight,80);
+    const missing=input.filter(h=>h.id!==seed.historyEntryId);
+    assert.equal(read(missing).weight,null);
+    assert.equal(read(missing).referenceOnly,true);
+    const mixed=structuredClone(input);
+    mixed.find(h=>h.id===seed.historyEntryId).perf[seed.legacyId].sets[0].w=90;
+    if(originalPerf.sets.length>1)assert.equal(read(mixed).weight,null);
+    const wrongMachine=structuredClone(input);
+    wrongMachine.find(h=>h.id===seed.historyEntryId).perf[seed.legacyId].sets.forEach(set=>set.machineInstanceId='different-machine');
+    assert.equal(read(wrongMachine).weight,null);
+    const own=completedHistory(copy).filter(h=>h.weekIndex===1&&h.dayId===day.id);
+    assert.notEqual(read([...input,...own])?.reasonCode,'optimized_copy_reference');
+    console.log('PASS optimized copy cold load issuance, live correction, missing/mixed/machine fences and independent new progression');
+}
+
+
 // A schedule is a weekday mapping, not a serialization order.
 const reorderedArchive={...startedArchive,schedule:Object.fromEntries(Object.entries(startedArchive.schedule).reverse())};
 assert.deepEqual(reviewLegacyOptimizationCopy(reorderedArchive,{...structuredClone(original),id:'reordered-schedule-copy'},

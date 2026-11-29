@@ -309,6 +309,15 @@ assert.equal(weekRosterSlotCount(coldExpanded,resizeDay,3),oldLength+1);
 assert.equal(shellDayForWeek(coldExpanded,resizeDay,3).exercises.at(-1),resizeAdded);
 assert.equal(sessionPrescriptionRows(coldExpanded,resizeDay,3).at(-1).id,resizeAdded);
 assert.equal(summarizeSession(coldExpanded,resizeDay,3).exCount,oldLength+1);
+const projectedExpanded=shellDayForWeek(coldExpanded,resizeDay,3);
+assert.deepEqual(shellDayForWeek(coldExpanded,projectedExpanded,1).exercises,resizeDay.exercises);
+assert.equal(sessionPrescriptionRows(coldExpanded,projectedExpanded,1).length,oldLength);
+const duplicateRoster=structuredClone(coldExpanded);
+const duplicateKey=resizeDay.id+':'+oldLength;
+duplicateRoster.nextWeekPrescriptions[duplicateKey][3].rosterIdentity=structuredClone(duplicateRoster.nextWeekPrescriptions[resizeDay.id+':0'][3].rosterIdentity);
+assert.equal(weekRosterSlotCount(duplicateRoster,resizeDay,3),null);
+assert.equal(snapshotIssuedShellRoster(duplicateRoster,resizeDay,3,EX_BY_ID),undefined);
+
 const expandedReceipt=snapshotIssuedShellRoster(coldExpanded,resizeDay,3,EX_BY_ID);
 assert.equal(expandedReceipt.slots.length,oldLength+1);
 assert.equal(expandedReceipt.slots.at(-1).legacyId,resizeAdded);
@@ -323,6 +332,22 @@ const entry={id:'expanded-workout',programId:coldExpanded.id,dayId:resizeDay.id,
 extendedHistory.push(entry);
 const contraction={source:coldExpanded,candidate:{...structuredClone(resizedSource),id:'contract-candidate'},firstWeek:4,history:extendedHistory,
     issuance:{issuedWeeks:[1,2,3],issuedSessions:[],inProgress:false},legacyExercises:EXERCISES};
+// Protect an explicit manual target on the appended row. A later
+// optimization cannot erase its identity merely to recover the old length.
+const addedCell=getNextShellCell(coldExpanded,resizeDay,oldLength,4);
+const bounds=String(addedCell.reps).match(/\d+/g).map(Number);
+const [lo,hi=lo]=bounds;
+let appendedManual;
+const manualIssuance={...contraction.issuance,firstWeek:4};
+const manualBase={source:coldExpanded,history:extendedHistory,issuance:manualIssuance,legacyExercises:EXERCISES};
+for(const reps of [[lo,Math.max(lo,hi-1)],[lo+1,Math.max(lo+1,hi)],[lo,hi+1]]){
+    const edit={dayId:resizeDay.id,slot:oldLength,week:4,legacyId:resizeAdded,sets:addedCell.sets,reps};
+    try{const review=reviewWeekPrescriptionEdit({...manualBase,edit});appendedManual=stageRemainingRefreshRevision(review,manualBase);break;}catch{}
+}
+assert.ok(appendedManual,'A resized appended exercise must support a valid manual target edit');
+assert.equal(getNextShellCell(appendedManual,resizeDay,oldLength,4).ownership.reps,'user');
+assert.throws(()=>reviewRemainingProgramRefresh({...contraction,source:appendedManual}),/removes a manually customized exercise/);
+assert.equal(shellDayForWeek(appendedManual,resizeDay,4).exercises.at(-1),resizeAdded);
 const contracted=stageRemainingRefreshRevision(reviewRemainingProgramRefresh(contraction),contraction);
 assert.equal(weekRosterSlotCount(contracted,resizeDay,4),oldLength);
 assert.equal(getNextShellCell(contracted,resizeDay,oldLength,4),null);

@@ -422,3 +422,24 @@ assert.equal(dayPerfFor(evenDay,invalidLoad.perf,[invalidLoad],paired)[alternate
 assert.equal(lastDayPerf(evenDay,wrongIdentity.perf,[wrongIdentity],paired)[alternate],undefined);
 assert.equal(dayPerfFor(evenDay,wrongIdentity.perf,[wrongIdentity],paired)[alternate],undefined);
 console.log('PASS visible Last and historical anchors reject invalid issued-roster cache evidence');
+
+// Durable week identity is stored in the existing prescription cell, not in
+// the bounded layout undo journal or the alternating-pair map.
+const explicitWeek=structuredClone(revised);
+const explicitSlot=explicitWeek.days[0].id+':0';
+explicitWeek.nextWeekPrescriptions[explicitSlot][2].rosterIdentity={schemaVersion:1,legacyId:alternate,exerciseId:evenReceipt.exerciseId};
+const explicitDay=shellDayForWeek(explicitWeek,explicitWeek.days[0],2);
+assert.equal(explicitDay.exercises[0],alternate);
+assert.equal(shellDayForWeek(explicitWeek,explicitWeek.days[0],1).exercises[0],id);
+assert.equal(snapshotNextShellPrescription(explicitWeek,explicitWeek.days[0],0,EX_BY_ID[alternate],2).exerciseId,evenReceipt.exerciseId);
+const explicitView=captureShellVolumeSnapshot(explicitWeek,2,EXERCISES,explicitWeek.days[0].id);
+assert.equal(explicitView.sessions[0].exercises[0].exerciseId,evenReceipt.exerciseId);
+assert.equal(explicitView.sessions[0].exercises[0].shellId,alternate);
+const explicitReload=JSON.parse(JSON.stringify(explicitWeek));
+assert.equal(shellDayForWeek(explicitReload,explicitReload.days[0],2).exercises[0],alternate);
+assert.equal(analyzeShellHistoryForNextEngine(explicitReload,[pairedEntry],EXERCISES).workouts[0].performedSets[0].exerciseId,evenReceipt.exerciseId);
+const corruptIdentity=structuredClone(explicitReload);
+corruptIdentity.nextWeekPrescriptions[explicitSlot][2].rosterIdentity.exerciseId='not-in-catalog';
+assert.equal(snapshotNextShellPrescription(corruptIdentity,corruptIdentity.days[0],0,EX_BY_ID[alternate],2),null);
+assert.equal(captureShellVolumeSnapshot(corruptIdentity,2,EXERCISES,corruptIdentity.days[0].id).missing,true);
+console.log('PASS durable explicit week-cell identity across cold projection, receipt, volume and historical replay');

@@ -79,7 +79,7 @@ function resolveDay(program, entry) {
 function resolveNextExerciseId(program, day, slot, sourceSession, legacyMap) {
     const legacy = legacyMap.get(String(day.exercises[slot]));
     const current = resolveNextShellExerciseId(program, day, slot, legacy);
-    if (current) return current;
+    if (current || day?.executableWeekIndex!=null) return current;
     const nameKey = norm(legacy?.name || '');
     const exact = sourceSession.exercises.find(ex => norm(ex.name) === nameKey);
     if (exact)

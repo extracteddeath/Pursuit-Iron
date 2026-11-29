@@ -87,8 +87,10 @@ function nextExerciseIdForShellExercise(exercise) {
     return match?.id ?? null;
 }
 
-function resolveNextShellExerciseId(program, day, slotIndex, legacyExercise) {
-    const legacyId = String(day?.exercises?.[slotIndex] ?? '');
+function resolveNextShellExerciseId(program, day, slotIndex, legacyExercise, weekIndex = day?.executableWeekIndex) {
+    const legacyId = String(legacyExercise?.id ?? day?.exercises?.[slotIndex] ?? '');
+    const identity=weekRosterIdentity(program,day,slotIndex,weekIndex);
+    if(identity!==undefined) return identity && identity.legacyId===legacyId ? identity.exerciseId : null;
     const meta = program?.overrides?.[`${day?.id}:${slotIndex}`];
     if (meta?.nextExerciseId && meta.legacyExerciseId === legacyId)
         return String(meta.nextExerciseId);
@@ -281,7 +283,19 @@ function clearUserPrescriptionOverride(override, field) {
     return next;
 }
 
+// Explicit week identities live beside their executable prescriptions. A
+// malformed explicit identity fails closed; older saves continue to resolve
+// through the original slot and alternating-week rules.
+function weekRosterIdentity(program,day,slot,week) {
+    const cell=program?.nextWeekPrescriptions?.[`${day?.id}:${slot}`]?.[week];
+    if(!cell || !Object.prototype.hasOwnProperty.call(cell,'rosterIdentity')) return undefined;
+    const identity=cell.rosterIdentity;
+    return identity?.schemaVersion===1 && typeof identity.legacyId==='string' && identity.legacyId.length>0 &&
+        EXERCISE_MAP.has(identity.exerciseId) ? identity : null;
+}
 function exerciseAt(program, day, slot, week) {
+    const identity=weekRosterIdentity(program,day,slot,week);
+    if(identity!==undefined)return identity?.legacyId;
     const alt = program?.pairs?.[`${day?.id}:${slot}`];
     if (!alt)
         return day?.exercises?.[slot];
@@ -293,6 +307,8 @@ function exerciseAt(program, day, slot, week) {
 function shellDayForWeek(program, day, week) {
     if(!Array.isArray(day?.exercises))return day;
     const exercises=day.exercises.map((id,slot)=>exerciseAt(program,day,slot,week));
+    const explicit=day.exercises.some((_,slot)=>weekRosterIdentity(program,day,slot,week)!==undefined);
+    if(explicit)return {...day,exercises,executableWeekIndex:week};
     return exercises.every((id,slot)=>id===day.exercises[slot])?day:{...day,exercises};
 }
 
@@ -327,10 +343,16 @@ function getNextShellCell(program, day, slotIndex, weekIndex) {
     const cell = program?.nextWeekPrescriptions?.[key]?.[weekIndex];
     if (!cell)
         return null;
+    const identity=weekRosterIdentity(program,day,slotIndex,weekIndex);
+    if(identity===null)return null;
     // Engine-owned week snapshots remain canonical, but explicit user edits in the legacy shell must
     // still win. Bridge-created overrides intentionally contain metadata only in auto mode, so this
     // overlay cannot accidentally freeze week-1 sets/reps across the entire block.
-    const o = program?.overrides?.[key] ?? {};
+    const shared=program?.overrides?.[key] ?? {};
+    // A replacement cannot inherit the old movement's slot-specific manual
+    // values. Ownership follows a verified identity, not a position.
+    const o = identity && (shared.legacyExerciseId!==identity.legacyId ||
+        shared.nextExerciseId!==identity.exerciseId) ? {} : shared;
     const ownership = shellPrescriptionOwners(program, o);
     const ownedValue = (field, engineValue) => {
         const key = overrideKeyForField(field);
@@ -359,7 +381,7 @@ function getNextShellCell(program, day, slotIndex, weekIndex) {
     // lift's saved slot/week method. Auto removes that choice and reveals the
     // existing slot/week schedule; it never deletes or rewrites the schedule.
     const exerciseStyle = styleFor(program, exerciseAt(program, day, slotIndex, weekIndex));
-    const slotStyle = program?.progStyle?.[key];
+    const slotStyle = identity && o!==shared ? undefined : program?.progStyle?.[key];
     const explicitStyle = exerciseStyle !== 'auto' ? exerciseStyle : slotStyle;
     if (explicitStyle && explicitStyle !== 'auto') ownership.progressionStyle = 'user';
     const progressionStyle = explicitStyle && explicitStyle !== 'auto'
@@ -376,7 +398,7 @@ function snapshotNextShellPrescription(program, day, slotIndex, legacyExercise, 
     day=shellDayForWeek(program,day,weekIndex);
     const cell = getNextShellCell(program, day, slotIndex, weekIndex);
     if (!cell || legacyExercise?.id !== day?.exercises?.[slotIndex]) return null;
-    const exerciseId = resolveNextShellExerciseId(program, day, slotIndex, legacyExercise);
+    const exerciseId = resolveNextShellExerciseId(program, day, slotIndex, legacyExercise,weekIndex);
     if (!exerciseId) return null;
     return { schemaVersion: 1, exerciseId, engineVersion: program.engineSourceVersion,
         ...Object.fromEntries(SHELL_PRESCRIPTION_FIELDS.map(field => [field, cell[field]])),

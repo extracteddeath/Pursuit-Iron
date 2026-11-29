@@ -62,13 +62,13 @@ try{
    // a cold reload, the current block and both reviewed transitions.
    const strengthSummary=dialog+' details:first-of-type summary';
    await page.click(strengthSummary);
-   const bench=dialog+' [aria-label="Bench press weekly exposures"]';
+   const bench=dialog+' [aria-label="Bench Press weekly exposures"]';
    if(!await page.$(bench)) await press(dialog,'Choose my lifts');
    await page.select(bench,'2');
-   await page.select(dialog+' [aria-label="Squat weekly exposures"]','2');
+   await page.select(dialog+' [aria-label="Back Squat weekly exposures"]','2');
    await page.select(dialog+' [aria-label="Secondary bench preference"]','paused_bench');
    await page.select(dialog+' [aria-label="Deadlift priority"]','excluded');
-   await page.select(dialog+' [aria-label="Overhead press priority"]','excluded');
+   await page.select(dialog+' [aria-label="Overhead Press priority"]','excluded');
    await page.click(strengthSummary);
   };
   const queued=async(expect)=>page.waitForFunction((key,id,expect)=>!!JSON.parse(localStorage.getItem(key)).cycles.find(c=>c.id===id).nextEngineCycle.pendingPreferences===expect,{},key,cycle.id,expect);
@@ -90,8 +90,8 @@ try{
   await page.reload({waitUntil:'networkidle0'});await openPrefs(true);
   assert.equal(await page.$eval(dialog+' [aria-label="Training goal"]',e=>e.value),'strength');assert.equal(await page.$eval(dialog+' [aria-label="Days per week"]',e=>e.value),'3');
   await page.click(dialog+' details:first-of-type summary');
-  assert.equal(await page.$eval(dialog+' [aria-label="Bench press weekly exposures"]',e=>e.value),'2');
-  assert.equal(await page.$eval(dialog+' [aria-label="Squat weekly exposures"]',e=>e.value),'2');
+  assert.equal(await page.$eval(dialog+' [aria-label="Bench Press weekly exposures"]',e=>e.value),'2');
+  assert.equal(await page.$eval(dialog+' [aria-label="Back Squat weekly exposures"]',e=>e.value),'2');
   assert.equal(await page.$eval(dialog+' [aria-label="Secondary bench preference"]',e=>e.value),'paused_bench');
   assert.equal(await page.$eval(dialog+' [aria-label="Deadlift priority"]',e=>e.value),'excluded');
   await page.click(dialog+' details:first-of-type summary');

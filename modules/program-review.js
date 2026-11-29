@@ -107,3 +107,45 @@ export function withProgramRevision(before, after, label, now = Date.now()) {
     if (!history.length) throw new Error('This plan is too large to keep an undo copy. Export it before rebuilding.');
     return { ...clone(after), layoutHistory: history };
 }
+
+
+// Archive migration is deliberately a fresh, separately identified copy.
+// Do not move old workout records or guess which legacy slot fields were
+// generated versus explicitly authored. The caller supplies live issuance,
+// drafts and the complete saved library when reviewing AND applying.
+export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],drafts={},inProgress=false}={}){
+    if(!source?.id || source.engineSource==='pursuit-next' || source.cycleId || source.custom || source.quick || source.config?.endless || source.config?.split==='custom')
+        return 'This plan needs a different protected migration.';
+    if(inProgress) return 'Finish or discard the workout in progress first.';
+    if(drafts[source.id]) return 'Save or discard the archived draft first.';
+    if(history.some(h=>h.programId===source.id)) return 'This archived plan has logged workouts; a continuation migration must preserve its original physical load and day identities.';
+    if(saved.some(p=>p.optimizedCopyOf?.sourceId===source.id)) return 'An optimized copy already exists in your library.';
+    const cfg=source.config;
+    if(!cfg || !Array.isArray(source.days) || !source.days.length || Number(cfg.days)!==source.days.length ||
+        !Number.isInteger(cfg.weeks) || cfg.weeks<1 || !['strength','hypertrophy','both'].includes(cfg.goal) ||
+        !['novice','intermediate','advanced'].includes(cfg.experience) ||
+        !cfg.split || !cfg.session || !Array.isArray(cfg.equipment) || !cfg.equipment.length)
+        return 'The archived training settings are incomplete; review a migration separately.';
+    if(cfg.progression==='manual' || cfg.percentScheme || ['overrides','progStyle','progStyleLifter','trainingMax','pairs','rounds','ss','slotBias','weekOff','autoVolume','nextWeekPrescriptions','layoutHistory'].some(k=>Object.keys(source[k]??{}).length) ||
+        source.days.some(d=>d.note || !Array.isArray(d.exercises) || !d.exercises.length || d.exercises.some(id=>!EX_BY_ID[id] || EX_BY_ID[id].custom)))
+        return 'Authored targets, custom exercises or layout metadata require a protected manual migration.';
+    return '';
+}
+export function reviewLegacyOptimizationCopy(source,candidate,context){
+    const blocked=legacyOptimizationCopyBlockReason(source,context);
+    if(blocked)throw new Error(blocked);
+    if(!candidate?.id || candidate.id===source.id || context.saved?.some(p=>p.id===candidate.id) ||
+        candidate.engineSource!=='pursuit-next' || candidate.nextEngine?.program?.audit?.result!=='pass' ||
+        JSON.stringify(source.config)!==JSON.stringify(candidate.config) ||
+        candidate.days.length!==source.days.length || weeksOf(candidate)!==weeksOf(source))
+        throw new Error('A separately identified passing candidate with the saved settings is required.');
+    // A saved weekday assignment is athlete-owned. A different generated
+    // schedule must not be silently substituted, even in this copy path.
+    const weekdayLayout=p=>Object.entries(p.schedule??{}).map(([weekday,id])=>[weekday,p.days.findIndex(d=>d.id===id)]);
+    if(Object.keys(source.schedule??{}).length && JSON.stringify(weekdayLayout(source))!==JSON.stringify(weekdayLayout(candidate)))
+        throw new Error('The archived weekday schedule needs a protected migration.');
+    const copy={...clone(candidate),name:(source.name||'Program')+' · Optimized copy',
+        folder:source.folder,description:source.description,
+        optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??source.engineV??null,targetVersion:candidate.engineSourceVersion??null}};
+    return {sourceEvidence:programReviewKey(source),candidate:copy,changes:reviewProgramChanges(source,copy)};
+}

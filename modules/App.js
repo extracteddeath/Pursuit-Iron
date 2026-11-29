@@ -20554,11 +20554,11 @@ function App() {
         if(blocked)throw new Error(blocked);
         const result=await runGeneration('program',{config:structuredClone(source.config),banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Reviewing an optimized copy');
         let copyReview,continuationReason='';
-        if(source.custom===true&&history.some(h=>h.programId===source.id)){
+        if(history.some(h=>h.programId===source.id)){
             try{copyReview=reviewAuthoredOptimizationContinuation(source,result.program,context);}
             catch(error){continuationReason=String(error?.message||'The saved routine cannot safely continue in place.');}
         }
-        if(copyReview?.inPlace)return {copyReview,targetVersion:result.program.engineSourceVersion,message:'Continues this authored program under its original identity and workout calendar. Completed records and exact authored targets stay intact. No new program or automatic active-program switch.'};
+        if(copyReview?.inPlace)return {copyReview,targetVersion:result.program.engineSourceVersion,message:source.custom===true?'Continues this authored program under its original identity and workout calendar. Completed records and exact authored targets stay intact. No new program or automatic active-program switch.':'Continues this saved program under its original identity and workout calendar. Verified completed prescriptions and manual targets stay intact. Only remaining programming can change.'};
         copyReview=reviewLegacyOptimizationCopy(source,result.program,context);
         return {copyReview,targetVersion:result.program.engineSourceVersion,message:(continuationReason?'In-place continuation unavailable: '+continuationReason+' ':'')+'Creates a separate, unstarted optimized copy. The original plan and all workout records stay unchanged. Review any previous physical loads as references, not earned progression. Your active program will not switch.'};
     };

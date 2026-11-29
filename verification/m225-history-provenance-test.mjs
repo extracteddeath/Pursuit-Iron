@@ -365,3 +365,16 @@ assert.equal(JSON.stringify(archivedEntry),archiveBefore);
 assert.equal(analyzeShellHistoryForNextEngine(revised,[{...archivedEntry,issuedRoster:{...issuedRoster,weekIndex:3}}],EXERCISES).workouts.length,0);
 assert.equal(analyzeShellHistoryForNextEngine(revised,[pairedEntry],EXERCISES).workouts.length,0);
 console.log('PASS durable issued roster reconstruction after a saved roster revision and cold JSON reload');
+
+// A corrupt issued target must not be repaired using the current program or
+// a valid per-exercise receipt: the authoritative roster itself is invalid.
+for (const bad of [{rir:'-1'}, {rir:'2-bad'}, {rir:'3-1'}, {rir:'11'},
+    {rir:[0,2,3]}, {rir:[null,2]}, {rest:-1}, {rest:''}, {rest:false}]) {
+    const corrupt=structuredClone(archivedEntry);
+    Object.assign(corrupt.issuedRoster.slots[0].prescription,bad);
+    const before=JSON.stringify(corrupt);
+    assert.equal(analyzeShellHistoryForNextEngine(revised,[corrupt],EXERCISES).workouts.length,0,
+        'reject malformed issued prescription: '+JSON.stringify(bad));
+    assert.equal(JSON.stringify(corrupt),before);
+}
+console.log('PASS malformed issued-roster effort and rest fail closed without changing archived evidence');

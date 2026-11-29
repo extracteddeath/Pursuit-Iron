@@ -33,7 +33,7 @@ function rangeOf(value, fallback) {
     const raw = String(value ?? '').trim();
     if (!raw)
         return fallback;
-    const parts = raw.split(/[-–]/).map(x => Number(x.trim())).filter(Number.isFinite);
+    const parts = raw.split(/[-–—]/).map(x => Number(x.trim())).filter(Number.isFinite);
     if (parts.length >= 2)
         return [Math.min(parts[0], parts[1]), Math.max(parts[0], parts[1])];
     if (parts.length === 1)
@@ -135,6 +135,35 @@ function validIssuedRir(value) {
     }
     return bounds.every(n => n !== null && n >= 0 && n <= 10) && bounds[0] <= bounds[1];
 }
+// Use exactly the same archived-roster boundary for analysis and load
+// references. A rejected history entry must not supply a fallback weight.
+function validIssuedRoster(program, entry, dayId) {
+    const issued=entry.issuedRoster;
+    return !!issued && issued.schemaVersion===1 && issued.programId===program.id &&
+        entry.programId===program.id && issued.dayId===dayId &&
+        Number.isInteger(issued.weekIndex) && issued.weekIndex>=1 &&
+        issued.weekIndex===entry.weekIndex && Array.isArray(issued.slots) &&
+        issued.slots.length>0 && issued.slots.every(row=>
+            typeof row?.legacyId==='string' && row.legacyId.length>0 &&
+            row.prescription?.schemaVersion===1 &&
+            EXERCISE_MAP.has(row.prescription.exerciseId) &&
+            !!canonicalRepRange(row.prescription.reps) &&
+            Number.isInteger(row.prescription.sets) && row.prescription.sets>=1 && row.prescription.sets<=20 &&
+            validIssuedRir(row.prescription.rir) && numberOf(row.prescription.rest)!==null &&
+            numberOf(row.prescription.rest)>=0);
+}
+function issuedCellForExercise(entry, legacyId, nextId) {
+    const matches=entry.issuedRoster?.slots?.filter(row=>row.legacyId===legacyId) ?? [];
+    return matches.length===1 && matches[0].prescription.exerciseId===nextId
+        ? matches[0].prescription : null;
+}
+function eligibleHistoryReference(program, entry, legacyId, nextId) {
+    if (!historyExerciseMatches(entry?.perf?.[legacyId],nextId)) return false;
+    if (entry.issuedRoster==null) return true;
+    const found=resolveDay(program,entry);
+    return !!found && validIssuedRoster(program,entry,found.day.id) &&
+        !!issuedCellForExercise(entry,legacyId,nextId);
+}
 function plannedSessionForEntry(program, entry, legacyExercises, unit, context) {
     const snap = context ? context.planSnap : sourceSnapshot(program);
     if (!snap)
@@ -146,12 +175,7 @@ function plannedSessionForEntry(program, entry, legacyExercises, unit, context) 
     const week = Math.max(1, Math.round(Number(entry.weekIndex) || 1));
     const issued=entry.issuedRoster;
     // Invalid explicit provenance never falls back to the current roster.
-    if(issued!=null&&(issued.schemaVersion!==1||issued.programId!==program.id||issued.dayId!==found.day.id||
-        issued.weekIndex!==entry.weekIndex||!Array.isArray(issued.slots)||!issued.slots.length||
-        issued.slots.some(row=>typeof row?.legacyId!=='string'||row.prescription?.schemaVersion!==1||
-            !EXERCISE_MAP.has(row.prescription.exerciseId)||!canonicalRepRange(row.prescription.reps)||
-            !Number.isInteger(row.prescription.sets)||row.prescription.sets<1||row.prescription.sets>20||
-            !validIssuedRir(row.prescription.rir)||numberOf(row.prescription.rest)===null||numberOf(row.prescription.rest)<0)))return null;
+    if(issued!=null&&!validIssuedRoster(program,entry,found.day.id))return null;
     const day = issued ? {...found.day,exercises:issued.slots.map(row=>row.legacyId)} : shellDayForWeek(program,found.day,week);
     const sourceSession = snap.program.sessions[dayIndex];
     if (!sourceSession)
@@ -309,7 +333,7 @@ function classify(recovery, positive, negative, diagnoses, workouts) {
 function latestShellEntries(history, program, legacyId, day, normalizedHistory = null, nextId) {
     const targetIndex = (program?.days ?? []).findIndex(candidate => candidate?.id === day?.id);
     const entries = (normalizedHistory ?? normalizeHistoryEntries(history, program?.id)).entries
-        .filter(h => historyExerciseMatches(h?.perf?.[legacyId],nextId) && completedHistorySets(h?.perf?.[legacyId]).length)
+        .filter(h => eligibleHistoryReference(program,h,legacyId,nextId) && completedHistorySets(h?.perf?.[legacyId]).length)
         .sort((a, b) => (Number(b.date) || 0) - (Number(a.date) || 0));
     return {
         comparable: targetIndex < 0 ? null : entries.find(entry => resolveHistoryDayIndex(program.days, entry) === targetIndex) ?? null,
@@ -440,7 +464,7 @@ export function nextWorkoutSuggestionForShell(program, history, legacyExercises,
        Same prescription -> the engine's decision stands (that is where add-reps / add-load double progression lives). */
 
     const lastCell = historicalShellCell(program, day, slot, Number(lastEntry?.weekIndex) || 1,
-        lastEntry?.perf?.[legacyId], nextId);
+        lastEntry?.perf?.[legacyId], nextId, lastEntry?.issuedRoster ? issuedCellForExercise(lastEntry,legacyId,nextId) : null);
     // Changed effort profiles need a fresh comparable exposure; old effort
     // targets cannot authorize a progression increase in the new protocol.
     if(cell && lastCell && cell.effortProfile !== lastCell.effortProfile) {
@@ -584,9 +608,9 @@ export function semanticStartingReferenceForShell(program, history, day, nextId,
     const graph = createSemanticExerciseGraph(request.customExercises);
     const scheduledDay = program.nextEngine.program.sessions[program.days.findIndex(d => d.id === day.id)]?.day;
     const available = request.schedule.days.find(d => d.day === scheduledDay)?.equipmentOverride ?? request.equipment.available;
-    for (const entry of [...entries].reverse()) for (const perf of Object.values(entry.perf ?? {})) {
+    for (const entry of [...entries].reverse()) for (const [legacyId,perf] of Object.entries(entry.perf ?? {})) {
         const fromId = perf?.prescription?.exerciseId;
-        if (!fromId || fromId === nextId || !graph.node(fromId)) continue;
+        if (!fromId || fromId === nextId || !graph.node(fromId) || !eligibleHistoryReference(program,entry,legacyId,fromId)) continue;
         const sets = completedHistorySets(perf).map(raw => ({ ...historyExposureContext(raw), done: true,
             load: numberOf(raw.w), reps: intOf(raw.r), rir: observedHistoryRIR(raw), painFlag: raw.painFlag === true, techniqueQuality: raw.techniqueQuality }));
         const flags = progressionExposureContext([entry, perf, ...sets]);

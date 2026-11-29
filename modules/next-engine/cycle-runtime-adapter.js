@@ -1009,7 +1009,7 @@ function autoCoachEditedRequest(cycle, input, legacyExercises) {
     if (!input || typeof input!=='object' || Array.isArray(input)) invalid('Choose valid next-round settings.');
     const {goal,days,split,session,focus,reduce,strengthPreferences,adaptTrainingSplit}=input;
     if (!['hypertrophy','strength','both'].includes(goal) || !Number.isInteger(days) || days<2 || days>6
-        || !SUPPORTED_SPLIT_FAMILIES.includes(split) || !splitSupportsTrainingDays(split,days)
+        || (split!=='auto' && (!SUPPORTED_SPLIT_FAMILIES.includes(split) || !splitSupportsTrainingDays(split,days)))
         || !['s20','s40','s60','s90','s120','s120p'].includes(session) || typeof adaptTrainingSplit!=='boolean')
         invalid('Choose a compatible goal, weekly split, training frequency and session length.');
     if (!focus || typeof focus!=='object' || Array.isArray(focus) || Object.entries(focus).some(([k,v])=>!muscleId(k)||!Number.isInteger(v)||v<0||v>2)
@@ -1022,7 +1022,10 @@ function autoCoachEditedRequest(cycle, input, legacyExercises) {
     const config={...snap.baseConfig,...settings,focusList:Object.entries(settings.focus).flatMap(([k,v])=>Array(v).fill(k)),cycleAdaptSplit:adaptTrainingSplit};
     delete config.adaptTrainingSplit;
     if(!strengths) delete config.strengthPreferences;
-    const generated=shellConfigToNextRequest(config,[],legacyExercises,snap.baseRequest.seed);
+    // Automatic topology is a next-round choice, not a valid concrete
+    // engine split. Use the same feasible entry seed as fresh Auto Coach;
+    // the existing optimizer resolves it before any block is committed.
+    const generated=shellConfigToNextRequest(split==='auto'?{...config,split:'full_body'}:config,[],legacyExercises,snap.baseRequest.seed);
     // Reuse the saved physical equipment and all previous avoidance restrictions.
     // Only fields owned by the preference editor change; no load recalibration.
     const preferences={...snap.baseRequest.preferences,...generated.preferences};
@@ -1150,7 +1153,10 @@ function generateCycleCore(options, continuation = null) {
     // remain immutable; the new entry receives a new program ID.
     let adaptedEntry = null;
     if (continuation) {
-        const sourceCycle={...continuation.cycle,nextEngineCycle:{...continuation.cycle.nextEngineCycle,baseRequest,baseConfig:options.config}};
+        const sourceCycle={...continuation.cycle,nextEngineCycle:{...continuation.cycle.nextEngineCycle,baseRequest,baseConfig:options.config,
+            // Selecting an automatic entry split grants permission for this
+            // entry optimization only; later blocks retain the user's toggle.
+            adaptTrainingSplit:!!(options.adaptTrainingSplit||options.selectEntrySplit)}};
         adaptedEntry=buildAdaptedBlock(continuation.current,sourceCycle,entrySpec.phase,entrySpec.weeks,entrySpec.label,continuation.analysis,options.legacyExercises,options.makeId,undefined,entrySpec);
     }
     const entrySelection = adaptedEntry ? {

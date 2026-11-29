@@ -10,6 +10,14 @@ assert.throws(()=>queueAutoCoachNextRoundSettings(cycle,{...next,days:1},EXERCIS
 assert.throws(()=>queueAutoCoachNextRoundSettings(cycle,{...next,strengthPreferences:{bench_press:{priority:'primary',frequency:4}}},EXERCISES),/frequency/);
 assert.throws(()=>queueAutoCoachNextRoundSettings(cycle,{...next,focus:{chest:2,biceps:2,triceps:2}},EXERCISES),/focus/);
 assert.throws(()=>queueAutoCoachNextRoundSettings({...cycle,done:true},next,EXERCISES),/running/);
+const autoChoice={...next,split:'auto',adaptTrainingSplit:false};
+const queuedAuto=queueAutoCoachNextRoundSettings(cycle,autoChoice,EXERCISES);
+assert.deepEqual(autoCoachNextRoundSettings(queuedAuto),autoChoice);
+assert.deepEqual(queuedAuto.nextEngineCycle.baseRequest,cycle.nextEngineCycle.baseRequest);
+assert.deepEqual(queueAutoCoachNextRoundSettings(queuedAuto,null,EXERCISES),cycle);
+const automaticReload=parseStoredData(JSON.stringify({v:STORE_VERSION,saved,cycles:[queuedAuto],history,pinnedId:p.id}));
+assert.deepEqual(autoCoachNextRoundSettings(automaticReload.cycles[0]),autoChoice);
+assert.throws(()=>queueAutoCoachNextRoundSettings(cycle,{...next,split:'not-a-split'},EXERCISES),/compatible/);
 let queued=queueAutoCoachNextRoundSettings(cycle,next,EXERCISES);
 assert.deepEqual(queueAutoCoachNextRoundSettings(queued,null,EXERCISES),cycle);
 assert.equal(JSON.stringify(built),pristine);

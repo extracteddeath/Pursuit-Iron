@@ -1,3 +1,9 @@
+## Build 1065 — Protected legacy custom cycle optimization
+
+- Review compatible active legacy custom cycle blocks in place, recover saved day count and split, and reconcile cycle duration with the actual saved program.
+- Preserve completed sessions, explicit manual prescriptions, exercise load increments and original measured load references without fabricating historical progression receipts.
+- Audit actual remaining sessions, apply compatible future-block upgrades atomically, and protect cycle-owner undo and cold reload.
+
 ## Build 1064 — Protected custom and continuous programming optimization
 
 - Improve Optimize programming entry points, eligibility explanations and individual review.

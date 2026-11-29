@@ -224,3 +224,20 @@ export function redundantExercisePairs(exercises, defs, priorityForMuscle) {
     }
     return out;
 }
+
+/** A narrowly scoped, existing authored neutral/pronated finisher.
+ * Caller must separately verify the saved custom day; this is not a
+ * generator exemption. A third overlapping movement invalidates the pair.
+ */
+export function authoredCurlFinisher(exercises, defs) {
+    const a=exercises.find(e=>e.exerciseId==='hammer');
+    const b=exercises.at(-1);
+    if(!a||b?.exerciseId!=='reverse-curl'||a===b||
+        STRENGTH_ROLES.has(a.role)||STRENGTH_ROLES.has(b.role))return null;
+    const ad=defs.get(a.exerciseId),bd=defs.get(b.exerciseId);
+    if(!ad||!bd||ad.flags.compound||bd.flags.compound||
+        ad.legacyPattern!=='elbow-flexion-neutral'||bd.legacyPattern!=='elbow-flexion-pronated')return null;
+    if(exercises.some(e=>e!==a&&e!==b&&defs.has(e.exerciseId)&&
+        (sameSemanticSlot(ad,defs.get(e.exerciseId))||sameSemanticSlot(bd,defs.get(e.exerciseId)))))return null;
+    return {a,b};
+}

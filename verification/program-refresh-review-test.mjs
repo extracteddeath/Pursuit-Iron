@@ -1365,7 +1365,7 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     }
     const pull9=shellDayForWeek(migrated,pull,9);
     assert.ok(pull9.exercises.includes('reverse-curl'));
-    assert.ok(!pull9.exercises.includes('hammer'));
+    assert.ok(pull9.exercises.includes('hammer')&&pull9.exercises.at(-1)==='reverse-curl','Keep the authored neutral/pronated finisher');
     const reverse=getNextShellCell(migrated,pull,pull9.exercises.indexOf('reverse-curl'),9);
     assert.equal(reverse.ownership.sets,'user');assert.equal(reverse.sets,3);
     const upper10=shellDayForWeek(migrated,upper,10);
@@ -1377,6 +1377,33 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.deepEqual(migrated.exLoadInc,source.exLoadInc);
     assert.equal(JSON.stringify(context),frozen);
     assert.ok(review.changes.config.some(r=>r.label.includes('Week 9')));
+    const {reviewContinuationChanges}=await import('../modules/program-review.js');
+    const presentation=reviewContinuationChanges(review);
+    assert.equal(presentation.firstWeek,9);
+    assert.equal(presentation.lastWeek,10);
+    assert.equal(presentation.historicalOccurrences,41);
+    assert.ok(!presentation.weeks.find(w=>w.week===9)?.days.some(d=>d.id===upper.id),'Completed Upper is excluded from remaining changes');
+    const pullReview=presentation.weeks.find(w=>w.week===9).days.find(d=>d.id===pull.id);
+    assert.ok(!pullReview.rows.some(row=>row.before?.id==='hammer'&&row.after===null),'Intentional Hammer Curl is retained');
+    assert.deepEqual(presentation.retainedFinishers.find(x=>x.day==='Pull')?.weeks,[9,10]);
+    const {authoredCurlFinisher,redundantExercisePairs}=await import('../modules/next-engine/exercise-economy.js');
+    const {EXERCISE_MAP}=await import('../modules/next-engine/exercise-db.js');
+    const pair=[{exerciseId:'hammer',role:'hypertrophy_isolation'},{exerciseId:'reverse-curl',role:'hypertrophy_isolation'}];
+    assert.ok(authoredCurlFinisher(pair,EXERCISE_MAP));
+    assert.equal(redundantExercisePairs(pair,EXERCISE_MAP,()=> 'normal').length,1,'Generic generation still consolidates');
+    assert.equal(authoredCurlFinisher([...pair].reverse(),EXERCISE_MAP),null);
+    assert.equal(authoredCurlFinisher([pair[0],{exerciseId:'cross-hammer',role:'hypertrophy_isolation'},pair[1]],EXERCISE_MAP),null);
+    const keep=id=>JSON.stringify([upper.id,id]);
+    const kept=reviewLinkedLegacyOptimization(source,candidate,{...context,retainedExerciseKeys:[keep('seated-db-lat-raise')]});
+    const keptUpper=shellDayForWeek(kept.candidate,upper,10);
+    assert.ok(keptUpper.exercises.includes('seated-db-lat-raise')&&!keptUpper.exercises.includes('cable-lat-raise'),'Selected accessory stays; alternative consolidates');
+    assert.deepEqual(kept.retainedExerciseKeys,[keep('seated-db-lat-raise')]);
+    assert.throws(()=>reviewLinkedLegacyOptimization(source,candidate,{...context,retainedExerciseKeys:[keep('cable-lat-raise'),keep('seated-db-lat-raise')]}),/programming adjustment|cannot|could not/i);
+    assert.throws(()=>reviewLinkedLegacyOptimization(source,candidate,{...context,retainedExerciseKeys:[keep('unknown')]}),/no longer belongs/);
+    assert.equal(JSON.stringify(context),frozen,'Retention review does not mutate source');
+    for(const week of presentation.weeks)for(const day of week.days)for(const row of day.rows)
+        assert.ok(!row.before||!row.after||row.before.id===row.after.id,'Every paired prescription has the same exercise identity');
+
     console.log('PASS actual defective legacy roster: historical quality findings remain historical; future redundancy, order, manual targets and recovery preserved');
 }
 
@@ -1423,6 +1450,12 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle};
     const reviewed=reviewCompatibleProgramOptimization({source:active,candidate:replacement,firstWeek:1,
         issuance,history:[],legacyExercises:EXERCISES});
+    // auditedAccessoryEdit names the edited replacement oldId; newId is the original saved identity here.
+    const keepKey=JSON.stringify([edit.changedDay.id,edit.newId]);
+    const retained=reviewCompatibleProgramOptimization({source:active,candidate:replacement,firstWeek:1,issuance,history:[],legacyExercises:EXERCISES,retainedExerciseKeys:[keepKey]});
+    assert.deepEqual(retained.refresh.retainedExerciseKeys,[keepKey]);
+    assert.ok(retained.refresh.weeks.every(w=>w.after.sessions.some(d=>d.exercises.some(e=>e.shellDayId===edit.changedDay.id&&e.legacyId===edit.newId))));
+    assert.throws(()=>reviewCompatibleProgramOptimization({source:active,candidate:replacement,firstWeek:1,issuance,history:[],legacyExercises:EXERCISES,retainedExerciseKeys:['unknown']}),/selected exercise no longer belongs/);
     assert.equal(reviewed.staged.id,active.id);
     assert.equal(reviewed.staged.cycleId,active.cycleId);
     assert.deepEqual(reviewed.staged.nextEngine.cycleTemplate,active.nextEngine.cycleTemplate);

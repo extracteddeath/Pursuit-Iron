@@ -9659,9 +9659,7 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-week-dots{display:inline-flex;gap:3px;margin-inline-start:6px;vertical-align:middle;}
 #root .wpb .wpb-week-dots>i{width:6px;height:6px;border-radius:50%;background:var(--pi-color-divider);}
 #root .wpb .wpb-week-dots>i[data-done]{background:var(--wpb-theme-accent);}
-/* B1048 — Progress glance: the one owner for the lifetime tiles (Workouts, Hours, Recent PRs).
-   Replaces 30 layered rules (85 priority declarations) across app.css and the StyleTag. The first
-   tile is the featured one: hero fill, accent edge. */
+/* B1048 — Progress glance: featured first tile, then quiet tiles. */
 #root .wpb .wpb-progress [data-progress-glance]{gap:var(--pi-space-2);align-items:stretch;grid-template-rows:auto;margin:0 0 var(--pi-space-3);border:0;background:transparent;overflow:visible;}
 #root .wpb .wpb-progress .wpb-progress-glance-item{
   display:flex;flex-direction:column;align-items:flex-start;justify-content:center;grid-column:auto;grid-row:auto;
@@ -9687,8 +9685,7 @@ background:var(--pi-color-card)!important;
   #root .wpb .wpb-progress .wpb-progress-glance-item{background:Canvas;color:CanvasText;border:1px solid CanvasText;box-shadow:none;}
   #root .wpb .wpb-progress .wpb-progress-glance-label{color:CanvasText;}
 }
-/* B1049 — Navigation bar: the one owner for the phone bar (the rail at 840px+ keeps its own layout
-   rules). Replaces 62 layered rules across app.css and the StyleTag. */
+/* B1049 — Navigation bar: phone owner; wide rail uses separate rules. */
 #root[data-pi-motion] .wpb .wpb-tabbar{
   position:relative;isolation:isolate;display:flex;flex-wrap:wrap;gap:0;flex-shrink:0;
   min-height:60px;padding:5px max(6px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
@@ -9811,3 +9808,5 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-profile-edit-heading{margin:0;font-size:.875rem;line-height:1.43;font-weight:700;letter-spacing:.006em;color:var(--wpb-theme-accent-ink);}
 #root .wpb .wpb-profile-edit-label{margin:4px 0 -8px;font-size:.75rem;font-weight:700;letter-spacing:.03em;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-profile-edit-section .wpb-profile-chip-row{display:flex;flex-wrap:wrap;gap:8px;}
+#root .wpb [data-testid="optimize-programming"]{margin-block:var(--pi-space-3);border-radius:var(--pi-shape-card)}
+#root .wpb .wpb-plan-changes-dialog .wpb-program-revision-footer{flex-shrink:0;padding-inline:var(--pi-space-4)}

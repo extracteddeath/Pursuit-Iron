@@ -717,7 +717,32 @@ try{
      await page.waitForFunction(()=>document.body.innerText.includes('Continues the same custom cycle block')&&
          [...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
  };
- await legacyReview();
+ await clickLabel('Optimize cycle');
+ await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());
+ await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.trim()==='Upper').click());
+ await page.locator('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]').click();
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Kept by your choice: Upper · Seated Dumbbell Lateral Raise'),{timeout:120000});
+ await clickLabel('Change exercises to keep');
+ await page.waitForFunction(()=>document.body.innerText.includes('1 selected'));
+ await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());
+ await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.trim()==='Upper').click());
+ await page.locator('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]').click();
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>document.body.innerText.includes('Continues the same custom cycle block')&&[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ const continuation=await page.waitForSelector('[data-testid="continuation-outcome"]',{visible:true});
+ assert.ok(await continuation.evaluate(el=>el.innerText.includes('Update this block')&&el.innerText.includes('41 completed workouts retained')&&el.innerText.includes('Weeks 9–10')));
+ assert.ok(!(await continuation.evaluate(el=>el.innerText.includes('View copy changes'))),'In-place continuation is not labeled a copy');
+ await continuation.evaluate(el=>[...el.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Week 9')).click());
+ assert.ok(await continuation.evaluate(el=>el.innerText.includes('Hammer Curl + Reverse EZ-Bar Curl finisher kept')));
+ const geometry=await page.evaluate(()=>{
+     const dialog=document.querySelector('[role="dialog"][aria-label="Optimize programming"]');
+     const heading=dialog.querySelector('.wpb-session-dialog-heading'),body=dialog.querySelector('.wpb-plan-changes-body'),footer=dialog.querySelector('.wpb-program-revision-footer');
+     const before=heading.getBoundingClientRect().top;body.scrollTop=body.scrollHeight;
+     return {headingStable:Math.abs(heading.getBoundingClientRect().top-before)<1,bodyScrollable:body.scrollHeight>body.clientHeight,footerVisible:footer.getBoundingClientRect().bottom<=innerHeight+1};
+ });
+ assert.ok(geometry.headingStable&&geometry.bodyScrollable&&geometry.footerVisible,JSON.stringify(geometry));
+ await page.screenshot({path:'verification/optimize-legacy-review-mobile.png'});
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(legacyBefore));
  await legacyReview();
@@ -749,7 +774,7 @@ try{
  const upper=legacyFixture.source.days[0],pull=legacyFixture.source.days[3];
  assert.deepEqual(shellDayForWeek(legacyMigrated,upper,9).exercises,upper.exercises);
  const repairedPull=shellDayForWeek(legacyMigrated,pull,9);
- assert.ok(repairedPull.exercises.includes('reverse-curl')&&!repairedPull.exercises.includes('hammer'));
+ assert.ok(repairedPull.exercises.includes('hammer')&&repairedPull.exercises.at(-1)==='reverse-curl');
  assert.equal(getNextShellCell(legacyMigrated,pull,repairedPull.exercises.indexOf('reverse-curl'),9).ownership.sets,'user');
  assert.equal(shellDayForWeek(legacyMigrated,upper,10).exercises.filter(id=>['cable-lat-raise','seated-db-lat-raise'].includes(id)).length,1);
  assert.deepEqual(shellDayForWeek(legacyMigrated,upper,11).exercises,upper.exercises);

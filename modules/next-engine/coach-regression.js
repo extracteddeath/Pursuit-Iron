@@ -1,7 +1,7 @@
 import { createExerciseMap } from './exercise-db.js';
 import { PUBLIC_MEV_REGIONS, directlyTargetsPublicRegion, publicMevContractApplies, publicMevRequired, publicRegionContribution } from './public-mev.js';
 import { assessWeeklyRecovery, minimumWeeklyRecoveryScore } from './weekly-recovery.js';
-import { exerciseEconomyCluster, redundantExercisePairs } from './exercise-economy.js';
+import { exerciseEconomyCluster, redundantExercisePairs, authoredCurlFinisher } from './exercise-economy.js';
 const UPPER_ACCESSORY_FAMILIES = new Set(['lateral_raise', 'rear_delt', 'elbow_flexion', 'elbow_extension', 'grip', 'wrist_flexion', 'wrist_extension', 'wrist_deviation']);
 const LOWER_FAMILIES = new Set(['squat', 'leg_press', 'knee_extension', 'hip_hinge', 'hip_extension', 'knee_flexion', 'calf', 'hip_abduction', 'hip_adduction', 'dorsiflexion']);
 const STRENGTH_ROLES = new Set(['primary_strength', 'secondary_strength', 'strength_support']);
@@ -9,7 +9,7 @@ const STRENGTH_ROLES = new Set(['primary_strength', 'secondary_strength', 'stren
  * Objective plausibility checks used by the production audit and verification suites.
  * These intentionally cover concrete invariants only; they do not pretend to replace human taste.
  */
-export function evaluateObjectiveCoachGuardrails(program, request) {
+export function evaluateObjectiveCoachGuardrails(program, request, options) {
     const findings = [];
     const defs = createExerciseMap(request.customExercises);
     program.sessions.forEach((session, sessionIndex) => {
@@ -65,7 +65,10 @@ export function evaluateObjectiveCoachGuardrails(program, request) {
                     detail: `${group} exercises are separated in workout order (${indexes.map(i => i + 1).join(' and ')}).`
                 });
         }
-        const redundantSemantic = redundantExercisePairs(session.exercises, defs, muscle => request.goal.musclePriorities[muscle]);
+        const finisher = options?.authoredFinisherDays?.has(session.shellDayId)
+            ? authoredCurlFinisher(session.exercises, defs) : null;
+        const redundantSemantic = redundantExercisePairs(session.exercises, defs, muscle => request.goal.musclePriorities[muscle])
+            .filter(pair=>!finisher||pair.a!==finisher.a||pair.b!==finisher.b);
         if (redundantSemantic.length) {
             const pair = redundantSemantic[0];
             findings.push({
@@ -106,7 +109,7 @@ export function evaluateObjectiveCoachGuardrails(program, request) {
                 if (cluster) {
                     const key = `${cluster}|${muscle ?? 'generic'}`;
                     const list = accessoryFamilies.get(key) ?? [];
-                    list.push({ muscle });
+                    list.push({ muscle, exercise });
                     accessoryFamilies.set(key, list);
                 }
             }
@@ -119,7 +122,10 @@ export function evaluateObjectiveCoachGuardrails(program, request) {
             const priorities = entries.map(x => x.muscle ? request.goal.musclePriorities[x.muscle] ?? 'normal' : 'normal');
             const specialization = priorities.some(p => p === 'high' || p === 'specialization' || p === 'primary');
             const limit = specialization ? 3 : 2;
-            if (entries.length >= limit)
+            // Only count the reviewed pair as one intentional accessory slot.
+            // Their sets, fatigue, time, equipment and recovery are all still counted.
+            const reviewedPair=finisher&&entries.some(e=>e.exercise===finisher.a)&&entries.some(e=>e.exercise===finisher.b);
+            if (entries.length - (reviewedPair?1:0) >= limit)
                 findings.push({ code: 'REDUNDANT_ACCESSORY_FAMILY', sessionIndex, sessionName: session.name, detail: `${entries.length} non-compound accessory exercises fill ${family.split('|')[0].replaceAll('_', ' ')}${specialization ? ' despite specialization allowance' : ''}.` });
         }
         // A focused Squat/Deadlift Lower day may legitimately contain only one primary lower movement.

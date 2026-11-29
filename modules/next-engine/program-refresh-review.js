@@ -505,7 +505,7 @@ export function reviewCompatibleProgramOptimization(input){
         return {refresh,staged,layoutConstrained:false};
     }catch(error){
         if(error?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
-            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|preserve all exercise identities/i.test(error.message))throw error;
+            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|removes a selected exercise|preserve all exercise identities/i.test(error.message))throw error;
         const {source,candidate,firstWeek,issuance,legacyExercises}=input;
         assertCompatibleRefreshRequest(source,candidate);
         assertRefreshBoundary(source,firstWeek,input.history,issuance);
@@ -539,7 +539,7 @@ export function reviewCompatibleProgramOptimization(input){
 }
 
 export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
-    protectManual = true }) {
+    protectManual = true, retainedExerciseKeys = [] }) {
     if (!source?.id || !candidate?.id || source.id === candidate.id ||
         source.nextEngine?.program?.phase !== candidate.nextEngine?.program?.phase ||
         candidate.nextEngine?.program?.audit?.result !== 'pass' ||
@@ -552,6 +552,8 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         ? protectRemainingPrescriptions(source, candidate, firstWeek, legacyExercises)
         : clone(candidate), firstWeek, issuance, legacyExercises);
     const request = normalizeRequest(protectedCandidate.nextEngine.request);
+    if(!Array.isArray(retainedExerciseKeys)||new Set(retainedExerciseKeys).size!==retainedExerciseKeys.length||retainedExerciseKeys.some(k=>typeof k!=='string'))refuse('Invalid exercise retention choices.');
+    const selected=new Set(retainedExerciseKeys), seen=new Set();
     const weeks = [];
     for (let week = firstWeek; week <= lastWorkWeek(source); week++) {
         const review = compareProgramRefresh({source, candidate:protectedCandidate, sourceWeek:week, candidateWeek:week, legacyExercises});
@@ -563,6 +565,14 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         }
         const customIds=new Set(request.customExercises.map(ex=>ex.id));
         const afterByIdentity=cellsByIdentity(review.after);
+        for(const ex of cellsByIdentity(review.before).values()){
+            const key=JSON.stringify([ex.shellDayId,ex.legacyId]);
+            if(!selected.has(key))continue;
+            seen.add(key);
+            const next=afterByIdentity.get(ex.key);
+            if(!next||next.legacyId!==ex.legacyId||next.role!==ex.role||next.shellDayId!==ex.shellDayId)
+                refuse('The proposed roster removes a selected exercise: '+ex.name+'.');
+        }
         for(const ex of cellsByIdentity(review.before).values())if(customIds.has(ex.exerciseId)){
             const next=afterByIdentity.get(ex.key);
             if(!next||next.legacyId!==ex.legacyId||next.role!==ex.role)
@@ -585,7 +595,8 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         if (audit.result !== 'pass') refuse('The protected refresh could not pass the training audit for week ' + week + '.');
         weeks.push(review);
     }
-    return { candidate:protectedCandidate, weeks, firstWeek, historyContext:refreshHistoryContext(source,history,legacyExercises), preservedDeloadWeek:source.config?.deload ? totalWeeks(source) : null, scope:'remaining', mode:'optimize', protectManual,
+    if(seen.size!==selected.size)refuse('A selected exercise no longer belongs to the remaining workouts. Review again.');
+    return { candidate:protectedCandidate, weeks, firstWeek, retainedExerciseKeys:[...selected].sort(), historyContext:refreshHistoryContext(source,history,legacyExercises), preservedDeloadWeek:source.config?.deload ? totalWeeks(source) : null, scope:'remaining', mode:'optimize', protectManual,
         sourceEvidence:JSON.stringify({source,history:history.filter(h=>h.programId===source.id),issuance}),
         candidateEvidence:JSON.stringify(protectedCandidate), reviewOnly:true };
 }

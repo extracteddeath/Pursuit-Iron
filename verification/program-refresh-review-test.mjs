@@ -197,6 +197,18 @@ assert.throws(()=>reviewRemainingProgramRefresh({...futureInput,history:[...acti
 assert.throws(()=>stageRemainingRefreshRevision(futureReview,{...futureInput,issuance:{...futureIssuance,cycle:{...built.cycle,name:'Changed since review'}}}),/stale/);
 console.log('PASS future forecast owner fence and stale/issued refusal');
 
+const {programmingVersionFor,isRemainingRefreshNoop}=await import('../modules/next-engine/program-refresh-review.js');
+assert.ok(programmingVersionFor(futureSource)!=null);
+assert.equal(isRemainingRefreshNoop(futureSource,futureReview,futureStaged),true);
+assert.equal(isRemainingRefreshNoop(futureSource,futureReview,null),false);
+const newerVersion={...futureReview,candidate:{...futureReview.candidate,engineSourceVersion:'newer-test-version'}};
+assert.equal(isRemainingRefreshNoop(futureSource,newerVersion,futureStaged),false);
+assert.equal(isRemainingRefreshNoop({...futureSource,programmingRefresh:{targetVersion:'newer-test-version'}},newerVersion,futureStaged),true);
+assert.ok(futureReview.weeks.every(w=>w.regionChanges.length===0&&w.frequencyChanges.length===0));
+assert.ok(remaining.weeks.every(w=>Array.isArray(w.regionChanges)&&Array.isArray(w.frequencyChanges)));
+console.log('PASS current-version no-op and explicit version-only upgrade detection');
+
+
 
 
 // Find an audited, user-edited accessory slot in the existing generated

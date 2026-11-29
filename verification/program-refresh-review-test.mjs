@@ -523,7 +523,47 @@ console.log('PASS current-version no-op and explicit version-only upgrade detect
 }
 
 
-const {legacyOptimizationCopyBlockReason,reviewLegacyOptimizationCopy}=await import('../modules/program-review.js');
+const {legacyOptimizationCopyBlockReason,reviewLegacyOptimizationCopy,reviewLegacyOptimizationSettings}=await import('../modules/program-review.js');
+{
+    // Synthetic legacy authored first block, modeled on the mixed-epoch
+    // storage shape only. No real account IDs, loads or workout records.
+    const labels=['Upper','Lower','Push','Pull','Legs'];
+    const source={id:'old-custom',custom:true,engineV:4,weeks:10,
+        config:{name:'Synthetic custom',days:1,split:'custom',weeks:10,session:'s90',
+            goal:'both',experience:'intermediate',equipment:['barbell','dumbbell'],deload:true},
+        days:labels.map((label,i)=>({id:'day-'+i,label,type:'custom',exercises:['bb-bench'],primaryIndex:0})),
+        cycleId:'mixed-cycle',cycleIndex:0,progStyle:{'bb-bench':'dynamic'},progStyleLifter:{'bb-bench':true},
+        slotBias:{'day-0:0':1},nextWeekPrescriptions:{'day-0:0':{9:{sets:3,reps:[8,12]}}}};
+    const cycle={id:'mixed-cycle',blockIds:[source.id,'future'],activeBlock:0,
+        blockMeta:[{id:source.id,label:'Hypertrophy',phase:'hypertrophy_accumulation',weeks:6,legacyCurrent:true},
+            {id:'future',label:'Strength',phase:'strength_accumulation',weeks:5,preview:true}],
+        nextEngineCycle:{legacyFirstBlock:true,legacyFirstBlockId:source.id,
+            plannedBlocks:[{phase:'hypertrophy_accumulation',weeks:6},{phase:'strength_accumulation',weeks:5}]}};
+    const context={cycles:[cycle],saved:[source],history:[],drafts:{},inProgress:false};
+    const before=JSON.stringify(context);
+    const recovery=reviewLegacyOptimizationSettings(source,context);
+    assert.equal(recovery.reason,'');
+    assert.equal(recovery.config.days,5);
+    assert.equal(recovery.config.split,'ulppl');
+    assert.equal(recovery.config.weeks,10);
+    assert.equal(recovery.config.goal,'both');
+    assert.equal(recovery.phase,'hypertrophy_accumulation');
+    assert.equal(recovery.cycle.blockMeta[0].weeks,10);
+    assert.equal(recovery.cycle.blockMeta[0].deload,true);
+    assert.equal(recovery.cycle.nextEngineCycle.plannedBlocks[0].weeks,10);
+    assert.deepEqual(recovery.cycle.blockMeta[1],cycle.blockMeta[1]);
+    assert.deepEqual(recovery.cycle.nextEngineCycle.plannedBlocks[1],cycle.nextEngineCycle.plannedBlocks[1]);
+    assert.match(legacyOptimizationCopyBlockReason(source,context),/Recovered 5 training days.*protected migration/);
+    assert.equal(JSON.stringify(context),before);
+    assert.ok(reviewLegacyOptimizationSettings({...source,days:source.days.map(d=>({...d,label:'Custom workout'}))},context).reason);
+    assert.ok(reviewLegacyOptimizationSettings({...source,days:[source.days[0],source.days[0]]},context).reason);
+    assert.ok(reviewLegacyOptimizationSettings({...source,weeks:8},context).reason);
+    assert.ok(reviewLegacyOptimizationSettings(source,{cycles:[{...cycle,blockIds:['wrong','future']}]}).reason);
+    assert.ok(reviewLegacyOptimizationSettings(source,{cycles:[{...cycle,nextEngineCycle:{...cycle.nextEngineCycle,
+        plannedBlocks:[{phase:'peak',weeks:6},cycle.nextEngineCycle.plannedBlocks[1]]}}]}).reason);
+    console.log('PASS legacy custom settings recovery from saved roster and cycle, immutable source and future blocks, explicit unresolved metadata fences');
+}
+
 const archived={id:'unstarted-archive',name:'Saved older program',engineV:32,config:structuredClone(original.config),
     weeks:original.weeks,days:structuredClone(original.days),schedule:structuredClone(original.schedule)};
 const archiveContext={history:[],saved:[archived],drafts:{},inProgress:false};

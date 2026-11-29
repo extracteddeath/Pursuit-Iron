@@ -92,7 +92,7 @@ import {
 import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_SETUP_DRAFT_KEY } from './cycle-setup-drafts.js';
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
-import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
+import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
 const __APP_VERSION__='4.0.0'; const __BUILD__='1064';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
@@ -20557,7 +20557,7 @@ function App() {
     const prepareLegacyOptimization = async source => {
         const context=legacyCopyContext(),blocked=legacyOptimizationCopyBlockReason(source,context);
         if(blocked)throw new Error(blocked);
-        const result=await runGeneration('program',{config:structuredClone(source.config),banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Reviewing an optimized copy');
+        const result=await runGeneration('program',{config:reviewLegacyOptimizationSettings(source,context).config,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Reviewing an optimized copy');
         let copyReview,continuationReason='';
         if(!source.cycleId&&history.some(h=>h.programId===source.id)){
             try{copyReview=reviewAuthoredOptimizationContinuation(source,result.program,context);}

@@ -78,7 +78,12 @@ async function backupContracts(browser, url, width, theme) {
             // stable, unobscured geometry before sending it.
             await handle.evaluate(async el => {
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                el.scrollIntoView({ block: 'center', behavior: 'instant' });
+                // Scroll the same viewport a lifter scrolls. scrollIntoView()
+                // also moves overflow:hidden ancestors after text scaling.
+                const port = el.closest('.wpb-page-scroll');
+                if (!port) throw new Error('Settings scroll owner missing');
+                const box = el.getBoundingClientRect(), view = port.getBoundingClientRect();
+                port.scrollBy({ top: box.top + box.height / 2 - view.top - view.height / 2, behavior: 'instant' });
             });
             let previous = null;
             let stable = 0;
@@ -111,6 +116,17 @@ async function backupContracts(browser, url, width, theme) {
                         doneBox: [...document.querySelectorAll('.wpb-backup button')].find(el => el.textContent.trim() === 'Done')?.getBoundingClientRect().toJSON(),
                         backupBox: document.querySelector('.wpb-backup')?.getBoundingClientRect().toJSON(),
                         fontSize: getComputedStyle(document.documentElement).fontSize,
+                        windowScroll: window.scrollY, visualViewport: { top: visualViewport?.offsetTop, pageTop: visualViewport?.pageTop, height: visualViewport?.height },
+                        ancestors: (() => {
+                            const result = [];
+                            for (let el = document.querySelector('.wpb-backup'); el; el = el.parentElement) {
+                                const rect = el.getBoundingClientRect();
+                                result.push({ tag: el.tagName, cls: typeof el.className === 'string' ? el.className : '',
+                                    y: rect.y, height: rect.height, scrollTop: el.scrollTop, scrollHeight: el.scrollHeight,
+                                    overflow: getComputedStyle(el).overflowY });
+                            }
+                            return result;
+                        })(),
                         parts: [...document.querySelectorAll('.wpb-backup-heading,.wpb-backup-status,.wpb-backup-text,.wpb-backup-transfer-actions')].map(el => ({ className: el.className, y: el.getBoundingClientRect().y, height: el.getBoundingClientRect().height })) });
                 };
                 for (const type of ['pointerdown', 'pointerup', 'click'])
@@ -218,7 +234,10 @@ async function backupContracts(browser, url, width, theme) {
         await layout();
         await page.evaluate(() => document.documentElement.style.fontSize = '200%'); await layout();
         if (process.env.PI_SCREENSHOTS) {
-            await page.$eval('.wpb-backup', el => el.scrollIntoView({ block: 'start' }));
+            await page.$eval('.wpb-backup', el => {
+                const port = el.closest('.wpb-page-scroll');
+                port.scrollBy({ top: el.getBoundingClientRect().top - port.getBoundingClientRect().top, behavior: 'instant' });
+            });
             await page.screenshot({ path: path.join(process.env.PI_SCREENSHOTS, 'backup-' + width + '-' + theme + '.png') });
         }
         await page.evaluate(() => document.documentElement.style.fontSize = ''); await action('Done');

@@ -273,7 +273,7 @@ try{
     ? describeRegionalWorkingWeekChange(saved[0],saved[1],EXERCISES) : null;
   const expectedDose=liveDetailDose || originalDetailDose;
   const transitionSelector='[aria-label="Next block changes"] details:not(.wpb-cycle-dose-detail)';
-  assert.equal(await page.$eval(transitionSelector,ns=>ns.length),1,'One compact transition disclosure');
+  assert.equal(await page.$$eval(transitionSelector,ns=>ns.length),1,'One compact transition disclosure');
   assert.match(await page.$eval('[aria-label="Next block changes"]',n=>n.innerText),/Training split:/,'Split proposal remains visible before disclosure');
   assert.equal(await page.$eval(transitionSelector,n=>n.open),false);
   await page.click(transitionSelector+' summary');
@@ -286,7 +286,7 @@ try{
     assert.ok(transition.includes('→ '+savedWorkingSets(saved[1],1)),'Next-week total matches saved prescriptions');
   }else assert.match(transition,/Complete comparable saved prescriptions are not available/);
   await page.click(transitionSelector+' summary');
-  const disclosures=await page.$eval('.wpb-cycle-detail details',ns=>ns.map(n=>({dose:n.classList.contains('wpb-cycle-dose-detail'),open:n.open})).filter(n=>n.dose));
+  const disclosures=await page.$$eval('.wpb-cycle-detail details',ns=>ns.map(n=>({dose:n.classList.contains('wpb-cycle-dose-detail'),open:n.open})).filter(n=>n.dose));
   assert.ok(disclosures.every(n=>!n.open),'Regional dose remains opt-in independently of transition details');
   if(expectedDose){
     assert.equal(disclosures.length,1,'Up next shows one compact dose detail');

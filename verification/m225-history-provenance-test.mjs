@@ -450,7 +450,7 @@ console.log('PASS durable explicit week-cell identity across cold projection, re
 // authored day remains immutable. Refresh application is separately fenced
 // until all write-side layout and grouping rules are implemented.
 const {sessionPrescriptionRows,summarizeSession,daysInWeek,programPrescriptionIssues}=await import('../modules/engine-api.js');
-const {weekRosterSlotCount,snapshotIssuedShellRoster}=await import('../modules/next-engine/shell-projection.js');
+const {weekRosterSlotCount,getNextShellCell}=await import('../modules/next-engine/shell-projection.js');
 const resized=structuredClone(explicitReload),rd=resized.days[0];
 const originalCount=rd.exercises.length;
 assert.equal(originalCount,1);

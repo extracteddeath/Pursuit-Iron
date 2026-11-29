@@ -1,5 +1,5 @@
 import { GymLoadFields } from './gym-load-fields.js';
-import { shellDayForWeek, hasExplicitWeekRoster, weekRosterEditAllowed } from './next-engine/shell-projection.js';
+import { shellDayForWeek, weekRosterSlotCount, hasExplicitWeekRoster, weekRosterEditAllowed } from './next-engine/shell-projection.js';
 import { exerciseBenchLevel, exerciseAttachmentFacet, matchesVariantFacets } from './exercise-variant-browse.js';
 import { ExercisePickerSheet as VariantExercisePickerSheet, ExerciseVariantFacetFilters } from './exercise-picker-sheet.js';
 import { PlateCalcSheet } from './loading-calculator.js';
@@ -7944,7 +7944,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                         const week = activeWeek, volume = wkVol, direct = {};
                         /* resolve the slot for the week being shown — a paired slot trains a different lift on
                            alternate weeks and this readout would credit the wrong muscle. */
-                        daysInWeek(program,activeWeek).forEach(day => day.exercises.forEach((_id, slot) => {
+                        program.days.forEach(day => shellDayForWeek(program,day,activeWeek).exercises.forEach((_id, slot) => {
                             const id = exerciseAt(program, day, slot, activeWeek);
                             const ex = EX_BY_ID[id];
                             if (ex)
@@ -8034,7 +8034,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                                 return (_jsxs("div", { className: "wpb-schedule-day wpb-b976-schedule-day", "data-today": isToday ? "true" : undefined, "data-training": day ? "true" : undefined, "aria-current": isToday ? "date" : undefined, children: [_jsx("div", { style: { fontSize: 11, fontWeight: 700, color: day ? C.accentInk : C.faint }, children: label }), _jsx("div", { className: "wpb-s960-fontsize-11px wpb-s956-fontweight-600 wpb-s960-margintop-1px wpb-s956-overflow-hidden wpb-s956-textoverflow-ellipsis wpb-s956-whitespace-nowrap", children: day ? dayShort : "rest" })] }, i));
                             }) }));
                     })(), program.days.map((authoredDay, di) => {
-                        const day=shellDayForWeek(program,authoredDay,activeWeek);
+                        const day=weekRosterSlotCount(program,authoredDay,activeWeek)===undefined?authoredDay:shellDayForWeek(program,authoredDay,activeWeek);
                         const open = openDay === day.id;
                         const summary = summarizeSession(program, day, activeWeek, pace);
                         const mins = summary.budgetMinutes; // Uncalibrated prescription capacity.

@@ -507,7 +507,7 @@ function poolOf(program) {
 function daysInWeek(program, week) {
     const project=day=>weekRosterSlotCount(program,day,week)===undefined?day:shellDayForWeek(program,day,week);
     if (rotationOf(program) <= 1)
-        return program.days.map(project);
+        return program.days.some(day=>weekRosterSlotCount(program,day,week)!==undefined)?program.days.map(project):program.days;
     const pool = poolOf(program), per = perWeekOf(program), n = pool.length;
     const start = ((Math.max(1, week) - 1) * per) % n;
     return Array.from({ length: per }, (_, i) => project(pool[(start + i) % n]));
@@ -3542,7 +3542,8 @@ function simulateAndAudit(o) {
     let perf = {};
     const total = weeks || weeksOf(program);
     for (let w = 1; w <= total; w++) {
-        daysInWeek(program,w).forEach(day => {
+        program.days.forEach(authoredDay => {
+            const day=weekRosterSlotCount(program,authoredDay,w)===undefined?authoredDay:shellDayForWeek(program,authoredDay,w);
             /* ⚠ ASK WHAT THE SLOT HOLDS **THIS WEEK**. A paired slot trains a different exercise on
                alternate weeks, so reading `day.exercises[slot]` audits and logs the wrong lift on half of
                them. `exerciseAt` is the one answer to that question; it returns the slot's own exercise

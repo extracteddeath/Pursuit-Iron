@@ -219,7 +219,9 @@ export function reviewLegacyOptimizationSettings(source,{cycles=[]}={}){
                 changes.push({label:'Cycle working weeks',before:meta.weeks,after:weeks});
         }
     }
-    return {reason:'',config:cfg,changes,phase,cycle,sourceEvidence:programReviewKey(source),
+    // Reviews, durable storage and undo must agree on the same JSON
+    // representation (cycle metadata may expose optional undefined fields).
+    return {reason:'',config:cfg,changes,phase,cycle:cycle?clone(cycle):null,sourceEvidence:programReviewKey(source),
         ownerEvidence:programReviewKey(owner)};
 }
 // Only the explicitly bridged active legacy first block is eligible for

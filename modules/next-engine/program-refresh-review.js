@@ -127,12 +127,19 @@ function assertRefreshBoundary(source, firstWeek, history, issuance) {
     // present the preview or completed predecessor as the active program.
     if(source.cycleId) {
         const owner=issuance.cycle;
-        if(!owner || owner.id!==source.cycleId || owner.done ||
-            !Number.isInteger(owner.activeBlock) || owner.activeBlock!==source.cycleIndex ||
-            owner.blockIds?.[owner.activeBlock]!==source.id ||
-            owner.blockMeta?.[owner.activeBlock]?.id!==source.id)
-            refuse('Refresh requires the currently active saved cycle block.');
-    } else if(issuance.cycle!=null) refuse('A standalone program cannot borrow another cycle’s ownership.');
+        const ownsBlock=owner && owner.id===source.cycleId && !owner.done &&
+            Number.isInteger(owner.activeBlock) && Number.isInteger(source.cycleIndex) &&
+            owner.blockIds?.[source.cycleIndex]===source.id &&
+            owner.blockMeta?.[source.cycleIndex]?.id===source.id;
+        const future=issuance.futurePreview===true;
+        if(!ownsBlock || (future ? !(source.cycleIndex>owner.activeBlock &&
+            owner.blockMeta[source.cycleIndex].preview===true &&
+            source.nextEngine?.cycleTemplate?.preview===true &&
+            firstWeek===1 && issuance.issuedWeeks.length===0 &&
+            (issuance.issuedSessions??[]).length===0 &&
+            !history.some(h=>h.programId===source.id)) : owner.activeBlock!==source.cycleIndex))
+            refuse('Refresh requires the currently active saved cycle block or an explicitly verified unissued future preview.');
+    } else if(issuance.cycle!=null || issuance.futurePreview===true) refuse('A standalone program cannot borrow another cycle’s ownership.');
     const days=new Set(source.days.map(d=>d.id));
     const sessions=issuance.issuedSessions ?? [];
     if (!Array.isArray(sessions) || sessions.some(s=>!Number.isInteger(s.weekIndex)||s.weekIndex<1||s.weekIndex>firstWeek||!days.has(s.dayId)))
@@ -334,7 +341,7 @@ export function remainingRefreshIsCurrent(review, {source,history,issuance}) {
 // independent training audit, freshness evidence and revision transaction
 // as optimization. They may modify only the explicitly selected week/slot.
 export function reviewWeekPrescriptionEdit({source,history,issuance,legacyExercises,edit}) {
-    if(!source?.id||!hasExplicitWeekRoster(source)||source.config?.endless)
+    if(!source?.id||!hasExplicitWeekRoster(source)||source.config?.endless||issuance?.futurePreview===true)
         refuse('Choose a saved program with week-specific prescriptions.');
     const firstWeek=issuance?.firstWeek;
     assertRefreshBoundary(source,firstWeek,history,issuance);

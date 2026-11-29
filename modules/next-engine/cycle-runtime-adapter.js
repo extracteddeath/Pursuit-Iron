@@ -1616,7 +1616,7 @@ export function advanceNextCycleForShell(options) {
     if ((!Number.isInteger(nextPlannedIndex) || nextPlannedIndex >= planned.length) && !autoCoach) {
         return { cycle: { ...cycle, done: true, completedAt: Date.now() }, analysis, insertedRecovery: false, done: true };
     }
-    const targetSpec = planned[nextPlannedIndex];
+    let targetSpec = planned[nextPlannedIndex];
     const fatigue = analysis.classification === 'fatigue_limited' || analysis.recovery.status === 'deload_recommended';
     if (fatigue && !isRecovery) {
         const recovery = buildAdaptedBlock(current, cycle, 'recovery', 1, 'Recovery', analysis, options.legacyExercises, options.makeId);
@@ -1662,10 +1662,30 @@ export function advanceNextCycleForShell(options) {
     const existingId = cycle.blockIds[targetMetaIndex];
     if (options.history.some(entry => entry?.programId === existingId))
         throw new NextShellAdapterError('NEXT_CYCLE_PREVIEW_HAS_HISTORY', 'The upcoming Next cycle preview already has workout history, so it cannot be replaced safely. Remove or preserve that premature history before advancing.');
+    // A peak is an optional expression of readiness, not a mandatory
+    // template milestone. Only Auto Coach may revise the unissued preview.
+    // Keep the calendar duration, selected lifts, goal and split policy;
+    // ordinary custom/fixed cycles retain their authored phase.
+    const deferPeak = autoCoach && targetSpec.phase==='peak' &&
+        analysis.recovery.status==='watch';
+    const phaseDecision = deferPeak ? {
+        plannedPhase:'peak',selectedPhase:'strength_accumulation',
+        reasonCode:'peak_deferred_recovery_watch',
+        rationale:'Recent recovery evidence warrants caution. Continue strength development instead of moving into a peak.',
+        recoveryStatus:analysis.recovery.status,workoutCount:analysis.workoutCount
+    } : null;
+    if(phaseDecision) targetSpec={...targetSpec,phase:phaseDecision.selectedPhase,label:'Strength development'};
     const adapted = buildAdaptedBlock(current, cycle, targetSpec.phase, targetSpec.weeks, targetSpec.label, analysis, options.legacyExercises, options.makeId, existingId, targetSpec);
+    if(phaseDecision) {
+        adapted.nextEngine.cycleTemplate.phaseDecision=phaseDecision;
+        adapted.blockNote=[phaseDecision.rationale,adapted.blockNote].filter(Boolean).join(' ');
+    }
     adapted.cycleIndex = targetMetaIndex;
     const blockMeta = cycle.blockMeta.map((m, i) => i === targetMetaIndex ? { ...m, preview: false, adaptedFrom: current.id,
+        ...(phaseDecision?{phase:targetSpec.phase,label:targetSpec.label,goal:phaseGoal(targetSpec.phase),note:phaseDecision.rationale,phaseDecision}:{}),
         split: adapted.config?.split || m.split, days: adapted.config?.days || m.days,
         splitDecision: adapted.nextEngine?.cycleTemplate?.splitDecision || m.splitDecision } : m);
-    return { cycle: { ...cycle, activeBlock: targetMetaIndex, blockMeta }, nextProgram: adapted, replaceProgramId: existingId, analysis, insertedRecovery: false, done: false };
+    const nextEngineCycle=phaseDecision?{...cycle.nextEngineCycle,
+        plannedBlocks:planned.map((spec,index)=>index===nextPlannedIndex?{...targetSpec}:spec)}:cycle.nextEngineCycle;
+    return { cycle: { ...cycle, activeBlock: targetMetaIndex, blockMeta, nextEngineCycle }, nextProgram: adapted, replaceProgramId: existingId, analysis, insertedRecovery: false, done: false };
 }

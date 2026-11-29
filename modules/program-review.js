@@ -1,4 +1,4 @@
-import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit } from './engine-api.js';
+import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries } from './engine-api.js';
 
 // Reviews read the same week cells as Plan and Workout. The generated/repair result is retained
 // and applied verbatim; pressing Apply never rolls the generator a second time.
@@ -148,4 +148,53 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
         folder:source.folder,description:source.description,
         optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??source.engineV??null,targetVersion:candidate.engineSourceVersion??null}};
     return {sourceEvidence:programReviewKey(source),candidate:copy,changes:reviewProgramChanges(source,copy)};
+}
+
+
+// Completed-program reuse is an explicit copy, not an in-place refresh or
+// historical load migration. The source remains in its original cycle/store.
+export function completedOptimizationSource(source,{history=[],cycles=[]}={}){
+    if(!source?.id||source.engineSource!=='pursuit-next'||source.config?.endless||!source.nextEngine?.request||!source.nextEngine?.program||!Array.isArray(source.days)||!source.days.length)return false;
+    if(source.cycleId){
+        const owner=cycles.find(c=>c.id===source.cycleId), index=source.cycleIndex;
+        return !!owner&&Number.isInteger(index)&&owner.blockIds?.[index]===source.id&&owner.blockMeta?.[index]?.id===source.id&&
+            owner.blockMeta[index].preview!==true&&source.nextEngine?.cycleTemplate?.preview!==true&&
+            (owner.done===true||Number.isInteger(owner.activeBlock)&&index<owner.activeBlock);
+    }
+    const normalized=normalizeHistoryEntries(history,source.id);
+    if(normalized.excluded.length)return false;
+    const total=Number(source.config?.weeks??source.weeks)+(source.config?.deload?1:0);
+    if(!Number.isInteger(total)||total<1)return false;
+    const completed=new Set(normalized.entries.filter(h=>Number.isInteger(h.weekIndex)&&h.weekIndex>=1&&h.weekIndex<=total&&source.days.some(d=>d.id===h.dayId)).map(h=>JSON.stringify([h.weekIndex,h.dayId])));
+    return source.days.every(d=>Array.from({length:total},(_,i)=>i+1).every(w=>completed.has(JSON.stringify([w,d.id]))));
+}
+export function completedOptimizationCopyBlockReason(source,context){
+    if(!completedOptimizationSource(source,context))return 'A verified completed program or cycle block is required.';
+    if(context.inProgress)return 'Finish or discard the workout in progress first.';
+    if(context.drafts?.[source.id])return 'Save or discard the original draft first.';
+    if(context.saved?.some(p=>p.optimizedCopyOf?.sourceId===source.id))return 'An optimized copy already exists in your library.';
+    if(source.config?.percentScheme||Object.keys(source.nextEngine.request.customExercises??{}).length)
+        return 'Percentage schemes or custom exercise catalogs need a separate protected migration.';
+    return '';
+}
+export function reviewCompletedOptimizationCopy(source,candidate,context,legacyExercises){
+    const reason=completedOptimizationCopyBlockReason(source,context);
+    if(reason)throw new Error(reason);
+    if(!candidate?.id||candidate.id===source.id||context.saved?.some(p=>p.id===candidate.id))
+        throw new Error('A new copy needs a separate program ID.');
+    const detached=clone(source);
+    const {cycleTemplate,...nextEngine}=detached.nextEngine;
+    detached.nextEngine=nextEngine;
+    delete detached.cycleId;delete detached.cycleIndex;delete detached.blockLabel;
+    delete detached.layoutHistory;delete detached.programmingRefresh;delete detached.optimizedCopyOf;
+    const input={source:detached,candidate,firstWeek:1,history:[],issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises};
+    const refresh=reviewRemainingProgramRefresh(input);
+    const staged=stageRemainingRefreshRevision(refresh,input);
+    const copy={...staged,id:candidate.id,name:(source.name||'Program')+' · Optimized copy',createdAt:candidate.createdAt,updatedAt:candidate.createdAt,
+        nextEngine:{...staged.nextEngine,cycleState:clone(candidate.nextEngine.cycleState)},
+        programmingRefresh:{targetVersion:candidate.engineSourceVersion,firstWeek:1,scope:'remaining'},
+        optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??null,targetVersion:candidate.engineSourceVersion??null}};
+    return {sourceEvidence:programReviewKey(source),ownerEvidence:programReviewKey(context.cycles?.find(c=>c.id===source.cycleId)??null),
+        historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
+        generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),refresh};
 }

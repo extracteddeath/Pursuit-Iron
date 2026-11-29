@@ -364,7 +364,10 @@ try{
  assert.ok(await page.$('[data-testid="legacy-programs"]'),'Archived source has a visible optimization entry');
  await press('[data-testid="legacy-programs"]','Optimize programming');
  await clickLabel('Review available upgrades');
- await page.waitForFunction(()=>document.body.innerText.includes('Creates a separate, unstarted optimized copy')&&document.body.innerText.includes('Previous physical loads'),{timeout:120000});
+ await page.waitForFunction(()=>document.body.innerText.includes('Creates a separate, unstarted optimized copy')&&document.body.innerText.includes('View copy changes'),{timeout:120000});
+ await page.waitForFunction(()=>Array.from(document.querySelectorAll('[role="dialog"] summary')).some(el=>el.textContent.startsWith('View copy changes')));
+ await page.evaluate(()=>Array.from(document.querySelectorAll('[role="dialog"] summary')).find(el=>el.textContent.startsWith('View copy changes')).click());
+ await page.waitForFunction(()=>document.body.innerText.includes('Previous physical loads'),{timeout:120000});
  await page.screenshot({path:'verification/1223-mobile-completed-program-optimization.png'});
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(batchBefore));
@@ -812,6 +815,7 @@ try{
  await page.click(cycleChoice);
  assert.equal(await page.$eval(cycleChoice,el=>el.getAttribute('aria-pressed')),'false');
  await page.screenshot({path:'verification/1223-mobile-selected-library-scope.png'});
+ assert.ok(await page.$('[role="dialog"] .wpb-program-revision-footer button[data-action="primary"]'),'Review action belongs to shared footer');
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
  assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('[role="dialog"] [role="status"]')).filter(el=>el.textContent==='Not selected').length),rotated.programs.length);

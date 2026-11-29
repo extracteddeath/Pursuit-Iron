@@ -74,6 +74,13 @@ try {
         await page.waitForSelector('[data-nextex]');
         const previewNames = await page.$$eval('[data-nextex]', nodes => nodes.map(n => n.textContent).join(' '));
         assert.match(previewNames, /Dumbbell Bench Press/); assert.match(previewNames, /Back Squat/);
+        if(width===320){
+            const rows=await page.evaluate(()=>Array.from(document.querySelectorAll('[data-nextex]'),row=>{
+                const [number,name,prescription]=row.children;
+                return {nameWidth:name.getBoundingClientRect().width,rowWidth:row.clientWidth,prescriptionTop:prescription.getBoundingClientRect().top,nameBottom:name.getBoundingClientRect().bottom};
+            }));
+            assert.ok(rows.every(r=>r.nameWidth>=r.rowWidth*.65&&r.prescriptionTop>=r.nameBottom-1),'320px preview gives exercise names their own readable line: '+JSON.stringify(rows));
+        }
         const preview = await page.$eval('.wpb-next-workout-view', n => n.innerText);
         assert.match(preview, new RegExp(expected.sets + ' working sets'));
         assert.match(preview, new RegExp('~' + expected.minutes + ' min'));

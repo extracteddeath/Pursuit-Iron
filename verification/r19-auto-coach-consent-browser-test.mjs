@@ -85,6 +85,11 @@ try{
    await press('.wpb-cycle-option-actions','Complete',true);await press('.wpb-pop','Prepare proposal');
    await page.waitForSelector(review,{visible:true,timeout:120000});
   };
+  await page.waitForSelector('[aria-label="Open Auto Coach dashboard"]',{visible:true});
+  await page.click('[aria-label="Open Auto Coach dashboard"]');
+  await page.waitForSelector('[data-auto-coach-dashboard]',{visible:true});
+  await page.screenshot({path:path.join(root,`verification/1223-auto-coach-home-entry-${width}-phone.png`)});
+  await page.click('.wpb-cycle-detail [aria-label="Back"]');
   await openPrefs();
   await page.screenshot({path:path.join(root,`verification/1223-auto-coach-preferences-${width}-phone.png`)});
   await setNext();

@@ -6,7 +6,7 @@ import { loadingInventoryWithExerciseSteps, availableLoadAtOrBelow, resolveLoadi
 // Canonical prescriptions domain. Maintained production source; independent of React and browser APIs.
 import { EXERCISE_MAP as NEXT_EXERCISE_MAP } from "../next-engine/exercise-db.js";
 import { nextExerciseIdForShellExercise, resolveNextShellExerciseId, snapshotNextShellPrescription } from "../next-engine/app-shell-adapter.js";
-import { historyNumber, convertHistoryLoad, observedHistoryRIR, completedHistorySets, previousWorkoutSet, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, normalizeHistoryRevisions, validHistoryDate, resolveHistoryDayIndex, historyLoadReason } from '../next-engine/history-contract.js';
+import { historyNumber, convertHistoryLoad, observedHistoryRIR, completedHistorySets, previousWorkoutSet, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, normalizeHistoryRevisions, validHistoryDate, resolveHistoryDayIndex, historyLoadReason, historyExerciseMatches } from '../next-engine/history-contract.js';
 import { percentageProtocolFor, adaptPercentageSetBudget, deriveTieredLinearState } from '../next-engine/percentage-protocols.js';
 import { buildRuntimeSetTargets, customProgramProgressionStyle, techniqueProtocolFromCell, buildApprovedTopBackoffPreview, issuedMixedLoadReceipt } from "../next-engine/workout-runtime.js";
 import { nextWorkoutSuggestionForShell } from "../next-engine/workout-history-adapter.js";
@@ -676,14 +676,15 @@ function dayPerfFor(day, perf, history, program = null) {
         });
         return best;
     };
-    day.exercises.forEach(id => {
+    day.exercises.forEach((id,slot) => {
+        const compatible = pp => program?.engineSource !== 'pursuit-next' || historyExerciseMatches(pp,resolveNextShellExerciseId(program,day,slot,EX_BY_ID[id]));
         // Anchor the suggestion on the BEST of the last few comparable sessions OF THIS DAY. When the
         // program is known, program ownership and day migration both resolve through the canonical
         // provenance rules; another program/day can never become progression evidence by id collision.
         const recent = [];
         for (const h of scopedHistory) {
             const sameDay = program ? resolveHistoryDayIndex(program.days, h) === targetIndex : h.dayId === day.id;
-            if (sameDay && h.perf && h.perf[id] && h.perf[id].reps != null) {
+            if (sameDay && h.perf && h.perf[id] && h.perf[id].reps != null && compatible(h.perf[id])) {
                 recent.push(h.perf[id]);
                 if (recent.length >= 3)
                     break;
@@ -691,7 +692,7 @@ function dayPerfFor(day, perf, history, program = null) {
         }
         if (recent.length)
             out[id] = recent.reduce((a, b) => anchorE1(b) > anchorE1(a) ? b : a);
-        else if (perf && perf[id])
+        else if (perf && perf[id] && compatible(perf[id]))
             out[id] = perf[id];
     });
     return out;
@@ -1200,7 +1201,8 @@ function lastDayPerf(day, perf, history, program = null) {
     const out = {};
     const scopedHistory = program ? progressionHistoryForProgram(program, history) : (history || []);
     const targetIndex = program ? (program.days || []).findIndex(candidate => candidate?.id === day?.id) : -1;
-    for (const id of day.exercises) {
+    for (const [slot,id] of day.exercises.entries()) {
+        const compatible = pp => program?.engineSource !== 'pursuit-next' || historyExerciseMatches(pp,resolveNextShellExerciseId(program,day,slot,EX_BY_ID[id]));
         if (program?.custom === true && program?.engineSource !== "pursuit-next") {
             const comparable = customExerciseHistory(program, day, id, history);
             if (comparable?.perf?.[id])
@@ -1209,12 +1211,12 @@ function lastDayPerf(day, perf, history, program = null) {
         }
         for (const h of scopedHistory) { // history is newest-first
             const sameDay = program ? resolveHistoryDayIndex(program.days, h) === targetIndex : h.dayId === day.id;
-            if (sameDay && h.perf?.[id] && h.perf[id].reps != null) {
+            if (sameDay && h.perf?.[id] && h.perf[id].reps != null && compatible(h.perf[id])) {
                 out[id] = h.perf[id];
                 break;
             }
         }
-        if (!out[id] && perf?.[id])
+        if (!out[id] && perf?.[id] && compatible(perf[id]))
             out[id] = perf[id]; // no comparable history for this day → caller-provided reference only
     }
     return out;

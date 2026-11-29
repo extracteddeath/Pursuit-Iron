@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { historyNumber, normalizeHistoryEntries, normalizeHistoryRevisions, progressionExposureContext, resolveHistoryDayIndex } from '../modules/next-engine/history-contract.js';
+import { historyNumber, normalizeHistoryEntries, normalizeHistoryRevisions, progressionExposureContext, resolveHistoryDayIndex, historyExerciseMatches } from '../modules/next-engine/history-contract.js';
 import { deriveTieredLinearState } from '../modules/next-engine/percentage-protocols.js';
 import { evaluateWorkoutProgression } from '../modules/next-engine/performance.js';
-import { EXERCISES, EX_BY_ID, prescribeSets, sessionSuggestion, loggedWorkoutPerformance } from '../modules/engine-api.js';
+import { EXERCISES, EX_BY_ID, prescribeSets, sessionSuggestion, loggedWorkoutPerformance, dayPerfFor, lastDayPerf, snapshotNextShellPrescription } from '../modules/engine-api.js';
 
 import { generateNextProgramForShell } from '../modules/next-engine/app-shell-adapter.js';
 import { analyzeShellHistoryForNextEngine, nextWorkoutSuggestionForShell } from '../modules/next-engine/workout-history-adapter.js';
@@ -24,7 +24,7 @@ assert.match(shellHistoryAdapterSource, /function latestShellEntries\(/,
     'shell progression/reference lookup must share one canonical normalized-history pass');
 assert.doesNotMatch(shellHistoryAdapterSource, /latestComparableShellEntry|latestShellReferenceEntry/,
     'separate comparable/reference normalization paths must not return');
-assert.match(shellHistoryAdapterSource, /function latestShellEntries\(history, program, legacyId, day, normalizedHistory = null\)/,
+assert.match(shellHistoryAdapterSource, /function latestShellEntries\(history, program, legacyId, day, normalizedHistory = null, nextId\)/,
     'shell latest/reference selection must accept an already-normalized history context');
 assert.match(shellHistoryAdapterSource, /const normalizedHistory = normalizeHistoryEntries\(comparableHistory, program\.id\)/,
     'machine-scoped and legacy suggestions must normalize the SAME history set used for progression');
@@ -304,3 +304,22 @@ for (const program of [generated, custom]) for (const [flag, outcome] of flags) 
 }
 console.log(`PASS M225: malformed numeric/revision evidence, canonical adaptive/recovery/decision/shell revision ownership, ${checks} context/provenance routes, additive flags, actual generated/custom log roundtrips and immutable tiered replay.`);
 
+
+// A retained legacy display ID is not proof of a retained canonical lift.
+const currentReceipt=snapshotNextShellPrescription(generated,day,slot,ex,1);
+const differentId=generated.nextEngine.program.sessions.flatMap(s=>s.exercises).find(e=>e.exerciseId!==currentReceipt.exerciseId).exerciseId;
+const matching={...shellEdited,weekIndex:1,perf:{[id]:{...shellEdited.perf[id],prescription:currentReceipt}}};
+const mismatched={...shellStale,id:'different-canonical-lift',date:3_000_000,updatedAt:3_000_001,weekIndex:1,perf:{[id]:{...shellStale.perf[id],prescription:{...currentReceipt,exerciseId:differentId}}}};
+assert.equal(historyExerciseMatches(matching.perf[id],currentReceipt.exerciseId),true);
+assert.equal(historyExerciseMatches(mismatched.perf[id],currentReceipt.exerciseId),false);
+assert.equal(historyExerciseMatches(shellEdited.perf[id],currentReceipt.exerciseId),true);
+const evidenceBefore=JSON.stringify([matching,mismatched]);
+const scopedAdvice=nextWorkoutSuggestionForShell(generated,[matching,mismatched],EXERCISES,day,slot,1,'lb');
+assert.equal(scopedAdvice.last,matching.perf[id]);
+assert.equal(lastDayPerf(day,{},[matching,mismatched],generated)[id],matching.perf[id]);
+assert.equal(dayPerfFor(day,{},[matching,mismatched],generated)[id],matching.perf[id]);
+assert.equal(lastDayPerf(day,mismatched.perf,[mismatched],generated)[id],undefined);
+const mismatchAnalysis=analyzeShellHistoryForNextEngine(generated,[mismatched],EXERCISES);
+assert.equal(mismatchAnalysis.workouts.length,0,'Different canonical identity must not count as progression or recovery evidence for the new lift');
+assert.equal(JSON.stringify([matching,mismatched]),evidenceBefore);
+console.log('PASS receipt-backed canonical identity guard across progression, history anchors and Last');

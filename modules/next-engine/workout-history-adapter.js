@@ -1,7 +1,7 @@
 import { prescribedWorkingSetRir, validateMixedLoadReceipt, mixedLoadReceiptPreview, mixedLoadTraceMatches } from './realizer-prescriptions.js';
 import { canonicalRepRange } from './shell-projection.js';
 import { machineIdOfSet, historyForMachineRecommendation, LEGACY_MACHINE_ID, UNKNOWN_GYM_ID } from './machine-instances.js';
-import { historyNumber as numberOf, convertHistoryLoad as convertLoad, observedHistoryRIR, completedHistorySets, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, validHistoryDate, resolveHistoryDayIndex, historyLoadReason } from './history-contract.js';
+import { historyNumber as numberOf, convertHistoryLoad as convertLoad, observedHistoryRIR, completedHistorySets, historyExposureContext, progressionExposureContext, normalizeHistoryEntries, validHistoryDate, resolveHistoryDayIndex, historyLoadReason, historyExerciseMatches } from './history-contract.js';
 import { advanceCycleState, createInitialCycleState, startPhase } from './cycles.js';
 import { evaluateWorkoutProgression } from './performance.js';
 import { assessRecovery, recoverySignalForDecision } from './recovery.js';
@@ -96,7 +96,8 @@ function resolveNextExerciseId(program, day, slot, sourceSession, legacyMap) {
 function historicalShellCell(program, day, slot, week, perf, exerciseId) {
     const current = getNextShellCell(program, day, slot, week);
     const saved = perf?.prescription;
-    if (!current || saved?.schemaVersion !== 1 || saved.exerciseId !== exerciseId)
+    if (!historyExerciseMatches(perf,exerciseId)) return null;
+    if (!current || saved?.schemaVersion !== 1)
         return current?.effortProfile ? {...current,effortProfile:undefined} : current;
     const reps = canonicalRepRange(saved.reps), rir = rangeOf(saved.rir, null);
     if (!Number.isInteger(saved.sets) || saved.sets < 1 || saved.sets > 20
@@ -273,10 +274,10 @@ function classify(recovery, positive, negative, diagnoses, workouts) {
         return 'productive';
     return 'mixed';
 }
-function latestShellEntries(history, program, legacyId, day, normalizedHistory = null) {
+function latestShellEntries(history, program, legacyId, day, normalizedHistory = null, nextId) {
     const targetIndex = (program?.days ?? []).findIndex(candidate => candidate?.id === day?.id);
     const entries = (normalizedHistory ?? normalizeHistoryEntries(history, program?.id)).entries
-        .filter(h => completedHistorySets(h?.perf?.[legacyId]).length)
+        .filter(h => historyExerciseMatches(h?.perf?.[legacyId],nextId) && completedHistorySets(h?.perf?.[legacyId]).length)
         .sort((a, b) => (Number(b.date) || 0) - (Number(a.date) || 0));
     return {
         comparable: targetIndex < 0 ? null : entries.find(entry => resolveHistoryDayIndex(program.days, entry) === targetIndex) ?? null,
@@ -347,7 +348,7 @@ export function nextWorkoutSuggestionForShell(program, history, legacyExercises,
     const cell = getNextShellCell(program, day, slot, weekIndex);
     if (cell?.prescriptionInvalid) return null;
     const reps = String(cell?.reps ?? cell?.range ?? '');
-    const latest = latestShellEntries(history, program, legacyId, day, normalizedHistory);
+    const latest = latestShellEntries(history, program, legacyId, day, normalizedHistory, nextId);
     const lastEntry = latest.comparable;
     const referenceEntry = lastEntry ?? latest.reference;
     const rawLast = lastEntry?.perf?.[legacyId] ?? null;

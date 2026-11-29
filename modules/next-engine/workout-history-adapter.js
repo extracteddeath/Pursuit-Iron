@@ -739,11 +739,23 @@ export function analyzeShellHistoryForNextEngine(program, history, legacyExercis
             exposures.set(ex.exerciseId, list);
         }
     }
-    // Response/protection evidence follows the live roster too. A user swap or added movement is
-    // absent from the immutable generation snapshot, but its logged exposures must still be diagnosed.
+    // The opening roster still protects current prescribed strength work. Add
+    // canonical exercises from the completed, machine-comparable exposure
+    // stream, including alternates and archived issued rosters. Never diagnose
+    // an unperformed historical slot merely because it appears in a receipt.
     const sourceExercises = (program.days ?? []).flatMap(day => plannedSessionForEntry(program,
         { dayId: day.id, weekIndex: 1 }, legacyExercises, evaluationUnit, context)?.session.exercises ?? []);
     const unique = new Map(sourceExercises.map(ex => [ex.exerciseId, ex]));
+    for (const [exerciseId, history] of exposures) {
+        const latest = history.at(-1)?.plannedExercise;
+        if (!latest) continue;
+        // Retain current primary-strength role protection; each exposure
+        // already carries its own historical prescription for diagnosis.
+        if (!unique.has(exerciseId)) {
+            unique.set(exerciseId, latest);
+            sourceExercises.push(latest);
+        }
+    }
     const diagnoses = [...unique.values()].map(ex => diagnoseExerciseResponse(ex, exposures.get(ex.exerciseId) ?? [], recovery));
     let positive = 0, negative = 0;
     const latest = new Map();

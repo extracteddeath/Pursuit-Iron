@@ -557,7 +557,7 @@ assert.ok(app.includes('noteEdit?.dayId === day.id && noteEdit?.slot === slot &&
 assert.ok(!exerciseOptions.includes('style:') && !exerciseOptions.includes('localStorage') && !exerciseOptions.includes('setProgram'),
     'Exercise options own only presentation and transient confirmation');
 assert.equal((exerciseOptions.match(/export function ProgramExerciseOptions\(/g)||[]).length,1,'One exercise-options owner');
-assert.ok(app.includes('canLink: !program.config?.noSupersets && slot < day.exercises.length - 1'), 'Options obey the saved superset constraint');
+assert.ok(app.includes('canLink: !hasExplicitWeekRoster(program)&&!program.config?.noSupersets && slot < day.exercises.length - 1'), 'Options obey both revised-roster and saved superset constraints');
 assert.ok(!exerciseOptions.includes('"data-sheet-drag": true') &&
     exerciseOptions.includes('useProgramSheetFocus(dismiss, sheetDragRef)') &&
     exerciseOptions.includes('if (confirmRemove) setConfirmRemove(false); else close();') &&

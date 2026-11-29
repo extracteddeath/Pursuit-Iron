@@ -26,10 +26,10 @@ function ProgramChangeDetails({ changes, emptyText }) {
 function RemainingRefreshDetails({refresh}) {
     const value = ex => ex ? `${ex.sets} × ${ex.reps.join('–')} · ${ex.rir.join('–')} RIR · ${ex.restSeconds}s rest${ex.technique ? ' · ' + ex.technique : ''}${ex.progressionStyle ? ' · ' + (PROG_STYLES[ex.progressionStyle] || ex.progressionStyle) : ''}` : 'Not scheduled';
     return _jsxs("div",{className:"wpb-program-change-details",children:[
-        _jsx("p",{className:"wpb-program-review-status",children:`Weeks ${refresh.firstWeek}–${refresh.weeks.at(-1)?.before.week} · manual prescriptions protected`}),
+        _jsx("p",{className:"wpb-program-review-status",children:refresh.mode==='manual_week'?`Week ${refresh.edit.week} only · other workouts protected`:`Weeks ${refresh.firstWeek}–${refresh.weeks.at(-1)?.before.week} · manual prescriptions protected`}),
         refresh.historyContext&&_jsx("p",{className:"wpb-type-support-muted",children:refresh.historyContext.workoutCount===0?"No comparable completed workouts yet; this is a programming-only comparison.":refresh.historyContext.needsRecoveryReview?`${refresh.historyContext.workoutCount} measured workouts · recovery review recommended before optimization.`:`${refresh.historyContext.workoutCount} measured workouts · recovery assessment: ${refresh.historyContext.recoveryStatus.replaceAll("_"," ")}.`}),
         refresh.preservedDeloadWeek!=null&&_jsx("p",{className:"wpb-type-support-muted",children:`Week ${refresh.preservedDeloadWeek} is your existing deload and stays unchanged.`}),
-        ...refresh.weeks.map(week=>_jsxs("details",{className:"wpb-save-review-details",open:week.before.week===refresh.firstWeek,children:[
+        ...refresh.weeks.map(week=>_jsxs("details",{className:"wpb-save-review-details",open:refresh.mode==='manual_week'||week.before.week===refresh.firstWeek,children:[
             _jsx("summary",{children:`Week ${week.before.week} · ${week.before.sets} → ${week.after.sets} sets · ${week.changes.length} exercise changes`}),
             ...week.after.sessions.map(day=>{
                 const prior=week.before.sessions.find(d=>d.day===day.day);

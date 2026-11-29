@@ -425,7 +425,10 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
 // A revision can be undone only while its changed sessions remain unissued.
 // The revision metadata contains identities, not copied history or load data.
 export function refreshUndoBoundary(review) {
-    const protectedSessions=JSON.parse(review.sourceEvidence).issuance.issuedSessions ?? [];
+    const evidence=JSON.parse(review.sourceEvidence);
+    if(review.mode==='manual_week')return {firstWeek:review.edit.week,
+        protectedDayIds:evidence.source.days.filter(d=>d.id!==review.edit.dayId).map(d=>d.id)};
+    const protectedSessions=evidence.issuance.issuedSessions ?? [];
     return {firstWeek:review.firstWeek,protectedDayIds:protectedSessions.filter(s=>s.weekIndex===review.firstWeek).map(s=>s.dayId)};
 }
 // A restore can cross several refreshes. Its new redo snapshot is fenced

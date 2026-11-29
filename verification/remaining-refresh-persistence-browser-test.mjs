@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer-core';
-import {EXERCISES,STORE_VERSION,generateNextProgramForShell, nextSessionCursor, exerciseAt} from '../modules/engine-api.js';
+import {EXERCISES,STORE_VERSION,generateNextProgramForShell, nextSessionCursor, exerciseAt, EX_BY_ID, getNextShellCell, reviewWeekPrescriptionEdit} from '../modules/engine-api.js';
 import {config,ids,completedHistory,auditedAccessoryEdit} from './m265-generation-fixture.mjs';
 
 const original=generateNextProgramForShell({config:{...config,name:'Remaining refresh browser'},legacyExercises:EXERCISES,seed:265265,makeId:ids('remaining-refresh-browser')}).program;
@@ -83,8 +83,51 @@ try{
  for(const k of Object.keys(before.saved[0].nextWeekPrescriptions))assert.deepEqual(p.nextWeekPrescriptions[k][1],before.saved[0].nextWeekPrescriptions[k][1]);
  await page.reload({waitUntil:'networkidle0'});await openProgram();
  assert.deepEqual(stable(await store()),stable(persisted));
+ // Find a safe actual target edit, then exercise the existing on-screen
+ // target form and consent, including cancellation and a cold restart.
+ let manual;
+ outer:for(const d of p.days)for(let slot=0;slot<d.exercises.length;slot++){
+   const cell=getNextShellCell(p,d,slot,2),legacyId=exerciseAt(p,d,slot,2);
+   if(!cell||cell.role!=='hypertrophy_isolation')continue;
+   for(const sets of [cell.sets-1,cell.sets+1]){
+     const edit={dayId:d.id,slot,week:2,legacyId,sets,reps:cell.reps};
+     try{
+       reviewWeekPrescriptionEdit({source:p,history:persisted.history,issuance:{firstWeek:2,issuedWeeks:[1],issuedSessions:[],inProgress:false,cycle:null},legacyExercises:EXERCISES,edit});
+       manual={...edit,name:EX_BY_ID[legacyId].name};break outer;
+     }catch{}
+   }
+ }
+ assert.ok(manual,'fixture must contain a safe single-week edit');
+ const card='#pv-day-'+manual.dayId;
+ const more='[aria-label="More options for '+manual.name+'"]';
+ if(!await page.$(card+' '+more))await page.locator(card+' .wpb-day-toggle').click();
+ await page.locator(card+' '+more).click();
+ await page.locator('[data-exercise-action="week-targets"]').click();
+ const field=card+' [aria-label="Sets for '+manual.name+'"]';
+ await page.locator(field).fill(String(manual.sets));
+ await page.locator(card+' [aria-label="Apply targets for '+manual.name+'"]').click();
+ await page.waitForSelector('[data-program-review]',{visible:true});
+ assert.match(await page.$eval('[data-program-review]',e=>e.innerText),/Week 2 only/);
+ assert.deepEqual(stable(await store()),stable(persisted));
+ await press('.wpb-program-revision','Keep current plan');
+ await page.waitForSelector('[data-program-review]',{hidden:true});
+ await page.locator(field).fill(String(manual.sets));
+ await page.locator(card+' [aria-label="Apply targets for '+manual.name+'"]').click();
+ await page.waitForSelector('[data-program-review]',{visible:true});
+ await page.locator('[data-apply-program-review]').click();
+ await page.waitForSelector('[data-program-review]',{hidden:true});
+ const manualKey=manual.dayId+':'+manual.slot;
+ await page.waitForFunction((id,key,sets)=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.nextWeekPrescriptions?.[key]?.[2]?.weekOverride?.sets===sets,{},original.id,manualKey,manual.sets);
+ const manualSaved=await store(),mp=manualSaved.saved.find(q=>q.id===original.id);
+ assert.equal(getNextShellCell(mp,mp.days.find(d=>d.id===manual.dayId),manual.slot,2).ownership.sets,'user');
+ for(const [key,weeks] of Object.entries(p.nextWeekPrescriptions))for(const week of Object.keys(weeks))
+   if(key!==manualKey||Number(week)!==2)assert.deepEqual(mp.nextWeekPrescriptions[key][week],weeks[week]);
+ assert.deepEqual(manualSaved.history,persisted.history);
+ await page.reload({waitUntil:'networkidle0'});await openProgram();
+ assert.deepEqual(stable(await store()),stable(manualSaved));
+ console.log('PASS real single-week manual editor: cancel, consent, durable ownership, unchanged other weeks and reload');
  await page.locator('button[title="Program details"]').click();
- await page.locator('[data-restore-program-layout="0"]').click();
+ await page.locator('[data-restore-program-layout="1"]').click();
  await page.waitForSelector('[data-program-review]',{visible:true});
  await page.locator('[data-apply-program-review]').click();
  await page.waitForSelector('[data-program-review]',{hidden:true});

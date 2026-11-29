@@ -1,3 +1,9 @@
+## Build 1063 — Protected programming optimization across your library
+
+- Review individual, whole-cycle and bulk programming upgrades from the saved library, including compatible legacy, custom, continuous and Auto Coach programs.
+- Protect completed workouts, reviewed historical loads, manual targets, original ownership, and issued prescriptions; refuse unsupported migrations rather than inventing historical data.
+- Preserve verified custom exercise identities, atomic save/retry, cold reload and history continuity.
+
 ## Build 1062 — Auto Coach control center and protected programming refresh
 
 - Dedicated Auto Coach setup and control center, editable next-round preferences, strength-variant choices and reviewed automatic transitions.

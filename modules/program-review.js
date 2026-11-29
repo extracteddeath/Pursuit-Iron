@@ -1095,6 +1095,50 @@ export function savedCustomCatalogBlockReason(source,legacyExercises=Object.valu
         return 'The saved generation request or custom catalog cannot be verified.';
     }
 }
+// Whole-cycle restart must first prove the exact saved roadmap. Do not treat
+// independent block copies as a new cycle or copy measured transition state.
+// This preflight is read-only; the eventual transaction still needs fresh
+// canonical generation, per-phase protection and atomic review/apply.
+export function reviewFreshCycleRestartSource(cycle,context,legacyExercises=Object.values(EX_BY_ID)){
+    const refuse=message=>{throw new Error(message);};
+    const ids=cycle?.blockIds, meta=cycle?.blockMeta, snap=cycle?.nextEngineCycle;
+    if(!cycle?.id||cycle.engineSource!=='pursuit-next'||!Array.isArray(ids)||ids.length<2||
+        new Set(ids).size!==ids.length||!Array.isArray(meta)||meta.length!==ids.length||
+        !snap?.baseConfig||!Array.isArray(snap.plannedBlocks)||snap.plannedBlocks.length!==ids.length||
+        !Number.isInteger(cycle.activeBlock)||cycle.activeBlock<0||cycle.activeBlock>=ids.length)
+        refuse('The saved cycle does not have a complete authored roadmap for a fresh restart.');
+    if(context.inProgress)refuse('Finish or discard the workout in progress first.');
+    if(context.cycles?.filter(c=>c.id===cycle.id).length!==1||
+        programReviewKey(context.cycles.find(c=>c.id===cycle.id))!==programReviewKey(cycle))
+        refuse('The saved cycle owner changed. Review again.');
+    if(snap.legacyFirstBlock||snap.legacyFirstBlockId||snap.recoveryInsertions||
+        snap.pendingPreferences||meta.some(m=>m?.inserted))
+        refuse('Converted, recovery-adjusted or pending-preference cycles require separate restart review.');
+    const history=context.history??[];
+    const blocks=ids.map((id,index)=>{
+        const matches=(context.saved??[]).filter(p=>p.id===id);
+        const p=matches[0], m=meta[index], spec=snap.plannedBlocks[index], template=p?.nextEngine?.cycleTemplate;
+        const future=!cycle.done&&index>cycle.activeBlock;
+        if(matches.length!==1||!p||p.engineSource!=='pursuit-next'||p.cycleId!==cycle.id||p.cycleIndex!==index||
+            m?.id!==id||m.plannedIndex!==index||!spec||m.phase!==spec.phase||m.weeks!==spec.weeks||
+            template?.plannedIndex!==index||template.blockIndex!==index||template.phase!==spec.phase||
+            p.nextEngine?.program?.phase!==spec.phase||programWorkingWeeks(p)!==spec.weeks||
+            !!m.preview!==future||!!template.preview!==future)
+            refuse('A saved phase or its ownership cannot be verified for a fresh cycle.');
+        if(context.drafts?.[id])refuse('Save or discard all cycle block drafts first.');
+        if(p.config?.endless||p.config?.percentScheme||!p.nextEngine?.request||!p.days?.length)
+            refuse('A block requires a separate protected migration.');
+        if(future&&history.some(h=>h.programId===id))refuse('An unissued preview already has workout history.');
+        if(normalizeHistoryEntries(history,id).excluded.length)refuse('Some original training evidence cannot be verified.');
+        const customReason=savedCustomCatalogBlockReason(p,legacyExercises);
+        if(customReason)refuse(customReason);
+        return p;
+    });
+    return {cycleEvidence:programReviewKey(cycle),blockEvidence:blocks.map(programReviewKey),
+        historyEvidence:programReviewKey(history.filter(h=>ids.includes(h.programId))),
+        phaseSpecs:clone(snap.plannedBlocks)};
+}
+
 export function completedOptimizationCopyBlockReason(source,context,legacyExercises=Object.values(EX_BY_ID)){
     if(context.freshRestart===true){
         if(!source?.id||source.engineSource!=='pursuit-next'||source.config?.endless||

@@ -50,7 +50,7 @@ function reviewWeek(program, week, legacyExercises) {
             const cell = getNextShellCell(program, day, ex.shellSlot, week);
             if (!cell || cell.missing) refuse('A training prescription is missing or invalid.');
             return { key: JSON.stringify([s.day, ex.exerciseId, count]), exerciseId: ex.exerciseId,
-                shellDayId: day.id, slot: ex.shellSlot, role: cell.role, effortProfile: cell.effortProfile ?? null,
+                shellDayId: day.id, slot: ex.shellSlot, legacyId:ex.shellId, role: cell.role, effortProfile: cell.effortProfile ?? null,
                 rawTechnique: cell.tech ?? null,
                 name: ex.name, sets: ex.sets, reps: ex.prescription.reps, rir: ex.prescription.rir,
                 restSeconds: ex.prescription.restSeconds, progressionStyle: ex.progressionStyle ?? null,
@@ -73,7 +73,7 @@ export function compareProgramRefresh({ source, candidate, sourceWeek, candidate
     const after = reviewWeek(candidate, candidateWeek, legacyExercises);
     const old = new Map(before.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
     const next = new Map(after.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
-    const fields = ['sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile'];
+    const fields = ['legacyId','sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile'];
     const changes = [];
     for (const [key, ex] of old) {
         const newer = next.get(key);
@@ -123,6 +123,16 @@ function assertRefreshBoundary(source, firstWeek, history, issuance) {
         typeof issuance.inProgress !== 'boolean' || !Number.isInteger(firstWeek) ||
         firstWeek < 1 || firstWeek > lastWorkWeek(source))
         refuse('Choose the first unissued training session and verify workout issuance.');
+    // The engine must independently fence a linked block. A caller cannot
+    // present the preview or completed predecessor as the active program.
+    if(source.cycleId) {
+        const owner=issuance.cycle;
+        if(!owner || owner.id!==source.cycleId || owner.done ||
+            !Number.isInteger(owner.activeBlock) || owner.activeBlock!==source.cycleIndex ||
+            owner.blockIds?.[owner.activeBlock]!==source.id ||
+            owner.blockMeta?.[owner.activeBlock]?.id!==source.id)
+            refuse('Refresh requires the currently active saved cycle block.');
+    } else if(issuance.cycle!=null) refuse('A standalone program cannot borrow another cycle’s ownership.');
     const days=new Set(source.days.map(d=>d.id));
     const sessions=issuance.issuedSessions ?? [];
     if (!Array.isArray(sessions) || sessions.some(s=>!Number.isInteger(s.weekIndex)||s.weekIndex<1||s.weekIndex>firstWeek||!days.has(s.dayId)))
@@ -280,7 +290,8 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
     // A legacy exercise ID can project more than one canonical engine identity.
     // Treat any canonical identity or ordering change as a roster change too.
     const roster = p => ({days:p.days.map(d=>[d.id,d.type,d.focus,d.primaryIndex,d.exercises]),
-        canonical:reviewWeek(p,review.firstWeek,legacyExercises).sessions.map(d=>d.exercises.map(e=>[e.slot,e.exerciseId]))});
+        canonical:Array.from({length:lastWorkWeek(p)-review.firstWeek+1},(_,i)=>
+            reviewWeek(p,review.firstWeek+i,legacyExercises).sessions.map(d=>d.exercises.map(e=>[e.slot,e.legacyId,e.exerciseId])))});
     if (!same(roster(source),roster(candidate)) ||
         !same(source.ss ?? {},candidate.ss ?? {}) ||
         !same(source.pairs ?? {},candidate.pairs ?? {}) ||
@@ -312,6 +323,12 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
                 muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
             refuse('The staged revision no longer passes the source program training audit.');
     }
+    // Check the actual earlier-week projections, not only copied raw cells.
+    // Slot ownership, exercise resolution and shared metadata can alter an
+    // executable prescription even if its underlying week cell is untouched.
+    for(let week=1;week<review.firstWeek;week++)
+        if(!same(reviewWeek(staged,week,legacyExercises),reviewWeek(source,week,legacyExercises)))
+            refuse('An earlier protected training week would change.');
     if(source.config?.deload && !same(reviewWeek(staged,totalWeeks(source),legacyExercises),reviewWeek(source,totalWeeks(source),legacyExercises)))
         refuse('The authored recovery week would change.');
     return staged;

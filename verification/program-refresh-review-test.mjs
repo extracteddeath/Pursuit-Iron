@@ -152,3 +152,25 @@ const fatiguedRefresh=reviewRemainingProgramRefresh({source:original,candidate,f
 assert.equal(fatiguedRefresh.historyContext.needsRecoveryReview,true);
 assert.throws(()=>stageRemainingRefreshRevision(fatiguedRefresh,{source:original,history:fatigueHistory,issuance:freshIssuance,legacyExercises:EXERCISES}),/Review recovery/);
 console.log('PASS measured refresh recovery gate');
+
+// A started linked block uses the same staging authority as a standalone
+// program, but only with exact active-cycle ownership. No future preview or
+// archived predecessor can borrow that permission.
+const activeSource=built.blocks[0],activeCandidate={...structuredClone(activeSource),id:'active-refresh-candidate'};
+const activeHistory=completedHistory(activeSource).filter(h=>h.weekIndex===1);
+const activeIssuance={issuedWeeks:[1],issuedSessions:[],inProgress:false,cycle:built.cycle};
+const activeInput={source:activeSource,candidate:activeCandidate,firstWeek:2,history:activeHistory,issuance:activeIssuance,legacyExercises:EXERCISES};
+const activeBefore=JSON.stringify({activeSource,activeCandidate,activeHistory,activeIssuance});
+const activeReview=reviewRemainingProgramRefresh(activeInput);
+const activeStaged=stageRemainingRefreshRevision(activeReview,activeInput);
+assert.equal(activeStaged.id,activeSource.id);
+assert.equal(activeStaged.cycleId,built.cycle.id);
+assert.deepEqual(activeStaged.nextEngine,activeSource.nextEngine);
+assert.equal(JSON.stringify({activeSource,activeCandidate,activeHistory,activeIssuance}),activeBefore);
+for(const k of Object.keys(activeSource.nextWeekPrescriptions))
+    assert.deepEqual(activeStaged.nextWeekPrescriptions[k][1],activeSource.nextWeekPrescriptions[k][1]);
+for(const owner of [null,{...built.cycle,done:true},{...built.cycle,activeBlock:1},
+    {...built.cycle,id:'other-cycle'},{...built.cycle,blockMeta:[]}])
+    assert.throws(()=>reviewRemainingProgramRefresh({...activeInput,issuance:{...activeIssuance,cycle:owner}}),/active saved cycle/);
+assert.throws(()=>stageRemainingRefreshRevision(activeReview,{...activeInput,issuance:{...activeIssuance,cycle:{...built.cycle,activeBlock:1}}}),/stale/);
+console.log('PASS started active-cycle refresh ownership, preserved earlier prescriptions, and stale transition refusal');

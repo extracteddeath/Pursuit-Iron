@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer-core';
-import {EXERCISES,STORE_VERSION,generateNextProgramForShell, nextSessionCursor, exerciseAt, EX_BY_ID, getNextShellCell, reviewWeekPrescriptionEdit, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, reviewRemainingProgramRefresh, stageRemainingRefreshRevision} from '../modules/engine-api.js';
+import {EXERCISES,STORE_VERSION,generateNextProgramForShell,generateNextCycleForShell, nextSessionCursor, exerciseAt, EX_BY_ID, getNextShellCell, reviewWeekPrescriptionEdit, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, reviewRemainingProgramRefresh, stageRemainingRefreshRevision} from '../modules/engine-api.js';
 import {weekRosterSlotCount,shellDayForWeek} from '../modules/next-engine/shell-projection.js';
 import {config,ids,completedHistory,auditedAccessoryEdit} from './m265-generation-fixture.mjs';
 
@@ -408,5 +408,51 @@ try{
  assert.deepEqual(stable(await store()),stable(batchAfter));
  console.log('PASS real mobile legacy copy, batch cancel, rejected write, atomic retry, duplicate refusal, blocked plan and cold reload');
  await batchContext.close();
+
+ // Actual Auto Coach whole-cycle review on a phone. Mark an older saved
+ // programming revision without changing the source snapshots or history.
+ const cycleBuilt=generateNextCycleForShell({config,legacyExercises:EXERCISES,seed:265265,templateId:'auto_coach',makeId:ids('phone-whole-cycle')});
+ const cyclePrograms=cycleBuilt.blocks.map(p=>({...p,programmingRefresh:{targetVersion:'previous-policy',firstWeek:1,scope:'remaining'}}));
+ const cycleHistory=completedHistory(cyclePrograms[0]).filter(h=>h.weekIndex===1).reverse();
+ const cycleContext=await browser.createBrowserContext();
+ page=await cycleContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:cyclePrograms,cycles:[cycleBuilt.cycle],history:cycleHistory,pinnedId:cyclePrograms[0].id});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const cycleBefore=await store();
+ await clickLabel('Optimize cycle');
+ await clickLabel('Review available upgrades');
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(cycleBefore));
+ await clickLabel('Optimize cycle');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(ids=>ids.every(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.layoutHistory?.[0]?.refreshBoundary),{timeout:120000},cyclePrograms.map(p=>p.id));
+ const cycleAfter=await store();
+ assert.deepEqual(cycleAfter.history,cycleBefore.history);
+ assert.deepEqual(cycleAfter.cycles,cycleBefore.cycles);
+ assert.equal(cycleAfter.pinnedId,cycleBefore.pinnedId);
+ assert.deepEqual(cycleAfter.perf,cycleBefore.perf);
+ assert.equal(cycleAfter.saved.length,cycleBefore.saved.length);
+ for(const source of cycleBefore.saved){
+     const next=cycleAfter.saved.find(p=>p.id===source.id);
+     assert.equal(next.cycleId,source.cycleId);
+     assert.equal(next.cycleIndex,source.cycleIndex);
+     assert.notEqual(next.programmingRefresh.targetVersion,'previous-policy');
+     if(source.id===cyclePrograms[0].id)for(const key of Object.keys(source.nextWeekPrescriptions))
+         assert.deepEqual(next.nextWeekPrescriptions[key][1],source.nextWeekPrescriptions[key][1]);
+ }
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(cycleAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile whole Auto Coach optimization, atomic block identities, issued week, history, owner and cold reload');
+ await cycleContext.close();
+
 
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

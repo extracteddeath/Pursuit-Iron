@@ -297,6 +297,11 @@ export function reviewAuthoredOptimizationContinuation(source,candidate,context)
     if(source?.custom!==true)throw new Error('An authored routine with reconstructible prescriptions is required.');
     const entries=knownSourceHistory(source,context.history);
     if(!entries?.length)throw new Error('A started routine with verified workout history is required.');
+    const knownFields=new Set(['id','name','createdAt','updatedAt','engineV','engineSource','engineSourceVersion','custom','weeks','config','days',
+        'overrides','progStyle','schedule','scheduleBase','weekPlan','seed','folder','description','edited','generationRoute',
+        'progStyleLifter','trainingMax','pairs','rounds','ss','slotBias','autoBias','weekOff','autoVolume','nextWeekPrescriptions','layoutHistory']);
+    if(Object.keys(source).some(k=>!knownFields.has(k))||Object.keys(source.autoBias??{}).length)
+        throw new Error('Additional saved settings need a separate protected continuation.');
     const reviewed=reviewLegacyOptimizationCopy(source,candidate,context);
     const upgraded=clone(reviewed.candidate);
     // Day IDs are the existing calendar and history keys. Only remap the
@@ -362,6 +367,7 @@ export function reviewAuthoredOptimizationContinuation(source,candidate,context)
         entries.some(h=>h.weekIndex>before.weekIndex))
         throw new Error('The original workout calendar cannot safely continue.');
     const protectedDayIds=[...new Set(entries.filter(h=>h.weekIndex===before.weekIndex).map(h=>h.dayId))];
+    if(protectedDayIds.length===source.days.length)throw new Error('Completed training needs a separately reviewed reuse copy.');
     const staged=withProgramRevision(source,upgraded,'Optimize authored continuation',source.updatedAt??source.createdAt??0);
     staged.layoutHistory[0].refreshBoundary={firstWeek:before.weekIndex,protectedDayIds};
     staged.programmingRefresh={targetVersion:candidate.engineSourceVersion,firstWeek:before.weekIndex,scope:'remaining'};

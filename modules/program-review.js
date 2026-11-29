@@ -1,4 +1,4 @@
-import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds } from './engine-api.js';
+import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds, repeatCycleOptions } from './engine-api.js';
 import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription, resolveLegacyExerciseByIdentity } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
 import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor } from './next-engine/program-refresh-review.js';
@@ -1114,6 +1114,8 @@ export function reviewFreshCycleRestartSource(cycle,context,legacyExercises=Obje
     if(snap.legacyFirstBlock||snap.legacyFirstBlockId||snap.recoveryInsertions||
         snap.pendingPreferences||meta.some(m=>m?.inserted))
         refuse('Converted, recovery-adjusted or pending-preference cycles require separate restart review.');
+    if(context.cycles.some(c=>c.optimizedCopyOf?.sourceId===cycle.id))
+        refuse('An optimized copy of this cycle already exists.');
     const history=context.history??[];
     const blocks=ids.map((id,index)=>{
         const matches=(context.saved??[]).filter(p=>p.id===id);
@@ -1165,6 +1167,9 @@ export function completedOptimizationCopyBlockReason(source,context,legacyExerci
 export function reviewCompletedOptimizationCopy(source,candidate,context,legacyExercises){
     const reason=completedOptimizationCopyBlockReason(source,context,legacyExercises);
     if(reason)throw new Error(reason);
+    return reviewFreshProgramCopy(source,candidate,context,legacyExercises);
+}
+function reviewFreshProgramCopy(source,candidate,context,legacyExercises){
     if(!candidate?.id||candidate.id===source.id||context.saved?.some(p=>p.id===candidate.id))
         throw new Error('A new copy needs a separate program ID.');
     const detached=clone(source);
@@ -1172,7 +1177,11 @@ export function reviewCompletedOptimizationCopy(source,candidate,context,legacyE
     detached.nextEngine=nextEngine;
     delete detached.cycleId;delete detached.cycleIndex;delete detached.blockLabel;
     delete detached.layoutHistory;delete detached.programmingRefresh;delete detached.optimizedCopyOf;
-    const input={source:detached,candidate,firstWeek:1,history:[],issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises,retainedExerciseKeys:context.retainedExerciseKeys??[]};
+    delete detached.nextEngine.priorBlock;delete detached.nextEngine.historySummary;
+    const standaloneCandidate=clone(candidate);
+    delete standaloneCandidate.cycleId;delete standaloneCandidate.cycleIndex;delete standaloneCandidate.blockLabel;
+    delete standaloneCandidate.nextEngine.cycleTemplate;
+    const input={source:detached,candidate:standaloneCandidate,firstWeek:1,history:[],issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises,retainedExerciseKeys:context.retainedExerciseKeys??[]};
     const {refresh,staged}=reviewCompatibleProgramOptimization(input);
     const copy={...staged,id:candidate.id,name:(source.name||'Program')+' · Optimized copy',createdAt:candidate.createdAt,updatedAt:candidate.createdAt,
         nextEngine:{...staged.nextEngine,cycleState:clone(candidate.nextEngine.cycleState)},
@@ -1182,6 +1191,86 @@ export function reviewCompletedOptimizationCopy(source,candidate,context,legacyE
     return {sourceEvidence:programReviewKey(source),ownerEvidence:programReviewKey(context.cycles?.find(c=>c.id===source.cycleId)??null),
         historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
         generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),refresh,loadReferences,retainedExerciseKeys:refresh.retainedExerciseKeys??[]};
+}
+
+// A restart uses the canonical cycle builder with the authored settings, not
+// independent arbitrary phases or a replay of the previous cycle's measurements.
+export function freshCycleRestartGenerationOptions(cycle,context,legacyExercises){
+    reviewFreshCycleRestartSource(cycle,context,legacyExercises);
+    const opts=repeatCycleOptions(cycle);
+    if(cycle.nextEngineCycle.autoCoach?.version===1){
+        opts.templateId='auto_coach';
+        opts.config.split=cycle.nextEngineCycle.autoCoach.splitPreference??opts.config.split;
+        delete opts.blocks;
+    }
+    opts.config={...opts.config,name:(cycle.name||'Training cycle')+' · Optimized copy'};
+    return {...opts,seed:cycle.seed};
+}
+
+export function reviewFreshCycleRestart(cycle,built,context,legacyExercises,retentionByBlock={}){
+    const evidence=reviewFreshCycleRestartSource(cycle,context,legacyExercises);
+    const fresh=built?.cycle, blocks=built?.blocks, ids=cycle.blockIds;
+    const occupied=new Set([...(context.saved??[]).map(p=>p.id),...(context.cycles??[]).map(c=>c.id)]);
+    if(!fresh?.id||occupied.has(fresh.id)||fresh.activeBlock!==0||fresh.done||fresh.startedAt!=null||
+        !Array.isArray(blocks)||blocks.length!==ids.length||fresh.blockIds?.length!==ids.length||
+        fresh.blockMeta?.length!==ids.length||fresh.nextEngineCycle?.plannedBlocks?.length!==ids.length||
+        fresh.nextEngineCycle?.recoveryInsertions||fresh.nextEngineCycle?.pendingPreferences||
+        new Set([fresh.id,...fresh.blockIds]).size!==ids.length+1||
+        fresh.blockIds.some(id=>!id||occupied.has(id)))
+        throw new Error('The generator did not produce a separate complete unstarted cycle.');
+    if(!!fresh.nextEngineCycle.autoCoach!==!!cycle.nextEngineCycle.autoCoach||
+        fresh.adaptTrainingSplit!==cycle.adaptTrainingSplit||fresh.adaptExercises!==cycle.adaptExercises)
+        throw new Error('The fresh cycle changes the authored coaching or adaptation policy.');
+    if(Object.keys(retentionByBlock).some(id=>!ids.includes(id)))throw new Error('A retained exercise belongs to an unknown phase.');
+    const reviews=ids.map((id,index)=>{
+        const source=context.saved.find(p=>p.id===id), candidate=blocks[index], spec=evidence.phaseSpecs[index],
+            meta=fresh.blockMeta[index], ctx=candidate?.nextEngine?.cycleTemplate;
+        if(!candidate?.id||candidate.id!==fresh.blockIds[index]||candidate.cycleId!==fresh.id||
+            candidate.cycleIndex!==index||meta?.id!==candidate.id||meta.plannedIndex!==index||
+            meta.phase!==spec.phase||meta.weeks!==spec.weeks||ctx?.phase!==spec.phase||
+            ctx.plannedIndex!==index||ctx.blockIndex!==index||!!ctx.preview!==(index>0)||
+            !!meta.preview!==(index>0)||programWorkingWeeks(candidate)!==spec.weeks||
+            candidate.nextEngine.program?.audit?.result!=='pass'||
+            fresh.nextEngineCycle.plannedBlocks[index]?.phase!==spec.phase||
+            fresh.nextEngineCycle.plannedBlocks[index]?.weeks!==spec.weeks)
+            throw new Error('A fresh phase does not match the authored cycle roadmap.');
+        const review=reviewFreshProgramCopy(source,candidate,{...context,retainedExerciseKeys:retentionByBlock[id]??[]},legacyExercises);
+        const copy={...review.candidate,cycleId:fresh.id,cycleIndex:index,blockLabel:candidate.blockLabel,
+            blockNote:candidate.blockNote,name:candidate.name,
+            nextEngine:{...review.candidate.nextEngine,baseRequest:clone(candidate.nextEngine.baseRequest??candidate.nextEngine.request),
+                cycleTemplate:clone(ctx),cycleState:clone(candidate.nextEngine.cycleState)}};
+        copy.optimizedCopyOf={...copy.optimizedCopyOf,sourceCycleId:cycle.id,retainedExerciseKeys:review.retainedExerciseKeys};
+        const request=normalizeRequest(copy.nextEngine.request);
+        // Re-audit every executable week, including the preserved recovery week.
+        for(let week=1;week<=weeksOf(copy)+(copy.config?.deload?1:0);week++){
+            const snap=captureShellVolumeSnapshot(copy,week,legacyExercises);
+            if(!snap||snap.missing||snap.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||
+                auditProgram({...copy.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
+                throw new Error('The protected copy cannot pass the training audit in '+meta.label+' week '+week+'.');
+        }
+        // Keep canonical cross-phase roster constraints intact when adaptation
+        // is disabled. A phase-local override cannot secretly unlock the cycle.
+        if(!fresh.adaptExercises&&!fresh.adaptTrainingSplit){
+            const roster=p=>p.days.map(d=>d.exercises);
+            if(programReviewKey(roster(copy))!==programReviewKey(roster(candidate)))
+                throw new Error('A protected roster conflicts with the locked cycle structure.');
+        }
+        return {...review,candidate:copy};
+    });
+    const candidateCycle={...clone(fresh),onComplete:cycle.onComplete??fresh.onComplete,
+        optimizedCopyOf:{sourceId:cycle.id,sourceVersion:cycle.engineSourceVersion??null},
+        startedAt:null,activeBlock:0,done:false};
+    return {...evidence,generationCandidate:clone(built),candidateCycle,reviews};
+}
+
+// Revalidate the original owner, each block, history and the exact reviewed
+// generation output before an application-level atomic save.
+export function stageFreshCycleRestart(review,cycle,context,legacyExercises,retentionByBlock={}){
+    const next=reviewFreshCycleRestart(cycle,review.generationCandidate,context,legacyExercises,retentionByBlock);
+    const evidence=r=>programReviewKey([r.cycleEvidence,r.blockEvidence,r.historyEvidence,r.candidateCycle,
+        r.reviews.map(x=>[x.candidate,x.loadReferences,x.retainedExerciseKeys])]);
+    if(evidence(next)!==evidence(review))throw new Error('The cycle or reviewed copy changed. Review again.');
+    return {cycle:next.candidateCycle,blocks:next.reviews.map(r=>r.candidate)};
 }
 
 export function optimizationRetentionOptions(program,history=[]){

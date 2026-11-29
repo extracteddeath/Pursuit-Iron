@@ -2,12 +2,13 @@
   "schemaVersion": 3,
   "milestone": "M234",
   "appVersion": "4.0.0",
-  "build": 1066,
+  "build": 1067,
   "engineVersion": "0.65.10",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "2f485afde8f49cf8007c34cb181d3bd03e085d32fad72409f3428e2326efe53a",
+  "runtimeAggregate": "c513b227027bf20adf32a9471394cbe3b941828304824290236ab8e12323f2b6",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "765ef4d37d4f73967fee7ef1942de229e905e112c7735b53de86a8e7106b3e39",
+    "modules/auto-coach-surfaces.js": "f448e41e6bb46572836c0a097756e5a07f11edada746ccccc413f7cc76e8bc22",
     "modules/backup-restore-panel.js": "194d953c2478a300c21e303c19fd7dd27ac436ddef21bcacaa7b8299d60123df",
     "modules/cycle-setup-drafts.js": "ccc78ac3a3f32c201c4a9864c1c665a93f17239c8592f2d4709dce3fdb18361f",
     "modules/engine-api.js": "fe4fe971b253c66898af92db82cdf0c772bd6cf3c8e6b4af15d0c54b6f008beb",
@@ -113,7 +114,7 @@
     "modules/program-load-wave.js": "f775f7646983547678f807f21236b1e34c628fffa8380ebf288fb92db1f6adb6",
     "modules/program-manual-targets.js": "8247512cb692529521ea6e39527104e68250adaad40069aac56f8c4bbb52a7e6",
     "modules/program-reference-surfaces.js": "b5c4bcc344c07c62dcc8c83808e30f5688d709f21e1265d1dc0c550d0821ea07",
-    "modules/program-review-surfaces.js": "10a83645b56952c1eb467c18c2dac34b29eb0b2fc634cb74748ac64ca3e6414c",
+    "modules/program-review-surfaces.js": "200a5eecd9baa77e010e9c60b0730b9a498ad9635c87dbfab2b4256055567d87",
     "modules/program-review.js": "c80f22545daa6618ce9d8f13514a77f15b630835d52988f99156b3b4dca55217",
     "modules/program-schedule-sheet.js": "af74ae95e8ec32eee914e0d4031e3407691659923bab8f72709f3056dd6c904e",
     "modules/program-settings-sheet.js": "836161ad8d90b247e3318ddd568611368d61f6d52ff0fcb4ecc6627e011535eb",
@@ -163,18 +164,18 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "c35e5ea60d009b82721c70e1873bfcbca8ab95b2a17be35da2594d9e4d37e81c",
-    "index.html": "16abecdc9745d87ded15d6d863b40de365c8271b63a8851483567b9db252bfa7",
-    "sw.js": "1aeceb3f4812071f00c85c41d89ba4410a5b3cb60086a2e73667ed363c4e64bc",
-    "BUILD_PROFILE.json": "28d097f7fc0dc16f7be46ae6a554430d9ae34943c3842a28e9e0bc0ecdee4776",
-    "CHANGELOG.md": "a3856b99c732b5bc396ff53b42279c7d6542879356ab91ac9a7308b6d37d3fe2",
-    "app.css": "c975f7ec8afdc7f45ce419c4a0e94cbdd3c051ed4f29d0e9ad4182bd4ef52602",
+    "modules/App.js": "d2bff2eeeb886b184c02dd929126042342dc552b5004a187a6e69264d25b2f90",
+    "index.html": "0e9cb3ccff928300037268a7e543568ab5b4c70bed8ba4fe0bee0655ececc09d",
+    "sw.js": "aa0a5b85290a1cddf1389c20e5fa10b9128f69ecbe914678ee0ac38c3feb62ef",
+    "BUILD_PROFILE.json": "26e7ff2a7eb149ab0348b66d9d5ca3494837b05952c923871a7748deadbb290c",
+    "CHANGELOG.md": "c3655800a4875caa9b4894b204f95c9ceb763bcbaee1a14398fc06fff2ac9202",
+    "app.css": "dbb0ab87ed072bc73f413e5be8db7b80f35265d8ac43f6b10e3acc72b3e29dba",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
     "manifest.webmanifest": "88ddb5d05bb87be82d76edc15a39119f3241d04ad0a2cce53fafbd3097154406"
   },
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1066-r0b688765113c757d",
-  "uiMilestone": "Build 1066 · Protected saved cycle optimization"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1067-rdaae06d5c7b2e2da",
+  "uiMilestone": "Build 1067 · Programming review, Auto Coach and navigation polish"
 }

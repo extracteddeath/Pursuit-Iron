@@ -1,3 +1,9 @@
+## Build 1067 — Programming review, Auto Coach and navigation polish
+
+- Review selected saved plans or all eligible plans with clear scope, protected outcomes and indivisible cycle groups.
+- Find Auto Coach from Home and Plan, distinguish measured evidence from forecasts, and review next-round preferences and decisions.
+- Improve grouped Settings, workout preview reflow, enlarged-text route readability and onboarding navigation.
+
 ## Build 1066 — Protected saved cycle optimization
 
 - Review compatible generated cycles on their saved training calendar, and repair eligible remaining legacy sessions without changing completed workouts or manual targets.

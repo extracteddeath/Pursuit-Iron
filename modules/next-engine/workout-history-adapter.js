@@ -374,6 +374,47 @@ export function deriveLongitudinalExerciseEvidence(diagnoses, latestDecisions = 
     };
 }
 
+// A reviewed optimized copy can start from its original day's measured
+// physical load, without moving logs or granting progression in the copy.
+// Re-resolve the approved exposure after cold reload or history correction.
+function optimizedCopyStartingReference(program,history,legacyExercise,day,nextId,cell,unit,machineSelection){
+    const origin=program.optimizedCopyOf;
+    if(!origin?.sourceId||origin.sourceId===program.id||!Array.isArray(origin.startingReferences))return null;
+    const matches=origin.startingReferences.filter(row=>row.dayId===day.id&&row.legacyId===legacyExercise?.id&&row.exerciseId===nextId);
+    if(!matches.length)return null;
+    const reps=String(cell?.reps??'');
+    const blocked=()=>({unit,weight:null,dir:'hold',reps,action:'initial',referenceOnly:true,
+        reasonCode:'optimized_copy_reference_review',reason:'Review the original working load before training this optimized copy.'});
+    if(matches.length!==1||program.config?.percentScheme)return blocked();
+    const ref=matches[0], scoped=machineSelection?.gymId&&machineSelection?.machineInstanceId;
+    const eq=legacyExercise?.equip??[];
+    // Unscoped stacks, assisted and machine loads cannot be moved across
+    // physical equipment. Only external free weights are safe unscoped.
+    if(!scoped&&(!eq.some(e=>['barbell','dumbbell','kettlebell','ezbar','trapbar'].includes(e))||
+        eq.some(e=>['smith','cable','machine','band','bands'].includes(e))))return blocked();
+    const entry=normalizeHistoryEntries(history,origin.sourceId).entries.find(h=>h.id===ref.historyEntryId&&h.dayId===ref.sourceDayId);
+    if(!entry||!['lb','kg'].includes(entry.unit)||Number(entry.date)>Date.now()||
+        !eligibleHistoryReference({id:origin.sourceId,days:[{id:ref.sourceDayId}]},entry,ref.legacyId,nextId))return blocked();
+    const perf=entry.perf?.[ref.legacyId], sets=completedHistorySets(perf);
+    if(!sets.length||(!scoped&&sets.some(s=>machineIdOfSet(s,perf)!==LEGACY_MACHINE_ID))||
+        (scoped&&((entry.gymId??UNKNOWN_GYM_ID)!==machineSelection.gymId||
+            sets.some(s=>machineIdOfSet(s,perf)!==machineSelection.machineInstanceId))))return blocked();
+    if(perf?.prescription?.mixedLoadStatus||perf?.prescription?.mixedLoadReceipt||sets.some(s=>s?.decisionTrace?.mixedLoad))return blocked();
+    const flags=progressionExposureContext([entry,perf,...sets]);
+    const range=canonicalRepRange(cell?.reps), effort=rangeOf(cell?.rir,null);
+    const weights=sets.map(s=>numberOf(s.w));
+    // Don't collapse a pyramid or infer that an observed weight suits a
+    // harder rep/effort target. Require a uniform completed exposure.
+    if(flags.interrupted||flags.nonComparable||flags.badDay||!range||!effort||
+        weights.some(w=>!(w>0)||w!==weights[0])||
+        sets.some(s=>numberOf(s.r)<range[0]||observedHistoryRIR(s)===null||observedHistoryRIR(s)<effort[0]||s.painFlag===true))return blocked();
+    const weight=convertLoad(weights[0],entry.unit,unit);
+    if(!(weight>0))return blocked();
+    return {unit,weight,dir:'hold',reps,target:range[0],last:perf,lastUnit:entry.unit,
+        sourceEntryId:entry.id,action:'initial',referenceOnly:true,confidence:'low',
+        reasonCode:'optimized_copy_reference',reason:'Start from the reviewed original day’s completed working load. This is a reference, not earned progression in the new program.'};
+}
+
 /** Runtime bridge only: asks Pursuit Engine's own performance evaluator what the next exposure should do. */
 export function nextWorkoutSuggestionForShell(program, history, legacyExercises, day, slot, weekIndex, unit, machineSelection = null) {
     if (program?.engineSource !== 'pursuit-next')
@@ -408,6 +449,10 @@ export function nextWorkoutSuggestionForShell(program, history, legacyExercises,
     const latest = latestShellEntries(history, program, legacyId, day, normalizedHistory, nextId);
     const lastEntry = latest.comparable;
     const referenceEntry = lastEntry ?? latest.reference;
+    if(!referenceEntry){
+        const copyReference=optimizedCopyStartingReference(program,comparableHistory,legacyExerciseById(legacyExercises).get(legacyId),day,nextId,cell,evaluationUnit,machineSelection);
+        if(copyReference)return copyReference;
+    }
     const rawLast = lastEntry?.perf?.[legacyId] ?? null;
     const last = rawLast;
     const lastLoad = convertLoad(representativeShellLoad(last), lastEntry?.unit, evaluationUnit);

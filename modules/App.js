@@ -92,7 +92,7 @@ import {
 import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_SETUP_DRAFT_KEY } from './cycle-setup-drafts.js';
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
-import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
+import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
 const __APP_VERSION__='4.0.0'; const __BUILD__='1064';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
@@ -20657,7 +20657,7 @@ function App() {
                     const blocked=legacyOptimizationCopyBlockReason(source,context), review=item.review.copyReview;
                     if(blocked || programReviewKey(source)!==review.sourceEvidence || (review.ownerEvidence!=null&&programReviewKey(context.cycles.find(c=>c.id===source?.cycleId)??null)!==review.ownerEvidence) || programReviewKey(context.history.filter(h=>h.programId===item.id))!==review.historyEvidence || copies.some(p=>p.id===review.candidate.id))throw new Error(blocked||'The original plan or workout evidence changed. Review again.');
                     const fresh=review.inPlace?reviewAuthoredOptimizationContinuation(source,review.generationCandidate,context):reviewLegacyOptimizationCopy(source,review.generationCandidate,context);
-                    if(programReviewKey(fresh.candidate)!==programReviewKey(review.candidate)||programReviewKey(fresh.loadReferences)!==programReviewKey(review.loadReferences))throw new Error('The reviewed program or physical load references changed. Review again.');
+                    if(programReviewKey(fresh.candidate)!==programReviewKey(review.candidate)||programReviewKey(fresh.cycleCandidate??null)!==programReviewKey(review.cycleCandidate??null)||programReviewKey(fresh.loadReferences)!==programReviewKey(review.loadReferences))throw new Error('The reviewed program or physical load references changed. Review again.');
                     const upgraded={...fresh.candidate,generationRoute:GENERATION_ROUTE,updatedAt:Date.now()};
                     if(fresh.inPlace){
                         if(fresh.cycleCandidate)cycleReplacements.set(fresh.cycleCandidate.id,fresh.cycleCandidate);
@@ -20734,7 +20734,9 @@ function App() {
             if(review.restoreRevisionAt!=null){
                 const index=(program.layoutHistory??[]).findIndex(r=>r.at===review.restoreRevisionAt);
                 if(index<0)throw new Error('The earlier layout is no longer available.');
-                const boundaries=program.layoutHistory.slice(0,index+1).filter(r=>r.refreshBoundary).map(r=>r.refreshBoundary);
+                const revisionChain=program.layoutHistory.slice(0,index+1);
+                const boundaries=revisionChain.filter(r=>r.refreshBoundary).map(r=>r.refreshBoundary);
+                const cycleRestore=stageLinkedCycleRevisionRestore(program,revisionChain,cycles);
                 if(boundaries.some(boundary=>!refreshUndoAllowed(program,boundary,history,!!live||!!liveSession)))
                     throw new Error('A refreshed workout has already been logged or issued. Keep its historical prescriptions intact.');
                 if(boundaries.length){
@@ -20746,9 +20748,13 @@ function App() {
                         // Restoring a protected revision creates a redo snapshot too.
                         // It must not become an unguarded route to the refreshed roster.
                         next.layoutHistory[0].refreshBoundary=combineRefreshUndoBoundaries(boundaries);
+                        if(cycleRestore){
+                            next.layoutHistory[0].cycleRevision=cycleRestore.redo;
+                            if(JSON.stringify(next.layoutHistory).length>1500000)throw new Error('The cycle redo snapshot is too large to restore safely.');
+                        }
                         const nextSaved=saved.map(p=>p.id===next.id?next:p);
-                        if(!await persistAppStore({saved:nextSaved}))throw new Error('Could not restore the earlier layout. Nothing changed.');
-                        setSavedRaw(nextSaved);setProgram(next);setPendingProgramReview(null);
+                        if(!await persistAppStore({saved:nextSaved,...(cycleRestore?{cycles:cycleRestore.cycles}:{})}))throw new Error('Could not restore the earlier layout. Nothing changed.');
+                        setSavedRaw(nextSaved);if(cycleRestore)setCyclesRaw(cycleRestore.cycles);setProgram(next);setPendingProgramReview(null);
                         setAppToast({msg:'Previous programming restored. Logged workouts remain unchanged.'});
                     }finally{cycleAdvanceFlight.current=false;setPendingProgramReview(prev=>prev?{...prev,saving:false}:null);}
                     return;

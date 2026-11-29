@@ -55,7 +55,7 @@ try{
    assert.match(dashboard,/Your coaching strategy/);assert.match(dashboard,/Training roadmap/);assert.match(dashboard,/Next coaching review/i);
    assert.match(dashboard,/Your next action/);assert.match(dashboard,/What your coach knows/);
    assert.match(dashboard,/Forecast is not a measured result/i);
-   assert.equal(await page.$eval('[data-auto-coach-dashboard] [aria-label="Coaching evidence"]',els=>els.length),1);
+   assert.equal(await page.evaluate(()=>document.querySelectorAll('[data-auto-coach-dashboard] [aria-label="Coaching evidence"]').length),1);
    await page.screenshot({path:path.join(root,`verification/1223-auto-coach-dashboard-${width}-phone.png`)});
    assert.ok(await page.$('[data-auto-coach-dashboard] section[aria-label="Next coaching review"]'),'Review panel retains its accessible name');
    assert.ok(await page.$eval('[data-auto-coach-dashboard]',el=>el.scrollWidth<=el.clientWidth+1),'Coach dashboard stays within the phone viewport');
@@ -85,8 +85,10 @@ try{
    await press('.wpb-cycle-option-actions','Complete',true);await press('.wpb-pop','Prepare proposal');
    await page.waitForSelector(review,{visible:true,timeout:120000});
   };
-  await openPrefs();await setNext();
-  assert.deepEqual(await page.$eval(dialog+' h3',els=>els.map(el=>el.textContent)),['Training direction','Availability and schedule','Adaptation permissions','Training priorities']);
+  await openPrefs();
+  await page.screenshot({path:path.join(root,`verification/1223-auto-coach-preferences-${width}-phone.png`)});
+  await setNext();
+  assert.deepEqual(await page.evaluate(selector=>Array.from(document.querySelectorAll(selector+' fieldset.wpb-wizard-step > h3'),el=>el.textContent),dialog),['Training direction','Availability and schedule','Adaptation permissions','Training priorities']);
   await page.screenshot({path:path.join(root,`verification/1223-auto-coach-preferences-edited-${width}-phone.png`)});
   const bounds=await page.$eval(dialog,d=>({overflow:d.scrollWidth>d.clientWidth+1,width:d.getBoundingClientRect().width}));
   assert.ok(!bounds.overflow&&bounds.width<=width+1,JSON.stringify(bounds));

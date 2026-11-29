@@ -807,14 +807,14 @@ try{
  await clickLabel('Upgrade all programming');
  const cycleChoice='[role="dialog"] button[aria-label$="(entire cycle)"]';
  await page.waitForSelector(cycleChoice,{visible:true});
- assert.equal(await page.$eval(cycleChoice,els=>els.length),1);
+ assert.equal(await page.evaluate(selector=>document.querySelectorAll(selector).length,cycleChoice),1);
  assert.equal(await page.$eval(cycleChoice,el=>el.getAttribute('aria-pressed')),'true');
  await page.click(cycleChoice);
  assert.equal(await page.$eval(cycleChoice,el=>el.getAttribute('aria-pressed')),'false');
  await page.screenshot({path:'verification/1223-mobile-selected-library-scope.png'});
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
- assert.equal(await page.$eval('[role="dialog"] [role="status"]',els=>els.filter(el=>el.textContent==='Not selected').length),rotated.programs.length);
+ assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('[role="dialog"] [role="status"]')).filter(el=>el.textContent==='Not selected').length),rotated.programs.length);
  assert.deepEqual(stable(await store()),stable(rotatedBefore));
  await clickLabel('Apply reviewed upgrades');
  await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion==='0.65.10',{timeout:120000},standalone.id);

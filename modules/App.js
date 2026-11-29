@@ -94,7 +94,7 @@ import {
 import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_SETUP_DRAFT_KEY } from './cycle-setup-drafts.js';
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
-import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy, freshCycleRestartGenerationOptions, reviewFreshCycleRestart, stageFreshCycleRestart } from './program-review.js';
+import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy, prepareOptimizationScopeReview, retentionForCycle, stageFreshCycleRestart } from './program-review.js';
 const __APP_VERSION__='4.0.0'; const __BUILD__='1068';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
@@ -20564,41 +20564,15 @@ function App() {
     const guardOptimizationGroupsForOwner=(items,groups,reviewed=false)=>guardOptimizationGroups(items,groups,reviewed,cycles,cycleOptimizationGroupReason);
     const openOptimizationScope=(ids,freshRestart=false)=>setOptimizationScope(buildOptimizationScope(ids,{saved,legacyStore,cycles,history,legacyCopyContext,optimizationBlockReason,cycleOptimizationGroupReason,freshRestart:freshRestart===true}));
     const openFreshCycleRestart=cycle=>setOptimizationScope(buildFreshCycleRestartScope(cycle,legacyCopyContext(),EXERCISES));
-    const retentionForCycle=scope=>Object.fromEntries(scope.items.map(item=>[item.id,item.retainedExerciseKeys??[]]));
     const toggleOptimizationSelection = key => setOptimizationScope(scope=>toggleOptimizationScopeSelection(scope,key));
     const toggleOptimizationRetention=(id,key)=>setOptimizationScope(scope=>toggleOptimizationRetentionChoice(scope,id,key));
     const editOptimizationRetention=()=>setOptimizationScope(scope=>scope?.phase==='review'&&!scope.saving&&scope.choiceSnapshot?{...scope.choiceSnapshot,error:null}:scope);
-    const previewOptimizationScope = async () => {
-        if(!optimizationScope || optimizationScope.phase!=='choose' || cycleAdvanceFlight.current)return;
+    const previewOptimizationScope=async()=>{
         const scope=optimizationScope;
-        const selected=scope.selectionUnits?new Set(scope.selectionUnits.filter(unit=>scope.selectedUnitIds.includes(unit.key)).flatMap(unit=>unit.ids)):null;
-        if(selected&&!selected.size)return;
-        const activeGroups=(scope.groups??[]).filter(group=>!selected||group.required.every(id=>selected.has(id)));
+        if(!scope||scope.phase!=='choose'||cycleAdvanceFlight.current||scope.selectionUnits&&!scope.selectedUnitIds.length)return;
         setOptimizationScope({...scope,phase:'preparing'});
-        const items=[];
-        try{
-            if(scope.freshCycleId){
-                const owner=cycles.find(c=>c.id===scope.freshCycleId),context=legacyCopyContext();
-                const opts=freshCycleRestartGenerationOptions(owner,context,EXERCISES);
-                const built=await runGeneration('cycle',{...opts,banned,legacyExercises:EXERCISES,makeId:uid},'Reviewing all phases from Week 1');
-                const cycleReview=reviewFreshCycleRestart(owner,built,context,EXERCISES,retentionForCycle(scope));
-                setOptimizationScope({...scope,choiceSnapshot:scope,cycleReview,phase:'review',error:null,items:scope.items.map((item,index)=>({...item,review:{copyReview:cycleReview.reviews[index],targetVersion:cycleReview.reviews[index].candidate.engineSourceVersion,message:'Separate fresh phase · original training remains unchanged.'}}))});
-                return;
-            }
-            for(const item of scope.items){
-                if(item.reason){items.push(item);continue;}
-                if(selected&&!selected.has(item.id)){items.push({...item,excluded:true});continue;}
-                try{
-                    const source=(item.archived?legacyStore.saved:saved).find(p=>p.id===item.id);
-                    const review=item.completedCopy?await prepareCompletedOptimization(source,item):item.legacyCopy?await prepareLegacyOptimization(source,item.retainedExerciseKeys):await prepareOptimization(source,item.retainedExerciseKeys);
-                    items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?(review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'):''});
-                }catch(error){
-                    if(error?.name==='AbortError')throw error;
-                    items.push({...item,reason:String(error?.message||'Unable to review safely.')});
-                }
-            }
-            setOptimizationScope({...scope,choiceSnapshot:scope,groups:activeGroups,items:guardOptimizationGroupsForOwner(items,activeGroups,true),phase:'review'});
-        }catch(error){setOptimizationScope({...scope,phase:'choose',error:error?.name==='AbortError'?'Preview cancelled. Nothing changed.':String(error?.message||'Unable to review safely. Nothing changed.')});}
+        try{setOptimizationScope(await prepareOptimizationScopeReview(scope,{cycles,saved,legacyStore,legacyCopyContext,runGeneration,banned,legacyExercises:EXERCISES,makeId:uid,prepareCompletedOptimization,prepareLegacyOptimization,prepareOptimization,guardOptimizationGroupsForOwner}));}
+        catch(error){setOptimizationScope({...scope,phase:'choose',error:error?.name==='AbortError'?'Preview cancelled. Nothing changed.':String(error?.message||'Unable to review safely. Nothing changed.')});}
     };
     const applyOptimizationScope = async () => {
         const scope=optimizationScope;

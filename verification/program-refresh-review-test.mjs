@@ -1138,3 +1138,21 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.throws(()=>reviewAuthoredOptimizationContinuation(legacy,altered,context),/verified recovery prescription/);
     console.log('PASS legacy chronological in-place wave migration, exact receipts, replay, recovery and undo fencing');
 }
+
+// Upgrade discovery is version-aware and does not claim migration eligibility.
+{
+    const {programmingUpgradeAvailable}=await import('../modules/program-review.js');
+    const {ENGINE_VERSION}=await import('../modules/next-engine/config.js');
+    const source={id:'engine-upgrade-hint',engineSource:'pursuit-next',engineSourceVersion:'0.65.9'};
+    assert.equal(programmingUpgradeAvailable(source),true);
+    assert.equal(programmingUpgradeAvailable({...source,engineSourceVersion:ENGINE_VERSION}),false);
+    assert.equal(programmingUpgradeAvailable({...source,programmingRefresh:{targetVersion:ENGINE_VERSION}}),false);
+    assert.equal(programmingUpgradeAvailable({...source,engineSourceVersion:'999.0.0'}),false);
+    assert.equal(programmingUpgradeAvailable({...source,engineSourceVersion:'unknown'}),false);
+    assert.equal(programmingUpgradeAvailable({...source,quick:true}),false);
+    const legacy={id:'legacy-hint',engineV:32};
+    assert.equal(programmingUpgradeAvailable(legacy),true);
+    assert.equal(programmingUpgradeAvailable(legacy,[{optimizedCopyOf:{sourceId:legacy.id}}]),false);
+    assert.equal(programmingUpgradeAvailable(null),false);
+    console.log('PASS programming upgrade discovery, numeric version ordering, applied version, legacy copy and freestyle fences');
+}

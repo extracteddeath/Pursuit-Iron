@@ -357,6 +357,10 @@ try{
    assert.fail('Missing button '+label);
  };
  const batchBefore=await store();
+ await page.waitForSelector('[data-testid="engine-upgrade-available"]',{visible:true});
+ await press('[data-testid="engine-upgrade-available"]','Review upgrades');
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(batchBefore));
  assert.ok(await page.$('[data-testid="legacy-programs"]'),'Archived source has a visible optimization entry');
  await press('[data-testid="legacy-programs"]','Optimize programming');
  await clickLabel('Review available upgrades');
@@ -406,6 +410,7 @@ try{
  assert.deepEqual(stable(await store()),stable(batchAfter));
  assert.deepEqual(errors,[]);
  await page.locator('[data-tab="plan"]').click();
+ assert.equal(await page.$('[data-testid="engine-upgrade-available"]'),null,'The upgrade hint disappears once the only older plan has a reviewed copy');
  await press('[data-testid="legacy-programs"]','Optimize programming');
  await page.waitForFunction(()=>document.body.innerText.includes('An optimized copy already exists in your library.'));
  await clickLabel('Keep current programming');

@@ -1,11 +1,25 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds } from './engine-api.js';
 import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
-import { reviewCompatibleProgramOptimization, endlessWaveBoundary } from './next-engine/program-refresh-review.js';
+import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor } from './next-engine/program-refresh-review.js';
 import { nextSessionCursor } from './training-domain/programs.js';
 import { historyNumber } from './next-engine/history-contract.js';
 import { normalizeRequest } from './next-engine/prescription.js';
 import { auditProgram } from './next-engine/arbiter.js';
+import { ENGINE_VERSION as CURRENT_PROGRAMMING_VERSION } from './next-engine/config.js';
+
+// This is a discovery hint, not eligibility or an approval. The existing
+// optimizer must still audit every candidate, history boundary and owner.
+export function programmingUpgradeAvailable(program,library=[]){
+    if(!program?.id||program.quick)return false;
+    if(program.engineSource!=='pursuit-next')return !library.some(p=>p.optimizedCopyOf?.sourceId===program.id);
+    const parse=v=>typeof v==='string'&&/^\d+\.\d+\.\d+$/.test(v)?v.split('.').map(Number):null;
+    const saved=parse(programmingVersionFor(program)),current=parse(CURRENT_PROGRAMMING_VERSION);
+    if(!saved||!current||![...saved,...current].every(Number.isSafeInteger))return false;
+    for(let i=0;i<3;i++)if(saved[i]!==current[i])return saved[i]<current[i];
+    return false;
+}
+
 
 // Reviews read the same week cells as Plan and Workout. The generated/repair result is retained
 // and applied verbatim; pressing Apply never rolls the generator a second time.

@@ -23,7 +23,7 @@ function ProgramChangeDetails({ changes, emptyText }) {
 
 // The remaining refresh uses exact week projections instead of showing a
 // regenerated Week 1 as if it had replaced completed training.
-function RemainingRefreshDetails({refresh}) {
+export function RemainingRefreshDetails({refresh}) {
     const value = ex => ex ? `${ex.sets} × ${ex.reps.join('–')} · ${ex.rir.join('–')} RIR · ${ex.restSeconds}s rest${ex.technique ? ' · ' + ex.technique : ''}${ex.progressionStyle ? ' · ' + (PROG_STYLES[ex.progressionStyle] || ex.progressionStyle) : ''}` : 'Not scheduled';
     return _jsxs("div",{className:"wpb-program-change-details",children:[
         _jsx("p",{className:"wpb-program-review-status",children:refresh.mode==='manual_week'?`Week ${refresh.edit.week} only · other workouts protected`:`Weeks ${refresh.firstWeek}–${refresh.weeks.at(-1)?.before.week} · manual prescriptions protected`}),

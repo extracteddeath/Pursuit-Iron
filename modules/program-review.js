@@ -1,11 +1,11 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds } from './engine-api.js';
-import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription } from './next-engine/shell-projection.js';
+import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription, resolveLegacyExerciseByIdentity } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
 import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor } from './next-engine/program-refresh-review.js';
 import { nextSessionCursor, cycleConfigForStandaloneProgram } from './training-domain/programs.js';
 import { cycleBlockMetadata, programWorkingWeeks } from './program-duration.js';
 import { historyNumber, legacyMeasuredHistoryBoundary } from './next-engine/history-contract.js';
-import { createExerciseMap } from './next-engine/exercise-db.js';
+import { createExerciseMap, EXERCISE_MAP } from './next-engine/exercise-db.js';
 import { makePlanned } from './next-engine/realizer-prescriptions.js';
 import { phasePolicyFor, SUPPORTED_PHASES } from './next-engine/phase-policy.js';
 import { prescriptionForSimulationWeek } from './next-engine/simulation.js';
@@ -253,9 +253,22 @@ function linkedMigrationInputs(source,context,settings=reviewLegacyOptimizationS
             !Number.isInteger(day.primaryIndex)||day.primaryIndex<0||day.primaryIndex>=day.exercises.length)
             reject('A custom day has an ambiguous roster or primary slot.');
         for(let slot=0;slot<day.exercises.length;slot++){
-            const id=day.exercises[slot],ex=EX_BY_ID[id],nextId=nextExerciseIdForShellExercise(ex);
+            const id=day.exercises[slot],ex=EX_BY_ID[id],key=day.id+':'+slot,meta=source.overrides?.[key];
+            let nextId=nextExerciseIdForShellExercise(ex);
+            // A mixed-epoch slot may have exact canonical identity metadata.
+            // Verify the reverse catalog identity rather than replacing it
+            // with the first forward name/alias match or trusting arbitrary IDs.
+            if(owns(meta,'nextExerciseId')){
+                const explicit=EXERCISE_MAP.get(meta.nextExerciseId);
+                const reverse=explicit&&resolveLegacyExerciseByIdentity({exerciseId:explicit.id,name:explicit.name},Object.values(EX_BY_ID));
+                if(meta.legacyExerciseId!==id||!explicit||(explicit.id!==nextId&&reverse?.id!==id))
+                    reject('A saved slot has an unverified current-engine exercise identity: '+id+'.');
+                nextId=explicit.id;
+            }
             if(!ex||ex.custom||!nextId)reject('An exercise has no verified current-engine identity: '+id+'.');
-            slots.set(day.id+':'+slot,{day,slot,id,nextId});
+            if([...slots.values()].some(row=>row.day.id===day.id&&row.nextId===nextId))
+                reject('Two saved exercises resolve to the same current-engine movement on one day.');
+            slots.set(key,{day,slot,id,nextId});
         }
     }
     for(const field of ['slotBias','autoBias'])for(const [key,value] of Object.entries(source[field]??{}))
@@ -272,6 +285,10 @@ function linkedMigrationInputs(source,context,settings=reviewLegacyOptimizationS
                 !Object.values(migrationFields).includes(k)||!['user','engine'].includes(v))))
             reject('A saved slot edit has an unresolved exercise identity or ownership.');
         const fields=Object.keys(row).filter(k=>owns(migrationFields,k)&&row.prescriptionOwners?.[migrationFields[k]]!=='engine').map(k=>migrationFields[k]);
+        // An explicit owner without a reconstructible value is not license
+        // to guess a target from a newer generator. The existing legacy
+        // executable cell can supply it only for a known authored field.
+        for(const [field,owner] of Object.entries(row.prescriptionOwners??{}))if(owner==='user')fields.push(field);
         manual.set(key,new Set(fields));
     }
     for(const [key] of Object.entries(source.slotBias??{})){
@@ -419,9 +436,10 @@ export function reviewLinkedLegacyOptimization(source,candidate,context){
         const audit=snap&&!snap.missing?auditProgram({...upgraded.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},
             request,{skipRecoveryRealization:true}):null;
         if(!audit||snap.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||audit.result!=='pass'){
-            const codes=[...new Set((audit?.findings??[]).filter(f=>f.severity==='major'||f.severity==='critical').map(f=>f.code))];
+            const findings=(audit?.findings??[]).filter(f=>f.severity==='major'||f.severity==='critical');
+            const detail=findings.map(f=>f.code+': '+f.message).join('; ');
             throw new Error('The remaining locked workout layout cannot pass the current programming audit for week '+week+
-                (codes.length?' ('+codes.join(', ')+')':'')+'. Review the session limits or exercise selection before applying.');
+                (detail?' ('+detail+')':'')+'. Review the session limits or exercise selection before applying.');
         }
     }
     if(programReviewKey(nextSessionCursor(upgraded,context.history))!==programReviewKey(nextSessionCursor(source,context.history)))

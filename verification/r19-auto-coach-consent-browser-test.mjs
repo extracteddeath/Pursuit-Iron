@@ -52,7 +52,8 @@ try{
    await page.waitForSelector(opener,{visible:true});await page.focus(opener);await page.keyboard.press('Enter');
    await page.waitForSelector('.wpb-cycle-detail [data-auto-coach-dashboard]',{visible:true});
    const dashboard=await page.$eval('[data-auto-coach-dashboard]',el=>el.innerText);
-   assert.match(dashboard,/Your coaching strategy/);assert.match(dashboard,/Training roadmap/);assert.match(dashboard,/Next coaching review/);
+   assert.match(dashboard,/Your coaching strategy/);assert.match(dashboard,/Training roadmap/);assert.match(dashboard,/Next coaching review/i);
+   assert.ok(await page.$('[data-auto-coach-dashboard] section[aria-label="Next coaching review"]'),'Review panel retains its accessible name');
    assert.ok(await page.$eval('[data-auto-coach-dashboard]',el=>el.scrollWidth<=el.clientWidth+1),'Coach dashboard stays within the phone viewport');
   };
   const openPrefs=async(queued=false)=>{await openCycle();await press('.wpb-cycle-detail',queued?'Edit scheduled Auto Coach preferences':'Edit Auto Coach preferences');await page.waitForSelector(dialog,{visible:true});};

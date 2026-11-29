@@ -18013,14 +18013,14 @@ function AutoCoachControlCenter({cycle,current,next,progress,cycleInfo,saved,onO
     const queuedRows=queued?[["Goal",GOALS[queued.goal]?.label||"Training"],["Schedule",`${queued.days} days/week`],["Split",splitName(queued.split)],["Session capacity",capacity(queued.session)]]:[];
     return _jsxs("div",{className:"wpb-ui-stack","data-auto-coach-dashboard":true,children:[
         _jsxs("section",{className:"wpb-cycle-overview",children:[
-            _jsx("div",{className:"wpb-cycle-card-eyebrow",children:cycle.done?"Completed coaching round":"Your coaching focus"}),
+            _jsx(UiStatus,{className:"wpb-cycle-card-eyebrow",children:cycle.done?"Completed coaching round":"Your coaching focus"}),
             _jsx("h2",{className:"wpb-cycle-section-title",children:cycle.done?"Round complete":activePhase}),
             _jsx("p",{className:"wpb-cycle-current-label",children:`${goal} · Round ${snap.autoCoach.round}`}),
             _jsx("p",{className:"wpb-type-support-muted",children:cycle.done?"This round is retained in your training history.":"Train the current phase. The coach uses your actual performance and recovery at the next review."}),
             _jsx("div",{role:"progressbar","aria-label":"Coaching round progress","aria-valuenow":progress.pct,"aria-valuemin":0,"aria-valuemax":100,className:"wpb-cycle-progress-track",children:_jsx("div",{className:"wpb-cycle-progress-fill",style:{width:`${progress.pct}%`}})}),
             _jsxs("div",{className:"wpb-cycle-stats",children:[_jsx("span",{children:`Week ${progress.curWeek} of ${progress.totalWeeks}`}),_jsx("span",{children:`${progress.sessions} sessions logged`})]})
         ]}),
-        _jsxs("section",{className:"wpb-cycle-info-card","aria-label":"Coach strategy",children:[
+        _jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Coach strategy",children:[
             _jsx("h2",{children:"Your coaching strategy"}),
             _jsx("dl",{className:"wpb-cycle-facts",children:settingsRows.flatMap(([label,value])=>[_jsx("dt",{children:label},label+"-label"),_jsx("dd",{children:value},label+"-value")])}),
             !cycle.done&&onPreferences&&_jsx(UiAction,{onClick:onPreferences,children:queued?"Edit scheduled Auto Coach preferences":"Edit Auto Coach preferences"}),
@@ -18028,8 +18028,8 @@ function AutoCoachControlCenter({cycle,current,next,progress,cycleInfo,saved,onO
         ]}),
         _jsx("h2",{className:"wpb-cycle-section-title",children:"Training roadmap"}),
         _jsx(CycleBlockRows,{cycle,progress,saved,cycleInfo,onOpenBlock}),
-        !cycle.done&&_jsxs("section",{className:"wpb-cycle-info-card","aria-label":"Next coaching review",children:[
-            _jsx("div",{className:"wpb-cycle-card-eyebrow",children:"Next coaching review"}),
+        !cycle.done&&_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Next coaching review",children:[
+            _jsx(UiStatus,{className:"wpb-cycle-card-eyebrow",children:"Next coaching review"}),
             _jsx("h2",{children:next?.blockLabel||next?.name||"Next coached round"}),
             _jsx("p",{className:"wpb-type-support-muted",children:"Upcoming phases are forecasts. Completed workouts, recovery and your preferences determine the reviewed proposal; nothing advances without your approval."}),
             onAdvance&&_jsx(UiAction,{onClick:()=>onAdvance(cycle),children:"Review next transition"})

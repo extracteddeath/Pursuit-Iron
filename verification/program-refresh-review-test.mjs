@@ -247,3 +247,90 @@ const followStage=stageRemainingRefreshRevision(followUp,{source:manualStage,his
 assert.equal(getNextShellCell(followStage,followStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).sets,edit.sets);
 assert.equal(getNextShellCell(followStage,followStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).ownership.sets,'user');
 console.log('PASS audited week-specific manual target edit, issuance refusal, cold ownership and subsequent optimization protection');
+
+
+// End-to-end revision staging for a longer executable roster followed by
+// contraction. Use a real generated program and independently audited
+// candidate, not a stubbed audit or fabricated successful result.
+const {snapshotIssuedShellRoster,weekRosterSlotCount}=await import('../modules/next-engine/shell-projection.js');
+const {sessionPrescriptionRows,summarizeSession,nextWorkoutSuggestionForShell,analyzeShellHistoryForNextEngine}=await import('../modules/engine-api.js');
+const resizedSource=generateNextProgramForShell({...options,config:{...config,noSupersets:true},makeId:ids('resize-source')}).program;
+const resizeHistory=completedHistory(resizedSource);
+let resizeInput,resizeReview,resizeDay,resizeAdded;
+let lastResizeError;
+resizeSearch:for(const day of resizedSource.days){
+    if(['ss','pairs','rounds','slotBias','autoBias','weekOff','progStyle'].some(f=>Object.keys(resizedSource[f]??{}).some(k=>k===day.id||k.startsWith(day.id+':'))))continue;
+    for(let slot=0;slot<day.exercises.length;slot++){
+        const old=EX_BY_ID[day.exercises[slot]],base=getNextShellCell(resizedSource,day,slot,1);
+        if(!old||base.role!=='hypertrophy_isolation'||base.tech)continue;
+        for(const alt of EXERCISES.filter(e=>e.part===old.part&&e.type===old.type&&!day.exercises.includes(e.id)).slice(0,20)){
+            const canonical=nextExerciseIdForShellExercise(alt);
+            if(!canonical||canonical===resizedSource.overrides[day.id+':'+slot]?.nextExerciseId)continue;
+            const candidate={...structuredClone(resizedSource),id:'resize-candidate'};
+            const n=day.exercises.length,addedKey=day.id+':'+n;
+            let valid=true;
+            for(let week=1;week<=candidate.config.weeks;week++){
+                const snap=captureShellVolumeSnapshot(resizedSource,week,EXERCISES,day.id);
+                const rows=snap?.sessions[0]?.exercises;
+                const raw=candidate.nextWeekPrescriptions[day.id+':'+slot][week];
+                if(!rows||rows.length!==n||raw.sets<2){valid=false;break;}
+                for(const row of rows){
+                    const c=candidate.nextWeekPrescriptions[day.id+':'+row.shellSlot][week];
+                    c.rosterIdentity={schemaVersion:1,legacyId:row.shellId,exerciseId:row.exerciseId};
+                    if(row.shellSlot===0)c.rosterLength=n+1;
+                }
+                raw.sets--;
+                const extra={...structuredClone(raw),sets:1,rosterIdentity:{schemaVersion:1,legacyId:alt.id,exerciseId:canonical}};
+                delete extra.rosterLength;
+                candidate.nextWeekPrescriptions[addedKey]={...candidate.nextWeekPrescriptions[addedKey],[week]:extra};
+            }
+            if(!valid)continue;
+            const history=resizeHistory.filter(h=>h.weekIndex===1||h.weekIndex===2&&h.dayId===day.id);
+            const issuance={issuedWeeks:[1],issuedSessions:[{weekIndex:2,dayId:day.id}],inProgress:false};
+            const input={source:resizedSource,candidate,firstWeek:2,history,issuance,legacyExercises:EXERCISES};
+            try{resizeReview=reviewRemainingProgramRefresh(input);resizeInput=input;resizeDay=day;resizeAdded=alt.id;break resizeSearch;}
+            catch(e){lastResizeError=e.message;}
+        }
+    }
+}
+assert.ok(resizeReview,'Requires an audited variable-length candidate: '+lastResizeError);
+const resizeBefore=JSON.stringify(resizeInput);
+const expanded=stageRemainingRefreshRevision(resizeReview,resizeInput);
+assert.equal(JSON.stringify(resizeInput),resizeBefore);
+assert.deepEqual(expanded.days,resizedSource.days);
+assert.deepEqual(expanded.nextEngine,resizedSource.nextEngine);
+const oldLength=resizeDay.exercises.length;
+for(const week of [1,2]){
+    assert.equal(shellDayForWeek(expanded,resizeDay,week).exercises.length,oldLength);
+    for(let slot=0;slot<oldLength;slot++)assert.deepEqual(expanded.nextWeekPrescriptions[resizeDay.id+':'+slot][week],resizedSource.nextWeekPrescriptions[resizeDay.id+':'+slot][week]);
+}
+const coldExpanded=JSON.parse(JSON.stringify(expanded));
+assert.equal(weekRosterSlotCount(coldExpanded,resizeDay,3),oldLength+1);
+assert.equal(shellDayForWeek(coldExpanded,resizeDay,3).exercises.at(-1),resizeAdded);
+assert.equal(sessionPrescriptionRows(coldExpanded,resizeDay,3).at(-1).id,resizeAdded);
+assert.equal(summarizeSession(coldExpanded,resizeDay,3).exCount,oldLength+1);
+const expandedReceipt=snapshotIssuedShellRoster(coldExpanded,resizeDay,3,EX_BY_ID);
+assert.equal(expandedReceipt.slots.length,oldLength+1);
+assert.equal(expandedReceipt.slots.at(-1).legacyId,resizeAdded);
+// A real saved workout of the expanded session must remain replayable
+// after contraction; the later plan cannot borrow or erase that exposure.
+const extendedHistory=resizeHistory.filter(h=>h.weekIndex<=2);
+const perf=Object.fromEntries(expandedReceipt.slots.map(row=>{
+    const target=row.prescription, reps=Math.max(...String(target.reps).match(/\d+/g).map(Number));
+    return [row.legacyId,{weight:100,reps,prescription:target,sets:Array.from({length:target.sets},()=>({w:100,r:reps,rir:3,rirReported:true,done:true}))}];
+}));
+const entry={id:'expanded-workout',programId:coldExpanded.id,dayId:resizeDay.id,weekIndex:3,date:Date.now()-86400000,unit:'lb',perf,issuedRoster:expandedReceipt};
+extendedHistory.push(entry);
+const contraction={source:coldExpanded,candidate:{...structuredClone(resizedSource),id:'contract-candidate'},firstWeek:4,history:extendedHistory,
+    issuance:{issuedWeeks:[1,2,3],issuedSessions:[],inProgress:false},legacyExercises:EXERCISES};
+const contracted=stageRemainingRefreshRevision(reviewRemainingProgramRefresh(contraction),contraction);
+assert.equal(weekRosterSlotCount(contracted,resizeDay,4),oldLength);
+assert.equal(getNextShellCell(contracted,resizeDay,oldLength,4),null);
+assert.equal(shellDayForWeek(contracted,resizeDay,3).exercises.at(-1),resizeAdded);
+assert.deepEqual(snapshotIssuedShellRoster(contracted,resizeDay,3,EX_BY_ID),expandedReceipt);
+assert.equal(snapshotIssuedShellRoster(contracted,resizeDay,4,EX_BY_ID).slots.length,oldLength);
+const replay=analyzeShellHistoryForNextEngine(contracted,[entry],EXERCISES);
+assert.equal(replay.workouts.length,1);
+assert.ok(replay.workouts[0].performedSets.some(r=>r.exerciseId===expandedReceipt.slots.at(-1).prescription.exerciseId));
+assert.equal(nextWorkoutSuggestionForShell(contracted,[entry],EXERCISES,resizeDay,oldLength,3,'lb')?.last,entry.perf[resizeAdded]);
+console.log('PASS audited variable-length application, partial-week preservation, cold expansion, contraction and historical receipt/load replay');

@@ -5621,7 +5621,7 @@ function WizardReviewPane({ config, cycleMode, modeChosen, selectedCycle, cycleA
     const reduced = (config.reduce || []).map(part => PART_LABEL[part] || part).join(", ");
     const length = SESSIONS.find(x => x.id === config.session)?.label || "Not selected";
     const rows = [
-        ["Format", modeChosen ? (cycleMode ? "Training cycle" : "Single program") : "Choose a format"],
+        ["Format", modeChosen ? (cycleMode ? selectedCycle?.id==="auto_coach"?"Auto Coach":"Training cycle" : "Single program") : "Choose a format"],
         ["Name", config.name.trim() || "After the split"],
         ["Goal", modeChosen ? (GOALS[goal]?.label || String(goal || "Not selected")) : "After choosing format"],
         ["Schedule", `${config.days} days per week`],
@@ -5711,7 +5711,7 @@ function Wizard({ buildTask = null, onCancelBuild, initialEquipment, initialExpe
     const [cycleTemplate, setCycleTemplate] = useState(() => ["auto_coach", "custom", ...nextCycleTemplatesForShell().map(c => c.id)].includes(setupDraft?.templateId) ? setupDraft.templateId : nextCycleTemplatesForShell()[0]?.id || "");
     const selectedCycle = cycleChoices.find(t => t.id === cycleTemplate);
     const autoCoach = cycleMode && cycleTemplate === "auto_coach";
-    const chooseCycleTemplate = id => { if (id === cycleTemplate) return; setCycleTemplate(id); if(id === "auto_coach") { setCycleAdapt(true); setCycleAdaptSplit(false); setConfig(c => ({...c, split: "auto"})); } else setConfig(c => { const next = {...c}; if(next.split === "auto") next.split = null; delete next.strengthPreferences; return next; }); };
+    const chooseCycleTemplate = id => { if (id === cycleTemplate) return; setCycleTemplate(id); if(id === "auto_coach") { setCycleAdapt(true); setCycleAdaptSplit(true); setConfig(c => ({...c, split: "auto"})); } else setConfig(c => { const next = {...c}; if(next.split === "auto") next.split = null; delete next.strengthPreferences; return next; }); };
     const [cycleAdapt, setCycleAdapt] = useState(setupDraft?.adapt || false);
     const [cycleAdaptSplit, setCycleAdaptSplit] = useState(setupDraft?.adaptSplit ?? true);
     const [config, setConfig] = useState({
@@ -6011,7 +6011,7 @@ function Wizard({ buildTask = null, onCancelBuild, initialEquipment, initialExpe
             _jsxs("div", { className: "wpb-wizard-toolbar", children: [
                 _jsx(UiAction, { variant: "icon", onClick: back, disabled: building, "aria-label": "Back",
                     children: _jsx(ChevronLeft, { size: 28 }) }),
-                _jsx("div", { className: "wpb-wizard-title", children: key === "mode" ? "Create" : cycleMode ? "Create Cycle" : "Create Program" }),
+                _jsx("div", { className: "wpb-wizard-title", children: key === "mode" ? "Create" : autoCoach ? "Set up Auto Coach" : cycleMode ? "Create Cycle" : "Create Program" }),
                 _jsx("div", { className: "mono wpb-wizard-step-count", children: key === "mode" ? "" : `${step + 1}/${STEPS.length}` })
             ] }),
             _jsx("div", { className: "wpb-wizard-progress", role: "progressbar", "aria-label": "Setup progress",
@@ -6025,7 +6025,7 @@ function Wizard({ buildTask = null, onCancelBuild, initialEquipment, initialExpe
                     children: _jsx(StepBody, { stepKey: key, config: { ...config, goal: effectiveGoal }, set,
                         buildable: buildable.__key === buildKey ? buildable : {}, autoLength, compatibleSplits,
                         focusTotal, cycleTemplate, setCycleTemplate: chooseCycleTemplate, cycleChoices, customCycleBlocks,
-                        setCustomCycleBlocks, cycleAdapt, setCycleAdapt, cycleAdaptSplit, setCycleAdaptSplit, cycleMode, setCycleMode, nextRecommendedSplit }, key) }, step),
+                        setCustomCycleBlocks, cycleAdapt, setCycleAdapt, cycleAdaptSplit, setCycleAdaptSplit, cycleMode, setCycleMode, directCoachEntry:allowModeChoice, nextRecommendedSplit }, key) }, step),
                 _jsx(WizardReviewPane, { config, cycleMode, modeChosen: choseMode, selectedCycle,
                     cycleAdapt, cycleAdaptSplit, step, stepCount: STEPS.length, stepKey: key })
             ] }),
@@ -6037,7 +6037,7 @@ function Wizard({ buildTask = null, onCancelBuild, initialEquipment, initialExpe
                 "data-generation-busy": buildTask ? true : undefined, children: [
                     _jsx("span", { className: "wpb-inline-spinner", "aria-hidden": "true" }),
                     _jsxs("div", { className: "wpb-wizard-build-copy", children: [
-                        _jsxs("div", { className: "wpb-wizard-build-title", children: ["Building your ", cycleMode ? "cycle" : "program", "\u2026"] }),
+                        _jsxs("div", { className: "wpb-wizard-build-title", children: [autoCoach ? "Preparing your first coached round" : "Building your "+(cycleMode?"cycle":"program"), "\u2026"] }),
                         _jsx("div", { className: "wpb-wizard-build-description", children: "Balancing exercises, volume, recovery, and session time." })
                     ] }),
                     buildTask && onCancelBuild && _jsx(UiAction, { variant: "tonal", onClick: onCancelBuild,
@@ -6049,10 +6049,10 @@ function Wizard({ buildTask = null, onCancelBuild, initialEquipment, initialExpe
                     className: "wpb-wizard-back-action", children: [_jsx(ChevronLeft, { size: 18 }), " ",
                         step === 0 && (!allowModeChoice || !choseMode) ? "Cancel" : "Back"] }),
                 _jsx(UiAction, { variant: "primary", onClick: next, disabled: !canNext || building,
-                    className: "wpb-wizard-next-action", children: building ? "Building…" : key === "mode" ? "Continue" : step === STEPS.length - 1 ? (cycleMode ? "Build Cycle" : "Generate Program") : "Next" })
+                    className: "wpb-wizard-next-action", children: building ? "Building…" : key === "mode" ? "Continue" : step === STEPS.length - 1 ? (autoCoach ? "Start Auto Coach" : cycleMode ? "Build Cycle" : "Generate Program") : "Next" })
             ] }),
             canFinishEarly && _jsxs(UiAction, { variant: "text", onClick: finish, disabled: building,
-                className: "wpb-wizard-finish-action", children: [cycleMode ? "Build with these settings" : "Generate with these settings",
+                className: "wpb-wizard-finish-action", children: [autoCoach ? "Start coaching with these settings" : cycleMode ? "Build with these settings" : "Generate with these settings",
                     " \u00B7 ", STEPS.length - 1 - step, " optional ", STEPS.length - 1 - step === 1 ? "step" : "steps", " left"] }),
             cycleMode && _jsx("div", { className: "wpb-cycle-draft-status", role: "status",
                 children: draftSaved ? (setupDraft ? "Resumed cycle setup · saved on this device" : "Cycle setup saves on this device") : "Setup could not be saved on this device. Keep this setup open." })
@@ -6142,7 +6142,7 @@ function CycleAdaptSplitChoice({ enabled, onChange }) {
             ] })
         ] }));
 }
-function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, compatibleSplits, focusTotal, cycleTemplate, setCycleTemplate, cycleChoices, customCycleBlocks, setCustomCycleBlocks, cycleMode, setCycleMode, cycleAdapt, setCycleAdapt, cycleAdaptSplit, setCycleAdaptSplit, nextRecommendedSplit }) {
+function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, compatibleSplits, focusTotal, cycleTemplate, setCycleTemplate, cycleChoices, customCycleBlocks, setCustomCycleBlocks, cycleMode, setCycleMode, cycleAdapt, setCycleAdapt, cycleAdaptSplit, setCycleAdaptSplit, directCoachEntry=false, nextRecommendedSplit }) {
     if (stepKey === "units") {
         const opts = [["kg", "Kilograms", "kg"], ["lb", "Pounds", "lb"]];
         return (_jsxs(_Fragment, { children: [_jsx(Heading, { sub: "Used everywhere \u2014 plates, targets, history. You can change it later in Settings.", children: "Which units do you train in?" }), _jsx("div", { className: "wpb-wizard-unit-choices", children: opts.map(([v, label, suf]) => {
@@ -6152,13 +6152,17 @@ function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, com
     }
     if (stepKey === "mode") {
         const opts = [
+            { v: "auto", icon: Wand2, title: "Auto Coach", sub: "Continuous coaching. Set your goals and preferences; get adaptive training, recovery and future phases without rebuilding." },
             { v: false, icon: Dumbbell, title: "Single program", sub: "One training block built around your goal, schedule, and gym." },
             { v: true, icon: Layers, title: "Training cycle", sub: "Multiple blocks that progress from one phase to the next over time." },
         ];
-        return (_jsxs(_Fragment, { children: [_jsx(Heading, { sub: "Both ask the same questions about your training \u2014 a cycle just chains multiple blocks together.", children: "What do you want to build?" }), _jsx("div", { className: "wpb-wizard-mode-choices", children: opts.map(o => {
-                        const on = !!cycleMode === o.v;
-                        return (_jsxs("button", { "aria-pressed": on, onClick: () => setCycleMode(o.v), className: "pressable wpb-wizard-mode-option", children: [_jsx("div", { className: "wpb-wizard-mode-icon", children: _jsx(o.icon, { size: 20 }) }), _jsxs("div", { className: "wpb-wizard-mode-copy", children: [_jsx("div", { className: "wpb-wizard-mode-title", children: o.title }), _jsx("div", { className: "wpb-wizard-mode-sub", children: o.sub })] })] }, o.title));
+        return (_jsxs(_Fragment, { children: [_jsx(Heading, { sub: "Choose how much control you want over your training. All three use the same Pursuit Engine.", children: "How do you want to train?" }), _jsx("div", { className: "wpb-wizard-mode-choices", children: opts.map(o => {
+                        const on = o.v==="auto" ? !!cycleMode&&cycleTemplate==="auto_coach" : o.v ? !!cycleMode&&cycleTemplate!=="auto_coach" : !cycleMode;
+                        return (_jsxs("button", { "aria-pressed": on, onClick: () => {if(o.v==="auto"){setCycleMode(true);setCycleTemplate("auto_coach");}else{setCycleMode(o.v);if(o.v&&cycleTemplate==="auto_coach")setCycleTemplate(cycleChoices.find(t=>t.id!=="auto_coach"&&t.id!=="custom")?.id||"custom");}}, className: "pressable wpb-wizard-mode-option", children: [_jsx("div", { className: "wpb-wizard-mode-icon", children: _jsx(o.icon, { size: 20 }) }), _jsxs("div", { className: "wpb-wizard-mode-copy", children: [_jsx("div", { className: "wpb-wizard-mode-title", children: o.title }), _jsx("div", { className: "wpb-wizard-mode-sub", children: o.sub })] })] }, o.title));
                     }) })] }));
+    }
+    if (stepKey === "cycletype" && directCoachEntry && cycleTemplate==="auto_coach") {
+        return _jsxs(_Fragment,{children:[_jsx(Heading,{children:"Your training, continuously coached",sub:"No template to choose or cycle to rebuild. Auto Coach selects the appropriate phases for your goal and prepares future training using your completed workouts."}),_jsxs("div",{className:"wpb-ui-stack",children:[["Your direction","Set muscle or strength goals, schedule and gym constraints."],["Your training","Work through the current phase with exact targets, progression and recovery guidance."],["Your next step","Review meaningful changes before a new phase or round begins. Your history and issued sessions stay intact."]].map(([title,copy])=>_jsxs(UiCard,{className:"wpb-ui-stack",children:[_jsx("strong",{children:title}),_jsx("p",{className:"wpb-type-support-muted",children:copy})]},title))}),_jsx(CycleAdaptSplitChoice,{enabled:cycleAdaptSplit,onChange:setCycleAdaptSplit})]});
     }
     if (stepKey === "cycletype") {
         return (_jsxs(_Fragment, { children: [

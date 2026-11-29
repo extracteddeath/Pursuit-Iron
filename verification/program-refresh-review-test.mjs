@@ -1465,6 +1465,56 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     console.log('PASS actual defective legacy roster: historical quality findings remain historical; future redundancy, order, manual targets and recovery preserved');
 }
 
+// Fresh migrated custom cycles must exercise the real migration and
+// canonical successor generators, not detach an older historical week.
+{
+    const {legacyCustomCycleFixture,defectiveLegacyCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+    const {reviewLinkedLegacyOptimization,generateFreshCycleRestartCandidate,reviewFreshCycleRestart,stageFreshCycleRestart,reviewFreshCycleRestartSource}=await import('../modules/program-review.js');
+    const {convertProgramToNextCycleForShell}=await import('../modules/next-engine/cycle-runtime-adapter.js');
+    const {shellDayForWeek}=await import('../modules/next-engine/shell-projection.js');
+    for(const [name,fixture] of [['mixed',legacyCustomCycleFixture],['defective',defectiveLegacyCycleFixture]]){
+        const {source,owner,future,history,candidate}=fixture();
+        const ctx={saved:[source,...future],cycles:[owner],history,drafts:{},inProgress:false};
+        const migration=reviewLinkedLegacyOptimization(source,candidate,ctx);
+        const migrated=migration.candidate,cycle=migration.cycleCandidate;
+        const copyContext={...ctx,saved:[migrated,...future],cycles:[cycle]};
+        const before=JSON.stringify(copyContext);
+        assert.equal(reviewFreshCycleRestartSource(cycle,copyContext,EXERCISES).migratedEntry,true);
+        const retained=name==='defective'?{[source.id]:[JSON.stringify([source.days[0].id,'seated-db-lat-raise'])]}:{};
+        const runGeneration=async(op,input)=>{
+            if(op==='program')return generateNextProgramForShell(input);
+            if(op==='convert_cycle')return convertProgramToNextCycleForShell(input);
+            throw new Error('Unexpected fresh migration generation operation: '+op);
+        };
+        const built=await generateFreshCycleRestartCandidate(cycle,copyContext,EXERCISES,retained,runGeneration,[],ids('migrated-restart-'+name));
+        const review=reviewFreshCycleRestart(cycle,built,copyContext,EXERCISES,retained);
+        const staged=stageFreshCycleRestart(review,cycle,copyContext,EXERCISES,retained);
+        assert.equal(staged.cycle.activeBlock,0);
+        assert.equal(staged.cycle.startedAt,null);
+        assert.equal(staged.cycle.optimizedCopyOf.sourceId,cycle.id);
+        assert.deepEqual(staged.cycle.blockMeta.map(x=>[x.phase,x.weeks]),cycle.blockMeta.map(x=>[x.phase,x.weeks]));
+        assert.equal(staged.blocks[0].config.weeks,10);
+        assert.ok(staged.blocks.every((p,i)=>p.id!==cycle.blockIds[i]&&p.cycleId===staged.cycle.id&&p.optimizedCopyOf.sourceId===cycle.blockIds[i]));
+        assert.ok(staged.blocks.every(p=>!p.nextEngine.legacyMeasuredHistory&&!p.layoutHistory));
+        assert.ok(review.reviews[0].loadReferences.length>0);
+        assert.equal(JSON.stringify(copyContext),before);
+        assert.throws(()=>stageFreshCycleRestart(review,cycle,{...copyContext,history:history.slice(1)},EXERCISES,retained));
+        assert.throws(()=>reviewFreshCycleRestartSource(cycle,{...copyContext,saved:[{...migrated,layoutHistory:[]},...future]},EXERCISES),/migration revision/);
+        if(name==='defective'){
+            const entry=staged.blocks[0];
+            for(let w=1;w<=10;w++){
+                const upper=shellDayForWeek(entry,entry.days[0],w),pull=shellDayForWeek(entry,entry.days[3],w);
+                assert.ok(upper.exercises.includes('seated-db-lat-raise')&&!upper.exercises.includes('cable-lat-raise'));
+                assert.ok(upper.exercises.indexOf('chest-row')<upper.exercises.indexOf('inc-curl'));
+                assert.ok(pull.exercises.includes('hammer')&&pull.exercises.at(-1)==='reverse-curl');
+                const cell=getNextShellCell(entry,pull,pull.exercises.indexOf('reverse-curl'),w);
+                assert.equal(cell.ownership.sets,'user');assert.equal(cell.sets,3);
+            }
+        }
+        console.log('PASS verified migrated custom cycle restart from Week 1, original measured history unchanged: '+name);
+    }
+}
+
 // Reproduce generator rotation changing day IDs even though the athlete's
 // available weekdays, goal, split, time and equipment have not changed.
 {

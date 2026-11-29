@@ -1450,10 +1450,11 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle};
     const reviewed=reviewCompatibleProgramOptimization({source:active,candidate:replacement,firstWeek:1,
         issuance,history:[],legacyExercises:EXERCISES});
-    const keepKey=JSON.stringify([edit.changedDay.id,edit.oldId]);
+    // auditedAccessoryEdit names the edited replacement oldId; newId is the original saved identity here.
+    const keepKey=JSON.stringify([edit.changedDay.id,edit.newId]);
     const retained=reviewCompatibleProgramOptimization({source:active,candidate:replacement,firstWeek:1,issuance,history:[],legacyExercises:EXERCISES,retainedExerciseKeys:[keepKey]});
     assert.deepEqual(retained.refresh.retainedExerciseKeys,[keepKey]);
-    assert.ok(retained.refresh.weeks.every(w=>w.after.sessions.some(d=>d.exercises.some(e=>e.shellDayId===edit.changedDay.id&&e.legacyId===edit.oldId))));
+    assert.ok(retained.refresh.weeks.every(w=>w.after.sessions.some(d=>d.exercises.some(e=>e.shellDayId===edit.changedDay.id&&e.legacyId===edit.newId))));
     assert.throws(()=>reviewCompatibleProgramOptimization({source:active,candidate:replacement,firstWeek:1,issuance,history:[],legacyExercises:EXERCISES,retainedExerciseKeys:['unknown']}),/selected exercise no longer belongs/);
     assert.equal(reviewed.staged.id,active.id);
     assert.equal(reviewed.staged.cycleId,active.cycleId);

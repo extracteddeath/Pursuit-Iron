@@ -1126,13 +1126,18 @@ export function reviewCompletedOptimizationCopy(source,candidate,context,legacyE
         generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),refresh,loadReferences};
 }
 
-export function optimizationRetentionOptions(program){
+export function optimizationRetentionOptions(program,history=[]){
     const generated=program.engineSource==='pursuit-next';
+    const wave=generated&&program.config?.endless&&endlessWaveBoundary(program,history);
+    const firstWeek=wave?1:nextSessionCursor(program,history).weekIndex;
+    const done=new Set(wave?[]:history.filter(h=>h.programId===program.id&&h.weekIndex===firstWeek).map(h=>h.dayId));
     return program.days.map(day=>{
-        const ids=new Set(day.exercises);
-        if(generated)for(let week=1;week<=weeksOf(program);week++)
-            for(const id of shellDayForWeek(program,day,week).exercises)if(id)ids.add(id);
-        return {id:day.id,label:day.label,exercises:[...ids].filter(Boolean).map(id=>({
+        const ids=new Set();
+        for(let week=firstWeek;week<=weeksOf(program);week++){
+            if(week===firstWeek&&done.has(day.id))continue;
+            for(const id of (generated?shellDayForWeek(program,day,week):day).exercises)if(id)ids.add(id);
+        }
+        return {id:day.id,label:day.label,exercises:[...ids].map(id=>({
             key:JSON.stringify([day.id,id]),name:EX_BY_ID[id]?.name||id}))};
-    });
+    }).filter(day=>day.exercises.length);
 }

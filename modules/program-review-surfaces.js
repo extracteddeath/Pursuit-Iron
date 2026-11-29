@@ -305,7 +305,7 @@ export function buildOptimizationScope(ids,{saved,legacyStore,cycles,history,leg
             const archived=!saved.some(s=>s.id===p.id),legacyCopy=p.engineSource!=='pursuit-next',completed=!archived&&completedOptimizationSource(p,{history,cycles});
             const completedCopy=completed&&ids?.length===1;
             const reason=completedCopy?completedOptimizationCopyBlockReason(p,legacyCopyContext()):completed?'Completed training is protected. Open this program individually to review an optimized copy.':legacyCopy?legacyOptimizationCopyBlockReason(p,legacyCopyContext()):optimizationBlockReason(p);
-            const retentionOptions=!reason&&!completedCopy&&(legacyCopy?linkedLegacyOptimization(p,legacyCopyContext()):p.nextEngine?.cycleTemplate?.preview!==true)?optimizationRetentionOptions(p):[];
+            const retentionOptions=!reason&&!completedCopy&&(legacyCopy?linkedLegacyOptimization(p,legacyCopyContext()):p.nextEngine?.cycleTemplate?.preview!==true)?optimizationRetentionOptions(p,history):[];
             return {id:p.id,name:p.name||'Untitled program',version:programmingVersionFor(p)??p.engineV??null,archived,legacyCopy,completedCopy,reason,retentionOptions,retainedExerciseKeys:[]};
         });
         const groups=cycles.filter(c=>!c.done&&Array.isArray(c.blockIds)&&(!ids||ids.length>1&&c.blockIds.every(id=>wanted.has(id))))

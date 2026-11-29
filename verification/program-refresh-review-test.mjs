@@ -314,6 +314,78 @@ assert.throws(()=>reconcileOptimizedForecastTransition({...forecastInput,history
 assert.throws(()=>reconcileOptimizedForecastTransition({...forecastInput,advanced:{...forecastInput.advanced,nextProgram:{...activated,config:{...activated.config,weeks:1}}}}),/calendar/);
 console.log('PASS measured transition retains manual forecast ownership, exact proposal and issued-block refusal');
 
+{
+    // Exercise the real measured transition, not a constructed replacement
+    // forecast. Use the actual staged program and its executable week roster.
+    const {advanceNextCycleForShell}=await import('../modules/next-engine/cycle-runtime-adapter.js');
+    const {shellDayForWeek,snapshotNextShellPrescription}=await import('../modules/next-engine/shell-projection.js');
+    const {EX_BY_ID,captureShellVolumeSnapshot}=await import('../modules/engine-api.js');
+    const stagedBlocks=wholeItems.map(item=>JSON.parse(JSON.stringify(item.staged)));
+    const current=stagedBlocks[0],forecast=stagedBlocks[1],owner=JSON.parse(JSON.stringify(built.cycle));
+    const observations=[];
+    const total=current.config.weeks+(current.config.deload?1:0);
+    const start=Date.now()-(total*7+1)*86400000;
+    for(let week=1;week<=total;week++)for(const authoredDay of current.days){
+        const day=shellDayForWeek(current,authoredDay,week);
+        const perf=Object.fromEntries(day.exercises.map((id,slot)=>{
+            const cell=getNextShellCell(current,day,slot,week);
+            const reps=Math.max(...String(cell.reps).match(/\d+/g).map(Number));
+            const rir=Math.min(10,Math.max(...String(cell.rir).match(/\d+/g).map(Number))+1);
+            const weight=100+5*week;
+            return [id,{weight,reps,prescription:snapshotNextShellPrescription(current,day,slot,EX_BY_ID[id],week),
+                sets:Array.from({length:cell.sets},(_,workingSetIndex)=>({w:weight,r:reps,rir,rirReported:true,done:true,workingSetIndex}))}];
+        }));
+        observations.push({id:'optimized-measured-'+observations.length,programId:current.id,dayId:day.id,
+            weekIndex:week,date:start+observations.length*86400000,unit:'lb',perf});
+    }
+    const before=JSON.stringify({owner,stagedBlocks,observations});
+    const actual=advanceNextCycleForShell({cycle:owner,activeProgram:current,history:observations,
+        legacyExercises:EXERCISES,makeId:ids('optimized-measured-transition')});
+    assert.equal(actual.analysis.readyForNextBlock,true);
+    assert.equal(actual.insertedRecovery,false,'Productive completed exposures should reach the next planned block');
+    assert.equal(actual.replaceProgramId,forecast.id);
+    assert.equal(actual.nextProgram.id,forecast.id);
+    const proposal=reconcileOptimizedForecastTransition({cycle:owner,saved:stagedBlocks,history:observations,advanced:actual,legacyExercises:EXERCISES});
+    assert.equal(proposal.cycle.activeBlock,1);
+    assert.equal(proposal.nextProgram.nextEngine.cycleTemplate.preview,false);
+    assert.equal(proposal.cycle.blockMeta[1].preview,false);
+    assert.equal(proposal.analysis.workoutCount,observations.length);
+    assert.equal(JSON.stringify({owner,stagedBlocks,observations}),before);
+    // Find a genuinely shared canonical weekday/exercise, then demonstrate
+    // that an explicit forecast lock survives the real measured proposal.
+    let protectedProof=false;
+    const oldSnap=captureShellVolumeSnapshot(forecast,1,EXERCISES);
+    const newSnap=captureShellVolumeSnapshot(actual.nextProgram,1,EXERCISES);
+    outer:for(const oldSession of oldSnap.sessions){
+        const newSession=newSnap.sessions.find(d=>d.day===oldSession.day);
+        if(!newSession)continue;
+        for(const ex of oldSession.exercises){
+            const match=newSession.exercises.find(e=>e.exerciseId===ex.exerciseId&&e.shellId===ex.shellId);
+            if(!match)continue;
+            const key=ex.shellDayId+':'+ex.shellSlot;
+            const desired=match.prescription.restSeconds;
+            const locked=structuredClone(forecast);
+            locked.overrides[key]=markUserPrescriptionOverride(locked.overrides[key],'rest',desired);
+            const saved=stagedBlocks.map(p=>p.id===locked.id?locked:p);
+            let reviewed;
+            try{reviewed=reconcileOptimizedForecastTransition({cycle:owner,saved,history:observations,advanced:actual,legacyExercises:EXERCISES});}
+            catch(err){if(!/protected forecast|training audit|manually customized|calendar|varies by week/.test(String(err.message)))throw err;continue;}
+            const targetDay=reviewed.nextProgram.days.find(d=>d.id===match.shellDayId);
+            for(let week=1;week<=locked.config.weeks;week++){
+                const cell=getNextShellCell(reviewed.nextProgram,targetDay,match.shellSlot,week);
+                assert.equal(cell.rest,desired);
+                assert.equal(cell.ownership.rest,'user');
+            }
+            protectedProof=true;break outer;
+        }
+    }
+    assert.ok(protectedProof,'Actual measured transition must retain a compatible explicit forecast target');
+    assert.throws(()=>reconcileOptimizedForecastTransition({cycle:owner,saved:stagedBlocks,
+        history:[...observations,{programId:forecast.id}],advanced:actual,legacyExercises:EXERCISES}),/no longer an unissued/);
+    console.log('PASS actual optimized Auto Coach measured transition, compatible manual ownership and issued forecast refusal');
+}
+
+
 
 
 

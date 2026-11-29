@@ -131,9 +131,16 @@ const knownSourceHistory=(source,history)=>{
         !['lb','kg'].includes(h.unit)||!Number.isInteger(h.weekIndex)||h.weekIndex<1||h.weekIndex>total))return null;
     return normalized.entries;
 };
-export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],drafts={},inProgress=false}={}){
-    if(!source?.id || source.engineSource==='pursuit-next' || source.cycleId || source.quick || source.config?.endless)
-        return 'This plan needs a different protected migration.';
+export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],drafts={},cycles=[],inProgress=false}={}){
+    if(!source?.id)return 'The saved program is unavailable.';
+    if(source.engineSource==='pursuit-next')return 'Use the current-engine optimization review.';
+    if(source.quick)return 'This is a freestyle routine. Routine-specific optimization is not yet supported.';
+    if(source.config?.endless)return 'This older continuous plan needs a chronological migration; its workout waves are protected.';
+    if(source.cycleId){
+        const owner=cycles.find(c=>c.id===source.cycleId);
+        if(!owner||!Number.isInteger(source.cycleIndex)||owner.blockIds?.[source.cycleIndex]!==source.id)
+            return 'The original cycle and block identity cannot be verified. No changes have been made.';
+    }
     if(inProgress) return 'Finish or discard the workout in progress first.';
     if(drafts[source.id]) return 'Save or discard the original draft first.';
     if(saved.some(p=>p.optimizedCopyOf?.sourceId===source.id)) return 'An optimized copy already exists in your library.';
@@ -286,8 +293,11 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
     const copy={...protectedCopy,name:(source.name||'Program')+' · Optimized copy',
         folder:source.folder,description:source.description,
         optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??source.engineV??null,targetVersion:candidate.engineSourceVersion??null}};
+    // A linked legacy block can be reused only as an independent copy. Its
+    // owner, calendar and original records must not be changed.
+    delete copy.cycleId;delete copy.cycleIndex;delete copy.blockLabel;
     const loadReferences=linkReviewedStartingReferences(source,copy,context.history);
-    return {sourceEvidence:programReviewKey(source),historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
+    return {sourceEvidence:programReviewKey(source),ownerEvidence:programReviewKey(context.cycles?.find(c=>c.id===source.cycleId)??null),historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
         generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),loadReferences};
 }
 
@@ -297,6 +307,7 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
 // normal program identity/revision and calendar authorities.
 export function reviewAuthoredOptimizationContinuation(source,candidate,context){
     if(!source?.id)throw new Error('A saved routine with reconstructible prescriptions is required.');
+    if(source.cycleId)throw new Error('This linked block is protected; review an independent upgraded copy instead.');
     const authored=source.custom===true;
     const entries=knownSourceHistory(source,context.history);
     if(!entries?.length)throw new Error('A started routine with verified workout history is required.');

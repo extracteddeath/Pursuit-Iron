@@ -1042,3 +1042,25 @@ assert.equal(replay.workouts.length,1);
 assert.ok(replay.workouts[0].performedSets.some(r=>r.exerciseId===expandedReceipt.slots.at(-1).prescription.exerciseId));
 assert.equal(nextWorkoutSuggestionForShell(contracted,[entry],EXERCISES,resizeDay,oldLength,3,'lb')?.last,entry.perf[resizeAdded]);
 console.log('PASS audited variable-length application, partial-week preservation, cold expansion, contraction and historical receipt/load replay');
+
+// Linked older authored blocks can be reused without silently changing the
+// original owner, issued schedule, manual prescriptions or historical facts.
+{
+    const linked={...structuredClone(customSource),cycleId:'legacy-owner',cycleIndex:0};
+    const owner={id:'legacy-owner',activeBlock:0,blockIds:[linked.id],done:false};
+    const context={...customContext,saved:[linked],cycles:[owner]};
+    assert.equal(legacyOptimizationCopyBlockReason(linked,context),'');
+    const before=JSON.stringify({linked,owner,history:context.history});
+    const reviewed=reviewLegacyOptimizationCopy(linked,{...structuredClone(customCandidate),id:'linked-custom-copy'},context);
+    assert.equal(reviewed.candidate.cycleId,undefined);
+    assert.equal(reviewed.candidate.cycleIndex,undefined);
+    assert.equal(reviewed.candidate.optimizedCopyOf.sourceId,linked.id);
+    assert.equal(reviewed.ownerEvidence,JSON.stringify(owner));
+    assert.deepEqual(reviewed.candidate.days.map(d=>d.exercises),linked.days.map(d=>d.exercises));
+    assert.equal(JSON.stringify({linked,owner,history:context.history}),before);
+    assert.match(legacyOptimizationCopyBlockReason(linked,{...context,cycles:[]}),/cycle and block identity/);
+    assert.match(legacyOptimizationCopyBlockReason({...linked,cycleIndex:1},context),/cycle and block identity/);
+    const {reviewAuthoredOptimizationContinuation}=await import('../modules/program-review.js');
+    assert.throws(()=>reviewAuthoredOptimizationContinuation(linked,customCandidate,context),/linked block is protected/);
+    console.log('PASS legacy linked authored block reviewed as independent protected copy');
+}

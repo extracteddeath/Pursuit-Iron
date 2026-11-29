@@ -737,7 +737,6 @@ try{
  assert.equal(legacyAfter.cycles[0].blockMeta[0].weeks,10);
  assert.equal(legacyAfter.cycles[0].nextEngineCycle.plannedBlocks[0].weeks,10);
  assert.equal(legacyMigrated.nextEngine.legacyMeasuredHistory.occurrences.length,41);
- const {shellDayForWeek}=await import('../modules/next-engine/shell-projection.js');
  const upper=legacyFixture.source.days[0],pull=legacyFixture.source.days[3];
  assert.deepEqual(shellDayForWeek(legacyMigrated,upper,9).exercises,upper.exercises);
  const repairedPull=shellDayForWeek(legacyMigrated,pull,9);

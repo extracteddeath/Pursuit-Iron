@@ -73,7 +73,7 @@ export function compareProgramRefresh({ source, candidate, sourceWeek, candidate
     const after = reviewWeek(candidate, candidateWeek, legacyExercises);
     const old = new Map(before.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
     const next = new Map(after.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
-    const fields = ['legacyId','sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile'];
+    const fields = ['slot','legacyId','sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile'];
     const changes = [];
     for (const [key, ex] of old) {
         const newer = next.get(key);
@@ -85,7 +85,26 @@ export function compareProgramRefresh({ source, candidate, sourceWeek, candidate
         }
     }
     for (const [key, ex] of next) if (!old.has(key)) changes.push({ kind: 'added', before: null, after: ex, affectsUserOwned: false });
-    return { sourceId: source.id, candidateId: candidate.id, before, after, changes,
+    const regionChanges = [...new Set([...Object.keys(before.regions), ...Object.keys(after.regions)])]
+        .map(region => ({region, before:before.regions[region] ?? 0, after:after.regions[region] ?? 0}))
+        .filter(row => Math.abs(row.before-row.after)>1e-6);
+    const exposures = view => {
+        const result=new Map();
+        for(const day of view.sessions){
+            const distinct=new Map(day.exercises.map(ex=>[ex.exerciseId,ex.name]));
+            for(const [id,name] of distinct){
+                const row=result.get(id) ?? {name,days:0};
+                result.set(id,{...row,days:row.days+1});
+            }
+        }
+        return result;
+    };
+    const a=exposures(before),b=exposures(after);
+    const frequencyChanges=[...new Set([...a.keys(),...b.keys()])].map(exerciseId=>({
+        exerciseId,name:(b.get(exerciseId)??a.get(exerciseId)).name,
+        before:a.get(exerciseId)?.days??0,after:b.get(exerciseId)?.days??0
+    })).filter(row=>row.before!==row.after);
+    return { sourceId: source.id, candidateId: candidate.id, before, after, changes, regionChanges, frequencyChanges,
         changesUserOwnedFields: changes.some(c => c.affectsUserOwned), reviewOnly: true };
 }
 
@@ -114,6 +133,19 @@ const cellsByIdentity = view => new Map(view.sessions.flatMap(day => day.exercis
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 const executableDay = ({label,...day}) => day;
 const executableWeek = ({sessions,...week}) => ({...week,sessions:sessions.map(executableDay)});
+
+// A version-only upgrade is meaningful even when all visible prescriptions match.
+// Do not equate an unavailable/failed stage or an unknown version with a no-op.
+export function programmingVersionFor(program) {
+    return program?.programmingRefresh?.targetVersion ?? program?.engineSourceVersion ?? program?.nextEngine?.program?.engineVersion ?? null;
+}
+export function isRemainingRefreshNoop(source, refresh, staged) {
+    const version=refresh?.candidate?.engineSourceVersion ?? refresh?.candidate?.nextEngine?.program?.engineVersion ?? null;
+    return !!staged && staged.id===source?.id && version!=null && version===programmingVersionFor(source) &&
+        Array.isArray(refresh?.weeks) && refresh.weeks.length>0 &&
+        refresh.weeks.every(w=>w.changes.length===0 && same(w.before,w.after));
+}
+
 
 function protectedDayIds(issuance, week) {
     return new Set((issuance.issuedSessions ?? []).filter(s=>s.weekIndex===week).map(s=>s.dayId));

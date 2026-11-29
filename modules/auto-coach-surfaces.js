@@ -28,7 +28,7 @@ export function AutoCoachRoundPreferences({cycle,onClose,onSave,StepBody}) {
         _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack",disabled:busy,children:[
             _jsx("legend",{children:"Next-round preferences"}),
             _jsx("h3",{children:"Training direction"}),
-            field("Training goal",settings.goal,[["hypertrophy","Hypertrophy"],["strength","Strength"],["both","Strength and size"]],goal=>set({goal})),
+            _jsx("div",{role:"group","aria-label":"Training goal",className:"wpb-ui-stack",children:[["hypertrophy","Hypertrophy"],["strength","Strength"],["both","Strength and size"]].map(([goal,label])=>_jsx(UiChoice,{kind:"filter",selected:settings.goal===goal,onClick:()=>set({goal}),children:label},goal))}),
             _jsx("h3",{children:"Availability and schedule"}),
             field("Days per week",settings.days,[2,3,4,5,6].map(n=>[n,String(n)]),v=>{const days=Number(v);set({days,split:settings.split==="auto"||splitSupportsTrainingDays(settings.split,days)?settings.split:"auto"});}),
             field("Weekly split",settings.split,[["auto","Coach selects"],...availableSplits.map(([id,row])=>[id,row.name])],split=>set({split})),

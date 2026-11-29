@@ -216,6 +216,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
     const groups=[...new Set(scope.items.filter(i=>i.groupBlocked).map(i=>i.reason))];
     const selectedPlans=scope.selectionUnits?new Set(scope.selectionUnits.filter(u=>scope.selectedUnitIds.includes(u.key)).flatMap(u=>u.ids)):null;
     const retentionItems=scope.items.filter(i=>i.retentionOptions?.length&&(!selectedPlans||selectedPlans.has(i.id))&&!i.excluded);
+    const retentionCount=retentionItems.filter(item=>!item.reason).reduce((sum,item)=>sum+item.retainedExerciseKeys.length,0);
     return _jsx(SessionChoiceDialog,{
         title:"Optimize programming",
         dismissible:!scope.saving&&scope.phase!=="preparing",
@@ -237,18 +238,19 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                 _jsx("h3",{children:"Review scope"}),
                 _jsx("p",{children:scope.items.length===1?"One saved program":`${scope.items.length} saved programs`}),
                 !!scope.groups?.length&&_jsx("p",{className:"wpb-type-support-muted",children:`${scope.groups.length} linked ${scope.groups.length===1?"cycle":"cycles"}: current and upcoming blocks are reviewed and applied together or left unchanged.`}),
-                _jsx("p",{className:"wpb-type-support-muted",children:"Completed programs can be reviewed individually for a separate copy, not rewritten. Unavailable programs are excluded."}),
+                _jsx("p",{className:"wpb-type-support-muted",children:"An active program is optimized only from its next uncompleted workout. Completed weeks keep their original prescriptions. To train an optimized completed program from Week 1, review it individually for a separate copy. Unavailable programs are excluded."}),
                 scope.selectionUnits?.length>0&&_jsxs("fieldset",{className:"wpb-ui-stack",children:[
                     _jsx("legend",{children:"Choose plans to review"}),
                     _jsx("p",{className:"wpb-type-support-muted",children:"All eligible plans are selected initially. Each active cycle is one choice."}),
                     ...scope.selectionUnits.map(unit=>_jsx(UiChoice,{kind:"filter",selected:scope.selectedUnitIds.includes(unit.key),"aria-label":`Include ${unit.label}${unit.cycle?" (entire cycle)":""}`,onClick:()=>onSelection(unit.key),children:unit.cycle?`${unit.label} · ${unit.ids.length} blocks`:unit.label},unit.key))
                 ]})
             ]}),
+            scope.phase==="choose"&&retentionItems.some(i=>!i.reason)&&_jsx(UiStatus,{role:"status",children:retentionCount?`${retentionCount} exercise ${retentionCount===1?"choice":"choices"} selected to keep`:"Optional · choose exercises you want to keep"}),
             scope.phase==="choose"&&retentionItems.filter(i=>!i.reason).map(item=>_jsxs("details",{className:"wpb-save-review-details",children:[
                 _jsx(UiSummary,{children:`Keep exercises · ${item.name} · ${item.retainedExerciseKeys.length} selected`}),
                 _jsx("p",{className:"wpb-type-support-muted",children:"Optional: keep selected exercises in this block's remaining workouts. Sets and reps may still improve. If your choices cannot pass the training audit, no upgrade will be applied."}),
                 ...item.retentionOptions.map(day=>_jsxs("details",{className:"wpb-save-review-details",children:[
-                    _jsx(UiSummary,{children:day.label}),
+                    _jsx(UiSummary,{"data-retention-day":day.id,children:`${day.label} · ${day.exercises.filter(ex=>item.retainedExerciseKeys.includes(ex.key)).length}/${day.exercises.length} kept`}),
                     _jsx("div",{className:"wpb-ui-stack",children:day.exercises.map(ex=>_jsx(UiChoice,{kind:"filter",selected:item.retainedExerciseKeys.includes(ex.key),"aria-label":`Keep ${ex.name} on ${day.label}`,onClick:()=>onRetention(item.id,ex.key),children:ex.name},ex.key))})
                 ]},day.id))
             ]},item.id)),

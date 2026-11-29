@@ -719,14 +719,16 @@ try{
  };
  await clickLabel('Optimize cycle');
  await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());
- await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.trim()==='Upper').click());
+ await page.evaluate(()=>[...document.querySelectorAll('summary[data-retention-day]')].find(s=>s.textContent.startsWith('Upper ·')).click());
  await page.locator('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]').click();
+ await page.waitForFunction(()=>document.body.innerText.includes("1 exercise choice selected to keep")&&[...document.querySelectorAll("summary[data-retention-day]")].some(s=>/^Upper · 1\//.test(s.textContent)));
+ assert.equal(await page.$eval('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]',el=>el.getAttribute("aria-pressed")),"true");
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>document.body.innerText.includes('Kept by your choice: Upper · Seated Dumbbell Lateral Raise'),{timeout:120000});
  await clickLabel('Change exercises to keep');
  await page.waitForFunction(()=>document.body.innerText.includes('1 selected'));
  await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());
- await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.trim()==='Upper').click());
+ await page.evaluate(()=>[...document.querySelectorAll('summary[data-retention-day]')].find(s=>s.textContent.startsWith('Upper ·')).click());
  await page.locator('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]').click();
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>document.body.innerText.includes('Continues the same custom cycle block')&&[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});

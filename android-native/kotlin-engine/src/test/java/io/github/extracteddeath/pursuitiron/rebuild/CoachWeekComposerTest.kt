@@ -335,6 +335,29 @@ class CoachWeekComposerTest {
         assertTrue(result.explanations.isNotEmpty())
     }
 
+    @Test fun requiredSurplusDoesNotFreezeProductiveWorkForOtherMuscles() {
+        val press=chestOption.copy(minimumSetsPerVisit=4,
+            maximumSetsPerVisit=4,requiredVisits=1,maximumVisits=1)
+        val row=backOption.copy(maximumVisits=1)
+        val leg=legOption.copy(minimumSetsPerVisit=2,
+            maximumSetsPerVisit=2,maximumVisits=1)
+        val request=base(exerciseOptions=listOf(press,row,leg),
+            schedule=days(calendar=listOf(0,2,4),min=30,max=60,
+                overhead=300),patterns=1,
+            bands=bounds(dose(chest,"2","2","5",1),
+                dose(lats,"2","4","5",1),dose(quads,"2","2","2",1)))
+        val authored=listOf(
+            ComposerVisit(0,press.exerciseId,press.pattern,4),
+            ComposerVisit(1,row.exerciseId,row.pattern,2),
+            ComposerVisit(2,leg.exerciseId,leg.pattern,2))
+        val result=CoachWeekComposer.rebalanceForReview(request,authored,
+            ComposerRepairPermissions(mayAdjustSets=true))
+        assertEquals(4,result.single{it.exerciseId==press.exerciseId}.sets)
+        assertEquals(4,result.single{it.exerciseId==row.exerciseId}.sets)
+        assertEquals(2,result.single{it.exerciseId==leg.exerciseId}.sets)
+        assertEquals(8,authored.sumOf{it.sets})
+    }
+
     @Test fun noJunkSetsAreAddedPastMavToFakeLongSession() {
         val schedule=days(min=75,max=90,overhead=300)
         val request=base(schedule=schedule,
@@ -920,6 +943,93 @@ class CoachWeekComposerTest {
             result.searchEvidence.conclusion==
                 ComposerSearchConclusion.SEARCH_BUDGET_REACHED)
         assertTrue(result.explanations.any {it.contains("may exist")})
+    }
+
+
+    @Test fun consolidateShortCurlVisitsWithoutMergingMuscleIdentities() {
+        val curl=option("curl",TrainingMuscle.BICEPS,ComposerPattern.ISOLATION,
+            gap=1).copy(role=ComposerRole.ACCESSORY)
+        val hammer=option("hammer",TrainingMuscle.BRACHIALIS,ComposerPattern.ISOLATION,
+            gap=1).copy(role=ComposerRole.ACCESSORY)
+        val press=chestOption.copy(requiredVisits=1,maximumVisits=1)
+        val row=backOption.copy(requiredVisits=1,maximumVisits=1)
+        val squat=legOption.copy(requiredVisits=1,maximumVisits=1)
+        val request=base(exerciseOptions=listOf(curl,hammer,press,row,squat),
+            bands=bounds(dose(chest,"2","2","2",1),dose(lats,"2","2","2",1),
+                dose(quads,"2","2","2",1),
+                dose(TrainingMuscle.BICEPS,"4","4","4",1),
+                dose(TrainingMuscle.BRACHIALIS,"4","4","4",1)),
+            schedule=days(listOf(0,2,4),min=1,max=90),
+            patterns=1,maxPerDay=4).copy(preferConsolidatedAccessories=true)
+        val seed=listOf(
+            ComposerVisit(0,press.exerciseId,press.pattern,2),
+            ComposerVisit(1,row.exerciseId,row.pattern,2),
+            ComposerVisit(2,squat.exerciseId,squat.pattern,2),
+            ComposerVisit(0,curl.exerciseId,curl.pattern,2),
+            ComposerVisit(1,curl.exerciseId,curl.pattern,2),
+            ComposerVisit(0,hammer.exerciseId,hammer.pattern,2),
+            ComposerVisit(1,hammer.exerciseId,hammer.pattern,2))
+        val permission=ComposerRepairPermissions.GENERATED_DRAFT
+        val result=CoachWeekComposer.rebalanceForReview(request,seed,permission)
+        val arms=result.filter{it.exerciseId in setOf("curl","hammer")}
+        assertEquals(2,arms.size)
+        assertEquals(setOf("curl","hammer"),arms.map{it.exerciseId}.toSet())
+        assertTrue(arms.all{it.sets==4})
+        assertEquals(2,arms.map{it.dayIndex}.distinct().size)
+        assertEquals(seed.sumOf{it.sets},result.sumOf{it.sets})
+        assertEquals(seed,CoachWeekComposer.rebalanceForReview(request,seed))
+        val protected=request.copy(bounds=request.bounds.map{
+            if(it.muscle==TrainingMuscle.BICEPS)
+                it.copy(minimumDirectDays=2) else it})
+        val retained=CoachWeekComposer.rebalanceForReview(protected,seed,permission)
+        assertEquals(2,retained.count{it.exerciseId=="curl"})
+        val pinned=request.copy(exercises=request.exercises.map{
+            if(it.exerciseId=="hammer")it.copy(requiredVisits=2) else it})
+        assertEquals(2,CoachWeekComposer.rebalanceForReview(pinned,seed,permission)
+            .count{it.exerciseId=="hammer"})
+        val capped=request.copy(exercises=request.exercises.map{
+            if(it.exerciseId=="hammer")it.copy(maximumSetsPerVisit=3) else it})
+        assertEquals(2,CoachWeekComposer.rebalanceForReview(capped,seed,permission)
+            .count{it.exerciseId=="hammer"})
+        assertEquals(4,CoachWeekComposer.rebalanceForReview(
+            request.copy(preferConsolidatedAccessories=false),seed,permission)
+            .count{it.exerciseId in setOf("curl","hammer")})
+    }
+
+
+    @Test fun lowerDayPermissionAllowsIsolatedTricepsButNotUpperCompoundReplacement() {
+        val upper=setOf(ComposerFocus.UPPER,ComposerFocus.FULL_BODY)
+        val lower=setOf(ComposerFocus.LOWER,ComposerFocus.FULL_BODY)
+        val press=option("press",chest,ComposerPattern.HORIZONTAL_PRESS,
+            focus=upper,required=2,visits=2,gap=1).copy(role=ComposerRole.PRIMARY)
+        val squat=option("squat",quads,ComposerPattern.SQUAT,
+            focus=lower,required=2,visits=2,gap=1).copy(role=ComposerRole.PRIMARY)
+        val extension=option("extension",TrainingMuscle.TRICEPS,
+            ComposerPattern.ISOLATION,focus=upper,required=3,visits=3,gap=1)
+            .copy(role=ComposerRole.ACCESSORY)
+        val compound=option("close-grip-press",TrainingMuscle.TRICEPS,
+            ComposerPattern.HORIZONTAL_PRESS,focus=upper,gap=1)
+            .copy(role=ComposerRole.SECONDARY)
+        val schedule=days(listOf(0,1,3,4),
+            listOf(ComposerFocus.UPPER,ComposerFocus.LOWER,
+                ComposerFocus.UPPER,ComposerFocus.LOWER),min=1,max=90)
+        val request=base(exerciseOptions=listOf(press,squat,extension,compound),
+            bands=bounds(dose(chest,"4","4","4",2),dose(quads,"4","4","4",2),
+                dose(TrainingMuscle.TRICEPS,"6","6","6",3)),
+            schedule=schedule,split=ComposerSplit.UPPER_LOWER,
+            patterns=1,maxPerDay=2)
+        val allowed=CoachWeekComposer.compose(request.copy(allowDirectTricepsOnLower=true))
+        assertEquals(ComposerStatus.FEASIBLE_DRAFT_FOR_REVIEW,allowed.status)
+        assertEquals(3,allowed.visits.count{it.exerciseId=="extension"})
+        val lowerVisits=allowed.visits.filter{it.dayIndex in setOf(1,3)}
+        assertTrue(lowerVisits.any{it.exerciseId=="extension"})
+        assertTrue(lowerVisits.none{it.exerciseId=="close-grip-press"})
+        for(day in setOf(1,3))
+            assertTrue(lowerVisits.any{it.dayIndex==day && it.exerciseId=="squat"})
+        val denied=CoachWeekComposer.compose(request.copy(allowDirectTricepsOnLower=false))
+        assertEquals(ComposerStatus.CONSTRAINTS_UNRESOLVED,denied.status)
+        assertTrue(denied.visits.none{it.dayIndex in setOf(1,3) &&
+            it.exerciseId in setOf("extension","close-grip-press")})
     }
 
 }

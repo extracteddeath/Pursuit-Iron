@@ -93,7 +93,9 @@ data class ComposerRequest(
     val allowDirectTricepsOnLower:Boolean=true,
     /** Empty preserves historical composition. New prescriptions supply
      * their actual per-visit warmups and working-set/rest durations. */
-    val visitTimings:List<ComposerVisitTiming> = emptyList()
+    val visitTimings:List<ComposerVisitTiming> = emptyList(),
+    /** Opt-in for new generation policies; archived policy replay stays unchanged. */
+    val preferConsolidatedAccessories:Boolean=false
 )
 data class ComposerVisit(val dayIndex:Int,val exerciseId:String,
     val pattern:ComposerPattern,val sets:Int)
@@ -305,9 +307,45 @@ object CoachWeekComposer {
         option.credits.any {it.muscle==TrainingMuscle.TRICEPS &&
             it.role==MuscleCreditRole.DIRECT}
 
+    private fun lowerFocus(focus:ComposerFocus)=
+        focus==ComposerFocus.LOWER || focus==ComposerFocus.LEGS
+
+    // Permission is not a change to stable catalog identity. Only isolated,
+    // triceps-only direct work may spill into a normally incompatible leg day.
+    private fun supplementalTriceps(option:ComposerExerciseOption,
+        focus:ComposerFocus,request:ComposerRequest):Boolean =
+        request.allowDirectTricepsOnLower && lowerFocus(focus) &&
+            focus !in option.allowedFocus &&
+            option.role==ComposerRole.ACCESSORY &&
+            option.pattern==ComposerPattern.ISOLATION && directTriceps(option) &&
+            option.credits.none {it.role==MuscleCreditRole.DIRECT &&
+                it.muscle!=TrainingMuscle.TRICEPS}
+
+    private fun focusCompatible(option:ComposerExerciseOption,
+        focus:ComposerFocus,request:ComposerRequest):Boolean =
+        !(lowerFocus(focus) && !request.allowDirectTricepsOnLower &&
+            directTriceps(option)) &&
+            (focus in option.allowedFocus || supplementalTriceps(option,focus,request))
+
+    // Supplemental work cannot become the sole reason a leg day is occupied.
+    private fun supplementalDaysHaveLegWork(request:ComposerRequest,
+        visits:List<ComposerVisit>,options:Map<String,ComposerExerciseOption>):Boolean =
+        request.days.indices.all {day ->
+            val focus=request.days[day].focus
+            val dayOptions=visits.filter {it.dayIndex==day}
+                .map {options.getValue(it.exerciseId)}
+            dayOptions.none {supplementalTriceps(it,focus,request)} ||
+                dayOptions.any {focus in it.allowedFocus &&
+                    !directTriceps(it) && it.credits.any {credit ->
+                        credit.role==MuscleCreditRole.DIRECT &&
+                        credit.muscle in setOf(TrainingMuscle.QUADS,
+                            TrainingMuscle.HAMSTRINGS,TrainingMuscle.GLUTES)
+                    }}
+        }
+
     private fun mayStart(option:ComposerExerciseOption,dayIndex:Int,
         request:ComposerRequest,visits:List<ComposerVisit>):Boolean {
-        if(request.days[dayIndex].focus !in option.allowedFocus)return false
+        if(!focusCompatible(option,request.days[dayIndex].focus,request))return false
         // A visit is unique by exercise AND training day. Replacement and
         // relocation searches must not create duplicate stable set keys.
         if(visits.any {it.exerciseId==option.exerciseId &&
@@ -315,11 +353,6 @@ object CoachWeekComposer {
         if(visits.count {it.exerciseId==option.exerciseId}>=option.maximumVisits)return false
         if(visits.count {it.dayIndex==dayIndex}>=
             request.maximumDifferentExercisesPerDay)return false
-        // Reject before scoring, not after an infeasible week is built.
-        if(request.days[dayIndex].focus in setOf(
-                ComposerFocus.LOWER,ComposerFocus.LEGS) &&
-            !request.allowDirectTricepsOnLower && directTriceps(option))
-            return false
         val barbellCap=request.maximumBarbellExercisesPerDay
         if(barbellCap!=null && isBarbell(option) &&
             visits.count {existing ->
@@ -369,7 +402,9 @@ object CoachWeekComposer {
         val soft:Long,
         /** Tie-break only: never compete with dose, time or training priority. */
         val sameStationCrowding:Int,
-        val cableSmithVisits:Int
+        val cableSmithVisits:Int,
+        val accessoryVisits:Int,
+        val accessorySetClustering:Int
     ):Comparable<Cost> {
         val hardSatisfied:Boolean get()=missingPrimaryDays==0 &&
             missingRequiredVisits==0 && emptyScheduledDays==0 &&
@@ -378,7 +413,7 @@ object CoachWeekComposer {
             {it.missingPrimaryDays},{it.missingRequiredVisits},
             {it.emptyScheduledDays},{it.missingDirectMuscleDays},
             {it.mevDeficitThousandths},{it.soft},
-            {it.sameStationCrowding},{it.cableSmithVisits})
+            {it.accessoryVisits},{it.accessorySetClustering},{it.sameStationCrowding},{it.cableSmithVisits})
     }
     private fun unmetPrimaryDays(request:ComposerRequest,
         visits:List<ComposerVisit>):Set<Int> =
@@ -463,7 +498,16 @@ object CoachWeekComposer {
         return Cost(missingPrimary,missingPinned,emptyDays,missingDirect,
             mevGap,mavGap*2L+short*180L+long*250L+
                 patternGap*400L+visits.sumOf {it.sets}*100L-priority*6L,
-            crowding,stationVisits.size)
+            crowding,stationVisits.size,
+            if(request.preferConsolidatedAccessories)visits.count {
+                options.getValue(it.exerciseId).role==ComposerRole.ACCESSORY
+            } else 0,
+            if(request.preferConsolidatedAccessories)visits.filter {
+                options.getValue(it.exerciseId).role==ComposerRole.ACCESSORY
+            }.groupBy {it.dayIndex}.values.sumOf {day ->
+                val sets=day.sumOf {it.sets}
+                sets*sets
+            } else 0)
     }
     /**
      * One candidate safety policy for BOTH initial generation and local
@@ -474,7 +518,10 @@ object CoachWeekComposer {
     private fun withinCandidateLimits(
         request:ComposerRequest,
         current:Cost,
-        candidate:WeeklyDoseFeasibilityReport
+        baseline:WeeklyDoseFeasibilityReport,
+        candidate:WeeklyDoseFeasibilityReport,
+        baselineWorkingSets:Int,
+        candidateWorkingSets:Int
     ):Boolean {
         if(candidate.muscles.values.any {
             it.finding==DoseFinding.ABOVE_MRV
@@ -482,10 +529,23 @@ object CoachWeekComposer {
         if(candidate.sessions.any {
             it.finding==TimeWindowFinding.ABOVE_USER_HARD_LIMIT
         })return false
-        if(current.hardSatisfied && candidate.muscles.values.any { finding ->
-            finding.effectiveWorkingSets >
-                request.bounds.first {it.muscle==finding.muscle}.mav
-        })return false
+        if(current.hardSatisfied) {
+            // Required main lifts or authored visits may already put one
+            // muscle above MAV. Do not freeze useful work for other muscles,
+            // but never increase that existing surplus merely to fill time.
+            if(candidate.muscles.values.any { finding ->
+                val preferred=request.bounds.first {it.muscle==finding.muscle}.mav
+                val before=baseline.muscles.getValue(finding.muscle).effectiveWorkingSets
+                finding.effectiveWorkingSets>maxOf(preferred,before)
+            })return false
+            if(candidateWorkingSets>baselineWorkingSets) {
+                val beforeGap=baseline.muscles.values.fold(zero) {n,m->n+m.gapToMav}
+                val afterGap=candidate.muscles.values.fold(zero) {n,m->n+m.gapToMav}
+                // Extra sets must actually address a preferred-dose gap.
+                // Equal-work relocations/swaps can still improve time or spacing.
+                if(afterGap>=beforeGap)return false
+            }
+        }
         return true
     }
 
@@ -502,7 +562,7 @@ object CoachWeekComposer {
         eligible:List<ComposerExerciseOption>
     ):List<String> {
         val viable=eligible.filter {option ->
-            request.days.any {it.focus in option.allowedFocus}
+            request.days.any {focusCompatible(option,it.focus,request)}
         }
         val ids=viable.map {it.exerciseId}.toSet()
         val conflicts=mutableListOf<String>()
@@ -541,7 +601,7 @@ object CoachWeekComposer {
                 val direct=useful.filter {it.second.role==MuscleCreditRole.DIRECT}
                 val visitCeiling=direct.sumOf {it.first.maximumVisits}
                 val eligibleDays=request.days.count {day ->
-                    direct.any {day.focus in it.first.allowedFocus}
+                    direct.any {focusCompatible(it.first,day.focus,request)}
                 }
                 if(minOf(visitCeiling,eligibleDays)<bound.minimumDirectDays)
                     conflicts+="${bound.muscle} direct-day frequency exceeds verified placement capacity."
@@ -591,6 +651,7 @@ object CoachWeekComposer {
             fun consider(trial:List<ComposerVisit>) {
                 if(evaluated>=MAX_REPAIR_EVALUATIONS_PER_PASS)return
                 evaluated++
+                if(!supplementalDaysHaveLegWork(request,trial,options))return
                 // Hard athlete-owned promises are not interchangeable
                 // numeric penalties. Never sacrifice any previously
                 // scheduled pin or named main lift to improve another goal.
@@ -623,7 +684,8 @@ object CoachWeekComposer {
                         check.sessions[before.dayIndex].finding!=
                             TimeWindowFinding.WITHIN_PREFERENCE
                 })return
-                if(!withinCandidateLimits(request,current,check))return
+                if(!withinCandidateLimits(request,current,audit,check,
+                    chosen.sumOf{it.sets},trial.sumOf{it.sets}))return
                 val trialCost=cost(request,trial,check,options)
                 if(trialCost<best) {
                     best=trialCost
@@ -651,6 +713,39 @@ object CoachWeekComposer {
                         this[index]=visit.copy(sets=visit.sets-1)
                     })
             }
+            }
+            // Atomic consolidation: two short visits of the SAME accessory can
+            // become one fuller visit, without changing any working-set credits.
+            // Never delete a primary/secondary or cross exercise identities.
+            // Explicit opt-in and all structural permissions are required.
+            if(request.preferConsolidatedAccessories &&
+                permissions.mayAdjustSets && permissions.mayMoveVisits &&
+                permissions.mayReplaceExercises && permissions.mayAddVisits) {
+                for(source in chosen.indices) {
+                    if(evaluated>=MAX_REPAIR_EVALUATIONS_PER_PASS)break
+                    val from=chosen[source]
+                    val option=options.getValue(from.exerciseId)
+                    if(option.role!=ComposerRole.ACCESSORY)continue
+                    for(destination in chosen.indices) {
+                        if(evaluated>=MAX_REPAIR_EVALUATIONS_PER_PASS)break
+                        val to=chosen[destination]
+                        if(source==destination || from.exerciseId!=to.exerciseId ||
+                            from.dayIndex==to.dayIndex)continue
+                        val total=from.sets+to.sets
+                        if(total>option.maximumSetsPerVisit)continue
+                        // Pin/frequency/time/dose checks in consider remain
+                        // authoritative. Never consolidate an unmet direct-day
+                        // requirement or lose a required exercise visit.
+                        val trial=chosen.mapIndexedNotNull {index,visit->
+                            when(index) {
+                                source->null
+                                destination->visit.copy(sets=total)
+                                else->visit
+                            }
+                        }
+                        consider(trial)
+                    }
+                }
             }
             if(permissions.mayAddVisits && chosen.size<MAX_VISITS) {
                 for(option in eligible) {
@@ -773,6 +868,7 @@ object CoachWeekComposer {
                 mayStart(option,visit.dayIndex,request,accepted))
             accepted+=visit
         }
+        require(supplementalDaysHaveLegWork(request,accepted,options))
         return Collections.unmodifiableList(refine(request,accepted,eligible,
             permissions).visits)
     }
@@ -819,9 +915,11 @@ object CoachWeekComposer {
                     else ->continue
                 }
                 greedyCandidateEvaluations++
+                if(!supplementalDaysHaveLegWork(request,trial,map))continue
                 val candidate=toWeek(request,trial,map)
                 val check=WeeklyDoseFeasibilityDomain.audit(candidate)
-                if(!withinCandidateLimits(request,current,check))continue
+                if(!withinCandidateLimits(request,current,audit,check,
+                    chosen.sumOf{it.sets},trial.sumOf{it.sets}))continue
                 val candidateCost=cost(request,trial,check,map)
                 if(candidateCost<best) {
                     best=candidateCost

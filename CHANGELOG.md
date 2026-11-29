@@ -1,3 +1,9 @@
+## Build 1062 — Auto Coach control center and protected programming refresh
+
+- Dedicated Auto Coach setup and control center, editable next-round preferences, strength-variant choices and reviewed automatic transitions.
+- Review optimization for remaining unissued workouts, including audited week-local roster additions and removals; protect completed sessions and manually authored targets.
+- Preserve issued workout identities and compatible load history; apply changes atomically with protected undo and reload recovery.
+
 ## Build 1061 — Continuous Auto Coach and volume-aware generation
 
 - Opt-in continuous Auto Coach rounds choose goal-appropriate training blocks, retain completed rounds, and require review before advancing an audited plan.

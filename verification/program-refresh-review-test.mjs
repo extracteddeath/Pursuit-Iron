@@ -221,6 +221,49 @@ assert.deepEqual(completedBlockCopy.candidate.nextEngine.cycleState,activeCandid
 assert.equal(completedOptimizationSource(futureSource,completedBlockContext),false);
 console.log('PASS completed standalone and cycle block reuse, independent copy identity and original owner protection');
 
+{
+    const {nextWorkoutSuggestionForShell}=await import('../modules/next-engine/workout-history-adapter.js');
+    const {sessionSuggestion,prescribeSets}=await import('../modules/training-domain/prescriptions.js');
+    for(const [review,context,sourceProgram] of [[reuse,completedContext,original],[completedBlockCopy,completedBlockContext,activeSource]]){
+        const copy=JSON.parse(JSON.stringify(review.candidate));
+        const seed=copy.optimizedCopyOf.startingReferences.find(row=>{
+            const ex=EXERCISES.find(e=>e.id===row.legacyId);
+            return ex?.equip.some(e=>['barbell','dumbbell','kettlebell','ezbar','trapbar'].includes(e))&&
+                !ex.equip.some(e=>['smith','cable','machine','band','bands'].includes(e));
+        });
+        assert.ok(seed,'A completed source must expose a reviewed physical exercise');
+        assert.ok(review.loadReferences.some(row=>row.historyEntryId===seed.historyEntryId&&row.legacyId===seed.legacyId));
+        const day=copy.days.find(d=>d.id===seed.dayId),slot=day.exercises.indexOf(seed.legacyId);
+        assert.ok(slot>=0);
+        const ex=EXERCISES.find(e=>e.id===seed.legacyId);
+        const cell=getNextShellCell(copy,day,slot,1);
+        const input=structuredClone(context.history);
+        const prior=input.find(h=>h.id===seed.historyEntryId&&h.programId===sourceProgram.id);
+        assert.ok(prior&&prior.dayId===seed.sourceDayId);
+        assert.equal(prior.weekIndex,sourceProgram.config.weeks);
+        // A corrected original exposure with compatible actual reps and effort
+        // can authorize a starting reference, never a new-program progression.
+        const targetRep=Number(String(cell.reps).match(/\d+/)[0]),targetRir=Number(String(cell.rir).match(/\d+/)[0]);
+        const perf=prior.perf[seed.legacyId];
+        perf.sets.forEach(row=>Object.assign(row,{w:100,r:targetRep,rir:targetRir,rirReported:true}));
+        const before=JSON.stringify(input);
+        const suggestion=nextWorkoutSuggestionForShell(copy,input,EXERCISES,day,slot,1,'lb');
+        assert.equal(suggestion?.reasonCode,'optimized_copy_reference');
+        assert.equal(suggestion.weight,100);
+        assert.equal(suggestion.referenceOnly,true);
+        assert.equal(suggestion.action,'initial');
+        const shellSuggestion=sessionSuggestion(copy,day,slot,{},'lb',1,input);
+        const issued=prescribeSets(copy,day,ex,slot,1,'lb',shellSuggestion,{}, {},input,false).filter(row=>!row.warm);
+        assert.ok(issued.length>0&&issued.every(row=>Number(row.weight)>0&&Number(row.weight)<=100));
+        assert.equal(JSON.stringify(input),before);
+        const wrongDay=structuredClone(input);
+        wrongDay.find(h=>h.id===seed.historyEntryId).dayId='wrong-source-day';
+        assert.equal(nextWorkoutSuggestionForShell(copy,wrongDay,EXERCISES,day,slot,1,'lb')?.weight,null);
+    }
+    console.log('PASS completed standalone and cycle-block copy starting load issuance with original owner and source-day fences');
+}
+
+
 // Generate and independently stage every active/future Auto Coach block
 // using its saved phase request (not a cloned forecast or standalone goal).
 const {cycleOptimizationGroupReason,reviewCompatibleProgramOptimization,reconcileOptimizedForecastTransition}=await import('../modules/next-engine/program-refresh-review.js');

@@ -92,7 +92,7 @@ import {
 import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_SETUP_DRAFT_KEY } from './cycle-setup-drafts.js';
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
-import { reviewProgramChanges, programReviewKey, withProgramRevision, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
+import { reviewProgramChanges, programReviewKey, withProgramRevision, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy } from './program-review.js';
 const __APP_VERSION__='4.0.0'; const __BUILD__='1062';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
@@ -20553,8 +20553,14 @@ function App() {
         const context=legacyCopyContext(),blocked=legacyOptimizationCopyBlockReason(source,context);
         if(blocked)throw new Error(blocked);
         const result=await runGeneration('program',{config:structuredClone(source.config),banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Reviewing an optimized copy');
-        const copyReview=reviewLegacyOptimizationCopy(source,result.program,context);
-        return {copyReview,targetVersion:result.program.engineSourceVersion,message:'Creates a separate, unstarted optimized copy. The original plan and all workout records stay unchanged. Review any previous physical loads as references, not earned progression. Your active program will not switch.'};
+        let copyReview,continuationReason='';
+        if(source.custom===true&&history.some(h=>h.programId===source.id)){
+            try{copyReview=reviewAuthoredOptimizationContinuation(source,result.program,context);}
+            catch(error){continuationReason=String(error?.message||'The saved routine cannot safely continue in place.');}
+        }
+        if(copyReview?.inPlace)return {copyReview,targetVersion:result.program.engineSourceVersion,message:'Continues this authored program under its original identity and workout calendar. Completed records and exact authored targets stay intact. No new program or automatic active-program switch.'};
+        copyReview=reviewLegacyOptimizationCopy(source,result.program,context);
+        return {copyReview,targetVersion:result.program.engineSourceVersion,message:(continuationReason?'In-place continuation unavailable: '+continuationReason+' ':'')+'Creates a separate, unstarted optimized copy. The original plan and all workout records stay unchanged. Review any previous physical loads as references, not earned progression. Your active program will not switch.'};
     };
     const prepareCompletedOptimization = async source => {
         const context=legacyCopyContext(),blocked=completedOptimizationCopyBlockReason(source,context);
@@ -20629,7 +20635,7 @@ function App() {
                     stageRemainingRefreshRevision(item.review.remainingRefresh,{source:current,history,issuance:readRefreshIssuance(current,true),legacyExercises:EXERCISES});
                 }
             }
-            const replacements=new Map(),copies=[];
+            const replacements=new Map(),copies=[],restoredIds=new Set();
             for(const item of eligible){
                 if(item.completedCopy&&item.review.copyReview){
                     const source=saved.find(p=>p.id===item.id),context=legacyCopyContext(),review=item.review.copyReview;
@@ -20643,9 +20649,13 @@ function App() {
                     const source=(item.archived?legacyStore.saved:saved).find(p=>p.id===item.id), context=legacyCopyContext();
                     const blocked=legacyOptimizationCopyBlockReason(source,context), review=item.review.copyReview;
                     if(blocked || programReviewKey(source)!==review.sourceEvidence || programReviewKey(context.history.filter(h=>h.programId===item.id))!==review.historyEvidence || copies.some(p=>p.id===review.candidate.id))throw new Error(blocked||'The original plan or workout evidence changed. Review again.');
-                    const fresh=reviewLegacyOptimizationCopy(source,review.generationCandidate,context);
-                    if(programReviewKey(fresh.candidate)!==programReviewKey(review.candidate)||programReviewKey(fresh.loadReferences)!==programReviewKey(review.loadReferences))throw new Error('The copy or physical load references changed. Review again.');
-                    copies.push({...fresh.candidate,generationRoute:GENERATION_ROUTE});
+                    const fresh=review.inPlace?reviewAuthoredOptimizationContinuation(source,review.generationCandidate,context):reviewLegacyOptimizationCopy(source,review.generationCandidate,context);
+                    if(programReviewKey(fresh.candidate)!==programReviewKey(review.candidate)||programReviewKey(fresh.loadReferences)!==programReviewKey(review.loadReferences))throw new Error('The reviewed program or physical load references changed. Review again.');
+                    const upgraded={...fresh.candidate,generationRoute:GENERATION_ROUTE,updatedAt:Date.now()};
+                    if(fresh.inPlace){
+                        if(item.archived){restoredIds.add(upgraded.id);copies.push(upgraded);}
+                        else replacements.set(upgraded.id,upgraded);
+                    }else copies.push(upgraded);
                     continue;
                 }
                 const current=saved.find(p=>p.id===item.id), blocked=optimizationBlockReason(current);
@@ -20659,6 +20669,7 @@ function App() {
             const nextSaved=[...saved.map(p=>replacements.get(p.id)??p),...copies];
             if(!await persistAppStore({saved:nextSaved}))throw new Error('Could not save the reviewed upgrades. Nothing changed. Try again.');
             setSavedRaw(nextSaved);
+            if(restoredIds.size)setLegacyStore(st=>({...st,saved:st.saved.filter(p=>!restoredIds.has(p.id))}));
             if(program && replacements.has(program.id))setProgram(replacements.get(program.id));
             setOptimizationScope(null);
             setAppToast({msg:eligible.length+' reviewed program upgrade(s) saved. Blocked programs and workout history are unchanged.'});

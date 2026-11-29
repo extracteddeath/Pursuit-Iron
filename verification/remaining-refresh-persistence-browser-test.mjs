@@ -334,4 +334,44 @@ try{
  console.log('PASS real browser optimizer-driven roster expansion, unchanged issued week and history, cold reload and visible added exercise');
  await expandContext.close();
 
+ // A real phone library batch: two eligible saved programs, each retaining
+ // its own history and manual ownership, plus an explicitly blocked Endless plan.
+ const batchContext=await browser.createBrowserContext();
+ page=await batchContext.newPage();
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+ await page.setBypassServiceWorker(true);
+ const cloneId=editedSource.id+'-batch-copy';
+ const second={...structuredClone(editedSource),id:cloneId,name:'Second saved program'};
+ const blocked={...structuredClone(editedSource),id:editedSource.id+'-endless',name:'Protected endless plan',config:{...editedSource.config,endless:true}};
+ const batchSeed={...seed,saved:[editedSource,second,blocked],history:[...history,...history.filter(h=>h.programId===editedSource.id).map((h,i)=>({...h,id:'batch-history-'+i,programId:cloneId}))]};
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},batchSeed);
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ const clickLabel=async label=>{
+   await page.waitForFunction(t=>[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()===t),{timeout:120000},label);
+   for(const b of await page.$('button'))if(await b.evaluate((el,t)=>el.getClientRects().length&&!el.disabled&&el.textContent.trim()===t,label)){await b.click();return;}
+   assert.fail('Missing button '+label);
+ };
+ const batchBefore=await store();
+ await clickLabel('Upgrade all programming');
+ await clickLabel('Review available upgrades');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ assert.deepEqual(stable(await store()),stable(batchBefore));
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(batchBefore));
+ await clickLabel('Upgrade all programming');
+ await clickLabel('Review available upgrades');
+ await clickLabel('Apply reviewed upgrades');
+ await page.waitForFunction(ids=>ids.every(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.layoutHistory?.[0]?.refreshBoundary),{timeout:120000},[editedSource.id,cloneId]);
+ const batchAfter=await store();
+ assert.deepEqual(batchAfter.history,batchBefore.history);
+ assert.deepEqual(batchAfter.saved.find(p=>p.id===blocked.id),batchBefore.saved.find(p=>p.id===blocked.id));
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(batchAfter));
+ assert.deepEqual(errors,[]);
+ console.log('PASS real mobile library batch review, cancel, atomic eligible upgrades, blocked plan and cold reload');
+ await batchContext.close();
+
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

@@ -1,6 +1,7 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds } from './engine-api.js';
-import { shellDayForWeek, resolveNextShellExerciseId } from './next-engine/shell-projection.js';
+import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference } from './next-engine/workout-history-adapter.js';
+import { nextSessionCursor } from './training-domain/programs.js';
 import { historyNumber } from './next-engine/history-contract.js';
 import { normalizeRequest } from './next-engine/prescription.js';
 import { auditProgram } from './next-engine/arbiter.js';
@@ -286,6 +287,85 @@ export function reviewLegacyOptimizationCopy(source,candidate,context){
     const loadReferences=linkReviewedStartingReferences(source,copy,context.history);
     return {sourceEvidence:programReviewKey(source),historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
         generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),loadReferences};
+}
+
+// In-place continuation is intentionally restricted to a reconstructible
+// authored routine. A retired generated archive has no executable earlier
+// prescriptions; don't invent them. Reuse the audited copy review and the
+// normal program identity/revision and calendar authorities.
+export function reviewAuthoredOptimizationContinuation(source,candidate,context){
+    if(source?.custom!==true)throw new Error('An authored routine with reconstructible prescriptions is required.');
+    const entries=knownSourceHistory(source,context.history);
+    if(!entries?.length)throw new Error('A started routine with verified workout history is required.');
+    const reviewed=reviewLegacyOptimizationCopy(source,candidate,context);
+    const upgraded=clone(reviewed.candidate);
+    // Day IDs are the existing calendar and history keys. Only remap the
+    // candidate's known positional stores, and only for an exact roster.
+    const ids=new Map();
+    for(let i=0;i<source.days.length;i++){
+        const old=source.days[i],next=upgraded.days[i];
+        if(!old?.id||!next?.id||old.label!==next.label||old.type!==next.type||old.focus!==next.focus||
+            old.primaryIndex!==next.primaryIndex||programReviewKey(old.exercises)!==programReviewKey(next.exercises))
+            throw new Error('The saved day layout cannot be continued without changing historical identities.');
+        ids.set(next.id,old.id);
+    }
+    const remap=store=>Object.fromEntries(Object.entries(store??{}).map(([key,value])=>{
+        const matches=[...ids].filter(([id])=>key.startsWith(id+':'));
+        if(matches.length!==1)throw new Error('An optimized slot has no unique saved day.');
+        const [from,to]=matches[0];return [to+key.slice(from.length),value];
+    }));
+    for(const field of ['overrides','nextWeekPrescriptions','ss'])upgraded[field]=remap(upgraded[field]);
+    if(Object.keys(upgraded.ss).length)throw new Error('A new shared group would change the authored workout.');
+    for(const field of ['pairs','rounds','slotBias','autoBias','weekOff','progStyle'])
+        if(Object.keys(upgraded[field]??{}).length)throw new Error('A positional setting requires a separate protected migration.');
+    for(const field of ['schedule','scheduleBase'])
+        upgraded[field]=Object.fromEntries(Object.entries(upgraded[field]??{}).map(([day,id])=>{
+            if(!ids.has(id))throw new Error('The generated schedule has no saved day.');
+            return [day,ids.get(id)];
+        }));
+    upgraded.days=upgraded.days.map(d=>({...d,id:ids.get(d.id)}));
+    upgraded.id=source.id;
+    upgraded.name=source.name;
+    upgraded.custom=true;
+    if(source.createdAt!=null)upgraded.createdAt=source.createdAt;
+    delete upgraded.optimizedCopyOf;
+    const fields=['sets','reps','rir','rest','tech','progressionStyle'];
+    const canonical=(field,value)=>field==='reps'?canonicalRepRange(value):field==='rir'?effortBounds(value):value??null;
+    const same=(field,a,b)=>programReviewKey(canonical(field,a))===programReviewKey(canonical(field,b));
+    const total=weeksOf(source)+(source.config?.deload?1:0);
+    for(let week=1;week<=total;week++)for(const old of source.days){
+        const day=upgraded.days.find(d=>d.id===old.id);
+        for(let slot=0;slot<old.exercises.length;slot++){
+            const a=computeCell(source,old,old.exercises[slot],slot,week),b=getNextShellCell(upgraded,day,slot,week);
+            if(!a||a.missing||!b||b.missing||fields.some(f=>!same(f,a[f],b[f])))
+                throw new Error('An authored training week cannot retain its exact prescription.');
+        }
+    }
+    // A previously logged exposure needs a saved canonical receipt; no
+    // reinterpreting a legacy target against a newly generated role or effort.
+    for(const entry of entries){
+        const day=upgraded.days.find(d=>d.id===entry.dayId);
+        for(const [id,perf] of Object.entries(entry.perf??{})){
+            const slot=day.exercises.indexOf(id),receipt=perf?.prescription;
+            const projected=slot<0?null:snapshotNextShellPrescription(upgraded,day,slot,EX_BY_ID[id],entry.weekIndex);
+            if(!projected||receipt?.schemaVersion!==1||receipt.exerciseId!==projected.exerciseId||
+                receipt.role!==projected.role||receipt.effortProfile!==projected.effortProfile||
+                fields.some(f=>!same(f,receipt[f],projected[f]))||
+                receipt.mixedLoadStatus||receipt.mixedLoadReceipt)
+                throw new Error('A completed workout lacks an exact compatible prescription receipt. Keep the original plan intact.');
+        }
+        if(!Object.values(entry.perf??{}).some(p=>completedHistorySets(p).length))
+            throw new Error('A logged workout has no completed working-set evidence.');
+    }
+    const before=nextSessionCursor(source,context.history),after=nextSessionCursor(upgraded,context.history);
+    if(programReviewKey(before)!==programReviewKey(after)||before.weekIndex>weeksOf(source)||
+        entries.some(h=>h.weekIndex>before.weekIndex))
+        throw new Error('The original workout calendar cannot safely continue.');
+    const protectedDayIds=[...new Set(entries.filter(h=>h.weekIndex===before.weekIndex).map(h=>h.dayId))];
+    const staged=withProgramRevision(source,upgraded,'Optimize authored continuation',source.updatedAt??source.createdAt??0);
+    staged.layoutHistory[0].refreshBoundary={firstWeek:before.weekIndex,protectedDayIds};
+    staged.programmingRefresh={targetVersion:candidate.engineSourceVersion,firstWeek:before.weekIndex,scope:'remaining'};
+    return {...reviewed,candidate:staged,changes:reviewProgramChanges(source,staged),inPlace:true};
 }
 
 // Completed-program reuse is an explicit copy, not an in-place refresh or

@@ -408,6 +408,7 @@ function assertCompatibleRefreshRequest(source,candidate){
     if (settings.some(key => !same(source.config?.[key],candidate.config?.[key])) ||
         !same(sourceRequest.goal,proposedRequest.goal) ||
         !same(sourceRequest.equipment,proposedRequest.equipment) ||
+        !same(sourceRequest.customExercises,proposedRequest.customExercises) ||
         !same(sourceRequest.restrictions,proposedRequest.restrictions) ||
         !same(dayPolicy(sourceRequest),dayPolicy(proposedRequest)) ||
         !same(source.schedule ?? null,candidate.schedule ?? null) ||

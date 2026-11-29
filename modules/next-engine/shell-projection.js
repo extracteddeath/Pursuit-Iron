@@ -317,11 +317,22 @@ export function weekRosterSlotCount(program,day,week) {
     const first=program?.nextWeekPrescriptions?.[`${day?.id}:0`]?.[week];
     if(!hasOwn(first??{},'rosterLength'))return undefined;
     const count=first.rosterLength;
-    if(!Number.isInteger(count)||count<1||count>40||
-        !Array.from({length:count},(_,slot)=>weekRosterIdentity(program,day,slot,week)).every(Boolean))return null;
+    if(!Number.isInteger(count)||count<1||count>40)return null;
+    const identities=Array.from({length:count},(_,slot)=>weekRosterIdentity(program,day,slot,week));
+    // Workout history is keyed by legacy exercise ID and measured
+    // progression by canonical identity. Duplicate rows are ambiguous.
+    if(!identities.every(Boolean)||new Set(identities.map(x=>x.legacyId)).size!==count||
+        new Set(identities.map(x=>x.exerciseId)).size!==count)return null;
     return count;
 }
+function authoredDayForWeek(program,day,week) {
+    // A previously projected day is a view, not the authored layout.
+    // Changing weeks must never retain added or removed slots from it.
+    return day?.executableWeekIndex!=null&&day.executableWeekIndex!==week
+        ? program?.days?.find(d=>d.id===day.id)??day : day;
+}
 function exerciseAt(program, day, slot, week) {
+    day=authoredDayForWeek(program,day,week);
     const count=weekRosterSlotCount(program,day,week);
     if(count===null||count!==undefined&&(slot<0||slot>=count))return undefined;
     const identity=weekRosterIdentity(program,day,slot,week);
@@ -335,6 +346,7 @@ function exerciseAt(program, day, slot, week) {
 // One roster projection for the existing week-alternating slots. Do not
 // mutate the authored day or copy prescription ownership into another slot.
 function shellDayForWeek(program, day, week) {
+    day=authoredDayForWeek(program,day,week);
     if(!Array.isArray(day?.exercises))return day;
     const count=weekRosterSlotCount(program,day,week);
     if(count!==undefined)return {...day,exercises:count===null?[undefined]:Array.from({length:count},(_,slot)=>exerciseAt(program,day,slot,week)),executableWeekIndex:week};

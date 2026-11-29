@@ -8,6 +8,7 @@ import { buildGenerationRecoveryPlan } from './generation-recovery.js';
 import { prescriptionForSimulationWeek } from './simulation.js';
 import { applyExperienceRirFloor } from './realizer-prescriptions.js';
 import { createInitialCycleState } from './cycles.js';
+import { SUPPORTED_PHASES } from './phase-policy.js';
 import { filterFeasibleLiftPriorities } from './prescription.js';
 import { finalizeFreshGeneratedProgram } from './volume-repair.js';
 import { shellExercisePerformableFor as performableFor } from './shell-equipment.js';
@@ -496,7 +497,10 @@ export function generateNextProgramForShell(options) {
         options.legacyExercises,
         options.seed
     );
-    const genOptions = {...generationOptions(options.config), ...(source ? {phase:source.nextEngine.program.phase} : {})};
+    if(options.migrationPhase!=null&&(source||!SUPPORTED_PHASES.includes(options.migrationPhase)))
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The migration phase cannot be verified.');
+    const phase=source?.nextEngine?.program?.phase??options.migrationPhase;
+    const genOptions = {...generationOptions(options.config), ...(phase ? {phase} : {})};
     const first = firstPassingCapacityProgram(
         originalRequest,
         options.config,

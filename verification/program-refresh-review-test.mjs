@@ -1243,3 +1243,38 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(legacyMeasuredHistoryBoundary(source,history,{weekIndex:2}),null);
     console.log('PASS durable measured-only migration fence, cold same-day load reference, correction, mixed/machine refusal and no fabricated progression');
 }
+
+// Compatible active linked custom fixture: actual generated roster, older
+// measured history and a stale saved day count. It retains source identity
+// and cycle owner while repairing only the remaining programming.
+{
+    const {reviewLinkedLegacyOptimization,linkedLegacyOptimization}=await import('../modules/program-review.js');
+    const {nextSessionCursor}=await import('../modules/training-domain/programs.js');
+    const source={...structuredClone(customSource),id:'linked-migration-fixture',cycleId:'linked-migration-owner',cycleIndex:0};
+    source.config.days=1;
+    source.progStyle={};source.progStyleLifter={};
+    const phase=customCandidate.nextEngine.program.phase;
+    const owner={id:source.cycleId,engineSource:'pursuit-next',activeBlock:0,done:false,
+        blockIds:[source.id,'next-forecast'],blockMeta:[{id:source.id,phase,weeks:6,preview:false,legacyCurrent:true},
+            {id:'next-forecast',phase:'strength_accumulation',weeks:4,preview:true}],
+        nextEngineCycle:{legacyFirstBlock:true,legacyFirstBlockId:source.id,plannedBlocks:[{phase,weeks:6},{phase:'strength_accumulation',weeks:4}]}};
+    const history=customHistory.slice(0,1).map(row=>({...structuredClone(row),programId:source.id}));
+    for(const row of history){delete row.issuedRoster;for(const [id,perf] of Object.entries(row.perf??{})){
+        delete perf.prescription;}}
+    const ctx={...customContext,saved:[source],cycles:[owner],history};
+    const before=JSON.stringify(ctx);
+    assert.equal(linkedLegacyOptimization(source,ctx),true);
+    assert.equal(legacyOptimizationCopyBlockReason(source,ctx),'');
+    const candidate={...structuredClone(customCandidate),id:'linked-reviewed-new',config:{...source.config,days:source.days.length}};
+    const review=reviewLinkedLegacyOptimization(source,candidate,ctx);
+    assert.equal(review.inPlace,true);assert.equal(review.candidate.id,source.id);
+    assert.equal(review.candidate.cycleId,owner.id);assert.equal(review.candidate.cycleIndex,0);
+    assert.equal(review.cycleCandidate.blockMeta[0].weeks,source.weeks);
+    assert.deepEqual(review.cycleCandidate.blockMeta[1],owner.blockMeta[1]);
+    assert.deepEqual(nextSessionCursor(review.candidate,history),nextSessionCursor(source,history));
+    assert.equal(review.candidate.nextEngine.legacyMeasuredHistory.occurrences.length,1);
+    assert.equal(JSON.stringify(ctx),before);
+    assert.equal(review.candidate.layoutHistory[0].program.engineV,source.engineV);
+    assert.throws(()=>reviewLinkedLegacyOptimization(source,candidate,{...ctx,inProgress:true}));
+    console.log('PASS compatible linked legacy migration review, same owner/calendar, actual remaining audit and older measured history fence');
+}

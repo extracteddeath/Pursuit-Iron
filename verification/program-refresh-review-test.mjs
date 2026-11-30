@@ -1660,3 +1660,41 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(JSON.stringify({source,owner,programs,history}),frozen);
     console.log('PASS advanced older generated powerbuilding cycle: actual independent regeneration on saved rotated weekdays for every block');
 }
+
+// The saved defective case has a 10-week authored predecessor and a
+// previously contracted forecast. Run the actual generation and protected
+// revision authority, not just a comparison of invented exercise counts.
+{
+    const {defectiveLegacyCycleFixture,contractedForecastFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+    const {reviewLinkedLegacyOptimization}=await import('../modules/program-review.js');
+    const {generateForecastRefreshForShell,assertForecastPredecessorContinuity}=await import('../modules/next-engine/cycle-runtime-adapter.js');
+    const {reviewCompatibleProgramOptimization}=await import('../modules/next-engine/program-refresh-review.js');
+    const {source,owner,future,history,candidate}=contractedForecastFixture(defectiveLegacyCycleFixture());
+    const context={saved:[source,...future],cycles:[owner],history,drafts:{},inProgress:false};
+    const frozen=JSON.stringify(context);
+    const migration=reviewLinkedLegacyOptimization(source,candidate,context);
+    let predecessor=migration.candidate;
+    const cycle=migration.cycleCandidate;
+    for(const forecast of future){
+        const generated=generateForecastRefreshForShell({refreshSource:forecast,forecastPredecessor:predecessor,
+            legacyExercises:EXERCISES,seed:forecast.seed,makeId:ids('repair-'+forecast.id)}).program;
+        const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle,futurePreview:true};
+        const {staged}=reviewCompatibleProgramOptimization({source:forecast,candidate:generated,firstWeek:1,
+            history,issuance,legacyExercises:EXERCISES,retainedExerciseKeys:[]});
+        const volumes=assertForecastPredecessorContinuity(predecessor,staged,EXERCISES);
+        assert.equal(staged.id,forecast.id);assert.equal(staged.cycleId,forecast.cycleId);
+        assert.deepEqual(staged.schedule,forecast.schedule);
+        assert.equal(volumes.length,forecast.config.weeks);
+        if(forecast.nextEngine.program.phase==='strength_accumulation'){
+            const contracted=forecast.days.find(d=>d.exercises.length===2&&/push/i.test(d.label))
+                ??forecast.days.find(d=>d.exercises.length===2);
+            assert.ok(contracted,'The fixture must actually contain a two-exercise day');
+            const restored=staged.days.find(d=>d.id===contracted.id);
+            assert.ok(restored.exercises.length>=3,'Recover the contracted strength day, not merely its base audit');
+        }
+        console.log('PREDECESSOR_FORECAST '+JSON.stringify({phase:forecast.nextEngine.program.phase,volumes,dayCounts:staged.days.map(d=>[d.label,d.exercises.length])}));
+        predecessor=staged;
+    }
+    assert.equal(JSON.stringify(context),frozen);
+    console.log('PASS predecessor-aware protected recovery of contracted strength and peak forecasts');
+}

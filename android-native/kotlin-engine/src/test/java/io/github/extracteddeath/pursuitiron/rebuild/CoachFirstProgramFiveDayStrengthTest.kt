@@ -213,6 +213,49 @@ class CoachFirstProgramFiveDayStrengthTest {
             savedV7.status)
     }
 
+    @Test fun v15PeakReviewUsesRealWeekOverridesOrExplicitlyRefusesUnsafeTaper() {
+        val legacy=input(phase=TrainingPhase.PEAK)
+        val old=CoachFirstProgramStartDomain.review(legacy)
+        val source=legacy.copy(policyVersion=CoachFirstProgramStartDomain.V15_POLICY_VERSION)
+        val candidate=CoachFirstProgramStartDomain.review(source)
+        assertEquals(candidate.issues.toString(),
+            FirstProgramStartStatus.PRESCRIBED_DRAFT_FOR_REVIEW,candidate.status)
+        assertEquals("v15",candidate.policy?.revision)
+        assertTrue(checkNotNull(candidate.generation?.candidate?.catalogReview
+            ?.composedRequest).preferProductiveAccessoryPairs)
+        val draft=CoachFirstProgramDraftConversionDomain.propose(candidate,source.setup,
+            source.catalog,"v15-peak","Reviewed peak",2)
+        if(draft.status==FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT) {
+            val cycle=checkNotNull(draft.cycle)
+            val inputs=checkNotNull(CoachFirstProgramDraftConversionDomain
+                .policyForInitialFullCycleReview(candidate,source.setup))
+            val audit=CustomCycleCoachAuditDomain.review(cycle,source.setup,source.catalog,inputs)
+            assertEquals(audit.issues.toString(),CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW,audit.status)
+            assertEquals(2,audit.weeks.size)
+            assertTrue(audit.weeks[1].workingSets<audit.weeks[0].workingSets)
+            val review=checkNotNull(audit.structuralReview)
+            val weeks=(1..2).map{checkNotNull(CustomTrainingCycleDomain.week(review,it))}
+            for(week in weeks) {
+                val slots=week.days.flatMap{day->day.slots.map{day.weekday to it}}
+                for((id,frequency) in mapOf("barbell_bench" to 2,"back_squat" to 2,
+                    "conventional_deadlift" to 1))
+                    assertEquals(frequency,slots.filter{it.second.exerciseId==id}.map{it.first}.distinct().size)
+                assertTrue(slots.filter{it.second.role==ComposerRole.ACCESSORY}.all{
+                    it.second.sets.count{set->set.type==DraftSetType.WORKING}>=2
+                })
+            }
+            assertTrue(cycle.weekOverrides.values.flatten().all { it.weekInBlock==2 })
+        } else {
+            // No unsafe flat fallback, fabricated taper or approval.
+            assertEquals(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,draft.status)
+            assertTrue(draft.reason,draft.reason.contains("progressive 2–4 week peak"))
+            assertNull(draft.cycle)
+        }
+        assertFalse(draft.mayIssueWorkout)
+        assertFalse(draft.mayApproveProgram)
+        assertEquals(old,CoachFirstProgramStartDomain.review(legacy))
+    }
+
     @Test fun impossibleGymAndTimeNeverQuietlyReduceTheNamedSkillFrequency() {
         val absentBar=setup(GymProfileDraft("no-barbell",LoadUnit.LB,
             mapOf("dumbbell-rack" to dumbbells),

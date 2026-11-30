@@ -461,6 +461,20 @@ function assertCompatibleRefreshRequest(source,candidate,{checkSchedule=true}={}
 // authorities still validate and protect those separately.
 
 const sequentialDayIntent=d=>String(d.focus??(d.type==='custom'?d.label:d.type)??'').trim().toLowerCase().replaceAll(' ','_');
+// Migration provenance is distinct from the rolling undo list. Older
+// saves use the original revision; newer saves retain that same evidence
+// if the bounded undo list evicts it. Conflicting evidence fails closed.
+export function legacyMigrationRevisionFor(source){
+    const records=[...(source?.layoutHistory??[]).filter(r=>r.label==='Optimize legacy custom cycle continuation'),
+        ...(source?.nextEngine?.legacyMigrationRevision?[source.nextEngine.legacyMigrationRevision]:[])];
+    const revision=records[0];
+    if(!revision||records.some(r=>!sameRefreshValue(r,revision))||
+        revision.label!=='Optimize legacy custom cycle continuation'||
+        revision.program?.id!==source.id||revision.program?.cycleId!==source.cycleId||
+        revision.cycleRevision?.before?.id!==source.cycleId||
+        revision.cycleRevision?.after?.id!==source.cycleId)return null;
+    return revision;
+}
 function verifiedSequentialMigration(source){
     const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
     // An explicitly unscheduled migrated custom block owns a sequential
@@ -468,7 +482,7 @@ function verifiedSequentialMigration(source){
     // that the original layout was unscheduled; the phase's internal session
     // weekdays are only generation coordinates. Never persist them as a new
     // calendar, and do not extend this exception to damaged generated plans.
-    const migration=source.layoutHistory?.find(r=>r.label==='Optimize legacy custom cycle continuation');
+    const migration=legacyMigrationRevisionFor(source);
     const archived=migration?.program;
     const boundary=source.nextEngine?.legacyMeasuredHistory;
     const sourceSessions=source.nextEngine?.program?.sessions;

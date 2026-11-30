@@ -560,6 +560,18 @@ function countSpecificLiftPractice(sessions, catalog) {
         session.exercises.some(ex => ['primary_strength','secondary_strength'].includes(ex.role)
             && (catalog.get(ex.exerciseId)?.liftSpecificity?.[lift] || 0) > .45)).length]));
 }
+// Long non-minimalist sessions with spare capacity are ranked against
+// the same audited alternatives; this is a soft preference, not a quota.
+// A late peak, a genuinely limited schedule or an intentional minimalist
+// prescription may still have fewer exercises.
+export function phaseSessionUnderfill(sessions,request,phase){
+    if(!['strength_accumulation','peak'].includes(phase)||
+        request?.preferences?.volumeApproach==='minimalist')return 0;
+    return sessions.reduce((n,s)=>{
+        const distinct=new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
+        return n+(s.maxMinutes>=60&&s.estimatedMinutes+12<=s.maxMinutes?Math.max(0,4-distinct):0);
+    },0);
+}
 function cycleProgramScore(program, request, phase, previous, startingSplit) {
     const normalized = normalizeRequest(request);
     const prescriptions = createMusclePrescriptions(normalized, phase);
@@ -581,6 +593,7 @@ function cycleProgramScore(program, request, phase, previous, startingSplit) {
         : null;
     // Muscle and goal coverage dominate. Strength gets specific practice reward;
     // hypertrophy rewards adequate productive volume, not filling time indiscriminately.
+    const underfilled=phaseSessionUnderfill(program.sessions,normalized,phase);
     const goalScore = 100 * coverage.quality
         + (focusStrength ? 22 * liftPractice.quality : 0)
         + (phase === 'hypertrophy_accumulation' ? 8 * usefulDensity : 3 * usefulDensity)
@@ -588,7 +601,8 @@ function cycleProgramScore(program, request, phase, previous, startingSplit) {
         - (carryover ? 15 * (1 - carryover.quality)
             + 12 * (1 - carryover.weakestFocusedQuality)
             + 5 * (1 - carryover.weakestSupportingQuality) : 0)
-        - (focusStrength ? 7 * (1 - liftPractice.weakestPriorityQuality) : 0);
+        - (focusStrength ? 7 * (1 - liftPractice.weakestPriorityQuality) : 0)
+        - 6 * underfilled;
     return { score: Math.round(goalScore * 100) / 100, weeklySets: sets,
         muscleTargetCoverage: coverage.percent,
         liftFrequencies,
@@ -643,6 +657,7 @@ export function describeRealizedCycleQuality(program, legacyExercises = [], sele
             weakestPriorityLiftPracticePercent: liftQuality.weakestPriorityPercent,
             regionalSets: Object.fromEntries(PUBLIC_MEV_REGIONS.map(region =>
                 [region, round(Math.max(0, Number(snapshot.regions[region]) || 0))])),
+            underfilledExerciseSlots:phaseSessionUnderfill(snapshot.sessions,request,phase),
             overCapacityDays: snapshot.sessions.filter(day =>
                 day.estimatedMinutes > day.maxMinutes + .001).map(day => day.day)
         });
@@ -816,6 +831,9 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
     delta += 15 * (carryover.percent - (quality.regionalCarryoverPercent ?? 100)) / 100
         + 12 * (weakestFocused - (quality.weakestFocusedRegionCoveragePercent ?? 100)) / 100
         + 5 * (weakestSupporting - (quality.weakestSupportingRegionCoveragePercent ?? 100)) / 100;
+    const baseUnderfill=phaseSessionUnderfill(next.sessions,normalized,next.phase);
+    const worstUnderfill=Math.max(...realized.weeks.map(w=>w.underfilledExerciseSlots??0));
+    delta-=6*(worstUnderfill-baseUnderfill);
     const finalScore = Math.round((quality.score + delta) * 100) / 100;
     return { score: finalScore, baseScore: quality.score,
         ...worst, executableCarryover: carryover.percent, executableCarryoverWeek: carryover.week,

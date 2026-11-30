@@ -1133,8 +1133,10 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         const baseDeficit=deficit(current),recovery=assessWeeklyRecovery(current.sessions,normalized);
         let best=null;
         for(const [i,session] of current.sessions.entries()){
-            const previous=prior.sessions[i];
-            if(!previous||previous.intent!==session.intent)continue;
+            const sameIntent=prior.sessions.filter(s=>s.intent===session.intent);
+            const ordinal=current.sessions.slice(0,i).filter(s=>s.intent===session.intent).length;
+            const previous=sameIntent[ordinal];
+            if(!previous)continue;
             for(const old of previous.exercises){
                 const def=context.exerciseMap.get(old.exerciseId);
                 if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
@@ -1165,6 +1167,82 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         current=best.next;
     }
     return current;
+}
+
+// Forecast optimization uses the saved phase request and the actual reviewed
+// preceding block. It is not a measured activation and creates no receipt.
+// Restore only the soft complexity hint from the authored time band: an
+// earlier capacity fallback must not compound on every optimization.
+export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId}){
+    const phase=source?.nextEngine?.program?.phase;
+    if(!source?.cycleId||source.nextEngine?.cycleTemplate?.preview!==true||
+        previous?.cycleId!==source.cycleId||previous.cycleIndex!==source.cycleIndex-1||
+        !['strength_accumulation','peak'].includes(phase))
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The saved forecast predecessor cannot be verified.');
+    const prior=captureShellBaseProgram(previous,legacyExercises);
+    const snapshot=captureShellVolumeSnapshot(previous,Math.max(1,Number(previous.config?.weeks??previous.weeks)||1),legacyExercises);
+    if(!prior||!snapshot||snapshot.missing)
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The preceding phase has incomplete executable prescriptions.');
+    const config=source.config,requested=clone(source.nextEngine.request);
+    const authored=shellConfigToNextRequest(config,banned,legacyExercises,seed??source.seed);
+    const request={...requested,seed:seed??source.seed,preferences:{...requested.preferences,
+        lockedSplit:config.split,preferredSplit:config.split,
+        avoidedExercises:[...new Set([...(requested.preferences?.avoidedExercises??[]),...(authored.preferences?.avoidedExercises??[])])],
+        preferredExercises:[...new Set([...(requested.preferences?.preferredExercises??[]),...snapshot.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))])]},
+        schedule:{...requested.schedule,days:requested.schedule.days.map(d=>{
+            const original=authored.schedule.days.find(a=>a.day===d.day);
+            return {...d,targetExercises:Math.max(d.targetExercises??0,original?.targetExercises??0)||undefined};
+        })}};
+    const spec={phase,weeks:Number(config.weeks??source.weeks)};
+    let program,effectiveRequest=request;
+    if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
+        const attempt=authoredStrengthCapacityAttempt(request,config,spec,snapshot,previous.days,prior);
+        program=protectStrengthEntry(prior,attempt.result.program,spec,attempt.request);
+        effectiveRequest=attempt.request;
+    }else{
+        // For a compatible roster, a single intentional peak retarget
+        // keeps useful movements and allows the existing weekly taper.
+        // Otherwise use normal phase generation; no invented performance
+        // or readiness observations enter a forecast.
+        if(prior.split?.family===config.split&&prior.sessions.length===request.schedule.days.length){
+            try{
+                const retargeted=retargetStatic(prior,request,phase,spec.weeks);
+                if(retargeted.audit.result==='pass')program=retargeted;
+            }catch(error){if(!(error instanceof NextShellAdapterError))throw error;}
+        }
+        if(!program){
+            const attempt=firstPassingCapacityProgram(request,config,{phase,blockWeeks:spec.weeks,
+                progressionStyle:request.preferences.progressionStyle});
+            program=attempt.result.program;effectiveRequest=attempt.request;
+        }
+    }
+    if(program.audit.result!=='pass')
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The predecessor-aware phase could not pass the training audit.');
+    checkRequestedPractice(program,spec,effectiveRequest);
+    let candidate=nextProgramToShellProgram(program,config,legacyExercises,makeId);
+    candidate.nextEngine={...candidate.nextEngine,program:clone(program),request:clone(effectiveRequest),
+        baseRequest:clone(source.nextEngine.baseRequest??requested),cycleTemplate:clone(source.nextEngine.cycleTemplate),
+        cycleState:clone(source.nextEngine.cycleState)};
+    candidate=finalizeFreshGeneratedProgram(candidate,legacyExercises);
+    if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
+        candidate=rebalanceFocusedStrengthEntry(previous,candidate,legacyExercises,snapshot);
+        candidate=finalizeStrengthContinuity(previous,candidate,legacyExercises,snapshot);
+        for(let week=1;week<=spec.weeks;week++){
+            const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
+            if(!actual||actual.missing||reviewConvertedStrengthExerciseCoverage(snapshot,{sessions:actual.sessions},previous.days))
+                throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed strength week loses too much established exercise coverage.');
+        }
+    }
+    // Every projected week is independently checked after continuity repair.
+    const normalized=normalizeRequest(candidate.nextEngine.request);
+    for(let week=1;week<=spec.weeks;week++){
+        const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
+        if(!actual||actual.missing||actual.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+            auditProgram({...candidate.nextEngine.program,sessions:actual.sessions,events:actual.events,muscleLedger:actual.muscleLedger},normalized,{skipRecoveryRealization:true}).result!=='pass')
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed forecast cannot pass the executable week '+week+' audit.');
+        checkRequestedPractice({sessions:actual.sessions},spec,normalized);
+    }
+    return {program:candidate,nextProgram:candidate.nextEngine.program,request:effectiveRequest};
 }
 
 function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sourceDays,priorProgram=null){

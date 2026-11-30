@@ -256,6 +256,16 @@ export async function verifyWizardSteps(page, { width, height, theme, root, url 
         const overhead='.wpb-wizard-step select[aria-label="Overhead Press priority"]';
         await page.waitForSelector(bench);
         assert.equal(await page.$eval(overhead,el=>el.value),'excluded','Overhead press is not forced as a priority');
+        const incline=await page.evaluateHandle(()=>[...document.querySelectorAll('.wpb-wizard-step button')]
+          .find(el=>el.textContent.trim()==='Incline bench'));
+        if(incline.asElement()){
+          await incline.asElement().evaluate(el=>{el.scrollIntoView({block:'center'});el.focus();});
+          await page.keyboard.press('Enter');await settle();
+          assert.equal(await page.$eval('.wpb-wizard-step select[aria-label="Secondary bench preference"]',el=>el.value),'inc-bb-bench');
+          assert.equal(await page.$eval('.wpb-wizard-step select[aria-label="Bench Press weekly exposures"]',el=>el.value),'2');
+          assert.equal(await page.$eval(overhead,el=>el.value),'excluded');
+        }
+        await incline.dispose();
         await assertGeometry(label+' custom priorities 100% text');
         await textSize(true);await assertGeometry(label+' custom priorities 200% text');await textSize(false);
         const coach=await page.evaluateHandle(()=>[...document.querySelectorAll('.wpb-wizard-step button')]

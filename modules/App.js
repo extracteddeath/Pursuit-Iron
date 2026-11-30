@@ -24,7 +24,7 @@ import { PinnedNoteEditor, SetupFieldsDisplay } from './exercise-notes.js';
 import { VolumeBars, VolumeRampTable } from './program-volume-surfaces.js';
 import { WeeklyScheduleSheet } from './program-schedule-sheet.js';
 import { buildOptimizationScope, buildFreshCycleRestartScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, CycleTransitionSummary, ProgrammingOptimizationReview } from './program-review-surfaces.js';
-import { AutoCoachRoundPreferences, CycleFutureSplitChoices } from './auto-coach-surfaces.js';
+import { AutoCoachRoundPreferences, CycleFutureSplitChoices, SecondPressingChoice, CoachingActionEvidence, coachingStrategyRows } from './auto-coach-surfaces.js';
 import { sessionLoadText, sessionTargetsText, PlanChangeBanner, HomeSessionOutline, SessionGamePlan, PlanChangesDialog } from './plan-session-surfaces.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { HomeWeekStrip, HomeRecapCard as WeeklyRecapCard } from './home-week.js';
@@ -6254,15 +6254,7 @@ function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, com
         return _jsxs(_Fragment,{children:[_jsx(Heading,{sub:"Optional. Choose the lifts you want to improve. An excluded lift is not a strength target; muscle training still continues.",children:"Strength priorities"}),
             _jsx(OptionCard,{icon:Wand2,label:"Coach selects",sub:"Use goal-based defaults",selected:!selected,onClick:()=>set({strengthPreferences:undefined})}),
             _jsx(OptionCard,{icon:Dumbbell,label:"Choose my lifts",selected:!!selected,onClick:()=>set({strengthPreferences:selected||Object.fromEntries(lifts.map(([id])=>[id,{priority:id==="overhead_press"?"excluded":"primary"}]))})}),
-            selected && _jsxs(UiCard,{className:"wpb-ui-stack",children:[
-                _jsx("strong",{children:"Second pressing day"}),
-                _jsx("p",{className:"wpb-type-support-muted",children:"Choose a bench variation to train bench twice a week and remove overhead press as a strength target."}),
-                _jsx("div",{className:"wpb-ui-row",children:[["barbell_bench","Flat bench"],["inc-bb-bench","Incline bench"]].map(([exercise,label])=>
-                    _jsx(UiChoice,{kind:"filter",selected:selected.overhead_press?.priority==="excluded"&&selected.bench_press?.secondaryExerciseId===exercise&&selected.bench_press?.frequency>=2,
-                        onClick:()=>set({strengthPreferences:{...selected,
-                            bench_press:{priority:selected.bench_press?.priority && selected.bench_press.priority!=="excluded"?selected.bench_press.priority:"primary",frequency:Math.max(2,selected.bench_press?.frequency||0),secondaryExerciseId:exercise},
-                            overhead_press:{priority:"excluded"}}}),children:label},exercise))})
-            ]}),
+            selected && config.days>=2 && _jsx(SecondPressingChoice,{selected,set,days:config.days}),
             selected && _jsx(Col,{children:lifts.map(([id,name])=>_jsxs(UiCard,{className:"wpb-ui-stack",children:[_jsx("strong",{children:name}),
                 _jsxs("label",{className:"wpb-ui-field",children:["Priority",_jsx(UiField,{as:"select","aria-label":name+" priority",value:selected[id]?.priority||"excluded",onChange:e=>change(id,e.target.value==="excluded"?{priority:"excluded",frequency:undefined,secondaryExerciseId:undefined}:{priority:e.target.value}),children:[["primary","Primary"],["high","High"],["normal","Normal"],["excluded","Not a strength target"]].map(([v,t])=>_jsx("option",{value:v,children:t},v))})]}),
                 (selected[id]?.priority||"excluded")!=="excluded"&&_jsxs("label",{className:"wpb-ui-field",children:["Weekly exposures in strength phases",_jsx(UiField,{as:"select","aria-label":name+" weekly exposures",value:selected[id]?.frequency||"",onChange:e=>change(id,{frequency:Number(e.target.value)||undefined}),children:[_jsx("option",{value:"",children:"Coach selects"}),...[1,2,3].filter(n=>n<=config.days).map(n=>_jsx("option",{value:n,children:n},n))]})]}),
@@ -6297,7 +6289,7 @@ function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, com
                         : itemsFor(v).length ? `Not enough exercises with your equipment for ${itemsFor(v).join(", ")}` : "Not enough exercises with your equipment";
         const withV = [...compatibleSplits].map(([k, sp]) => { const g = gapsOf(k); return [k, sp, g, verdictOf(k, g)]; });
         const ordered = withV.sort((a, b) => (a[2].length > 0) - (b[2].length > 0) || (a[0] === rec ? -1 : b[0] === rec ? 1 : 0));
-        const blockedEq = ordered.filter(x => x[3] && x[3].ok === false && x[3].kind !== "design").length;
+        const blockedEq = ordered.filter(x => x[3] && x[3].ok === false && !["design","preferences"].includes(x[3].kind)).length;
         const blockedDesign = ordered.filter(x => x[3] && x[3].ok === false && x[3].kind === "design").length;
         return (_jsxs(_Fragment, { children: [_jsx(Heading, { sub: `Choose how to spread ${config.days} training days across the week.`, children: "Pick your split" }), _jsx("div", { role: "status", className: "wpb-wizard-guidance", children: ordered.some(x => !x[3]) ? "Checking your equipment and available session lengths…" : "Availability checked. Choose an available split to continue." }), blockedEq > 0 && (_jsxs("div", { role: "note", "data-testid": "split-equipment-note", className: "wpb-wizard-guidance", children: [blockedEq === 1 ? "One program can't" : `${blockedEq} programs can't`, " be built with your current equipment, so ", blockedEq === 1 ? "it's" : "they're", " marked below. Add equipment in your gym settings to open ", blockedEq === 1 ? "it" : "them", " up."] })), blockedDesign > 0 && (_jsxs("div", { role: "note", "data-testid": "split-design-note", className: "wpb-wizard-guidance", children: [blockedDesign === 1 ? "One program doesn't" : `${blockedDesign} programs don't`, " come out balanced at ", config.days, " days, so ", blockedDesign === 1 ? "it's" : "they're", " marked below \u2014 a different number of days usually fixes it."] })), _jsx(Col, { children: [...(cycleMode && cycleTemplate === "auto_coach" ? [_jsx(OptionCard,{icon:Wand2,label:"Coach selects split",sub:"Select a compatible split when the full cycle is built. Keep it between phases unless you enable adaptation.",selected:config.split==="auto",onClick:()=>set({split:"auto"})},"auto")] : []), ...ordered.map(([k, sp, , v]) => {
                         const off = !!(v && v.ok === false);
@@ -6319,7 +6311,7 @@ function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, com
         const maxS = SPLITS[config.split]?.maxSession;
         const choices = sessionChoicesFor(config.split); /* one rule, shared with the split step's background check */
         const sessionNote = (v) => config.split === "auto" ? "Full cycle checked at build" : !v ? "Checking this session length…" : v.ok ? null
-            : v.kind === "preferences" ? itemsFor(v).join(" ") : v.kind === "lifts" ? `Needs equipment for: ${v.items.join(", ")}`
+            : v.kind === "preferences" ? (v.items || []).join(" ") : v.kind === "lifts" ? `Needs equipment for: ${v.items.join(", ")}`
                 : `Can't be built at this length${v.items && v.items.length ? ` (${v.items.join(", ")})` : ""}`;
         if (maxS && config.session && order.indexOf(config.session) > order.indexOf(maxS))
             set({ session: maxS });
@@ -18006,12 +17998,9 @@ function CycleBlockPreview({ program, previousProgram = null, initialWeek = 1, i
 function AutoCoachControlCenter({cycle,current,next,progress,cycleInfo,saved,onOpenBlock,onPreferences,onAdvance,onOptimize}) {
     const snap=cycle.nextEngineCycle, cfg=snap.baseConfig??{}, queued=snap.pendingPreferences;
     const active=cycle.activeBlock||0, goal=GOALS[cfg.goal]?.label||"Training";
-    const splitName=id=>id==="auto"?"Coach selects":publicSplitName(id,SPLITS[id]?.name)||"Not available";
-    const capacity=id=>SESSIONS.find(s=>s.id===id)?.label||"Not available";
     const activePhase=progress.blocks[active]?.label||current?.blockLabel||"Training";
     const activeCursor=cycleInfo?.cycle?.id===cycle.id?cycleInfo:null;
-    const settingsRows=[["Goal",goal],["Training schedule",`${cfg.days??current?.days?.length??"—"} days/week`],["Session capacity",capacity(cfg.session)],["Current split",splitName(current?.config?.split)],["Future split adaptation",snap.adaptTrainingSplit?"Enabled":"Fixed"]];
-    const queuedRows=queued?[["Goal",GOALS[queued.goal]?.label||"Training"],["Schedule",`${queued.days} days/week`],["Split",splitName(queued.split)],["Session capacity",capacity(queued.session)]]:[];
+    const {settingsRows,queuedRows}=coachingStrategyRows({cfg,current,snap,queued,goal,queuedGoal:GOALS[queued?.goal]?.label||"Training"});
     return _jsxs("div",{className:"wpb-ui-stack","data-auto-coach-dashboard":true,children:[
         _jsxs("section",{className:"wpb-cycle-overview",children:[
             _jsx(UiStatus,{className:"wpb-cycle-card-eyebrow",children:cycle.done?"Completed coaching round":"Your coaching focus"}),
@@ -18022,16 +18011,7 @@ function AutoCoachControlCenter({cycle,current,next,progress,cycleInfo,saved,onO
             _jsxs("div",{className:"wpb-cycle-stats",children:[_jsx("span",{children:`Week ${progress.curWeek} of ${progress.totalWeeks}`}),_jsx("span",{children:`${progress.sessions} sessions logged`})]})
         ]}),
         onOptimize&&canUpgradeCycle(cycle,saved)&&_jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize cycle","data-testid":"optimize-programming",supporting:"Review saved programming changes separately from coaching decisions",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:()=>onOptimize(cycle.blockIds)}),
-        !cycle.done&&_jsxs(UiCard,{as:"section",className:"wpb-ui-stack","aria-label":"Current coaching action",children:[
-            _jsx("h2",{className:"wpb-cycle-section-title",children:"Your next action"}),
-            _jsx("div",{children:activeCursor?.dayLabel?`${activeCursor.isDeload?"Deload":`Block week ${activeCursor.weekIndex}`} · ${activeCursor.dayLabel}`:current?"Open the current block to review your training.":"Current workout not available"}),
-
-        ]}),
-        _jsxs(UiCard,{as:"section",className:"wpb-ui-stack","aria-label":"Coaching evidence",children:[
-            _jsx("h2",{className:"wpb-cycle-section-title",children:"What your coach knows"}),
-            _jsx("div",{children:progress.sessions>0?`${progress.sessions} sessions logged in this round`:"No sessions logged in this round yet"}),
-            _jsx("p",{className:"wpb-type-support-muted",children:"Your next phase review uses recorded performance and recovery. A forecast is not a measured result."})
-        ]}),
+        _jsx(CoachingActionEvidence,{done:cycle.done,current,activeCursor,sessions:progress.sessions}),
             !cycle.done&&onPreferences&&_jsx(UiAction,{onClick:onPreferences,children:queued?"Edit scheduled Auto Coach preferences":"Edit Auto Coach preferences"}),
         _jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Coach strategy",children:[
             _jsx("h2",{children:"Your coaching strategy"}),

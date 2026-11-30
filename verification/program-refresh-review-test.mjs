@@ -1692,6 +1692,27 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
             const restored=staged.days.find(d=>d.id===contracted.id);
             assert.ok(restored.exercises.length>=3,'Recover the contracted strength day, not merely its base audit');
         }
+        const {captureShellVolumeSnapshot}=await import('../modules/next-engine/volume-repair.js');
+        const quality=[];
+        for(let w=1;w<=staged.config.weeks;w++){
+            const snapshot=captureShellVolumeSnapshot(staged,w,EXERCISES);
+            assert.ok(snapshot&&!snapshot.missing);
+            const days=snapshot.sessions.map(session=>{
+                const accessories=session.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.role)&&e.sets>0);
+                assert.ok(session.estimatedMinutes<=session.maxMinutes);
+                return {day:session.intent,minutes:session.estimatedMinutes,limit:session.maxMinutes,
+                    exercises:session.exercises.map(e=>({id:e.exerciseId,role:e.role,sets:e.sets})),
+                    singleSetAccessories:accessories.filter(e=>e.sets===1).length,
+                    multiSetAccessories:accessories.filter(e=>e.sets>=2).length};
+            });
+            quality.push({week:w,sets:volumes[w-1],days,muscles:snapshot.muscleLedger,regions:snapshot.regions});
+        }
+        if(forecast.nextEngine.program.phase==='peak'&&quality.length>=2){
+            assert.ok(quality.every((w,i)=>!i||w.sets<=quality[i-1].sets),'Peak should taper progressively');
+            const opening=quality[0].days.reduce((a,d)=>[a[0]+d.singleSetAccessories,a[1]+d.multiSetAccessories],[0,0]);
+            assert.ok(opening[1]>=opening[0],'The high-volume fixture should not open peak with predominantly one-set accessories: '+JSON.stringify(opening));
+        }
+        console.log('FORECAST_EXECUTABLE_QUALITY '+JSON.stringify({phase:forecast.nextEngine.program.phase,weeks:quality}));
         console.log('PREDECESSOR_FORECAST '+JSON.stringify({phase:forecast.nextEngine.program.phase,volumes,dayCounts:staged.days.map(d=>[d.label,d.exercises.length])}));
         predecessor=staged;
     }

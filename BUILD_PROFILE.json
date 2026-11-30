@@ -2,10 +2,10 @@
   "profile": "portable-browser-esm-canonical-engine",
   "milestone": "M234",
   "source": "Canonical engine with milestone contract verification",
-  "engine": "0.65.13; Productive Auto Coach phase coverage",
+  "engine": "0.65.14; Strength continuity and calendar-aware upgrades",
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 76,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1076-r7387f2151f29bbfd",
-  "uiMilestone": "Build 1076 · Reliable Optimize entry points and program switching"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1077-rf98cf03d56c3c0e2",
+  "uiMilestone": "Build 1077 · Strength preferences, cycle planning and protected upgrades"
 }

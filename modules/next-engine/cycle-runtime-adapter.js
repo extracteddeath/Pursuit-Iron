@@ -17,7 +17,7 @@ import { transitionProgramPhase } from './phase-transition.js';
 import { historyDecision, withProgramExplainability } from './explainability.js';
 import { analyzeShellHistoryForNextEngine, carryForwardAvoidedExercises } from './workout-history-adapter.js';
 import { requestWithAthleteResponse } from './athlete-response.js';
-import { shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
+import { effectiveRefreshRequest, shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
 import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
 import { firstPassingCapacityProgram } from './capacity-generation.js';
 import { makePlanned } from './realizer-prescriptions.js';
@@ -1227,9 +1227,24 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
     };
     const covered=p=>peak?deficit(p)===0:!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
         !unexplainedStrengthExerciseCollapse(prior,p,spec,request)&&(!strictForecast||forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions,normalized)===0);
+    // A passed minimum-coverage audit can still leave an experienced lifter's
+    // longer strength day short of established low-fatigue accessory work.
+    const preferredCoverage = s => {
+        if (peak || normalized.preferences.volumeApproach === 'minimalist' ||
+            (normalized.preferences.responseCapacityScale ?? 1) < .9) return 0;
+        return s.sessions.reduce((total, day, index) => {
+            const previous = matchingForecastDay(sourceSnapshot.sessions, s.sessions, index);
+            const limit = normalized.schedule.days.find(row => row.day === day.day);
+            if (!previous || !limit || limit.minMinutes < 60) return total;
+            const target = Math.min(previous.exercises.length, limit.targetExercises ?? 0);
+            return total + Math.max(0, target - day.exercises.length);
+        }, 0);
+    };
+    const scoreDeficit = p => deficit(p) * 100 + preferredCoverage(p);
     let current=program;
-    for(let step=0;step<8&&!covered(current);step++){
-        const baseDeficit=deficit(current),recovery=assessWeeklyRecovery(current.sessions,normalized);
+    for(let step=0;step<current.sessions.length*2;step++){
+        if (covered(current) && !preferredCoverage(current)) break;
+        const baseDeficit=scoreDeficit(current),recovery=assessWeeklyRecovery(current.sessions,normalized);
         let best=null;
         for(const [i,session] of current.sessions.entries()){
             const sameIntent=prior.sessions.filter(s=>s.intent===session.intent);
@@ -1242,7 +1257,7 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
                     !context.equipmentEligible(def,session.day)||context.isAvoided(def.id)||session.exercises.some(e=>e.exerciseId===def.id)||
                     !['hypertrophy_compound','hypertrophy_isolation'].includes(old.role)||
                     avoidableExerciseOverlap(def,old.role,session.exercises.map(e=>({def:context.exerciseMap.get(e.exerciseId),role:e.role})).filter(e=>e.def)))continue;
-                const addition=makePlanned(def,old.role,2,policy,normalized.athlete.experience);
+                const addition=makePlanned(def,old.role,covered(current) ? Math.max(2,Math.min(3,old.sets)) : 2,policy,normalized.athlete.experience);
                 // Try a small useful dose with spare time; alternatively
                 // redistribute two sets from existing non-strength work.
                 const donors=[null,...session.exercises.filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.sets>=3&&!e.advancedTechnique&&!e.supersetGroup)];
@@ -1253,12 +1268,12 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
                     const sessions=current.sessions.map((s,j)=>i===j?updated:s);
                     const events=createTrainingSetEvents(sessions,normalized.customExercises);
                     const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
-                    next.audit=auditProgram(next,normalized);
-                    if(next.audit.result!=='pass'||assessWeeklyRecovery(sessions,normalized).hardCollisions>recovery.hardCollisions)continue;
-                    const loss=deficit(next);
-                    if(loss>=baseDeficit&&!covered(next))continue;
+                    const loss=scoreDeficit(next);
+                    if(loss>=baseDeficit)continue;
                     const score=loss*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0);
-                    if(!best||score<best.score)best={next,score};
+                    if(best&&score>=best.score)continue;
+                    next.audit=auditProgram(next,normalized);
+                    if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};
                 }
             }
         }
@@ -1322,6 +1337,14 @@ function retargetMatchedPhase(targetProgram,prior,priorSessions,request,phase,we
         const sessions=targetSessions.map((day,index)=>({
             ...day,exercises:matched[index].exercises.map(ex=>{
                 const {shellKey,shellId,shellSlot,...planned}=ex;
+                // The last executable strength week already trimmed accessories.
+                // Preserve a trained pair when constructing a multi-week peak
+                // so the weekly taper is applied just once to that pair.
+                const baseline = prior.sessions.find(s=>s.id===matched[index].id)?.exercises
+                    .find(e=>e.exerciseId===planned.exerciseId && e.role===planned.role);
+                if (phase==='peak' && weeks>1 && planned.sets===1 && baseline?.sets>=2 &&
+                    ['hypertrophy_compound','hypertrophy_isolation'].includes(planned.role))
+                    return {...planned,sets:2};
                 return planned;
             }),estimatedMinutes:matched[index].estimatedMinutes
         }));
@@ -1343,7 +1366,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     const snapshot=captureShellVolumeSnapshot(previous,Math.max(1,Number(previous.config?.weeks??previous.weeks)||1),legacyExercises);
     if(!prior||!snapshot||snapshot.missing)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The preceding phase has incomplete executable prescriptions.');
-    const config=source.config,requested=clone(source.nextEngine.request);
+    const config=source.config,requested=clone(effectiveRefreshRequest(source));
     const authored=shellConfigToNextRequest(config,banned,legacyExercises,seed??source.seed);
     const request={...requested,seed:seed??source.seed,preferences:{...requested.preferences,
         lockedSplit:config.split,preferredSplit:config.split,

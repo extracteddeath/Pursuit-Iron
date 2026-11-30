@@ -2,7 +2,7 @@
 // or rewrites an authored program, active cycle, or training history.
 import { captureShellVolumeSnapshot } from './volume-repair.js';
 import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, shellDayForWeek, weekRosterSlotCount } from './shell-projection.js';
-import { generateNextProgramForShell } from './app-shell-adapter.js';
+import { effectiveRefreshRequest, generateNextProgramForShell } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
 import { auditProgram } from './arbiter.js';
@@ -431,7 +431,7 @@ const sameRefreshValue=(a,b)=>same(canonicalRefreshValue(a),canonicalRefreshValu
 const dayPolicy=req=>req.schedule.days.map(d=>[d.day,d.maxMinutes,d.maxBarbellMovements??null,
     d.equipmentOverride??null]).sort((a,b)=>a[0].localeCompare(b[0]));
 function assertCompatibleRefreshRequest(source,candidate,{checkSchedule=true}={}){
-    const sourceRequest=normalizeRequest(source.nextEngine.request);
+    const sourceRequest=normalizeRequest(effectiveRefreshRequest(source));
     const proposedRequest=normalizeRequest(candidate.nextEngine.request);
     const settings=['goal','experience','days','split','session','unit','progression','progressionStyle',
         'strengthPreferences','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload','endless'];
@@ -454,7 +454,6 @@ function assertCompatibleRefreshRequest(source,candidate,{checkSchedule=true}={}
 // authorities still validate and protect those separately.
 export function alignRefreshCandidateCalendar(source,candidate){
     if(sameRefreshValue(source.schedule??null,candidate.schedule??null))return candidate;
-    assertCompatibleRefreshRequest(source,candidate,{checkSchedule:false});
     const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
     // An explicit null rest day and an omitted rest day describe the same
     // effective calendar. Preserve the original serialized schedule on save.
@@ -480,6 +479,8 @@ export function alignRefreshCandidateCalendar(source,candidate){
         refuse('The refreshed candidate changes the saved training weekdays. Saved: '+describe(beforeAssignments)+
             '; proposed: '+describe(afterAssignments)+'. No workouts were moved.');
     }
+    assertCompatibleRefreshRequest(source,candidate,{checkSchedule:false});
+    const effectiveSource = effectiveRefreshRequest(source);
     const bind=(p,assigned)=>{
         const sessions=p.nextEngine?.program?.sessions;
         if(!Array.isArray(sessions)||sessions.length!==p.days.length)
@@ -487,7 +488,7 @@ export function alignRefreshCandidateCalendar(source,candidate){
         return p.days.map((day,index)=>{
             const matches=assigned.filter(([,id])=>id===day.id);
             const weekday=weekdays[Number(matches[0]?.[0])],session=sessions[index];
-            if(matches.length!==1||!weekday||session?.day!==weekday||
+            if(matches.length!==1||!weekday||(session?.day!==weekday&&(p!==source||effectiveSource===source.nextEngine.request))||
                 session.intent!==(day.focus??day.type))
                 refuse('The saved weekday or training-day intent cannot be verified for this refresh.');
             return {day,session,weekday};

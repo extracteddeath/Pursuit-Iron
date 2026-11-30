@@ -476,6 +476,28 @@ function rejectionRecovery(result, request) {
     }
 }
 
+// A lifter can move sessions after generation. Use their saved weekdays for
+// a refresh when every requested day shares the same gym and time policy.
+export function effectiveRefreshRequest(source) {
+    const request = source.nextEngine.request;
+    const sessions = source.nextEngine.program.sessions;
+    const entries = Object.entries(source.schedule ?? {}).filter(([,id]) => id !== null);
+    const assigned = new Map(entries.map(([key,id]) => [id,Object.keys(DAY_TO_JS).find(day => String(DAY_TO_JS[day]) === key)]));
+    const days = request.schedule?.days;
+    if (!Array.isArray(days) || entries.length !== source.days?.length || assigned.size !== entries.length ||
+        sessions?.length !== days.length || days.length !== entries.length) return request;
+    const mapping = new Map();
+    for (const [i,day] of source.days.entries()) {
+        const weekday = assigned.get(day.id), session = sessions[i];
+        if (!weekday || session?.intent !== (day.focus ?? day.type) || mapping.has(session.day)) return request;
+        mapping.set(session.day, weekday);
+    }
+    if (!days.every(d => mapping.has(d.day)) || days.every(d => mapping.get(d.day) === d.day)) return request;
+    const commonLimits = d => JSON.stringify([d.minMinutes,d.maxMinutes,d.maxBarbellMovements,d.equipmentOverride,d.targetExercises]);
+    if (days.some(d => commonLimits(d) !== commonLimits(days[0]))) return request;
+    return { ...request, schedule: { ...request.schedule, days: days.map(d => ({ ...d, day: mapping.get(d.day) })) } };
+}
+
 export function generateNextProgramForShell(options) {
     // Refresh uses the saved, phase-specific request rather than reconstructing
     // a cycle block from the standalone goal. The same generator and capacity
@@ -484,7 +506,7 @@ export function generateNextProgramForShell(options) {
     if (source && (!source.nextEngine?.request || !source.nextEngine?.program?.phase))
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', 'The saved phase request is unavailable.');
     const originalRequest = source ? {
-        ...JSON.parse(JSON.stringify(source.nextEngine.request)),
+        ...JSON.parse(JSON.stringify(effectiveRefreshRequest(source))),
         seed: options.seed ?? source.seed,
         preferences: {
             ...source.nextEngine.request.preferences,

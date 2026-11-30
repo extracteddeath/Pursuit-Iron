@@ -1,12 +1,13 @@
 import { refreshAdaptiveCyclePreviews, authoredCycleExitSnapshot } from './next-engine/adaptive-cycle-upgrade.js';
 import {
     EXERCISES, EX_BY_ID, NextShellAdapterError,
-    generateNextProgramForShell, generateForecastRefreshForShell, generateNextCycleForShell, convertProgramToNextCycleForShell,
+    recommendNextSplitForShell, generateNextProgramForShell, generateForecastRefreshForShell, generateNextCycleForShell, convertProgramToNextCycleForShell,
     advanceNextCycleForShell, generateNextBlockFromShellHistory,
     setLoadInc, setExLoadInc, setAvailPlates, setGymLimits, setRestScaleGlobal
 } from './engine-api.js';
 
 const operations = Object.freeze({
+    recommend_split: ({ config, legacyExercises, seed }) => ({ split: recommendNextSplitForShell(config, [], legacyExercises, seed) }),
     refresh_cycle: refreshAdaptiveCyclePreviews,
     program: options => options.forecastPredecessor ? generateForecastRefreshForShell(options) : generateNextProgramForShell(options),
     cycle: generateNextCycleForShell,

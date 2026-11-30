@@ -1688,6 +1688,13 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     moved.schedule[restKeys[0]]=moved.schedule[assignedKey];
     moved.schedule[assignedKey]=null;
     assert.throws(()=>alignRefreshCandidateCalendar(moved,rotated),/changes the saved training weekdays.*Saved:.*proposed:/);
+    // A fresh generation can honor the athlete's new calendar even when the
+    // old engine request still records the previous weekday.
+    const rebuilt=generateNextProgramForShell({refreshSource:moved,config:moved.config,
+        legacyExercises:EXERCISES,seed:moved.seed,makeId:()=> 'calendar-rebuild'}).program;
+    const movedRefresh=alignRefreshCandidateCalendar(moved,rebuilt);
+    assert.deepEqual(movedRefresh.schedule,moved.schedule);
+    assert.equal(movedRefresh.nextEngine.program.sessions.find((s,i)=>movedRefresh.days[i].id===moved.schedule[restKeys[0]])?.day,js[Number(restKeys[0])]);
     assert.throws(()=>alignRefreshCandidateCalendar(source,{...rotated,config:{...rotated.config,barbellCap:0}}),/barbellCap/);
     const changed=structuredClone(rotated);
     changed.nextEngine.request.schedule.days[0].maxMinutes++;

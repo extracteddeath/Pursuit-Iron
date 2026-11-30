@@ -24,7 +24,7 @@ const baseCertified=compareBase ? JSON.parse(fs.readFileSync(path.resolve(proces
 const displayRenames={'back squat':'Back Squat','deadlift':'Deadlift','overhead press':'Overhead Press'};
 function reviewedDisplayChange(d) {
     // Exact version-label transition only; the certified numerical hash is unchanged.
-    if (/^\/cells\/\d+\/note$/.test(d.path) && ['Pursuit Engine 0.65.10','Pursuit Engine 0.65.11','Pursuit Engine 0.65.12'].includes(d.before) && d.after === 'Pursuit Engine 0.65.13') return true;
+    if (/^\/cells\/\d+\/note$/.test(d.path) && ['Pursuit Engine 0.65.10','Pursuit Engine 0.65.11','Pursuit Engine 0.65.12','Pursuit Engine 0.65.13'].includes(d.before) && d.after === 'Pursuit Engine 0.65.14') return true;
     return /^\/sessions\/\d+\/name$/.test(d.path) && typeof d.before==='string' &&
         Object.entries(displayRenames).some(([old,next])=>d.before.endsWith(' — '+old) &&
             d.after===d.before.slice(0,-old.length)+next);

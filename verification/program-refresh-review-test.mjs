@@ -1896,7 +1896,26 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
         assertForecastPredecessorContinuity(previous,staged,EXERCISES);
         optimized.push(staged);
     }
+    const {withProgramRevision}=await import('../modules/program-review.js');
+    const {legacyMigrationRevisionFor}=await import('../modules/next-engine/program-refresh-review.js');
+    // Actually retain the reoptimized first block rather than restart the
+    // original first migration. Advance the bounded undo list beyond its
+    // original migration record and verify restart after the record ages out.
+    const initialRevision=legacyMigrationRevisionFor(migrated);
+    let revised=withProgramRevision(migrated,reoptimized.staged,'Before programming refresh',1);
+    assert.deepEqual(legacyMigrationRevisionFor(revised),initialRevision);
+    for(let n=2;n<=4;n++)revised=withProgramRevision(revised,revised,'Before programming refresh',n);
+    assert.ok(revised.layoutHistory.length<=3);
+    assert.ok(!revised.layoutHistory.some(r=>r.label===initialRevision.label));
+    assert.deepEqual(revised.nextEngine.legacyMigrationRevision,initialRevision);
+    revised=JSON.parse(JSON.stringify(revised));
+    assert.deepEqual(legacyMigrationRevisionFor(revised),initialRevision);
+    optimized[0]=revised;
     const copyContext={...context,saved:optimized,cycles:[cycle]};
+    assert.equal(reviewFreshCycleRestartSource(cycle,copyContext,EXERCISES).migratedEntry,true);
+    const damaged=structuredClone(revised);
+    damaged.nextEngine.legacyMigrationRevision.cycleRevision.after.id='foreign-cycle';
+    assert.throws(()=>reviewFreshCycleRestartSource(cycle,{...copyContext,saved:[damaged,...optimized.slice(1)]},EXERCISES),/migration revision/);
     const optimizedBefore=JSON.stringify(copyContext);
     const runGeneration=async(op,input)=>{
         if(op==='program')return generateNextProgramForShell(input);

@@ -1145,6 +1145,37 @@ try{
  assert.deepEqual(stable(await store()),stable(rotatedAfter));
  assert.deepEqual(errors,[]);
  console.log('PASS real mobile older generated cycle individual and whole-cycle review, bulk apply, preserved weekdays and cold reload');
+ // Opening the switcher is not proof that the new entry point can activate
+ // another saved program. Exercise actual selection, persistence and return.
+ await page.locator('[data-tab="plan"]').click();
+ await clickLabel('Switch program');
+ await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
+ await page.locator('[aria-label="Switch to Independent older plan"]').click();
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId===id,{timeout:30000},standalone.id);
+ const switched=await store();
+ assert.deepEqual(switched.saved,rotatedAfter.saved);
+ assert.deepEqual(switched.history,rotatedAfter.history);
+ assert.deepEqual(switched.perf,rotatedAfter.perf);
+ await page.waitForFunction(()=>document.querySelector('.wpb-plan-title')?.textContent==='Independent older plan');
+ await page.reload({waitUntil:'networkidle0'});
+ assert.equal((await store()).pinnedId,standalone.id);
+ await page.locator('[data-tab="plan"]').click();
+ await clickLabel('Open full program');
+ await page.waitForSelector('button[title="Program details"]',{visible:true});
+ await clickLabel('Switch program');
+ await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
+ const returnName=rotatedAfter.saved.find(p=>p.id===rotated.source.id).name;
+ await page.locator('.wpb-switcher-row[aria-label="Switch to '+returnName+'"]').click();
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId===id,{timeout:30000},rotated.source.id);
+ const switchedBack=await store();
+ assert.deepEqual(switchedBack.saved,rotatedAfter.saved);
+ assert.deepEqual(switchedBack.history,rotatedAfter.history);
+ assert.deepEqual(switchedBack.perf,rotatedAfter.perf);
+ assert.deepEqual(switchedBack.cycles.map(c=>[c.id,c.activeBlock,c.blockIds]),rotatedAfter.cycles.map(c=>[c.id,c.activeBlock,c.blockIds]));
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(switchedBack));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile program selection from Plan and Program, active pointer, preserved programming and cold reload');
  await rotatedContext.close();
 
  // Fresh generated source: no fabricated previous-version marker, no

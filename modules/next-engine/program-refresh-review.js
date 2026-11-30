@@ -478,7 +478,31 @@ export function alignRefreshCandidateCalendar(source,candidate){
             refuse('The saved training-day mapping cannot be verified.');
         return assigned;
     };
-    const beforeAssignments=assignments(source),afterAssignments=assignments(candidate);
+    // An explicitly unscheduled migrated custom block owns a sequential
+    // workout order, not a weekday calendar. The migration revision proves
+    // that the original layout was unscheduled; the phase's internal session
+    // weekdays are only generation coordinates. Never persist them as a new
+    // calendar, and do not extend this exception to damaged generated plans.
+    const migration=source.layoutHistory?.find(r=>r.label==='Optimize legacy custom cycle continuation');
+    const archived=migration?.program;
+    const boundary=source.nextEngine?.legacyMeasuredHistory;
+    const sourceSessions=source.nextEngine?.program?.sessions;
+    const intent=d=>String(d.focus??(d.type==='custom'?d.label:d.type)??'').trim().toLowerCase().replaceAll(' ','_');
+    const sequential=source.schedule==null&&source.scheduleBase==null&&source.weekPlan==null&&
+        source.custom===true&&source.cycleIndex===0&&source.cycleId&&
+        archived?.id===source.id&&archived.cycleId===source.cycleId&&archived.schedule==null&&
+        archived.scheduleBase==null&&archived.weekPlan==null&&
+        migration?.cycleRevision?.before?.id===source.cycleId&&migration.cycleRevision.after?.id===source.cycleId&&
+        boundary?.programId===source.id&&boundary.schemaVersion===1&&Array.isArray(boundary.occurrences)&&
+        Array.isArray(source.days)&&Array.isArray(archived.days)&&Array.isArray(sourceSessions)&&
+        source.days.length===archived.days.length&&source.days.length===sourceSessions.length&&
+        new Set(source.days.map(d=>d.id)).size===source.days.length&&
+        new Set(sourceSessions.map(s=>s.day)).size===source.days.length&&
+        source.days.every((d,i)=>d.id===archived.days[i].id&&intent(d)===intent(archived.days[i])&&
+            intent(d)===sourceSessions[i].intent&&weekdays.includes(sourceSessions[i].day))&&
+        sameRefreshValue(sourceSessions.map(s=>s.day).sort(),source.nextEngine.request.schedule.days.map(d=>d.day).sort());
+    const beforeAssignments=sequential?source.days.map((d,i)=>[String(weekdays.indexOf(sourceSessions[i].day)),d.id]):assignments(source);
+    const afterAssignments=assignments(candidate);
     const assignedKeys=entries=>entries.map(([key])=>key).sort();
     if(!sameRefreshValue(assignedKeys(beforeAssignments),assignedKeys(afterAssignments))){
         const describe=entries=>assignedKeys(entries).map(key=>weekdays[Number(key)]).join(', ');
@@ -495,7 +519,7 @@ export function alignRefreshCandidateCalendar(source,candidate){
             const matches=assigned.filter(([,id])=>id===day.id);
             const weekday=weekdays[Number(matches[0]?.[0])],session=sessions[index];
             if(matches.length!==1||!weekday||(session?.day!==weekday&&(p!==source||effectiveSource===source.nextEngine.request))||
-                session.intent!==(day.focus??day.type))
+                session.intent!==(sequential&&p===source?intent(day):(day.focus??day.type)))
                 refuse('The saved weekday or training-day intent cannot be verified for this refresh.');
             return {day,session,weekday};
         });
@@ -515,7 +539,8 @@ export function alignRefreshCandidateCalendar(source,candidate){
             session:{...clone(row.session),day:prior.weekday}};
     });
     out.days=selected.map(x=>x.day);
-    out.schedule=clone(source.schedule);
+    if(Object.prototype.hasOwnProperty.call(source,'schedule'))out.schedule=clone(source.schedule);
+    else delete out.schedule;
     for(const field of ['scheduleBase','weekPlan']){
         if(Object.prototype.hasOwnProperty.call(source,field))out[field]=clone(source[field]);
         else delete out[field];

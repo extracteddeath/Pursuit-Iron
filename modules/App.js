@@ -29,7 +29,7 @@ import { sessionLoadText, sessionTargetsText, PlanChangeBanner, HomeSessionOutli
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { HomeWeekStrip, HomeRecapCard as WeeklyRecapCard } from './home-week.js';
 import { PainCheckSheet } from './pain-check.js';
-import { RoutinePickerSheet, routineList } from './routine-picker.js';
+import { RoutinePickerSheet, routineList, ProgramSwitcherSheet } from './routine-picker.js';
 import { encodeShareCode, decodeShareCode, isShareCode } from './program-code.js';
 import { READINESS_CHOICES, readinessLabel, adjustWorkoutReadiness } from './workout-readiness.js';
 import { WorkoutExerciseNav, WorkingSetCountControl, SessionNoteEditor, WorkoutMachineInfoActions, selectNumericInput, dismissWorkoutNumericSelection } from './workout-session-controls.js';
@@ -17545,34 +17545,6 @@ function ForceRefreshRow() {
     };
     return (_jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: C.card, borderRadius: 12, padding: "13px 14px", marginBottom: 12 }, children: [_jsxs("div", { className: "wpb-s956-minwidth-0", children: [_jsx("div", { className: "pi-t-strong", children: "Force refresh" }), _jsx("div", { style: { fontSize: 11, color: C.faint, marginTop: 1, lineHeight: 1.4 }, children: "If a \"not seeing the update\" restart pill never shows up, this clears the cached app shell only \u2014 never your history or programs \u2014 and reloads." })] }), _jsxs("button", { onClick: doRefresh, disabled: busy, className: "pressable", style: { minHeight: 48, flexShrink: 0, display: "flex", alignItems: "center", gap: 6, padding: "9px 13px", borderRadius: 12, border: `1px solid ${C.border}`, background: C.bg2, color: C.text, fontSize: 14, fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy ? .6 : 1 }, children: [_jsx(RefreshCw, { size: 13, className: busy ? "wpb-spin" : "" }), " ", busy ? "…" : "Refresh"] })] }));
 }
-function ProgramSwitcherSheet({ saved, cycles, history, activeId, onPick, onClose }) {
-    const [q, setQ] = useState("");
-    const rows = useMemo(() => {
-        const cycleById = Object.fromEntries((cycles || []).map(c => [c.id, c]));
-        const doneBy = {};
-        for (const h of history || [])
-            if (h && h.programId)
-                doneBy[h.programId] = (doneBy[h.programId] || 0) + 1;
-        return (saved || []).map(p => {
-            const cyc = p.cycleId ? cycleById[p.cycleId] : null;
-            const meta = cyc && (cyc.blockMeta || []).find(m => m.id === p.id);
-            const days = (p.days || []).length;
-            const weeks = weeksOf(p) + (p.config?.deload ? 1 : 0);
-            const total = days * weeks;
-            const done = Math.min(doneBy[p.id] || 0, total);
-            const cycleIndex = cyc ? (cyc.blockIds || []).indexOf(p.id) : -1;
-            const lockedPreview = !!(cyc?.engineSource === "pursuit-next" && !cyc.done && cycleIndex >= 0 && cycleIndex !== (cyc.activeBlock || 0));
-            return { p, id: p.id, name: p.name, days, weeks, done, total,
-                pct: total ? Math.round((done / total) * 100) : 0,
-                cycleName: cyc ? (cyc.name || "Cycle") : null, blockLabel: meta ? meta.label : (p.blockLabel || null),
-                active: p.id === activeId, lockedPreview, last: doneBy[p.id] ? 1 : 0 };
-        }).sort((a, b) => (a.active ? -1 : b.active ? 1 : 0) || Number(a.lockedPreview)-Number(b.lockedPreview) || b.last - a.last || a.name.localeCompare(b.name));
-    }, [saved, cycles, history, activeId]);
-    const needle = q.trim().toLowerCase();
-    const shown = needle ? rows.filter(r => r.name.toLowerCase().includes(needle) || (r.cycleName || "").toLowerCase().includes(needle)) : rows;
-    return (_jsx("div", { onClick: onClose, className: "wpb-backdrop wpb-selection-backdrop", children: _jsxs("div", { ref: sheetDragRef, "data-sheet-drag": true, onClick: e => e.stopPropagation(), className: "wpb-scroll wpb-switcher-sheet wpb-selection-sheet", children: [_jsxs("div", { className: "wpb-selection-heading", children: [_jsxs("div", { className: "wpb-selection-copy", children: [_jsx("div", { className: "wpb-selection-title", children: "Switch program" }), _jsx("div", { className: "wpb-selection-intro", children: "Your next workout comes from whichever is active." })] }), _jsx("button", { onClick: onClose, className: "pressable wpb-switcher-done", children: "Done" })] }), rows.length > 3 && (_jsx("input", { value: q, onChange: e => setQ(e.target.value), placeholder: "Search programs\u2026", "aria-label": "Search programs", className: "wpb-switcher-search" })), _jsxs("div", { className: "wpb-switcher-list", children: [shown.map(r => (_jsxs("button", { onClick: () => { if (r.active || r.lockedPreview)
-                                return; onClose(); onPick(r.id); }, "aria-label": r.active ? `${r.name}, currently active` : r.lockedPreview ? `${r.name}, locked cycle phase` : `Switch to ${r.name}`, "data-state": r.active ? "active" : r.lockedPreview ? "locked" : "available", disabled: r.active || r.lockedPreview, className: `wpb-switcher-row ${r.active || r.lockedPreview ? "" : "pressable"}`, children: [_jsxs("div", { className: "wpb-selection-copy", children: [_jsxs("div", { className: "wpb-switcher-name-row", children: [_jsx("span", { className: "wpb-switcher-name", children: r.name }), r.active && _jsx("span", { className: "mono wpb-switcher-active", children: "Active" }), r.lockedPreview && _jsx("span", { className: "mono wpb-switcher-locked", children: "Adapts later" })] }), r.cycleName && (_jsxs("div", { className: "mono wpb-switcher-cycle", children: [r.cycleName, r.blockLabel ? ` · ${r.blockLabel}` : ""] })), _jsxs("div", { className: "mono wpb-switcher-dose", children: [r.days, "\u00D7/wk \u00B7 ", r.weeks, " wk", r.total ? ` · ${r.done}/${r.total} done` : ""] })] }), r.total > 0 && (_jsxs("div", { className: "mono wpb-switcher-progress", "data-has-progress": r.pct > 0, children: [r.pct, "%"] })), !r.active && _jsx(ChevronRight, { size: 16, color: C.muted, className: "wpb-selection-chevron" })] }, r.id))), !shown.length && _jsxs("div", { className: "wpb-switcher-empty", children: ["No programs match \u201C", q, "\u201D."] })] })] }) }));
-}
 function GymsSheet({ gyms, activeGymId, plates = PLATES, onSave, onClose }) {
     const [list, setList] = useState(() => gyms.map(g => ({ ...g, equipment: [...g.equipment] })));
     const [active, setActive] = useState(activeGymId);
@@ -22139,7 +22111,7 @@ function App() {
                                 _jsx("button", { type: "button", className: "pressable hit wpb-b975-update-restart", disabled: updateRestarting, onClick: () => { setConfirmUpdateRestart(false); applyUpdate(); }, children: "Save & restart" })
                             ] })
                         ] })
-                    }), saveReview && program?.id === saveReview.id && _jsx(ProgramSaveReview, { program: program, changes: reviewedChanges, scope: saveReview.scope, onScope: scope => setSaveReview({ ...saveReview, scope }), conflicts: reviewConflicts, onConfirm: confirmProgramSave, onClose: () => setSaveReview(null) }), appToast && _jsx(UiNotice, { message: appToast.msg, onUndo: appToast.undo, action: appToast.action, actionLabel: appToast.actionLabel, onDismiss: () => setAppToast(null) }), _jsx(Exit, { when: !!calcOpen, children: calcOpen && _jsx(PlateCalcSheet, { sheetDragRef, selectNumericInput, unit: unit, onClose: () => setCalcOpen(false) }) }), _jsx(Exit, { when: switchOpen, children: switchOpen && (_jsx(ProgramSwitcherSheet, { saved: saved, cycles: cycles, history: history, activeId: upNext?.program?.id || null, onPick: id=>{if(setActiveProgram(id)!==false&&view!=="home"){setPlanBlockId(null);navToTab("plan");}}, onClose: () => setSwitchOpen(false) })) }), _jsx(Exit, { when: gymsOpen, children: gymsOpen && (_jsx(GymsSheet, { gyms: gyms, activeGymId: activeGymId, plates: plates, onSave: (g, id, tombed) => {
+                    }), saveReview && program?.id === saveReview.id && _jsx(ProgramSaveReview, { program: program, changes: reviewedChanges, scope: saveReview.scope, onScope: scope => setSaveReview({ ...saveReview, scope }), conflicts: reviewConflicts, onConfirm: confirmProgramSave, onClose: () => setSaveReview(null) }), appToast && _jsx(UiNotice, { message: appToast.msg, onUndo: appToast.undo, action: appToast.action, actionLabel: appToast.actionLabel, onDismiss: () => setAppToast(null) }), _jsx(Exit, { when: !!calcOpen, children: calcOpen && _jsx(PlateCalcSheet, { sheetDragRef, selectNumericInput, unit: unit, onClose: () => setCalcOpen(false) }) }), _jsx(Exit, { when: switchOpen, children: switchOpen && (_jsx(ProgramSwitcherSheet, { sheetDragRef, mutedColor:C.muted, saved: saved, cycles: cycles, history: history, activeId: upNext?.program?.id || null, onPick: id=>{if(setActiveProgram(id)!==false&&view!=="home"){setPlanBlockId(null);navToTab("plan");}}, onClose: () => setSwitchOpen(false) })) }), _jsx(Exit, { when: gymsOpen, children: gymsOpen && (_jsx(GymsSheet, { gyms: gyms, activeGymId: activeGymId, plates: plates, onSave: (g, id, tombed) => {
                                 setGyms(g);
                                 setActiveGymId(id);
                                 const a = gymById(g, id);

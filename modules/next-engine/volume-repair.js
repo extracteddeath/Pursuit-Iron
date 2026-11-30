@@ -787,13 +787,24 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         if (!before || before.missing) continue;
         // Restore regional continuity even when the aggregate floor is met. Only
         // independently productive work may fill a set-count shortfall.
-        const stepLimit=Math.max(0,floor-count(before))+targets.length*3;
+        const fragmentationDays = new Set();
+        const stepLimit=Math.max(0,floor-count(before))+targets.length*3+before.sessions.length;
         for (let step=0; step<stepLimit; step++) {
             const belowFloor = count(before)<floor;
             const regionShortfall = targets.some(t => before.regions[t.region]+EPS<continuityRegionTargets[t.region]);
             const focusedShortfall=prescriptions.some(p=>['high','specialization','primary'].includes(p.priority)
                 && (before.muscleLedger[p.muscle].fractionalSets+EPS<p.target || before.muscleLedger[p.muscle].directSets+EPS<p.directTarget));
-            if (!belowFloor && !regionShortfall && !focusedShortfall) break;
+            // On longer, non-minimalist strength sessions, a majority of single-set
+            // accessories is a cue to look for useful second sets, not to inflate
+            // volume automatically. At most one additional productive set per day
+            // beyond the normal continuity repairs; the same audit owns feasibility.
+            const fragmented = new Set(context.request.preferences.volumeApproach==='minimalist' ? [] :
+                before.sessions.filter(s=>s.maxMinutes>=60&&!fragmentationDays.has(s.shellDayId)).filter(s=>{
+                    const accessories=s.exercises.filter(e=>!STRENGTH.has(e.role));
+                    return accessories.length>=3&&accessories.filter(e=>e.sets===1).length*2>accessories.length;
+                }).map(s=>s.shellDayId));
+            const fragmentationOnly=!belowFloor&&!regionShortfall&&!focusedShortfall;
+            if (fragmentationOnly && !fragmented.size) break;
             const baseline = audit(before);
             const recoveryBefore=assessWeeklyRecovery(before.sessions,context.request);
             let accepted = null;
@@ -801,7 +812,9 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             const gain = (before, after, target) => Math.max(0, Math.min(after,target)-Math.min(before,target));
             const slots = before.sessions.flatMap(s => s.exercises)
                 .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
-                    && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user')
+                    && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user'
+                    && (!fragmentationOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e)))
+                    && getNextShellCell(current,current.days.find(d=>e.shellKey===keyOf(d,e.shellSlot)),e.shellSlot,week)?.ownership.sets==='engine')
                 .sort((a, b) => a.sets - b.sets || a.shellKey.localeCompare(b.shellKey));
             for (const exercise of slots) {
                 const key = exercise.shellKey, cell = current.nextWeekPrescriptions?.[key]?.[week];
@@ -821,7 +834,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 const focusedGain=prescriptions.filter(p=>['high','specialization','primary'].includes(p.priority)).reduce((n,p)=>n+
                     gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.target)
                     +gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directTarget),0);
-                if(!belowFloor && regionalGain<=EPS && focusedGain<=EPS)continue;
+                if(!fragmentationOnly && !belowFloor && regionalGain<=EPS && focusedGain<=EPS)continue;
                 const minimumGain = targets.reduce((n,t)=>n+gain(before.regions[t.region],after.regions[t.region],t.mev),0)
                     + prescriptions.reduce((n,p)=>n+gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.minimum)
                         + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directMinimum),0);
@@ -835,6 +848,10 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                     accepted = { candidate, after, key, minimumGain, preferredGain };
             }
             if (!accepted) break; // The caller rejects an unrepairable finalist.
+            if(fragmentationOnly){
+                const day=before.sessions.find(s=>s.exercises.some(e=>e.shellKey===accepted.key));
+                if(day)fragmentationDays.add(day.shellDayId);
+            }
             current = accepted.candidate;
             before = accepted.after;
             changes.push({ week, key: accepted.key, delta: 1 });

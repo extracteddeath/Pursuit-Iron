@@ -20,7 +20,7 @@ import { ENGINE_VERSION as CURRENT_PROGRAMMING_VERSION } from './next-engine/con
 // optimizer must still audit every candidate, history boundary and owner.
 export function programmingUpgradeAvailable(program,library=[]){
     if(!program?.id||program.quick)return false;
-    if(program.engineSource!=='pursuit-next')return !library.some(p=>p.optimizedCopyOf?.sourceId===program.id);
+    if(program.engineSource!=='pursuit-next')return !!(program.custom===true&&program.cycleId)||!library.some(p=>p.optimizedCopyOf?.sourceId===program.id);
     const parse=v=>typeof v==='string'&&/^\d+\.\d+\.\d+$/.test(v)?v.split('.').map(Number):null;
     const saved=parse(programmingVersionFor(program)),current=parse(CURRENT_PROGRAMMING_VERSION);
     if(!saved||!current||![...saved,...current].every(Number.isSafeInteger))return false;
@@ -755,7 +755,8 @@ export function legacyOptimizationCopyBlockReason(source,{history=[],saved=[],dr
     }
     if(inProgress) return 'Finish or discard the workout in progress first.';
     if(drafts[source.id]) return 'Save or discard the original draft first.';
-    if(saved.some(p=>p.optimizedCopyOf?.sourceId===source.id)) return 'An optimized copy already exists in your library.';
+    // A separate historical copy does not satisfy an in-place linked migration.
+    if(saved.some(p=>p.optimizedCopyOf?.sourceId===source.id)&&!linkedLegacyOptimization(source,{cycles})) return 'An optimized copy already exists in your library.';
     const settings=reviewLegacyOptimizationSettings(source,{cycles});
     if(settings.reason)return settings.reason;
     const cfg=settings.config;

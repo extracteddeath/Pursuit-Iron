@@ -80,7 +80,28 @@ try {
                 exactMatch:actual.hash===hash(previous),differenceCount:differences.length,
                 paths:differences.slice(0,40).map(d=>d.path),samples:differences.slice(0,12)}));
             assert.equal(hash(previous),baseCertified[i]?.hash,'Exact base must match its own certified golden: '+actual.name);
-            assert.ok(differences.every(reviewedDisplayChange),'Unexpected training projection change: '+actual.name+' '+JSON.stringify(differences.slice(0,12)));
+            // R23: precisely one reviewed deterministic programming transition.
+            // Preserve the full numerical hash gate for all other cases. Verify
+            // the actual work weeks independently before accepting the new hash.
+            const reviewedDirectDose = actual.name==='strength_fb-6' &&
+                hash(previous)==='e652d4f545c3da0345aec088cc93e1ddf5038a5fef26a02355bc1e2153f1d04f' &&
+                actual.hash==='36f1984e000d337f30c4647be9a42bcdf34f63699a3b450b0b2eb5157b138ed5';
+            if(reviewedDirectDose){
+                let gain=0;
+                const anchors=s=>s.sessions.map(d=>d.exercises.filter(e=>['primary_strength','secondary_strength','strength_support'].includes(e.role))
+                    .map(e=>[e.exerciseId,e.role,e.sets,e.prescription,e.progressionStyle]));
+                for(let week=1;week<=row.config.weeks;week++){
+                    const before=compareBase.captureShellVolumeSnapshot(old,week,compareBase.shell.EXERCISES);
+                    const after=api.captureShellVolumeSnapshot(p,week,api.shell.EXERCISES);
+                    assert.ok(before&&!before.missing&&after&&!after.missing);
+                    assert.deepEqual(anchors(after),anchors(before),'Reviewed direct-dose improvement must preserve executable strength prescriptions');
+                    assert.ok(after.sessions.every(d=>d.estimatedMinutes<=d.maxMinutes),'Reviewed direct work must fit the time cap');
+                    assert.ok(after.muscleLedger.triceps.directSets>=before.muscleLedger.triceps.directSets,'No loss of direct triceps dose');
+                    gain+=after.muscleLedger.triceps.directSets-before.muscleLedger.triceps.directSets;
+                }
+                assert.ok(gain>0,'Reviewed programming change must deliver actual direct-dose improvement');
+                console.log('REVIEWED_DIRECT_DOSE_DIFFERENTIAL '+JSON.stringify({name:actual.name,totalTricepsDirectSetGain:gain}));
+            }else assert.ok(differences.every(reviewedDisplayChange),'Unexpected training projection change: '+actual.name+' '+JSON.stringify(differences.slice(0,12)));
         }
         if (create) expected.push(actual);
         else {

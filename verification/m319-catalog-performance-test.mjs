@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { EXERCISES as BUILTINS, EXERCISE_MAP, createExerciseCatalog, createExerciseMap } from '../modules/next-engine/exercise-db.js';
 import { createEngineContext } from '../modules/next-engine/engine-context.js';
+import { createTrainingSetEvents } from '../modules/next-engine/events.js';
+import { deriveMuscleLedger } from '../modules/next-engine/ledgers.js';
 import { EXERCISES as SHELL_EXERCISES } from '../modules/engine-api.js';
 
 import { generateNextProgramForShell } from '../modules/next-engine/app-shell-adapter.js';
@@ -51,6 +53,19 @@ assert.ok(context.candidatesForMuscle('chest').some(e=>e.id===custom.id),
 assert.equal(context.exerciseMap.size,BUILTINS.length+1);
 assert.equal(context.exerciseCatalog.length,BUILTINS.length+1);
 assert.equal(createEngineContext({...generated.request,customExercises:[]}).exerciseMap.has(custom.id),false);
+// Compare the exact per-set outputs with a reused context, including an
+// eligible custom ID, missing ID, effort and technique metadata.
+const sessions=structuredClone(generated.nextProgram.sessions);
+const first=sessions[0].exercises[0];
+sessions[0].exercises.push({...first,exerciseId:custom.id},{...first,exerciseId:'m319_missing'});
+const standalone=createTrainingSetEvents(sessions,[custom]);
+const reused=createTrainingSetEvents(sessions,[custom],context.exerciseMap);
+assert.deepEqual(reused,standalone);
+assert.deepEqual(deriveMuscleLedger(reused),deriveMuscleLedger(standalone));
+assert.ok(reused.some(e=>e.exerciseId===custom.id));
+assert.ok(!reused.some(e=>e.exerciseId==='m319_missing'));
+assert.ok(!createTrainingSetEvents(sessions).some(e=>e.exerciseId===custom.id),
+    'Custom request data must not leak into another projection');
 const measure=(factory,n)=>{
  const start=performance.now();
  for(let i=0;i<n;i++) factory();
@@ -60,8 +75,10 @@ const runs=100;
 const baseline=measure(()=>new Map(createExerciseCatalog().map(e=>[e.id,e])),runs);
 const optimized=measure(()=>createExerciseMap(),runs);
 const contextMs=measure(()=>createEngineContext(generated.request),20);
+const eventRebuildMs=measure(()=>createTrainingSetEvents(sessions,[custom]),runs);
+const eventReuseMs=measure(()=>createTrainingSetEvents(sessions,[custom],context.exerciseMap),runs);
 console.log('M319 lookup creation diagnostic (Node, non-gating): '+
  JSON.stringify({builtinExercises:BUILTINS.length,iterations:runs,
  baselineRebuildMs:baseline,optimizedMapMs:optimized,
- context20CallsMs:contextMs}));
+ context20CallsMs:contextMs,eventRebuildMs,eventReuseMs}));
 console.log('PASS M319: independent catalogs/maps, custom precedence, isolation and engine-candidate indexing survive reduced catalog work.');

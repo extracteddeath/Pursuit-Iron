@@ -514,7 +514,7 @@ function weekModifier(phase, week, totalWeeks, role) {
         case 'intensification':
             return { setFactor: strength ? (.95 - .12 * p) : (.78 - .28 * p), repShift: strength ? -Math.round(p) : 0, rirShift: strength ? 0 : 1 };
         case 'peak':
-            return { setFactor: strength ? (1 - .28 * p) : (.90 - .15 * p), repShift: strength ? -Math.round(p) : 0, rirShift: strength ? 0 : 1 };
+            return { setFactor: strength ? (1 - .28 * p) : (.90 - .08 * p), repShift: strength ? -Math.round(p) : 0, rirShift: strength ? 0 : 1 };
         case 'foundation':
             return { setFactor: .82 + .18 * p, repShift: 0, rirShift: p < .5 ? 1 : 0 };
         case 'mixed_accumulation':
@@ -603,7 +603,7 @@ export function effortForSimulationWeek(base, role, phase, week, totalWeeks, exp
 export function prescriptionForSimulationWeek(session, phase, week, totalWeeks, options = {}) {
     const experience = options.experience ?? 'intermediate';
     const modifiers = session.exercises.map(ex => weekModifier(phase, week, totalWeeks, ex.role));
-    const weekSets = allocateWeekSets(session.exercises, modifiers.map(m => m.setFactor), ['strength_accumulation','mixed_accumulation'].includes(phase), ['strength_accumulation','peak'].includes(phase));
+    const weekSets = allocateWeekSets(session.exercises, modifiers.map(m => m.setFactor), ['strength_accumulation','mixed_accumulation'].includes(phase), phase === 'peak');
     const exercises = session.exercises.map((ex, idx) => {
         const modifier = modifiers[idx];
         const sets = weekSets[idx];

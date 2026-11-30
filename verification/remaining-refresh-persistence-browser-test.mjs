@@ -882,6 +882,10 @@ try{
  await page.locator('.wpb-cycle-detail [aria-label="Switch program"]').click();
  await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
  await clickLabel('Done');
+ // Cycle detail is a pushed screen without the root tab bar. Cold-open
+ // the root to exercise cancellation persistence before the apply journey.
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(legacyBefore));
  await page.locator('[data-tab="plan"]').click();
  console.log('PASS legacy mobile editor and cycle detail Optimize entry routes; switcher opens directly');
  const legacyReview=async()=>{
@@ -1079,7 +1083,7 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
  await page.locator('[data-tab="plan"]').click();
  const rotatedBefore=await store();
- // Individual block: the Plan entry reviews just the selected program.
+ // Linked Plan entry reviews the owner's current and upcoming blocks together.
  await clickLabel('Optimize programming');
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});

@@ -12,7 +12,7 @@ export function PressingPreferenceChoice({value,set}) {
     return _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack",children:[
         _jsx("legend",{children:"Pressing preference · all phases"}),
         _jsx("p",{className:"wpb-type-support-muted",children:"Bench choices replace compound overhead pressing, not shoulder isolation. Your gym must support the chosen movement."}),
-        _jsx("div",{className:"wpb-ui-row",role:"group","aria-label":"Pressing preference",children:[["","Coach selects"],["barbell_ohp","Overhead press"],["inc-bb-bench","Incline bench"],["barbell_bench","Flat bench"]].map(([id,label])=>_jsx(UiChoice,{kind:"filter",selected:(value||"")===id,onClick:()=>set({pressingPreference:id||undefined}),children:label},id))})
+        _jsx("div",{className:"wpb-ui-row",role:"group","aria-label":"Pressing preference",children:[["","Coach selects"],["barbell_ohp","Overhead press"],["inc-bb-bench","Incline bench"],["barbell_bench","Flat bench"]].map(([id,label])=>_jsx(UiChoice,{kind:"filter",selected:(value||"")===id,onClick:()=>set({pressingPreference:id||null}),children:label},id))})
     ]});
 }
 

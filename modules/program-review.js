@@ -1,7 +1,7 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds, repeatCycleOptions } from './engine-api.js';
 import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription, resolveLegacyExerciseByIdentity } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
-import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor } from './next-engine/program-refresh-review.js';
+import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor, auditLegacyPartialWeek, legacyLocalQualityCodes } from './next-engine/program-refresh-review.js';
 import { nextSessionCursor, cycleConfigForStandaloneProgram } from './training-domain/programs.js';
 import { cycleBlockMetadata, programWorkingWeeks } from './program-duration.js';
 import { historyNumber, legacyMeasuredHistoryBoundary } from './next-engine/history-contract.js';
@@ -409,29 +409,11 @@ function linkedMigrationInputs(source,context,settings=reviewLegacyOptimizationS
 // prescription. Its volume still contributes to the partial week's audit.
 // Only session-local coach-quality findings on already completed days may
 // be grandfathered; all critical and weekly dose findings still apply.
-const legacyLocalQualityCodes=new Set([
-    'COACH_LOCAL_PREFATIGUE_BEFORE_COMPOUND','COACH_STRENGTH_AFTER_HYPERTROPHY',
-    'COACH_REDUNDANT_SEMANTIC_OVERLAP','COACH_REDUNDANT_ACCESSORY_FAMILY',
-    'COACH_REDUNDANT_COMPOUND_OVERLAP']);
 function linkedLegacyRemainingAudit(program,week,boundary,request,authoredFinisherDays){
     const snap=captureShellVolumeSnapshot(program,week,Object.values(EX_BY_ID));
     if(!snap||snap.missing)return {snap,blocking:[{code:'MISSING_PROJECTION',message:'A saved prescription is unavailable.'}],historical:[]};
-    const audit=auditProgram({...program.nextEngine.program,sessions:snap.sessions,events:snap.events,
-        muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true,authoredFinisherDays});
-    const protectedSessions=snap.sessions.filter(s=>week===boundary.firstWeek&&boundary.protectedDayIds.includes(s.shellDayId));
-    const protectedIds=new Set(protectedSessions.map(s=>s.id));
-    const techniqueCount=sessions=>sessions.reduce((n,s)=>n+s.exercises.filter(e=>e.advancedTechnique).length,0);
-    const historicalTechniques=techniqueCount(protectedSessions);
-    const futureTechniques=techniqueCount(snap.sessions)-historicalTechniques;
-    const historical=[],blocking=[];
-    for(const f of audit.findings.filter(f=>f.severity==='major'||f.severity==='critical')){
-        const immutable=f.severity==='major'&&(
-            legacyLocalQualityCodes.has(f.code)&&protectedIds.has(f.sessionId)||
-            f.code==='ADVANCED_TECHNIQUE_BUDGET'&&futureTechniques===0&&
-                historicalTechniques>phasePolicyFor(program.nextEngine.program.phase).advancedTechniqueBudget);
-        (immutable?historical:blocking).push(f);
-    }
-    return {snap,blocking,historical};
+    const protectedDays=new Set(week===boundary.firstWeek?boundary.protectedDayIds:[]);
+    return auditLegacyPartialWeek(program,snap,request,protectedDays,authoredFinisherDays);
 }
 function repairLinkedLegacyRemainingLayout(program,boundary,request,authoredFinisherDays,retainedExerciseKeys){
     let current=clone(program),changed=false;

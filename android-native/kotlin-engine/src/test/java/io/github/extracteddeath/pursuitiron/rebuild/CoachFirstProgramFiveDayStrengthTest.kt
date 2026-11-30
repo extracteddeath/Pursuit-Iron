@@ -245,6 +245,18 @@ class CoachFirstProgramFiveDayStrengthTest {
                 })
             }
             assertTrue(cycle.weekOverrides.values.flatten().all { it.weekInBlock==2 })
+            val replay=BasicProgramProgressionPlanDomain.review(cycle,
+                reviewedCatalog=source.catalog.associateBy{it.exerciseId},
+                experience=checkNotNull(source.setup.reviewed).experience,reviewedAuto=true)
+                as ProgramProgressionPlan.Ready
+            for((blockId,edits) in cycle.weekOverrides) for(edit in edits) {
+                val assignment=replay.assignments.single {
+                    it.key==ProgramProgressionSlotKey(blockId,edit.weekday,edit.slotId)
+                }
+                assertEquals(ProgramProgressionRoute.AUTHORED_WEEKLY_PERIODIZATION,assignment.route)
+                assertTrue(edit.weekInBlock in assignment.authoredWeekNumbers)
+                assertNull(assignment.basicStrategy)
+            }
         } else {
             // No unsafe flat fallback, fabricated taper or approval.
             assertEquals(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,draft.status)

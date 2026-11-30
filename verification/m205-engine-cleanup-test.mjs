@@ -99,7 +99,7 @@ for (const file of ['domain.js', 'comparison.js', 'coach-review.js', 'coach-qual
         'unused review helpers and verification-only code must not ship in the runtime');
 assert.equal(new Set(ENGINE_COMPATIBLE_VERSIONS).size, 7,
     'Retain the six previously compatible prescription engines for saved plans');
-for (const v of ['0.65.5','0.65.6','0.65.7','0.65.8','0.65.9','0.65.10'])
+for (const v of ['0.65.5','0.65.6','0.65.7','0.65.8','0.65.9','0.65.10','0.65.11'])
     assert.ok(ENGINE_COMPATIBLE_VERSIONS.includes(v), 'Do not retire saved-plan compatibility: '+v);
 assert.ok(ENGINE_COMPATIBLE_VERSIONS.includes(ENGINE_VERSION), 'diagnostics must inspect the current release');
 assert.ok(app.includes('new Set(ENGINE_COMPATIBLE_VERSIONS)'));

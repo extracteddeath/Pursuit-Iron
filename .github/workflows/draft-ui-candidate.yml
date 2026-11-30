@@ -107,6 +107,22 @@ jobs:
           cache: npm
       - name: Install locked Chromium harness
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check out exact worker-performance baseline
+        if: ${{ github.event.pull_request.number == 1242 && matrix.shard == 'integration-data' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .baseline-worker-performance
+          persist-credentials: false
+      - name: Compare unmodified production workers on identical requests
+        if: ${{ github.event.pull_request.number == 1242 && matrix.shard == 'integration-data' }}
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: |
+          export ENGINE_COMPARE_BASE="$RUNNER_TEMP/pursuit-worker-performance-base"
+          mv .baseline-worker-performance "$ENGINE_COMPARE_BASE"
+          node --check verification/b1077-worker-performance-comparison.mjs
+          node --no-warnings --experimental-loader ./verification/import-loader.mjs verification/b1077-worker-performance-comparison.mjs
       - name: Verify draft UI browser shard
         env:
           CHROME_BIN: /usr/bin/google-chrome
@@ -119,6 +135,7 @@ jobs:
           path: |
             verification/*.png
             verification/ui-dom-ownership-audit.json
+            verification/worker-performance-comparison.json
           if-no-files-found: ignore
           retention-days: 7
 

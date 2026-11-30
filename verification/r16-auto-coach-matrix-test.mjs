@@ -43,6 +43,9 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
    assert.equal(a.result,'pass',JSON.stringify(a.findings));
    assert.ok(v.sessions.every(d=>d.estimatedMinutes<=d.maxMinutes+.001),'Actual executable day must respect its time cap');
    const weeklySets=v.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0);
+   if(i===7&&phase==='peak'&&week===1&&['initial-forecast','measured-activation'].includes(stage)){
+    assert.ok(v.muscleLedger.core.directSets>=2,'Restore the previously audited two direct core sets lost in peak entry rounding');
+   }
    if(phase==='peak'){
     assert.ok(weeklySets<=previousPeakSets,`Executable ${stage} peak week ${week} increased working sets from ${previousPeakSets} to ${weeklySets}`);
     previousPeakSets=weeklySets;
@@ -108,6 +111,7 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
    audit(standalone,'standalone');
    if(i===4){
     const entry=captureShellVolumeSnapshot(standalone,1,EXERCISES);
+    console.log('STRENGTH_ENTRY_DOSE_DIAGNOSIS '+JSON.stringify({base:standalone.nextEngine.program.muscleLedger,actual:entry.muscleLedger,baseRows:standalone.nextEngine.program.sessions.map(d=>[d.id,d.exercises.map(e=>[e.exerciseId,e.sets])]),actualRows:entry.sessions.map(d=>[d.id,d.exercises.map(e=>[e.exerciseId,e.sets])])}));
     const side=entry.muscleLedger.side_delts,core=entry.muscleLedger.core;
     // Build 1074's executed six-day strength fixture had 4 fractional side-delt
     // sets (5 preferred) and 2 core sets (3 preferred), despite ample time and

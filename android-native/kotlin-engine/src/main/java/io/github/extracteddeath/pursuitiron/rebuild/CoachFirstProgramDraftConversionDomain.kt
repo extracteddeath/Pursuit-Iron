@@ -303,14 +303,26 @@ object CoachFirstProgramDraftConversionDomain {
             CoachFirstProgramStartDomain.POLICY_VERSION,
             CoachFirstProgramStartDomain.V15_POLICY_VERSION)
         val reviewedAuto=weeklyIntent || policy.policyId==CoachFirstProgramStartDomain.V13_POLICY_VERSION
+        // A v15 taper owns real weekly prescriptions. Review the final
+        // authored source before assigning routes, so an accessory with a
+        // taper override is not compared to its former untapered hold.
+        val reviewedSource=if(policy.policyId==CoachFirstProgramStartDomain.V15_POLICY_VERSION &&
+            policy.phase==TrainingPhase.PEAK && firstBlockWeeks>1) {
+            val inputs=policyForInitialFullCycleReview(reviewed,setup)
+                ?:return reject(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,
+                    "The versioned peak continuity policy is missing.")
+            taperedPeakForReview(next,setup,curatedCatalog,inputs)
+                ?:return reject(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,
+                    "A progressive 2–4 week peak cannot preserve the reviewed muscle dose, frequency and time constraints. Review the phase length or targets; a flat block is not a tapered peak.")
+        } else next
         val progressionPlan=BasicProgramProgressionPlanDomain.review(
-            next,reviewedCatalog=curatedCatalog.associateBy{it.exerciseId},
+            reviewedSource,reviewedCatalog=curatedCatalog.associateBy{it.exerciseId},
             experience=athlete.experience,reviewedAuto=reviewedAuto)
             as? ProgramProgressionPlan.Ready
             ?:return reject(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,
                 "A complete source-bound progression plan could not be assigned.")
         if(progressionPlan.assignments.size !=
-            next.blocks.sumOf{block->block.days.sumOf{day->day.slots.size}})
+            reviewedSource.blocks.sumOf{block->block.days.sumOf{day->day.slots.size}})
             return reject(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,
                 "A generated exercise was left without an explicit progression route.")
 
@@ -329,7 +341,7 @@ object CoachFirstProgramDraftConversionDomain {
             if(weeklyIntent && decision.weeklyAutoEligible)SavedProgressionMethod.AUTO
             else BasicProgramProgressionPlanDomain.savedChoice(decision)
         val selectedByKey=progressionPlan.assignments.associateBy{it.key}
-        val persistedBlocks=next.blocks.map{block->
+        val persistedBlocks=reviewedSource.blocks.map{block->
             val savedDays=block.days.map{day->
                 val savedSlots=day.slots.map{slot->
                     val key=ProgramProgressionSlotKey(
@@ -360,16 +372,7 @@ object CoachFirstProgramDraftConversionDomain {
             }
             block.copy(days=Collections.unmodifiableList(savedDays))
         }
-        val savedBase=next.copy(blocks=Collections.unmodifiableList(persistedBlocks))
-        val persisted=if(policy.policyId==CoachFirstProgramStartDomain.V15_POLICY_VERSION &&
-            policy.phase==TrainingPhase.PEAK && firstBlockWeeks>1) {
-            val inputs=policyForInitialFullCycleReview(reviewed,setup)
-                ?:return reject(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,
-                    "The versioned peak continuity policy is missing.")
-            taperedPeakForReview(savedBase,setup,curatedCatalog,inputs)
-                ?:return reject(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,
-                    "A progressive 2–4 week peak cannot preserve the reviewed muscle dose, frequency and time constraints. Review the phase length or targets; a flat block is not a tapered peak.")
-        } else savedBase
+        val persisted=reviewedSource.copy(blocks=Collections.unmodifiableList(persistedBlocks))
         // Re-review the identical cycle structure AFTER freezing choices,
         // using the same equipment and catalog sources. This refuses a
         // selection that could not be replayed on app restart.

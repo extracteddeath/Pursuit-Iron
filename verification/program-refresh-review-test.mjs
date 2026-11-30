@@ -76,7 +76,25 @@ assert.ok(restartReview.reviews[0].loadReferences.length>0);
 assert.equal(JSON.stringify(partialCycleContext),partialCycleFrozen);
 assert.throws(()=>stageFreshCycleRestart(restartReview,built.cycle,{...partialCycleContext,history:[]},EXERCISES,restartChoices));
 assert.throws(()=>stageFreshCycleRestart({...restartReview,candidateCycle:{...restartReview.candidateCycle,name:'unreviewed'}},built.cycle,partialCycleContext,EXERCISES,restartChoices));
-assert.throws(()=>stageFreshCycleRestart(restartReview,built.cycle,{...partialCycleContext,cycles:[built.cycle,restartStaged.cycle]},EXERCISES,restartChoices),/already exists/);
+const repeatContext={...partialCycleContext,cycles:[built.cycle,restartStaged.cycle],saved:[...cycleRestartSaved,...restartStaged.blocks]};
+const repeatFrozen=JSON.stringify(repeatContext);
+assert.throws(()=>stageFreshCycleRestart(restartReview,built.cycle,repeatContext,EXERCISES,restartChoices),/separate complete unstarted/);
+for(const owner of [built.cycle,restartStaged.cycle]){
+    const prefix='repeat-cycle-'+owner.id;
+    const regenerated=generateNextCycleForShell({...freshCycleRestartGenerationOptions(owner,repeatContext,EXERCISES),legacyExercises:EXERCISES,makeId:ids(prefix)});
+    const reviewed=reviewFreshCycleRestart(owner,regenerated,repeatContext,EXERCISES);
+    const staged=stageFreshCycleRestart(reviewed,owner,repeatContext,EXERCISES);
+    assert.equal(staged.cycle.optimizedCopyOf.sourceId,owner.id);
+    assert.equal(staged.cycle.activeBlock,0);
+    assert.equal(staged.cycle.startedAt,null);
+    assert.deepEqual(staged.cycle.blockMeta.map(m=>[m.phase,m.weeks]),owner.blockMeta.map(m=>[m.phase,m.weeks]));
+    assert.equal(staged.cycle.nextEngineCycle.autoCoach.version,1);
+    assert.equal(staged.cycle.onComplete,owner.onComplete);
+    assert.ok(staged.blocks.every((p,i)=>!repeatContext.saved.some(s=>s.id===p.id)&&p.cycleId===staged.cycle.id&&p.optimizedCopyOf.sourceId===owner.blockIds[i]));
+    assert.throws(()=>stageFreshCycleRestart(reviewed,owner,{...repeatContext,cycles:[...repeatContext.cycles,staged.cycle],saved:[...repeatContext.saved,...staged.blocks]},EXERCISES),/separate complete unstarted/);
+}
+assert.equal(JSON.stringify(repeatContext),repeatFrozen);
+console.log('PASS repeatable Auto Coach Week 1 restart, including an optimized copy, with duplicate save replay refused');
 assert.throws(()=>reviewFreshCycleRestart(built.cycle,{...restartBuilt,blocks:restartBuilt.blocks.slice(1)},partialCycleContext,EXERCISES,restartChoices),/complete unstarted/);
 console.log('PASS actual canonical whole-cycle restart from Week 1 with protected manual target, retained exercise, source loads and atomic staging');
 

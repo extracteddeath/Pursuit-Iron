@@ -156,7 +156,7 @@ export function cycleOptimizationGroupReason(cycle, items, {reviewed=false}={}) 
     for(const id of required){
         const item=items.find(i=>i.id===id);
         if(item.reason&&!(reviewed&&item.review?.noChange))return 'Whole-cycle upgrade unavailable: '+item.name+' — '+item.reason;
-        if(reviewed&&((!item.review?.remainingRefresh&&!item.review?.copyReview?.cycleCandidate)||item.review.readOnly))
+        if(reviewed&&!item.review?.finishedActive&&((!item.review?.remainingRefresh&&!item.review?.copyReview?.cycleCandidate)||item.review.readOnly))
             return 'Whole-cycle upgrade unavailable: '+item.name+' has no applicable reviewed programming.';
     }
     return '';

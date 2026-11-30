@@ -22,5 +22,6 @@ assert.equal(transition.after.sets,actual(1));
 assert.ok(transition.after.sets>9 && transition.after.repRange!=='—');
 const app=fs.readFileSync('modules/App.js','utf8');
 assert.ok(app.includes('publicSplitName(p.config.split,SPLITS[p.config.split]?.name)'));
-assert.equal((app.match(/headline:"Optimize cycle","data-testid":"optimize-programming"/g)||[]).length,2);
+// Both cycle surfaces use the shared M3 assist chip (Build 1078).
+assert.equal((app.match(/_jsx\(UiAssistChip,\{icon:Wand2,emphasis:"tonal","data-testid":"optimize-programming",[^}]*children:"Optimize cycle"\}\)/g)||[]).length,2);
 console.log('PASS cycle comparison uses complete executable working weeks and shared Optimize spacing.');

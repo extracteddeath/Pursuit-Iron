@@ -72,6 +72,21 @@ export function UiChoice({ selected, kind = "chip", className = "", label, capti
             caption != null && _jsx("span", { className: "mono wpb-ui-choice-caption", children: caption })
         ] }) : lead ? _jsxs(_Fragment, { children: [lead, children] }) : children });
 }
+// Compose AssistChip: the action sibling of the filter chip (same 8dp shape,
+// outline, 48px target and press morph), with a leading accent icon. It is an
+// action, so it never carries aria-pressed. emphasis "tonal" marks the one
+// suggested next step in a row (e.g. an available upgrade).
+export function UiAssistChip({ icon: Icon, trailingIcon: Trailing, emphasis, className = "", children, ...props }) {
+    return _jsxs("button", { type: "button", ...props, className: `pressable wpb-ui-assist-chip ${className}`.trim(), "data-emphasis": emphasis || undefined, children: [
+        Icon && _jsx(Icon, { size: 18, "aria-hidden": true, className: "wpb-ui-chip-icon" }),
+        _jsx("span", { className: "wpb-ui-assist-chip-label", children }),
+        Trailing && _jsx(Trailing, { size: 16, "aria-hidden": true, className: "wpb-ui-chip-trailing" })
+    ] });
+}
+// A wrapping row of chips with the scale gap.
+export function UiChipRow({ className = "", ...props }) {
+    return _jsx("div", { ...props, className: `wpb-ui-action-chips ${className}`.trim() });
+}
 // Compose ListItem anatomy: leading slot, overline/headline/supporting text, trailing slot. Renders
 // a native button when it has an action, so rows never need their own one-off button styles.
 export function UiListItem({ leading, overline, headline, supporting, trailing, onClick, className = "", ...props }) {

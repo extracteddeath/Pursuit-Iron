@@ -368,11 +368,12 @@ try{
               'B1035: Home has no unlabeled rotation dial competing with the workout heading: '+JSON.stringify({theme,width}));
           if(route==='plan'&&width===320){
             const upgradeReading=await page.evaluate(()=>{
-              const rows=[...document.querySelectorAll('.wpb-plan-view .wpb-ui-list-item')];
-              return rows.filter(row=>row.querySelector('.wpb-ui-list-headline')?.textContent.includes('Optimize'))
+              // Build 1078: Optimize is an M3 assist chip; its label must stay whole at 200%.
+              const rows=[...document.querySelectorAll('.wpb-plan-view .wpb-ui-assist-chip')];
+              return rows.filter(row=>row.textContent.includes('Optimize'))
                 .map(row=>{
                   const box=row.getBoundingClientRect();
-                  return [...row.querySelectorAll('.wpb-ui-list-headline,.wpb-ui-list-supporting')].every(label=>{
+                  return [...row.querySelectorAll('.wpb-ui-assist-chip-label')].every(label=>{
                     const range=document.createRange();range.selectNodeContents(label);
                     const own=label.getBoundingClientRect();
                     return label.scrollWidth<=label.clientWidth+1&&label.scrollHeight<=label.clientHeight+1&&

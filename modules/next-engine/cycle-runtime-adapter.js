@@ -1356,6 +1356,44 @@ function retargetMatchedPhase(targetProgram,prior,priorSessions,request,phase,we
     }catch(error){if(!(error instanceof NextShellAdapterError))throw error;}
     return null;
 }
+// A forecast peak inherits the predecessor roster so useful movements are kept.
+// The taper must then come from SETS, not exercises: cap peak week 1 below the
+// last executable predecessor week, trimming accessory sets one at a time
+// (never below one set, never a strength lift) and re-auditing every trim.
+// Without this the retained roster lands at or above the predecessor and the
+// continuity review refuses the whole cycle group.
+export const FORECAST_PEAK_ENTRY_FRACTION=.85;
+function trimForecastPeakSets(program,request,excess){
+    const normalized=normalizeRequest(request);
+    const evaluate=sessions=>{
+        const events=createTrainingSetEvents(sessions,normalized.customExercises);
+        const muscleLedger=deriveMuscleLedger(events);
+        const {audit:_audit,...rest}={...program,sessions,events,muscleLedger};void _audit;
+        return {...rest,audit:auditProgram(rest,normalized)};
+    };
+    let current=program,removed=0;
+    while(removed<excess){
+        const options=[];
+        current.sessions.forEach((session,si)=>session.exercises.forEach((ex,ei)=>{
+            if(ex.sets>1&&!['primary_strength','secondary_strength'].includes(ex.role))
+                options.push({si,ei,sets:ex.sets,iso:ex.role==='hypertrophy_isolation'?1:0,minutes:session.estimatedMinutes??0});
+        }));
+        options.sort((a,b)=>b.sets-a.sets||b.iso-a.iso||b.minutes-a.minutes||a.si-b.si||a.ei-b.ei);
+        let next=null;
+        for(const o of options){
+            const sessions=current.sessions.map((session,si)=>{
+                if(si!==o.si)return session;
+                const exercises=session.exercises.map((ex,ei)=>ei===o.ei?{...ex,sets:ex.sets-1}:ex);
+                return {...session,exercises,estimatedMinutes:estimateSessionMinutes(exercises)};
+            });
+            const candidate=evaluate(sessions);
+            if(candidate.audit.result==='pass'){next=candidate;break;}
+        }
+        if(!next)break;
+        current=next;removed++;
+    }
+    return current;
+}
 export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId}){
     const phase=source?.nextEngine?.program?.phase;
     if(!source?.cycleId||source.nextEngine?.cycleTemplate?.preview!==true||
@@ -1404,11 +1442,28 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     if(program.audit.result!=='pass')
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The predecessor-aware phase could not pass the training audit.');
     checkRequestedPractice(program,spec,effectiveRequest);
-    let candidate=nextProgramToShellProgram(program,config,legacyExercises,makeId);
-    candidate.nextEngine={...candidate.nextEngine,program:clone(program),request:clone(effectiveRequest),
-        baseRequest:clone(source.nextEngine.baseRequest??requested),cycleTemplate:clone(source.nextEngine.cycleTemplate),
-         ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})};
-    candidate=finalizeFreshGeneratedProgram(candidate,legacyExercises);
+    const buildCandidate=next=>{
+        let built=nextProgramToShellProgram(next,config,legacyExercises,makeId);
+        built.nextEngine={...built.nextEngine,program:clone(next),request:clone(effectiveRequest),
+            baseRequest:clone(source.nextEngine.baseRequest??requested),cycleTemplate:clone(source.nextEngine.cycleTemplate),
+             ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})};
+        return finalizeFreshGeneratedProgram(built,legacyExercises);
+    };
+    let candidate=buildCandidate(program);
+    if(phase==='peak'&&['strength_accumulation','intensification'].includes(prior.phase)){
+        const weekSets=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises)?.sessions?.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0)??0;
+        const baseSets=p=>p.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
+        const priorSets=snapshot.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
+        const cap=Math.floor(priorSets*FORECAST_PEAK_ENTRY_FRACTION);
+        for(let round=0;round<4;round++){
+            const entry=weekSets(candidate,1);
+            if(entry<=cap)break;
+            const excess=Math.max(1,Math.ceil((entry-cap)*baseSets(program)/Math.max(1,entry)));
+            const trimmed=trimForecastPeakSets(program,effectiveRequest,excess);
+            if(trimmed===program)break;
+            program=trimmed;candidate=buildCandidate(program);
+        }
+    }
     const normalized=normalizeRequest(candidate.nextEngine.request);
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
         candidate=rebalanceFocusedStrengthEntry(previous,candidate,legacyExercises,snapshot);

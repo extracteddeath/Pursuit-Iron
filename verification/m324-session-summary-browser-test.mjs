@@ -143,9 +143,11 @@ try {
                 .map(n=>[n,parseFloat(getComputedStyle(n).fontSize)]);
             fonts.forEach(([n,size])=>n.style.setProperty('font-size',size*2+'px','important'));
         });
-        const layout=await page.$eval('.wpb-plan-context-heading',n=>{
-            const t=n.querySelector('h2').getBoundingClientRect(),b=n.querySelector('button').getBoundingClientRect(),r=n.getBoundingClientRect();
-            return {width:r.width,titleWidth:t.width,titleBottom:t.bottom,buttonTop:b.top,buttonHeight:b.height,overflow:n.scrollWidth>n.clientWidth+1};
+        // Build 1078: Plan actions are an M3 chip row below the title.
+        const layout=await page.$eval('.wpb-plan-context',n=>{
+            const h=n.querySelector('.wpb-plan-context-heading'),row=n.querySelector('.wpb-ui-action-chips');
+            const t=h.querySelector('h2').getBoundingClientRect(),b=row.querySelector('.wpb-plan-open-program').getBoundingClientRect(),r=h.getBoundingClientRect();
+            return {width:r.width,titleWidth:t.width,titleBottom:t.bottom,buttonTop:b.top,buttonHeight:b.height,overflow:h.scrollWidth>h.clientWidth+1||row.scrollWidth>row.clientWidth+1};
         });
         assert.equal(layout.overflow,false);
         assert.ok(layout.buttonHeight>=48);

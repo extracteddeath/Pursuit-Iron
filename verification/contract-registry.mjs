@@ -89,6 +89,7 @@ export const contractGroups = Object.freeze({
     integration: Object.freeze([
         // Draft PRs run this group, so approved fixes receive early runnable evidence.
         'program-refresh-review-test.mjs',
+        'b1078-optimize-dead-ends-test.mjs',
         'public-training-display-labels-test.mjs',
         'm378-web-approved-regressions-test.mjs',
         'machine-instances-test.mjs',
@@ -260,6 +261,7 @@ export const browserShards = Object.freeze({
         'b890-cycle-browsing-browser-test.mjs',
         'r19-auto-coach-consent-browser-test.mjs',
         'remaining-refresh-persistence-browser-test.mjs',
+        'b1078-finished-block-optimize-browser-test.mjs',
         'm324-session-summary-browser-test.mjs',
         'm199-volume-repair-browser-test.mjs',
         'm215-cycle-duration-browser-test.mjs',

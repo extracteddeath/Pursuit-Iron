@@ -1,8 +1,7 @@
-import { generateForecastRefreshForShell } from './next-engine/cycle-runtime-adapter.js';
 import { refreshAdaptiveCyclePreviews, authoredCycleExitSnapshot } from './next-engine/adaptive-cycle-upgrade.js';
 import {
     EXERCISES, EX_BY_ID, NextShellAdapterError,
-    generateNextProgramForShell, generateNextCycleForShell, convertProgramToNextCycleForShell,
+    generateNextProgramForShell, generateForecastRefreshForShell, generateNextCycleForShell, convertProgramToNextCycleForShell,
     advanceNextCycleForShell, generateNextBlockFromShellHistory,
     setLoadInc, setExLoadInc, setAvailPlates, setGymLimits, setRestScaleGlobal
 } from './engine-api.js';

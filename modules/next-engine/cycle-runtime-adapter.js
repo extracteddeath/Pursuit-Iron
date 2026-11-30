@@ -1137,10 +1137,20 @@ export function forecastStrengthCoverageDeficit(snapshot,sessions,request){
         return n+Math.max(0,floor-count(s));
     },Math.max(0,Math.ceil(snapshot.sessions.reduce((n,s)=>n+count(s),0)/2)-sessions.reduce((n,s)=>n+count(s),0)));
 }
+export function forecastPeakCoverageDeficit(snapshot,sessions,request){
+    if(request?.preferences?.volumeApproach==='minimalist')return 0;
+    const count=s=>new Set((s?.exercises??[]).filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
+    return sessions.reduce((n,s,i)=>{
+        const old=count(matchingForecastDay(snapshot.sessions,sessions,i));
+        return n+(s.maxMinutes>=60&&old>=5?Math.max(0,4-count(s)):0);
+    },0);
+}
 function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false){
+    const peak=spec.phase==='peak';
     const normalized=normalizeRequest(request),context=createEngineContext(normalized);
     const policy={...phasePolicyFor(spec.phase),blockWeeks:spec.weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
     const deficit=p=>{
+        if(peak)return forecastPeakCoverageDeficit(sourceSnapshot,p.sessions,normalized);
         if(strictForecast)return forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions,normalized);
         const count=s=>new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
         const weekly=Math.max(0,Math.ceil(sourceSnapshot.sessions.reduce((n,s)=>n+count(s),0)/2)-p.sessions.reduce((n,s)=>n+count(s),0));
@@ -1150,7 +1160,7 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         },0);
         return weekly+days;
     };
-    const covered=p=>!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
+    const covered=p=>peak?deficit(p)===0:!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
         !unexplainedStrengthExerciseCollapse(prior,p,spec,request)&&(!strictForecast||forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions,normalized)===0);
     let current=program;
     for(let step=0;step<8&&!covered(current);step++){
@@ -1159,7 +1169,7 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         for(const [i,session] of current.sessions.entries()){
             const sameIntent=prior.sessions.filter(s=>s.intent===session.intent);
             const ordinal=current.sessions.slice(0,i).filter(s=>s.intent===session.intent).length;
-            const previous=strictForecast?matchingForecastDay(sourceSnapshot.sessions,current.sessions,i):sameIntent[ordinal];
+            const previous=(strictForecast||peak)?matchingForecastDay(sourceSnapshot.sessions,current.sessions,i):sameIntent[ordinal];
             if(!previous)continue;
             for(const old of previous.exercises){
                 const def=context.exerciseMap.get(old.exerciseId);
@@ -1215,6 +1225,8 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
             auditProgram({...forecast.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged '+phaseLabel(phase)+' week '+week+' cannot pass the executable training audit.');
         volumes.push(count(view.sessions));
+        if(phase==='peak'&&['strength_accumulation','intensification'].includes(priorPhase)&&forecastPeakCoverageDeficit(prior,view.sessions,request)>0)
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged peak week '+week+' loses useful exercise coverage on an established longer session.');
         if(phase==='strength_accumulation'&&priorPhase==='hypertrophy_accumulation'&&
             request.preferences.volumeApproach!=='minimalist'&&
             (volumes.at(-1)<strengthEntryMinimumSets(priorSets)||forecastStrengthCoverageDeficit(prior,view.sessions,request)>0))
@@ -1293,6 +1305,8 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
             program=attempt.result.program;effectiveRequest=attempt.request;
         }
     }
+    if(phase==='peak'&&['strength_accumulation','intensification'].includes(prior.phase)&&program.audit.result==='pass')
+        program=repairAuthoredStrengthCoverage(program,effectiveRequest,spec,prior,snapshot,previous.days,true);
     if(program.audit.result!=='pass')
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The predecessor-aware phase could not pass the training audit.');
     checkRequestedPractice(program,spec,effectiveRequest);
@@ -1301,6 +1315,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         baseRequest:clone(source.nextEngine.baseRequest??requested),cycleTemplate:clone(source.nextEngine.cycleTemplate),
          ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})};
     candidate=finalizeFreshGeneratedProgram(candidate,legacyExercises);
+    const normalized=normalizeRequest(candidate.nextEngine.request);
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
         candidate=rebalanceFocusedStrengthEntry(previous,candidate,legacyExercises,snapshot);
         candidate=finalizeStrengthContinuity(previous,candidate,legacyExercises,snapshot);
@@ -1311,7 +1326,6 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         }
     }
     // Every projected week is independently checked after continuity repair.
-    const normalized=normalizeRequest(candidate.nextEngine.request);
     for(let week=1;week<=spec.weeks;week++){
         const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
         if(!actual||actual.missing||actual.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||

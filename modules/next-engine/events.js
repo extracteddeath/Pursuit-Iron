@@ -1,7 +1,9 @@
 import { prescribedWorkingSetRir } from './realizer-prescriptions.js';
 import { createExerciseMap } from './exercise-db.js';
-export function createTrainingSetEvents(sessions, customExercises = []) {
-    const exerciseMap = createExerciseMap(customExercises);
+// A caller that already owns the request-local canonical lookup can reuse
+// it across candidate audits. The default still builds an isolated lookup
+// for standalone callers; no catalog state is shared between requests.
+export function createTrainingSetEvents(sessions, customExercises = [], exerciseMap = createExerciseMap(customExercises)) {
     const events = [];
     for (const session of sessions) {
         for (const exercise of session.exercises) {

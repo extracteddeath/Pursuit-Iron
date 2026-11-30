@@ -918,9 +918,14 @@ export function analyzeShellHistoryForNextEngine(program, history, legacyExercis
     };
 }
 export function carryForwardAvoidedExercises(baseRequest, currentRequest, analysis) {
+    // Prior pressing-choice exclusions are policy-owned, not permanent athlete bans.
+    // Keep independent avoidances and measured replacement evidence when the next
+    // round explicitly changes pressing preference.
+    const oldPolicyAvoided=new Set(currentRequest?.preferences?.pressingAvoidedExercises??[]);
+    const changedPress=baseRequest?.preferences?.preferredPressingExercise!==currentRequest?.preferences?.preferredPressingExercise;
     const avoided = [...new Set([
         ...(baseRequest?.preferences?.avoidedExercises ?? []),
-        ...(currentRequest?.preferences?.avoidedExercises ?? []),
+        ...(currentRequest?.preferences?.avoidedExercises ?? []).filter(id=>!changedPress||!oldPolicyAvoided.has(id)),
         ...(analysis?.replaceExerciseIds ?? [])
     ])];
     if (!avoided.length)

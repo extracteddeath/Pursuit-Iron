@@ -2,6 +2,135 @@
 
 Current production training behavior remains M234, app 4.0.0 build 909, Pursuit Engine 0.65.9. M235 verifies that behavior line. M236–M264 are assurance, history-ownership, packaging, and internal-ownership simplifications. M265 moves interactive generation to a worker and restores the next-block/cycle-advance UI routes, without changing the authored build or training model version. The maintained source is the JavaScript in this repository. `RELEASE_MANIFEST.json` certifies the actual runtime and UI files. Historical TypeScript claims and development scripts are not the source of this release. The unreferenced historical root `app.js` bundle has been removed; the production entry is `modules/main.js`.
 
+## Unified programming contract — Build 1078 follow-up (proposed, not certified)
+
+**Reference:** Build 1078, merge `8f0573fa066561b96eda4518f53cb6ebe8adcc3a`,
+PR #1243. Implementation and acceptance tracked by #1245 / PR #1246.
+This is a behavioral redesign of the existing engine, not permission to
+build a second JavaScript engine or overwrite the independent Kotlin runtime.
+Existing immutable requests, issued sessions, actuals, manually owned fields,
+historical policy versions and protected migration receipts remain authoritative.
+
+### One lifecycle, one plan-quality policy
+
+```mermaid
+flowchart TD
+  A[Creation / Auto Coach / Optimize / restart / rollover] --> B[Resolve athlete intent and effective saved constraints]
+  B --> C[Immutable phase-specific request and evidence]
+  C --> D[Allocate strength claims and useful muscle dose]
+  D --> E[Realize eligible movements and sets]
+  E --> F[Phase-aware set and movement consolidation]
+  F --> G[Audit actual executable weeks, recovery and clocks]
+  G --> H{All hard contracts satisfied?}
+  H -->|Yes| I[Review exact proposed difference]
+  H -->|No| J[Explain constraint conflict without changing saved state]
+  I --> K[Owner-fenced atomic apply or fresh creation]
+  K --> L[Plan / Today / Workout / History use canonical cells]
+```
+
+| Boundary | Existing owner | Required behavior |
+| --- | --- | --- |
+| Athlete intent | app-shell-adapter, prescription, cycle setup drafts | Explicit pressing movement selection separate from strength priority, exact/minimum exposures, avoidance, focus/reduced muscles, time, equipment, barbell cap, supersets. No silently inferred conflicting lift. Preserve config through preview, save, refresh, rollover and restart. |
+| Schedule and permissions | topology, cycle-runtime-adapter, effectiveRefreshRequest | Saved weekday/day identity and day-specific contracts own execution. Exercise adaptation and split adaptation are separate visible choices; default fixed split remains fixed. No implicit reschedule. |
+| Candidate planning | generate, allocator, realizer, capacity-generation | Same normalized request, phase, evidence, policy and deterministic seed produce equivalent quality across modes. Required claims precede optional dose. Bounded search and deterministic tie breaks; report actual accepted seed and capacity adjustment. |
+| Productive volume | prescription, realizer-fragment-repair, volume-repair, public-mev | Optimize working sets, actual direct and fractional dose, functional coverage, movement complexity and session minutes together. Favor adding useful sets to an existing eligible visit before opening redundant new visits. |
+| Phase continuity | phase-transition, cycle-runtime-adapter | Use actual preceding executable exit or completed history, never a synthetic predecessor. Same-phase refresh is not a transition. Strength preserves productive practice and useful accessory dose; peak tapers working sets progressively, without imposing previous phase's roster size. |
+| Review and persistence | program-refresh-review, program-review, training-domain transactions | Fresh generation and Optimize share candidate quality; Optimize alone adds ownership fences. Separate current/remaining upgrade, independent copy, immutable completed training. Atomic selected-only bulk, owner/receipt checks, durable retry, cold reload and undo. |
+| Projection | shell-projection, workout-runtime, workout-history-adapter | Canonical working-week cells and factual history; same targets, sets and durations on every surface. No second prescription writer, no fabricated actuals or loads. |
+
+### Decision ordering
+
+1. **Hard constraints:** equipment and physical loading, actual calendar and
+   per-day time ceiling, recovery constraints, explicit avoidance, locked
+   topology, required lift exposures and explicitly selected pressing
+   movement, protected identity/ownership. If impossible, explain which
+   constraints conflict; do not substitute silently.
+2. **Minimum productive work:** muscle-specific direct/fractional floor and
+   functional coverage; actual strength practice; do not count warmups or
+   technique extensions as ordinary working sets. Respect phase-specific
+   target/ceiling and individualized recovery. Floors are provisional training
+   estimates, not proof of personal response.
+3. **Marginal stimulus per unit cost:** prioritize focused muscles and
+   exercise quality; compare another set on an existing movement against
+   opening a new visit using dose, fatigue, setup/rest time, joint stress,
+   recovery and anatomical coverage. Distinct curl biases, wrist actions,
+   row/pulldown and hinge/curl are not redundant merely because they train
+   the same broad muscle. Preserve authored finishers and retained choices.
+4. **Complexity and continuity:** penalize excessive new setups, one-set
+   fragmentation and abrupt phase changes. Preserve proven exercises when
+   useful; do not carry a hypertrophy exercise-count target into peak.
+   Same-phase/continuous refresh must retain protected roster and groups.
+   On a five-day 60–90-minute plan, typical review ranges are 5–8 movements
+   in hypertrophy, 4–6 in strength, 3–5 in peak. These are investigation
+   thresholds, not universal caps or excuses to violate dose/ownership.
+5. **Audit and explain:** audit the realized base and all executable work
+   weeks independently. Explicit recovery/deload weeks are separate. A
+   passing audit alone is insufficient: compare actual weekly useful dose,
+   strength exposure, duration, exercise count and one-set distribution
+   against matched fresh and refreshed plans.
+
+### Pressing preference contract
+
+Coach selects / Overhead press / Incline bench / Flat bench must be offered
+before generation regardless of opening phase. A bench replacement is not
+merely removal of overhead strength priority: the replacement must be present
+in eligible executable pressing work in hypertrophy, strength and peak,
+without an unwanted compound overhead press. Side/rear-delt isolation stays
+eligible. Where flat main bench plus an incline secondary exposure is selected,
+preserve the main/secondary distinction, exact requested frequency and
+equipment eligibility. A named lifting system with mandatory overhead press,
+unavailable selected equipment, conflicting explicit strength priority or
+insufficient compatible days requires an actionable review; no fallback
+pretending to satisfy the selection. A user-specified pressing movement must
+not be lost in candidate ranking, later repair, projection, locked-roster
+retarget or refresh. Do not apply new preferences retroactively to historical
+or manually protected slots. Existing plans without the new setting retain
+their historical semantics. The current implementation is not yet certified.
+
+### Implementation and acceptance sequence
+
+- [ ] Reproduce and classify Build 1078 failures with saved-shape fixtures,
+  including active SekuFit strength and future peak. Obtain actual redacted
+  calendar/phase/receipt evidence if available; otherwise explicitly mark
+  personal-plan verification incomplete. Never fabricate a saved backup.
+- [ ] Make athlete pressing intent a shared validated request and audit
+  contract. Exercise all three choices on five-day powerbuilding ULPPL and
+  PPLUL, standard/custom/Auto Coach, with adaptation on/off, exact weekly
+  exposures, missing equipment, manual locks and every executable phase.
+- [ ] Consolidate the existing phase capacity and volume repair owners.
+  Profile actual rejected candidates and repair hot spots; preserve
+  deterministic replay and independent audits. Reject needless fragmentation,
+  retain useful volume, and compare all work-week set/visit/time distributions.
+  Do not simply lower targetExercises or delete exercises until a test passes.
+- [ ] Reconcile fresh/Optimize/Auto Coach phase generation and quality
+  objective. Matched seed/config/equipment, same pre-phase evidence and
+  permissions; separate true historical ownership and measured response
+  differences. Assert exact same intent and comparable productive outcomes,
+  not byte equality of distinct owner IDs or historical data.
+- [ ] Exercise in-place remaining and whole-cycle upgrades, selected-only
+  bulk, completed predecessor, failed durable save, retry, undo, reopen,
+  no-op/version discovery and independent copy. Show exact blocking reason
+  rather than an inert action or persistent stale banner.
+- [ ] Browser: all relevant creation/preview/Plan/Program/cycle/Auto Coach/
+  Optimize routes, adaptation choices before long list, pressing selection,
+  keyboard, 320/393px, enlarged text, light/dark, actual captured screenshots.
+  Reuse shared Material 3 primitives and respect source/CSS debt gates.
+- [ ] Freeze and compare exact Build 1078 reference, historical goldens,
+  independent source and all seven browser shards, matched cold/warm
+  performance, full exact-head production gates and deployed byte identity.
+  Report unresolved limitations rather than weakening assertions.
+- [ ] Carry the behavioral contract into the existing Kotlin owners and
+  versioned parity ledger under #557 after verified web release. No APK/AAB
+  until full native UI lifecycle acceptance; submission freeze remains.
+
+The first candidate's regression actually failed because the selected incline
+movement was missing from the executable hypertrophy week. This is a real
+release blocker, not a flaky test. UI debt gates also caught the new inline
+App card; resolve shared presentation ownership without relaxing budgets.
+Do not publish a new engine version until behavior, migration and release
+evidence pass. Do not replace the functioning history, progression, catalog
+or persistence architecture wholesale just to make planning more coherent.
+
 ## Canonical computation and independent audits
 
 Current behavior line: M234, Engine 0.65.9, with M228–M235 fully verified. M236–M237 consolidate and harden verification/CI; M238–M244 tighten authored-day and revision ownership for persisted history; M245–M248 reduce the standalone engine to one export authority and one exporter entrypoint; M250 removes duplicate repair-side eligibility/identity rules in favor of the canonical ranking owner; M251 gives shell comparable/reference lookup one revision-normalized history pass; M252 applies the same single-pass ownership to custom-program history while retaining cross-program history as reference-only; M253 reuses one scoped history/stall context throughout each adaptive progression-style decision; M254 lets each generated-program suggestion reuse one revision-normalized history object for both latest/reference selection and full history analysis; M255 reuses one canonical revision set across effort calibration and per-muscle recovery fitting within the same readiness calculation; M256 carries the same suggestion-level history context through the semantic starting-reference fallback; M257 makes exercise records and chart series consume canonical persisted revisions instead of stale raw duplicates; M258 applies the same revision ownership to milestones and level XP so superseded edits cannot inflate lifetime progress; M259 makes Log search and month/cycle grouping consume that same canonical revision view; M260 makes plan-week completion count distinct canonical workouts only after each row resolves to an authored program day; M261 applies canonical revision ownership to weekly recaps, PRs and logged muscle/regional dose, and removes 97 unused domain import bindings; M262 applies that same owner to strength-score maturity, strength trends and bodyweight-versus-training attribution. `modules/engine-api.js` is the shared production API. The UI imports training calculations and domain transactions from it; it no longer contains their implementations. `modules/training-domain/` contains catalog, record migrations, program transactions, prescription/loading coordination and historical analytics. These are maintained source modules, not generated files. React, DOM, storage I/O, notifications, audio and rendering remain UI-side concerns.

@@ -7,6 +7,28 @@ import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { futureFixedSplitOptions } from './next-engine/adaptive-cycle-upgrade.js';
 import { publicSplitName } from './next-engine/method-policy.js';
 
+// Shared athlete-owned pressing control; not a strength-priority selector.
+export function CycleAdaptExerciseChoice({enabled,onChange,Check}) {
+    return _jsxs("button", { type: "button", onClick: () => onChange(v => !v), role: "checkbox",
+                "aria-checked": enabled, "aria-label": "Adapt exercises to each phase",
+                className: "pressable wpb-ui-card wpb-wizard-cycle-adapt", children: [
+                    _jsx("div", { className: "wpb-wizard-cycle-check", "aria-hidden": true,
+                        children: enabled && _jsx(Check, { size: 13 }) }),
+                    _jsxs("div", { className: "wpb-wizard-mode-copy", children: [
+                        _jsx("div", { className: "wpb-wizard-mode-title", children: "Adapt exercises to each phase" }),
+                        _jsx("div", { className: "wpb-wizard-mode-sub", children: "Real block history may change compatible exercises at the next phase while protecting successful lifts. Turn this off to preserve the exercise skeleton unless you explicitly change a block's weekly split, training days or priority lift." })
+                    ] })
+                ] });
+}
+
+export function PressingPreferenceChoice({value,set}) {
+    return _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack",children:[
+        _jsx("legend",{children:"Pressing preference · all phases"}),
+        _jsx("p",{className:"wpb-type-support-muted",children:"Bench choices replace compound overhead pressing, not shoulder isolation. Your gym must support the chosen movement."}),
+        _jsx("div",{className:"wpb-ui-row",role:"group","aria-label":"Pressing preference",children:[["","Coach selects"],["barbell_ohp","Overhead press"],["inc-bb-bench","Incline bench"],["barbell_bench","Flat bench"]].map(([id,label])=>_jsx(UiChoice,{kind:"filter",selected:(value||"")===id,onClick:()=>set({pressingPreference:id||null}),children:label},id))})
+    ]});
+}
+
 export function AutoCoachRoundPreferences({cycle,onClose,onSave,StepBody}) {
     const [settings,setSettings]=useState(()=>autoCoachNextRoundSettings(cycle));
     const [busy,setBusy]=useState(false), [error,setError]=useState("");
@@ -38,6 +60,7 @@ export function AutoCoachRoundPreferences({cycle,onClose,onSave,StepBody}) {
             _jsx(UiChoice,{kind:"filter",selected:settings.adaptTrainingSplit,onClick:()=>set({adaptTrainingSplit:!settings.adaptTrainingSplit}),children:"Allow split changes between future blocks"}),
             settings.split==="auto"&&_jsx("p",{className:"wpb-type-support-muted",children:"The next round starts with a coach-selected split. Between-block changes follow your separate setting."}),
             _jsx("h3",{children:"Training priorities"}),
+            _jsx(PressingPreferenceChoice,{value:settings.pressingPreference,set}),
             settings.goal!=="hypertrophy"&&_jsxs("details",{children:[_jsx(UiSummary,{children:"Strength priorities"}),_jsx(StepBody,{stepKey:"strengthPreferences",config:{...settings,strengthPreferences:settings.strengthPreferences||undefined},set})]}),
             _jsxs("details",{children:[_jsx(UiSummary,{children:"Muscle focus"}),_jsx(StepBody,{stepKey:"focus",config:settings,set,focusTotal})]}),
             _jsxs("details",{children:[_jsx(UiSummary,{children:"Muscles to reduce"}),_jsx(StepBody,{stepKey:"reduce",config:settings,set})]})]}),

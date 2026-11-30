@@ -199,10 +199,40 @@ export function shellConfigToNextRequest(config, banned = [], legacyExercises = 
             && Object.entries(liftPriorities(config)).some(([lift, priority]) => priority === 'high' && priorities[lift] === 'maintenance'))
             throw new Error('This named strength system requires its main lifts. Choose a flexible split to exclude a required lift.');
     }
+    // A preferred pressing exercise is distinct from excluding a strength
+    // target: selecting a bench replacement also removes compound overhead
+    // presses from the generated roster, including hypertrophy accessories.
+    // No default changes for previously saved requests without this choice.
+    const pressing = config.pressingPreference;
+    if (pressing != null && !['barbell_ohp','inc-bb-bench','barbell_bench'].includes(pressing))
+        throw new Error('Choose overhead press, incline bench or flat bench.');
+    if (pressing && avoided.has(pressing))
+        throw new Error('The selected pressing exercise is unavailable with your gym or exercise exclusions. Change your pressing preference or gym equipment.');
+    const pressingAvoidedExercises = [];
+    if (pressing && pressing !== 'barbell_ohp') {
+        if (explicitStrength && priorities.overhead_press && priorities.overhead_press !== 'maintenance')
+            throw new Error('The selected bench replacement conflicts with your explicit overhead press strength priority. Exclude that target or change the pressing preference.');
+        if (OHP_STRUCTURES.has(split))
+            throw new Error('This named strength system requires overhead press. Choose a flexible split for a bench replacement.');
+        for (const [id, def] of EXERCISE_MAP)
+            if (def.movementFamily === 'vertical_press' && def.flags.compound && !avoided.has(id)) {
+                avoided.add(id);
+                pressingAvoidedExercises.push(id);
+            }
+        if (Object.keys(priorities).length || goalOf(config.goal)!=='hypertrophy') {
+            priorities.overhead_press = 'maintenance';
+            delete frequencies.overhead_press;
+            delete variants.overhead_press;
+            if (priorities.bench_press && priorities.bench_press !== 'maintenance') {
+                frequencies.bench_press = frequencies.bench_press ?? Math.min(2, Number(config.days)||4);
+                variants.bench_press = pressing;
+            }
+        }
+    }
     const request = {
         athlete: { experience: experienceOf(config.experience) },
         goal: { type: goalOf(config.goal), musclePriorities: musclePriorities(config), liftPriorities: priorities,
-            ...(explicitStrength ? { liftFrequency: frequencies, explicitStrengthSelection: true } : {}) },
+            ...(explicitStrength ? { liftFrequency: frequencies, explicitStrengthSelection: true } : Object.keys(frequencies).length ? {liftFrequency:frequencies} : {}) },
         schedule: scheduleOf(config),
         equipment: { available: equipmentOf(config), bodyweight: config.noBodyweight ? 'exclude' : 'allow', loading: loadingInventoryOf(config) },
         restrictions: {
@@ -211,7 +241,8 @@ export function shellConfigToNextRequest(config, banned = [], legacyExercises = 
         },
         preferences: {
             preferredSplit: split, lockedSplit: split, avoidedExercises: [...avoided],
-            ...(explicitStrength ? { preferredStrengthVariants: variants } : {}),
+            ...(explicitStrength || Object.keys(variants).length ? { preferredStrengthVariants: variants } : {}),
+            ...(pressing ? { preferredPressingExercise: pressing, preferredExercises: [pressing], pressingAvoidedExercises } : {}),
             volumeApproach: config.volumeApproach === 'minimalist' ? 'minimalist' : 'standard',
             // Persist the user's global method choice in the immutable request snapshot so later
             // blocks cannot silently fall back to Auto after honoring the choice at creation.

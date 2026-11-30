@@ -10,6 +10,8 @@ import {generateForecastRefreshForShell,assertForecastPredecessorContinuity} fro
 import {reviewCompatibleProgramOptimization} from '../modules/next-engine/program-refresh-review.js';
 import {cycleProgrammingReviewAvailable,programmingReviewLibrary} from '../modules/program-review.js';
 import {config,ids} from './m265-generation-fixture.mjs';
+import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
+import {normalizeRequest} from '../modules/next-engine/prescription.js';
 
 const weekSets=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
 const distinct=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,s)=>n+new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size,0);
@@ -55,3 +57,105 @@ const history=[{id:'h1',programId:'f',dayId:'d',weekIndex:1,date:1,perf:{}}];
 const listed=programmingReviewLibrary([...blocks,finished,...liveBlocks,prog('s')],[done,live],history).map(p=>p.id).sort();
 assert.deepEqual(listed,['l0','l1','s'],'Banner lists only plans the bulk review can change');
 console.log('PASS completed cycles and finished programs no longer keep Optimize prompts armed');
+
+/* Explicit athlete pressing preference must reach real executable weeks,
+ * not just the builder's strength-target summary. Keep the default matrix. */
+for(const split of ['ulppl','pplul']) for(const pressingPreference of ['barbell_ohp','inc-bb-bench','barbell_bench']){
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'powerbuilding',
+        config:{...config,equipment:[...config.equipment,'inclinebench'],goal:'both',days:5,session:'s90',split,pressingPreference},
+        adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('press-'+split+'-'+pressingPreference)});
+    assert.deepEqual(built.blocks.map(p=>p.nextEngine.program.phase),['hypertrophy_accumulation','strength_accumulation','peak']);
+    for(const block of built.blocks){
+        assert.equal(block.config.split,split);
+        assert.equal(block.nextEngine.request.preferences.preferredPressingExercise,pressingPreference);
+        for(let w=1;w<=block.config.weeks;w++){
+            const snapshot=captureShellVolumeSnapshot(block,w,EXERCISES);
+            assert.ok(snapshot&&!snapshot.missing);
+            const exercises=snapshot.sessions.flatMap(d=>d.exercises.filter(e=>e.sets>0));
+            console.log('PRESSING_PHASE_DENSITY',JSON.stringify({split,pressingPreference,phase:block.nextEngine.program.phase,week:w,days:snapshot.sessions.map(d=>({day:d.day,movements:d.exercises.filter(e=>e.sets>0).length,workingSets:d.exercises.reduce((n,e)=>n+e.sets,0),minutes:d.estimatedMinutes}))}));
+            assert.ok(exercises.some(e=>e.exerciseId===pressingPreference),split+' '+pressingPreference+' '+block.nextEngine.program.phase+' week '+w+' omitted the selected press');
+            if(pressingPreference!=='barbell_ohp') for(const ex of exercises)
+                assert.ok(!block.nextEngine.request.preferences.avoidedExercises.includes(ex.exerciseId),'Avoided pressing exercise was programmed: '+ex.exerciseId);
+        }
+    }
+}
+console.log('PASS all-phase press preference on actual fixed five-day powerbuilding cycles');
+
+/* Explicit selection cannot be discarded at a protected Optimize boundary,
+ * and infeasible preferences are reported before trying alternate seeds. */
+{
+    const cfg={...config,equipment:[...config.equipment,'inclinebench'],split:'ulppl',days:5,pressingPreference:'inc-bb-bench'};
+    const request=shellConfigToNextRequest(cfg,[],EXERCISES,7010);
+    assert.equal(normalizeRequest(request).preferences.preferredPressingExercise,'inc-bb-bench');
+    const invalid=structuredClone(request);
+    invalid.preferences.preferredPressingExercise='unknown-press';
+    assert.throws(()=>normalizeRequest(invalid),/Unsupported pressing preference/);
+    const unavailable=structuredClone(request);
+    unavailable.restrictions.maxBarbellMovementsPerDay=0;
+    assert.throws(()=>normalizeRequest(unavailable),/cannot be performed on any selected training day/);
+    const banned=structuredClone(request);
+    banned.preferences.avoidedExercises.push('inc-bb-bench');
+    assert.throws(()=>normalizeRequest(banned),/cannot be performed on any selected training day/);
+    const conflict=structuredClone(request);
+    conflict.goal.liftPriorities.overhead_press='primary';
+    assert.throws(()=>normalizeRequest(conflict),/conflicts with an overhead press strength target/);
+    const invalidProvenance=structuredClone(request);
+    invalidProvenance.preferences.pressingAvoidedExercises.push('barbell_bench');
+    assert.throws(()=>normalizeRequest(invalidProvenance),/Pressing-policy exclusions/);
+    assert.throws(()=>shellConfigToNextRequest({...cfg,strengthPreferences:{bench_press:{priority:'primary'},overhead_press:{priority:'primary'}}},[],EXERCISES,7010),/conflicts with your explicit overhead press strength priority/);
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'powerbuilding',config:cfg,
+        adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('press-protection')});
+    const source=built.blocks[0], frozen=JSON.stringify(source);
+    const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:false};
+    const candidate={...structuredClone(source),id:'press-unsafe-candidate'};
+    candidate.nextEngine.request.preferences.preferredPressingExercise='barbell_bench';
+    assert.throws(()=>reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,issuance,history:[],legacyExercises:EXERCISES}),/preferredPressingExercise/);
+    candidate.nextEngine.request.preferences.preferredPressingExercise='inc-bb-bench';
+    candidate.nextEngine.request.preferences.preferredStrengthVariants={bench_press:'barbell_bench'};
+    assert.throws(()=>reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,issuance,history:[],legacyExercises:EXERCISES}),/preferredStrengthVariants/);
+    assert.equal(JSON.stringify(source),frozen,'Rejected Optimize choices leave the original untouched');
+}
+console.log('PASS invalid pressing requests fail before search; explicit pressing and secondary variants cannot drift during protected Optimize');
+
+/* Reproduce the focused five-day athlete's crowded pull days, rather than
+ * extrapolating from unfocused intermediate fixtures. The shipped 1078
+ * reference produced nine visits in both strength and peak on both splits.
+ * These are fixture-specific regression bounds, not universal movement caps.
+ */
+for(const split of ['ulppl','pplul']){
+    const cfg={...config,goal:'both',days:5,session:'s90',split,experience:'intermediate',
+        focus:{chest:1,biceps:1,triceps:1,traps:1,forearms:1},focusList:['chest','biceps','triceps','traps','forearms']};
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'powerbuilding',config:cfg,
+        adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('focus-density-'+split)});
+    const frozen=JSON.stringify(built);
+    const metrics=p=>{
+        const weeks=[];
+        for(let week=1;week<=p.config.weeks;week++){
+            const v=captureShellVolumeSnapshot(p,week,EXERCISES);
+            assert.ok(v&&!v.missing);
+            const days=v.sessions.map(d=>({intent:d.intent,movements:d.exercises.filter(e=>e.sets>0).length,
+                sets:d.exercises.reduce((n,e)=>n+e.sets,0),minutes:d.estimatedMinutes}));
+            assert.ok(v.sessions.every(d=>d.estimatedMinutes<=d.maxMinutes));
+            weeks.push({week,days});
+        }
+        return {max:Math.max(...weeks.flatMap(w=>w.days.map(d=>d.movements))),weeks};
+    };
+    let prior=built.blocks[0];
+    for(const source of built.blocks.slice(1)){
+        const fresh=metrics(source);
+        assert.ok(fresh.max<9,split+' fresh '+source.nextEngine.program.phase+' still concentrates nine movements on one day');
+        const candidate=generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:prior,
+            legacyExercises:EXERCISES,seed:source.seed,makeId:ids('focus-refresh-'+split)}).program;
+        const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:true};
+        const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],issuance,legacyExercises:EXERCISES});
+        const volumes=assertForecastPredecessorContinuity(prior,staged,EXERCISES);
+        const optimized=metrics(staged);
+        assert.ok(optimized.max<9,split+' Optimize reintroduced crowded training');
+        assert.equal(staged.id,source.id);assert.deepEqual(staged.schedule,source.schedule);
+        if(source.nextEngine.program.phase==='peak')assert.ok(volumes.every((v,i)=>!i||v<=volumes[i-1]));
+        console.log('FOCUSED_PHASE_COMPARISON '+JSON.stringify({split,phase:source.nextEngine.program.phase,fresh,optimized,volumes}));
+        prior=staged;
+    }
+    assert.equal(JSON.stringify(built),frozen,'Forecast review must not mutate original cycle');
+}
+console.log('PASS high-focus fixed-cycle and Optimize density regressions with executable dose and taper');

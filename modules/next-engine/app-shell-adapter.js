@@ -500,7 +500,16 @@ export function generateNextProgramForShell(options) {
     if(options.migrationPhase!=null&&(source||!SUPPORTED_PHASES.includes(options.migrationPhase)))
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The migration phase cannot be verified.');
     const phase=source?.nextEngine?.program?.phase??options.migrationPhase;
-    const genOptions = {...generationOptions(options.config), ...(phase ? {phase} : {})};
+    // A saved cycle strength forecast was built with phase-transition
+    // variety continuity, not as a standalone strength-only plan. Reapply
+    // the same capacity option when reviewing this unissued phase instead
+    // of multiplying its established movement budget by the phase taper.
+    const preservePriorExerciseVariety=phase==='strength_accumulation'&&
+        !!source?.cycleId&&source.nextEngine?.cycleTemplate?.preview===true&&
+        source.nextEngine.program.sessions?.some(session=>
+            new Set(session.exercises.filter(ex=>ex.sets>0).map(ex=>ex.exerciseId)).size>=4);
+    const genOptions = {...generationOptions(options.config), ...(phase ? {phase} : {}),
+        ...(preservePriorExerciseVariety?{preservePriorExerciseVariety:true}:{})};
     const first = firstPassingCapacityProgram(
         originalRequest,
         options.config,

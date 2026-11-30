@@ -1518,6 +1518,13 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     const context={saved:[source,...future],cycles:[owner],history,drafts:{},inProgress:false};
     const frozen=JSON.stringify(context);
     assert.equal(legacyOptimizationCopyBlockReason(source,context),'');
+    // A previous detached copy is not a migration of the current cycle.
+    const priorCopy={...candidate,id:'prior-detached-copy',optimizedCopyOf:{sourceId:source.id}};
+    const copiedContext={...context,saved:[...context.saved,priorCopy]};
+    const {programmingUpgradeAvailable,cycleProgrammingReviewAvailable}=await import('../modules/program-review.js');
+    assert.equal(programmingUpgradeAvailable(source,copiedContext.saved),true);
+    assert.equal(cycleProgrammingReviewAvailable(owner,copiedContext.saved),true);
+    assert.equal(legacyOptimizationCopyBlockReason(source,copiedContext),'');
     const review=reviewLinkedLegacyOptimization(source,candidate,context),migrated=review.candidate;
     const upper=source.days[0],pull=source.days[3];
     assert.equal(migrated.id,source.id);

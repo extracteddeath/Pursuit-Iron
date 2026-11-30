@@ -1612,7 +1612,7 @@ function generateCycleCore(options, continuation = null) {
         const beforeFinalization=legacy;
         legacy = spec.phase==='peak' && (options.adaptBetweenBlocks || changesWeek(selectedSpec))
             ? finalizeFreshGeneratedProgram(legacy, options.legacyExercises)
-            : finalizeGeneratedShellVolume(legacy, options.legacyExercises);
+            : finalizeGeneratedShellVolume(legacy, options.legacyExercises,{restoreRoundedProductiveAccessories:canReviewRoster});
         // Even a locked cycle has no issued roster at fresh entry. If
         // integer week projection introduced a real deficit, use the same
         // fresh-generation repair as a standalone before establishing the
@@ -1797,7 +1797,7 @@ export function convertProgramToNextCycleForShell(options) {
         });
         legacy = spec.phase==='peak' && (options.adaptBetweenBlocks || changesWeek(selectedSpec))
             ? finalizeFreshGeneratedProgram(legacy, options.legacyExercises)
-            : finalizeGeneratedShellVolume(legacy, options.legacyExercises);
+            : finalizeGeneratedShellVolume(legacy, options.legacyExercises,{restoreRoundedProductiveAccessories:canReviewRoster});
         if (i > 0) legacy = rebalanceFocusedStrengthEntry(blocks[i - 1], legacy, options.legacyExercises);
         if (i > 0) legacy = finalizeStrengthContinuity(blocks[i - 1], legacy, options.legacyExercises);
         if (i > 0) attachWorkingWeekTransition(blocks[i - 1], legacy, decision, options.legacyExercises);
@@ -1915,7 +1915,7 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
     legacy.nextEngine.historySummary = { positive: analysis.positiveDecisionCount, negative: analysis.negativeDecisionCount, successfulExercises: analysis.successfulExerciseIds.length, ignoredLegacyExerciseIds: analysis.ignoredLegacyExerciseIds };
     const finalizedVolume = target === 'peak' && cycle.adaptExercises
         ? finalizeFreshGeneratedProgram(legacy, legacyExercises)
-        : finalizeGeneratedShellVolume(legacy, legacyExercises);
+        : finalizeGeneratedShellVolume(legacy, legacyExercises,{restoreRoundedProductiveAccessories:canReviewRoster});
     let finalized = rebalanceFocusedStrengthEntry(current, finalizedVolume, legacyExercises);
     finalized = finalizeStrengthContinuity(current, finalized, legacyExercises);
     attachWorkingWeekTransition(current, finalized, decision, legacyExercises);

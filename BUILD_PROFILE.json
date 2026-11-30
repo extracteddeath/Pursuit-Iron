@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 76,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1079-rc94c3546bee04949",
-  "uiMilestone": "Build 1079 · Reliable cycle restart, pressing choices and faster programming"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1080-r3f9a552310b0dfc2",
+  "uiMilestone": "Build 1080 · Protected upgrades of previously migrated custom cycles"
 }

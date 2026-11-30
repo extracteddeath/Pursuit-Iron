@@ -1,7 +1,7 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds, repeatCycleOptions } from './engine-api.js';
 import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription, resolveLegacyExerciseByIdentity } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
-import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor } from './next-engine/program-refresh-review.js';
+import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor, auditLegacyPartialWeek, legacyLocalQualityCodes, legacyMigrationRevisionFor } from './next-engine/program-refresh-review.js';
 import { nextSessionCursor, cycleConfigForStandaloneProgram } from './training-domain/programs.js';
 import { cycleBlockMetadata, programWorkingWeeks } from './program-duration.js';
 import { historyNumber, legacyMeasuredHistoryBoundary } from './next-engine/history-contract.js';
@@ -208,7 +208,20 @@ export function withProgramRevision(before, after, label, now = Date.now()) {
         history.push(clone(entry)); bytes += size;
     }
     if (!history.length) throw new Error('This plan is too large to keep an undo copy. Export it before rebuilding.');
-    return { ...clone(after), layoutHistory: history };
+    const result={...clone(after),layoutHistory:history};
+    // Preserve verified original custom-cycle migration evidence even when
+    // ordinary subsequent revisions age it out of the bounded undo history.
+    // This archive is provenance only: it is not a new undo destination.
+    if(before.nextEngine?.legacyMeasuredHistory&&after.nextEngine?.legacyMeasuredHistory&&
+        programReviewKey(before.nextEngine.legacyMeasuredHistory)===programReviewKey(after.nextEngine.legacyMeasuredHistory)){
+        const migration=legacyMigrationRevisionFor(before);
+        if(migration&&!history.some(entry=>entry.label===migration.label)){
+            if(JSON.stringify(migration).length>1500000)
+                throw new Error('The original migration evidence is too large to retain safely. Export the plan before optimizing.');
+            result.nextEngine.legacyMigrationRevision=clone(migration);
+        }
+    }
+    return result;
 }
 
 
@@ -409,29 +422,11 @@ function linkedMigrationInputs(source,context,settings=reviewLegacyOptimizationS
 // prescription. Its volume still contributes to the partial week's audit.
 // Only session-local coach-quality findings on already completed days may
 // be grandfathered; all critical and weekly dose findings still apply.
-const legacyLocalQualityCodes=new Set([
-    'COACH_LOCAL_PREFATIGUE_BEFORE_COMPOUND','COACH_STRENGTH_AFTER_HYPERTROPHY',
-    'COACH_REDUNDANT_SEMANTIC_OVERLAP','COACH_REDUNDANT_ACCESSORY_FAMILY',
-    'COACH_REDUNDANT_COMPOUND_OVERLAP']);
 function linkedLegacyRemainingAudit(program,week,boundary,request,authoredFinisherDays){
     const snap=captureShellVolumeSnapshot(program,week,Object.values(EX_BY_ID));
     if(!snap||snap.missing)return {snap,blocking:[{code:'MISSING_PROJECTION',message:'A saved prescription is unavailable.'}],historical:[]};
-    const audit=auditProgram({...program.nextEngine.program,sessions:snap.sessions,events:snap.events,
-        muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true,authoredFinisherDays});
-    const protectedSessions=snap.sessions.filter(s=>week===boundary.firstWeek&&boundary.protectedDayIds.includes(s.shellDayId));
-    const protectedIds=new Set(protectedSessions.map(s=>s.id));
-    const techniqueCount=sessions=>sessions.reduce((n,s)=>n+s.exercises.filter(e=>e.advancedTechnique).length,0);
-    const historicalTechniques=techniqueCount(protectedSessions);
-    const futureTechniques=techniqueCount(snap.sessions)-historicalTechniques;
-    const historical=[],blocking=[];
-    for(const f of audit.findings.filter(f=>f.severity==='major'||f.severity==='critical')){
-        const immutable=f.severity==='major'&&(
-            legacyLocalQualityCodes.has(f.code)&&protectedIds.has(f.sessionId)||
-            f.code==='ADVANCED_TECHNIQUE_BUDGET'&&futureTechniques===0&&
-                historicalTechniques>phasePolicyFor(program.nextEngine.program.phase).advancedTechniqueBudget);
-        (immutable?historical:blocking).push(f);
-    }
-    return {snap,blocking,historical};
+    const protectedDays=new Set(week===boundary.firstWeek?boundary.protectedDayIds:[]);
+    return auditLegacyPartialWeek(program,snap,request,protectedDays,authoredFinisherDays);
 }
 function repairLinkedLegacyRemainingLayout(program,boundary,request,authoredFinisherDays,retainedExerciseKeys){
     let current=clone(program),changed=false;
@@ -1158,7 +1153,7 @@ function freshMigratedCycleEntrySource(cycle,context){
     if(!snap?.legacyFirstBlock&&!snap?.legacyFirstBlockId)return null;
     const source=context.saved?.find(p=>p.id===cycle.blockIds?.[0]);
     const boundary=source?.nextEngine?.legacyMeasuredHistory;
-    const revision=source?.layoutHistory?.[0],original=revision?.program,owner=revision?.cycleRevision?.before;
+    const revision=legacyMigrationRevisionFor(source),original=revision?.program,owner=revision?.cycleRevision?.before;
     if(cycle.activeBlock!==0||cycle.done||snap.legacyFirstBlock!==true||snap.legacyFirstBlockId!==source?.id||
         source?.engineSource!=='pursuit-next'||source.cycleId!==cycle.id||source.cycleIndex!==0||
         !boundary||revision?.label!=='Optimize legacy custom cycle continuation'||original?.id!==source.id||
@@ -1287,6 +1282,7 @@ function reviewFreshProgramCopy(source,candidate,context,legacyExercises){
     delete detached.cycleId;delete detached.cycleIndex;delete detached.blockLabel;
     delete detached.layoutHistory;delete detached.programmingRefresh;delete detached.optimizedCopyOf;
     delete detached.nextEngine.priorBlock;delete detached.nextEngine.historySummary;delete detached.nextEngine.legacyMeasuredHistory;
+    delete detached.nextEngine.legacyMigrationRevision;
     const standaloneCandidate=clone(candidate);
     delete standaloneCandidate.cycleId;delete standaloneCandidate.cycleIndex;delete standaloneCandidate.blockLabel;
     delete standaloneCandidate.nextEngine.cycleTemplate;

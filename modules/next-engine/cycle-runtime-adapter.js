@@ -1999,7 +1999,7 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
         ? { previousShell: current, legacyExercises } : null);
     let { request, next, spec: selectedSpec, decision } = chosen;
     const canReviewRoster=requiresExerciseRebuild(source,selectedSpec,!!cycle?.nextEngineCycle?.adaptBetweenBlocks,baseCfg);
-    if(canReviewRoster)next=reviewRebuildableCycleBlock(next,request,source,weeks,captureShellVolumeSnapshot(current,Math.max(1,Number(current.config?.weeks??current.weeks)||1),legacyExercises));
+    if(canReviewRoster&&!chosen.rosterReviewed)next=reviewRebuildableCycleBlock(next,request,source,weeks,captureShellVolumeSnapshot(current,Math.max(1,Number(current.config?.weeks??current.weeks)||1),legacyExercises));
     if (next.audit.result !== 'pass')
         throw new NextShellAdapterError('NEXT_CYCLE_ADAPT_REJECTED', `Pursuit Engine ${next.engineVersion} could not safely prepare ${label}.`, next.audit);
     const cfg = legacyBlockConfig(blockConfigForSpec(baseCfg, selectedSpec), target, weeks, `${cycle.name} · ${label}`);

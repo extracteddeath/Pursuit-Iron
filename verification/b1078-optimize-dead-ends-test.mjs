@@ -116,3 +116,46 @@ console.log('PASS all-phase press preference on actual fixed five-day powerbuild
     assert.equal(JSON.stringify(source),frozen,'Rejected Optimize choices leave the original untouched');
 }
 console.log('PASS invalid pressing requests fail before search; explicit pressing and secondary variants cannot drift during protected Optimize');
+
+/* Reproduce the focused five-day athlete's crowded pull days, rather than
+ * extrapolating from unfocused intermediate fixtures. The shipped 1078
+ * reference produced nine visits in both strength and peak on both splits.
+ * These are fixture-specific regression bounds, not universal movement caps.
+ */
+for(const split of ['ulppl','pplul']){
+    const cfg={...config,goal:'both',days:5,session:'s90',split,experience:'intermediate',
+        focus:{chest:1,biceps:1,triceps:1,traps:1,forearms:1},focusList:['chest','biceps','triceps','traps','forearms']};
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'powerbuilding',config:cfg,
+        adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('focus-density-'+split)});
+    const frozen=JSON.stringify(built);
+    const metrics=p=>{
+        const weeks=[];
+        for(let week=1;week<=p.config.weeks;week++){
+            const v=captureShellVolumeSnapshot(p,week,EXERCISES);
+            assert.ok(v&&!v.missing);
+            const days=v.sessions.map(d=>({intent:d.intent,movements:d.exercises.filter(e=>e.sets>0).length,
+                sets:d.exercises.reduce((n,e)=>n+e.sets,0),minutes:d.estimatedMinutes}));
+            assert.ok(v.sessions.every(d=>d.estimatedMinutes<=d.maxMinutes));
+            weeks.push({week,days});
+        }
+        return {max:Math.max(...weeks.flatMap(w=>w.days.map(d=>d.movements))),weeks};
+    };
+    let prior=built.blocks[0];
+    for(const source of built.blocks.slice(1)){
+        const fresh=metrics(source);
+        assert.ok(fresh.max<9,split+' fresh '+source.nextEngine.program.phase+' still concentrates nine movements on one day');
+        const candidate=generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:prior,
+            legacyExercises:EXERCISES,seed:source.seed,makeId:ids('focus-refresh-'+split)}).program;
+        const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:true};
+        const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],issuance,legacyExercises:EXERCISES});
+        const volumes=assertForecastPredecessorContinuity(prior,staged,EXERCISES);
+        const optimized=metrics(staged);
+        assert.ok(optimized.max<9,split+' Optimize reintroduced crowded training');
+        assert.equal(staged.id,source.id);assert.deepEqual(staged.schedule,source.schedule);
+        if(source.nextEngine.program.phase==='peak')assert.ok(volumes.every((v,i)=>!i||v<=volumes[i-1]));
+        console.log('FOCUSED_PHASE_COMPARISON '+JSON.stringify({split,phase:source.nextEngine.program.phase,fresh,optimized,volumes}));
+        prior=staged;
+    }
+    assert.equal(JSON.stringify(built),frozen,'Forecast review must not mutate original cycle');
+}
+console.log('PASS high-focus fixed-cycle and Optimize density regressions with executable dose and taper');

@@ -20503,7 +20503,7 @@ function App() {
         if(Object.keys(request.customExercises??{}).length)return savedCustomCatalogBlockReason(source,EXERCISES);
         return '';
     };
-    const prepareOptimization = async (source,retainedExerciseKeys=[]) => {
+    const prepareOptimization = async (source,retainedExerciseKeys=[],forecastPredecessor=null) => {
         const blocked=optimizationBlockReason(source);
         if(blocked)throw new Error(blocked);
         const issuance=readRefreshIssuance(source,true);
@@ -20513,7 +20513,7 @@ function App() {
         if(firstWeek>programWorkingWeeks(source))throw new Error('There are no remaining work weeks in this block.');
         const request=source.nextEngine.request;
         const config={...source.config,...(request.equipment?.loading?{loadingInventory:request.equipment.loading}:{})};
-        const result=await runGeneration('program',{config,refreshSource:source,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Optimizing remaining programming');
+        const result=await runGeneration('program',{config,refreshSource:source,forecastPredecessor,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},forecastPredecessor?'Optimizing the next phase from its reviewed predecessor':'Optimizing remaining programming');
         const input={source,candidate:result.program,firstWeek,history,issuance,legacyExercises:EXERCISES,retainedExerciseKeys};
         let refresh,after=null,readOnlyReason='',layoutConstrained=false;
         try {const reviewed=reviewCompatibleProgramOptimization(input);refresh=reviewed.refresh;after=reviewed.staged;layoutConstrained=reviewed.layoutConstrained;}

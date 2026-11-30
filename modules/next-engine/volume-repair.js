@@ -1097,6 +1097,33 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
             const established=(prior?.exercises??[]).filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role));
             const chosen=session.exercises.map(e=>({def:context.exerciseMap.get(e.exerciseId),role:e.role})).filter(e=>e.def);
             const eligible=d=>d&&!d.flags.barbell&&d.fatigue.systemic<=2&&d.fatigue.axial<=1&&context.equipmentEligible(d,session.day)&&!context.isAvoided(d.id)&&!session.exercises.some(e=>e.exerciseId===d.id)&&intended.some(p=>(d.muscles[p.muscle]?.credit??0)>=1);
+            // A real direct-dose deficit can be resolved without inventing a
+            // fourth movement. Deepen an existing singleton first when it is
+            // useful, low-fatigue, and compatible with the existing taper.
+            for(const row of session.exercises){
+                if(row.role!=='hypertrophy_isolation'||row.sets!==1||row.advancedTechnique||row.supersetGroup||(row.workingSetCap??Infinity)<2)continue;
+                const def=context.exerciseMap.get(row.exerciseId);
+                if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
+                    !context.equipmentEligible(def,session.day)||context.isAvoided(def.id))continue;
+                const shortfalls=intended.filter(p=>(def.muscles[p.muscle]?.credit??0)>=1&&
+                    current.muscleLedger[p.muscle].directSets+EPS<p.directPreferred);
+                if(!shortfalls.length)continue;
+                const updated=finalizePlannedSession({...session,exercises:session.exercises.map(e=>e===row?{...e,sets:2}:e)},normalized);
+                if(updated.estimatedMinutes>session.maxMinutes)continue;
+                const sessions=current.sessions.map((d,j)=>i===j?updated:d);
+                const events=createTrainingSetEvents(sessions,normalized.customExercises);
+                const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
+                next.audit=auditProgram(next,normalized);
+                if(next.audit.result!=='pass'||assessWeeklyRecovery(sessions,normalized).hardCollisions>recovery.hardCollisions)continue;
+                if(!shortfalls.some(p=>useful(next.muscleLedger,p)>useful(current.muscleLedger,p)+EPS)||
+                    targets.some(p=>useful(next.muscleLedger,p)+EPS<useful(current.muscleLedger,p)||
+                        next.muscleLedger[p.muscle].fractionalSets>Math.max(p.upper,current.muscleLedger[p.muscle].fractionalSets)+EPS))continue;
+                if(phase==='peak'&&priorSessions.length&&sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0)>
+                    Math.max(current.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0),
+                        priorSessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0)))continue;
+                const score=baseline*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes);
+                if(!best||score<best.score)best={next,score};
+            }
             const candidates=[...established,...intended.flatMap(p=>context.candidatesForMuscle(p.muscle).filter(d=>eligible(d)&&!d.flags.compound&&d.stability>=4&&(d.muscles[p.muscle]?.credit??0)>=1).sort((a,b)=>a.fatigue.systemic-b.fatigue.systemic||b.stability-a.stability||a.id.localeCompare(b.id)).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))];
             const seen=new Set();
             for(const old of candidates){

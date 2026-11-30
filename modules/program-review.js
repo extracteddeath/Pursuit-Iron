@@ -1384,19 +1384,50 @@ export async function prepareOptimizationScopeReview(scope,{
     if(selected&&!selected.size)return scope;
     const activeGroups=(scope.groups??[]).filter(group=>!selected||group.required.every(id=>selected.has(id)));
     const items=[];
-    for(const item of scope.items){
+    // Review each selected cycle in authored phase order, regardless of the
+    // saved-library ordering. A future forecast consumes the reviewed staged
+    // predecessor, not an independent stale or already-contracted template.
+    const groupsByItem=new Map(activeGroups.flatMap(group=>group.required.map(id=>[id,group])));
+    const ordered=[...scope.items].sort((a,b)=>{
+        const ga=groupsByItem.get(a.id),gb=groupsByItem.get(b.id);
+        if(ga===gb&&ga)return ga.required.indexOf(a.id)-ga.required.indexOf(b.id);
+        return 0;
+    });
+    // Group members can be interleaved with other plans. Explicitly emit
+    // each group once in roadmap order instead of relying on sort stability.
+    const pending=new Map(ordered.map(item=>[item.id,item]));
+    const sequence=[];
+    for(const item of ordered){
+        if(!pending.has(item.id))continue;
+        for(const id of groupsByItem.get(item.id)?.required??[item.id]){
+            if(pending.has(id)){sequence.push(pending.get(id));pending.delete(id);}
+        }
+    }
+    for(const item of sequence){
         if(item.reason){items.push(item);continue;}
         if(selected&&!selected.has(item.id)){items.push({...item,excluded:true});continue;}
         try{
             const source=(item.archived?legacyStore.saved:saved).find(p=>p.id===item.id);
-            const review=item.completedCopy?await prepareCompletedOptimization(source,item):item.legacyCopy?await prepareLegacyOptimization(source,item.retainedExerciseKeys):await prepareOptimization(source,item.retainedExerciseKeys);
+            let predecessor=null;
+            const group=groupsByItem.get(item.id),owner=group&&cycles.find(c=>c.id===group.id);
+            if(owner&&source.nextEngine?.cycleTemplate?.preview===true&&
+                ['strength_accumulation','peak'].includes(source.nextEngine.program?.phase)){
+                const index=owner.blockIds.indexOf(item.id),priorId=owner.blockIds[index-1];
+                if(index<=owner.activeBlock||!priorId)throw new Error('The forecast predecessor is missing.');
+                const prior=items.find(i=>i.id===priorId);
+                if(!prior?.review||prior.review.readOnly||prior.reason&&!prior.review.noChange)
+                    throw new Error('Review the preceding phase successfully before optimizing this forecast.');
+                predecessor=prior.review.copyReview?.candidate??prior.review.after;
+                if(!predecessor||predecessor.id!==priorId)throw new Error('The reviewed preceding phase identity changed.');
+            }
+            const review=item.completedCopy?await prepareCompletedOptimization(source,item):item.legacyCopy?await prepareLegacyOptimization(source,item.retainedExerciseKeys):await prepareOptimization(source,item.retainedExerciseKeys,predecessor);
             items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?(review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'):''});
         }catch(error){
             if(error?.name==='AbortError')throw error;
             items.push({...item,reason:String(error?.message||'Unable to review safely.')});
         }
     }
-    return {...scope,choiceSnapshot:scope,groups:activeGroups,items:guardOptimizationGroupsForOwner(items,activeGroups,true),phase:'review'};
+    return {...scope,choiceSnapshot:scope,groups:activeGroups,items:guardOptimizationGroupsForOwner(scope.items.map(item=>items.find(i=>i.id===item.id)),activeGroups,true),phase:'review'};
 }
 
 export function optimizationRetentionOptions(program,history=[]){

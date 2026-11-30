@@ -455,18 +455,37 @@ function assertCompatibleRefreshRequest(source,candidate,{checkSchedule=true}={}
 export function alignRefreshCandidateCalendar(source,candidate){
     if(sameRefreshValue(source.schedule??null,candidate.schedule??null))return candidate;
     assertCompatibleRefreshRequest(source,candidate,{checkSchedule:false});
-    if(!source.schedule||!candidate.schedule||!Array.isArray(source.days)||!Array.isArray(candidate.days)||
-        source.days.length!==candidate.days.length||
-        !sameRefreshValue(Object.keys(source.schedule).sort(),Object.keys(candidate.schedule).sort()))
-        refuse('The refreshed candidate changes the saved training weekdays.');
     const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
-    const bind=(p)=>{
+    // An explicit null rest day and an omitted rest day describe the same
+    // effective calendar. Preserve the original serialized schedule on save.
+    // Unknown IDs, duplicate assignments and invalid weekday keys are not rest.
+    const assignments=p=>{
+        if(!p.schedule||!Array.isArray(p.days)||Array.isArray(p.schedule)||
+            typeof p.schedule!=='object')
+            refuse('The saved training-day mapping cannot be verified.');
+        const entries=Object.entries(p.schedule);
+        const ids=new Set(p.days.map(d=>d.id));
+        if(ids.size!==p.days.length||entries.some(([key,id])=>
+            !/^[0-6]$/.test(key)||(id!==null&&!ids.has(id))))
+            refuse('The saved training-day mapping cannot be verified.');
+        const assigned=entries.filter(([,id])=>id!==null);
+        if(assigned.length!==p.days.length||new Set(assigned.map(([,id])=>id)).size!==p.days.length)
+            refuse('The saved training-day mapping cannot be verified.');
+        return assigned;
+    };
+    const beforeAssignments=assignments(source),afterAssignments=assignments(candidate);
+    const assignedKeys=entries=>entries.map(([key])=>key).sort();
+    if(!sameRefreshValue(assignedKeys(beforeAssignments),assignedKeys(afterAssignments))){
+        const describe=entries=>assignedKeys(entries).map(key=>weekdays[Number(key)]).join(', ');
+        refuse('The refreshed candidate changes the saved training weekdays. Saved: '+describe(beforeAssignments)+
+            '; proposed: '+describe(afterAssignments)+'. No workouts were moved.');
+    }
+    const bind=(p,assigned)=>{
         const sessions=p.nextEngine?.program?.sessions;
-        if(!Array.isArray(sessions)||sessions.length!==p.days.length||
-            Object.keys(p.schedule).length!==p.days.length||new Set(Object.values(p.schedule)).size!==p.days.length)
+        if(!Array.isArray(sessions)||sessions.length!==p.days.length)
             refuse('The saved training-day mapping cannot be verified.');
         return p.days.map((day,index)=>{
-            const matches=Object.entries(p.schedule).filter(([,id])=>id===day.id);
+            const matches=assigned.filter(([,id])=>id===day.id);
             const weekday=weekdays[Number(matches[0]?.[0])],session=sessions[index];
             if(matches.length!==1||!weekday||session?.day!==weekday||
                 session.intent!==(day.focus??day.type))
@@ -474,7 +493,7 @@ export function alignRefreshCandidateCalendar(source,candidate){
             return {day,session,weekday};
         });
     };
-    const before=bind(source),after=bind(candidate);
+    const before=bind(source,beforeAssignments),after=bind(candidate,afterAssignments);
     const used=new Set(),idMap=new Map(),out=clone(candidate);
     const request=normalizeRequest(out.nextEngine.request);
     const policy=day=>{const d=request.schedule.days.find(x=>x.day===day);

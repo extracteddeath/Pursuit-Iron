@@ -24,7 +24,7 @@ import { PinnedNoteEditor, SetupFieldsDisplay } from './exercise-notes.js';
 import { VolumeBars, VolumeRampTable } from './program-volume-surfaces.js';
 import { WeeklyScheduleSheet } from './program-schedule-sheet.js';
 import { buildOptimizationScope, buildFreshCycleRestartScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, CycleTransitionSummary, ProgrammingOptimizationReview } from './program-review-surfaces.js';
-import { AutoCoachRoundPreferences, CycleFutureSplitChoices, SecondPressingChoice, PressingPreferenceChoice, CoachingActionEvidence, coachingStrategyRows } from './auto-coach-surfaces.js';
+import { AutoCoachRoundPreferences, CycleFutureSplitChoices, SecondPressingChoice, PressingPreferenceChoice, CycleAdaptExerciseChoice, CoachingActionEvidence, coachingStrategyRows } from './auto-coach-surfaces.js';
 import { sessionLoadText, sessionTargetsText, PlanChangeBanner, HomeSessionOutline, SessionGamePlan, PlanChangesDialog } from './plan-session-surfaces.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { HomeWeekStrip, HomeRecapCard as WeeklyRecapCard } from './home-week.js';
@@ -6204,16 +6204,7 @@ function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, com
         return (_jsxs(_Fragment, { children: [
             _jsx(Heading, { sub: "Each phase is planned around its goal, then later blocks can adapt from the workouts you actually complete.", children: "Which cycle do you want to run?" }),
             _jsx("h3", { children: "How should later phases adapt?" }),
-            cycleTemplate !== "auto_coach" && _jsxs("button", { type: "button", onClick: () => setCycleAdapt(v => !v), role: "checkbox",
-                "aria-checked": cycleAdapt, "aria-label": "Adapt exercises to each phase",
-                className: "pressable wpb-ui-card wpb-wizard-cycle-adapt", children: [
-                    _jsx("div", { className: "wpb-wizard-cycle-check", "aria-hidden": true,
-                        children: cycleAdapt && _jsx(Check, { size: 13 }) }),
-                    _jsxs("div", { className: "wpb-wizard-mode-copy", children: [
-                        _jsx("div", { className: "wpb-wizard-mode-title", children: "Adapt exercises to each phase" }),
-                        _jsx("div", { className: "wpb-wizard-mode-sub", children: "Real block history may change compatible exercises at the next phase while protecting successful lifts. Turn this off to preserve the exercise skeleton unless you explicitly change a block's weekly split, training days or priority lift." })
-                    ] })
-                ] }),
+            cycleTemplate !== "auto_coach" && _jsx(CycleAdaptExerciseChoice,{enabled:cycleAdapt,onChange:setCycleAdapt,Check}),
             _jsx(CycleAdaptSplitChoice, { enabled: cycleAdaptSplit, onChange: setCycleAdaptSplit }),
             _jsx("div", { className: "wpb-ui-stack wpb-wizard-cycle-choices", children: cycleChoices.map(t => {
                 const on = t.id === cycleTemplate;

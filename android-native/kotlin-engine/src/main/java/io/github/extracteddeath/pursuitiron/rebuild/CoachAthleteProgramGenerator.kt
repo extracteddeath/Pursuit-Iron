@@ -36,7 +36,9 @@ data class AthleteProgramGenerationRequest(
      * no evidence retains existing native generation exactly. Explicit
      * adaptation is required; saved custom blocks are never edited here.
      */
-    val sourceStrengthArms:StrengthSourceArmReview?=null
+    val sourceStrengthArms:StrengthSourceArmReview?=null,
+    /** Explicit new-policy opt-in; old generated requests replay unchanged. */
+    val preferProductiveAccessoryPairs:Boolean=false
 )
 enum class AthleteGenerationStatus {
     INPUTS_UNRESOLVED, PLACEMENTS_UNRESOLVED, GENERATED_FOR_REVIEW
@@ -619,7 +621,8 @@ object CoachAthleteProgramGenerator {
                     policy.selectedBounds,input.nonSetSecondsByWeekday,plans,
                     input.catalog,chosen,input.maximumExercisesPerDay,
                     input.preferredPatternsPerDay,policy,
-                    input.visitTimings.filter {t->chosen.any{it.exerciseId==t.exerciseId}}))
+                    input.visitTimings.filter {t->chosen.any{it.exerciseId==t.exerciseId}},
+                    preferProductiveAccessoryPairs=input.preferProductiveAccessoryPairs))
             val actual=proposal.realization
             if(proposal.status==AthleteCandidateStatus.CANDIDATE_FOR_REVIEW &&
                 actual?.status==GoalRealizationStatus.DELIVERED_FOR_REVIEW) {

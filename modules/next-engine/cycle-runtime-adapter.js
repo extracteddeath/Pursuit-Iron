@@ -1,3 +1,4 @@
+import { ENGINE_VERSION } from './config.js';
 import { loadingInventoryInUnit } from './loading.js';
 import { sequenceSessionExercises } from './realizer-sequence.js';
 import { auditProgram } from './arbiter.js';
@@ -1250,9 +1251,8 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     const spec={phase,weeks:Number(config.weeks??source.weeks)};
     let program,effectiveRequest=request;
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
-        const attempt=authoredStrengthCapacityAttempt(request,config,spec,snapshot,previous.days,prior);
-        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,prior,snapshot,previous.days,true);
-        program=protectStrengthEntry(prior,repaired,spec,attempt.request);
+        const attempt=authoredStrengthCapacityAttempt(request,config,spec,snapshot,previous.days,prior,true);
+        program=protectStrengthEntry(prior,attempt.result.program,spec,attempt.request);
         effectiveRequest=attempt.request;
     }else{
         // For a compatible roster, a single intentional peak retarget
@@ -1262,7 +1262,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         if(prior.split?.family===config.split&&prior.sessions.length===request.schedule.days.length){
             try{
                 const exit={...prior,sessions:snapshot.sessions,events:snapshot.events,muscleLedger:snapshot.muscleLedger};
-                const retargeted=retargetStatic(exit,request,phase,spec.weeks,phase==='peak'&&spec.weeks>=3);
+                const retargeted=retargetStatic({...exit,engineVersion:ENGINE_VERSION},request,phase,spec.weeks,phase==='peak'&&spec.weeks>=3);
                 if(retargeted.audit.result==='pass')program=retargeted;
             }catch(error){if(!(error instanceof NextShellAdapterError))throw error;}
         }
@@ -1303,7 +1303,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     return {program:candidate,nextProgram:candidate.nextEngine.program,request:effectiveRequest};
 }
 
-function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sourceDays,priorProgram=null){
+function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sourceDays,priorProgram=null,strictForecast=false){
     const sourceContinuity=!!sourceSnapshot;
     const exerciseMap = sourceContinuity ? createExerciseMap(request.customExercises) : null;
     // Keep actual successful, available custom movements in preference
@@ -1328,7 +1328,7 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
     // than repeatedly generating the same narrow strength skeleton. Each
     // candidate must satisfy the full audit, equipment and recovery rules.
     if(priorProgram&&attempt.result.program.audit?.result==='pass'){
-        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,priorProgram,sourceSnapshot,sourceDays);
+        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,priorProgram,sourceSnapshot,sourceDays,strictForecast);
         attempt={...attempt,result:{...attempt.result,program:repaired}};
     }
     checkRequestedPractice(attempt.result.program, spec, attempt.request);

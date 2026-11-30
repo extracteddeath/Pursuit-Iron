@@ -1218,8 +1218,8 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
         request.schedule.days.every(d=>d.maxMinutes>=60)){
         if(volumes[0]<Math.ceil(priorSets*.4))
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','Peak week 1 is already excessively tapered relative to the preceding strength block.');
-        if(volumes.at(-1)>volumes[0])
-            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The peak ends with more working sets than its opening week.');
+        if(volumes[0]>priorSets||volumes.at(-1)>volumes[0])
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The peak does not reduce working sets from the preceding strength block through its final week.');
     }
     return volumes;
 }
@@ -1259,10 +1259,24 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         // keeps useful movements and allows the existing weekly taper.
         // Otherwise use normal phase generation; no invented performance
         // or readiness observations enter a forecast.
-        if(prior.split?.family===config.split&&prior.sessions.length===request.schedule.days.length){
+        // Same movement-day identities can survive a weekday rotation. Use
+        // the forecast's own schedule and topology, not the prior phase's
+        // weekday positions. Retarget only when every target day has a real
+        // predecessor counterpart; otherwise the normal generator owns it.
+        const targetSessions=source.nextEngine.program.sessions;
+        const matched=targetSessions.map((day,index)=>matchingForecastDay(snapshot.sessions,targetSessions,index));
+        if(targetSessions.length===request.schedule.days.length&&matched.every(Boolean)){
             try{
-                const exit={...prior,sessions:snapshot.sessions,events:snapshot.events,muscleLedger:snapshot.muscleLedger};
-                const retargeted=retargetStatic({...exit,engineVersion:ENGINE_VERSION},request,phase,spec.weeks,phase==='peak'&&spec.weeks>=3);
+                const sessions=targetSessions.map((day,index)=>({
+                    ...day,exercises:matched[index].exercises.map(ex=>{
+                        const {shellKey,shellId,shellSlot,...planned}=ex;
+                        return planned;
+                    }),estimatedMinutes:matched[index].estimatedMinutes
+                }));
+                const events=createTrainingSetEvents(sessions,request.customExercises);
+                const exit={...source.nextEngine.program,phase:prior.phase,engineVersion:ENGINE_VERSION,
+                    sessions,events,muscleLedger:deriveMuscleLedger(events),rationale:[...prior.rationale]};
+                const retargeted=retargetStatic(exit,request,phase,spec.weeks,phase==='peak'&&spec.weeks>=3);
                 if(retargeted.audit.result==='pass')program=retargeted;
             }catch(error){if(!(error instanceof NextShellAdapterError))throw error;}
         }

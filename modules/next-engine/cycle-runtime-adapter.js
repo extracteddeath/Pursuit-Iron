@@ -2,7 +2,7 @@ import { ENGINE_VERSION } from './config.js';
 import { loadingInventoryInUnit } from './loading.js';
 import { sequenceSessionExercises } from './realizer-sequence.js';
 import { auditProgram } from './arbiter.js';
-import { INTENT_MUSCLES, SUPPORTED_SPLIT_FAMILIES, splitSupportsTrainingDays } from './topology.js';
+import { SUPPORTED_SPLIT_FAMILIES, splitSupportsTrainingDays } from './topology.js';
 import { createExerciseMap } from './exercise-db.js';
 import { createInitialCycleState, startPhase } from './cycles.js';
 import { createEngineContext, createTransactionalEvaluator, auditVector, compareCandidateQuality } from './engine-context.js';
@@ -18,7 +18,7 @@ import { historyDecision, withProgramExplainability } from './explainability.js'
 import { analyzeShellHistoryForNextEngine, carryForwardAvoidedExercises } from './workout-history-adapter.js';
 import { requestWithAthleteResponse } from './athlete-response.js';
 import { shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
-import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets } from './volume-repair.js';
+import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
 import { firstPassingCapacityProgram } from './capacity-generation.js';
 import { makePlanned } from './realizer-prescriptions.js';
 import { avoidableExerciseOverlap } from './exercise-economy.js';
@@ -564,14 +564,7 @@ function countSpecificLiftPractice(sessions, catalog) {
 // the same audited alternatives; this is a soft preference, not a quota.
 // A late peak, a genuinely limited schedule or an intentional minimalist
 // prescription may still have fewer exercises.
-export function phaseSessionUnderfill(sessions,request,phase){
-    if(!['strength_accumulation','intensification','peak'].includes(phase)||
-        request?.preferences?.volumeApproach==='minimalist'||(request?.preferences?.responseCapacityScale??1)<.9)return 0;
-    return sessions.reduce((n,s)=>{
-        const distinct=new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
-        return n+(s.maxMinutes>=60&&s.estimatedMinutes+12<=s.maxMinutes?Math.max(0,4-distinct):0);
-    },0);
-}
+export { phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
 function cycleProgramScore(program, request, phase, previous, startingSplit) {
     const normalized = normalizeRequest(request);
     const prescriptions = createMusclePrescriptions(normalized, phase);
@@ -1164,20 +1157,11 @@ export function forecastPeakCoverageDeficit(snapshot,sessions,request){
         return n+(s.maxMinutes>=60&&old>=5?Math.max(0,4-count(s)):0);
     },0);
 }
-// The same candidate review serves fresh Auto Coach, measured activation
-// and saved forecast optimization. The real phase landmarks, not clock
-// utilization, establish whether a direct accessory visit is useful.
-export function repairProductivePhaseCoverage(program,request,weeks,previous=null,snapshot=null){
-    const normalized=normalizeRequest(request);
-    if(program.audit.result!=='pass'||!phaseSessionUnderfill(program.sessions,normalized,program.phase))return program;
-    return repairAuthoredStrengthCoverage(program,normalized,{phase:program.phase,weeks},previous??program,snapshot??{sessions:previous?.sessions??program.sessions},[],true,true);
-}
-function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false,qualityCoverage=false){
+function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false){
     const peak=spec.phase==='peak';
     const normalized=normalizeRequest(request),context=createEngineContext(normalized);
     const policy={...phasePolicyFor(spec.phase),blockWeeks:spec.weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
     const deficit=p=>{
-        if(qualityCoverage)return phaseSessionUnderfill(p.sessions,normalized,spec.phase);
         if(peak)return forecastPeakCoverageDeficit(sourceSnapshot,p.sessions,normalized);
         if(strictForecast)return forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions,normalized);
         const count=s=>new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
@@ -1188,32 +1172,27 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         },0);
         return weekly+days;
     };
-    const covered=p=>qualityCoverage||peak?deficit(p)===0:!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
+    const covered=p=>peak?deficit(p)===0:!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
         !unexplainedStrengthExerciseCollapse(prior,p,spec,request)&&(!strictForecast||forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions,normalized)===0);
     let current=program;
-    const targets=qualityCoverage?createMusclePrescriptions(normalized,spec.phase):[];
-    for(let step=0;step<(qualityCoverage?current.sessions.length*2:8)&&!covered(current);step++){
+    for(let step=0;step<8&&!covered(current);step++){
         const baseDeficit=deficit(current),recovery=assessWeeklyRecovery(current.sessions,normalized);
         let best=null;
         for(const [i,session] of current.sessions.entries()){
             const sameIntent=prior.sessions.filter(s=>s.intent===session.intent);
             const ordinal=current.sessions.slice(0,i).filter(s=>s.intent===session.intent).length;
             const previous=(strictForecast||peak)?matchingForecastDay(sourceSnapshot.sessions,current.sessions,i):sameIntent[ordinal];
-            if(qualityCoverage&&phaseSessionUnderfill([session],normalized,spec.phase)===0)continue;
-            if(!previous&&!qualityCoverage)continue;
-            const established=previous?.exercises??[];
-            const candidates=qualityCoverage?[...established,...targets.filter(p=>p.priority!=='maintenance'&&p.preferred>0&&INTENT_MUSCLES[session.intent]?.includes(p.muscle)).flatMap(p=>context.candidatesForMuscle(p.muscle).filter(d=>!d.flags.compound&&d.stability>=4&&d.fatigue.systemic<=2&&d.fatigue.axial<=1&&context.equipmentEligible(d,session.day)&&!context.isAvoided(d.id)&&!session.exercises.some(e=>e.exerciseId===d.id)&&(d.muscles[p.muscle]?.credit??0)>=1).sort((a,b)=>a.fatigue.systemic-b.fatigue.systemic||b.stability-a.stability||a.id.localeCompare(b.id)).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))]:established;
-            for(const old of candidates){
+            if(!previous)continue;
+            for(const old of previous.exercises){
                 const def=context.exerciseMap.get(old.exerciseId);
                 if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
                     !context.equipmentEligible(def,session.day)||context.isAvoided(def.id)||session.exercises.some(e=>e.exerciseId===def.id)||
-                    (qualityCoverage&&!targets.some(p=>p.priority!=='maintenance'&&INTENT_MUSCLES[session.intent]?.includes(p.muscle)&&(def.muscles[p.muscle]?.credit??0)>=1))||
                     !['hypertrophy_compound','hypertrophy_isolation'].includes(old.role)||
                     avoidableExerciseOverlap(def,old.role,session.exercises.map(e=>({def:context.exerciseMap.get(e.exerciseId),role:e.role})).filter(e=>e.def)))continue;
                 const addition=makePlanned(def,old.role,2,policy,normalized.athlete.experience);
                 // Try a small useful dose with spare time; alternatively
                 // redistribute two sets from existing non-strength work.
-                const donors=[null,...session.exercises.filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.sets>=(qualityCoverage?4:3)&&!e.advancedTechnique&&!e.supersetGroup)];
+                const donors=[null,...session.exercises.filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.sets>=3&&!e.advancedTechnique&&!e.supersetGroup)];
                 for(const donor of donors){
                     const rows=session.exercises.map(e=>e===donor?{...e,sets:e.sets-2}:e);
                     const updated=finalizePlannedSession({...session,exercises:[...rows,addition]},normalized);
@@ -1223,12 +1202,6 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
                     const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
                     next.audit=auditProgram(next,normalized);
                     if(next.audit.result!=='pass'||assessWeeklyRecovery(sessions,normalized).hardCollisions>recovery.hardCollisions)continue;
-                    if(qualityCoverage){
-                        const useful=(ledger,p)=>Math.min(ledger[p.muscle].fractionalSets,p.preferred)+Math.min(ledger[p.muscle].directSets,p.directPreferred);
-                        const productive=targets.some(p=>p.priority!=='maintenance'&&INTENT_MUSCLES[session.intent]?.includes(p.muscle)&&(def.muscles[p.muscle]?.credit??0)>=1&&useful(next.muscleLedger,p)>useful(current.muscleLedger,p)+.001);
-                        const losesUsefulDose=targets.some(p=>useful(next.muscleLedger,p)+.001<useful(current.muscleLedger,p)||next.muscleLedger[p.muscle].fractionalSets>Math.max(p.upper,current.muscleLedger[p.muscle].fractionalSets)+.001);
-                        if(!productive||losesUsefulDose)continue;
-                    }
                     const loss=deficit(next);
                     if(loss>=baseDeficit&&!covered(next))continue;
                     const score=loss*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0);

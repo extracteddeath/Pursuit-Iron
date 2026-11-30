@@ -94,8 +94,8 @@ import {
 import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_SETUP_DRAFT_KEY } from './cycle-setup-drafts.js';
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
-import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy, prepareOptimizationScopeReview, retentionForCycle, stageFreshCycleRestart } from './program-review.js';
-const __APP_VERSION__='4.0.0'; const __BUILD__='1069';
+import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy, prepareOptimizationScopeReview, verifyOptimizationScopeForecasts, retentionForCycle, stageFreshCycleRestart } from './program-review.js';
+const __APP_VERSION__='4.0.0'; const __BUILD__='1070';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
 import { createPortal } from "../vendor/react-dom.js";
@@ -20503,7 +20503,7 @@ function App() {
         if(Object.keys(request.customExercises??{}).length)return savedCustomCatalogBlockReason(source,EXERCISES);
         return '';
     };
-    const prepareOptimization = async (source,retainedExerciseKeys=[]) => {
+    const prepareOptimization = async (source,retainedExerciseKeys=[],forecastPredecessor=null) => {
         const blocked=optimizationBlockReason(source);
         if(blocked)throw new Error(blocked);
         const issuance=readRefreshIssuance(source,true);
@@ -20513,7 +20513,7 @@ function App() {
         if(firstWeek>programWorkingWeeks(source))throw new Error('There are no remaining work weeks in this block.');
         const request=source.nextEngine.request;
         const config={...source.config,...(request.equipment?.loading?{loadingInventory:request.equipment.loading}:{})};
-        const result=await runGeneration('program',{config,refreshSource:source,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},'Optimizing remaining programming');
+        const result=await runGeneration('program',{config,refreshSource:source,forecastPredecessor,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},forecastPredecessor?'Optimizing the next phase from its reviewed predecessor':'Optimizing remaining programming');
         const input={source,candidate:result.program,firstWeek,history,issuance,legacyExercises:EXERCISES,retainedExerciseKeys};
         let refresh,after=null,readOnlyReason='',layoutConstrained=false;
         try {const reviewed=reviewCompatibleProgramOptimization(input);refresh=reviewed.refresh;after=reviewed.staged;layoutConstrained=reviewed.layoutConstrained;}
@@ -20642,6 +20642,7 @@ function App() {
             }
             const nextSaved=[...saved.map(p=>replacements.get(p.id)??p),...copies];
             const nextCycles=cycles.map(c=>cycleReplacements.get(c.id)??c);
+            verifyOptimizationScopeForecasts(scope.groups,scope.items,nextSaved,nextCycles,EXERCISES);
             if(!await persistAppStore({saved:nextSaved,cycles:nextCycles}))throw new Error('Could not save the reviewed upgrades. Nothing changed. Try again.');
             setSavedRaw(nextSaved);if(cycleReplacements.size)setCyclesRaw(nextCycles);
             if(restoredIds.size)setLegacyStore(st=>({...st,saved:st.saved.filter(p=>!restoredIds.has(p.id))}));

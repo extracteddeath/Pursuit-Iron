@@ -1,3 +1,8 @@
+## Build 1070 — Connected strength and peak forecast optimization
+
+- Review current and future cycle blocks in phase order, using the actual preceding work week instead of independently contracting saved forecasts.
+- Audit protected executable strength coverage and peak taper programming before an atomic cycle upgrade; preserve measured history, manual targets and calendar ownership.
+
 ## Build 1069 — Optimized cycle restarts and protected exercise choices
 
 - Create an independent reviewed cycle from Week 1, including supported migrated custom cycles; preserve original workouts, manual targets and verified starting-load references.

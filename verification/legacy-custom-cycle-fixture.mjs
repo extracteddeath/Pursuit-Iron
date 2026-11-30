@@ -186,3 +186,35 @@ export function rotatedGeneratedCycleFixture(){
     assert.deepEqual(programs.map(p=>p.weeks),[6,5,3]);
     return {source:active,owner:built.cycle,programs,history:[]};
 }
+
+// Regression for a previously saved contracted forecast. Model the reported
+// two-exercise day by truncating the unissued executable roster and its slot
+// cells, without inventing athlete records or asserting the old audit is valid.
+export function contractedForecastFixture(fixture){
+    const out=structuredClone(fixture);
+    const forecasts=out.future??out.programs.slice(1);
+    for(const forecast of forecasts){
+        const phase=forecast.nextEngine.program.phase;
+        if(!['strength_accumulation','peak'].includes(phase))continue;
+        const day=forecast.days.find(d=>/push/i.test(d.label)&&d.exercises.length>=4)
+            ??forecast.days.find(d=>d.exercises.length>=4);
+        if(!day)continue;
+        const before=day.exercises.length;
+        assert.ok(day.primaryIndex<2,'The fixture must preserve the primary slot');
+        day.exercises=day.exercises.slice(0,2);
+        for(const field of ['overrides','nextWeekPrescriptions','ss','pairs','rounds','slotBias','autoBias','weekOff']){
+            if(!forecast[field])continue;
+            for(const key of Object.keys(forecast[field])){
+                if(!key.startsWith(day.id+':'))continue;
+                const slot=Number(key.slice(day.id.length+1).split(':')[0]);
+                if(slot>=2||field==='ss'&&slot>=1)delete forecast[field][key];
+            }
+        }
+        // Keep original base snapshot to reproduce a stale public forecast
+        // after a prior optimization. Review reads the executable cells.
+        forecast.programmingRefresh={targetVersion:forecast.engineSourceVersion,firstWeek:1,scope:'remaining'};
+        assert.equal(day.exercises.length,2);
+        assert.ok(before>day.exercises.length);
+    }
+    return out;
+}

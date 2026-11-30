@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { EXERCISES } from '../modules/engine-api.js';
 
-import { generateNextCycleForShell, convertProgramToNextCycleForShell, strengthEntryMinimumSets } from '../modules/next-engine/cycle-runtime-adapter.js';
+import { generateNextCycleForShell, convertProgramToNextCycleForShell, strengthEntryMinimumSets, phaseSessionUnderfill } from '../modules/next-engine/cycle-runtime-adapter.js';
 import { generateNextProgramForShell } from '../modules/next-engine/app-shell-adapter.js';
 import { captureShellVolumeSnapshot } from '../modules/next-engine/volume-repair.js';
 import { auditProgram } from '../modules/next-engine/arbiter.js';
@@ -61,6 +61,9 @@ for(const probe of cases){
     const request=normalizeRequest(block.nextEngine.request);
     const phase=block.nextEngine.program.phase;
     const weeks=[];
+    const priorBlock=result.blocks[result.blocks.indexOf(block)-1];
+    const exit=captureShellVolumeSnapshot(priorBlock,priorBlock.config.weeks,EXERCISES);
+    assert.ok(exit&&!exit.missing,'Actual preceding phase exit must be available');
     for(let week=1;week<=block.config.weeks;week++){
       const snap=captureShellVolumeSnapshot(block,week,EXERCISES);
       assert.ok(snap&&!snap.missing,probe.label+' '+phase+' missing week '+week);
@@ -72,9 +75,9 @@ for(const probe of cases){
         const lifts=new Set(session.exercises.filter(e=>['primary_strength','secondary_strength'].includes(e.role)).flatMap(e=>Object.entries(exerciseMap.get(e.exerciseId)?.liftSpecificity??{}).filter(([,v])=>v>.45).map(([k])=>k)));
         for(const lift of lifts)practice[lift]=(practice[lift]??0)+1;
       }
-      weeks.push({week,sets:sets(snap),single:accessories.filter(e=>e.sets===1).length,multi:accessories.filter(e=>e.sets>=2).length,practice,muscles:snap.muscleLedger,regions:snap.regions,days:snap.sessions.map(s=>({day:s.intent,minutes:s.estimatedMinutes,exercises:s.exercises.map(e=>[e.exerciseId,e.sets,e.role])}))});
+      weeks.push({week,underfilledSlots:phaseSessionUnderfill(snap.sessions,request,phase),sets:sets(snap),single:accessories.filter(e=>e.sets===1).length,multi:accessories.filter(e=>e.sets>=2).length,practice,muscles:snap.muscleLedger,regions:snap.regions,days:snap.sessions.map(s=>({day:s.intent,minutes:s.estimatedMinutes,maxMinutes:s.maxMinutes,distinctExercises:new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size,workingSets:s.exercises.reduce((n,e)=>n+e.sets,0),singleAccessory:s.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.role)&&e.sets===1).length,multiAccessory:s.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.role)&&e.sets>=2).length,exercises:s.exercises.map(e=>[e.exerciseId,e.sets,e.role])}))});
     }
-    executable.push({phase,weeks});
+    executable.push({phase,precedingExit:exit.sessions.map(s=>({day:s.intent,minutes:s.estimatedMinutes,exercises:s.exercises.map(e=>[e.exerciseId,e.sets,e.role])})),weeks});
   }
   console.log('FRESH_CYCLE_EXECUTABLE_DOSE '+JSON.stringify({case:probe.label,focus:config.focus,executable}));
   matrix.push({

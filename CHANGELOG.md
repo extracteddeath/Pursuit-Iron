@@ -1,3 +1,8 @@
+## Build 1079 — Reliable cycle restart, pressing choices and faster programming
+
+- Optimize compatible saved mixed-split legacy cycles and restart independent reviewed copies from Week 1 while preserving original workouts, manual targets and adaptation preferences.
+- Preserve explicit pressing preferences through all phases; improve productive exercise density, and reduce redundant request-local engine calculations.
+
 ## Build 1078 — Working Optimize, peak taper and Material 3 actions
 
 - Optimize no longer refuses a whole cycle because of its peak: the peak now tapers by reducing sets, keeping your exercises.

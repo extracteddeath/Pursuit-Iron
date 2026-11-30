@@ -790,6 +790,7 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
     shell.nextEngine = { ...shell.nextEngine, program: clone(next), request: clone(request) };
     const finished = preserveStrengthWeekContinuity(previousShell, rebalanceFocusedStrengthEntry(previousShell,
         finalizeGeneratedShellVolume(shell, legacyExercises,{restoreRoundedProductiveAccessories:candidate.rosterReviewed===true}), legacyExercises, priorSnapshot), legacyExercises, priorSnapshot);
+    if(candidate.rosterReviewed===true)assertRebuildableCycleWeeks(finished,legacyExercises);
     const realized = describeRealizedCycleQuality(finished, legacyExercises, quality);
     if (!realized?.weeks?.length || realized.weeks.some(w => w.overCapacityDays.length))
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_CAPACITY',

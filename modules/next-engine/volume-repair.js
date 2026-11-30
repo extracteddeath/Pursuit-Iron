@@ -1126,10 +1126,13 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
     const directGap=p=>directTargets.reduce((n,t)=>n+Math.max(0,t.directPreferred-p.muscleLedger[t.muscle].directSets),0);
     // Accumulation may have a real fractional-dose gap even when its direct
     // preference is already satisfied. Keep this target list fixed to initially
-    // eligible sessions so time consumption cannot erase a deficit. Do not add
-    // a new preferred-volume objective to intensification or peak taper.
+    // eligible sessions so time consumption cannot erase a deficit. Expanded
+    // carryover applies only when a preceding roster exists. Independent
+    // strength generation retains its certified sparse-session repair policy.
+    // Do not add a new preferred-volume objective to intensification or peak.
+    const hasPredecessor=priorSessions.length>0;
     const accumulationTargets=phase==='strength_accumulation'?targets.filter(t=>
-        program.sessions.some(s=>longSession(s)&&intendedFor(s).includes(t))):[];
+        program.sessions.some(s=>(hasPredecessor?longSession(s):phaseSessionUnderfill([s],normalized,phase)>0)&&intendedFor(s).includes(t))):[];
     const accumulationGap=p=>accumulationTargets.reduce((n,t)=>n+Math.max(0,t.preferred-p.muscleLedger[t.muscle].fractionalSets),0);
     const hasDoseGap=(p,t)=>p.muscleLedger[t.muscle].directSets+EPS<t.directPreferred||
         (accumulationTargets.includes(t)&&p.muscleLedger[t.muscle].fractionalSets+EPS<t.preferred);
@@ -1160,7 +1163,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
             // fourth movement. Deepen an existing small isolation dose when it is
             // useful, low-fatigue, and compatible with the existing taper.
             for(const row of session.exercises){
-                if(row.role!=='hypertrophy_isolation'||row.sets>=Math.min(phase==='strength_accumulation'?4:3,repairSetCap(normalized,row))||row.advancedTechnique||row.supersetGroup)continue;
+                if(row.role!=='hypertrophy_isolation'||row.sets>=Math.min(phase==='strength_accumulation'&&hasPredecessor?4:3,repairSetCap(normalized,row))||row.advancedTechnique||row.supersetGroup)continue;
                 const def=context.exerciseMap.get(row.exerciseId);
                 if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
                     !context.equipmentEligible(def,session.day)||context.isAvoided(def.id))continue;

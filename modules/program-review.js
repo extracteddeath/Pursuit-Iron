@@ -1431,7 +1431,7 @@ export async function prepareOptimizationScopeReview(scope,{
             let predecessor=null;
             const group=groupsByItem.get(item.id),owner=group&&cycles.find(c=>c.id===group.id);
             if(owner&&source.nextEngine?.cycleTemplate?.preview===true&&
-                ['strength_accumulation','peak'].includes(source.nextEngine.program?.phase)){
+                ['strength_accumulation','intensification','peak'].includes(source.nextEngine.program?.phase)){
                 const index=owner.blockIds.indexOf(item.id),priorId=owner.blockIds[index-1];
                 if(index<=owner.activeBlock||!priorId)throw new Error('The forecast predecessor is missing.');
                 const prior=items.find(i=>i.id===priorId);

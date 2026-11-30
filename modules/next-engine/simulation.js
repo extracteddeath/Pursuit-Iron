@@ -514,7 +514,7 @@ function weekModifier(phase, week, totalWeeks, role) {
         case 'intensification':
             return { setFactor: strength ? (.95 - .12 * p) : (.78 - .28 * p), repShift: strength ? -Math.round(p) : 0, rirShift: strength ? 0 : 1 };
         case 'peak':
-            return { setFactor: strength ? (1 - .28 * p) : (.90 - .60 * p), repShift: strength ? -Math.round(p) : 0, rirShift: strength ? 0 : 1 };
+            return { setFactor: strength ? (1 - .28 * p) : (.90 - .15 * p), repShift: strength ? -Math.round(p) : 0, rirShift: strength ? 0 : 1 };
         case 'foundation':
             return { setFactor: .82 + .18 * p, repShift: 0, rirShift: p < .5 ? 1 : 0 };
         case 'mixed_accumulation':
@@ -560,7 +560,7 @@ export function weeklyProgressionStyle(ex, phase, week, totalWeeks) {
    exaggerated (the 0.82 consolidation week became -25%). Now the session's intended total (sum of ex.sets x factor) is rounded
    once and the sets are shared out by largest remainder (ties to the earlier exercise), minimums (2 for strength roles, else 1)
    still winning. The week's volume is what the phase policy says. */
-function allocateWeekSets(exercises, factors, protectStrengthDose = false) {
+function allocateWeekSets(exercises, factors, protectStrengthDose = false, prioritizeAccessoryPairs = false) {
     const raw = exercises.map((ex, i) => ex.sets * Math.max(.25, factors[i]));
     const mins = exercises.map(ex => (ex.role === 'primary_strength' || ex.role === 'secondary_strength') ? 2 : 1);
     const caps = exercises.map((ex, i) => Math.max(mins[i], ex.workingSetCap ?? Infinity));
@@ -578,6 +578,19 @@ function allocateWeekSets(exercises, factors, protectStrengthDose = false) {
             out[i]++; left--;
         }
     }
+    // Favor a second purposeful working set over a third accessory set when
+    // a phase has already reduced the session budget. Keep the total and all
+    // strength anchors intact; the canonical executable audit still checks
+    // recovery, muscle coverage, ownership and time after shell projection.
+    if (prioritizeAccessoryPairs) {
+        const accessory = i => !['primary_strength','secondary_strength','strength_support'].includes(exercises[i].role);
+        for (const { i } of order) {
+            if (!accessory(i) || out[i] !== 1 || exercises[i].sets < 2 || caps[i] < 2) continue;
+            const donor = order.filter(({ i: j }) => accessory(j) && out[j] > 2 && exercises[j].prescription.restSeconds >= exercises[i].prescription.restSeconds)
+                .sort((a,b) => out[b.i] - out[a.i] || a.frac-b.frac || a.i-b.i)[0];
+            if (donor) { out[donor.i]--; out[i]++; }
+        }
+    }
     return out;
 }
 // Shared by generated prescriptions and converted custom blocks; computing a target never mutates either.
@@ -590,7 +603,7 @@ export function effortForSimulationWeek(base, role, phase, week, totalWeeks, exp
 export function prescriptionForSimulationWeek(session, phase, week, totalWeeks, options = {}) {
     const experience = options.experience ?? 'intermediate';
     const modifiers = session.exercises.map(ex => weekModifier(phase, week, totalWeeks, ex.role));
-    const weekSets = allocateWeekSets(session.exercises, modifiers.map(m => m.setFactor), ['strength_accumulation','mixed_accumulation'].includes(phase));
+    const weekSets = allocateWeekSets(session.exercises, modifiers.map(m => m.setFactor), ['strength_accumulation','mixed_accumulation'].includes(phase), ['strength_accumulation','peak'].includes(phase));
     const exercises = session.exercises.map((ex, idx) => {
         const modifier = modifiers[idx];
         const sets = weekSets[idx];

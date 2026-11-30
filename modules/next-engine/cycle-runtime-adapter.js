@@ -1864,7 +1864,13 @@ export function convertProgramToNextCycleForShell(options) {
     let previous = source;
     for (let i = 1; i < planned.length; i++) {
         const spec = planned[i];
-        const chosen = chooseOptimizedCycleBlock(spec, baseConfig, !!options.adaptTrainingSplit, candidateSpec => {
+        // A protected Week 1 copy must initially realize the saved forecast
+        // topology. Keep the authored adaptive roadmap unchanged: this is a
+        // generation constraint for the reviewed copy, not a phase override
+        // persisted into plannedBlocks or a change to future coaching policy.
+        const restartTopology = options.restartTopology?.[i - 1];
+        const generationSpec = restartTopology ? { ...spec, ...restartTopology } : spec;
+        const chosen = chooseOptimizedCycleBlock(generationSpec, baseConfig, !!options.adaptTrainingSplit, candidateSpec => {
             let request = requestForBlock(baseRequest, baseConfig, candidateSpec, options.legacyExercises);
             if (!requiresExerciseRebuild(previous,candidateSpec,!!options.adaptBetweenBlocks,baseConfig))
                 request=requestForLockedConversion(request,baseRequest,previous,candidateSpec);

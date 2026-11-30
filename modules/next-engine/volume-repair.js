@@ -1133,6 +1133,11 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
     // Same-phase refresh supplies its own roster as evidence, not a preceding
     // training phase. In particular a continuous wave must keep its identities.
     const hasPredecessor=priorSessions.length>0&&(snapshot!=null||previous?.phase!==phase);
+    // Prefer the existing eligible work over additional setup cost in longer
+    // strength/peak sessions. The budget is a soft objective, never a reason
+    // to discard an explicit strength claim or leave required dose unmet.
+    const complexityTarget=s=>phase==='peak'?5:6;
+    const crowded=s=>s.maxMinutes>=60&&s.maxMinutes<=90&&s.exercises.length>=complexityTarget(s);
     const accumulationTargets=phase==='strength_accumulation'?targets.filter(t=>
         program.sessions.some(s=>(hasPredecessor?longSession(s):phaseSessionUnderfill([s],normalized,phase)>0)&&intendedFor(s).includes(t))):[];
     const accumulationGap=p=>accumulationTargets.reduce((n,t)=>n+Math.max(0,t.preferred-p.muscleLedger[t.muscle].fractionalSets),0);
@@ -1201,7 +1206,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                     const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
                     const gain=intended.some(p=>(def.muscles[p.muscle]?.credit??0)>=1&&useful(next.muscleLedger,p)>useful(current.muscleLedger,p)+EPS);
                     if(!gain||losesUsefulDose(current.muscleLedger,next.muscleLedger)||dose(sessions)>peakCap||deficit(next)>=baseline-EPS)continue;
-                    const score=deficit(next)*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0);
+                    const score=deficit(next)*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0)+(crowded(session)?250:0);
                     if(best&&score>=best.score)continue;
                     next.audit=auditProgram(next,normalized);
                     if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};

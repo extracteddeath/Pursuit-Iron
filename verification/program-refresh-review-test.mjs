@@ -1318,6 +1318,18 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(programmingUpgradeAvailable(legacy),true);
     assert.equal(programmingUpgradeAvailable(legacy,[{optimizedCopyOf:{sourceId:legacy.id}}]),false);
     assert.equal(programmingUpgradeAvailable(null),false);
+    const {programmingReviewAvailable,cycleProgrammingReviewAvailable}=await import('../modules/program-review.js');
+    const applied={...source,programmingRefresh:{targetVersion:ENGINE_VERSION}};
+    assert.equal(programmingReviewAvailable(applied),false);
+    assert.equal(programmingReviewAvailable(source),true);
+    assert.equal(programmingReviewAvailable({...source,engineSourceVersion:ENGINE_VERSION}),false);
+    assert.equal(programmingReviewAvailable({...source,engineSourceVersion:'unknown'}),true);
+    assert.equal(programmingReviewAvailable(legacy,[{optimizedCopyOf:{sourceId:legacy.id}}]),false);
+    const cycle={blockIds:['past','current','future'],activeBlock:1};
+    const rows=[{...source,id:'past'},{...applied,id:'current'},{...applied,id:'future'}];
+    assert.equal(cycleProgrammingReviewAvailable(cycle,rows),false,'historical blocks must not keep the upgrade prompt alive');
+    assert.equal(cycleProgrammingReviewAvailable(cycle,rows.map(p=>p.id==='future'?{...source,id:p.id}:p)),true);
+
     console.log('PASS programming upgrade discovery, numeric version ordering, applied version, legacy copy and freestyle fences');
 }
 
@@ -1721,4 +1733,15 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     }
     assert.equal(JSON.stringify(context),frozen);
     console.log('PASS predecessor-aware protected recovery of contracted strength and peak forecasts');
+}
+
+{
+    const {forecastStrengthCoverageDeficit}=await import('../modules/next-engine/cycle-runtime-adapter.js');
+    const day=(intent,n,maxMinutes=90)=>({intent,maxMinutes,exercises:Array.from({length:n},(_,i)=>({exerciseId:intent+i,sets:2}))});
+    const prior={sessions:[day('upper',6),day('lower',5)]};
+    const collapsed=[day('lower',3),day('upper',3)];
+    assert.equal(forecastStrengthCoverageDeficit(prior,collapsed,{preferences:{volumeApproach:'balanced'}}),2);
+    assert.equal(forecastStrengthCoverageDeficit(prior,[day('lower',4),day('upper',4)],{preferences:{volumeApproach:'balanced'}}),0);
+    assert.equal(forecastStrengthCoverageDeficit(prior,collapsed,{preferences:{volumeApproach:'minimalist'}}),0);
+    assert.equal(forecastStrengthCoverageDeficit(prior,collapsed.map(s=>({...s,maxMinutes:40})),{preferences:{volumeApproach:'balanced'}}),0);
 }

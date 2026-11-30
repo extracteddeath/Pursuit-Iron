@@ -789,7 +789,7 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
     const shell = nextProgramToShellProgram(next, cfg, legacyExercises, () => 'm316-evaluation-only');
     shell.nextEngine = { ...shell.nextEngine, program: clone(next), request: clone(request) };
     const finished = preserveStrengthWeekContinuity(previousShell, rebalanceFocusedStrengthEntry(previousShell,
-        finalizeGeneratedShellVolume(shell, legacyExercises), legacyExercises, priorSnapshot), legacyExercises, priorSnapshot);
+        finalizeGeneratedShellVolume(shell, legacyExercises,{restoreRoundedProductiveAccessories:candidate.rosterReviewed===true}), legacyExercises, priorSnapshot), legacyExercises, priorSnapshot);
     const realized = describeRealizedCycleQuality(finished, legacyExercises, quality);
     if (!realized?.weeks?.length || realized.weeks.some(w => w.overCapacityDays.length))
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_CAPACITY',
@@ -867,9 +867,18 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
         let firstFinalError = null;
         for (const { candidate } of finalists) {
             try {
-                const realized = scoreRealizedStrengthFinalist(candidate,
-                    realizedContext.previousShell, config, realizedContext.legacyExercises, realizedContext.previousVolumeSnapshot);
-                evaluated.push({ candidate, realized });
+                // Materialize the same roster the actual winner will save.
+                // Previously post-selection repair could alter the winning
+                // score, weakest week, sets and exercise distribution.
+                const preceding=realizedContext.previousVolumeSnapshot??captureShellVolumeSnapshot(realizedContext.previousShell,
+                    Math.max(1,Number(realizedContext.previousShell.config?.weeks??realizedContext.previousShell.weeks)||1),realizedContext.legacyExercises);
+                const reviewedNext=reviewRebuildableCycleBlock(candidate.next,candidate.request,
+                    candidate.previous??realizedContext.previousShell?.nextEngine?.program,spec.weeks,preceding);
+                if(reviewedNext.audit.result!=='pass')continue;
+                const reviewedCandidate={...candidate,next:reviewedNext,rosterReviewed:true};
+                const realized = scoreRealizedStrengthFinalist(reviewedCandidate,
+                    realizedContext.previousShell, config, realizedContext.legacyExercises, preceding);
+                evaluated.push({ candidate, reviewedCandidate, realized });
             } catch (error) {
                 firstFinalError ||= error;
             }
@@ -891,9 +900,9 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
         let best = eligible[0];
         for (const item of eligible.slice(1))
             if (item.realized.score > best.realized.score + .0001) best = item;
-        winner = best.candidate;
+        winner = best.reviewedCandidate;
         realizedSelection = { mode: 'finalized_strength_top_two',
-            evaluatedFinalists: finalists.length, selectedFromBaseWinner: winner === baseWinner,
+            evaluatedFinalists: finalists.length, selectedFromBaseWinner: best.candidate === baseWinner,
             protectedPriorityLiftFrequencies: priorityLifts,
             ...best.realized };
     }
@@ -1656,7 +1665,7 @@ function generateCycleCore(options, continuation = null) {
             legacyExercises: options.legacyExercises } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
         const canReviewRoster=i===0||requiresExerciseRebuild(previous,selectedSpec,!!options.adaptBetweenBlocks,options.config);
-        if(canReviewRoster && !(i===0 && adaptedEntry))next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,i>0?captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises):null);
+        if(canReviewRoster && !chosen.rosterReviewed && !(i===0 && adaptedEntry))next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,i>0?captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises):null);
         selectedSpecs.push(selectedSpec);
         splitDecisions.push(decision);
         if (next.audit.result !== 'pass')
@@ -1863,7 +1872,7 @@ export function convertProgramToNextCycleForShell(options) {
             legacyExercises: options.legacyExercises } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
         const canReviewRoster=requiresExerciseRebuild(previous,selectedSpec,!!options.adaptBetweenBlocks,baseConfig);
-        if(canReviewRoster)next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises));
+        if(canReviewRoster&&!chosen.rosterReviewed)next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises));
         selectedSpecs.push(selectedSpec);
         splitDecisions.push(decision);
         if (next.audit.result !== 'pass')

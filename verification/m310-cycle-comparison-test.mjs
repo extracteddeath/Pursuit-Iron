@@ -100,10 +100,35 @@ function describe(result){
   }))
  };
 }
+// IDs and timestamps belong to persistence, not programming. Compare the
+// actual training instructions independently of those fields on a fresh run.
+// A deterministic seed alone is not enough if a later repair changes the plan
+// or reads a mutable previous generation cache.
+function executableFingerprint(result){
+ return result.blocks.map(p=>({
+  phase:p.nextEngine.program.phase,split:p.config.split,
+  seed:p.nextEngine.request.seed,
+  calendar:p.nextEngine.request.schedule.days.map(d=>[d.day,d.maxMinutes,d.maxBarbellMovements??null]),
+  decision:result.cycle.blockMeta.find(b=>b.id===p.id)?.splitDecision,
+  weeks:Array.from({length:p.config.weeks},(_,i)=>{
+   const v=captureShellVolumeSnapshot(p,i+1,EXERCISES);
+   assert.ok(v&&!v.missing);
+   return v.sessions.map(d=>({day:d.day,intent:d.intent,minutes:d.estimatedMinutes,
+    exercises:d.exercises.map(e=>({id:e.exerciseId,role:e.role,sets:e.sets,
+     reps:e.prescription?.reps,rir:e.prescription?.rir,rest:e.prescription?.restSeconds,
+     method:e.progressionStyle,technique:e.advancedTechnique??null,superset:e.supersetGroup??null}))}));
+  })
+ }));
+}
 const matrix=[];
 for(const sample of cases){
- const old=describe(generate(sample,false));
- const current=describe(generate(sample,true));
+ const fixed=generate(sample,false),adaptive=generate(sample,true);
+ const old=describe(fixed);
+ const current=describe(adaptive);
+ assert.deepEqual(executableFingerprint(generate(sample,false)),executableFingerprint(fixed),
+   sample.label+' fixed: replay differs for identical seed and athlete request');
+ assert.deepEqual(executableFingerprint(generate(sample,true)),executableFingerprint(adaptive),
+   sample.label+' adaptive: replay differs for identical seed and athlete request');
  assert.equal(old.splits[0],fixtures[sample.row].config.split);
  assert.equal(old.splits[1],fixtures[sample.row].config.split);
  assert.equal(old.perDaySets.length,fixtures[sample.row].config.days);

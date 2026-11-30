@@ -695,6 +695,10 @@ try{
  await page.locator('[data-tab="plan"]').click();
  assert.equal(await page.$('[aria-label^="Optimize "]'),null,'fully optimized cycle no longer advertises another upgrade');
  assert.equal(await page.$('[data-testid="engine-upgrade-available"]'),null);
+ await page.locator('.hp-open').click();
+ await page.waitForSelector('[data-auto-coach-dashboard]',{visible:true});
+ assert.equal(await page.$('[data-testid="optimize-programming"]'),null,'Auto Coach cycle detail no longer offers a current-version optimization');
+ assert.ok(await page.$('[data-testid="restart-optimized-cycle"]'),'Independent Week 1 restart remains available');
  assert.deepEqual(errors,[]);
  console.log('PASS actual mobile whole Auto Coach optimization, atomic block identities, issued week, history, owner and cold reload');
  await cycleContext.close();

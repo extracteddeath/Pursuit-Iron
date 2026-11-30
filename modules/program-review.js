@@ -1282,7 +1282,7 @@ function reviewFreshProgramCopy(source,candidate,context,legacyExercises){
     delete standaloneCandidate.nextEngine.cycleTemplate;
     const input={source:detached,candidate:standaloneCandidate,firstWeek:1,history:[],issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises,retainedExerciseKeys:context.retainedExerciseKeys??[]};
     const {refresh,staged}=reviewCompatibleProgramOptimization(input);
-    const copy={...staged,id:candidate.id,name:(source.name||'Program')+' · Optimized copy',createdAt:candidate.createdAt,updatedAt:candidate.createdAt,
+    const copy={...staged,id:candidate.id,name:context.freshRestart===true?freshRestartName(source,context.saved,'Program'):(source.name||'Program')+' · Optimized copy',createdAt:candidate.createdAt,updatedAt:candidate.createdAt,
         nextEngine:{...staged.nextEngine,cycleState:clone(candidate.nextEngine.cycleState)},
         programmingRefresh:{targetVersion:candidate.engineSourceVersion,firstWeek:1,scope:'remaining'},
         optimizedCopyOf:{sourceId:source.id,sourceVersion:source.engineSourceVersion??null,targetVersion:candidate.engineSourceVersion??null}};
@@ -1290,6 +1290,20 @@ function reviewFreshProgramCopy(source,candidate,context,legacyExercises){
     return {sourceEvidence:programReviewKey(source),ownerEvidence:programReviewKey(context.cycles?.find(c=>c.id===source.cycleId)??null),
         historyEvidence:programReviewKey(context.history.filter(h=>h.programId===source.id)),
         generationCandidate:clone(candidate),candidate:copy,changes:reviewProgramChanges(source,copy),refresh,loadReferences,retainedExerciseKeys:refresh.retainedExerciseKeys??[]};
+}
+
+// Independent copies need distinguishable library names, not a growing
+// chain of "Optimized copy" suffixes. Only strip our suffix on known copies;
+// never reinterpret a user's original name or use names as owner identity.
+function freshRestartName(source,library,fallback){
+    const raw=source.name||fallback;
+    const base=source.optimizedCopyOf?raw.replace(/(?: · Optimized copy(?: \d+)?)+$/,'')||fallback:raw;
+    const stem=base+' · Optimized copy';
+    const names=new Set((library??[]).map(p=>p.name));
+    if(!names.has(stem))return stem;
+    let n=2;
+    while(names.has(stem+' '+n))n++;
+    return stem+' '+n;
 }
 
 // A restart uses the canonical cycle builder with the authored settings, not
@@ -1302,7 +1316,7 @@ export function freshCycleRestartGenerationOptions(cycle,context,legacyExercises
         opts.config.split=cycle.nextEngineCycle.autoCoach.splitPreference??opts.config.split;
         delete opts.blocks;
     }
-    opts.config={...opts.config,name:(cycle.name||'Training cycle')+' · Optimized copy'};
+    opts.config={...opts.config,name:freshRestartName(cycle,context.cycles,'Training cycle')};
     return {...opts,seed:cycle.seed};
 }
 

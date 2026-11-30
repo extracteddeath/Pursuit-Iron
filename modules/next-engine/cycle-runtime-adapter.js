@@ -1091,10 +1091,25 @@ function reviewRebuildableCycleBlock(program, request, previous=null, weeks=1, s
     if(previous&&phaseSessionUnderfill(program.sessions,normalized,program.phase)>0&&
         ['mixed_accumulation','hypertrophy_accumulation','strength_accumulation','intensification','peak'].includes(previous.phase)){
         const priorSessions=snapshot?.sessions??previous.sessions;
+        const targets=createMusclePrescriptions(normalized,program.phase);
+        const dose=rows=>rows.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0);
+        const preservesDose=candidate=>targets.every(t=>
+            Math.min(candidate.muscleLedger[t.muscle].fractionalSets,t.preferred)+.001>=Math.min(program.muscleLedger[t.muscle].fractionalSets,t.preferred)&&
+            Math.min(candidate.muscleLedger[t.muscle].directSets,t.directPreferred)+.001>=Math.min(program.muscleLedger[t.muscle].directSets,t.directPreferred));
+        // Optimize's existing predecessor-coverage authority can restore a
+        // useful, established accessory without replacing measured lift work.
+        // Accept only a genuine coverage improvement within the peak budget.
+        if(program.phase==='peak'&&snapshot&&!snapshot.missing&&['strength_accumulation','intensification'].includes(previous.phase)){
+            const restored=repairAuthoredStrengthCoverage(program,normalized,{phase:program.phase,weeks},previous,snapshot,[],true);
+            if(restored.audit.result==='pass'&&preservesDose(restored)&&
+                dose(restored.sessions)<=Math.max(dose(priorSessions),dose(program.sessions))&&
+                phaseSessionUnderfill(restored.sessions,normalized,program.phase)<phaseSessionUnderfill(program.sessions,normalized,program.phase))
+                program=restored;
+        }
         const alternative=retargetMatchedPhase(program,previous,priorSessions,normalized,program.phase,weeks);
         if(alternative){
             const context=createEngineContext(normalized);
-            const isStrength=e=>['primary_strength','secondary_strength'].includes(e.role);
+            const isStrength=e=>['primary_strength','secondary_strength','strength_support'].includes(e.role);
             const sessions=alternative.sessions.map((day,i)=>{
                 const generated=program.sessions[i],anchors=generated.exercises.filter(isStrength);
                 const anchorIds=new Set(anchors.map(e=>e.exerciseId));
@@ -1115,7 +1130,7 @@ function reviewRebuildableCycleBlock(program, request, previous=null, weeks=1, s
             const multi=rows=>rows.reduce((n,d)=>n+d.exercises.filter(e=>!isStrength(e)&&e.sets>=2).length,0);
             const recovery=assessWeeklyRecovery(program.sessions,normalized);
             if(sessions.every(d=>d.exercises.every(e=>context.exerciseMap.has(e.exerciseId)&&!context.isAvoided(e.exerciseId)&&context.equipmentEligible(context.exerciseMap.get(e.exerciseId),d.day)))&&
-                candidate.audit.result==='pass'&&phaseSessionUnderfill(sessions,normalized,program.phase)<phaseSessionUnderfill(program.sessions,normalized,program.phase)&&
+                candidate.audit.result==='pass'&&preservesDose(candidate)&&phaseSessionUnderfill(sessions,normalized,program.phase)<phaseSessionUnderfill(program.sessions,normalized,program.phase)&&
                 multi(sessions)>=multi(program.sessions)&&
                 (program.phase!=='peak'||dose(sessions)<=Math.max(dose(priorSessions),dose(program.sessions)))&&
                 assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)

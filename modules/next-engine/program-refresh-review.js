@@ -528,7 +528,7 @@ export function reviewCompatibleProgramOptimization(input){
         return {refresh,staged,layoutConstrained:false};
     }catch(error){
         if(error?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
-            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|removes a selected exercise|preserve all exercise identities/i.test(error.message))throw error;
+            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|removes a selected exercise|preserve all exercise identities|forecast excessively contracts established/i.test(error.message))throw error;
         const {source,candidate,firstWeek,issuance,legacyExercises}=input;
         assertCompatibleRefreshRequest(source,candidate);
         assertRefreshBoundary(source,firstWeek,input.history,issuance);
@@ -561,6 +561,22 @@ export function reviewCompatibleProgramOptimization(input){
     }
 }
 
+// Refreshing an unissued strength or peak forecast is a same-phase
+// optimization, not a second phase transition or another taper. Compare
+// each actual work week against the prior executable forecast.
+export function forecastOptimizationContinuityReason(phase,before,after){
+    if(!['strength_accumulation','peak'].includes(phase))return '';
+    for(const session of before.sessions){
+        const next=after.sessions.find(d=>d.day===session.day);
+        if(!next)return 'The proposed forecast loses a saved training day.';
+        if(session.exercises.length>=4&&next.exercises.length<Math.ceil(session.exercises.length/2))
+            return 'The proposed forecast excessively contracts established exercise coverage on '+session.label+'.';
+    }
+    if(before.sets>=16&&after.sets<Math.ceil(before.sets*.7))
+        return 'The proposed forecast excessively contracts established weekly working sets.';
+    return '';
+}
+
 export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
     protectManual = true, retainedExerciseKeys = [] }) {
     if (!source?.id || !candidate?.id || source.id === candidate.id ||
@@ -580,6 +596,10 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
     const weeks = [];
     for (let week = firstWeek; week <= lastWorkWeek(source); week++) {
         const review = compareProgramRefresh({source, candidate:protectedCandidate, sourceWeek:week, candidateWeek:week, legacyExercises});
+        if(issuance.futurePreview===true){
+            const continuity=forecastOptimizationContinuityReason(source.nextEngine.program.phase,review.before,review.after);
+            if(continuity)refuse(continuity);
+        }
         const covered=protectedDayIds(issuance,week);
         for(const id of covered){
             const before=review.before.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));

@@ -223,7 +223,9 @@ object CoachFirstProgramDraftConversionDomain {
         // A generator must account for the progression route of EVERY saved
         // slot. Do this only after the fully-authored cycle passed inventory
         // and source review; never guess a weight from an unreviewed draft.
-        val weeklyIntent=policy.policyId==CoachFirstProgramStartDomain.POLICY_VERSION
+        val weeklyIntent=policy.policyId in setOf(
+            CoachFirstProgramStartDomain.POLICY_VERSION,
+            CoachFirstProgramStartDomain.V15_POLICY_VERSION)
         val reviewedAuto=weeklyIntent || policy.policyId==CoachFirstProgramStartDomain.V13_POLICY_VERSION
         val progressionPlan=BasicProgramProgressionPlanDomain.review(
             next,reviewedCatalog=curatedCatalog.associateBy{it.exerciseId},

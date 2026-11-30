@@ -1,7 +1,8 @@
 // Program revision/restore/save presentation. Program state and persistence remain in App; training calculations remain in the canonical domain API.
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo } from 'react';
-import { UiAction, UiCard, UiStatus, UiSheetClose, UiSheetHeading, UiSummary, UiChoice } from './ui-primitives.js';
+import { UiAction, UiCard, UiStatus, UiSheetClose, UiSheetHeading, UiSummary, UiChoice, UiAssistChip, UiChipRow } from './ui-primitives.js';
+import { Pencil } from 'lucide-react';
 import { fmtSets, programChangeLabels, PROG_STYLES, SPLITS } from './engine-api.js';
 import { publicSplitName } from './next-engine/method-policy.js';
 import { reviewProgramChanges, reviewContinuationChanges, optimizationRetentionOptions, programReviewKey, linkedLegacyOptimization, completedOptimizationSource, completedOptimizationCopyBlockReason, legacyOptimizationCopyBlockReason, reviewFreshCycleRestartSource } from './program-review.js';
@@ -144,6 +145,8 @@ function OptimizationOutcome({refresh}){
         _jsx("strong",{children:`Week ${week.before.week} · first affected week`}),
         _jsx("p",{className:"wpb-type-support-muted",children:"Planned changes, not measured performance gains."}),
         _jsx("p",{children:`${week.before.sets} → ${week.after.sets} planned sets · ${week.changes.length} exercise or prescription changes`}),
+        (()=>{const total=(refresh.weeks??[]).reduce((n,w)=>n+(w.changes?.length??0),0),weeks=(refresh.weeks??[]).length;
+            return weeks>1||total===0?_jsx("p",{className:"wpb-type-support-muted",children:total===0?"Programming version update only · no workout changes across the remaining weeks":`${total} changes across ${weeks} remaining weeks`}):null;})(),
         sessions.length>0&&_jsx("p",{className:"wpb-type-support-muted",children:`${sessions.length} sessions with changed duration estimates`}),
         (sessions.length||week.regionChanges?.length||week.frequencyChanges?.length)?_jsxs("details",{children:[
             _jsx(UiSummary,{children:"Duration, muscle volume and lift frequency"}),
@@ -256,9 +259,14 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                     _jsx("div",{className:"wpb-ui-stack",children:day.exercises.map(ex=>_jsx(UiChoice,{kind:"filter",selected:item.retainedExerciseKeys.includes(ex.key),"aria-label":`Keep ${ex.name} on ${day.label}`,onClick:()=>onRetention(item.id,ex.key),children:ex.name},ex.key))})
                 ]},day.id))
             ]},item.id)),
-            scope.phase==="review"&&retentionItems.length>0&&_jsx(UiAction,{variant:"tonal",disabled:scope.saving,onClick:onEditRetention,children:"Change exercises to keep"}),
-            _jsx(UiStatus,{role:"status",children:scope.phase==="review"
-                ?`${ready.length} ready · ${current.length} up to date · ${attention.length} need attention${excluded.length?` · ${excluded.length} not selected`:""}`
+            scope.phase==="review"&&retentionItems.length>0&&_jsx(UiChipRow,{children:_jsx(UiAssistChip,{icon:Pencil,disabled:scope.saving,onClick:onEditRetention,children:"Change exercises to keep"})}),
+            scope.phase==="review"?_jsxs(UiStatus,{role:"status",className:"wpb-optimize-tally","aria-label":`${ready.length} ready · ${current.length} up to date · ${attention.length} need attention${excluded.length?` · ${excluded.length} not selected`:""}`,children:[
+                _jsx("span",{"data-active":ready.length>0,children:`${ready.length} ready`}),
+                _jsx("span",{children:`${current.length} up to date`}),
+                _jsx("span",{children:`${attention.length} need attention`}),
+                excluded.length>0&&_jsx("span",{children:`${excluded.length} not selected`})
+            ]}):_jsx(UiStatus,{role:"status",children:scope.phase==="review"
+                ?""
                 :scope.freshCycleId?`${scope.items.length} phases to review together`:`${scope.items.length} saved ${scope.items.length===1?"program":"programs"} to review`}),
             ...groups.map(reason=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
                 _jsx("strong",{children:"Cycle needs attention"}),
@@ -267,7 +275,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
             ]},reason)),
             ...scope.items.filter(item=>scope.phase!=="choose"||!scope.selectionUnits||item.reason).map(item=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
                 _jsx("strong",{children:item.name}),
-                _jsx("p",{role:"status",children:item.excluded?"Not selected":item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?(scope.freshCycleId?"Ready to copy":"Ready to apply"):scope.phase==="preparing"?"Checking programming…":"Available for review"}),
+                _jsx("p",{role:"status",className:"wpb-optimize-state","data-state":item.excluded?"idle":item.reason&&!item.review?.noChange||item.groupBlocked?"attention":item.review&&!item.review.noChange?"ready":"idle",children:item.excluded?"Not selected":item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.finishedActive?"Finished · kept as trained":item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?(scope.freshCycleId?"Ready to copy":"Ready to apply"):scope.phase==="preparing"?"Checking programming…":"Available for review"}),
                 item.reason&&!item.groupBlocked&&!item.review?.noChange&&!restartBlocked&&_jsx(OptimizationReason,{reason:item.reason}),
                 item.review&&!item.review.noChange&&!item.groupBlocked&&!scope.freshCycleId&&_jsxs("details",{className:"wpb-save-review-details",children:[_jsx(UiSummary,{children:item.review.copyReview&&!item.review.copyReview.inPlace?"Saves a separate copy":"Updates remaining training"}),_jsx("p",{className:"wpb-type-support-muted",children:item.review.message})]}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsx(OptimizationOutcome,{refresh:item.review.remainingRefresh}),

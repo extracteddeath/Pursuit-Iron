@@ -40,15 +40,24 @@ export function programmingReviewAvailable(program,library=[]){
         ||programmingUpgradeAvailable(program,library);
 }
 export function cycleProgrammingReviewAvailable(cycle,library=[]){
-    if(!Array.isArray(cycle?.blockIds))return false;
-    const ids=cycle.done?cycle.blockIds:cycle.blockIds.slice(Math.max(0,Number(cycle.activeBlock)||0));
+    // A completed cycle is never optimized as a group (cycleOptimizationGroupReason
+    // refuses it). Its blocks keep their individual copy route; the cycle-level
+    // action would be a permanent dead end.
+    if(!Array.isArray(cycle?.blockIds)||cycle.done)return false;
+    const ids=cycle.blockIds.slice(Math.max(0,Number(cycle.activeBlock)||0));
     return ids.some(id=>programmingReviewAvailable(library.find(p=>p.id===id),library));
 }
 
-export function programmingReviewLibrary(library,cycles){
+// Bulk review only lists plans the bulk path can actually change. Completed
+// training (finished standalone programs, blocks of a done cycle) is refused
+// there and only has an individual copy route, so it must not keep the Home
+// banner armed.
+export function programmingReviewLibrary(library,cycles,history=null){
     return library.filter(p=>{
         const owner=cycles.find(c=>c.blockIds?.includes(p.id));
-        return (!owner||owner.done||owner.blockIds.indexOf(p.id)>=Number(owner.activeBlock||0))&&programmingReviewAvailable(p,library);
+        if(owner&&(owner.done||owner.blockIds.indexOf(p.id)<Number(owner.activeBlock||0)))return false;
+        if(Array.isArray(history)&&completedOptimizationSource(p,{history,cycles}))return false;
+        return programmingReviewAvailable(p,library);
     });
 }
 
@@ -1459,7 +1468,7 @@ export async function prepareOptimizationScopeReview(scope,{
             const review=item.completedCopy?await prepareCompletedOptimization(source,item):item.legacyCopy?await prepareLegacyOptimization(source,item.retainedExerciseKeys):await prepareOptimization(source,item.retainedExerciseKeys,predecessor);
             if(predecessor&&!review.readOnly)
                 assertForecastPredecessorContinuity(predecessor,review.after,legacyExercises);
-            items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?(review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'):''});
+            items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?(review.finishedActive?'Current block finished · upcoming blocks continue from it as trained.':review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'):''});
         }catch(error){
             if(error?.name==='AbortError')throw error;
             items.push({...item,reason:String(error?.message||'Unable to review safely.')});

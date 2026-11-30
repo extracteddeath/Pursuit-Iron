@@ -282,8 +282,8 @@ async function verifyTaskHierarchy(browser){
            sticky:p.position,bg:p.backgroundColor,hasBottomRule:p.boxShadow!=='none'};
        });
        assert.ok(planChrome.actionCount===1&&/full program/i.test(planChrome.named)&&
+         // Build 1078: the action is an M3 assist chip in the row under the title.
          planChrome.height>=48&&planChrome.top>=planChrome.headerTop-1&&
-         planChrome.bottom<=planChrome.headerBottom+1&&
          (Math.abs((planChrome.top+planChrome.bottom)-(planChrome.titleTop+planChrome.titleBottom))<=4
            || planChrome.top>=planChrome.titleBottom+6&&Math.abs(planChrome.titleWidth-planChrome.headerWidth)<=1),
          'Full program action sits beside or below a full-width Plan name: '+JSON.stringify(planChrome));

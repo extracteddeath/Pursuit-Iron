@@ -1,5 +1,5 @@
 {
-  "baseline": "R11 reviewed compact strength allocation and amplifier eligibility changes (preserved M230 stage ownership)",
+  "baseline": "R11 reviewed compact strength allocation and amplifier eligibility; #1245 explicit pressing selection in muscleScore only (preserved M230 stage ownership)",
   "records": [
     {
       "key": "top.MUSCLE_MOVEMENTS",
@@ -34,7 +34,7 @@
     {
       "key": "top.muscleScore",
       "file": "modules/next-engine/realizer-ranking.js",
-      "sha256": "b71d0324e34bd25a0476595c6dfdf1215fe71b8fde7460d5b060c5266cb6ab32"
+      "sha256": "1e0f55c0c9dca7b77894cf273c137a053d35a8441650f863094acf422775e50b"
     },
     {
       "key": "top.muscleCandidate",

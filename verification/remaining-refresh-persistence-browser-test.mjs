@@ -860,7 +860,20 @@ try{
          assert.ok(contracted);
          assert.ok(repaired.days.find(d=>d.id===contracted.id).exercises.length>=3);
      }
-     console.log('MOBILE_FORECAST_REPAIR '+JSON.stringify({phase:repaired.nextEngine.program.phase,volumes,days:repaired.days.map(d=>[d.label,d.exercises.length])}));
+     const exerciseDose=volumes.map((sets,i)=>{
+         const snapshot=captureShellVolumeSnapshot(repaired,i+1,EXERCISES);
+         assert.ok(snapshot&&!snapshot.missing);
+         const accessories=snapshot.sessions.flatMap(s=>s.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.role)));
+         assert.ok(snapshot.sessions.every(s=>s.estimatedMinutes<=s.maxMinutes));
+         return {week:i+1,sets,single:accessories.filter(e=>e.sets===1).length,multi:accessories.filter(e=>e.sets>=2).length};
+     });
+     if(repaired.nextEngine.program.phase==='peak'&&exerciseDose.length>=2){
+         assert.ok(exerciseDose[0].multi>=exerciseDose[0].single);
+         const last=exerciseDose.at(-1);
+         assert.ok(last.multi>=Math.ceil((last.multi+last.single)/3));
+         assert.ok(last.sets<exerciseDose[0].sets);
+     }
+     console.log('MOBILE_FORECAST_REPAIR '+JSON.stringify({phase:repaired.nextEngine.program.phase,volumes,exerciseDose,days:repaired.days.map(d=>[d.label,d.exercises.length])}));
      previousForecast=repaired;
  }
  const upper=legacyFixture.source.days[0],pull=legacyFixture.source.days[3];

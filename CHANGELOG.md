@@ -1,3 +1,8 @@
+## Build 1072 — Current programming status and productive phase sessions
+
+- Hide upgrade prompts after a successful current-version optimization; preserve the separate restart and manual refresh routes.
+- Review long-session exercise coverage against actual predecessor prescriptions before accepting a strength or peak forecast.
+
 ## Build 1071 — Productive strength and progressive peak programming
 
 - Preserve useful accessory volume through peak entry and the final taper, and repair productive strength-day dose within audited time and recovery constraints.

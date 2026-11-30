@@ -208,11 +208,15 @@ export function shellConfigToNextRequest(config, banned = [], legacyExercises = 
         throw new Error('Choose overhead press, incline bench or flat bench.');
     if (pressing && avoided.has(pressing))
         throw new Error('The selected pressing exercise is unavailable with your gym or exercise exclusions. Change your pressing preference or gym equipment.');
+    const pressingAvoidedExercises = [];
     if (pressing && pressing !== 'barbell_ohp') {
         if (OHP_STRUCTURES.has(split))
             throw new Error('This named strength system requires overhead press. Choose a flexible split for a bench replacement.');
         for (const [id, def] of EXERCISE_MAP)
-            if (def.movementFamily === 'vertical_press' && def.flags.compound) avoided.add(id);
+            if (def.movementFamily === 'vertical_press' && def.flags.compound && !avoided.has(id)) {
+                avoided.add(id);
+                pressingAvoidedExercises.push(id);
+            }
         if (Object.keys(priorities).length || goalOf(config.goal)!=='hypertrophy') {
             priorities.overhead_press = 'maintenance';
             delete frequencies.overhead_press;
@@ -236,7 +240,7 @@ export function shellConfigToNextRequest(config, banned = [], legacyExercises = 
         preferences: {
             preferredSplit: split, lockedSplit: split, avoidedExercises: [...avoided],
             ...(explicitStrength || Object.keys(variants).length ? { preferredStrengthVariants: variants } : {}),
-            ...(pressing ? { preferredPressingExercise: pressing, preferredExercises: [pressing] } : {}),
+            ...(pressing ? { preferredPressingExercise: pressing, preferredExercises: [pressing], pressingAvoidedExercises } : {}),
             volumeApproach: config.volumeApproach === 'minimalist' ? 'minimalist' : 'standard',
             // Persist the user's global method choice in the immutable request snapshot so later
             // blocks cannot silently fall back to Auto after honoring the choice at creation.

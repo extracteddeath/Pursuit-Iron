@@ -45,6 +45,13 @@ export function cycleProgrammingReviewAvailable(cycle,library=[]){
     return ids.some(id=>programmingReviewAvailable(library.find(p=>p.id===id),library));
 }
 
+export function programmingReviewLibrary(library,cycles){
+    return library.filter(p=>{
+        const owner=cycles.find(c=>c.blockIds?.includes(p.id));
+        return (!owner||owner.done||owner.blockIds.indexOf(p.id)>=Number(owner.activeBlock||0))&&programmingReviewAvailable(p,library);
+    });
+}
+
 // Reviews read the same week cells as Plan and Workout. The generated/repair result is retained
 // and applied verbatim; pressing Apply never rolls the generator a second time.
 const clone = value => JSON.parse(JSON.stringify(value));

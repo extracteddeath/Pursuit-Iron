@@ -1874,7 +1874,7 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     corrupted.schedule={0:corrupted.days[0].id};
     assert.throws(()=>alignRefreshCandidateCalendar(corrupted,regenerated),/training-day mapping/);
     console.log('PASS verified migrated custom sequential layout can align without assigning invented weekdays');
-    const migratedIssuance={firstWeek:9,issuedWeeks:[],issuedSessions:[{week:9,dayId:migrated.days[0].id}],inProgress:false,cycle};
+    const migratedIssuance={firstWeek:9,issuedWeeks:[1,2,3,4,5,6,7,8],issuedSessions:[{weekIndex:9,dayId:migrated.days[0].id}],inProgress:false,cycle};
     const reoptimized=reviewCompatibleProgramOptimization({source:migrated,candidate:regenerated,firstWeek:9,history,issuance:migratedIssuance,legacyExercises:EXERCISES,retainedExerciseKeys:[]});
     assert.equal(reoptimized.staged.id,migrated.id);
     assert.equal(reoptimized.staged.schedule,undefined);

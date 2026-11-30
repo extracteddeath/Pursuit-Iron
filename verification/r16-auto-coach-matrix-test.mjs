@@ -4,8 +4,10 @@ import {captureShellVolumeSnapshot,auditShellVolume} from '../modules/next-engin
 import {auditProgram} from '../modules/next-engine/arbiter.js';
 import {ENGINE_VERSION} from '../modules/next-engine/config.js';
 import {programmingReviewAvailable,cycleProgrammingReviewAvailable} from '../modules/program-review.js';
-import {phaseSessionUnderfill} from '../modules/next-engine/cycle-runtime-adapter.js';
-import {normalizeRequest} from '../modules/next-engine/prescription.js';
+import {phaseSessionUnderfill,generateForecastRefreshForShell,assertForecastPredecessorContinuity} from '../modules/next-engine/cycle-runtime-adapter.js';
+import {createMusclePrescriptions,normalizeRequest} from '../modules/next-engine/prescription.js';
+import {INTENT_MUSCLES} from '../modules/next-engine/topology.js';
+import {reviewCompatibleProgramOptimization} from '../modules/next-engine/program-refresh-review.js';
 import {config,ids,completedHistory} from './m265-generation-fixture.mjs';
 const profiles=[
  ['hypertrophy','beginner',2,'full_body','s40'], ['strength','beginner',3,'full_body','s60'], ['both','beginner',4,'upper_lower','s90'],
@@ -28,6 +30,7 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
  function audit(p,stage='preview'){
   const req=normalizeRequest(p.nextEngine.request);
   const phase=p.nextEngine.program.phase;
+  const targets=createMusclePrescriptions(req,phase);
   assert.equal(p.days.length,days);
   assert.equal(p.engineSourceVersion,ENGINE_VERSION,'Fresh or measured generation must carry current policy');
   assert.equal(programmingReviewAvailable(p),false,'Current programming must not immediately advertise an upgrade');
@@ -45,13 +48,48 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
         workingSets:d.exercises.reduce((n,e)=>n+e.sets,0),
         singleAccessory:d.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.role)&&e.sets===1).length,
         multiAccessory:d.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.role)&&e.sets>=2).length,
-        roster:d.exercises.map(e=>[e.exerciseId,e.sets,e.role])}))});
+        roster:d.exercises.map(e=>[e.exerciseId,e.sets,e.role]),
+        ...(week===1&&d.exercises.length<4&&d.maxMinutes>=60?{unrealized:targets.filter(t=>t.priority!=='maintenance'&&INTENT_MUSCLES[d.intent]?.includes(t.muscle)).map(t=>({muscle:t.muscle,fractional:v.muscleLedger[t.muscle].fractionalSets,preferred:t.preferred,direct:v.muscleLedger[t.muscle].directSets,directPreferred:t.directPreferred,upper:t.upper}))}:{})}))});
   }
   const issues=auditShellVolume(p,EXERCISES).issues;
   regional+=issues.length;if(issues.length)regionalDetails.push({phase,id:p.id,issues});
  }
  try{
   const built=generateNextCycleForShell(options);initial=true;assert.equal(JSON.stringify(cfg),original);built.blocks.forEach(p=>audit(p,'initial-forecast'));assert.equal(cycleProgrammingReviewAvailable(built.cycle,built.blocks),false);
+  // Exercise the real future forecast generator and protected review for the
+  // sparse long-duration cases, including a strength-only intensification
+  // roadmap. Refusal must leave the exact source untouched, and a staged
+  // candidate must preserve the calendar and pass every executable week.
+  if([4,7,8,10].includes(i)){
+   const originalRoadmap=JSON.stringify(built);
+   let predecessor=built.blocks[0];
+   for(const forecast of built.blocks.slice(1)){
+    if(!['strength_accumulation','intensification','peak'].includes(forecast.nextEngine.program.phase)){predecessor=forecast;continue;}
+    try{
+     const candidate=generateForecastRefreshForShell({refreshSource:forecast,forecastPredecessor:predecessor,legacyExercises:EXERCISES,seed:forecast.seed,makeId:ids(name+'-optimize')}).program;
+     const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:true};
+     const {staged}=reviewCompatibleProgramOptimization({source:forecast,candidate,firstWeek:1,history:[],issuance,legacyExercises:EXERCISES,retainedExerciseKeys:[]});
+     assert.equal(staged.id,forecast.id);
+     assert.deepEqual(staged.schedule,forecast.schedule);
+     assertForecastPredecessorContinuity(predecessor,staged,EXERCISES);
+     const request=normalizeRequest(staged.nextEngine.request);
+     const summary=Array.from({length:staged.config.weeks},(_,w)=>{
+      const snap=captureShellVolumeSnapshot(staged,w+1,EXERCISES);
+      assert.ok(snap&&!snap.missing);
+      return {week:w+1,underfill:phaseSessionUnderfill(snap.sessions,request,staged.nextEngine.program.phase),
+       sets:snap.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0),
+       days:snap.sessions.map(d=>[d.intent,d.exercises.length,d.estimatedMinutes])};
+     });
+     console.log('AUTO_COACH_OPTIMIZE_FORECAST '+JSON.stringify({i,phase:forecast.nextEngine.program.phase,status:'staged',summary}));
+     predecessor=staged;
+    }catch(error){
+     if(error.name==='AssertionError')throw error;
+     console.log('AUTO_COACH_OPTIMIZE_FORECAST '+JSON.stringify({i,phase:forecast.nextEngine.program.phase,status:'refused',code:error.code,reason:error.message}));
+     predecessor=forecast;
+    }
+   }
+   assert.equal(JSON.stringify(built),originalRoadmap);
+  }
   let s={v:STORE_VERSION,unit:'lb',saved:built.blocks,cycles:[built.cycle],pinnedId:built.blocks[0].id,history:[]};let rolled=false;
   for(let n=0;n<5&&!rolled;n++){
    s=parseStoredData(JSON.stringify(s));const c=s.cycles.find(x=>!x.done);const p=s.saved.find(x=>x.id===s.pinnedId);assert.equal(p.id,c.blockIds[c.activeBlock]);

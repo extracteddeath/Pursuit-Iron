@@ -865,6 +865,25 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
  await page.locator('[data-tab="plan"]').click();
  const legacyBefore=await store();
+ // Exercise the reported real navigation routes before the existing apply journey.
+ await page.locator('.hp-open').click();
+ await page.waitForSelector('.wpb-cycle-detail',{visible:true});
+ await page.locator('.wpb-cycle-detail [data-testid="optimize-programming"]').click();
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()==='Review available upgrades'));
+ await clickLabel('Keep current programming');
+ await page.locator('.wpb-cycle-block-row[data-state="active"]').click();
+ await page.waitForSelector('button[title="Program details"]',{visible:true});
+ await page.locator('[data-testid="optimize-programming"]').click();
+ await page.waitForFunction(()=>document.body.innerText.includes('linked cycle')&&[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()==='Review available upgrades'));
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(legacyBefore));
+ await page.locator('[aria-label^="Part of cycle"]').click();
+ await page.waitForSelector('.wpb-cycle-detail',{visible:true});
+ await clickLabel('Switch program');
+ await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
+ await clickLabel('Done');
+ await page.locator('[data-tab="plan"]').click();
+ console.log('PASS legacy mobile editor and cycle detail Optimize entry routes; switcher opens directly');
  const legacyReview=async()=>{
      await clickLabel('Optimize cycle');
      await clickLabel('Review available upgrades');

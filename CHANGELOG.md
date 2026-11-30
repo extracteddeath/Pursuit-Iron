@@ -1,3 +1,8 @@
+## Build 1076 — Reliable Optimize entry points and program switching
+
+- Review linked current and future training blocks from Plan, Program and Training Cycles with explicit reasons when protected optimization is unavailable.
+- Switch saved training directly from these screens while retaining workout history, manual targets and cycle ownership.
+
 ## Build 1075 — Productive strength and peak entry dose
 
 - Restore useful audited accessory sets lost when strength and peak entry prescriptions are rounded into executable weeks, without overriding manual prescriptions or inflating the final taper.

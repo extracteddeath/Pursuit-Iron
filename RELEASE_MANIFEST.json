@@ -2,10 +2,10 @@
   "schemaVersion": 3,
   "milestone": "M234",
   "appVersion": "4.0.0",
-  "build": 1075,
+  "build": 1076,
   "engineVersion": "0.65.13",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "602988ede4a594c6cb19c5649e6aca1ce47c7c02cadc7892b121c6b015943b60",
+  "runtimeAggregate": "ca7b890ce7766bf86058767110e931df0370455f6a4da8afa8e73fec489fdb6c",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "765ef4d37d4f73967fee7ef1942de229e905e112c7735b53de86a8e7106b3e39",
     "modules/auto-coach-surfaces.js": "7a2508dd818b7896faed587d5f8af6e96a478a56a8e3e20bc79beb065678d146",
@@ -115,7 +115,7 @@
     "modules/program-manual-targets.js": "8247512cb692529521ea6e39527104e68250adaad40069aac56f8c4bbb52a7e6",
     "modules/program-reference-surfaces.js": "b5c4bcc344c07c62dcc8c83808e30f5688d709f21e1265d1dc0c550d0821ea07",
     "modules/program-review-surfaces.js": "ad8b982d640d8f29efb1209fd03dd85db05c22bae343eb423f1de74bfe5db131",
-    "modules/program-review.js": "9bbb77d64d56cdb3f595a8f012c6841b19f3cdee1d10de732471393d92c7a055",
+    "modules/program-review.js": "dd5801dca98ed0498e9e189863ae73dd0679916e545d2c3dec8267010a7995bd",
     "modules/program-schedule-sheet.js": "af74ae95e8ec32eee914e0d4031e3407691659923bab8f72709f3056dd6c904e",
     "modules/program-settings-sheet.js": "836161ad8d90b247e3318ddd568611368d61f6d52ff0fcb4ecc6627e011535eb",
     "modules/program-share-sheet.js": "c554a7fc040a0d99c7d5650eaf9ac4b0eb45ba507a90708446639e00b375fd23",
@@ -123,7 +123,7 @@
     "modules/program-training-maxes.js": "96399bd950d4a082589d0ec646e59daf7e48ae1b40f1b6b9b2bac5f1f44c3f22",
     "modules/program-volume-surfaces.js": "7a8c62666c18ba3a0d859f0b8291e0fa24501f56e75734280a2b357f63efced4",
     "modules/release-notes.js": "511944ee380f26eff2d18dd18585d39c0e029ee239241eec0e943590562cba1e",
-    "modules/routine-picker.js": "cf151945addfdba7ff49773d225a3d0cc2648c149b0653307a4d774df90c6ddd",
+    "modules/routine-picker.js": "5dcb68691f5e9086c7a9c6d7fbf1ff6fe59c105ffd40015c38e32a41c1934044",
     "modules/session-choice-dialog.js": "39df6e359def50b584d3ae0b8b5f5a8523884470500bc3b617f7489c42f2ac51",
     "modules/session-plan.js": "4229495140e0cf357a436537c4af7ff48c94a47c810450d714407a01173543f1",
     "modules/session-tools.js": "d0f7d060fd853efac51dbdf2209067c213c9ab426e6dd682da50e40cda0520d2",
@@ -164,11 +164,11 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "172cd2c4b601a9c794c090f59992786f3c255bf2c3cb340492a9701b24695355",
-    "index.html": "8b8e46dc20724f6a8c3c32a47dd0749b9be2eb9bb7b4e89424cb239b58f25f7f",
-    "sw.js": "356a07c8b91ea897de3de893dc9e3e22ae50e0b1d78cb227861f63aa24dad0b5",
-    "BUILD_PROFILE.json": "7aed9be9ab056ccf53c9b5311536295d92f908b0adf0cee3abb40dba36aa217b",
-    "CHANGELOG.md": "9dd317b6fbc55489c2d5dacf0f620d1ac071f32ab11c28fa895bf7e8925e3d72",
+    "modules/App.js": "0964aebce2ecc07aad179f752eedb7d32b55fad824eebb8936b9ca8139a52ab8",
+    "index.html": "22648fabe32ee1d3b0156188a634cf68158c3599ae1ffa0dacd91e761c0d5ada",
+    "sw.js": "530d768c66b81242e3ce5fef9c00c0619e9a56fc908797c88690ee729802a4b2",
+    "BUILD_PROFILE.json": "c0ef84e9ca2e914de2a86b3d28f99b4f485a5d49b8130344e17b41a9a78dfbbc",
+    "CHANGELOG.md": "ce4f525a562683f880de321e84c5ed0cbb4570d9998638e1aebd67d6289e3133",
     "app.css": "a075c2dfc403bb355a4c719d98332d6dbd7fcabd91f9f272b0a7b26415707695",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
     "manifest.webmanifest": "88ddb5d05bb87be82d76edc15a39119f3241d04ad0a2cce53fafbd3097154406"
@@ -176,6 +176,6 @@
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1075-rc3f7e3d9582ca365",
-  "uiMilestone": "Build 1075 · Productive strength and peak entry dose"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1076-r7387f2151f29bbfd",
+  "uiMilestone": "Build 1076 · Reliable Optimize entry points and program switching"
 }

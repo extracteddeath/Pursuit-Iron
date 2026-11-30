@@ -865,6 +865,29 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
  await page.locator('[data-tab="plan"]').click();
  const legacyBefore=await store();
+ // Exercise the reported real navigation routes before the existing apply journey.
+ await page.locator('.hp-open').click();
+ await page.waitForSelector('.wpb-cycle-detail',{visible:true});
+ await page.locator('.wpb-cycle-detail [data-testid="optimize-programming"]').click();
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()==='Review available upgrades'));
+ await clickLabel('Keep current programming');
+ await page.locator('.wpb-cycle-block-row[data-state="active"]').click();
+ await page.waitForSelector('button[title="Program details"]',{visible:true});
+ await page.locator('[data-testid="optimize-programming"]').click();
+ await page.waitForFunction(()=>document.body.innerText.includes('linked cycle')&&[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()==='Review available upgrades'));
+ await clickLabel('Keep current programming');
+ assert.deepEqual(stable(await store()),stable(legacyBefore));
+ await page.locator('[aria-label^="Part of cycle"]').click();
+ await page.waitForSelector('.wpb-cycle-detail',{visible:true});
+ await page.locator('.wpb-cycle-detail [aria-label="Switch program"]').click();
+ await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
+ await clickLabel('Done');
+ // Cycle detail is a pushed screen without the root tab bar. Cold-open
+ // the root to exercise cancellation persistence before the apply journey.
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(legacyBefore));
+ await page.locator('[data-tab="plan"]').click();
+ console.log('PASS legacy mobile editor and cycle detail Optimize entry routes; switcher opens directly');
  const legacyReview=async()=>{
      await clickLabel('Optimize cycle');
      await clickLabel('Review available upgrades');
@@ -1060,7 +1083,7 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
  await page.locator('[data-tab="plan"]').click();
  const rotatedBefore=await store();
- // Individual block: the Plan entry reviews just the selected program.
+ // Linked Plan entry reviews the owner's current and upcoming blocks together.
  await clickLabel('Optimize programming');
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
@@ -1126,6 +1149,52 @@ try{
  assert.deepEqual(stable(await store()),stable(rotatedAfter));
  assert.deepEqual(errors,[]);
  console.log('PASS real mobile older generated cycle individual and whole-cycle review, bulk apply, preserved weekdays and cold reload');
+ // Opening the switcher is not proof that the new entry point can activate
+ // another saved program. Exercise actual selection, persistence and return.
+ await page.locator('[data-tab="plan"]').click();
+ await clickLabel('Switch program');
+ await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
+ // HomePrograms remains mounted beneath the sheet and exposes the same
+ // accessible label. Scope the real pointer click to the visible modal.
+ const switchTarget='.wpb-switcher-sheet button[aria-label="Switch to Independent older plan"]';
+ await page.waitForSelector(switchTarget,{visible:true});
+ await page.$eval(switchTarget,el=>el.scrollIntoView({block:'nearest'}));
+ await page.waitForFunction(sel=>{
+     const el=document.querySelector(sel);
+     if(!el||el.disabled)return false;
+     const b=el.getBoundingClientRect();
+     return el.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2));
+ },{},switchTarget);
+ await page.locator(switchTarget).click();
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId===id,{timeout:30000},standalone.id).catch(async error=>{
+     console.error('Switch selection diagnostics',await page.evaluate(()=>({pinnedId:JSON.parse(localStorage.getItem('wpb:v1')).pinnedId,plan:document.querySelector('.wpb-plan-title')?.textContent,sheet:document.querySelector('.wpb-switcher-sheet')?.innerText,notices:[...document.querySelectorAll('[role="status"],[role="alert"]')].map(el=>el.textContent)})));
+     await page.screenshot({path:'verification/program-switch-selection-failure.png'});
+     throw error;
+ });
+ const switched=await store();
+ assert.deepEqual(switched.saved,rotatedAfter.saved);
+ assert.deepEqual(switched.history,rotatedAfter.history);
+ assert.deepEqual(switched.perf,rotatedAfter.perf);
+ await page.waitForFunction(()=>document.querySelector('.wpb-plan-title')?.textContent==='Independent older plan');
+ await page.reload({waitUntil:'networkidle0'});
+ assert.equal((await store()).pinnedId,standalone.id);
+ await page.locator('[data-tab="plan"]').click();
+ await clickLabel('Open full program');
+ await page.waitForSelector('button[title="Program details"]',{visible:true});
+ await page.locator('[aria-label="Switch program"]').click();
+ await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
+ const returnName=rotatedAfter.saved.find(p=>p.id===rotated.source.id).name;
+ await page.locator('.wpb-switcher-sheet .wpb-switcher-row[aria-label="Switch to '+returnName+'"]').click();
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId===id,{timeout:30000},rotated.source.id);
+ const switchedBack=await store();
+ assert.deepEqual(switchedBack.saved,rotatedAfter.saved);
+ assert.deepEqual(switchedBack.history,rotatedAfter.history);
+ assert.deepEqual(switchedBack.perf,rotatedAfter.perf);
+ assert.deepEqual(switchedBack.cycles.map(c=>[c.id,c.activeBlock,c.blockIds]),rotatedAfter.cycles.map(c=>[c.id,c.activeBlock,c.blockIds]));
+ await page.reload({waitUntil:'networkidle0'});
+ assert.deepEqual(stable(await store()),stable(switchedBack));
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual mobile program selection from Plan and Program, active pointer, preserved programming and cold reload');
  await rotatedContext.close();
 
  // Fresh generated source: no fabricated previous-version marker, no

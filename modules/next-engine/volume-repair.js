@@ -18,6 +18,7 @@ import { pruneGeneratedTechniques } from './techniques.js';
 import { avoidableExerciseOverlap } from './exercise-economy.js';
 import { INTENT_MUSCLES } from './topology.js';
 import { makePlanned } from './realizer-prescriptions.js';
+import { primaryMuscle, floorSpilloverAllowed } from './realizer-ranking.js';
 
 const EPS = .001;
 const STRENGTH = new Set(['primary_strength', 'secondary_strength', 'strength_support']);
@@ -1210,6 +1211,52 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                     if(best&&score>=best.score)continue;
                     next.audit=auditProgram(next,normalized);
                     if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};
+                }
+            }
+        }
+        if(!best)break;
+        current=best.next;
+    }
+    // A high-focus pull day can inherit nearly the entire accessory roster
+    // while the other four workouts are sparse. Redistribute whole, unpaired
+    // isolation prescriptions before shell slot identities are materialized.
+    // Exact weekly sets and exercise IDs remain unchanged; no fabricated dose.
+    if(previous?.phase===phase)return current;
+    const targetCount=phase==='peak'?5:6;
+    const eligibleBand=s=>s.maxMinutes>=60&&s.maxMinutes<=90;
+    const excess=s=>eligibleBand(s)?Math.max(0,s.exercises.length-targetCount):0;
+    const imbalance=rows=>rows.reduce((n,s)=>n+excess(s)**2,0);
+    const preferred=new Set([...(normalized.preferences.preferredExercises??[]),normalized.preferences.preferredPressingExercise]);
+    for(let pass=0;pass<current.sessions.length&&imbalance(current.sessions)>0;pass++){
+        const before=imbalance(current.sessions), recovery=assessWeeklyRecovery(current.sessions,normalized);
+        let best=null;
+        for(const [i,source] of current.sessions.entries()){
+            if(!excess(source))continue;
+            for(const row of source.exercises){
+                if(row.role!=='hypertrophy_isolation'||row.advancedTechnique||row.supersetGroup||preferred.has(row.exerciseId))continue;
+                const def=context.exerciseMap.get(row.exerciseId), muscle=def&&primaryMuscle(def);
+                if(!muscle||def.flags.compound||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||context.isAvoided(def.id))continue;
+                for(const [j,destination] of current.sessions.entries()){
+                    if(i===j||!eligibleBand(destination)||destination.exercises.length>=targetCount||
+                        !context.equipmentEligible(def,destination.day)||destination.exercises.some(e=>e.exerciseId===row.exerciseId))continue;
+                    if(!INTENT_MUSCLES[destination.intent]?.includes(muscle)&&!floorSpilloverAllowed(destination.intent,muscle,normalized))continue;
+                    const chosen=destination.exercises.map(e=>({def:context.exerciseMap.get(e.exerciseId),role:e.role})).filter(e=>e.def);
+                    if(avoidableExerciseOverlap(def,row.role,chosen,{priority:normalized.goal.musclePriorities[muscle]}))continue;
+                    const from=finalizePlannedSession({...source,exercises:source.exercises.filter(e=>e!==row)},normalized);
+                    const to=finalizePlannedSession({...destination,exercises:[...destination.exercises,row]},normalized);
+                    if(from.estimatedMinutes>from.maxMinutes||to.estimatedMinutes>to.maxMinutes)continue;
+                    const sessions=current.sessions.map((s,k)=>k===i?from:k===j?to:s);
+                    const complexity=imbalance(sessions);
+                    if(complexity>=before||phaseSessionUnderfill(sessions,normalized,phase)>phaseSessionUnderfill(current.sessions,normalized,phase))continue;
+                    const events=createTrainingSetEvents(sessions,normalized.customExercises), muscleLedger=deriveMuscleLedger(events);
+                    if(JSON.stringify(muscleLedger)!==JSON.stringify(current.muscleLedger))continue;
+                    const next={...current,sessions,events,muscleLedger};
+                    const after=assessWeeklyRecovery(sessions,normalized);
+                    if(after.hardCollisions>recovery.hardCollisions||after.score>recovery.score+EPS)continue;
+                    const score=complexity*10000+after.score+Math.abs(from.estimatedMinutes-to.estimatedMinutes)*.01;
+                    if(best&&score>=best.score)continue;
+                    next.audit=auditProgram(next,normalized);
+                    if(next.audit.result==='pass')best={next,score};
                 }
             }
         }

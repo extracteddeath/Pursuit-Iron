@@ -437,7 +437,7 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
     const context = snapshotContext(program, legacyExercises), { request } = context;
     const targets = shellVolumeTargets(program, request);
     const prescriptions = createMusclePrescriptions(request, phaseOf(program));
-    const objective = snapshot => targets.reduce((sum, t) => sum + Math.max(0, t.mev - snapshot.regions[t.region])
+    const floorObjective = snapshot => targets.reduce((sum, t) => sum + Math.max(0, t.mev - snapshot.regions[t.region])
         + Math.max(0, snapshot.regions[t.region] - t.mrv), 0)
         + prescriptions.reduce((sum,p)=>sum + (p.muscle==='front_delts'?0:Math.max(0,p.minimum*.85-snapshot.muscleLedger[p.muscle].fractionalSets))*4,0)
         + snapshot.sessions.reduce((sum, s) => sum + Math.max(0, s.estimatedMinutes - s.maxMinutes) * 4, 0);
@@ -448,6 +448,18 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
     for (let week = options.firstWeek ?? 1; week <= workWeeks(program); week++) {
         let before = captureShellVolumeSnapshot(current, week, legacyExercises, null, context);
         if (!before || before.missing) continue;
+        const restore=options.restoreRoundedProductiveAccessories===true;
+        if(restore&&week!==1)break; // retain the authored week-to-week taper
+        const base=program.nextEngine.program;
+        const phase=phaseOf(program);
+        const sparseIntents=new Set(before.sessions.filter(s=>phaseSessionUnderfill([s],request,phase)>0).map(s=>s.intent));
+        const restoreTargets=restore&&['strength_accumulation','peak'].includes(phase)&&base.muscleLedger?prescriptions.filter(p=>
+            p.priority!=='maintenance'&&[...sparseIntents].some(intent=>INTENT_MUSCLES[intent]?.includes(p.muscle))).map(p=>({...p,
+            fractionalFloor:phase==='strength_accumulation'?Math.min(p.preferred,base.muscleLedger[p.muscle].fractionalSets):0,
+            directFloor:Math.min(p.directPreferred,base.muscleLedger[p.muscle].directSets)})):[];
+        const objective=restore?snapshot=>restoreTargets.reduce((n,p)=>n+
+            Math.max(0,p.fractionalFloor-snapshot.muscleLedger[p.muscle].fractionalSets)+
+            Math.max(0,p.directFloor-snapshot.muscleLedger[p.muscle].directSets),0):floorObjective;
         for (let guard = 0; guard < 32 && objective(before) > EPS; guard++) {
             const allSlots = before.sessions.flatMap(s => s.exercises.map(e => ({ s, e,
                 def: context.exerciseMap.get(e.exerciseId) }))).filter(x => x.def
@@ -476,6 +488,9 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
                 const candidate = { ...current, nextWeekPrescriptions: cells };
                 const after = captureShellVolumeSnapshot(candidate, week, legacyExercises, null, context);
                 if (after.missing || objective(after) >= objective(before) - EPS) return;
+                if(restore&&(floorObjective(after)>floorObjective(before)+EPS||
+                    assessWeeklyRecovery(after.sessions,request).hardCollisions>assessWeeklyRecovery(before.sessions,request).hardCollisions||
+                    prescriptions.some(p=>after.muscleLedger[p.muscle].fractionalSets>Math.max(p.upper,before.muscleLedger[p.muscle].fractionalSets)+EPS)))return;
                 for (const target of targets) {
                     const lo = Math.min(target.mev, before.regions[target.region]);
                     const hi = Math.max(target.mrv, before.regions[target.region]);
@@ -498,9 +513,14 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
             const under = targets.filter(t => before.regions[t.region] < t.mev - EPS);
             const donors = slots.filter(x => x.e.sets > 1);
             const internalUnder=prescriptions.filter(p=>p.muscle!=='front_delts' && before.muscleLedger[p.muscle].fractionalSets+EPS<p.minimum*.85);
-            const recipients = slots.filter(x => x.e.sets < repairSetCap(request, x.e) && (under.some(t => publicRegionContribution(x.def, t.region) > 0) || internalUnder.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0)));
+            const recipients = slots.filter(x => x.e.sets < repairSetCap(request, x.e) && (restore?
+                x.s.maxMinutes>=60&&x.s.estimatedMinutes+8<=x.s.maxMinutes&&!x.def.flags.barbell&&x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1&&!x.e.advancedTechnique&&!x.e.supersetGroup&&
+                getNextShellCell(current,current.days.find(d=>d.id===x.s.shellDayId),x.e.shellSlot,week)?.ownership.sets==='engine'&&
+                x.e.sets<(base.sessions.find(s=>s.id===x.s.id)?.exercises.find(e=>e.exerciseId===x.e.exerciseId&&e.role===x.e.role)?.sets??0)&&
+                restoreTargets.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0):
+                (under.some(t => publicRegionContribution(x.def, t.region) > 0) || internalUnder.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0))));
             for (const x of recipients) propose([{ key: x.e.shellKey, delta: 1 }]);
-            for (const x of donors) propose([{ key: x.e.shellKey, delta: -1 }]);
+            if(!restore)for (const x of donors) propose([{ key: x.e.shellKey, delta: -1 }]);
             const baselineCounts = auditCounts(weekAudit(before));
             const selectBest = () => proposals.sort((a, b) => b.score - a.score || a.receiverSets - b.receiverSets
                 || a.receiverSessionSets - b.receiverSessionSets).find(p => {
@@ -510,14 +530,14 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
             let best = selectBest();
             // Try trades when no fully audited single move survives. A numerically promising
             // single move may fail a recovery/coverage guard; it must not suppress the trade search.
-            if (!best) {
+            if (!best&&!restore) {
                 for (const r of recipients) for (const d of donors)
                     if (r.s.shellDayId === d.s.shellDayId && r.e.shellKey !== d.e.shellKey)
                         for (let n = 1; n <= Math.min(2, d.e.sets - 1); n++)
                             propose([{ key: r.e.shellKey, delta: 1 }, { key: d.e.shellKey, delta: -n }]);
                 best = selectBest();
             }
-            if (!best) {
+            if (!best&&!restore) {
                 // Only restore a rounded anchor for a genuine floor shortfall.
                 for (const x of anchorRestorations) if (internalUnder.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0))
                     propose([{key:x.e.shellKey,delta:1}]);
@@ -525,7 +545,7 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
             }
             if (!best) break;
             current = best.candidate; before = best.after;
-            changes.push({ week, sets: best.operations });
+            changes.push({ week, sets: best.operations,...(restore?{reason:'rounded_productive_entry_dose'}:{}) });
         }
     }
     const after = auditShellVolume(current, legacyExercises);
@@ -866,15 +886,18 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
 export function finalizeGeneratedShellVolume(program, legacyExercises = [], options = {}) {
     if (!program?.nextEngine?.program || !program.nextEngine.request) return program;
     program = pruneGeneratedShellTechniques(program, legacyExercises);
-    const result = reconcileShellWeekDose(program, legacyExercises, options);
+    const result = reconcileShellWeekDose(program, legacyExercises, {...options,restoreRoundedProductiveAccessories:false});
     const capacity = enforceShellWeekCapacity(result.program, legacyExercises);
-    const changes = [...result.changes, ...capacity.changes];
-    return attachRegionalDose(capacity.program, legacyExercises, changes);
+    // This second pass is explicitly limited to unissued/rebuildable entry.
+    // Recover only previously audited accessory sets lost in integer projection.
+    const rounded=options.restoreRoundedProductiveAccessories?reconcileShellWeekDose(capacity.program,legacyExercises,{...options,restoreRoundedProductiveAccessories:true}):{program:capacity.program,changes:[]};
+    const changes = [...result.changes, ...capacity.changes,...rounded.changes];
+    return attachRegionalDose(rounded.program, legacyExercises, changes);
 }
 // A new standalone program may still repair its roster before it is issued.
 // Once issued, the normal user-owned repair path remains separate.
 export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
-    let current = finalizeGeneratedShellVolume(program, legacyExercises, {restoreRoundedAnchors:true});
+    let current = finalizeGeneratedShellVolume(program, legacyExercises, {restoreRoundedAnchors:true,restoreRoundedProductiveAccessories:true});
     const context = snapshotContext(current, legacyExercises);
     const before = auditShellVolume(current, legacyExercises);
     const strengthFingerprint = view => JSON.stringify(view.sessions.flatMap(s=>s.exercises.filter(e=>STRENGTH.has(e.role))

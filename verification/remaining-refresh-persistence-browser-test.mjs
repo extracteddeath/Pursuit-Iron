@@ -5,6 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer-core';
 import {EXERCISES,STORE_VERSION,generateNextProgramForShell,generateNextCycleForShell, nextSessionCursor, exerciseAt, EX_BY_ID, getNextShellCell, reviewWeekPrescriptionEdit, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, reviewRemainingProgramRefresh, stageRemainingRefreshRevision} from '../modules/engine-api.js';
+import {ENGINE_VERSION} from '../modules/next-engine/config.js';
 import {weekRosterSlotCount,shellDayForWeek} from '../modules/next-engine/shell-projection.js';
 import {config,ids,completedHistory,auditedAccessoryEdit} from './m265-generation-fixture.mjs';
 
@@ -859,7 +860,20 @@ try{
          assert.ok(contracted);
          assert.ok(repaired.days.find(d=>d.id===contracted.id).exercises.length>=3);
      }
-     console.log('MOBILE_FORECAST_REPAIR '+JSON.stringify({phase:repaired.nextEngine.program.phase,volumes,days:repaired.days.map(d=>[d.label,d.exercises.length])}));
+     const exerciseDose=volumes.map((sets,i)=>{
+         const snapshot=captureShellVolumeSnapshot(repaired,i+1,EXERCISES);
+         assert.ok(snapshot&&!snapshot.missing);
+         const accessories=snapshot.sessions.flatMap(s=>s.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.role)));
+         assert.ok(snapshot.sessions.every(s=>s.estimatedMinutes<=s.maxMinutes));
+         return {week:i+1,sets,single:accessories.filter(e=>e.sets===1).length,multi:accessories.filter(e=>e.sets>=2).length};
+     });
+     if(repaired.nextEngine.program.phase==='peak'&&exerciseDose.length>=2){
+         assert.ok(exerciseDose[0].multi>=exerciseDose[0].single);
+         const last=exerciseDose.at(-1);
+         assert.ok(last.multi>=Math.ceil((last.multi+last.single)/3));
+         assert.ok(last.sets<exerciseDose[0].sets);
+     }
+     console.log('MOBILE_FORECAST_REPAIR '+JSON.stringify({phase:repaired.nextEngine.program.phase,volumes,exerciseDose,days:repaired.days.map(d=>[d.label,d.exercises.length])}));
      previousForecast=repaired;
  }
  const upper=legacyFixture.source.days[0],pull=legacyFixture.source.days[3];
@@ -989,7 +1003,7 @@ try{
  assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('[role="dialog"] [role="status"]')).filter(el=>el.textContent==='Not selected').length),rotated.programs.length);
  assert.deepEqual(stable(await store()),stable(rotatedBefore));
  await clickLabel('Apply reviewed upgrades');
- await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion==='0.65.10',{timeout:120000},standalone.id);
+ await page.waitForFunction((id,version)=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion===version,{timeout:120000},standalone.id,ENGINE_VERSION);
  const selectedAfter=await store();
  for(const p of rotated.programs)assert.deepEqual(selectedAfter.saved.find(n=>n.id===p.id),rotatedBefore.saved.find(n=>n.id===p.id));
  assert.deepEqual(selectedAfter.cycles,rotatedBefore.cycles);
@@ -1012,10 +1026,10 @@ try{
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
  assert.ok(!(await page.evaluate(()=>document.body.innerText.includes('Cycle needs attention'))));
  await clickLabel('Apply reviewed upgrades');
- await page.waitForFunction(ids=>{
+ await page.waitForFunction((ids,version)=>{
      const saved=JSON.parse(localStorage.getItem('wpb:v1')).saved;
-     return ids.every(id=>saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion==='0.65.10');
- },{timeout:120000},[rotated.source.id,standalone.id]);
+     return ids.every(id=>saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion===version);
+ },{timeout:120000},[rotated.source.id,standalone.id],ENGINE_VERSION);
  const rotatedAfter=await store();
  const orderedBlocks=rotatedAfter.cycles[0].blockIds.map(id=>rotatedAfter.saved.find(p=>p.id===id));
  for(let i=1;i<orderedBlocks.length;i++)assertForecastPredecessorContinuity(orderedBlocks[i-1],orderedBlocks[i],EXERCISES);

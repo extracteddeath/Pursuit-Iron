@@ -4,6 +4,9 @@ import { EXERCISES } from '../modules/engine-api.js';
 
 import { generateNextCycleForShell, convertProgramToNextCycleForShell, strengthEntryMinimumSets } from '../modules/next-engine/cycle-runtime-adapter.js';
 import { generateNextProgramForShell } from '../modules/next-engine/app-shell-adapter.js';
+import { captureShellVolumeSnapshot } from '../modules/next-engine/volume-repair.js';
+import { auditProgram } from '../modules/next-engine/arbiter.js';
+import { normalizeRequest } from '../modules/next-engine/prescription.js';
 import { createExerciseMap } from '../modules/next-engine/exercise-db.js';
 import { publicMevLedger, PUBLIC_MEV_REGIONS } from '../modules/next-engine/public-mev.js';
 
@@ -23,7 +26,8 @@ for(const probe of cases){
   const config={...fixtures[probe.row].config,name:'M303 phase-dose audit',goal:'hypertrophy'};
   const authored=[
     {phase:'hypertrophy_accumulation',weeks:5},
-    {phase:'strength_accumulation',weeks:5}
+    {phase:'strength_accumulation',weeks:5},
+    {phase:'peak',weeks:probe.row===12?3:2}
   ];
   let id=0;
   const baseline=JSON.stringify({config,authored});
@@ -52,6 +56,27 @@ for(const probe of cases){
   assert.ok(decision.regionalRiskRegions.every(r=>PUBLIC_MEV_REGIONS.includes(r)));
   const losses=PUBLIC_MEV_REGIONS.filter(region=>prior[region]>=2&&next[region]<prior[region]*.4)
     .map(region=>`${region}:${round(prior[region])}→${round(next[region])}`);
+  const executable=[];
+  for(const block of result.blocks.slice(1)){
+    const request=normalizeRequest(block.nextEngine.request);
+    const phase=block.nextEngine.program.phase;
+    const weeks=[];
+    for(let week=1;week<=block.config.weeks;week++){
+      const snap=captureShellVolumeSnapshot(block,week,EXERCISES);
+      assert.ok(snap&&!snap.missing,probe.label+' '+phase+' missing week '+week);
+      assert.ok(snap.sessions.every(s=>s.estimatedMinutes<=s.maxMinutes),probe.label+' '+phase+' time limit');
+      assert.equal(auditProgram({...block.nextEngine.program,sessions:snap.sessions,events:snap.events,muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result,'pass',probe.label+' '+phase+' week '+week+' executable audit');
+      const accessories=snap.sessions.flatMap(s=>s.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.role)));
+      const practice={};
+      for(const session of snap.sessions){
+        const lifts=new Set(session.exercises.filter(e=>['primary_strength','secondary_strength'].includes(e.role)).flatMap(e=>Object.entries(exerciseMap.get(e.exerciseId)?.liftSpecificity??{}).filter(([,v])=>v>.45).map(([k])=>k)));
+        for(const lift of lifts)practice[lift]=(practice[lift]??0)+1;
+      }
+      weeks.push({week,sets:sets(snap),single:accessories.filter(e=>e.sets===1).length,multi:accessories.filter(e=>e.sets>=2).length,practice,muscles:snap.muscleLedger,regions:snap.regions,days:snap.sessions.map(s=>({day:s.intent,minutes:s.estimatedMinutes,exercises:s.exercises.map(e=>[e.exerciseId,e.sets,e.role])}))});
+    }
+    executable.push({phase,weeks});
+  }
+  console.log('FRESH_CYCLE_EXECUTABLE_DOSE '+JSON.stringify({case:probe.label,focus:config.focus,executable}));
   matrix.push({
     case:probe.label,hypertrophySets:before,strengthSets:after,
     retainedPct:Math.round(after/before*100),

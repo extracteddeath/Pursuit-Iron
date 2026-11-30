@@ -787,8 +787,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         if (!before || before.missing) continue;
         // Restore regional continuity even when the aggregate floor is met. Only
         // independently productive work may fill a set-count shortfall.
-        const fragmentationDays = new Set();
-        const stepLimit=Math.max(0,floor-count(before))+targets.length*3+before.sessions.length;
+        const stepLimit=Math.max(0,floor-count(before))+targets.length*3+before.sessions.reduce((n,s)=>n+s.exercises.length,0);
         for (let step=0; step<stepLimit; step++) {
             const belowFloor = count(before)<floor;
             const regionShortfall = targets.some(t => before.regions[t.region]+EPS<continuityRegionTargets[t.region]);
@@ -796,10 +795,11 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 && (before.muscleLedger[p.muscle].fractionalSets+EPS<p.target || before.muscleLedger[p.muscle].directSets+EPS<p.directTarget));
             // On longer, non-minimalist strength sessions, a majority of single-set
             // accessories is a cue to look for useful second sets, not to inflate
-            // volume automatically. At most one additional productive set per day
-            // beyond the normal continuity repairs; the same audit owns feasibility.
+            // volume automatically. Continue only while a majority of accessories
+            // have one set and an audited productive second set exists. This
+            // converges on the actual prescription, not a per-call budget.
             const fragmented = new Set(context.request.preferences.volumeApproach==='minimalist' ? [] :
-                before.sessions.filter(s=>s.maxMinutes>=60&&!fragmentationDays.has(s.shellDayId)).filter(s=>{
+                before.sessions.filter(s=>s.maxMinutes>=60).filter(s=>{
                     const accessories=s.exercises.filter(e=>!STRENGTH.has(e.role));
                     return accessories.length>=3&&accessories.filter(e=>e.sets===1).length*2>accessories.length;
                 }).map(s=>s.shellDayId));
@@ -848,10 +848,6 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                     accepted = { candidate, after, key, minimumGain, preferredGain };
             }
             if (!accepted) break; // The caller rejects an unrepairable finalist.
-            if(fragmentationOnly){
-                const day=before.sessions.find(s=>s.exercises.some(e=>e.shellKey===accepted.key));
-                if(day)fragmentationDays.add(day.shellDayId);
-            }
             current = accepted.candidate;
             before = accepted.after;
             changes.push({ week, key: accepted.key, delta: 1 });

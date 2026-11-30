@@ -29,6 +29,29 @@ export function programmingUpgradeAvailable(program,library=[]){
 }
 
 
+// The upgrade prompt is distinct from the explicit manual refresh/restart
+// routes. Unknown versions still require review; an applied current version
+// or a known newer version must not advertise another upgrade.
+export function programmingReviewAvailable(program,library=[]){
+    if(!program?.id||program.quick)return false;
+    if(program.engineSource!=='pursuit-next')return programmingUpgradeAvailable(program,library);
+    const version=programmingVersionFor(program);
+    return typeof version!=='string'||!/^\d+\.\d+\.\d+$/.test(version)
+        ||programmingUpgradeAvailable(program,library);
+}
+export function cycleProgrammingReviewAvailable(cycle,library=[]){
+    if(!Array.isArray(cycle?.blockIds))return false;
+    const ids=cycle.done?cycle.blockIds:cycle.blockIds.slice(Math.max(0,Number(cycle.activeBlock)||0));
+    return ids.some(id=>programmingReviewAvailable(library.find(p=>p.id===id),library));
+}
+
+export function programmingReviewLibrary(library,cycles){
+    return library.filter(p=>{
+        const owner=cycles.find(c=>c.blockIds?.includes(p.id));
+        return (!owner||owner.done||owner.blockIds.indexOf(p.id)>=Number(owner.activeBlock||0))&&programmingReviewAvailable(p,library);
+    });
+}
+
 // Reviews read the same week cells as Plan and Workout. The generated/repair result is retained
 // and applied verbatim; pressing Apply never rolls the generator a second time.
 const clone = value => JSON.parse(JSON.stringify(value));

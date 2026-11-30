@@ -560,6 +560,18 @@ function countSpecificLiftPractice(sessions, catalog) {
         session.exercises.some(ex => ['primary_strength','secondary_strength'].includes(ex.role)
             && (catalog.get(ex.exerciseId)?.liftSpecificity?.[lift] || 0) > .45)).length]));
 }
+// Long non-minimalist sessions with spare capacity are ranked against
+// the same audited alternatives; this is a soft preference, not a quota.
+// A late peak, a genuinely limited schedule or an intentional minimalist
+// prescription may still have fewer exercises.
+export function phaseSessionUnderfill(sessions,request,phase){
+    if(!['strength_accumulation','peak'].includes(phase)||
+        request?.preferences?.volumeApproach==='minimalist')return 0;
+    return sessions.reduce((n,s)=>{
+        const distinct=new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
+        return n+(s.maxMinutes>=60&&s.estimatedMinutes+12<=s.maxMinutes?Math.max(0,4-distinct):0);
+    },0);
+}
 function cycleProgramScore(program, request, phase, previous, startingSplit) {
     const normalized = normalizeRequest(request);
     const prescriptions = createMusclePrescriptions(normalized, phase);
@@ -581,6 +593,7 @@ function cycleProgramScore(program, request, phase, previous, startingSplit) {
         : null;
     // Muscle and goal coverage dominate. Strength gets specific practice reward;
     // hypertrophy rewards adequate productive volume, not filling time indiscriminately.
+    const underfilled=phaseSessionUnderfill(program.sessions,normalized,phase);
     const goalScore = 100 * coverage.quality
         + (focusStrength ? 22 * liftPractice.quality : 0)
         + (phase === 'hypertrophy_accumulation' ? 8 * usefulDensity : 3 * usefulDensity)
@@ -588,7 +601,8 @@ function cycleProgramScore(program, request, phase, previous, startingSplit) {
         - (carryover ? 15 * (1 - carryover.quality)
             + 12 * (1 - carryover.weakestFocusedQuality)
             + 5 * (1 - carryover.weakestSupportingQuality) : 0)
-        - (focusStrength ? 7 * (1 - liftPractice.weakestPriorityQuality) : 0);
+        - (focusStrength ? 7 * (1 - liftPractice.weakestPriorityQuality) : 0)
+        - 6 * underfilled;
     return { score: Math.round(goalScore * 100) / 100, weeklySets: sets,
         muscleTargetCoverage: coverage.percent,
         liftFrequencies,
@@ -643,6 +657,7 @@ export function describeRealizedCycleQuality(program, legacyExercises = [], sele
             weakestPriorityLiftPracticePercent: liftQuality.weakestPriorityPercent,
             regionalSets: Object.fromEntries(PUBLIC_MEV_REGIONS.map(region =>
                 [region, round(Math.max(0, Number(snapshot.regions[region]) || 0))])),
+            underfilledExerciseSlots:phaseSessionUnderfill(snapshot.sessions,request,phase),
             overCapacityDays: snapshot.sessions.filter(day =>
                 day.estimatedMinutes > day.maxMinutes + .001).map(day => day.day)
         });
@@ -816,6 +831,9 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
     delta += 15 * (carryover.percent - (quality.regionalCarryoverPercent ?? 100)) / 100
         + 12 * (weakestFocused - (quality.weakestFocusedRegionCoveragePercent ?? 100)) / 100
         + 5 * (weakestSupporting - (quality.weakestSupportingRegionCoveragePercent ?? 100)) / 100;
+    const baseUnderfill=phaseSessionUnderfill(next.sessions,normalized,next.phase);
+    const worstUnderfill=Math.max(...realized.weeks.map(w=>w.underfilledExerciseSlots??0));
+    delta-=6*(worstUnderfill-baseUnderfill);
     const finalScore = Math.round((quality.score + delta) * 100) / 100;
     return { score: finalScore, baseScore: quality.score,
         ...worst, executableCarryover: carryover.percent, executableCarryoverWeek: carryover.week,
@@ -1123,18 +1141,35 @@ function matchingForecastDay(sessions,targets,index){
     const ordinal=targets.slice(0,index).filter(s=>s.intent===intent).length;
     return sessions.filter(s=>s.intent===intent)[ordinal];
 }
-function forecastStrengthCoverageDeficit(snapshot,sessions){
+// Preserve the established roster on ordinary longer sessions. The old
+// half-roster boundary explicitly allowed 5–6 exercises to collapse to
+// three. This is a source-relative review threshold, not a universal
+// movement quota; short, minimalist and unmatched days retain the old
+// guard, and the full muscle/time/recovery audit still owns feasibility.
+export function forecastStrengthCoverageDeficit(snapshot,sessions,request){
     const count=s=>new Set((s?.exercises??[]).filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
     return sessions.reduce((n,s,i)=>{
         const old=count(matchingForecastDay(snapshot.sessions,sessions,i));
-        return n+(old>=5?Math.max(0,Math.ceil(old/2)-count(s)):0);
+        const longer=s.maxMinutes>=60&&request?.preferences?.volumeApproach!=='minimalist';
+        const floor=old>=5?Math.max(Math.ceil(old/2),longer?4:0):0;
+        return n+Math.max(0,floor-count(s));
     },Math.max(0,Math.ceil(snapshot.sessions.reduce((n,s)=>n+count(s),0)/2)-sessions.reduce((n,s)=>n+count(s),0)));
 }
+export function forecastPeakCoverageDeficit(snapshot,sessions,request){
+    if(request?.preferences?.volumeApproach==='minimalist')return 0;
+    const count=s=>new Set((s?.exercises??[]).filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
+    return sessions.reduce((n,s,i)=>{
+        const old=count(matchingForecastDay(snapshot.sessions,sessions,i));
+        return n+(s.maxMinutes>=60&&old>=5?Math.max(0,4-count(s)):0);
+    },0);
+}
 function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false){
+    const peak=spec.phase==='peak';
     const normalized=normalizeRequest(request),context=createEngineContext(normalized);
     const policy={...phasePolicyFor(spec.phase),blockWeeks:spec.weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
     const deficit=p=>{
-        if(strictForecast)return forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions);
+        if(peak)return forecastPeakCoverageDeficit(sourceSnapshot,p.sessions,normalized);
+        if(strictForecast)return forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions,normalized);
         const count=s=>new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
         const weekly=Math.max(0,Math.ceil(sourceSnapshot.sessions.reduce((n,s)=>n+count(s),0)/2)-p.sessions.reduce((n,s)=>n+count(s),0));
         const days=p.sessions.reduce((n,s,i)=>{
@@ -1143,8 +1178,8 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         },0);
         return weekly+days;
     };
-    const covered=p=>!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
-        !unexplainedStrengthExerciseCollapse(prior,p,spec,request)&&(!strictForecast||forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions)===0);
+    const covered=p=>peak?deficit(p)===0:!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
+        !unexplainedStrengthExerciseCollapse(prior,p,spec,request)&&(!strictForecast||forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions,normalized)===0);
     let current=program;
     for(let step=0;step<8&&!covered(current);step++){
         const baseDeficit=deficit(current),recovery=assessWeeklyRecovery(current.sessions,normalized);
@@ -1152,7 +1187,7 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         for(const [i,session] of current.sessions.entries()){
             const sameIntent=prior.sessions.filter(s=>s.intent===session.intent);
             const ordinal=current.sessions.slice(0,i).filter(s=>s.intent===session.intent).length;
-            const previous=sameIntent[ordinal];
+            const previous=(strictForecast||peak)?matchingForecastDay(sourceSnapshot.sessions,current.sessions,i):sameIntent[ordinal];
             if(!previous)continue;
             for(const old of previous.exercises){
                 const def=context.exerciseMap.get(old.exerciseId);
@@ -1208,9 +1243,11 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
             auditProgram({...forecast.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged '+phaseLabel(phase)+' week '+week+' cannot pass the executable training audit.');
         volumes.push(count(view.sessions));
+        if(phase==='peak'&&['strength_accumulation','intensification'].includes(priorPhase)&&forecastPeakCoverageDeficit(prior,view.sessions,request)>0)
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged peak week '+week+' loses useful exercise coverage on an established longer session.');
         if(phase==='strength_accumulation'&&priorPhase==='hypertrophy_accumulation'&&
             request.preferences.volumeApproach!=='minimalist'&&
-            (volumes.at(-1)<strengthEntryMinimumSets(priorSets)||forecastStrengthCoverageDeficit(prior,view.sessions)>0))
+            (volumes.at(-1)<strengthEntryMinimumSets(priorSets)||forecastStrengthCoverageDeficit(prior,view.sessions,request)>0))
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged strength week '+week+' loses too much preceding productive dose or exercise coverage.');
     }
     if(phase==='peak'&&['strength_accumulation','intensification'].includes(priorPhase)&&weeks>=2&&
@@ -1286,6 +1323,8 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
             program=attempt.result.program;effectiveRequest=attempt.request;
         }
     }
+    if(phase==='peak'&&['strength_accumulation','intensification'].includes(prior.phase)&&program.audit.result==='pass')
+        program=repairAuthoredStrengthCoverage(program,effectiveRequest,spec,prior,snapshot,previous.days,true);
     if(program.audit.result!=='pass')
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The predecessor-aware phase could not pass the training audit.');
     checkRequestedPractice(program,spec,effectiveRequest);
@@ -1294,17 +1333,17 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         baseRequest:clone(source.nextEngine.baseRequest??requested),cycleTemplate:clone(source.nextEngine.cycleTemplate),
          ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})};
     candidate=finalizeFreshGeneratedProgram(candidate,legacyExercises);
+    const normalized=normalizeRequest(candidate.nextEngine.request);
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
         candidate=rebalanceFocusedStrengthEntry(previous,candidate,legacyExercises,snapshot);
         candidate=finalizeStrengthContinuity(previous,candidate,legacyExercises,snapshot);
         for(let week=1;week<=spec.weeks;week++){
             const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
-            if(!actual||actual.missing||forecastStrengthCoverageDeficit(snapshot,actual.sessions)>0||reviewConvertedStrengthExerciseCoverage(snapshot,{sessions:actual.sessions},previous.days))
+            if(!actual||actual.missing||forecastStrengthCoverageDeficit(snapshot,actual.sessions,normalized)||reviewConvertedStrengthExerciseCoverage(snapshot,{sessions:actual.sessions},previous.days))
                 throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed strength week loses too much established exercise coverage.');
         }
     }
     // Every projected week is independently checked after continuity repair.
-    const normalized=normalizeRequest(candidate.nextEngine.request);
     for(let week=1;week<=spec.weeks;week++){
         const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
         if(!actual||actual.missing||actual.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||

@@ -1130,7 +1130,9 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
     // carryover applies only when a preceding roster exists. Independent
     // strength generation retains its certified sparse-session repair policy.
     // Do not add a new preferred-volume objective to intensification or peak.
-    const hasPredecessor=priorSessions.length>0;
+    // Same-phase refresh supplies its own roster as evidence, not a preceding
+    // training phase. In particular a continuous wave must keep its identities.
+    const hasPredecessor=priorSessions.length>0&&(snapshot!=null||previous?.phase!==phase);
     const accumulationTargets=phase==='strength_accumulation'?targets.filter(t=>
         program.sessions.some(s=>(hasPredecessor?longSession(s):phaseSessionUnderfill([s],normalized,phase)>0)&&intendedFor(s).includes(t))):[];
     const accumulationGap=p=>accumulationTargets.reduce((n,t)=>n+Math.max(0,t.preferred-p.muscleLedger[t.muscle].fractionalSets),0);

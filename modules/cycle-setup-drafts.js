@@ -26,6 +26,8 @@ export function normalizeCycleSetupDraft(value, signature) {
                 ...(row.priority!=='excluded' && typeof row.secondaryExerciseId==='string' && /^[a-z_0-9-]{1,80}$/.test(row.secondaryExerciseId) ? {secondaryExerciseId:row.secondaryExerciseId}:{})}]));
         }
     }
+    if (['barbell_ohp','inc-bb-bench','barbell_bench'].includes(value.config?.pressingPreference))
+        config.pressingPreference = value.config.pressingPreference;
     const blocks = Array.isArray(value.blocks) && value.blocks.length >= 1 && value.blocks.length <= 8
         && value.blocks.every(b => b && phases.has(b.phase) && ['string','number'].includes(typeof b.weeks) && String(b.weeks).length <= 16)
         ? value.blocks.map(b => ({

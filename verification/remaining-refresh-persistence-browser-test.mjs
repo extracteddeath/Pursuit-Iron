@@ -770,8 +770,28 @@ try{
      await page.reload({waitUntil:'networkidle0'});
      assert.deepEqual(stable(await store()),stable(freshAfter));
      await openRestart();
-     assert.match(await page.$eval(dialog,el=>el.innerText),/already exists/);
-     await clickLabel('Keep current programming');
+     assert.ok(await page.$eval(dialog,el=>[...el.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Review fresh cycle')),await page.$eval(dialog,el=>el.innerText));
+     assert.doesNotMatch(await page.$eval(dialog,el=>el.innerText),/already exists/);
+     if(width===393){
+         await clickLabel('Review fresh cycle');
+         await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Save optimized cycle'),{timeout:120000});
+         await clickLabel('Save optimized cycle');
+         await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles?.length===3,{timeout:120000});
+         const repeated=await store();
+         const second=repeated.cycles.find(c=>c.id!==copy.id&&c.optimizedCopyOf?.sourceId===cycleBuilt.cycle.id);
+         assert.ok(second);
+         assert.equal(second.activeBlock,0);assert.equal(second.startedAt,null);
+         assert.deepEqual(repeated.history,freshAfter.history);
+         assert.deepEqual(repeated.perf,freshAfter.perf);
+         assert.equal(repeated.pinnedId,freshAfter.pinnedId);
+         for(const original of freshAfter.saved)assert.deepEqual(repeated.saved.find(p=>p.id===original.id),original);
+         for(const owner of freshAfter.cycles)assert.deepEqual(repeated.cycles.find(c=>c.id===owner.id),owner);
+         await page.reload({waitUntil:'networkidle0'});
+         assert.deepEqual(stable(await store()),stable(repeated));
+     }else{
+         await clickLabel('Keep current programming');
+         assert.deepEqual(stable(await store()),stable(freshAfter));
+     }
      await freshContext.close();
  }
  console.log('PASS actual mobile whole-cycle fresh restart: preview/cancel, atomic failure/retry, original history and cold reload');

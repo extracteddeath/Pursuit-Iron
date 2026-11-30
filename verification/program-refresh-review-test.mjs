@@ -1736,7 +1736,7 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
 }
 
 {
-    const {forecastStrengthCoverageDeficit}=await import('../modules/next-engine/cycle-runtime-adapter.js');
+    const {forecastStrengthCoverageDeficit,forecastPeakCoverageDeficit,phaseSessionUnderfill}=await import('../modules/next-engine/cycle-runtime-adapter.js');
     const day=(intent,n,maxMinutes=90)=>({intent,maxMinutes,exercises:Array.from({length:n},(_,i)=>({exerciseId:intent+i,sets:2}))});
     const prior={sessions:[day('upper',6),day('lower',5)]};
     const collapsed=[day('lower',3),day('upper',3)];
@@ -1744,4 +1744,10 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(forecastStrengthCoverageDeficit(prior,[day('lower',4),day('upper',4)],{preferences:{volumeApproach:'balanced'}}),0);
     assert.equal(forecastStrengthCoverageDeficit(prior,collapsed,{preferences:{volumeApproach:'minimalist'}}),0);
     assert.equal(forecastStrengthCoverageDeficit(prior,collapsed.map(s=>({...s,maxMinutes:40})),{preferences:{volumeApproach:'balanced'}}),0);
+    assert.equal(forecastPeakCoverageDeficit(prior,collapsed,{preferences:{volumeApproach:'balanced'}}),2);
+    assert.equal(forecastPeakCoverageDeficit(prior,collapsed,{preferences:{volumeApproach:'minimalist'}}),0);
+    const sparse=collapsed.map(s=>({...s,estimatedMinutes:35}));
+    assert.equal(phaseSessionUnderfill(sparse,{preferences:{volumeApproach:'balanced'}},'peak'),2);
+    assert.equal(phaseSessionUnderfill(sparse,{preferences:{volumeApproach:'balanced'}},'strength_accumulation'),2);
+    assert.equal(phaseSessionUnderfill(sparse,{preferences:{volumeApproach:'minimalist'}},'peak'),0);
 }

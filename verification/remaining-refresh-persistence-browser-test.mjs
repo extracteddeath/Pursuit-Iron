@@ -359,6 +359,27 @@ try{
    for(const b of await page.$$('button'))if(await b.evaluate((el,t)=>el.getClientRects().length&&!el.disabled&&el.textContent.trim()===t,label)){await b.click();return;}
    assert.fail('Missing button '+label);
  };
+ // Review explanations are progressively disclosed. Open the actual summary
+ // and verify the matching explanation becomes readable.
+ const readReviewExplanation=async (summary,message)=>{
+    try{
+      await page.waitForFunction(({summary,message})=>[...document.querySelectorAll('[role="dialog"] details')]
+        .some(d=>d.querySelector(':scope > summary')?.textContent.trim()===summary&&
+          d.querySelector(':scope > p')?.textContent.includes(message)),{timeout:120000},{summary,message});
+    }catch(error){
+      const state=await page.evaluate(()=>[...document.querySelectorAll('[role="dialog"]')].map(d=>d.innerText));
+      throw new Error('Expected optimization explanation '+summary+' / '+message+'; actual review: '+JSON.stringify(state),{cause:error});
+    }
+    const disclosure=await page.evaluateHandle(({summary,message})=>[...document.querySelectorAll('[role="dialog"] details')]
+      .find(d=>d.querySelector(':scope > summary')?.textContent.trim()===summary&&d.querySelector(':scope > p')?.textContent.includes(message)),{summary,message});
+    const details=disclosure.asElement();
+    const control=await details.$(':scope > summary');
+    assert.ok(await control.evaluate(el=>el.getClientRects().length>0),'Review disclosure is visible');
+    if(!await details.evaluate(el=>el.open))await control.click();
+    assert.equal(await details.evaluate(el=>el.open),true,'Review explanation can be expanded');
+    assert.ok(await details.evaluate((el,message)=>el.innerText.includes(message),message),'Expanded review explains the actual operation');
+    await control.dispose();await disclosure.dispose();
+ };
  const batchBefore=await store();
  await page.waitForSelector('[data-testid="engine-upgrade-available"]',{visible:true});
  await press('[data-testid="engine-upgrade-available"]','Review upgrades');
@@ -367,7 +388,7 @@ try{
  assert.ok(await page.$('[data-testid="legacy-programs"]'),'Archived source has a visible optimization entry');
  await press('[data-testid="legacy-programs"]','Optimize programming');
  await clickLabel('Review available upgrades');
- await page.waitForFunction(()=>document.body.innerText.includes('Creates a separate, unstarted optimized copy')&&document.body.innerText.includes('View copy changes'),{timeout:120000});
+ await readReviewExplanation('Saves a separate copy','Creates a separate, unstarted optimized copy');
  await page.waitForFunction(()=>Array.from(document.querySelectorAll('[role="dialog"] summary')).some(el=>el.textContent.startsWith('View copy changes')));
  await page.evaluate(()=>Array.from(document.querySelectorAll('[role="dialog"] summary')).find(el=>el.textContent.startsWith('View copy changes')).click());
  await page.waitForFunction(()=>document.body.innerText.includes('Previous physical loads'),{timeout:120000});
@@ -444,7 +465,8 @@ try{
  const continuousBefore=await store();
  await press('[data-testid="legacy-programs"]','Optimize programming');
  await clickLabel('Review available upgrades');
- await page.waitForFunction(()=>document.body.innerText.includes('Earlier continuous waves remain under their original identity')&&document.body.innerText.includes('Creates a separate, unstarted optimized copy'),{timeout:120000});
+ await readReviewExplanation('Saves a separate copy','Creates a separate, unstarted optimized copy');
+ await page.waitForFunction(()=>document.body.innerText.includes('Earlier continuous waves remain under their original identity'),{timeout:120000});
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(continuousBefore));
  await press('[data-testid="legacy-programs"]','Optimize programming');
@@ -484,7 +506,7 @@ try{
  const waveBefore=await store();
  await press('[data-testid="legacy-programs"]','Optimize programming');
  await clickLabel('Review available upgrades');
- await page.waitForFunction(()=>document.body.innerText.includes('Continues this Endless plan under its original identity'),{timeout:120000});
+ await readReviewExplanation('Updates remaining training','Continues this Endless plan under its original identity');
  await clickLabel('Apply reviewed upgrades');
  await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.some(p=>p.id===id&&p.engineSource==='pursuit-next'),{timeout:120000},waveLegacy.id);
  const waveAfter=await store(),migrated=waveAfter.saved.find(p=>p.id===waveLegacy.id);
@@ -531,12 +553,12 @@ try{
  const authoredBefore=await store();
  await clickLabel('Upgrade all programming');
  await clickLabel('Review available upgrades');
- await page.waitForFunction(()=>document.body.innerText.includes('Continues this authored program under its original identity'),{timeout:120000});
+ await readReviewExplanation('Updates remaining training','Continues this authored program under its original identity');
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(authoredBefore));
  await clickLabel('Upgrade all programming');
  await clickLabel('Review available upgrades');
- await page.waitForFunction(()=>document.body.innerText.includes('Continues this authored program under its original identity'),{timeout:120000});
+ await readReviewExplanation('Updates remaining training','Continues this authored program under its original identity');
  await page.evaluate(id=>{
      const native=Storage.prototype.setItem;window.rejectAuthoredWrite=true;window.authoredWriteAttempts=0;
      Storage.prototype.setItem=function(key,text){
@@ -891,8 +913,8 @@ try{
  const legacyReview=async()=>{
      await clickLabel('Optimize cycle');
      await clickLabel('Review available upgrades');
-     await page.waitForFunction(()=>document.body.innerText.includes('Continues the same custom cycle block')&&
-         [...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+     await readReviewExplanation('Updates remaining training','Continues the same custom cycle block');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
  };
  await clickLabel('Optimize cycle');
  await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());
@@ -908,7 +930,8 @@ try{
  await page.evaluate(()=>[...document.querySelectorAll('summary[data-retention-day]')].find(s=>s.textContent.startsWith('Upper ·')).click());
  await page.locator('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]').click();
  await clickLabel('Review available upgrades');
- await page.waitForFunction(()=>document.body.innerText.includes('Continues the same custom cycle block')&&[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+ await readReviewExplanation('Updates remaining training','Continues the same custom cycle block');
+ await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
  const continuation=await page.waitForSelector('[data-testid="continuation-outcome"]',{visible:true});
  assert.ok(await continuation.evaluate(el=>el.innerText.includes('Update this block')&&el.innerText.includes('41 completed workouts retained')&&el.innerText.includes('Weeks 9–10')));
  assert.ok(!(await continuation.evaluate(el=>el.innerText.includes('View copy changes'))),'In-place continuation is not labeled a copy');

@@ -15,7 +15,7 @@ export function ProgramChangeDetails({ changes, emptyText, loadReferences = [] }
                 _jsx("strong", { children: change.label }), _jsx("span", { children: `${change.before} → ${change.after}` })] }, index)),
             changes.days.map(day => _jsxs("section", { className: "wpb-program-review-day", children: [
                 _jsx("h3", { children: day.label }),
-                day.beforeMinutes !== day.afterMinutes && _jsx("p", { children: `Week 1 estimate: ${day.beforeMinutes} → ${day.afterMinutes} min` }),
+                day.beforeMinutes !== day.afterMinutes && _jsx("p", { children: day.beforeMinutes > 0 && day.afterMinutes > 0 ? `Week 1 estimate: ${day.beforeMinutes} → ${day.afterMinutes} min` : day.afterMinutes > 0 ? `New session · ${day.afterMinutes} min estimated` : "Session removed" }),
                 day.rows.map((row, index) => _jsxs("article", { className: "wpb-program-review-row", children: [
                     _jsx("strong", { children: row.name }), _jsx("small", { children: row.kind }),
                     _jsx("div", { className: "wpb-program-review-columns", children: [['Before', row.before], ['After', row.after]].map(([label, lines]) =>
@@ -41,7 +41,7 @@ export function RemainingRefreshDetails({refresh}) {
             _jsx(UiSummary,{children:`Week ${week.before.week} · ${week.before.sets} → ${week.after.sets} sets · ${week.changes.length} exercise changes`}),
             ...week.after.sessions.map(day=>{
                 const prior=week.before.sessions.find(d=>d.day===day.day);
-                return _jsx("p",{className:"wpb-type-support-muted",children:`${day.label}: ${Math.round(prior?.estimatedMinutes ?? 0)} → ${Math.round(day.estimatedMinutes)} min`},day.day);
+                return _jsx("p",{className:"wpb-type-support-muted",children:`${day.label}: ${prior ? Math.round(prior.estimatedMinutes)+" → " : ""}${Math.round(day.estimatedMinutes)} min`},day.day);
             }),
             ...(week.regionChanges??[]).map(row=>_jsx("p",{className:"wpb-type-support-muted",children:`${row.region.replaceAll('_',' ')}: ${fmtSets(row.before)} → ${fmtSets(row.after)} regional sets`},'region-'+row.region)),
             ...(week.frequencyChanges??[]).map(row=>_jsx("p",{className:"wpb-type-support-muted",children:`${row.name}: ${row.before} → ${row.after} training days per week`},'frequency-'+row.exerciseId)),
@@ -269,7 +269,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                 _jsx("strong",{children:item.name}),
                 _jsx("p",{role:"status",children:item.excluded?"Not selected":item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?(scope.freshCycleId?"Ready to copy":"Ready to apply"):scope.phase==="preparing"?"Checking programming…":"Available for review"}),
                 item.reason&&!item.groupBlocked&&!item.review?.noChange&&!restartBlocked&&_jsx(OptimizationReason,{reason:item.reason}),
-                item.review&&!item.review.noChange&&!item.groupBlocked&&!scope.freshCycleId&&_jsx("p",{className:"wpb-type-support-muted",children:item.review.message}),
+                item.review&&!item.review.noChange&&!item.groupBlocked&&!scope.freshCycleId&&_jsxs("details",{className:"wpb-save-review-details",children:[_jsx(UiSummary,{children:item.review.copyReview&&!item.review.copyReview.inPlace?"Saves a separate copy":"Updates remaining training"}),_jsx("p",{className:"wpb-type-support-muted",children:item.review.message})]}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsx(OptimizationOutcome,{refresh:item.review.remainingRefresh}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsxs("details",{children:[
                     _jsx(UiSummary,{children:"View exact week and exercise changes"}),

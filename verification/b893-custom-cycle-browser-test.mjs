@@ -25,6 +25,9 @@ try{
  await page.goto(`http://127.0.0.1:${server.address().port}/probe.html`,{waitUntil:'networkidle0'});
  await page.waitForSelector('.wpb-wizard-cycle-option');
  await page.$$eval('.wpb-wizard-cycle-option',ns=>ns.find(n=>n.textContent.includes('Custom cycle')).click());
+ const adapt='[aria-label="Adapt training split between cycle blocks"]';
+ assert.equal(await page.$eval(adapt,n=>n.getAttribute('aria-checked')),'false');
+ await page.click(adapt);
  const field=i=>`[aria-label="Block ${i} weeks"]`;
  const replace=async(i,value)=>{await page.click(field(i));await page.keyboard.down('Control');await page.keyboard.press('KeyA');await page.keyboard.up('Control');await page.keyboard.press('Backspace');if(value)await page.type(field(i),value);};
  for(const value of ['', '0','1.5','25']){await replace(1,value);assert.equal(await page.$eval('.wpb-wizard-next-action',n=>n.disabled),true,'invalid duration '+value+' blocks Next');}
@@ -56,6 +59,16 @@ try{
   await page.waitForFunction(()=>!!window.built||!!window.failed||!!document.querySelector('[data-step-key]'),{timeout:60000});
   if(await page.evaluate(()=>!!window.built||!!window.failed))break;
   const key=await page.$eval('[data-step-key]',n=>n.dataset.stepKey);
+  if(key==='strengthPreferences'){
+   await page.$$eval('.wpb-wizard-option',ns=>ns.find(n=>n.textContent.includes('Choose my lifts')).click());
+   await page.$$eval('button',ns=>ns.find(n=>n.textContent==='Incline bench').click());
+   assert.equal(await page.$eval('[aria-label="Bench Press weekly exposures"]',n=>n.value),'2');
+   assert.equal(await page.$eval('[aria-label="Overhead Press priority"]',n=>n.value),'excluded');
+   assert.equal(await page.$eval('[aria-label="Secondary bench preference"]',n=>n.value),'inc-bb-bench');
+   // This fixture deliberately starts with Peak and exercises a separate
+   // template-generation contract with coach-selected priorities.
+   await page.$$eval('.wpb-wizard-option',ns=>ns.find(n=>n.textContent.includes('Coach selects')).click());
+  }
   if(key==='deload')await page.evaluate(()=>window.failNextBuild=true);
   if(key==='name')await page.type('input[aria-label="Cycle name"]','Custom phase probe');
   await page.waitForFunction(()=>!document.querySelector('.wpb-wizard-next-action').disabled,{timeout:60000});

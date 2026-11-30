@@ -786,6 +786,9 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
     const previousSets = count(prior), floor = strengthEntryMinimumSets(previousSets);
     if (!floor) return program;
     const context = snapshotContext(program, legacyExercises);
+    const carryoverTarget = context.request.preferences.volumeApproach !== 'minimalist'
+        && (context.request.preferences.responseCapacityScale ?? 1) >= .9
+        ? Math.max(floor, Math.ceil(previousSets * .7)) : floor;
     const targets = shellVolumeTargets(program, context.request);
     // Legacy authored exits supply the real roster and regional ledger, but
     // may predate internal muscle snapshots. Derive missing evidence from
@@ -808,9 +811,13 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         if (!before || before.missing) continue;
         // Restore regional continuity even when the aggregate floor is met. Only
         // independently productive work may fill a set-count shortfall.
-        const stepLimit=Math.max(0,floor-count(before))+targets.length*3+before.sessions.reduce((n,s)=>n+s.exercises.length,0);
+        const stepLimit=Math.max(0,carryoverTarget-count(before))+targets.length*3+before.sessions.reduce((n,s)=>n+s.exercises.length,0);
         for (let step=0; step<stepLimit; step++) {
             const belowFloor = count(before)<floor;
+            const underTime = new Set(before.sessions.filter(s =>
+                s.estimatedMinutes < (context.request.schedule.days.find(d => d.day === s.day)?.minMinutes ?? 0)
+            ).map(s => s.shellDayId));
+            const restoreCarryover = count(before)<carryoverTarget && underTime.size>0;
             const regionShortfall = targets.some(t => before.regions[t.region]+EPS<continuityRegionTargets[t.region]);
             const focusedShortfall=prescriptions.some(p=>['high','specialization','primary'].includes(p.priority)
                 && (before.muscleLedger[p.muscle].fractionalSets+EPS<p.target || before.muscleLedger[p.muscle].directSets+EPS<p.directTarget));
@@ -824,7 +831,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                     const accessories=s.exercises.filter(e=>!STRENGTH.has(e.role));
                     return accessories.length>=3&&accessories.filter(e=>e.sets===1).length*2>accessories.length;
                 }).map(s=>s.shellDayId));
-            const fragmentationOnly=!belowFloor&&!regionShortfall&&!focusedShortfall;
+            const fragmentationOnly=!belowFloor&&!regionShortfall&&!focusedShortfall&&!restoreCarryover;
             if (fragmentationOnly && !fragmented.size) break;
             const baseline = audit(before);
             const recoveryBefore=assessWeeklyRecovery(before.sessions,context.request);
@@ -834,6 +841,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             const slots = before.sessions.flatMap(s => s.exercises)
                 .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
                     && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user'
+                    && (!restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(e.shellDayId))
                     && (!fragmentationOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e)))
                     && getNextShellCell(current,current.days.find(d=>e.shellKey===keyOf(d,e.shellSlot)),e.shellSlot,week)?.ownership.sets==='engine')
                 .sort((a, b) => a.sets - b.sets || a.shellKey.localeCompare(b.shellKey));
@@ -849,13 +857,11 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 if (prescriptions.some(p => after.muscleLedger[p.muscle].fractionalSets > Math.max(
                     publicMevInternalSafetyCeiling(context.request, 'strength_accumulation', p.muscle, p.upper) * 1.2,
                     before.muscleLedger[p.muscle].fractionalSets) + EPS)) continue;
-                if (assessWeeklyRecovery(after.sessions,context.request).hardCollisions>recoveryBefore.hardCollisions) continue;
-                if (Object.entries(audit(after)).some(([key, n]) => n > (baseline[key] || 0))) continue;
                 const regionalGain = targets.reduce((n,t)=>n+priorityWeight(t.priority)*gain(before.regions[t.region],after.regions[t.region],continuityRegionTargets[t.region]),0);
                 const focusedGain=prescriptions.filter(p=>['high','specialization','primary'].includes(p.priority)).reduce((n,p)=>n+
                     gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.target)
                     +gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directTarget),0);
-                if(!fragmentationOnly && !belowFloor && regionalGain<=EPS && focusedGain<=EPS)continue;
+                if(!fragmentationOnly && !belowFloor && !restoreCarryover && regionalGain<=EPS && focusedGain<=EPS)continue;
                 const minimumGain = targets.reduce((n,t)=>n+gain(before.regions[t.region],after.regions[t.region],t.mev),0)
                     + prescriptions.reduce((n,p)=>n+gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.minimum)
                         + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directMinimum),0);
@@ -865,8 +871,11 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 // Rank productive additions; a continuity floor is not a license for filler.
                 if (minimumGain <= EPS && preferredGain <= EPS) continue;
                 if (!accepted || minimumGain > accepted.minimumGain + EPS
-                    || (Math.abs(minimumGain-accepted.minimumGain)<=EPS && preferredGain>accepted.preferredGain+EPS))
+                    || (Math.abs(minimumGain-accepted.minimumGain)<=EPS && preferredGain>accepted.preferredGain+EPS)) {
+                    if (assessWeeklyRecovery(after.sessions,context.request).hardCollisions>recoveryBefore.hardCollisions) continue;
+                    if (Object.entries(audit(after)).some(([key, n]) => n > (baseline[key] || 0))) continue;
                     accepted = { candidate, after, key, minimumGain, preferredGain };
+                }
             }
             if (!accepted) break; // The caller rejects an unrepairable finalist.
             current = accepted.candidate;
@@ -1117,10 +1126,15 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
     const directGap=p=>directTargets.reduce((n,t)=>n+Math.max(0,t.directPreferred-p.muscleLedger[t.muscle].directSets),0);
     // Accumulation may have a real fractional-dose gap even when its direct
     // preference is already satisfied. Keep this target list fixed to initially
-    // sparse sessions so time consumption cannot erase a deficit. Do not add
-    // a new preferred-volume objective to intensification or peak taper.
+    // eligible sessions so time consumption cannot erase a deficit. Expanded
+    // carryover applies only when a preceding roster exists. Independent
+    // strength generation retains its certified sparse-session repair policy.
+    // Do not add a new preferred-volume objective to intensification or peak.
+    // Same-phase refresh supplies its own roster as evidence, not a preceding
+    // training phase. In particular a continuous wave must keep its identities.
+    const hasPredecessor=priorSessions.length>0&&(snapshot!=null||previous?.phase!==phase);
     const accumulationTargets=phase==='strength_accumulation'?targets.filter(t=>
-        program.sessions.some(s=>phaseSessionUnderfill([s],normalized,phase)>0&&intendedFor(s).includes(t))):[];
+        program.sessions.some(s=>(hasPredecessor?longSession(s):phaseSessionUnderfill([s],normalized,phase)>0)&&intendedFor(s).includes(t))):[];
     const accumulationGap=p=>accumulationTargets.reduce((n,t)=>n+Math.max(0,t.preferred-p.muscleLedger[t.muscle].fractionalSets),0);
     const hasDoseGap=(p,t)=>p.muscleLedger[t.muscle].directSets+EPS<t.directPreferred||
         (accumulationTargets.includes(t)&&p.muscleLedger[t.muscle].fractionalSets+EPS<t.preferred);
@@ -1151,7 +1165,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
             // fourth movement. Deepen an existing small isolation dose when it is
             // useful, low-fatigue, and compatible with the existing taper.
             for(const row of session.exercises){
-                if(row.role!=='hypertrophy_isolation'||row.sets>=Math.min(3,repairSetCap(normalized,row))||row.advancedTechnique||row.supersetGroup)continue;
+                if(row.role!=='hypertrophy_isolation'||row.sets>=Math.min(phase==='strength_accumulation'&&hasPredecessor?4:3,repairSetCap(normalized,row))||row.advancedTechnique||row.supersetGroup)continue;
                 const def=context.exerciseMap.get(row.exerciseId);
                 if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
                     !context.equipmentEligible(def,session.day)||context.isAvoided(def.id))continue;
@@ -1162,13 +1176,13 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                 const sessions=current.sessions.map((d,j)=>i===j?updated:d);
                 const events=createTrainingSetEvents(sessions,normalized.customExercises);
                 const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
-                next.audit=auditProgram(next,normalized);
-                if(next.audit.result!=='pass'||assessWeeklyRecovery(sessions,normalized).hardCollisions>recovery.hardCollisions)continue;
                 if(!shortfalls.some(p=>useful(next.muscleLedger,p)>useful(current.muscleLedger,p)+EPS)||
                     losesUsefulDose(current.muscleLedger,next.muscleLedger)||dose(sessions)>peakCap||
                     deficit(next)>=baseline-EPS)continue;
                 const score=deficit(next)*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes);
-                if(!best||score<best.score)best={next,score};
+                if(best&&score>=best.score)continue;
+                next.audit=auditProgram(next,normalized);
+                if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};
             }
             const candidates=[...established,...intended.flatMap(p=>context.candidatesForMuscle(p.muscle).filter(d=>eligible(d)&&!d.flags.compound&&d.stability>=4&&(d.muscles[p.muscle]?.credit??0)>=1).sort((a,b)=>a.fatigue.systemic-b.fatigue.systemic||b.stability-a.stability||a.id.localeCompare(b.id)).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))];
             const seen=new Set();
@@ -1185,12 +1199,12 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                     const sessions=current.sessions.map((s,j)=>i===j?updated:s);
                     const events=createTrainingSetEvents(sessions,normalized.customExercises);
                     const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
-                    next.audit=auditProgram(next,normalized);
-                    if(next.audit.result!=='pass'||assessWeeklyRecovery(sessions,normalized).hardCollisions>recovery.hardCollisions)continue;
                     const gain=intended.some(p=>(def.muscles[p.muscle]?.credit??0)>=1&&useful(next.muscleLedger,p)>useful(current.muscleLedger,p)+EPS);
                     if(!gain||losesUsefulDose(current.muscleLedger,next.muscleLedger)||dose(sessions)>peakCap||deficit(next)>=baseline-EPS)continue;
                     const score=deficit(next)*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0);
-                    if(!best||score<best.score)best={next,score};
+                    if(best&&score>=best.score)continue;
+                    next.audit=auditProgram(next,normalized);
+                    if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};
                 }
             }
         }

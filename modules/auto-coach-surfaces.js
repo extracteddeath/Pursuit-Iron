@@ -1,8 +1,8 @@
 // Auto Coach preferences are presentation only. The cycle writer and shared builder controls remain with their existing owners.
-import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
+import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from 'react/jsx-runtime';
 import { useState, useRef } from 'react';
 import { SPLITS, SESSIONS, splitSupportsTrainingDays, autoCoachNextRoundSettings } from './engine-api.js';
-import { UiAction, UiChoice, UiField, UiSummary } from './ui-primitives.js';
+import { UiAction, UiChoice, UiField, UiSummary, UiCard } from './ui-primitives.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { futureFixedSplitOptions } from './next-engine/adaptive-cycle-upgrade.js';
 import { publicSplitName } from './next-engine/method-policy.js';
@@ -65,4 +65,41 @@ export function CycleFutureSplitChoices({cycle,current,onRefresh}) {
         ]}),
         _jsx(UiAction,{variant:"tonal",onClick:()=>onRefresh(currentChoice==="adaptive"?null:currentChoice),children:currentChoice==="adaptive"?(cycle.adaptExercises&&cycle.adaptTrainingSplit?"Refresh future blocks for this gym":"Upgrade future blocks to adaptive"):"Apply fixed split to future previews"})
     ]});
+}
+
+// Shared presentation for cycle setup and next-round editing. Two exposures
+// require two available training days; changing a shortcut cannot exceed capacity.
+export function SecondPressingChoice({selected,set,days}) {
+    if (!selected || days<2) return null;
+    return _jsxs(UiCard,{className:"wpb-ui-stack",children:[
+                _jsx("strong",{children:"Second pressing day"}),
+                _jsx("p",{className:"wpb-type-support-muted",children:"Choose a bench variation to train bench twice a week and remove overhead press as a strength target."}),
+                _jsx("div",{className:"wpb-ui-row",children:[["barbell_bench","Flat bench"],["inc-bb-bench","Incline bench"]].map(([exercise,label])=>
+                    _jsx(UiChoice,{kind:"filter",selected:selected.overhead_press?.priority==="excluded"&&selected.bench_press?.secondaryExerciseId===exercise&&selected.bench_press?.frequency>=2,
+                        onClick:()=>set({strengthPreferences:{...selected,
+                            bench_press:{priority:selected.bench_press?.priority && selected.bench_press.priority!=="excluded"?selected.bench_press.priority:"primary",frequency:Math.min(days,3,Math.max(2,selected.bench_press?.frequency||0)),secondaryExerciseId:exercise},
+                            overhead_press:{priority:"excluded"}}}),children:label},exercise))})
+            ]});
+}
+
+// Current action and measured evidence stay distinct from forecast and consent.
+export function CoachingActionEvidence({done,current,activeCursor,sessions}) {
+    return _jsxs(_Fragment,{children:[!done&&_jsxs(UiCard,{as:"section",className:"wpb-ui-stack","aria-label":"Current coaching action",children:[
+            _jsx("h2",{className:"wpb-cycle-section-title",children:"Your next action"}),
+            _jsx("div",{children:activeCursor?.dayLabel?`${activeCursor.isDeload?"Deload":`Block week ${activeCursor.weekIndex}`} · ${activeCursor.dayLabel}`:current?"Open the current block to review your training.":"Current workout not available"}),
+
+        ]}),
+        _jsxs(UiCard,{as:"section",className:"wpb-ui-stack","aria-label":"Coaching evidence",children:[
+            _jsx("h2",{className:"wpb-cycle-section-title",children:"What your coach knows"}),
+            _jsx("div",{children:sessions>0?`${sessions} sessions logged in this round`:"No sessions logged in this round yet"}),
+            _jsx("p",{className:"wpb-type-support-muted",children:"Your next phase review uses recorded performance and recovery. A forecast is not a measured result."})
+        ]})]});
+}
+
+export function coachingStrategyRows({cfg,current,snap,queued,goal,queuedGoal}) {
+    const splitName=id=>id==="auto"?"Coach selects":publicSplitName(id,SPLITS[id]?.name)||"Not available";
+    const capacity=id=>SESSIONS.find(s=>s.id===id)?.label||"Not available";
+    const settingsRows=[["Goal",goal],["Training schedule",`${cfg.days??current?.days?.length??"—"} days/week`],["Session capacity",capacity(cfg.session)],["Current split",splitName(current?.config?.split)],["Future split adaptation",snap.adaptTrainingSplit?"Enabled":"Fixed"]];
+    const queuedRows=queued?[["Goal",queuedGoal],["Schedule",`${queued.days} days/week`],["Split",splitName(queued.split)],["Session capacity",capacity(queued.session)]]:[];
+    return {settingsRows,queuedRows};
 }

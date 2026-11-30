@@ -1661,6 +1661,40 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.deepEqual(aligned.days,source.days);
     assert.deepEqual(aligned.nextWeekPrescriptions,source.nextWeekPrescriptions);
     assert.equal(JSON.stringify(source),before);
+    // A user-edited schedule can explicitly store rest days as null. Its
+    // effective training assignments must survive an audited refresh exactly.
+    const explicitRest=structuredClone(source);
+    const restKeys=js.map((_,i)=>String(i)).filter(key=>!(key in explicitRest.schedule));
+    assert.ok(restKeys.length>0);
+    for(const key of restKeys)explicitRest.schedule[key]=null;
+    const restFrozen=JSON.stringify(explicitRest);
+    const restAligned=alignRefreshCandidateCalendar(explicitRest,rotated);
+    assert.deepEqual(restAligned.schedule,explicitRest.schedule);
+    assert.deepEqual(restAligned.days,explicitRest.days);
+    assert.deepEqual(restAligned.nextWeekPrescriptions,explicitRest.nextWeekPrescriptions);
+    assert.equal(JSON.stringify(explicitRest),restFrozen);
+    const candidateRest=structuredClone(rotated);
+    for(const key of restKeys)candidateRest.schedule[key]=null;
+    assert.deepEqual(alignRefreshCandidateCalendar(source,candidateRest).schedule,source.schedule);
+    // Neither malformed schedules nor real weekday changes may be accepted.
+    const malformed=structuredClone(explicitRest);
+    malformed.schedule[restKeys[0]]='unresolved-day-id';
+    assert.throws(()=>alignRefreshCandidateCalendar(malformed,rotated),/mapping cannot be verified/);
+    const duplicate=structuredClone(explicitRest);
+    duplicate.schedule[restKeys[0]]=source.days[0].id;
+    assert.throws(()=>alignRefreshCandidateCalendar(duplicate,rotated),/mapping cannot be verified/);
+    const moved=structuredClone(explicitRest);
+    const assignedKey=Object.keys(source.schedule)[0];
+    moved.schedule[restKeys[0]]=moved.schedule[assignedKey];
+    moved.schedule[assignedKey]=null;
+    assert.throws(()=>alignRefreshCandidateCalendar(moved,rotated),/changes the saved training weekdays.*Saved:.*proposed:/);
+    // A fresh generation can honor the athlete's new calendar even when the
+    // old engine request still records the previous weekday.
+    const rebuilt=generateNextProgramForShell({refreshSource:moved,config:moved.config,
+        legacyExercises:EXERCISES,seed:moved.seed,makeId:()=> 'calendar-rebuild'}).program;
+    const movedRefresh=alignRefreshCandidateCalendar(moved,rebuilt);
+    assert.deepEqual(movedRefresh.schedule,moved.schedule);
+    assert.equal(movedRefresh.nextEngine.program.sessions.find((s,i)=>movedRefresh.days[i].id===moved.schedule[restKeys[0]])?.day,js[Number(restKeys[0])]);
     assert.throws(()=>alignRefreshCandidateCalendar(source,{...rotated,config:{...rotated.config,barbellCap:0}}),/barbellCap/);
     const changed=structuredClone(rotated);
     changed.nextEngine.request.schedule.days[0].maxMinutes++;

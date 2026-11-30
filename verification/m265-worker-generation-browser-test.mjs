@@ -52,7 +52,20 @@ try {
             window.Worker = new Proxy(NativeWorker, { construct(Target, args) {
                 const worker = new Target(...args);
                 const post = worker.postMessage.bind(worker), terminate = worker.terminate.bind(worker);
-                worker.postMessage = payload => { window.__m265.jobs.push({ operation: payload.operation, id: payload.id }); return post(payload); };
+                const timings = new Map();
+                worker.postMessage = payload => {
+                    const job = { operation: payload.operation, id: payload.id, startedMs: performance.now() };
+                    timings.set(payload.id, job);
+                    window.__m265.jobs.push(job);
+                    return post(payload);
+                };
+                worker.addEventListener('message', event => {
+                    const job = timings.get(event.data?.id);
+                    if (!job) return;
+                    job.elapsedMs = Math.round(performance.now() - job.startedMs);
+                    job.outcome = event.data?.ok === true ? 'success' : 'error';
+                    timings.delete(event.data.id);
+                });
                 worker.terminate = () => { window.__m265.terminated++; return terminate(); };
                 return worker;
             } });
@@ -68,7 +81,15 @@ try {
         button.click();
     }, label, prefix);
     const plan = async page => { await page.click('[data-tab="plan"]'); await page.waitForSelector('.wpb-plan-view'); };
-    const done = async page => { await page.waitForSelector('[data-generation-busy]', { hidden: true }); };
+    const done = async page => {
+        await page.waitForSelector('[data-generation-busy]', { hidden: true });
+        const latest = await page.evaluate(() => window.__m265.jobs.at(-1));
+        if (latest?.elapsedMs != null)
+            console.log('GENERATION_BROWSER_TIMING', JSON.stringify({
+                operation: latest.operation, elapsedMs: latest.elapsedMs, outcome: latest.outcome,
+                includesArtificialWorkerStartupDelay: true, viewportWidth: await page.evaluate(() => innerWidth)
+            }));
+    };
     const template = async (page, waitForStatus = true) => {
         await page.click('[data-tab="plan"]');
         if (!(await page.$('.wpb-carousel-card'))) await textButton(page, 'Browse', true);

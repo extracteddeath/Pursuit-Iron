@@ -28,6 +28,15 @@ const base = {
   barbellCap: 3
 };
 
+// Every named five-day hybrid exposed by the engine must be selectable in
+// the shared catalog used by the builder and Auto Coach preference UI.
+const { SPLITS, splitSupportsTrainingDays } = await import('../modules/engine-api.js');
+assert.equal(Object.keys(SPLITS).at(-1), 'pplul', 'append only: preserve all historical program-code split indices');
+assert.deepEqual(SPLITS.pplul.days, [5]);
+assert.deepEqual(SPLITS.pplul.build(5), ['push','pull','legs','upper','lower']);
+assert.equal(splitSupportsTrainingDays('pplul', 5), true);
+assert.equal(splitSupportsTrainingDays('pplul', 4), false);
+assert.equal(splitBuildability({...base, split:'pplul'}, []).ok, true);
 const sessions = ['s40', 's60', 's90', 's120', 's120p'];
 const start = performance.now();
 for (let round = 0; round < 100; round++) {

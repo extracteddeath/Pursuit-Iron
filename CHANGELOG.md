@@ -1,3 +1,9 @@
+## Build 1077 — Cycle planning and protected upgrades
+
+- Choose strength lifts, bench frequency and pressing variations in program, cycle and Auto Coach setup. New cycles keep their selected split until you enable changes.
+- Rank splits in a background worker while the picker stays interactive. Review the current coaching phase before browsing other saved training.
+- Optimize remaining blocks on the saved calendar, retain useful strength accessories and review the peak taper. Week 1 copies have their own clearly labeled action.
+
 ## Build 1076 — Reliable Optimize entry points and program switching
 
 - Review linked current and future training blocks from Plan, Program and Training Cycles with explicit reasons when protected optimization is unavailable.

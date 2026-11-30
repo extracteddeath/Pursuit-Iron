@@ -132,7 +132,7 @@ export async function verifyWizardSteps(page, { width, height, theme, root, url 
     await page.waitForSelector('.wpb-home');
     await page.evaluate(cycle=>window.mountAccessibilityWizard(cycle),cycle);
     await page.waitForSelector('.wpb-wizard');
-    const expected=cycle?['cycletype','units','name','experience','approach','days','split',
+    const expected=cycle?['cycletype','units','name','experience','approach','days','strengthPreferences','split',
       'session','equipment','constraints','focus','reduce','deload']:
       ['units','name','experience','goal','approach','days','split','session','equipment',
         'constraints','focus','reduce','progression','length','deload'];
@@ -246,6 +246,36 @@ export async function verifyWizardSteps(page, { width, height, theme, root, url 
         await preset.dispose();
       }
 
+      if(key==='strengthPreferences'){
+        const choose=await page.evaluateHandle(()=>[...document.querySelectorAll('.wpb-wizard-step button')]
+          .find(el=>el.textContent.includes('Choose my lifts')));
+        assert.ok(choose.asElement(),'Custom strength priorities are available on a fixed cycle');
+        await choose.asElement().evaluate(el=>{el.scrollIntoView({block:'center'});el.focus();});
+        await page.keyboard.press('Enter');await settle();
+        const bench='.wpb-wizard-step select[aria-label="Bench Press priority"]';
+        const overhead='.wpb-wizard-step select[aria-label="Overhead Press priority"]';
+        await page.waitForSelector(bench);
+        assert.equal(await page.$eval(overhead,el=>el.value),'excluded','Overhead press is not forced as a priority');
+        const incline=await page.evaluateHandle(()=>[...document.querySelectorAll('.wpb-wizard-step button')]
+          .find(el=>el.textContent.trim()==='Incline bench'));
+        if(incline.asElement()){
+          await incline.asElement().evaluate(el=>{el.scrollIntoView({block:'center'});el.focus();});
+          await page.keyboard.press('Enter');await settle();
+          assert.equal(await page.$eval('.wpb-wizard-step select[aria-label="Secondary bench preference"]',el=>el.value),'inc-bb-bench');
+          assert.equal(await page.$eval('.wpb-wizard-step select[aria-label="Bench Press weekly exposures"]',el=>el.value),'2');
+          assert.equal(await page.$eval(overhead,el=>el.value),'excluded');
+        }
+        await incline.dispose();
+        await assertGeometry(label+' custom priorities 100% text');
+        await textSize(true);await assertGeometry(label+' custom priorities 200% text');await textSize(false);
+        const coach=await page.evaluateHandle(()=>[...document.querySelectorAll('.wpb-wizard-step button')]
+          .find(el=>el.textContent.includes('Coach selects')));
+        assert.ok(coach.asElement(),'Goal-based defaults can be restored');
+        await coach.asElement().evaluate(el=>{el.scrollIntoView({block:'center'});el.focus();});
+        await page.keyboard.press('Enter');await settle();
+        assert.equal(await page.$(bench),null,'Restoring coach defaults removes custom priority fields');
+        await coach.dispose();await choose.dispose();
+      }
       if(key==='equipment'){
         const presets=await page.$$('.wpb-wizard-preset');
         for(const preset of presets){

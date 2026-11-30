@@ -10,7 +10,8 @@ import {weekRosterSlotCount,shellDayForWeek} from '../modules/next-engine/shell-
 import {config,ids,completedHistory,auditedAccessoryEdit} from './m265-generation-fixture.mjs';
 
 const original=generateNextProgramForShell({config:{...config,name:'Remaining refresh browser'},legacyExercises:EXERCISES,seed:265265,makeId:ids('remaining-refresh-browser')}).program;
-const {editedSource,changedDay,changedSlot,oldId,newId}=auditedAccessoryEdit(original);
+const {editedSource:editedFixture,changedDay,changedSlot,oldId,newId}=auditedAccessoryEdit(original);
+const editedSource={...editedFixture,programmingRefresh:{targetVersion:'0.0.1',firstWeek:1,scope:'remaining'}};
 const history=completedHistory(editedSource).filter(h=>h.weekIndex===1).reverse();
 assert.equal(nextSessionCursor(editedSource,history).weekIndex,2);
 const seed={v:STORE_VERSION,savedAt:Date.now(),saved:[editedSource],cycles:[],history,perf:{},drafts:{},tombs:{},seenIntro:999,seenWhatsNew:999,pinnedId:editedSource.id,unit:'lb',unitChosen:true,experience:'intermediate',theme:'amethyst',equipDefault:config.equipment,installDismissedAt:Date.now(),lastBackup:Date.now()};
@@ -199,6 +200,7 @@ try{
  for(const k of Object.keys(before.saved[0].nextWeekPrescriptions))assert.deepEqual(p.nextWeekPrescriptions[k][1],before.saved[0].nextWeekPrescriptions[k][1]);
  await page.reload({waitUntil:'networkidle0'});await openProgram();
  assert.deepEqual(stable(await store()),stable(persisted));
+ assert.equal(await page.$('[data-testid="optimize-programming"]'),null,'applied current programming must not advertise another upgrade after cold reopen');
  // Find a safe actual target edit, then exercise the existing on-screen
  // target form and consent, including cancellation and a cold restart.
  let manual;
@@ -690,6 +692,9 @@ try{
  }
  await page.reload({waitUntil:'networkidle0'});
  assert.deepEqual(stable(await store()),stable(cycleAfter));
+ await page.locator('[data-tab="plan"]').click();
+ assert.equal(await page.$('[aria-label^="Optimize "]'),null,'fully optimized cycle no longer advertises another upgrade');
+ assert.equal(await page.$('[data-testid="engine-upgrade-available"]'),null);
  assert.deepEqual(errors,[]);
  console.log('PASS actual mobile whole Auto Coach optimization, atomic block identities, issued week, history, owner and cold reload');
  await cycleContext.close();

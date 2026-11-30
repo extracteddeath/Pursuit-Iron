@@ -26,7 +26,7 @@ import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicMevLedger, strengthRegi
 const phaseGoal = (phase) => phase === 'hypertrophy_accumulation' ? 'hypertrophy' :
     (phase === 'strength_accumulation' || phase === 'intensification' || phase === 'peak') ? 'strength' : 'both';
 const clone = (value) => JSON.parse(JSON.stringify(value));
-function retargetStatic(previous, request, target, blockWeeks = 6) {
+function retargetStatic(previous, request, target, blockWeeks = 6, forecastPeak=false) {
     const normalized = normalizeRequest(request);
     const sourcePolicy = phasePolicyFor(previous.phase);
     const targetPolicy = phasePolicyFor(target);
@@ -69,7 +69,8 @@ function retargetStatic(previous, request, target, blockWeeks = 6) {
             // generation keeps its established audited phase policy.
             const ratio = sourceScale > 0 ? targetScale / sourceScale : 1;
             const retainedRatio = previous.phase === 'hypertrophy_accumulation' &&
-                target === 'strength_accumulation' ? Math.max(.9, ratio) : ratio;
+                target === 'strength_accumulation' ? Math.max(.9, ratio) :
+                forecastPeak && target==='peak' && !strength ? Math.max(.8,ratio) : ratio;
             const prescription = {
                 reps: repsForPhase(def, ex.role, targetPolicy),
                 rir: rirForPhase(ex.role, targetPolicy),
@@ -1184,6 +1185,44 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
     return current;
 }
 
+// A review threshold, not a prescribed number of sets. The final staged
+// program must still pass all phase-specific muscle, time and lift audits.
+// A longer peak must not become an entire premature final-week taper.
+export function assertForecastPredecessorContinuity(previous,forecast,legacyExercises=[]){
+    const phase=forecast?.nextEngine?.program?.phase;
+    const priorPhase=previous?.nextEngine?.program?.phase;
+    if(!['strength_accumulation','peak'].includes(phase))return;
+    if(!previous||previous.cycleId!==forecast.cycleId||previous.cycleIndex!==forecast.cycleIndex-1)
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged forecast predecessor identity is unverified.');
+    const prior=captureShellVolumeSnapshot(previous,Math.max(1,Number(previous.config?.weeks??previous.weeks)||1),legacyExercises);
+    const request=normalizeRequest(forecast.nextEngine.request);
+    const weeks=Number(forecast.config?.weeks??forecast.weeks);
+    if(!prior||prior.missing||!Number.isSafeInteger(weeks)||weeks<1)
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The preceding work week cannot be verified.');
+    const count=sessions=>sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
+    const priorSets=count(prior.sessions), volumes=[];
+    for(let week=1;week<=weeks;week++){
+        const view=captureShellVolumeSnapshot(forecast,week,legacyExercises);
+        if(!view||view.missing||view.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+            auditProgram({...forecast.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged '+phaseLabel(phase)+' week '+week+' cannot pass the executable training audit.');
+        volumes.push(count(view.sessions));
+        if(phase==='strength_accumulation'&&priorPhase==='hypertrophy_accumulation'&&
+            request.preferences.volumeApproach!=='minimalist'&&
+            (volumes.at(-1)<strengthEntryMinimumSets(priorSets)||forecastStrengthCoverageDeficit(prior,view.sessions)>0))
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged strength week '+week+' loses too much preceding productive dose or exercise coverage.');
+    }
+    if(phase==='peak'&&['strength_accumulation','intensification'].includes(priorPhase)&&weeks>=3&&
+        request.preferences.volumeApproach!=='minimalist'&&priorSets>=40&&
+        request.schedule.days.every(d=>d.maxMinutes>=60)){
+        if(volumes[0]<Math.ceil(priorSets*.4))
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','Peak week 1 is already excessively tapered relative to the preceding strength block.');
+        if(volumes.at(-1)>volumes[0])
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The peak ends with more working sets than its opening week.');
+    }
+    return volumes;
+}
+
 // Forecast optimization uses the saved phase request and the actual reviewed
 // preceding block. It is not a measured activation and creates no receipt.
 // Restore only the soft complexity hint from the authored time band: an
@@ -1222,7 +1261,8 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         // or readiness observations enter a forecast.
         if(prior.split?.family===config.split&&prior.sessions.length===request.schedule.days.length){
             try{
-                const retargeted=retargetStatic(prior,request,phase,spec.weeks);
+                const exit={...prior,sessions:snapshot.sessions,events:snapshot.events,muscleLedger:snapshot.muscleLedger};
+                const retargeted=retargetStatic(exit,request,phase,spec.weeks,phase==='peak'&&spec.weeks>=3);
                 if(retargeted.audit.result==='pass')program=retargeted;
             }catch(error){if(!(error instanceof NextShellAdapterError))throw error;}
         }
@@ -1258,6 +1298,8 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed forecast cannot pass the executable week '+week+' audit.');
         checkRequestedPractice({sessions:actual.sessions},spec,normalized);
     }
+    candidate={...candidate,cycleId:source.cycleId,cycleIndex:source.cycleIndex};
+    assertForecastPredecessorContinuity(previous,candidate,legacyExercises);
     return {program:candidate,nextProgram:candidate.nextEngine.program,request:effectiveRequest};
 }
 

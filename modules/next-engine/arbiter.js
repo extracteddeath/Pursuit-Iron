@@ -227,6 +227,11 @@ export function auditProgram(program, request, options) {
                 message:(exerciseMap.get(variant)?.name??variant)+' misses the requested secondary strength practice ('+actual+'/'+requiredSecondary+').'});
         }
     }
+    const chosenPress = request.preferences?.preferredPressingExercise;
+    if (chosenPress && program.phase !== 'recovery' && !program.sessions.some(s=>s.exercises.some(ex=>ex.exerciseId===chosenPress && ex.sets>0)))
+        findings.push({code:'PRESSING_PREFERENCE_MISSING',severity:'critical',message:`The selected ${exerciseMap.get(chosenPress)?.name??chosenPress} is missing from executable pressing work.`});
+    if (chosenPress && chosenPress !== 'barbell_ohp' && program.sessions.some(s=>s.exercises.some(ex=>{const def=exerciseMap.get(ex.exerciseId);return ex.sets>0&&def?.movementFamily==='vertical_press'&&def.flags.compound;})))
+        findings.push({code:'PRESSING_REPLACEMENT_CONFLICT',severity:'critical',message:'Compound overhead pressing conflicts with the selected bench replacement.'});
     if (needsMixedStrengthPractice(program, request, exerciseMap))
         findings.push({code:'MIXED_STRENGTH_PRACTICE_MISSING',severity:'major',message:'The mixed-goal block contains no dedicated strength practice for a selected or inferred strength lift.'});
     for (const p of prescriptions) {

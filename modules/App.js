@@ -94,7 +94,7 @@ import {
 import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_SETUP_DRAFT_KEY } from './cycle-setup-drafts.js';
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
-import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy, prepareOptimizationScopeReview, retentionForCycle, stageFreshCycleRestart } from './program-review.js';
+import { programmingUpgradeAvailable, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy, prepareOptimizationScopeReview, verifyOptimizationScopeForecasts, retentionForCycle, stageFreshCycleRestart } from './program-review.js';
 const __APP_VERSION__='4.0.0'; const __BUILD__='1069';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
@@ -20642,6 +20642,7 @@ function App() {
             }
             const nextSaved=[...saved.map(p=>replacements.get(p.id)??p),...copies];
             const nextCycles=cycles.map(c=>cycleReplacements.get(c.id)??c);
+            verifyOptimizationScopeForecasts(scope.groups,scope.items,nextSaved,nextCycles,EXERCISES);
             if(!await persistAppStore({saved:nextSaved,cycles:nextCycles}))throw new Error('Could not save the reviewed upgrades. Nothing changed. Try again.');
             setSavedRaw(nextSaved);if(cycleReplacements.size)setCyclesRaw(nextCycles);
             if(restoredIds.size)setLegacyStore(st=>({...st,saved:st.saved.filter(p=>!restoredIds.has(p.id))}));

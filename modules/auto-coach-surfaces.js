@@ -26,9 +26,8 @@ export function AutoCoachRoundPreferences({cycle,onClose,onSave,StepBody}) {
         _jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>submit(settings),children:busy?"Saving…":"Save for next round"}),
         cycle.nextEngineCycle.pendingPreferences&&_jsx(UiAction,{disabled:busy,onClick:()=>submit(null),children:"Clear scheduled changes"})
     ]}),children:_jsxs("div",{className:"wpb-ui-stack",children:[
-        _jsx("p",{className:"wpb-type-support-muted",children:"Save preferences for the next round. Your current round, issued workouts, history and recovery stay intact. The coach will audit the new plan at rollover; if it cannot meet the constraints, nothing advances."}),
-        _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack",disabled:busy,children:[
-            _jsx("legend",{children:"Next-round preferences"}),
+        _jsx("p",{className:"wpb-type-support-muted",children:"Changes begin next round. Current training, issued workouts, history and recovery stay intact. Auto Coach checks your new preferences before advancing."}),
+        _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack","aria-label":"Next-round preferences",disabled:busy,children:[
             _jsx("h3",{children:"Training direction"}),
             _jsx("div",{role:"group","aria-label":"Training goal",className:"wpb-ui-stack",children:[["hypertrophy","Hypertrophy"],["strength","Strength"],["both","Strength and size"]].map(([goal,label])=>_jsx(UiChoice,{kind:"filter",selected:settings.goal===goal,onClick:()=>set({goal}),children:label},goal))}),
             _jsx("h3",{children:"Availability and schedule"}),

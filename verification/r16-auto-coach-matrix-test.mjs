@@ -43,6 +43,9 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
    assert.equal(a.result,'pass',JSON.stringify(a.findings));
    assert.ok(v.sessions.every(d=>d.estimatedMinutes<=d.maxMinutes+.001),'Actual executable day must respect its time cap');
    const weeklySets=v.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0);
+   if(i===7&&phase==='peak'&&week===1&&['initial-forecast','measured-activation'].includes(stage)){
+    assert.ok(v.muscleLedger.core.directSets>=2,'Restore the previously audited two direct core sets lost in peak entry rounding');
+   }
    if(phase==='peak'){
     assert.ok(weeklySets<=previousPeakSets,`Executable ${stage} peak week ${week} increased working sets from ${previousPeakSets} to ${weeklySets}`);
     previousPeakSets=weeklySets;
@@ -50,7 +53,12 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
    weeks++;
    // Include all work phases, not only the strength family. Keep the
    // detailed per-day evidence bounded to the phases under active review.
-    executable.push({stage,phase,week,underfilled:phaseSessionUnderfill(v.sessions,req,phase),
+    const sparseIntents=new Set(v.sessions.filter(d=>phaseSessionUnderfill([d],req,phase)>0).map(d=>d.intent));
+    const preferredDoseGaps=targets.filter(t=>t.priority!=='maintenance'&&[...sparseIntents].some(intent=>INTENT_MUSCLES[intent]?.includes(t.muscle))).map(t=>({
+      muscle:t.muscle,fractional:Math.max(0,t.preferred-v.muscleLedger[t.muscle].fractionalSets),direct:Math.max(0,t.directPreferred-v.muscleLedger[t.muscle].directSets),
+      baseFractional:Math.max(0,t.preferred-p.nextEngine.program.muscleLedger[t.muscle].fractionalSets),baseDirect:Math.max(0,t.directPreferred-p.nextEngine.program.muscleLedger[t.muscle].directSets)
+    })).filter(t=>t.fractional>0.001||t.direct>0.001);
+    executable.push({stage,phase,week,underfilled:phaseSessionUnderfill(v.sessions,req,phase),preferredDoseGaps,
       weeklySets,directDose:targets.filter(t=>t.directPreferred>0).map(t=>[t.muscle,v.muscleLedger[t.muscle].directSets,t.directPreferred]),
       days:v.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,cap:d.maxMinutes,
         exercises:new Set(d.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size,
@@ -101,6 +109,17 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
    }
    const standalone=generateNextProgramForShell({...options,config:{...cfg,goal:'strength'},makeId:ids(name+'-standalone')}).program;
    audit(standalone,'standalone');
+   if(i===4){
+    const entry=captureShellVolumeSnapshot(standalone,1,EXERCISES);
+    console.log('STRENGTH_ENTRY_DOSE_DIAGNOSIS '+JSON.stringify({base:standalone.nextEngine.program.muscleLedger,actual:entry.muscleLedger,baseRows:standalone.nextEngine.program.sessions.map(d=>[d.id,d.exercises.map(e=>[e.exerciseId,e.sets])]),actualRows:entry.sessions.map(d=>[d.id,d.exercises.map(e=>[e.exerciseId,e.sets])])}));
+    const side=entry.muscleLedger.side_delts,core=entry.muscleLedger.core;
+    // Build 1074's executed six-day strength fixture had 4 fractional side-delt
+    // sets (5 preferred) and 2 core sets (3 preferred), despite ample time and
+    // satisfied direct preferences. Improve productive dose, not exercise count.
+    assert.ok(side.fractionalSets>=4&&core.fractionalSets>=2,'Do not trade away either productive baseline');
+    assert.ok(side.fractionalSets>=5||core.fractionalSets>=3,'Restore at least one demonstrated preferred-dose gap in strength accumulation');
+    console.log('STRENGTH_FRACTIONAL_DOSE_REGRESSION '+JSON.stringify({side,core}));
+   }
    const refreshed=generateNextProgramForShell({...options,config:standalone.config,refreshSource:standalone,seed:standalone.seed,
     makeId:ids(name+'-standalone-refresh')}).program;
    audit(refreshed,'standalone-refresh');

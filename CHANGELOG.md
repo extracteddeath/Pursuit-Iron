@@ -1,3 +1,8 @@
+## Build 1075 — Productive strength and peak entry dose
+
+- Restore useful audited accessory sets lost when strength and peak entry prescriptions are rounded into executable weeks, without overriding manual prescriptions or inflating the final taper.
+- Clarify next-round Auto Coach preferences while retaining existing consent and selection controls.
+
 ## Build 1074 — Repeatable protected Week 1 restarts
 
 - Explicit program and cycle restarts can create a new reviewed copy even when an earlier copy exists. Original workouts, manual prescriptions and active training remain protected.

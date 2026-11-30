@@ -4,6 +4,42 @@
 
 **Status vocabulary:** **Implemented/source-tested** = exact behavior is in native source, with explicit tests/CI required before release; **Partial** = some native behavior exists but meaningful web capability is missing; **Open** = not verified in current Kotlin rebuild and must not be advertised as available; **Adapt** = web-specific mechanism not appropriate for native Android, preserve the user value by a native equivalent. No status is a release sign-off without real phone/foldable/TalkBack acceptance.
 
+## Build 1071 merged-reference reconciliation — November 29, 2026
+
+**Source acceptance, not hosted certification:** PR #1232 merged at
+`b4d3544bbf5b73cf6ed92862c1d11ed5ade6850a`, Engine 0.65.11, after
+candidate run [46334465525](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46334465525)
+and production core, independent, release and browser runs
+[46335734640](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46335734640),
+[46335734733](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46335734733),
+[46335734692](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46335734692),
+[46335734648](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46335734648).
+Actual hosted bytes have not been independently confirmed in this session.
+Keep Build 1067's previously certified deployment evidence distinct from
+the newer merged-source reference. Web main and the Kotlin branch are
+divergent histories; do not merge the web runtime into the native branch.
+
+| Updated reference capability | Kotlin implementation / acceptance delta (open) |
+| --- | --- |
+| Productive strength dose and progressive peak | Extend `CoachGoalProgramPolicyDomain` and `CoachAthleteProgramGenerator` using existing allocation/recovery owners. Audit every executable week: direct/fractional muscle dose, per-day exercise sets, one-set accessory fragmentation, actual duration, lift-family and variant exposures. Only add second sets when productive within ceilings and recovery; preserve authored one-set work, explicit minimalism, strength anchors and historical policy replay. |
+| Predecessor-aware cycle optimization | Extend existing future-week revision and adaptive block owners; derive each unissued forecast from the actual preceding executable exit, preserve weekday/owner identity, manual targets, retained movement, actual loads, receipts and atomic undo. Refuse incompatible changes rather than silently contract a phase. |
+| Fresh restart and selected optimization | Separate independent Week 1 copy from in-place remaining-work review. Reuse ownership/consent and persistence boundaries; exclude unselected cycle groups and protect originals. Expose version-aware discovery and meaningful no-op handling without equating an old policy version with a native replay migration. |
+| M3 Expressive review | Outcome-led, compact Compose review of changes and protected exercise choices, explicit cancel/apply and confirmation, accessible persistent footer, independent Auto Coach control center. Verify actual Compose journeys rather than copying browser selectors. |
+
+**Matched reference cases:** `verification/m303-cycle-volume-test.mjs` now
+covers every executable strength and peak week for ordinary four-day UL,
+five-day ULPPL and prioritized chest/forearms, including a three-week taper.
+The prioritized fixture reports strength weekly sets 71/70/69/69/67,
+peak 45/42/38, and two bench/squat/deadlift and one overhead press exposure
+each week. These are reference observations, not universal target doses.
+`verification/program-refresh-review-test.mjs` and
+`verification/remaining-refresh-persistence-browser-test.mjs` confirm the
+protected synthetic cycle's 59/58/57/55 strength and 42/34 peak sets;
+peak multi-set accessories 10/6 of 16. Remaining fragmentation is a
+quality-review signal, not an automatic failure or license to exceed
+muscle/time/recovery limits. Preserve the native test matrix and add
+matched Kotlin cases before claiming parity. APK and submission remain frozen.
+
 ## Build 1067 cutover reconciliation — November 29, 2026
 
 **Immutable references:** deployed web Build 1067, Engine 0.65.10,

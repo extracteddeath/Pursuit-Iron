@@ -4,6 +4,63 @@
 
 **Status vocabulary:** **Implemented/source-tested** = exact behavior is in native source, with explicit tests/CI required before release; **Partial** = some native behavior exists but meaningful web capability is missing; **Open** = not verified in current Kotlin rebuild and must not be advertised as available; **Adapt** = web-specific mechanism not appropriate for native Android, preserve the user value by a native equivalent. No status is a release sign-off without real phone/foldable/TalkBack acceptance.
 
+## Build 1077 deployed reference — November 30, 2026
+
+**Verified immutable reference:** web PR #1242 merged at
+`da889f774166607b46b80dab26fc26a490158fa0`, Engine 0.65.14.
+[Hosted integrity 46478685799](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46478685799)
+verified 159/159 public files, build 1077 and cache
+`pursuit-iron-production-v4-0-0-m234-candidate-selection-b1077-rc67c917a8e0d5664`
+at 17:56 UTC. All five pre-merge production workflows passed.
+[Draft evidence 46466842750](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46466842750)
+includes real browser journeys and same-input Build 1076/1077 production
+worker comparisons. These replace older web references for new parity
+acceptance, not for historical replay. Native source stays on its independent
+Kotlin history; never merge web runtime into native.
+
+**Current native baseline:** PR #1226 head
+`d3a771156b468d7381526c3f174bfa5fd4682feb` passed
+[Independent Kotlin rules 46342577136](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46342577136)
+and [Compose foundation 46342577144](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46342577144).
+These certify that revision's tests only. V14 remains the default in
+`CoachFirstProgramStartDomain`; V15 is explicitly selectable for
+productive accessory pairs and reviewed progressive peak week overrides.
+The five-day first-program source still has a specialized 2 bench / 2 squat /
+1 deadlift offer, and the real-source V15 peak test permits a clearly
+explained refusal when no safe taper is realizable. Neither is proof of
+user-selectable bench-only/squat priorities, guaranteed taper, or whole-cycle
+optimization. Do not flip the default or reinterpret saved v1–v14 policies
+until versioned end-to-end acceptance.
+
+| Build 1077 delta | Native existing owner and next acceptance (open) |
+| --- | --- |
+| Fixed ULPPL/PPLUL and independent split adaptation permission | `CoachAthleteSetupDomain`, `CoachAthleteProgramGenerator`, `AdaptiveCycleOptionReviewDomain`. Verify topology ordering, append-only identity persistence and exact weekday ownership before exposing PPLUL; no implicit split change when adaptation is off. Audit old archives and all consumers, not just the split selector. |
+| Bench frequency 1–3, flat/incline secondary, excluded OHP/deadlift strength priority | Extend the versioned first-program request, goal policy, catalog and composer owners. Distinguish absence of a strength priority from complete exercise exclusion. Require actual calibrated variant and exact frequency; preserve preference through custom/Auto Coach creation, phase transition, remaining optimization, copy and cold restart. Existing 2/2/1 test remains frozen. |
+| Effective saved calendar repair | Reuse calendar and issuance owners; reconstruct only from verified current day identities and effective weekdays. Test explicitly represented rest days, stale request vs saved schedule, malformed/duplicate mappings, and legitimate weekday conflict refusal. No moving completed or issued sessions. |
+| Productive predecessor-aware strength and peak, same-phase refresh preservation | Extend existing V15 composer/transition/audit owners; separate true predecessor phase evidence from same-phase and Endless refresh. Preserve exact identities/groups on continuous wave, historical policy replay, manual/issued slots, capacity and load context. Audit actual per-week sets, direct/fractional dose, exposures and taper; no blanket minimum or fabricated receipts. |
+| Upgrade vs separate copy | Use existing future-week review and transactional persistence owners; individual, whole-cycle and selected-only bulk, idempotence and version receipts only after successful durable apply. Explicit copy is secondary, never a pending-upgrade banner; protect failed-save retry, undo and cold reopen. |
+| Creation/Optimize responsiveness | Measure native real generation and review latency on identical seeds, equipment and preferences with cold/warm execution; preserve cancellation and no duplicate or stale persistence. Compose acceptance includes review disclosure, retention choices, action placement, narrow/large-text and light/dark. |
+
+**Observed web benchmark, not native target certification:** the paired
+Chromium worker benchmark (`verification/b1077-worker-performance-comparison.mjs`)
+used the actual worker without injected startup delay, two cold/warm pairs
+per operation. Average warm execution, Build 1076 -> 1077: standalone
+strength 154 -> 57.5 ms; fixed cycle 406 -> 285 ms; Auto Coach 399 -> 261 ms;
+saved strength refresh 160.5 -> 59 ms; future phase forecast refresh
+315 -> 184.5 ms. The same saved forecast produced 247 -> 298 audited working
+sets across five executable weeks (100 -> 135 exercise visits). Fixed cycle
+and Auto Coach matched each other within each version (914 -> 926 working
+sets over 14 weeks). These are limited fixtures, not universal quotas,
+physical-device timings or proof of Kotlin superiority. Recreate matched
+native requests with explicit physical stock/calibration and inspect
+executable weeks; document any unsupported request rather than inventing
+equivalence. Real SekuFit data/device acceptance remains unverified.
+
+**Release boundary:** web feature work closed for this release; continue
+Kotlin-only #557 on the existing owners. No native APK/AAB, submission or
+beta-ready claim. This ledger checkpoint is not new native functional
+certification.
+
 ## Build 1071 merged-reference reconciliation — November 29, 2026
 
 **Source acceptance, not hosted certification:** PR #1232 merged at

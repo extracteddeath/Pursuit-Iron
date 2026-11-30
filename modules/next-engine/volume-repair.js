@@ -1092,9 +1092,18 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
     // cannot appear to repair dose simply by consuming the last free minutes.
     const directTargets=targets.filter(t=>t.directPreferred>0&&program.sessions.some(s=>longSession(s)&&intendedFor(s).includes(t)));
     const directGap=p=>directTargets.reduce((n,t)=>n+Math.max(0,t.directPreferred-p.muscleLedger[t.muscle].directSets),0);
-    // Missing direct stimulus matters even on an already varied session.
-    // Coverage remains secondary to real muscle dose; neither is a time quota.
-    const deficit=p=>sparse(p)+2*directGap(p);
+    // Accumulation may have a real fractional-dose gap even when its direct
+    // preference is already satisfied. Keep this target list fixed to initially
+    // sparse sessions so time consumption cannot erase a deficit. Do not add
+    // a new preferred-volume objective to intensification or peak taper.
+    const accumulationTargets=phase==='strength_accumulation'?targets.filter(t=>
+        program.sessions.some(s=>phaseSessionUnderfill([s],normalized,phase)>0&&intendedFor(s).includes(t))):[];
+    const accumulationGap=p=>accumulationTargets.reduce((n,t)=>n+Math.max(0,t.preferred-p.muscleLedger[t.muscle].fractionalSets),0);
+    const hasDoseGap=(p,t)=>p.muscleLedger[t.muscle].directSets+EPS<t.directPreferred||
+        (accumulationTargets.includes(t)&&p.muscleLedger[t.muscle].fractionalSets+EPS<t.preferred);
+    // Missing stimulus matters even on an already varied session. Coverage
+    // remains secondary to useful muscle dose; neither is a time quota.
+    const deficit=p=>sparse(p)+2*directGap(p)+accumulationGap(p);
     const dose=rows=>rows.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0);
     const peakCap=phase==='peak'&&priorSessions.length?Math.max(dose(program.sessions),dose(priorSessions)):Infinity;
     const losesUsefulDose=(before,after)=>targets.some(p=>
@@ -1109,7 +1118,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
             if(!longSession(session))continue;
             const intended=intendedFor(session);
             if(!phaseSessionUnderfill([session],normalized,phase)&&
-                !intended.some(p=>current.muscleLedger[p.muscle].directSets+EPS<p.directPreferred))continue;
+                !intended.some(p=>hasDoseGap(current,p)))continue;
             const ordinal=current.sessions.slice(0,i).filter(s=>s.intent===session.intent).length;
             const prior=priorSessions.filter(s=>s.intent===session.intent)[ordinal];
             const established=(prior?.exercises??[]).filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role));
@@ -1123,8 +1132,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                 const def=context.exerciseMap.get(row.exerciseId);
                 if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
                     !context.equipmentEligible(def,session.day)||context.isAvoided(def.id))continue;
-                const shortfalls=intended.filter(p=>(def.muscles[p.muscle]?.credit??0)>=1&&
-                    current.muscleLedger[p.muscle].directSets+EPS<p.directPreferred);
+                const shortfalls=intended.filter(p=>(def.muscles[p.muscle]?.credit??0)>=1&&hasDoseGap(current,p));
                 if(!shortfalls.length)continue;
                 const updated=finalizePlannedSession({...session,exercises:session.exercises.map(e=>e===row?{...e,sets:e.sets+1}:e)},normalized);
                 if(updated.estimatedMinutes>session.maxMinutes)continue;

@@ -83,7 +83,7 @@ const recordQuality = (label,quality) => {
  if(quality.issues.some(i=>i.status==='over'))
   failures.push('EXCESS REGIONAL DOSE: '+label+' '+JSON.stringify(quality.issues.filter(i=>i.status==='over')));
 };
-const summarizeError=err=>({code:err?.code??err?.name??'Error',message:String(err?.message??err),recovery:err?.recovery?.findings?.slice?.(0,4)?.map?.(f=>`${f.severity}:${f.code}`)});
+const summarizeError=err=>({code:err?.code??err?.name??'Error',message:String(err?.message??err),recovery:err?.recovery?.findings?.slice?.(0,4)?.map?.(f=>`${f.severity}:${f.code}`),details:err?.details??null});
 for(let i=0;i<programCases.length;i++){
  const [label,patch]=programCases[i],cfg={...base,...patch,name:`Audit ${label}`},verdict=splitBuildability(cfg,legacyExercises);let built=null,error=null;
  try{built=generateNextProgramForShell({config:cfg,banned:[],legacyExercises,seed:19800+i});}catch(err){error=summarizeError(err);}
@@ -96,7 +96,7 @@ for(let i=0;i<cycleCases.length;i++){
  for(const adaptBetweenBlocks of [false,true]){let built=null,error=null;try{built=generateNextCycleForShell({templateId,config:cfg,banned:[],legacyExercises,seed:19900+i*2+(adaptBetweenBlocks?1:0),adaptBetweenBlocks,makeId:(()=>{let n=0;return()=>`audit-${i}-${adaptBetweenBlocks?'a':'l'}-${++n}`;})()});}catch(err){error=summarizeError(err);}
   const blocks=built?.blocks??[],pass=blocks.length>0&&blocks.every(b=>b?.nextEngine?.program?.audit?.result==='pass');rows.push({kind:'cycle',label,adapt:adaptBetweenBlocks,wizard:verdict.ok,built:pass,blocks:blocks.length,error});
   if(pass)for(const [index,block] of blocks.entries())recordQuality(label+' '+(adaptBetweenBlocks?'adaptive':'locked')+' block '+(index+1),exactWeekQuality(block));
-  if(verdict.ok&&!pass)failures.push(`CYCLE CONTRACT MISMATCH: ${label} ${adaptBetweenBlocks?'adaptive':'locked'} enabled→reject ${error?.code}: ${error?.message}`);
+  if(verdict.ok&&!pass)failures.push(`CYCLE CONTRACT MISMATCH: ${label} ${adaptBetweenBlocks?'adaptive':'locked'} enabled→reject ${error?.code}: ${error?.message} ${JSON.stringify(error?.details??error?.recovery??null)}`);
  }
 }
 const monotonic=[['FB3','full_body',3],['FB5','full_body',5],['UL4','upper_lower',4],['PPL5','ppl',5],['ULPPL5','ulppl',5]];

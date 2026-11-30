@@ -10,7 +10,7 @@ import { applyExperienceRirFloor } from './realizer-prescriptions.js';
 import { createInitialCycleState } from './cycles.js';
 import { SUPPORTED_PHASES } from './phase-policy.js';
 import { filterFeasibleLiftPriorities } from './prescription.js';
-import { finalizeFreshGeneratedProgram } from './volume-repair.js';
+import { finalizeFreshGeneratedProgram, captureShellBaseProgram, repairProductivePhaseCoverage } from './volume-repair.js';
 import { shellExercisePerformableFor as performableFor } from './shell-equipment.js';
 export { setShellEquipmentExpander } from './shell-equipment.js';
 const DAY_ORDER = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
@@ -525,8 +525,14 @@ export function generateNextProgramForShell(options) {
 
     const materialize = attempt => {
     const { request, result } = attempt;
+    // Every fresh standalone, migration and refresh candidate receives the
+    // same productive phase review. A predecessor is optional evidence, not
+    // a prerequisite or an Auto Coach entitlement. Refresh ownership is
+    // still enforced by the subsequent protected review.
+    const next = repairProductivePhaseCoverage(result.program,request,genOptions.blockWeeks,
+        source ? captureShellBaseProgram(source,options.legacyExercises) : null);
     const legacyProgram = nextProgramToShellProgram(
-        result.program,
+        next,
         options.config,
         options.legacyExercises,
         () => 'unissued-generation-candidate'
@@ -536,7 +542,7 @@ export function generateNextProgramForShell(options) {
         ...legacyProgram.nextEngine,
         request: JSON.parse(JSON.stringify(request)),
         baseRequest: JSON.parse(JSON.stringify(request)),
-        program: JSON.parse(JSON.stringify(result.program)),
+        program: JSON.parse(JSON.stringify(next)),
         cycleState: JSON.parse(JSON.stringify(createInitialCycleState(request.goal.type, request.schedule.days.length))),
         historySchemaVersion: 1,
         ...(attempt.adjusted ? {

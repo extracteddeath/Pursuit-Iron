@@ -1,3 +1,8 @@
+## Build 1073 — Productive Auto Coach phase coverage
+
+- Audit actual strength, intensification and peak days across forecast, measured activation and successor rounds.
+- Repair underfilled longer sessions using productive audited accessory work while retaining recovery constraints and protected strength practice.
+
 ## Build 1072 — Current programming status and productive phase sessions
 
 - Hide upgrade prompts after a successful current-version optimization; preserve the separate restart and manual refresh routes.

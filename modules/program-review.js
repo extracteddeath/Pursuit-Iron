@@ -13,6 +13,7 @@ import { reconcileShellWeekDose, enforceShellWeekCapacity } from './next-engine/
 import { normalizeRequest } from './next-engine/prescription.js';
 import { auditProgram } from './next-engine/arbiter.js';
 import { redundantExercisePairs, authoredCurlFinisher } from './next-engine/exercise-economy.js';
+import { assertForecastPredecessorContinuity } from './next-engine/cycle-runtime-adapter.js';
 import { ENGINE_VERSION as CURRENT_PROGRAMMING_VERSION } from './next-engine/config.js';
 
 // This is a discovery hint, not eligibility or an approval. The existing
@@ -1388,11 +1389,7 @@ export async function prepareOptimizationScopeReview(scope,{
     // saved-library ordering. A future forecast consumes the reviewed staged
     // predecessor, not an independent stale or already-contracted template.
     const groupsByItem=new Map(activeGroups.flatMap(group=>group.required.map(id=>[id,group])));
-    const ordered=[...scope.items].sort((a,b)=>{
-        const ga=groupsByItem.get(a.id),gb=groupsByItem.get(b.id);
-        if(ga===gb&&ga)return ga.required.indexOf(a.id)-ga.required.indexOf(b.id);
-        return 0;
-    });
+    const ordered=scope.items;
     // Group members can be interleaved with other plans. Explicitly emit
     // each group once in roadmap order instead of relying on sort stability.
     const pending=new Map(ordered.map(item=>[item.id,item]));
@@ -1421,6 +1418,8 @@ export async function prepareOptimizationScopeReview(scope,{
                 if(!predecessor||predecessor.id!==priorId)throw new Error('The reviewed preceding phase identity changed.');
             }
             const review=item.completedCopy?await prepareCompletedOptimization(source,item):item.legacyCopy?await prepareLegacyOptimization(source,item.retainedExerciseKeys):await prepareOptimization(source,item.retainedExerciseKeys,predecessor);
+            if(predecessor&&!review.readOnly)
+                assertForecastPredecessorContinuity(predecessor,review.after,legacyExercises);
             items.push({...item,review,reason:review.readOnly?review.readOnlyReason:review.noChange?(review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'):''});
         }catch(error){
             if(error?.name==='AbortError')throw error;
@@ -1428,6 +1427,22 @@ export async function prepareOptimizationScopeReview(scope,{
         }
     }
     return {...scope,choiceSnapshot:scope,groups:activeGroups,items:guardOptimizationGroupsForOwner(scope.items.map(item=>items.find(i=>i.id===item.id)),activeGroups,true),phase:'review'};
+}
+
+// Recheck the complete transaction, not merely the generated candidate.
+// Existing per-program issuance/undo guards still own each individual stage.
+export function verifyOptimizationScopeForecasts(groups,items,saved,cycles,legacyExercises){
+    for(const group of groups??[]){
+        if(!items.some(item=>group.required.includes(item.id)&&item.review&&!item.reason))continue;
+        const owner=cycles.find(c=>c.id===group.id);
+        if(!owner)throw new Error('The reviewed cycle owner is missing.');
+        for(let index=owner.activeBlock+1;index<owner.blockIds.length;index++){
+            const forecast=saved.find(p=>p.id===owner.blockIds[index]);
+            const predecessor=saved.find(p=>p.id===owner.blockIds[index-1]);
+            if(!forecast||!predecessor)throw new Error('The reviewed cycle roadmap is incomplete.');
+            assertForecastPredecessorContinuity(predecessor,forecast,legacyExercises);
+        }
+    }
 }
 
 export function optimizationRetentionOptions(program,history=[]){

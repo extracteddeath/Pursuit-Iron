@@ -16363,10 +16363,7 @@ function Home({ section = "today", onOptimize, onImportProgram, onGallery, restS
        showing a sales pitch to someone who has clearly already chosen. Derived, never stored — clear
        your history and the templates come back on their own. */
     const settledIn = !!upNext && historyCount >= 3;
-    /* Each destination has one job. Home is today: the week, the session, how the week went and
-       anything to act on now. Program management (the list, templates, building, cycles) lives in
-       Plan, which renders this owner with section "programs". With no program yet, Home is the
-       start screen and keeps the creation routes. */
+    // Home is Today; Plan owns program management. Empty Home retains creation routes.
     const showPrograms = section === "programs" || !upNext;
     const showToday = section !== "programs";
     const upgradeLibrary=[...saved,...legacySaved.filter(p=>!saved.some(s=>s.id===p.id))];

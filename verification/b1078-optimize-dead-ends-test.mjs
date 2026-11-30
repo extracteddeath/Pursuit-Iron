@@ -60,7 +60,7 @@ console.log('PASS completed cycles and finished programs no longer keep Optimize
  * not just the builder's strength-target summary. Keep the default matrix. */
 for(const split of ['ulppl','pplul']) for(const pressingPreference of ['barbell_ohp','inc-bb-bench','barbell_bench']){
     const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'powerbuilding',
-        config:{...config,goal:'both',days:5,session:'s90',split,pressingPreference},
+        config:{...config,equipment:[...config.equipment,'inclinebench'],goal:'both',days:5,session:'s90',split,pressingPreference},
         adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('press-'+split+'-'+pressingPreference)});
     assert.deepEqual(built.blocks.map(p=>p.nextEngine.program.phase),['hypertrophy_accumulation','strength_accumulation','peak']);
     for(const block of built.blocks){
@@ -70,6 +70,7 @@ for(const split of ['ulppl','pplul']) for(const pressingPreference of ['barbell_
             const snapshot=captureShellVolumeSnapshot(block,w,EXERCISES);
             assert.ok(snapshot&&!snapshot.missing);
             const exercises=snapshot.sessions.flatMap(d=>d.exercises.filter(e=>e.sets>0));
+            console.log('PRESSING_PHASE_DENSITY',JSON.stringify({split,pressingPreference,phase:block.nextEngine.program.phase,week:w,days:snapshot.sessions.map(d=>({day:d.day,movements:d.exercises.filter(e=>e.sets>0).length,workingSets:d.exercises.reduce((n,e)=>n+e.sets,0),minutes:d.estimatedMinutes}))}));
             assert.ok(exercises.some(e=>e.exerciseId===pressingPreference),split+' '+pressingPreference+' '+block.nextEngine.program.phase+' week '+w+' omitted the selected press');
             if(pressingPreference!=='barbell_ohp') for(const ex of exercises)
                 assert.ok(!block.nextEngine.request.preferences.avoidedExercises.includes(ex.exerciseId),'Avoided pressing exercise was programmed: '+ex.exerciseId);

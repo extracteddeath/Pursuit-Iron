@@ -55,3 +55,25 @@ const history=[{id:'h1',programId:'f',dayId:'d',weekIndex:1,date:1,perf:{}}];
 const listed=programmingReviewLibrary([...blocks,finished,...liveBlocks,prog('s')],[done,live],history).map(p=>p.id).sort();
 assert.deepEqual(listed,['l0','l1','s'],'Banner lists only plans the bulk review can change');
 console.log('PASS completed cycles and finished programs no longer keep Optimize prompts armed');
+
+/* Explicit athlete pressing preference must reach real executable weeks,
+ * not just the builder's strength-target summary. Keep the default matrix. */
+for(const split of ['ulppl','pplul']) for(const pressingPreference of ['barbell_ohp','inc-bb-bench','barbell_bench']){
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'powerbuilding',
+        config:{...config,goal:'both',days:5,session:'s90',split,pressingPreference},
+        adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('press-'+split+'-'+pressingPreference)});
+    assert.deepEqual(built.blocks.map(p=>p.nextEngine.program.phase),['hypertrophy_accumulation','strength_accumulation','peak']);
+    for(const block of built.blocks){
+        assert.equal(block.config.split,split);
+        assert.equal(block.nextEngine.request.preferences.preferredPressingExercise,pressingPreference);
+        for(let w=1;w<=block.config.weeks;w++){
+            const snapshot=captureShellVolumeSnapshot(block,w,EXERCISES);
+            assert.ok(snapshot&&!snapshot.missing);
+            const exercises=snapshot.sessions.flatMap(d=>d.exercises.filter(e=>e.sets>0));
+            assert.ok(exercises.some(e=>e.exerciseId===pressingPreference),split+' '+pressingPreference+' '+block.nextEngine.program.phase+' week '+w+' omitted the selected press');
+            if(pressingPreference!=='barbell_ohp') for(const ex of exercises)
+                assert.ok(!block.nextEngine.request.preferences.avoidedExercises.includes(ex.exerciseId),'Avoided pressing exercise was programmed: '+ex.exerciseId);
+        }
+    }
+}
+console.log('PASS all-phase press preference on actual fixed five-day powerbuilding cycles');

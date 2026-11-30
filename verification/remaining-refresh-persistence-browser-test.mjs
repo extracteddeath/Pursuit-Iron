@@ -1088,6 +1088,89 @@ try{
  await migratedRestartContext.close();
  console.log('PASS migrated custom whole-cycle fresh restart in actual mobile browser, original history and identity unchanged');
 
+ // The separate SekuFit-shaped fixture reproduces the 10/5/3 mixed
+ // roadmap, stale configuration and adaptive split preference. Exercise
+ // both operations through the actual UI, not through injected review data.
+ {
+     const fixture=contractedForecastFixture(defectiveLegacyCycleFixture({sekufitShape:true}));
+     const mobileContext=await browser.createBrowserContext();
+     try{
+         page=await mobileContext.newPage();
+         page.on('pageerror',e=>errors.push(e.message));
+         await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+         await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+         await page.setBypassServiceWorker(true);
+         await page.evaluateOnNewDocument(input=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(input));sessionStorage.setItem('refresh-seeded','1');}},
+             {...seed,saved:[fixture.source,...fixture.future],cycles:[fixture.owner],history:fixture.history,pinnedId:fixture.source.id});
+         await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+         const original=await store();
+         await page.locator('[data-tab="plan"]').click();
+         await clickLabel('Optimize cycle');
+         await clickLabel('Review available upgrades');
+         await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
+         assert.deepEqual(stable(await store()),stable(original),'Review must not modify the stored cycle');
+         await page.screenshot({path:'verification/sekufit-mixed-optimize-393-phone.png'});
+         await clickLabel('Apply reviewed upgrades');
+         await page.waitForFunction(id=>{
+             const d=JSON.parse(localStorage.getItem('wpb:v1'));
+             return d.saved.find(p=>p.id===id)?.engineSource==='pursuit-next'&&
+                 d.saved.filter(p=>p.id!==id).every(p=>p.programmingRefresh?.targetVersion!=='0.0.1');
+         },{timeout:120000},fixture.source.id);
+         const upgraded=await store();
+         const owner=upgraded.cycles.find(c=>c.id===fixture.owner.id);
+         const upgradedBlocks=owner.blockIds.map(id=>upgraded.saved.find(p=>p.id===id));
+         assert.deepEqual(owner.blockIds,fixture.owner.blockIds);
+         assert.equal(owner.adaptTrainingSplit,true);
+         assert.equal(owner.adaptExercises,true);
+         assert.deepEqual(upgradedBlocks.map(p=>p.config.weeks),[10,5,3]);
+         assert.deepEqual(upgradedBlocks.slice(1).map(p=>p.config.split),['pplul','full_body']);
+         assert.deepEqual(upgraded.history,original.history);
+         assert.equal(upgraded.pinnedId,original.pinnedId);
+         assert.equal(nextSessionCursor(upgradedBlocks[0],upgraded.history).weekIndex,9);
+         for(let i=1;i<upgradedBlocks.length;i++)assertForecastPredecessorContinuity(upgradedBlocks[i-1],upgradedBlocks[i],EXERCISES);
+         await page.reload({waitUntil:'networkidle0'});
+         assert.deepEqual(stable(await store()),stable(upgraded));
+         await page.locator('[data-tab="plan"]').click();
+         await page.locator('.hp-open').click();
+         await page.locator('[data-testid="restart-optimized-cycle"]').click();
+         const dialog='[role="dialog"][aria-label="Optimized cycle from Week 1"]';
+         await page.waitForSelector(dialog,{visible:true});
+         await page.$eval(dialog,el=>[...el.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());
+         await page.$eval(dialog,el=>[...el.querySelectorAll('summary[data-retention-day]')].find(s=>s.textContent.startsWith('Upper ·')).click());
+         await page.locator(dialog+' [aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]').click();
+         await clickLabel('Review fresh cycle');
+         await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Save optimized cycle')||
+             !!document.querySelector('[role="dialog"][aria-label="Optimized cycle from Week 1"] [role="alert"]'),{timeout:120000});
+         assert.ok(await page.$eval(dialog,el=>[...el.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Save optimized cycle')),await page.$eval(dialog,el=>el.innerText));
+         assert.deepEqual(stable(await store()),stable(upgraded));
+         await page.screenshot({path:'verification/sekufit-mixed-week-one-393-phone.png'});
+         await clickLabel('Save optimized cycle');
+         await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles?.length===2,{timeout:120000});
+         const copied=await store(),fresh=copied.cycles.find(c=>c.optimizedCopyOf?.sourceId===owner.id);
+         assert.ok(fresh);assert.equal(fresh.activeBlock,0);assert.equal(fresh.startedAt,null);
+         assert.equal(fresh.adaptTrainingSplit,true);assert.equal(fresh.adaptExercises,true);
+         const blocks=fresh.blockIds.map(id=>copied.saved.find(p=>p.id===id));
+         assert.deepEqual(blocks.map(p=>p.config.weeks),[10,5,3]);
+         assert.deepEqual(blocks.slice(1).map(p=>p.config.split),['pplul','full_body']);
+         assert.equal(nextSessionCursor(blocks[0],copied.history).weekIndex,1);
+         assert.deepEqual(copied.history,upgraded.history);
+         assert.deepEqual(copied.cycles.find(c=>c.id===owner.id),owner);
+         for(const p of upgraded.saved)assert.deepEqual(copied.saved.find(x=>x.id===p.id),p);
+         for(const p of blocks){
+             assert.ok(!p.layoutHistory&&!p.nextEngine.legacyMeasuredHistory);
+             for(let w=1;w<=p.config.weeks;w++){
+                 const snap=captureShellVolumeSnapshot(p,w,EXERCISES);
+                 assert.ok(snap&&!snap.missing&&snap.sessions.every(d=>d.estimatedMinutes<=d.maxMinutes));
+             }
+         }
+         await page.reload({waitUntil:'networkidle0'});
+         assert.deepEqual(stable(await store()),stable(copied));
+         assert.deepEqual(errors,[]);
+         console.log('PASS SekuFit-shaped 10/5/3 mobile Optimize and separate Week 1 restart: retained history, split preferences, all executable weeks, and cold reload');
+     }finally{await mobileContext.close();}
+ }
+
+
  // Unstarted 6/5/3 generated cycle whose older saved weekday rotation
  // differs from regeneration. Also exercise the library batch with an
  // unrelated standalone so a whole-cycle group cannot silently block it.

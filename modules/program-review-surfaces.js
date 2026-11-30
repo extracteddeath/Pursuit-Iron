@@ -214,6 +214,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
     const attention=scope.items.filter(i=>i.reason&&(i.groupBlocked||!i.review?.noChange));
     const excluded=scope.items.filter(i=>i.excluded);
     const selectionEmpty=!!scope.selectionUnits&&!scope.selectedUnitIds.length;
+    const restartBlocked=!!(scope.freshCycleId&&scope.phase==="choose"&&scope.error&&scope.items.every(i=>i.reason===scope.error));
     const groups=[...new Set(scope.items.filter(i=>i.groupBlocked).map(i=>i.reason))];
     const selectedPlans=scope.selectionUnits?new Set(scope.selectionUnits.filter(u=>scope.selectedUnitIds.includes(u.key)).flatMap(u=>u.ids)):null;
     const retentionItems=scope.items.filter(i=>i.retentionOptions?.length&&(!selectedPlans||selectedPlans.has(i.id))&&!i.excluded);
@@ -234,10 +235,11 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                 ?(ready.length?(scope.freshCycleId?"All phases reviewed. Save the entire copy together, or keep your current programming.":"Review complete. Apply only the available changes."):current.length>0&&current.length+excluded.length===scope.items.length
                     ?"Your reviewed programs are up to date. Nothing needs to change."
                     :"No upgrades can be applied yet. Your current programming is unchanged.")
-                :"Review changes to exercises, sets, reps and recovery before applying. Your completed workouts and manual targets stay protected."}),
+                :scope.freshRestart?"Review a new Week 1 copy before saving. Your existing training stays unchanged.":"Review changes to exercises, sets, reps and recovery before applying. Your completed workouts and manual targets stay protected."}),
             scope.phase==="choose"&&_jsxs("div",{className:"wpb-ui-stack",children:[
                 _jsx("h3",{children:"Review scope"}),
                 _jsx("p",{children:scope.freshCycleId?`${scope.cycleName} · ${scope.items.length} phases`:scope.items.length===1?"One saved program":`${scope.items.length} saved programs`}),
+                restartBlocked&&_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[_jsx("strong",{children:"Restart needs attention"}),_jsx("p",{role:"alert",children:scope.error})]}),
                 !!scope.groups?.length&&_jsx("p",{className:"wpb-type-support-muted",children:`${scope.groups.length} linked ${scope.groups.length===1?"cycle":"cycles"}: current and upcoming blocks are reviewed and applied together or left unchanged.`}),
                 _jsx("p",{className:"wpb-type-support-muted",children:scope.freshCycleId?"Create a separate, unstarted cycle from Week 1 of its first phase. All phases are reviewed together. Your original cycle, workouts, and active training stay unchanged. Starting loads are reviewed references, not earned progression.":scope.freshRestart?"Create an independent, unstarted program optimized from Week 1. The original program, cycle, completed workouts and active training remain unchanged. A linked block becomes a standalone copy, not a duplicate of the entire cycle.":"An active program is optimized only from its next uncompleted workout. Completed weeks keep their original prescriptions. To train from Week 1, review a separate optimized copy from the saved program page. Unavailable programs are excluded."}),
                 scope.selectionUnits?.length>0&&_jsxs("fieldset",{className:"wpb-ui-stack",children:[
@@ -258,7 +260,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
             scope.phase==="review"&&retentionItems.length>0&&_jsx(UiAction,{variant:"tonal",disabled:scope.saving,onClick:onEditRetention,children:"Change exercises to keep"}),
             _jsx(UiStatus,{role:"status",children:scope.phase==="review"
                 ?`${ready.length} ready · ${current.length} up to date · ${attention.length} need attention${excluded.length?` · ${excluded.length} not selected`:""}`
-                :`${scope.items.length} saved ${scope.items.length===1?"program":"programs"} to review`}),
+                :scope.freshCycleId?`${scope.items.length} phases to review together`:`${scope.items.length} saved ${scope.items.length===1?"program":"programs"} to review`}),
             ...groups.map(reason=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
                 _jsx("strong",{children:"Cycle needs attention"}),
                 _jsx("p",{className:"wpb-type-support-muted",children:"Current and future blocks are reviewed together. No part of this blocked cycle will be changed."}),
@@ -267,7 +269,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
             ...scope.items.filter(item=>scope.phase!=="choose"||!scope.selectionUnits||item.reason).map(item=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
                 _jsx("strong",{children:item.name}),
                 _jsx("p",{role:"status",children:item.excluded?"Not selected":item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?(scope.freshCycleId?"Ready to copy":"Ready to apply"):scope.phase==="preparing"?"Checking programming…":"Available for review"}),
-                item.reason&&!item.groupBlocked&&!item.review?.noChange&&_jsx(OptimizationReason,{reason:item.reason}),
+                item.reason&&!restartBlocked&&!item.groupBlocked&&!item.review?.noChange&&_jsx(OptimizationReason,{reason:item.reason}),
                 item.review&&!item.review.noChange&&!item.groupBlocked&&!scope.freshCycleId&&_jsx("p",{className:"wpb-type-support-muted",children:item.review.message}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsx(OptimizationOutcome,{refresh:item.review.remainingRefresh}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsxs("details",{children:[
@@ -286,7 +288,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
                     item.review?.targetVersion!=null&&item.review.targetVersion!==item.version&&_jsx("p",{className:"wpb-type-support-muted",children:"Reviewed programming version: "+item.review.targetVersion})
                 ]})
             ]},item.id)),
-            scope.error&&_jsx("p",{role:"alert",children:scope.error})
+            scope.error&&!restartBlocked&&_jsx("p",{role:"alert",children:scope.error})
         ]})
     });
 }

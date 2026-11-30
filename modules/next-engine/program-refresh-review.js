@@ -6,6 +6,7 @@ import { effectiveRefreshRequest, generateNextProgramForShell } from './app-shel
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
 import { auditProgram } from './arbiter.js';
+import { phasePolicyFor } from './phase-policy.js';
 import { createTrainingSetEvents } from './events.js';
 import { deriveMuscleLedger } from './ledgers.js';
 import { analyzeShellHistoryForNextEngine, validIssuedRoster } from './workout-history-adapter.js';
@@ -458,6 +459,83 @@ function assertCompatibleRefreshRequest(source,candidate,{checkSchedule=true}={}
 // and re-audit the actual candidate on the original weekdays. No history or
 // manually authored target is transferred here: the existing review/stage
 // authorities still validate and protect those separately.
+
+const sequentialDayIntent=d=>String(d.focus??(d.type==='custom'?d.label:d.type)??'').trim().toLowerCase().replaceAll(' ','_');
+function verifiedSequentialMigration(source){
+    const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+    // An explicitly unscheduled migrated custom block owns a sequential
+    // workout order, not a weekday calendar. The migration revision proves
+    // that the original layout was unscheduled; the phase's internal session
+    // weekdays are only generation coordinates. Never persist them as a new
+    // calendar, and do not extend this exception to damaged generated plans.
+    const migration=source.layoutHistory?.find(r=>r.label==='Optimize legacy custom cycle continuation');
+    const archived=migration?.program;
+    const boundary=source.nextEngine?.legacyMeasuredHistory;
+    const sourceSessions=source.nextEngine?.program?.sessions;
+    const intent=sequentialDayIntent;
+    const sequential=source.schedule==null&&source.scheduleBase==null&&source.weekPlan==null&&
+        source.custom===true&&source.cycleIndex===0&&source.cycleId&&
+        archived?.id===source.id&&archived.cycleId===source.cycleId&&archived.schedule==null&&
+        archived.scheduleBase==null&&archived.weekPlan==null&&
+        migration?.cycleRevision?.before?.id===source.cycleId&&migration.cycleRevision.after?.id===source.cycleId&&
+        boundary?.programId===source.id&&boundary.schemaVersion===1&&Array.isArray(boundary.occurrences)&&
+        Array.isArray(source.days)&&Array.isArray(archived.days)&&Array.isArray(sourceSessions)&&
+        source.days.length===archived.days.length&&source.days.length===sourceSessions.length&&
+        new Set(source.days.map(d=>d.id)).size===source.days.length&&
+        new Set(sourceSessions.map(s=>s.day)).size===source.days.length&&
+        source.days.every((d,i)=>d.id===archived.days[i].id&&intent(d)===intent(archived.days[i])&&
+            intent(d)===sourceSessions[i].intent&&weekdays.includes(sourceSessions[i].day))&&
+        sameRefreshValue(sourceSessions.map(s=>s.day).sort(),(source.nextEngine?.request?.schedule?.days??[]).map(d=>d.day).sort());
+
+    return sequential?migration:null;
+}
+
+// Same historical-local quality policy as the initial protected migration.
+// Only unchanged, already issued sessions may account for these findings;
+// all critical, global dose/recovery and unissued session findings still block.
+export const legacyLocalQualityCodes=new Set([
+    'COACH_LOCAL_PREFATIGUE_BEFORE_COMPOUND','COACH_STRENGTH_AFTER_HYPERTROPHY',
+    'COACH_REDUNDANT_SEMANTIC_OVERLAP','COACH_REDUNDANT_ACCESSORY_FAMILY',
+    'COACH_REDUNDANT_COMPOUND_OVERLAP']);
+export function auditLegacyPartialWeek(program,snap,request,protectedDays,authoredFinisherDays){
+    const audit=auditProgram({...program.nextEngine.program,sessions:snap.sessions,events:snap.events,
+        muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true,authoredFinisherDays});
+    const historicalSessions=snap.sessions.filter(s=>protectedDays.has(s.shellDayId));
+    const historicalIds=new Set(historicalSessions.map(s=>s.id));
+    const techniqueCount=sessions=>sessions.reduce((n,s)=>n+s.exercises.filter(e=>e.advancedTechnique).length,0);
+    const historicalTechniques=techniqueCount(historicalSessions);
+    const futureTechniques=techniqueCount(snap.sessions)-historicalTechniques;
+    const historical=[],blocking=[];
+    for(const f of audit.findings.filter(f=>f.severity==='major'||f.severity==='critical')){
+        const immutable=f.severity==='major'&&(
+            legacyLocalQualityCodes.has(f.code)&&historicalIds.has(f.sessionId)||
+            f.code==='ADVANCED_TECHNIQUE_BUDGET'&&futureTechniques===0&&
+                historicalTechniques>phasePolicyFor(program.nextEngine.program.phase).advancedTechniqueBudget);
+        (immutable?historical:blocking).push(f);
+    }
+    return {snap,blocking,historical};
+}
+function refreshWeekBlocking(source,candidate,snap,request,week,issuance,legacyExercises){
+    const migration=verifiedSequentialMigration(source);
+    if(!migration){
+        return auditProgram({...candidate.nextEngine.program,sessions:snap.sessions,events:snap.events,
+            muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).findings
+            .filter(f=>f.severity==='major'||f.severity==='critical');
+    }
+    const prior=reviewWeek(source,week,legacyExercises);
+    const after=reviewWeek(candidate,week,legacyExercises);
+    const protectedDays=new Set([...protectedDayIds(issuance,week)].filter(id=>{
+        const a=prior.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
+        const b=after.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
+        return a&&b&&same(executableDay(a),executableDay(b));
+    }));
+    // The archive, not the generated candidate, owns the finisher exception.
+    // The arbiter still verifies the actual pair and its semantic economy.
+    const authoredFinisherDays=new Set(migration.program.days.filter(d=>
+        d.exercises.includes('hammer')&&d.exercises.at(-1)==='reverse-curl').map(d=>d.id));
+    return auditLegacyPartialWeek(candidate,snap,request,protectedDays,authoredFinisherDays).blocking;
+}
+
 export function alignRefreshCandidateCalendar(source,candidate){
     if(sameRefreshValue(source.schedule??null,candidate.schedule??null))return candidate;
     const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
@@ -478,29 +556,9 @@ export function alignRefreshCandidateCalendar(source,candidate){
             refuse('The saved training-day mapping cannot be verified.');
         return assigned;
     };
-    // An explicitly unscheduled migrated custom block owns a sequential
-    // workout order, not a weekday calendar. The migration revision proves
-    // that the original layout was unscheduled; the phase's internal session
-    // weekdays are only generation coordinates. Never persist them as a new
-    // calendar, and do not extend this exception to damaged generated plans.
-    const migration=source.layoutHistory?.find(r=>r.label==='Optimize legacy custom cycle continuation');
-    const archived=migration?.program;
-    const boundary=source.nextEngine?.legacyMeasuredHistory;
+    const sequential=!!verifiedSequentialMigration(source);
     const sourceSessions=source.nextEngine?.program?.sessions;
-    const intent=d=>String(d.focus??(d.type==='custom'?d.label:d.type)??'').trim().toLowerCase().replaceAll(' ','_');
-    const sequential=source.schedule==null&&source.scheduleBase==null&&source.weekPlan==null&&
-        source.custom===true&&source.cycleIndex===0&&source.cycleId&&
-        archived?.id===source.id&&archived.cycleId===source.cycleId&&archived.schedule==null&&
-        archived.scheduleBase==null&&archived.weekPlan==null&&
-        migration?.cycleRevision?.before?.id===source.cycleId&&migration.cycleRevision.after?.id===source.cycleId&&
-        boundary?.programId===source.id&&boundary.schemaVersion===1&&Array.isArray(boundary.occurrences)&&
-        Array.isArray(source.days)&&Array.isArray(archived.days)&&Array.isArray(sourceSessions)&&
-        source.days.length===archived.days.length&&source.days.length===sourceSessions.length&&
-        new Set(source.days.map(d=>d.id)).size===source.days.length&&
-        new Set(sourceSessions.map(s=>s.day)).size===source.days.length&&
-        source.days.every((d,i)=>d.id===archived.days[i].id&&intent(d)===intent(archived.days[i])&&
-            intent(d)===sourceSessions[i].intent&&weekdays.includes(sourceSessions[i].day))&&
-        sameRefreshValue(sourceSessions.map(s=>s.day).sort(),source.nextEngine.request.schedule.days.map(d=>d.day).sort());
+    const intent=sequentialDayIntent;
     const beforeAssignments=sequential?source.days.map((d,i)=>[String(weekdays.indexOf(sourceSessions[i].day)),d.id]):assignments(source);
     const afterAssignments=assignments(candidate);
     const assignedKeys=entries=>entries.map(([key])=>key).sort();
@@ -688,9 +746,9 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         const snap = captureShellVolumeSnapshot(protectedCandidate, week, legacyExercises);
         if (!snap || snap.missing || snap.sessions.some(s => s.estimatedMinutes > s.maxMinutes))
             refuse('The refreshed week cannot satisfy the current session capacity.');
-        const audit = auditProgram({...protectedCandidate.nextEngine.program, sessions:snap.sessions,
-            events:snap.events, muscleLedger:snap.muscleLedger}, request, {skipRecoveryRealization:true});
-        if (audit.result !== 'pass') refuse('The protected refresh could not pass the training audit for week ' + week + '.');
+        const blocking=refreshWeekBlocking(source,protectedCandidate,snap,request,week,issuance,legacyExercises);
+        if(blocking.length)refuse('The protected refresh could not pass the training audit for week '+week+
+            ': '+blocking.map(f=>f.code+' — '+f.message).join('; ')+'.');
         weeks.push(review);
     }
     if(seen.size!==selected.size)refuse('A selected exercise no longer belongs to the remaining workouts. Review again.');
@@ -846,8 +904,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
             refuse('The staged revision differs from the reviewed executable week.');
         const snap = captureShellVolumeSnapshot(staged,week,legacyExercises);
         if (!snap || snap.missing || snap.sessions.some(s=>s.estimatedMinutes>s.maxMinutes) ||
-            auditProgram({...staged.nextEngine.program,sessions:snap.sessions,events:snap.events,
-                muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
+            refreshWeekBlocking(source,staged,snap,request,week,issuance,legacyExercises).length)
             refuse('The staged revision no longer passes the source program training audit.');
     }
     // Check the actual earlier-week projections, not only copied raw cells.

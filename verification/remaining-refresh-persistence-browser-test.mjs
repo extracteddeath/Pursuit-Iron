@@ -771,8 +771,8 @@ try{
  // Production mobile journey for the anonymized legacy first-block cycle.
  // Use the same fixture as the source contract, and the real generation,
  // review, persistence and earlier-layout UI rather than an injected result.
- const {defectiveLegacyCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
- const legacyFixture=defectiveLegacyCycleFixture();
+ const {defectiveLegacyCycleFixture,contractedForecastFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+ const legacyFixture=contractedForecastFixture(defectiveLegacyCycleFixture());
  const legacyId=legacyFixture.source.id;
  const legacyCycleContext=await browser.createBrowserContext();
  page=await legacyCycleContext.newPage();
@@ -848,6 +848,20 @@ try{
  assert.equal(legacyAfter.cycles[0].blockMeta[0].weeks,10);
  assert.equal(legacyAfter.cycles[0].nextEngineCycle.plannedBlocks[0].weeks,10);
  assert.equal(legacyMigrated.nextEngine.legacyMeasuredHistory.occurrences.length,41);
+ const {assertForecastPredecessorContinuity}=await import('../modules/next-engine/cycle-runtime-adapter.js');
+ let previousForecast=legacyMigrated;
+ for(const id of legacyAfter.cycles[0].blockIds.slice(1)){
+     const repaired=legacyAfter.saved.find(p=>p.id===id),old=legacyBefore.saved.find(p=>p.id===id);
+     const volumes=assertForecastPredecessorContinuity(previousForecast,repaired,EXERCISES);
+     assert.equal(volumes.length,repaired.config.weeks);
+     if(repaired.nextEngine.program.phase==='strength_accumulation'){
+         const contracted=old.days.find(d=>d.exercises.length===2&&/push/i.test(d.label))??old.days.find(d=>d.exercises.length===2);
+         assert.ok(contracted);
+         assert.ok(repaired.days.find(d=>d.id===contracted.id).exercises.length>=3);
+     }
+     console.log('MOBILE_FORECAST_REPAIR '+JSON.stringify({phase:repaired.nextEngine.program.phase,volumes,days:repaired.days.map(d=>[d.label,d.exercises.length])}));
+     previousForecast=repaired;
+ }
  const upper=legacyFixture.source.days[0],pull=legacyFixture.source.days[3];
  assert.deepEqual(shellDayForWeek(legacyMigrated,upper,9).exercises,upper.exercises);
  const repairedPull=shellDayForWeek(legacyMigrated,pull,9);
@@ -1003,6 +1017,9 @@ try{
      return ids.every(id=>saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion==='0.65.10');
  },{timeout:120000},[rotated.source.id,standalone.id]);
  const rotatedAfter=await store();
+ const orderedBlocks=rotatedAfter.cycles[0].blockIds.map(id=>rotatedAfter.saved.find(p=>p.id===id));
+ for(let i=1;i<orderedBlocks.length;i++)assertForecastPredecessorContinuity(orderedBlocks[i-1],orderedBlocks[i],EXERCISES);
+
  assert.deepEqual(rotatedAfter.cycles,rotatedBefore.cycles);
  assert.deepEqual(rotatedAfter.history,rotatedBefore.history);
  assert.deepEqual(rotatedAfter.perf,rotatedBefore.perf);

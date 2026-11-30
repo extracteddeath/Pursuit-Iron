@@ -80,7 +80,7 @@ export function legacyCustomCycleFixture(){
 // the reported classes of overlap. All identifiers, history and loads are
 // manufactured. The public exercise names are selected to exercise the
 // specific coach guardrails, not to certify a clean generated shell.
-export function defectiveLegacyCycleFixture(){
+export function defectiveLegacyCycleFixture({sekufitShape=false}={}){
     const phase='hypertrophy_accumulation',seed=265265;
     const cfg={...config,name:'Synthetic defective custom cycle',experience:'intermediate',
         goal:'both',split:'ulppl',days:5,weeks:10,session:'s90',deload:true,
@@ -93,7 +93,8 @@ export function defectiveLegacyCycleFixture(){
     const candidate=generateNextProgramForShell({config:cfg,migrationPhase:phase,
         legacyExercises:EXERCISES,seed,makeId:ids('defect-candidate')}).program;
     const generated=generateNextCycleForShell({config:{...cfg,deload:false},templateId:'custom',
-        blocks:[{phase,weeks:6},{phase:'strength_accumulation',weeks:4},{phase:'peak',weeks:2}],
+        blocks:sekufitShape?[{phase,weeks:6},{phase:'strength_accumulation',weeks:5,split:'pplul',days:5},{phase:'peak',weeks:3,split:'full_body'}]:
+            [{phase,weeks:6},{phase:'strength_accumulation',weeks:4},{phase:'peak',weeks:2}],
         adaptBetweenBlocks:true,adaptTrainingSplit:false,legacyExercises:EXERCISES,seed,makeId:ids('defect-owner')});
     // Deliberately put an isolation curl before a compound row; keep two
     // lateral-raise variants on the same day and two brachialis-biased curls
@@ -141,7 +142,17 @@ export function defectiveLegacyCycleFixture(){
     owner.blockMeta[0]={...owner.blockMeta[0],id:source.id,phase,weeks:6,preview:false,legacyCurrent:true};
     owner.nextEngineCycle.legacyFirstBlock=true;
     owner.nextEngineCycle.legacyFirstBlockId=source.id;
-    const future=generated.blocks.slice(1).map(p=>({...p,programmingRefresh:{targetVersion:'0.0.1',firstWeek:1,scope:'remaining'}}));
+    // The saved athlete chose adaptive topology, not explicit per-phase
+    // overrides. Manufacture the old realized split via explicit generation
+    // above, then model the saved adaptive roadmap and old version here.
+    if(sekufitShape){
+        owner.templateId='powerbuilding';
+        owner.adaptTrainingSplit=true;
+        owner.nextEngineCycle.templateId='powerbuilding';
+        owner.nextEngineCycle.adaptTrainingSplit=true;
+        owner.nextEngineCycle.plannedBlocks=owner.nextEngineCycle.plannedBlocks.map(({split,days,...spec})=>spec);
+    }
+    const future=generated.blocks.slice(1).map(p=>({...p,...(sekufitShape?{engineSourceVersion:'0.65.10'}:{}),programmingRefresh:{targetVersion:'0.0.1',firstWeek:1,scope:'remaining'}}));
     assert.equal(history.length,41);assert.equal(nextSessionCursor(source,history).weekIndex,9);
     return {source,owner,future,history,candidate};
 }

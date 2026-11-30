@@ -333,6 +333,33 @@ export function normalizeRequest(request) {
     // equipment feasibility or accidentally turn an explicit request into a different goal.
     normalizedBase.goal.liftPriorities = request.goal?.explicitStrengthSelection === true || Object.keys(liftPrioritiesInput).length
         ? liftPrioritiesInput : inferredLiftPriorities(normalizedBase);
+    // An exact pressing preference is athlete intent, not a random-seed hint.
+    // Reject incompatible input once, before capacity search, and keep the
+    // policy-owned exclusion provenance separate from independent bans.
+    const selectedPress=normalizedBase.preferences.preferredPressingExercise;
+    if(selectedPress!==undefined && selectedPress!==null){
+        if(!['barbell_ohp','inc-bb-bench','barbell_bench'].includes(selectedPress))
+            throw new Error('Unsupported pressing preference. Choose overhead press, incline bench or flat bench.');
+        const def=EXERCISE_MAP.get(selectedPress);
+        const eligibleDays=normalizedBase.schedule.days.filter(day=>
+            (!def.flags.barbell||(day.maxBarbellMovements??normalizedBase.restrictions.maxBarbellMovementsPerDay)>0)&&
+            exerciseEligibleForRequest(def,{...normalizedBase,schedule:{days:[day]}}));
+        if(!eligibleDays.length)
+            throw new Error(def.name+' cannot be performed on any selected training day with your equipment, barbell limit or exercise exclusions. Change your pressing preference or constraints.');
+        if(selectedPress!=='barbell_ohp'&&(
+            (normalizedBase.goal.liftPriorities.overhead_press&&normalizedBase.goal.liftPriorities.overhead_press!=='maintenance')||
+            normalizedBase.goal.liftFrequency.overhead_press))
+            throw new Error('The selected bench replacement conflicts with an overhead press strength target. Choose one pressing direction.');
+    }
+    const policyAvoided=normalizedBase.preferences.pressingAvoidedExercises;
+    if(policyAvoided!==undefined){
+        const ids=stringList(policyAvoided,'Pressing-policy exclusions');
+        if((ids.length&&(!selectedPress||selectedPress==='barbell_ohp'))||ids.some(id=>{
+            const def=EXERCISE_MAP.get(id);
+            return !avoidedExercises.includes(id)||def?.movementFamily!=='vertical_press'||!def.flags.compound;
+        }))throw new Error('Pressing-policy exclusions must be verified compound overhead presses in the saved avoidance list.');
+        normalizedBase.preferences.pressingAvoidedExercises=[...new Set(ids)];
+    }
     return normalizedBase;
 }
 export function createMusclePrescriptions(request, phase = initialPhaseForGoal(request.goal.type)) {

@@ -24,7 +24,7 @@ import { PinnedNoteEditor, SetupFieldsDisplay } from './exercise-notes.js';
 import { VolumeBars, VolumeRampTable } from './program-volume-surfaces.js';
 import { WeeklyScheduleSheet } from './program-schedule-sheet.js';
 import { buildOptimizationScope, buildFreshCycleRestartScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, CycleTransitionSummary, ProgrammingOptimizationReview } from './program-review-surfaces.js';
-import { AutoCoachRoundPreferences, CycleFutureSplitChoices, SecondPressingChoice, CoachingActionEvidence, coachingStrategyRows } from './auto-coach-surfaces.js';
+import { AutoCoachRoundPreferences, CycleFutureSplitChoices, SecondPressingChoice, PressingPreferenceChoice, CycleAdaptExerciseChoice, CoachingActionEvidence, coachingStrategyRows } from './auto-coach-surfaces.js';
 import { sessionLoadText, sessionTargetsText, PlanChangeBanner, HomeSessionOutline, SessionGamePlan, PlanChangesDialog } from './plan-session-surfaces.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { HomeWeekStrip, HomeRecapCard as WeeklyRecapCard } from './home-week.js';
@@ -95,7 +95,7 @@ import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
 import { programmingUpgradeAvailable, programmingReviewAvailable as canUpgrade, cycleProgrammingReviewAvailable as canUpgradeCycle, programmingReviewLibrary, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy, prepareOptimizationScopeReview, verifyOptimizationScopeForecasts, retentionForCycle, stageFreshCycleRestart } from './program-review.js';
-const __APP_VERSION__='4.0.0'; const __BUILD__='1078';
+const __APP_VERSION__='4.0.0'; const __BUILD__='1079';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
 import { createPortal } from "../vendor/react-dom.js";
@@ -5647,7 +5647,8 @@ function WizardReviewPane({ config, cycleMode, modeChosen, selectedCycle, cycleA
             ["Phase exercise changes", cycleAdapt ? "Allowed" : "Keep core lifts"],
             ["Training split changes", cycleAdaptSplit ? "Goal-optimized" : "Manual only"]);
     }
-    if (goal !== "hypertrophy" && config.strengthPreferences) rows.push(["Strength lifts",Object.entries(config.strengthPreferences).filter(([,r])=>r.priority!=="excluded").map(([id,r])=>`${({bench_press:"Bench Press",back_squat:"Back Squat",deadlift:"Deadlift",overhead_press:"Overhead Press"})[id]||id}${r.frequency?` · ${r.frequency}×/wk`:""}${r.secondaryExerciseId?` · ${NEXT_EXERCISE_MAP.get(r.secondaryExerciseId)?.name||"Selected variation"}`:""}`).join(", ")||"None selected"]);
+    if (config.pressingPreference) rows.push(["Pressing preference", ({barbell_ohp:"Overhead press", "inc-bb-bench":"Incline bench", barbell_bench:"Flat bench"})[config.pressingPreference] || "Coach selects"]);
+    if (config.strengthPreferences) rows.push(["Strength lifts",Object.entries(config.strengthPreferences).filter(([,r])=>r.priority!=="excluded").map(([id,r])=>`${({bench_press:"Bench Press",back_squat:"Back Squat",deadlift:"Deadlift",overhead_press:"Overhead Press"})[id]||id}${r.frequency?` · ${r.frequency}×/wk`:""}${r.secondaryExerciseId?` · ${NEXT_EXERCISE_MAP.get(r.secondaryExerciseId)?.name||"Selected variation"}`:""}`).join(", ")||"None selected"]);
     if (focus) rows.push(["Emphasize", focus]);
     if (reduced) rows.push(["Reduce", reduced]);
     return (_jsxs("aside", { className: "wpb-wizard-review", "data-expanded": expanded, "aria-label": "Live training setup summary",
@@ -5771,7 +5772,8 @@ function Wizard({ buildTask = null, onCancelBuild, initialEquipment, initialExpe
         ? ["cycletype", "goal", ...CYCLE_STEP_KEYS.slice(1)]
         : CYCLE_STEP_KEYS;
     const formatSteps = cycleMode ? cycleStepKeys : STEP_KEYS;
-    const trainingSteps = effectiveGoal === "hypertrophy" ? formatSteps
+    const hasStrengthPhases = cycleMode && (selectedCycle?.blocks || []).some(b => ["strength_accumulation","mixed_accumulation","intensification","peak"].includes(b.phase));
+    const trainingSteps = effectiveGoal === "hypertrophy" && !hasStrengthPhases ? formatSteps
         : formatSteps.flatMap(k => k === "days" ? [k, "strengthPreferences"] : [k]);
     const STEPS = (allowModeChoice && !choseMode)
         ? ["mode"]
@@ -5958,7 +5960,7 @@ function Wizard({ buildTask = null, onCancelBuild, initialEquipment, initialExpe
         // A name is a label, not a training answer: one left blank becomes "Upper/Lower · 4 days".
         if (!String(final.name || "").trim())
             final.name = `${autoCoach ? "Auto Coach" : SPLITS[final.split]?.name || "My"} · ${final.days} ${Number(final.days) === 1 ? "day" : "days"}${cycleMode ? " cycle" : ""}`;
-        if (effectiveGoal === "hypertrophy") delete final.strengthPreferences;
+        if (effectiveGoal === "hypertrophy" && !hasStrengthPhases) delete final.strengthPreferences;
         if (cycleMode) {
             final.progression = "auto";
             final.cycleTemplate = cycleTemplate;
@@ -6201,6 +6203,9 @@ function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, com
     if (stepKey === "cycletype") {
         return (_jsxs(_Fragment, { children: [
             _jsx(Heading, { sub: "Each phase is planned around its goal, then later blocks can adapt from the workouts you actually complete.", children: "Which cycle do you want to run?" }),
+            _jsx("h3", { children: "How should later phases adapt?" }),
+            cycleTemplate !== "auto_coach" && _jsx(CycleAdaptExerciseChoice,{enabled:cycleAdapt,onChange:setCycleAdapt,Check}),
+            _jsx(CycleAdaptSplitChoice, { enabled: cycleAdaptSplit, onChange: setCycleAdaptSplit }),
             _jsx("div", { className: "wpb-ui-stack wpb-wizard-cycle-choices", children: cycleChoices.map(t => {
                 const on = t.id === cycleTemplate;
                 const wk = t.blocks.reduce((a, b) => a + b.weeks, 0);
@@ -6218,17 +6223,7 @@ function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, com
                     ] }, t.id));
             }) }),
             cycleTemplate === "custom" && _jsx(CustomCycleComposer, { blocks: customCycleBlocks, onChange: setCustomCycleBlocks, baseDays: config.days, baseSplit: config.split }),
-            cycleTemplate !== "auto_coach" && _jsxs("button", { type: "button", onClick: () => setCycleAdapt(v => !v), role: "checkbox",
-                "aria-checked": cycleAdapt, "aria-label": "Adapt exercises to each phase",
-                className: "pressable wpb-ui-card wpb-wizard-cycle-adapt", children: [
-                    _jsx("div", { className: "wpb-wizard-cycle-check", "aria-hidden": true,
-                        children: cycleAdapt && _jsx(Check, { size: 13 }) }),
-                    _jsxs("div", { className: "wpb-wizard-mode-copy", children: [
-                        _jsx("div", { className: "wpb-wizard-mode-title", children: "Adapt exercises to each phase" }),
-                        _jsx("div", { className: "wpb-wizard-mode-sub", children: "Real block history may change compatible exercises at the next phase while protecting successful lifts. Turn this off to preserve the exercise skeleton unless you explicitly change a block's weekly split, training days or priority lift." })
-                    ] })
-                ] }),
-            _jsx(CycleAdaptSplitChoice, { enabled: cycleAdaptSplit, onChange: setCycleAdaptSplit })
+
         ] }));
     }
     if (stepKey === "name") {
@@ -6242,7 +6237,7 @@ function StepBody({ stepKey, config, set, buildable = {}, autoLength = null, com
         return (_jsxs(_Fragment, { children: [_jsx(Heading, { sub: "Drives rep ranges, set counts and progression.", children: "What's your main goal?" }), _jsx(Col, { children: Object.entries(GOALS).map(([k, v]) => (_jsx(OptionCard, { icon: v.icon, label: v.label, sub: v.sub, selected: config.goal === k, onClick: () => set({ goal: k }) }, k))) })] }));
     }
     if (stepKey === "approach") {
-        return (_jsxs(_Fragment, { children: [_jsx(Heading, { sub: "How much volume per exercise. Both build muscle \u2014 pick what fits your recovery and time.", children: "Training approach" }), _jsxs(Col, { children: [_jsx(OptionCard, { icon: Layers, label: "Standard volume", sub: "Balanced weekly volume and recovery. The best default for most lifters.", selected: (config.volumeApproach || "standard") === "standard", onClick: () => set({ volumeApproach: "standard" }) }), _jsx(OptionCard, { icon: Flame, label: "Minimalist \u00B7 high intensity", sub: "Fewer hard sets taken closer to failure. Faster sessions with less total volume.", selected: config.volumeApproach === "minimalist", onClick: () => set({ volumeApproach: "minimalist" }) })] })] }));
+        return (_jsxs(_Fragment, { children: [_jsx(Heading, { sub: "How much volume per exercise. Both build muscle \u2014 pick what fits your recovery and time.", children: "Training approach" }), _jsxs(Col, { children: [_jsx(OptionCard, { icon: Layers, label: "Standard volume", sub: "Balanced weekly volume and recovery. The best default for most lifters.", selected: (config.volumeApproach || "standard") === "standard", onClick: () => set({ volumeApproach: "standard" }) }), _jsx(OptionCard, { icon: Flame, label: "Minimalist \u00B7 high intensity", sub: "Fewer hard sets taken closer to failure. Faster sessions with less total volume.", selected: config.volumeApproach === "minimalist", onClick: () => set({ volumeApproach: "minimalist" }) })] }), _jsx(PressingPreferenceChoice,{value:config.pressingPreference,set})] }));
     }
     if (stepKey === "days") {
         return (_jsxs(_Fragment, { children: [_jsx(Heading, { sub: "Only splits that fit this frequency are shown.", children: "How many days per week?" }), _jsx(Col, { children: [2, 3, 4, 5, 6].map(d => (_jsx(OptionCard, { icon: Calendar, label: `${d} days / week`, sub: `${Object.values(SPLITS).filter(s => s.days.includes(d)).length} compatible splits`, selected: config.days === d, onClick: () => set({ days: d }) }, d))) })] }));

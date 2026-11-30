@@ -1825,3 +1825,74 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(phaseSessionUnderfill(sparse,{preferences:{volumeApproach:'balanced'}},'strength_accumulation'),2);
     assert.equal(phaseSessionUnderfill(sparse,{preferences:{volumeApproach:'minimalist'}},'peak'),0);
 }
+
+
+// SekuFit-shaped sequential journey: preserve the actual old entry shape,
+ // repair the whole mixed-split roadmap in place, then create a distinct
+ // optimized copy from Week 1. No athlete backup data is stored in this test.
+{
+    const {defectiveLegacyCycleFixture,contractedForecastFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+    const {reviewLinkedLegacyOptimization,generateFreshCycleRestartCandidate,reviewFreshCycleRestart,stageFreshCycleRestart}=await import('../modules/program-review.js');
+    const {generateForecastRefreshForShell,assertForecastPredecessorContinuity,convertProgramToNextCycleForShell}=await import('../modules/next-engine/cycle-runtime-adapter.js');
+    const {reviewCompatibleProgramOptimization}=await import('../modules/next-engine/program-refresh-review.js');
+    const {captureShellVolumeSnapshot,nextSessionCursor}=await import('../modules/engine-api.js');
+    const {source,owner,future,history,candidate}=contractedForecastFixture(defectiveLegacyCycleFixture({sekufitShape:true}));
+    const context={saved:[source,...future],cycles:[owner],history,drafts:{},inProgress:false};
+    const before=JSON.stringify(context);
+    assert.equal(source.config.days,1);
+    assert.equal(source.days.length,5);
+    assert.equal(source.schedule,undefined);
+    assert.equal(history.length,41);
+    assert.deepEqual(future.map(p=>[p.config.split,p.config.weeks]),[['pplul',5],['full_body',3]]);
+    const migration=reviewLinkedLegacyOptimization(source,candidate,context);
+    const cycle=migration.cycleCandidate;
+    const optimized=[migration.candidate];
+    assert.equal(optimized[0].id,source.id);
+    assert.equal(optimized[0].config.weeks,10);
+    assert.equal(nextSessionCursor(optimized[0],history).weekIndex,9);
+    for(const forecast of future){
+        const previous=optimized.at(-1);
+        const generated=generateForecastRefreshForShell({refreshSource:forecast,forecastPredecessor:previous,
+            legacyExercises:EXERCISES,seed:forecast.seed,makeId:ids('sekufit-forecast-'+forecast.id)}).program;
+        const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle,futurePreview:true};
+        const {staged}=reviewCompatibleProgramOptimization({source:forecast,candidate:generated,firstWeek:1,
+            history,issuance,legacyExercises:EXERCISES,retainedExerciseKeys:[]});
+        assert.equal(staged.id,forecast.id);
+        assert.deepEqual(staged.schedule,forecast.schedule);
+        assert.equal(staged.config.split,forecast.config.split);
+        assert.equal(staged.config.weeks,forecast.config.weeks);
+        assertForecastPredecessorContinuity(previous,staged,EXERCISES);
+        optimized.push(staged);
+    }
+    const copyContext={...context,saved:optimized,cycles:[cycle]};
+    const optimizedBefore=JSON.stringify(copyContext);
+    const runGeneration=async(op,input)=>{
+        if(op==='program')return generateNextProgramForShell(input);
+        if(op==='convert_cycle')return convertProgramToNextCycleForShell(input);
+        throw new Error('Unexpected SekuFit restart generation operation: '+op);
+    };
+    const retained={[source.id]:[JSON.stringify([source.days[0].id,'seated-db-lat-raise'])]};
+    const built=await generateFreshCycleRestartCandidate(cycle,copyContext,EXERCISES,retained,runGeneration,[],ids('sekufit-week-one'));
+    const review=reviewFreshCycleRestart(cycle,built,copyContext,EXERCISES,retained);
+    const restarted=stageFreshCycleRestart(review,cycle,copyContext,EXERCISES,retained);
+    assert.equal(restarted.cycle.activeBlock,0);
+    assert.equal(restarted.cycle.startedAt,null);
+    assert.notEqual(restarted.cycle.id,cycle.id);
+    assert.deepEqual(restarted.blocks.map(p=>p.config.weeks),[10,5,3]);
+    assert.deepEqual(restarted.blocks.slice(1).map(p=>p.config.split),['pplul','full_body']);
+    assert.equal(nextSessionCursor(restarted.blocks[0],history).weekIndex,1);
+    for(const [i,p] of restarted.blocks.entries()){
+        assert.equal(p.cycleId,restarted.cycle.id);
+        assert.equal(p.optimizedCopyOf.sourceId,optimized[i].id);
+        assert.ok(!cycle.blockIds.includes(p.id));
+        assert.ok(!p.layoutHistory&&!p.nextEngine.legacyMeasuredHistory);
+        for(let w=1;w<=p.config.weeks;w++){
+            const snap=captureShellVolumeSnapshot(p,w,EXERCISES);
+            assert.ok(snap&&!snap.missing);
+            assert.ok(snap.sessions.every(d=>d.estimatedMinutes<=d.maxMinutes));
+        }
+    }
+    assert.equal(JSON.stringify(context),before);
+    assert.equal(JSON.stringify(copyContext),optimizedBefore);
+    console.log('PASS SekuFit-shaped 10/5/3 mixed-split cycle: protected Optimize followed by separate audited Week 1 restart');
+}

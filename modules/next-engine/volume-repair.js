@@ -18,6 +18,7 @@ import { pruneGeneratedTechniques } from './techniques.js';
 import { avoidableExerciseOverlap } from './exercise-economy.js';
 import { INTENT_MUSCLES } from './topology.js';
 import { makePlanned } from './realizer-prescriptions.js';
+import { primaryMuscle, floorSpilloverAllowed } from './realizer-ranking.js';
 
 const EPS = .001;
 const STRENGTH = new Set(['primary_strength', 'secondary_strength', 'strength_support']);
@@ -111,7 +112,7 @@ export function captureShellVolumeSnapshot(program, week, legacyExercises = [], 
         if (projected.missing) missing = true;
         if (projected.session) sessions.push(projected.session);
     });
-    const events = createTrainingSetEvents(sessions, request.customExercises);
+    const events = createTrainingSetEvents(sessions, request.customExercises, exerciseMap);
     const muscleLedger = deriveMuscleLedger(events);
     const regions = publicMevLedger(sessions, exerciseMap);
     const volume = Object.fromEntries(Object.entries(muscleLedger).map(([m, v]) => [m === 'core' ? 'abs' : m, v.fractionalSets]));
@@ -1119,7 +1120,21 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
     const priorSessions=snapshot?.sessions??previous?.sessions??[];
     const useful=(ledger,p)=>Math.min(ledger[p.muscle].fractionalSets,p.preferred)+Math.min(ledger[p.muscle].directSets,p.directPreferred);
     const longSession=s=>s.maxMinutes>=60&&s.estimatedMinutes+8<=s.maxMinutes;
-    const intendedFor=s=>targets.filter(p=>p.priority!=='maintenance'&&p.preferred>0&&INTENT_MUSCLES[s.intent]?.includes(p.muscle));
+    // These eligibility targets and ranked catalog lists are invariant inside
+    // this repair transaction. Roster membership still changes every step.
+    const intendedByIntent=new Map();
+    const intendedFor=s=>{
+        if(!intendedByIntent.has(s.intent))intendedByIntent.set(s.intent,
+            targets.filter(p=>p.priority!=='maintenance'&&p.preferred>0&&INTENT_MUSCLES[s.intent]?.includes(p.muscle)));
+        return intendedByIntent.get(s.intent);
+    };
+    const isolationByMuscle=new Map();
+    const rankedIsolation=muscle=>{
+        if(!isolationByMuscle.has(muscle))isolationByMuscle.set(muscle,
+            context.candidatesForMuscle(muscle).filter(d=>!d.flags.compound&&d.stability>=4&&(d.muscles[muscle]?.credit??0)>=1)
+                .sort((a,b)=>a.fatigue.systemic-b.fatigue.systemic||b.stability-a.stability||a.id.localeCompare(b.id)));
+        return isolationByMuscle.get(muscle);
+    };
     // Fix the target set at the initial feasible time band so a proposal
     // cannot appear to repair dose simply by consuming the last free minutes.
     const directTargets=targets.filter(t=>t.directPreferred>0&&program.sessions.some(s=>longSession(s)&&intendedFor(s).includes(t)));
@@ -1133,6 +1148,11 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
     // Same-phase refresh supplies its own roster as evidence, not a preceding
     // training phase. In particular a continuous wave must keep its identities.
     const hasPredecessor=priorSessions.length>0&&(snapshot!=null||previous?.phase!==phase);
+    // Prefer the existing eligible work over additional setup cost in longer
+    // strength/peak sessions. The budget is a soft objective, never a reason
+    // to discard an explicit strength claim or leave required dose unmet.
+    const complexityTarget=s=>phase==='peak'?5:6;
+    const crowded=s=>s.maxMinutes>=60&&s.maxMinutes<=90&&s.exercises.length>=complexityTarget(s);
     const accumulationTargets=phase==='strength_accumulation'?targets.filter(t=>
         program.sessions.some(s=>(hasPredecessor?longSession(s):phaseSessionUnderfill([s],normalized,phase)>0)&&intendedFor(s).includes(t))):[];
     const accumulationGap=p=>accumulationTargets.reduce((n,t)=>n+Math.max(0,t.preferred-p.muscleLedger[t.muscle].fractionalSets),0);
@@ -1174,7 +1194,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                 const updated=finalizePlannedSession({...session,exercises:session.exercises.map(e=>e===row?{...e,sets:e.sets+1}:e)},normalized);
                 if(updated.estimatedMinutes>session.maxMinutes)continue;
                 const sessions=current.sessions.map((d,j)=>i===j?updated:d);
-                const events=createTrainingSetEvents(sessions,normalized.customExercises);
+                const events=createTrainingSetEvents(sessions,normalized.customExercises,context.exerciseMap);
                 const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
                 if(!shortfalls.some(p=>useful(next.muscleLedger,p)>useful(current.muscleLedger,p)+EPS)||
                     losesUsefulDose(current.muscleLedger,next.muscleLedger)||dose(sessions)>peakCap||
@@ -1184,7 +1204,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                 next.audit=auditProgram(next,normalized);
                 if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};
             }
-            const candidates=[...established,...intended.flatMap(p=>context.candidatesForMuscle(p.muscle).filter(d=>eligible(d)&&!d.flags.compound&&d.stability>=4&&(d.muscles[p.muscle]?.credit??0)>=1).sort((a,b)=>a.fatigue.systemic-b.fatigue.systemic||b.stability-a.stability||a.id.localeCompare(b.id)).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))];
+            const candidates=[...established,...intended.flatMap(p=>rankedIsolation(p.muscle).filter(eligible).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))];
             const seen=new Set();
             for(const old of candidates){
                 if(seen.has(old.exerciseId))continue;seen.add(old.exerciseId);
@@ -1197,14 +1217,61 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                     const updated=finalizePlannedSession({...session,exercises:[...exercises,addition]},normalized);
                     if(updated.estimatedMinutes>session.maxMinutes)continue;
                     const sessions=current.sessions.map((s,j)=>i===j?updated:s);
-                    const events=createTrainingSetEvents(sessions,normalized.customExercises);
+                    const events=createTrainingSetEvents(sessions,normalized.customExercises,context.exerciseMap);
                     const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
                     const gain=intended.some(p=>(def.muscles[p.muscle]?.credit??0)>=1&&useful(next.muscleLedger,p)>useful(current.muscleLedger,p)+EPS);
                     if(!gain||losesUsefulDose(current.muscleLedger,next.muscleLedger)||dose(sessions)>peakCap||deficit(next)>=baseline-EPS)continue;
-                    const score=deficit(next)*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0);
+                    const score=deficit(next)*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0)+(crowded(session)?250:0);
                     if(best&&score>=best.score)continue;
                     next.audit=auditProgram(next,normalized);
                     if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};
+                }
+            }
+        }
+        if(!best)break;
+        current=best.next;
+    }
+    // A high-focus pull day can inherit nearly the entire accessory roster
+    // while the other four workouts are sparse. Redistribute whole, unpaired
+    // isolation prescriptions before shell slot identities are materialized.
+    // Exact weekly sets and exercise IDs remain unchanged; no fabricated dose.
+    if(previous?.phase===phase)return current;
+    const targetCount=phase==='peak'?5:6;
+    const eligibleBand=s=>s.maxMinutes>=60&&s.maxMinutes<=90;
+    const excess=s=>eligibleBand(s)?Math.max(0,s.exercises.length-targetCount):0;
+    const imbalance=rows=>rows.reduce((n,s)=>n+excess(s)**2,0);
+    const preferred=new Set([...(normalized.preferences.preferredExercises??[]),normalized.preferences.preferredPressingExercise]);
+    for(let pass=0;pass<current.sessions.length&&imbalance(current.sessions)>0;pass++){
+        const before=imbalance(current.sessions), recovery=assessWeeklyRecovery(current.sessions,normalized);
+        const baselineUnderfill=phaseSessionUnderfill(current.sessions,normalized,phase), baselineLedger=JSON.stringify(current.muscleLedger);
+        let best=null;
+        for(const [i,source] of current.sessions.entries()){
+            if(!excess(source))continue;
+            for(const row of source.exercises){
+                if(row.role!=='hypertrophy_isolation'||row.advancedTechnique||row.supersetGroup||preferred.has(row.exerciseId))continue;
+                const def=context.exerciseMap.get(row.exerciseId), muscle=def&&primaryMuscle(def);
+                if(!muscle||def.flags.compound||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||context.isAvoided(def.id))continue;
+                for(const [j,destination] of current.sessions.entries()){
+                    if(i===j||!eligibleBand(destination)||destination.exercises.length>=targetCount||
+                        !context.equipmentEligible(def,destination.day)||destination.exercises.some(e=>e.exerciseId===row.exerciseId))continue;
+                    if(!INTENT_MUSCLES[destination.intent]?.includes(muscle)&&!floorSpilloverAllowed(destination.intent,muscle,normalized))continue;
+                    const chosen=destination.exercises.map(e=>({def:context.exerciseMap.get(e.exerciseId),role:e.role})).filter(e=>e.def);
+                    if(avoidableExerciseOverlap(def,row.role,chosen,{priority:normalized.goal.musclePriorities[muscle]}))continue;
+                    const from=finalizePlannedSession({...source,exercises:source.exercises.filter(e=>e!==row)},normalized);
+                    const to=finalizePlannedSession({...destination,exercises:[...destination.exercises,row]},normalized);
+                    if(from.estimatedMinutes>from.maxMinutes||to.estimatedMinutes>to.maxMinutes)continue;
+                    const sessions=current.sessions.map((s,k)=>k===i?from:k===j?to:s);
+                    const complexity=imbalance(sessions);
+                    if(complexity>=before||phaseSessionUnderfill(sessions,normalized,phase)>baselineUnderfill)continue;
+                    const events=createTrainingSetEvents(sessions,normalized.customExercises,context.exerciseMap), muscleLedger=deriveMuscleLedger(events);
+                    if(JSON.stringify(muscleLedger)!==baselineLedger)continue;
+                    const next={...current,sessions,events,muscleLedger};
+                    const after=assessWeeklyRecovery(sessions,normalized);
+                    if(after.hardCollisions>recovery.hardCollisions||after.score>recovery.score+EPS)continue;
+                    const score=complexity*10000+after.score+Math.abs(from.estimatedMinutes-to.estimatedMinutes)*.01;
+                    if(best&&score>=best.score)continue;
+                    next.audit=auditProgram(next,normalized);
+                    if(next.audit.result==='pass')best={next,score};
                 }
             }
         }

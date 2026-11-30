@@ -434,10 +434,16 @@ function assertCompatibleRefreshRequest(source,candidate,{checkSchedule=true}={}
     const sourceRequest=normalizeRequest(effectiveRefreshRequest(source));
     const proposedRequest=normalizeRequest(candidate.nextEngine.request);
     const settings=['goal','experience','days','split','session','unit','progression','progressionStyle',
-        'strengthPreferences','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload','endless'];
+        'strengthPreferences','pressingPreference','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload','endless'];
     const changes=settings.filter(key=>!sameRefreshValue(source.config?.[key],candidate.config?.[key]));
     for(const key of ['goal','equipment','customExercises','restrictions'])
         if(!sameRefreshValue(sourceRequest[key],proposedRequest[key]))changes.push(key);
+    // Compare explicit athlete intent, not optional generator preferences,
+    // which may legitimately include compatible movements from a predecessor.
+    // A refresh cannot silently remove or replace a selected pressing variant.
+    for(const key of ['preferredPressingExercise','preferredStrengthVariants'])
+        if(!sameRefreshValue(sourceRequest.preferences?.[key]??null,proposedRequest.preferences?.[key]??null))
+            changes.push(key);
     if(!sameRefreshValue(dayPolicy(sourceRequest),dayPolicy(proposedRequest)))changes.push('weekday limits or equipment');
     if(checkSchedule&&!sameRefreshValue(source.schedule??null,candidate.schedule??null))changes.push('saved weekday assignment');
     if((sourceRequest.preferences.avoidedExercises??[]).some(id=>!proposedRequest.preferences.avoidedExercises?.includes(id)))

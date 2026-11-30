@@ -651,6 +651,8 @@ export function describeRealizedCycleQuality(program, legacyExercises = [], sele
             regionalSets: Object.fromEntries(PUBLIC_MEV_REGIONS.map(region =>
                 [region, round(Math.max(0, Number(snapshot.regions[region]) || 0))])),
             underfilledExerciseSlots:phaseSessionUnderfill(snapshot.sessions,request,phase),
+            usefulTimePercent:Math.round(100*Math.min(1,snapshot.sessions.reduce((n,d)=>n+d.estimatedMinutes,0)/
+                Math.max(1,snapshot.sessions.reduce((n,d)=>n+d.maxMinutes,0)*.72))),
             overCapacityDays: snapshot.sessions.filter(day =>
                 day.estimatedMinutes > day.maxMinutes + .001).map(day => day.day)
         });
@@ -797,11 +799,7 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
             'The candidate has an incomplete or over-capacity executable week.');
     const first = realized.weeks[0], last = realized.weeks[realized.weeks.length - 1];
     const worst = summarizeStrengthWorkWeeks(realized.weeks);
-    // Evaluate the entire block; a strong first/final week must not conceal a
-    // middle-week muscle-dose or priority-lift practice regression.
-    let delta = worst.executableCoverage - quality.muscleTargetCoverage
-        + .22 * (worst.executableLiftPractice - quality.liftPracticePercent)
-        + .07 * (worst.executableWeakestPriorityLift - quality.weakestPriorityLiftPracticePercent);
+    // Score the finalized work weeks directly; do not carry the pre-repair base score into the winner.
     const preceding = priorSnapshot ?? captureShellVolumeSnapshot(previousShell,
         Math.max(1, Number(previousShell.config?.weeks ?? previousShell.weeks) || 1), legacyExercises);
     if (!preceding || preceding.missing)
@@ -822,15 +820,46 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
     const carryover = carryovers.reduce((a,b)=>b.percent<a.percent?b:a);
     const weakestFocused = Math.min(...carryovers.map(c=>c.weakestFocusedPercent));
     const weakestSupporting = Math.min(...carryovers.map(c=>c.weakestSupportingPercent));
-    delta += 15 * (carryover.percent - (quality.regionalCarryoverPercent ?? 100)) / 100
-        + 12 * (weakestFocused - (quality.weakestFocusedRegionCoveragePercent ?? 100)) / 100
-        + 5 * (weakestSupporting - (quality.weakestSupportingRegionCoveragePercent ?? 100)) / 100;
-    const baseUnderfill=phaseSessionUnderfill(next.sessions,normalized,next.phase);
     const worstUnderfill=Math.max(...realized.weeks.map(w=>w.underfilledExerciseSlots??0));
-    delta-=6*(worstUnderfill-baseUnderfill);
-    const finalScore = Math.round((quality.score + delta) * 100) / 100;
+    // The existing regional floor can saturate for two materially different
+    // programs. Also compare useful retained dose above that floor, bounded by
+    // real predecessor work and the phase ceiling. This is a ranking signal,
+    // never a required set target. Recovery-limited and minimalist athletes
+    // must not be pressured toward the ordinary high-volume preference.
+    const prescriptions=createMusclePrescriptions(normalized,next.phase);
+    const preserveProductiveDose=normalized.preferences.volumeApproach!=='minimalist'&&
+        (normalized.preferences.responseCapacityScale??1)>=.9;
+    const continuityTargets=Object.fromEntries(PUBLIC_MEV_REGIONS.map(region=>{
+        const muscle=PUBLIC_REGION_MUSCLE[region],p=prescriptions.find(t=>t.muscle===muscle);
+        const before=preceding.regions[region]??0;
+        const focused=['high','specialization','primary'].includes(p?.priority);
+        const maxUseful=(p?.upper??0)*(muscle==='back'?.5:1);
+        const limited=!preserveProductiveDose||(normalized.preferences.athleteResponse?.muscles?.[muscle]?.doseScale??1)<1;
+        return [region,limited||p?.priority==='maintenance'||before<4?0:Math.min(before*(focused?.75:.65),maxUseful)];
+    }));
+    const productiveRetention=realized.weeks.map(w=>{
+        const scores=Object.entries(continuityTargets).filter(([,t])=>t>0).map(([region,t])=>{
+            const priority=normalized.goal.musclePriorities[PUBLIC_REGION_MUSCLE[region]]??'normal';
+            const weight=({primary:3,specialization:2.6,high:1.9,normal:1})[priority]??1;
+            return [Math.min(1,(w.regionalSets[region]??0)/t),weight];
+        });
+        return {week:w.week,quality:scores.length?scores.reduce((n,[value,weight])=>n+value*weight,0)/scores.reduce((n,[,weight])=>n+weight,0):1};
+    });
+    const weakestRetention=productiveRetention.reduce((a,b)=>b.quality<a.quality?b:a);
+    // Coverage and specific lift practice remain the primary objective.
+    // A sparse but productive session should not lose six points per
+    // missing optional exercise. Use a secondary setup/variety signal and
+    // measured regional continuity instead. No base-score deltas.
+    const actualScore=worst.executableCoverage+.22*worst.executableLiftPractice+.07*(worst.executableWeakestPriorityLift-100)
+        +.03*Math.min(...realized.weeks.map(w=>w.usefulTimePercent))+(next.split.family===config.split?2:0)
+        -15*(1-carryover.percent/100)-12*(1-weakestFocused/100)-5*(1-weakestSupporting/100)
+        -.5*worstUnderfill+20*weakestRetention.quality;
+    const finalScore=Math.round(actualScore*100)/100;
     return { score: finalScore, baseScore: quality.score,
         ...worst, executableCarryover: carryover.percent, executableCarryoverWeek: carryover.week,
+        executableProductiveRetention:Math.round(weakestRetention.quality*1000)/10,
+        executableProductiveRetentionWeek:weakestRetention.week,
+        executableUnderfilledSlots:worstUnderfill,
         firstWeekSets: first.weeklySets, lastWeekSets: last.weeklySets };
 }
 function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realizedContext = null) {

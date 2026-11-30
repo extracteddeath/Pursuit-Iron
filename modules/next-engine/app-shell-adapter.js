@@ -525,11 +525,12 @@ export function generateNextProgramForShell(options) {
 
     const materialize = attempt => {
     const { request, result } = attempt;
-    // Remaining/standalone refresh uses the same productive accessory
-    // review as a newly generated Auto Coach phase. Existing source
-    // ownership is still enforced by the subsequent refresh review.
-    const next = source?.cycleId ? repairProductivePhaseCoverage(result.program,request,genOptions.blockWeeks,
-        captureShellBaseProgram(source,options.legacyExercises)) : result.program;
+    // Every fresh standalone, migration and refresh candidate receives the
+    // same productive phase review. A predecessor is optional evidence, not
+    // a prerequisite or an Auto Coach entitlement. Refresh ownership is
+    // still enforced by the subsequent protected review.
+    const next = repairProductivePhaseCoverage(result.program,request,genOptions.blockWeeks,
+        source ? captureShellBaseProgram(source,options.legacyExercises) : null);
     const legacyProgram = nextProgramToShellProgram(
         next,
         options.config,

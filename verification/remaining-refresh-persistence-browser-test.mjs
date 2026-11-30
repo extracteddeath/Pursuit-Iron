@@ -788,6 +788,57 @@ try{
          for(const owner of freshAfter.cycles)assert.deepEqual(repeated.cycles.find(c=>c.id===owner.id),owner);
          await page.reload({waitUntil:'networkidle0'});
          assert.deepEqual(stable(await store()),stable(repeated));
+         assert.notEqual(copy.name,second.name);
+         // Open the ACTUAL saved optimized copy in a separate cold mobile
+         // context. The seed changes only which plan is displayed, not any
+         // prescriptions, ownership, history or previously saved copy.
+         const copyContext=await browser.createBrowserContext();
+         const originalPage=page;
+         try{
+             page=await copyContext.newPage();
+             page.on('pageerror',e=>errors.push(e.message));
+             await page.setViewport({width,height:852,isMobile:true,hasTouch:true});
+             await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+             await page.setBypassServiceWorker(true);
+             await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+                 {...repeated,pinnedId:copy.blockIds[0]});
+             await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+             for(let round=0;round<2;round++){
+                 const before=await store();
+                 await openRestart();
+                 assert.ok((await page.$eval(dialog,el=>el.innerText)).includes(copy.name));
+                 assert.ok(await page.$eval(dialog,el=>[...el.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Review fresh cycle')),await page.$eval(dialog,el=>el.innerText));
+                 assert.doesNotMatch(await page.$eval(dialog,el=>el.innerText),/already exists/);
+                 if(round===1)await page.screenshot({path:'verification/fresh-cycle-copy-of-copy-393-phone.png'});
+                 await clickLabel('Review fresh cycle');
+                 await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Save optimized cycle')||!!document.querySelector('[role="dialog"][aria-label="Optimized cycle from Week 1"] [role="alert"]'),{timeout:120000});
+                 assert.ok(await page.$eval(dialog,el=>[...el.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Save optimized cycle')),await page.$eval(dialog,el=>el.innerText));
+                 await clickLabel('Save optimized cycle');
+                 await page.waitForFunction(n=>JSON.parse(localStorage.getItem('wpb:v1')).cycles?.length===n,{timeout:120000},before.cycles.length+1);
+                 const after=await store();
+                 const child=after.cycles.find(c=>!before.cycles.some(old=>old.id===c.id));
+                 assert.equal(child.optimizedCopyOf.sourceId,copy.id);
+                 assert.equal(child.activeBlock,0);
+                 assert.equal(child.startedAt,null);
+                 assert.equal(child.onComplete,copy.onComplete);
+                 assert.deepEqual(child.nextEngineCycle.autoCoach,copy.nextEngineCycle.autoCoach);
+                 assert.equal(child.adaptTrainingSplit,copy.adaptTrainingSplit);
+                 assert.equal(child.adaptExercises,copy.adaptExercises);
+                 assert.deepEqual(child.blockMeta.map(m=>[m.phase,m.weeks]),copy.blockMeta.map(m=>[m.phase,m.weeks]));
+                 assert.ok(!before.cycles.some(c=>c.name===child.name));
+                 assert.equal(after.pinnedId,before.pinnedId);
+                 assert.deepEqual(after.history,before.history);
+                 assert.deepEqual(after.perf,before.perf);
+                 for(const old of before.saved)assert.deepEqual(after.saved.find(p=>p.id===old.id),old);
+                 for(const old of before.cycles)assert.deepEqual(after.cycles.find(c=>c.id===old.id),old);
+                 await page.reload({waitUntil:'networkidle0'});
+                 assert.deepEqual(stable(await store()),stable(after));
+             }
+             console.log('PASS actual mobile repeat restart of an optimized Auto Coach copy with an existing child, retained coaching settings and cold reload');
+         }finally{
+             await copyContext.close();
+             page=originalPage;
+         }
      }else{
          await clickLabel('Keep current programming');
          assert.deepEqual(stable(await store()),stable(freshAfter));

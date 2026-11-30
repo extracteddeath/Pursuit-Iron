@@ -136,7 +136,9 @@ function muscleScore(ex, muscle, role, session, chosen, weeklyMovementUse, reque
     if (session.intent === 'legs' && ['leg_press', 'knee_extension', 'knee_flexion', 'hip_extension'].includes(ex.movementFamily))
         intent += .55;
     const confidencePenalty = ex.source === 'custom' && ex.metadataConfidence === 'low' ? (ex.athleteFitConfidence === 'high' ? .25 : ex.athleteFitConfidence === 'moderate' ? .4 : .65) : ex.source === 'legacy_v661' ? .35 : 0;
-    const preferredBonus = request.preferences.preferredExercises?.includes(ex.id) ? 0.9 : 0;
+    const pressingChoice = request.preferences.preferredPressingExercise;
+    const chosenPressBonus = pressingChoice === ex.id && role === 'hypertrophy_compound' && ['chest','front_delts'].includes(muscle) ? 12 : 0;
+    const preferredBonus = (request.preferences.preferredExercises?.includes(ex.id) ? 0.9 : 0) + chosenPressBonus;
     // Arm-function diversity is a scoring input, not a second volume ledger. Once direct curl/forearm
     // work is being allocated, reward the missing anatomical bias so two curl slots do not both become
     // supinated biceps variants and direct wrist work does not train only one direction.

@@ -30,7 +30,7 @@ assert.equal(phasePolicyFor('strength_accumulation').volumeMultiplier,.8,
 assert.equal(phasePolicyFor('strength_accumulation').sessionCapacityMultiplier,.78,
     'Strength still reserves longer rests and avoids one-set fragmentation');
 assert.match(read('modules/next-engine/cycle-runtime-adapter.js'),
-    /target === 'strength_accumulation' \? Math\.max\(\.9, ratio\) : ratio/);
+    /previous\.phase === 'hypertrophy_accumulation'\s*&&\s*target === 'strength_accumulation' \? Math\.max\(\.9, ratio\) :\s*forecastPeak && target==='peak' && !strength \? Math\.max\(\.8,ratio\) : ratio/);
 assert.equal(strengthEntryMinimumSets(60),42);
 assert.equal(findStrengthVolumeCliff(60,[{week:1,weeklySets:50},{week:2,weeklySets:39}]).week,2);
 assert.equal(findStrengthVolumeCliff(60,[{week:1,weeklySets:42}]),null);

@@ -1213,12 +1213,12 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
             (volumes.at(-1)<strengthEntryMinimumSets(priorSets)||forecastStrengthCoverageDeficit(prior,view.sessions)>0))
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged strength week '+week+' loses too much preceding productive dose or exercise coverage.');
     }
-    if(phase==='peak'&&['strength_accumulation','intensification'].includes(priorPhase)&&weeks>=3&&
+    if(phase==='peak'&&['strength_accumulation','intensification'].includes(priorPhase)&&weeks>=2&&
         request.preferences.volumeApproach!=='minimalist'&&priorSets>=40&&
         request.schedule.days.every(d=>d.maxMinutes>=60)){
         if(volumes[0]<Math.ceil(priorSets*.4))
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','Peak week 1 is already excessively tapered relative to the preceding strength block.');
-        if(volumes[0]>priorSets||volumes.at(-1)>volumes[0])
+        if(volumes[0]>priorSets||volumes.some((sets,i)=>i>0&&sets>volumes[i-1]))
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The peak does not reduce working sets from the preceding strength block through its final week.');
     }
     return volumes;
@@ -1276,7 +1276,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
                 const events=createTrainingSetEvents(sessions,request.customExercises);
                 const exit={...source.nextEngine.program,phase:prior.phase,engineVersion:ENGINE_VERSION,
                     sessions,events,muscleLedger:deriveMuscleLedger(events),rationale:[...prior.rationale]};
-                const retargeted=retargetStatic(exit,request,phase,spec.weeks,phase==='peak'&&spec.weeks>=3);
+                const retargeted=retargetStatic(exit,request,phase,spec.weeks,phase==='peak'&&spec.weeks>=2);
                 if(retargeted.audit.result==='pass')program=retargeted;
             }catch(error){if(!(error instanceof NextShellAdapterError))throw error;}
         }

@@ -542,6 +542,8 @@ const SPLITS = {
        in `program.pool`, so `days.length` still means "sessions per week" for its 68 readers. */
     upper_lower_alt: { name: "Upper / Lower \u00b7 Alternating", blurb: "Three sessions a week, alternating upper and lower without resetting each week \u2014 each gets three sessions per fortnight.", days: [3], rotation: 2, minSession: "s40",
         build: () => ["upper_a", "lower_a", "upper_b", "lower_b"] },
+    // Append only: program-code split indices are persistent.
+    pplul: { name: "Push·Pull·Legs·Upper·Lower", blurb: "Five-day hybrid beginning with Push, Pull and Legs, then Upper and Lower. Choose this order explicitly or let a cycle adapt with permission.", days: [5], build: () => ["push", "pull", "legs", "upper", "lower"] },
 };
 
 const SESSIONS = [

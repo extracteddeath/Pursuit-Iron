@@ -2,9 +2,9 @@
  * The B1011 family is isolated after original B1009/B1010 budgets. No new !important debt.
  */
 export const uiStyleBudget=Object.freeze({
-  // B1078: +1394 for the M3 assist-chip and Optimize review owner after retiring
-  // the superseded open-program, optimize-row and review-summary rules.
-  cssCharacters:661028,
+  // B1079: Compose M3E foundation (round buttons, tonal cards, pill groups) retired
+  // superseded outlines; total measured after the rewrite pass.
+  cssCharacters:661030,
   // Monotonic priority debt ceiling: reductions are welcome, additions are not.
   cssPriorityDeclarations:1575,
   appInlineObjects:793,
@@ -14,5 +14,5 @@ export const uiStyleBudget=Object.freeze({
   b1026CssCharacters:3836,
   b1027CssCharacters:3513,
   b1028CssCharacters:24659,
-  b1078CssCharacters:2545
+  b1078CssCharacters:2562
 });

@@ -92,7 +92,8 @@ try {
    });
    const before=await shapes();
    assert.ok(before.height>=48&&before.width>=48,'Filter has a real 48px target');
-   assert.equal(before.radius,'8px','Filter variant owns its normal shape');
+   // B1079: native MorphChip — an unselected filter chip is a full pill and squares off when selected.
+   assert.equal(before.radius,'999px','Filter variant owns its normal shape');
    assert.equal(before.layer,'0px','Decorative state layer stays inside the chip');
    assert.equal(before.pointer,'none','State layer cannot intercept input');
    assert.deepEqual(before.segment.map(x=>x.corners),[['20px','20px'],['6px','20px']],'Connected segments retain their distinct corners');

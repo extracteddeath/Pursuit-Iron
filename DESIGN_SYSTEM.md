@@ -1,5 +1,9 @@
 # Pursuit Iron design-system contract
 
+### B1079 — Compose M3 Expressive foundation (mirrors the native app)
+
+The web shell now follows the native Compose `PiTheme`: shape scale 8/16/20/28/32 (rows 20, cards 28, hero 32), every `UiAction` except connected `row` actions is Compose's round button and squares off to 12 while pressed (`--pi-shape-button`, `--pi-shape-button-pressed`), cards are tonal surfaces with no outline (depth from the surface ladder), segmented/tab groups are full pills, filter chips follow the native `MorphChip` (outlined pill, squared to 12 when selected), and Workout header/navigation/footer actions use round IconButton and pill shapes. The dense set grid is unchanged. Divider contrast is reduced to the M3 outline-variant weight. No new `!important` declarations.
+
 ### M396 — loading-tool form and calculator ownership
 
 Calculators uses the shared session dialog and existing panel gesture ref, with persistent title/Close and one native scrolling body. Shared choices/actions, semantic theme roles, relative type and adaptable grids replace its static inline geometry and paint. Only the calculated plate height remains inline. Gym loading fields share the existing gym CSS family, connected labels, raw input validation, readable units and 48px controls. Numeric preparation and unit conversion live behind engine-api; the views do not recreate training or plate calculations. The presentation guard includes both extracted views and tightens the inline budget from 2,123 to 2,084 without adding priorities.

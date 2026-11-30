@@ -87,7 +87,8 @@ async function verifyProgramSharing(browser){
           const rect=n=>{const r=n.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,height:r.height};};
           return {viewport:{width:innerWidth,height:innerHeight},css:{height:getComputedStyle(panel).height,min:getComputedStyle(panel).minHeight,max:getComputedStyle(panel).maxHeight,padding:getComputedStyle(panel).padding},panel:rect(panel),copy:rect(copy),close:rect(close),font:parseFloat(getComputedStyle(area).fontSize),
             named:el.getAttribute('aria-labelledby'),label:area.labels?.[0]?.textContent,overflow:el.scrollWidth>el.clientWidth+1,
-            copyClear:copy.contains(document.elementFromPoint(copy.getBoundingClientRect().x+10,copy.getBoundingClientRect().y+10))};
+            // B1079: Compose buttons are round, so probe the centre rather than a clipped corner.
+            copyClear:copy.contains(document.elementFromPoint(copy.getBoundingClientRect().x+copy.getBoundingClientRect().width/2,copy.getBoundingClientRect().y+copy.getBoundingClientRect().height/2))};
         });
         assert.ok(layout.panel.top>=-1&&layout.panel.bottom<=741&&!layout.overflow&&layout.font>=textSize*.8125-.1&&layout.named&&layout.label,
           'Share dialog stays bounded, named and text-scaled: '+JSON.stringify({theme,width,textSize,layout}));

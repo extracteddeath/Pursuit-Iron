@@ -2,7 +2,7 @@ import { ENGINE_VERSION } from './config.js';
 import { loadingInventoryInUnit } from './loading.js';
 import { sequenceSessionExercises } from './realizer-sequence.js';
 import { auditProgram } from './arbiter.js';
-import { SUPPORTED_SPLIT_FAMILIES, splitSupportsTrainingDays } from './topology.js';
+import { INTENT_MUSCLES, SUPPORTED_SPLIT_FAMILIES, splitSupportsTrainingDays } from './topology.js';
 import { createExerciseMap } from './exercise-db.js';
 import { createInitialCycleState, startPhase } from './cycles.js';
 import { createEngineContext, createTransactionalEvaluator, auditVector, compareCandidateQuality } from './engine-context.js';
@@ -565,8 +565,8 @@ function countSpecificLiftPractice(sessions, catalog) {
 // A late peak, a genuinely limited schedule or an intentional minimalist
 // prescription may still have fewer exercises.
 export function phaseSessionUnderfill(sessions,request,phase){
-    if(!['strength_accumulation','peak'].includes(phase)||
-        request?.preferences?.volumeApproach==='minimalist')return 0;
+    if(!['strength_accumulation','intensification','peak'].includes(phase)||
+        request?.preferences?.volumeApproach==='minimalist'||(request?.preferences?.responseCapacityScale??1)<.9)return 0;
     return sessions.reduce((n,s)=>{
         const distinct=new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
         return n+(s.maxMinutes>=60&&s.estimatedMinutes+12<=s.maxMinutes?Math.max(0,4-distinct):0);
@@ -1088,8 +1088,10 @@ function autoCoachPlan(config, round) {
 // A one-set accessory in the base plan can become two sets in a later
 // executable week. Sequence fresh Auto Coach blocks before assigning shell
 // slot identities, then audit the actual saved weeks after all dose repairs.
-function sequenceAutoCoachBlock(program, request) {
+function sequenceAutoCoachBlock(program, request, previous=null, weeks=1) {
     const normalized = normalizeRequest(request);
+    if(phaseSessionUnderfill(program.sessions,normalized,program.phase)>0&&program.audit.result==='pass')
+        program=repairAuthoredStrengthCoverage(program,normalized,{phase:program.phase,weeks},previous??program,{sessions:previous?.sessions??program.sessions},[],true,true);
     const map = createExerciseMap(normalized.customExercises);
     const sessions = program.sessions.map(s => sequenceSessionExercises(s, map));
     const events = createTrainingSetEvents(sessions, normalized.customExercises);
@@ -1163,11 +1165,12 @@ export function forecastPeakCoverageDeficit(snapshot,sessions,request){
         return n+(s.maxMinutes>=60&&old>=5?Math.max(0,4-count(s)):0);
     },0);
 }
-function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false){
+function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false,qualityCoverage=false){
     const peak=spec.phase==='peak';
     const normalized=normalizeRequest(request),context=createEngineContext(normalized);
     const policy={...phasePolicyFor(spec.phase),blockWeeks:spec.weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
     const deficit=p=>{
+        if(qualityCoverage)return phaseSessionUnderfill(p.sessions,normalized,spec.phase);
         if(peak)return forecastPeakCoverageDeficit(sourceSnapshot,p.sessions,normalized);
         if(strictForecast)return forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions,normalized);
         const count=s=>new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
@@ -1178,27 +1181,32 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         },0);
         return weekly+days;
     };
-    const covered=p=>peak?deficit(p)===0:!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
+    const covered=p=>qualityCoverage||peak?deficit(p)===0:!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
         !unexplainedStrengthExerciseCollapse(prior,p,spec,request)&&(!strictForecast||forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions,normalized)===0);
     let current=program;
-    for(let step=0;step<8&&!covered(current);step++){
+    const targets=qualityCoverage?createMusclePrescriptions(normalized,spec.phase):[];
+    for(let step=0;step<(qualityCoverage?current.sessions.length*2:8)&&!covered(current);step++){
         const baseDeficit=deficit(current),recovery=assessWeeklyRecovery(current.sessions,normalized);
         let best=null;
         for(const [i,session] of current.sessions.entries()){
             const sameIntent=prior.sessions.filter(s=>s.intent===session.intent);
             const ordinal=current.sessions.slice(0,i).filter(s=>s.intent===session.intent).length;
             const previous=(strictForecast||peak)?matchingForecastDay(sourceSnapshot.sessions,current.sessions,i):sameIntent[ordinal];
-            if(!previous)continue;
-            for(const old of previous.exercises){
+            if(qualityCoverage&&phaseSessionUnderfill([session],normalized,spec.phase)===0)continue;
+            if(!previous&&!qualityCoverage)continue;
+            const established=previous?.exercises??[];
+            const candidates=qualityCoverage?[...established,...targets.filter(p=>p.priority!=='maintenance'&&p.preferred>0&&INTENT_MUSCLES[session.intent]?.includes(p.muscle)).flatMap(p=>context.candidatesForMuscle(p.muscle).filter(d=>!d.flags.compound&&d.stability>=4&&(d.muscles[p.muscle]?.credit??0)>=1).sort((a,b)=>a.fatigue.systemic-b.fatigue.systemic||b.stability-a.stability||a.id.localeCompare(b.id)).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))]:established;
+            for(const old of candidates){
                 const def=context.exerciseMap.get(old.exerciseId);
                 if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
-                    !context.equipmentEligible(def,session.day)||session.exercises.some(e=>e.exerciseId===def.id)||
+                    !context.equipmentEligible(def,session.day)||context.isAvoided(def.id)||session.exercises.some(e=>e.exerciseId===def.id)||
+                    (qualityCoverage&&!targets.some(p=>p.priority!=='maintenance'&&INTENT_MUSCLES[session.intent]?.includes(p.muscle)&&(def.muscles[p.muscle]?.credit??0)>=1))||
                     !['hypertrophy_compound','hypertrophy_isolation'].includes(old.role)||
                     avoidableExerciseOverlap(def,old.role,session.exercises.map(e=>({def:context.exerciseMap.get(e.exerciseId),role:e.role})).filter(e=>e.def)))continue;
                 const addition=makePlanned(def,old.role,2,policy,normalized.athlete.experience);
                 // Try a small useful dose with spare time; alternatively
                 // redistribute two sets from existing non-strength work.
-                const donors=[null,...session.exercises.filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.sets>=3&&!e.advancedTechnique&&!e.supersetGroup)];
+                const donors=[null,...session.exercises.filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.sets>=(qualityCoverage?4:3)&&!e.advancedTechnique&&!e.supersetGroup)];
                 for(const donor of donors){
                     const rows=session.exercises.map(e=>e===donor?{...e,sets:e.sets-2}:e);
                     const updated=finalizePlannedSession({...session,exercises:[...rows,addition]},normalized);
@@ -1208,6 +1216,11 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
                     const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
                     next.audit=auditProgram(next,normalized);
                     if(next.audit.result!=='pass'||assessWeeklyRecovery(sessions,normalized).hardCollisions>recovery.hardCollisions)continue;
+                    if(qualityCoverage){
+                        const productive=targets.some(p=>p.priority!=='maintenance'&&INTENT_MUSCLES[session.intent]?.includes(p.muscle)&&(def.muscles[p.muscle]?.credit??0)>=1&&Math.min(next.muscleLedger[p.muscle].fractionalSets,p.preferred)>Math.min(current.muscleLedger[p.muscle].fractionalSets,p.preferred)+.001);
+                        const losesUsefulDose=targets.some(p=>Math.min(next.muscleLedger[p.muscle].fractionalSets,p.preferred)+.001<Math.min(current.muscleLedger[p.muscle].fractionalSets,p.preferred));
+                        if(!productive||losesUsefulDose)continue;
+                    }
                     const loss=deficit(next);
                     if(loss>=baseDeficit&&!covered(next))continue;
                     const score=loss*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0);
@@ -1514,7 +1527,7 @@ function generateCycleCore(options, continuation = null) {
             previousVolumeSnapshot: i === 1 && options.replaceEntryWithPreviousShell ? options.previousVolumeSnapshot : null,
             legacyExercises: options.legacyExercises } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
-        if(options.autoCoachMode && !(i===0 && adaptedEntry))next=sequenceAutoCoachBlock(next,targetRequest);
+        if(options.autoCoachMode && !(i===0 && adaptedEntry))next=sequenceAutoCoachBlock(next,targetRequest,previous,spec.weeks);
         selectedSpecs.push(selectedSpec);
         splitDecisions.push(decision);
         if (next.audit.result !== 'pass')
@@ -1830,7 +1843,7 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
     }, cycle?.nextEngineCycle?.adaptBetweenBlocks
         ? { previousShell: current, legacyExercises } : null);
     let { request, next, spec: selectedSpec, decision } = chosen;
-    if(cycle.nextEngineCycle?.autoCoach?.version===1)next=sequenceAutoCoachBlock(next,request);
+    if(cycle.nextEngineCycle?.autoCoach?.version===1)next=sequenceAutoCoachBlock(next,request,source,weeks);
     if (next.audit.result !== 'pass')
         throw new NextShellAdapterError('NEXT_CYCLE_ADAPT_REJECTED', `Pursuit Engine ${next.engineVersion} could not safely prepare ${label}.`, next.audit);
     const cfg = legacyBlockConfig(blockConfigForSpec(baseCfg, selectedSpec), target, weeks, `${cycle.name} · ${label}`);

@@ -20,8 +20,8 @@ const POLICIES = {
         hypertrophyRirShift: 1, strengthRirShift: 1, strengthRepBias: 'lower', advancedTechniqueBudget: 0, specificityBias: 1.3, sessionCapacityMultiplier: .76
     },
     peak: {
-        phase: 'peak', volumeMultiplier: .30, strengthVolumeMultiplier: .78,
-        hypertrophyRirShift: 2, strengthRirShift: -1, strengthRepBias: 'peak', advancedTechniqueBudget: 0, specificityBias: 1.65, sessionCapacityMultiplier: .42
+        phase: 'peak', volumeMultiplier: .40, strengthVolumeMultiplier: .78,
+        hypertrophyRirShift: 2, strengthRirShift: -1, strengthRepBias: 'peak', advancedTechniqueBudget: 0, specificityBias: 1.65, sessionCapacityMultiplier: .50
     },
     maintenance: {
         phase: 'maintenance', volumeMultiplier: .62, strengthVolumeMultiplier: .66,

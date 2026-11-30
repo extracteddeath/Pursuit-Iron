@@ -10,6 +10,8 @@ import {generateForecastRefreshForShell,assertForecastPredecessorContinuity} fro
 import {reviewCompatibleProgramOptimization} from '../modules/next-engine/program-refresh-review.js';
 import {cycleProgrammingReviewAvailable,programmingReviewLibrary} from '../modules/program-review.js';
 import {config,ids} from './m265-generation-fixture.mjs';
+import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
+import {normalizeRequest} from '../modules/next-engine/prescription.js';
 
 const weekSets=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
 const distinct=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,s)=>n+new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size,0);
@@ -78,3 +80,39 @@ for(const split of ['ulppl','pplul']) for(const pressingPreference of ['barbell_
     }
 }
 console.log('PASS all-phase press preference on actual fixed five-day powerbuilding cycles');
+
+/* Explicit selection cannot be discarded at a protected Optimize boundary,
+ * and infeasible preferences are reported before trying alternate seeds. */
+{
+    const cfg={...config,equipment:[...config.equipment,'inclinebench'],split:'ulppl',days:5,pressingPreference:'inc-bb-bench'};
+    const request=shellConfigToNextRequest(cfg,[],EXERCISES,7010);
+    assert.equal(normalizeRequest(request).preferences.preferredPressingExercise,'inc-bb-bench');
+    const invalid=structuredClone(request);
+    invalid.preferences.preferredPressingExercise='unknown-press';
+    assert.throws(()=>normalizeRequest(invalid),/Unsupported pressing preference/);
+    const unavailable=structuredClone(request);
+    unavailable.restrictions.maxBarbellMovementsPerDay=0;
+    assert.throws(()=>normalizeRequest(unavailable),/cannot be performed on any selected training day/);
+    const banned=structuredClone(request);
+    banned.preferences.avoidedExercises.push('inc-bb-bench');
+    assert.throws(()=>normalizeRequest(banned),/cannot be performed on any selected training day/);
+    const conflict=structuredClone(request);
+    conflict.goal.liftPriorities.overhead_press='primary';
+    assert.throws(()=>normalizeRequest(conflict),/conflicts with an overhead press strength target/);
+    const invalidProvenance=structuredClone(request);
+    invalidProvenance.preferences.pressingAvoidedExercises.push('barbell_bench');
+    assert.throws(()=>normalizeRequest(invalidProvenance),/Pressing-policy exclusions/);
+    assert.throws(()=>shellConfigToNextRequest({...cfg,strengthPreferences:{bench_press:{priority:'primary'},overhead_press:{priority:'primary'}}},[],EXERCISES,7010),/conflicts with your explicit overhead press strength priority/);
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'powerbuilding',config:cfg,
+        adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('press-protection')});
+    const source=built.blocks[0], frozen=JSON.stringify(source);
+    const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:false};
+    const candidate={...structuredClone(source),id:'press-unsafe-candidate'};
+    candidate.nextEngine.request.preferences.preferredPressingExercise='barbell_bench';
+    assert.throws(()=>reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,issuance,history:[],legacyExercises:EXERCISES}),/preferredPressingExercise/);
+    candidate.nextEngine.request.preferences.preferredPressingExercise='inc-bb-bench';
+    candidate.nextEngine.request.preferences.preferredStrengthVariants={bench_press:'barbell_bench'};
+    assert.throws(()=>reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,issuance,history:[],legacyExercises:EXERCISES}),/preferredStrengthVariants/);
+    assert.equal(JSON.stringify(source),frozen,'Rejected Optimize choices leave the original untouched');
+}
+console.log('PASS invalid pressing requests fail before search; explicit pressing and secondary variants cannot drift during protected Optimize');

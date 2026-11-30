@@ -1016,6 +1016,7 @@ export function autoCoachNextRoundSettings(cycle) {
     return clone(snap.pendingPreferences ?? {
         goal:cfg.goal, days:Number(cfg.days), split:snap.autoCoach.splitPreference ?? cfg.split, session:cfg.session,
         focus:cfg.focus ?? (cfg.focusList ?? []).reduce((out,k)=>({...out,[k]:(out[k]??0)+1}),{}), reduce:cfg.reduce ?? [], strengthPreferences:cfg.strengthPreferences ?? null,
+        ...(cfg.pressingPreference ? {pressingPreference:cfg.pressingPreference} : {}),
         adaptTrainingSplit:!!snap.adaptTrainingSplit
     });
 }
@@ -1034,7 +1035,10 @@ function autoCoachEditedRequest(cycle, input, legacyExercises) {
     const strengths=goal==='hypertrophy'?null:strengthPreferences ?? null;
     if (strengths!==null && (typeof strengths!=='object'||Array.isArray(strengths)||!Object.values(strengths).some(row=>row?.priority && row.priority!=='excluded')))
         invalid('Select at least one strength target or let Auto Coach choose.');
-    const settings=clone({goal,days,split,session,focus,reduce:[...new Set(reduce)].filter(k=>!focus[k]),strengthPreferences:strengths,adaptTrainingSplit});
+    const pressing = Object.hasOwn(input,'pressingPreference') ? input.pressingPreference : snap.baseConfig.pressingPreference;
+    if (pressing!=null && !['barbell_ohp','inc-bb-bench','barbell_bench'].includes(pressing)) invalid('Choose a valid pressing preference.');
+    const settings=clone({goal,days,split,session,focus,reduce:[...new Set(reduce)].filter(k=>!focus[k]),strengthPreferences:strengths,adaptTrainingSplit,
+        ...(pressing!=null || Object.hasOwn(input,'pressingPreference') ? {pressingPreference:pressing??null} : {})});
     const config={...snap.baseConfig,...settings,focusList:Object.entries(settings.focus).flatMap(([k,v])=>Array(v).fill(k)),cycleAdaptSplit:adaptTrainingSplit};
     delete config.adaptTrainingSplit;
     if(!strengths) delete config.strengthPreferences;
@@ -1044,9 +1048,15 @@ function autoCoachEditedRequest(cycle, input, legacyExercises) {
     const generated=shellConfigToNextRequest(split==='auto'?{...config,split:'full_body'}:config,[],legacyExercises,snap.baseRequest.seed);
     // Reuse the saved physical equipment and all previous avoidance restrictions.
     // Only fields owned by the preference editor change; no load recalibration.
-    const preferences={...snap.baseRequest.preferences,...generated.preferences};
-    if(!strengths) delete preferences.preferredStrengthVariants;
-    preferences.avoidedExercises=[...new Set([...(snap.baseRequest.preferences?.avoidedExercises??[]),...(generated.preferences.avoidedExercises??[])])];
+    const previousPreferences=snap.baseRequest.preferences??{};
+    const preferences={...previousPreferences,...generated.preferences};
+    if(!generated.preferences.preferredStrengthVariants) delete preferences.preferredStrengthVariants;
+    if(!generated.preferences.preferredPressingExercise){delete preferences.preferredPressingExercise;delete preferences.pressingAvoidedExercises;}
+    const oldPolicyAvoided=new Set(previousPreferences.pressingAvoidedExercises??[]);
+    const preservedAvoided=(previousPreferences.avoidedExercises??[]).filter(id=>!oldPolicyAvoided.has(id));
+    preferences.avoidedExercises=[...new Set([...preservedAvoided,...(generated.preferences.avoidedExercises??[])])];
+    if(preferences.pressingAvoidedExercises) preferences.pressingAvoidedExercises=preferences.pressingAvoidedExercises.filter(id=>!preservedAvoided.includes(id));
+    preferences.preferredExercises=[...new Set([...(previousPreferences.preferredExercises??[]).filter(id=>id!==previousPreferences.preferredPressingExercise),...(generated.preferences.preferredExercises??[])])];
     const request={...snap.baseRequest,goal:generated.goal,schedule:generated.schedule,preferences};
     normalizeRequest(request);
     return {settings,config,request};

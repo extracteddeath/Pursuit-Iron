@@ -1319,6 +1319,12 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(programmingUpgradeAvailable(legacy,[{optimizedCopyOf:{sourceId:legacy.id}}]),false);
     assert.equal(programmingUpgradeAvailable(null),false);
     const {programmingReviewAvailable,cycleProgrammingReviewAvailable}=await import('../modules/program-review.js');
+    assert.equal(original.engineSourceVersion,ENGINE_VERSION);
+    assert.equal(original.programmingRefresh,undefined);
+    assert.equal(programmingReviewAvailable(original),false,'New standalone uses current programming without a refresh receipt');
+    assert.ok(built.blocks.every(p=>p.engineSourceVersion===ENGINE_VERSION&&!programmingReviewAvailable(p,built.blocks)),
+        'Fresh generated cycle blocks must all be current');
+    assert.equal(cycleProgrammingReviewAvailable(built.cycle,built.blocks),false);
     const applied={...source,programmingRefresh:{targetVersion:ENGINE_VERSION}};
     assert.equal(programmingReviewAvailable(applied),false);
     assert.equal(programmingReviewAvailable(source),true);

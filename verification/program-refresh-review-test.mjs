@@ -1874,6 +1874,14 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     corrupted.schedule={0:corrupted.days[0].id};
     assert.throws(()=>alignRefreshCandidateCalendar(corrupted,regenerated),/training-day mapping/);
     console.log('PASS verified migrated custom sequential layout can align without assigning invented weekdays');
+    const migratedIssuance={firstWeek:9,issuedWeeks:[],issuedSessions:[{week:9,dayId:migrated.days[0].id}],inProgress:false,cycle};
+    const reoptimized=reviewCompatibleProgramOptimization({source:migrated,candidate:regenerated,firstWeek:9,history,issuance:migratedIssuance,legacyExercises:EXERCISES,retainedExerciseKeys:[]});
+    assert.equal(reoptimized.staged.id,migrated.id);
+    assert.equal(reoptimized.staged.schedule,undefined);
+    assert.deepEqual(reoptimized.staged.nextEngine.legacyMeasuredHistory,migrated.nextEngine.legacyMeasuredHistory);
+    assert.deepEqual(nextSessionCursor(reoptimized.staged,history),nextSessionCursor(migrated,history));
+    assert.equal(JSON.stringify(migrated),sourceEvidence);
+    console.log('PASS repeated Optimize review of an already-migrated sequential first block');
     for(const forecast of future){
         const previous=optimized.at(-1);
         const generated=generateForecastRefreshForShell({refreshSource:forecast,forecastPredecessor:previous,

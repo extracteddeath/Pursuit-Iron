@@ -386,6 +386,7 @@ object CoachFirstProgramDraftConversionDomain {
             replay.assignments.size!=progressionPlan.assignments.size ||
             replay.assignments.zip(progressionPlan.assignments).any{(actual,planned)->
                 actual.key!=planned.key ||
+                    actual.authoredWeekNumbers!=planned.authoredWeekNumbers ||
                     actual.route!=planned.route ||
                     actual.basicStrategy!=planned.basicStrategy ||
                     (persistChoices && actual.savedMethod != storedMethod(planned))

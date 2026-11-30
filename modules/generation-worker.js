@@ -1,3 +1,4 @@
+import { generateForecastRefreshForShell } from './next-engine/cycle-runtime-adapter.js';
 import { refreshAdaptiveCyclePreviews, authoredCycleExitSnapshot } from './next-engine/adaptive-cycle-upgrade.js';
 import {
     EXERCISES, EX_BY_ID, NextShellAdapterError,
@@ -8,7 +9,7 @@ import {
 
 const operations = Object.freeze({
     refresh_cycle: refreshAdaptiveCyclePreviews,
-    program: generateNextProgramForShell,
+    program: options => options.forecastPredecessor ? generateForecastRefreshForShell(options) : generateNextProgramForShell(options),
     cycle: generateNextCycleForShell,
     convert_cycle: convertProgramToNextCycleForShell,
     advance_cycle: advanceNextCycleForShell,

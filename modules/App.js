@@ -6536,7 +6536,7 @@ function phaseTone(label, index, accent) {
         return { hue: _rot(base, 150, 0.45), icon: DELOAD_ICON };
     return { hue: _rot(base, PHASE_ROT[k], 1), icon: PHASE_ICONS[k] };
 }
-function PlanView({ programs = null, program, plan, blockNavigation = null, readOnly = false, navigationMemory, onCurrentWeekAdvance, onOpenDay, onOpenProgram, onOptimize, onSwitchProgram }) {
+function PlanView({ programs = null, program, plan, blockNavigation = null, readOnly = false, navigationMemory, onCurrentWeekAdvance, onOpenDay, onOpenProgram, onOptimize, onSwitchProgram, optimizationAvailable = canUpgrade(program) }) {
     /* The first visit opens the current week. Later visits restore the week being browsed rather
        than making Back or a tab switch feel like starting the plan again. */
     const remembered = navigationMemory?.[program?.id];
@@ -6627,7 +6627,7 @@ function PlanView({ programs = null, program, plan, blockNavigation = null, read
     return (_jsxs("div", { className: "wpb-page-shell wpb-plan", children: [
         _jsx(UiRootHeader, { title: "Plan" }),
         _jsxs("div", { ref: scrollRoot, className: "wpb-scroll wpb-plan-view", children: [
-            _jsxs("div", { className: "wpb-plan-context", children: [_jsxs("div", { className: "wpb-plan-context-heading", children: [_jsx("h2", { className: "wpb-plan-title", children: program.name }), _jsxs(UiAction, { onClick: () => onOpenProgram(openWeek || plan.currentWeek), className: "wpb-plan-open-program", "aria-label": readOnly ? "View full block exercises" : "Open full program", children: [readOnly ? "View block exercises" : "Open full program", _jsx(ChevronRight, { size: 16, "aria-hidden": true })] })] }), onSwitchProgram && _jsx(UiAction,{variant:"tonal",onClick:onSwitchProgram,children:"Switch program"}), onOptimize && canUpgrade(program) && _jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize programming",supporting:"Review updates to your training plan",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:onOptimize}), blockNavigation, readOnly && _jsx("p", { className: "wpb-plan-preview-notice", children: "Viewing a block preview. Your current training block is unchanged." })] }), _jsx("div", { className: "wpb-plan-panes", children: [["schedule", "Schedule", Calendar], ["volume", "Volume", BarChart3], ["progression", "Progression", TrendingUp], ["blueprint", "Blueprint", Layers]].map(([id, label, Icon]) => {
+            _jsxs("div", { className: "wpb-plan-context", children: [_jsxs("div", { className: "wpb-plan-context-heading", children: [_jsx("h2", { className: "wpb-plan-title", children: program.name }), _jsxs(UiAction, { onClick: () => onOpenProgram(openWeek || plan.currentWeek), className: "wpb-plan-open-program", "aria-label": readOnly ? "View full block exercises" : "Open full program", children: [readOnly ? "View block exercises" : "Open full program", _jsx(ChevronRight, { size: 16, "aria-hidden": true })] })] }), onSwitchProgram && _jsx(UiAction,{variant:"tonal",onClick:onSwitchProgram,children:"Switch program"}), onOptimize && optimizationAvailable && _jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize programming",supporting:"Review updates to your training plan",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:onOptimize}), blockNavigation, readOnly && _jsx("p", { className: "wpb-plan-preview-notice", children: "Viewing a block preview. Your current training block is unchanged." })] }), _jsx("div", { className: "wpb-plan-panes", children: [["schedule", "Schedule", Calendar], ["volume", "Volume", BarChart3], ["progression", "Progression", TrendingUp], ["blueprint", "Blueprint", Layers]].map(([id, label, Icon]) => {
                     const on = pane === id;
                     return (_jsxs(UiChoice, { selected: on, kind: "tab", onClick: () => setPane(id), "aria-label": label, "data-plan-pane": id, className: "wpb-plan-pane-tab", children: [_jsx(Icon, { size: 15 }), _jsx("span", { className: "wpb-plan-pane-label", children: label })] }, id));
                 }) }), (pane === "schedule" || pane === "volume") && plan.totalWeeks > 1 && (_jsx("div", { className: "wpb-hscroll wpb-choice-rail wpb-plan-week-picker", "data-plan-week-picker": true, children: plan.weeks.map(w => {
@@ -6700,7 +6700,7 @@ function NextWorkoutView({ program, day: sourceDay, weekIndex, unit = "kg", perf
     ] })] }));
 }
 
-function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan, hasDraft = false, onDiscardDraft, saveUndo = null, loadMode = "rir", unit = "kg", history = [], pace = null, onSave, onBack, isSaved, onRegenerate, onNextCycle, onStartDay, onCreateCustom, initialWeek, cycleLink = null, onWeekChange, exNotes = {}, onSetExNote, exSetup = {}, onSetExSetup, perf = {}, onReset, onCommitProgram, onReviewProgram, onRefreshProgramming, onReviewWeekTargets, onRestartOptimized, onSwitchProgram }) {
+function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan, hasDraft = false, onDiscardDraft, saveUndo = null, loadMode = "rir", unit = "kg", history = [], pace = null, onSave, onBack, isSaved, onRegenerate, onNextCycle, onStartDay, onCreateCustom, initialWeek, cycleLink = null, onWeekChange, exNotes = {}, onSetExNote, exSetup = {}, onSetExSetup, perf = {}, onReset, onCommitProgram, onReviewProgram, onRefreshProgramming, onReviewWeekTargets, onRestartOptimized, onSwitchProgram, optimizationAvailable = canUpgrade(program) }) {
     // The week chip's minutes are the day cards' own estimates summed (pace-aware, with transitions) —
     // the engine's time budget read 64m beside two days showing ~38 and ~79 min.
     const weekChipCaption = w => { const days = daysInWeek(program, w); let sets = 0, mins = 0;
@@ -7938,7 +7938,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                                 selected: openDay === day.id, ariaLabel: `${day.label} — ${done ? "done" : next ? "next up" : "not started"}`,
                                 on: () => { setOpenDay(day.id); scrollToDay(day.id); } };
                         })
-                    })] })), _jsxs(UiAction, { variant: "tonal", onClick: () => setPlanInfo(true), "aria-label": "Program details \u2014 how this was built, weekly volume, block plan", title: "Program details", children: [_jsx(Info, { size: 15 }), " Details"] }), _jsx("div", { className: "wpb-program-actions-spacer" }), isSaved && !hasDraft && _jsxs("span", { className: "wpb-program-saved-status", role: "status", "aria-label": "Program saved", children: [_jsx(Check, { size: 15 }), " Saved"] })] }), isSaved && onSwitchProgram && _jsx(UiListItem,{leading:_jsx(Layers,{size:20,"aria-hidden":true}),headline:"Switch program",supporting:"Choose which saved program to train",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:onSwitchProgram}), isSaved && onRefreshProgramming && canUpgrade(program) && _jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize programming",supporting:hasDraft?"Save your edits before reviewing upgrades":"Review training updates · history protected",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),"data-testid":"optimize-programming",onClick:onRefreshProgramming}), isSaved && onRestartOptimized && program.engineSource==="pursuit-next" && !program.config?.endless && _jsx(UiListItem,{leading:_jsx(Copy,{size:20,"aria-hidden":true}),headline:cycleLink?"Create optimized block copy":"Restart with optimized copy",supporting:"From Week 1 · original history stays intact",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),"data-testid":"restart-optimized-copy",onClick:onRestartOptimized}), saveUndo && _jsxs("div", { "data-testid": "program-save-undo", className: "wpb-program-save-undo", children: [_jsxs("strong", { children: ["Last save \u00B7 ", saveUndo.count === 1 ? "this program" : `${saveUndo.count} blocks`] }), _jsx("div", { className: "wpb-program-save-undo-detail", children: saveUndo.available ? "Undo is available until your next save or app reload." : "Undo is paused because a saved block or draft changed. Resolve those edits first." }), _jsx("button", { disabled: !saveUndo.available, onClick: saveUndo.onUndo, className: "pressable wpb-program-undo-action", children: "Undo last save" })] }), !manual && engHas(program.engineV, "preferenceAware") && (() => {
+                    })] })), _jsxs(UiAction, { variant: "tonal", onClick: () => setPlanInfo(true), "aria-label": "Program details \u2014 how this was built, weekly volume, block plan", title: "Program details", children: [_jsx(Info, { size: 15 }), " Details"] }), _jsx("div", { className: "wpb-program-actions-spacer" }), isSaved && !hasDraft && _jsxs("span", { className: "wpb-program-saved-status", role: "status", "aria-label": "Program saved", children: [_jsx(Check, { size: 15 }), " Saved"] })] }), isSaved && onSwitchProgram && _jsx(UiListItem,{leading:_jsx(Layers,{size:20,"aria-hidden":true}),headline:"Switch program","aria-label":"Switch program",supporting:"Choose which saved program to train",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:onSwitchProgram}), isSaved && onRefreshProgramming && optimizationAvailable && _jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize programming",supporting:hasDraft?"Save your edits before reviewing upgrades":cycleLink?"Review linked training blocks · history protected":"Review training updates · history protected",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),"data-testid":"optimize-programming",onClick:onRefreshProgramming}), isSaved && onRestartOptimized && program.engineSource==="pursuit-next" && !program.config?.endless && _jsx(UiListItem,{leading:_jsx(Copy,{size:20,"aria-hidden":true}),headline:cycleLink?"Create optimized block copy":"Restart with optimized copy",supporting:"From Week 1 · original history stays intact",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),"data-testid":"restart-optimized-copy",onClick:onRestartOptimized}), saveUndo && _jsxs("div", { "data-testid": "program-save-undo", className: "wpb-program-save-undo", children: [_jsxs("strong", { children: ["Last save \u00B7 ", saveUndo.count === 1 ? "this program" : `${saveUndo.count} blocks`] }), _jsx("div", { className: "wpb-program-save-undo-detail", children: saveUndo.available ? "Undo is available until your next save or app reload." : "Undo is paused because a saved block or draft changed. Resolve those edits first." }), _jsx("button", { disabled: !saveUndo.available, onClick: saveUndo.onUndo, className: "pressable wpb-program-undo-action", children: "Undo last save" })] }), !manual && engHas(program.engineV, "preferenceAware") && (() => {
                         const cfg = program.config || {}, focused = Object.entries(cfg.focus || {}).filter(([, n]) => n > 0);
                         const reduced = cfg.reduce || [];
                         if (!focused.length && !reduced.length)
@@ -17566,11 +17566,11 @@ function ProgramSwitcherSheet({ saved, cycles, history, activeId, onPick, onClos
                 pct: total ? Math.round((done / total) * 100) : 0,
                 cycleName: cyc ? (cyc.name || "Cycle") : null, blockLabel: meta ? meta.label : (p.blockLabel || null),
                 active: p.id === activeId, lockedPreview, last: doneBy[p.id] ? 1 : 0 };
-        }).sort((a, b) => (a.active ? -1 : b.active ? 1 : 0) || b.last - a.last || a.name.localeCompare(b.name));
+        }).sort((a, b) => (a.active ? -1 : b.active ? 1 : 0) || Number(a.lockedPreview)-Number(b.lockedPreview) || b.last - a.last || a.name.localeCompare(b.name));
     }, [saved, cycles, history, activeId]);
     const needle = q.trim().toLowerCase();
     const shown = needle ? rows.filter(r => r.name.toLowerCase().includes(needle) || (r.cycleName || "").toLowerCase().includes(needle)) : rows;
-    return (_jsx("div", { onClick: onClose, className: "wpb-backdrop wpb-selection-backdrop", children: _jsxs("div", { ref: sheetDragRef, "data-sheet-drag": true, onClick: e => e.stopPropagation(), className: "wpb-scroll wpb-switcher-sheet wpb-selection-sheet", children: [_jsxs("div", { className: "wpb-selection-heading", children: [_jsxs("div", { className: "wpb-selection-copy", children: [_jsx("div", { className: "wpb-selection-title", children: "Switch program" }), _jsx("div", { className: "wpb-selection-intro", children: "Your next workout comes from whichever is active." })] }), _jsx("button", { onClick: onClose, className: "pressable wpb-switcher-done", children: "Done" })] }), rows.length > 6 && (_jsx("input", { value: q, onChange: e => setQ(e.target.value), placeholder: "Search programs\u2026", "aria-label": "Search programs", className: "wpb-switcher-search" })), _jsxs("div", { className: "wpb-switcher-list", children: [shown.map(r => (_jsxs("button", { onClick: () => { if (r.active || r.lockedPreview)
+    return (_jsx("div", { onClick: onClose, className: "wpb-backdrop wpb-selection-backdrop", children: _jsxs("div", { ref: sheetDragRef, "data-sheet-drag": true, onClick: e => e.stopPropagation(), className: "wpb-scroll wpb-switcher-sheet wpb-selection-sheet", children: [_jsxs("div", { className: "wpb-selection-heading", children: [_jsxs("div", { className: "wpb-selection-copy", children: [_jsx("div", { className: "wpb-selection-title", children: "Switch program" }), _jsx("div", { className: "wpb-selection-intro", children: "Your next workout comes from whichever is active." })] }), _jsx("button", { onClick: onClose, className: "pressable wpb-switcher-done", children: "Done" })] }), rows.length > 3 && (_jsx("input", { value: q, onChange: e => setQ(e.target.value), placeholder: "Search programs\u2026", "aria-label": "Search programs", className: "wpb-switcher-search" })), _jsxs("div", { className: "wpb-switcher-list", children: [shown.map(r => (_jsxs("button", { onClick: () => { if (r.active || r.lockedPreview)
                                 return; onClose(); onPick(r.id); }, "aria-label": r.active ? `${r.name}, currently active` : r.lockedPreview ? `${r.name}, locked cycle phase` : `Switch to ${r.name}`, "data-state": r.active ? "active" : r.lockedPreview ? "locked" : "available", disabled: r.active || r.lockedPreview, className: `wpb-switcher-row ${r.active || r.lockedPreview ? "" : "pressable"}`, children: [_jsxs("div", { className: "wpb-selection-copy", children: [_jsxs("div", { className: "wpb-switcher-name-row", children: [_jsx("span", { className: "wpb-switcher-name", children: r.name }), r.active && _jsx("span", { className: "mono wpb-switcher-active", children: "Active" }), r.lockedPreview && _jsx("span", { className: "mono wpb-switcher-locked", children: "Adapts later" })] }), r.cycleName && (_jsxs("div", { className: "mono wpb-switcher-cycle", children: [r.cycleName, r.blockLabel ? ` · ${r.blockLabel}` : ""] })), _jsxs("div", { className: "mono wpb-switcher-dose", children: [r.days, "\u00D7/wk \u00B7 ", r.weeks, " wk", r.total ? ` · ${r.done}/${r.total} done` : ""] })] }), r.total > 0 && (_jsxs("div", { className: "mono wpb-switcher-progress", "data-has-progress": r.pct > 0, children: [r.pct, "%"] })), !r.active && _jsx(ChevronRight, { size: 16, color: C.muted, className: "wpb-selection-chevron" })] }, r.id))), !shown.length && _jsxs("div", { className: "wpb-switcher-empty", children: ["No programs match \u201C", q, "\u201D."] })] })] }) }));
 }
 function GymsSheet({ gyms, activeGymId, plates = PLATES, onSave, onClose }) {
@@ -18064,7 +18064,7 @@ function CycleDetail({ cycle, saved = [], history = [], cycleInfo = null, onBack
             _jsx("span", { className: "wpb-cycle-title-icon", children: _jsx(Ic, { size: 24, color: iconColorOf(cycle) }) }),
             _jsx("h1", { className: "wpb-cycle-heading", children: cycle.name }),
             _jsx(UiAction, { variant: "icon", "aria-label": "Cycle options", onClick: () => setOptions(true), children: _jsx(MoreHorizontal, { size: 22 }) })] }),
-        _jsxs("div", { className: "wpb-scroll wpb-page-scroll wpb-cycle-scroll", children: [onSwitchProgram&&_jsx(UiListItem,{leading:_jsx(Layers,{size:20,"aria-hidden":true}),headline:"Switch program",supporting:"Choose your active training",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:onSwitchProgram}),onRestartCycle&&cycle.engineSource==="pursuit-next"&&_jsx(UiListItem,{leading:_jsx(Copy,{size:20,"aria-hidden":true}),headline:"Restart with optimized cycle",supporting:"From Week 1 · original training stays intact",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),"data-testid":"restart-optimized-cycle",onClick:()=>onRestartCycle(cycle)}),!coached && onOptimize && canUpgradeCycle(cycle,saved) && _jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize cycle","data-testid":"optimize-programming",supporting:"Review current and upcoming blocks together",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:()=>onOptimize(cycle.blockIds)}), ...(coached ? [_jsx(AutoCoachControlCenter,{cycle,current,next,progress:P,cycleInfo,saved,onOpenBlock,onPreferences:onAutoCoachSettings?()=>setPreferencesOpen(true):null,onAdvance,onOptimize})] : [
+        _jsxs("div", { className: "wpb-scroll wpb-page-scroll wpb-cycle-scroll", children: [onSwitchProgram&&_jsx(UiListItem,{leading:_jsx(Layers,{size:20,"aria-hidden":true}),headline:"Switch program","aria-label":"Switch program",supporting:"Choose your active training",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:onSwitchProgram}),onRestartCycle&&cycle.engineSource==="pursuit-next"&&_jsx(UiListItem,{leading:_jsx(Copy,{size:20,"aria-hidden":true}),headline:"Restart with optimized cycle",supporting:"From Week 1 · original training stays intact",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),"data-testid":"restart-optimized-cycle",onClick:()=>onRestartCycle(cycle)}),!coached && onOptimize && canUpgradeCycle(cycle,saved) && _jsx(UiListItem,{leading:_jsx(Wand2,{size:20,"aria-hidden":true}),headline:"Optimize cycle","data-testid":"optimize-programming",supporting:"Review current and upcoming blocks together",trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true}),onClick:()=>onOptimize(cycle.blockIds)}), ...(coached ? [_jsx(AutoCoachControlCenter,{cycle,current,next,progress:P,cycleInfo,saved,onOpenBlock,onPreferences:onAutoCoachSettings?()=>setPreferencesOpen(true):null,onAdvance,onOptimize})] : [
             _jsxs("section", { className: "wpb-cycle-overview", children: [
                 _jsxs("div", { className: "wpb-cycle-overview-heading", children: [
                     _jsx("span", { className: "wpb-cycle-week-heading", children: cycle.nextEngineCycle?.autoCoach ? `Auto Coach · Round ${cycle.nextEngineCycle.autoCoach.round} · ${cycle.done ? "Complete" : `Week ${P.curWeek} of ${P.totalWeeks}`}` : cycle.done ? "Cycle complete" : `Week ${P.curWeek} of ${P.totalWeeks}` }), _jsx("span", { className: "wpb-cycle-percent", children: `${P.pct}%` })] }),
@@ -20523,19 +20523,22 @@ function App() {
     };
     const previewRemainingProgramming = async () => {
         // Linked blocks share the protected owner-wide review.
-        if(program?.cycleId){openLinkedProgramOptimization(program);return;}
+        if(program?.cycleId||program&&(!sameProgramContent(program,saved.find(p=>p.id===program.id))||program.engineSource!=="pursuit-next")){openLinkedProgramOptimization(program);return;}
         try {
             if(!program || !sameProgramContent(program,saved.find(p=>p.id===program.id)))
                 throw new Error('Save your current program before refreshing its remaining workouts.');
             if(program.engineSource!=='pursuit-next'||completedOptimizationSource(program,{history,cycles})){openOptimizationScope([program.id]);return;}
             const review=await prepareOptimization(program);
             stageProgramReview(review.noChange?{...review,readOnly:true,readOnlyReason:review.layoutConstrained?'No compatible changes to the protected layout at this programming version.':'Already optimized for this programming version and remaining schedule.'}:review);
-        }catch(error){if(error?.name!=='AbortError')setAppToast({msg:String(error?.message||'Could not review the refresh. Nothing changed.')});}
+        }catch(error){if(error?.name!=='AbortError')showOptimizationError(error);}
     };
     const legacyCopyContext = () => {
         let inProgress=true;
         try{inProgress=!!JSON.parse(localStorage.getItem(LIVE_KEY)||'null')||!!liveSession;}catch{}
-        return {history,cycles,saved:withLegacy(saved,'saved'),drafts:Object.fromEntries(Object.entries(drafts).filter(([id,draft])=>!sameProgramContent(saved.find(p=>p.id===id),draft))),inProgress};
+        const reviewDrafts=Object.fromEntries(Object.entries(drafts).filter(([id,draft])=>!sameProgramContent(saved.find(p=>p.id===id),draft)));
+        const stored=program&&saved.find(p=>p.id===program.id);
+        if(stored&&!sameProgramContent(stored,program))reviewDrafts[program.id]=program;
+        return {history,cycles,saved:withLegacy(saved,'saved'),drafts:reviewDrafts,inProgress};
     };
     const prepareLegacyOptimization = async (source,retainedExerciseKeys=[]) => {
         const context={...legacyCopyContext(),retainedExerciseKeys},blocked=legacyOptimizationCopyBlockReason(source,context);
@@ -20562,15 +20565,23 @@ function App() {
         return {copyReview,targetVersion:result.program.engineSourceVersion,message:'Creates a separate, unstarted optimized copy. Completed training stays with the original program and cycle. Review starting loads before training; the copy is not automatically activated.'};
     };
     const guardOptimizationGroupsForOwner=(items,groups,reviewed=false)=>guardOptimizationGroups(items,groups,reviewed,cycles,cycleOptimizationGroupReason);
+    const showOptimizationError=error=>{
+        const reason=String(error?.message||"Unable to open the review safely. Nothing changed.");
+        setOptimizationScope({phase:"choose",items:[{id:"unavailable-review",name:"Programming review unavailable",reason,retentionOptions:[],retainedExerciseKeys:[]}],groups:[],error:reason});
+    };
     const openOptimizationScope=(ids,freshRestart=false)=>{
         try {
             const scope=buildOptimizationScope(ids,{saved,legacyStore,cycles,history,legacyCopyContext,optimizationBlockReason,cycleOptimizationGroupReason,freshRestart:freshRestart===true});
             if(!scope.items.length)throw new Error("No saved programs could be found for this review.");
             setOptimizationScope(scope);
         } catch(error){
-            const reason=String(error?.message||"Unable to open the review safely. Nothing changed.");
-            setOptimizationScope({phase:"choose",items:[{id:"unavailable-review",name:"Programming review unavailable",reason,retentionOptions:[],retainedExerciseKeys:[]}],groups:[],error:reason});
+            showOptimizationError(error);
         }
+    };
+    const canReviewProgramOptimization=source=>{
+        const owner=cycles.find(c=>c.blockIds?.includes(source?.id));
+        const index=owner?.blockIds.indexOf(source?.id)??-1;
+        return owner&&!owner.done&&index>=Number(owner.activeBlock||0)?canUpgradeCycle(owner,saved):canUpgrade(source,saved);
     };
     const openLinkedProgramOptimization=source=>{
         const owner=cycles.find(c=>c.blockIds?.includes(source?.id));
@@ -20583,14 +20594,16 @@ function App() {
     const editOptimizationRetention=()=>setOptimizationScope(scope=>scope?.phase==='review'&&!scope.saving&&scope.choiceSnapshot?{...scope.choiceSnapshot,error:null}:scope);
     const previewOptimizationScope=async()=>{
         const scope=optimizationScope;
-        if(!scope||scope.phase!=='choose'||cycleAdvanceFlight.current||scope.selectionUnits&&!scope.selectedUnitIds.length)return;
+        if(!scope||scope.phase!=='choose'||scope.selectionUnits&&!scope.selectedUnitIds.length)return;
+        if(cycleAdvanceFlight.current){setOptimizationScope({...scope,error:'Finish the current training transition before reviewing upgrades. Nothing changed.'});return;}
         setOptimizationScope({...scope,phase:'preparing'});
         try{setOptimizationScope(await prepareOptimizationScopeReview(scope,{cycles,saved,legacyStore,legacyCopyContext,runGeneration,banned,legacyExercises:EXERCISES,makeId:uid,prepareCompletedOptimization,prepareLegacyOptimization,prepareOptimization,guardOptimizationGroupsForOwner}));}
         catch(error){setOptimizationScope({...scope,phase:'choose',error:error?.name==='AbortError'?'Preview cancelled. Nothing changed.':String(error?.message||'Unable to review safely. Nothing changed.')});}
     };
     const applyOptimizationScope = async () => {
         const scope=optimizationScope;
-        if(!scope || scope.phase!=='review' || scope.saving || cycleAdvanceFlight.current)return;
+        if(!scope || scope.phase!=='review' || scope.saving)return;
+        if(cycleAdvanceFlight.current){setOptimizationScope({...scope,error:'Finish the current training transition before applying upgrades. Nothing changed.'});return;}
         const eligible=scope.items.filter(item=>item.review&&!item.reason);
         if(!eligible.length)return;
         cycleAdvanceFlight.current=true;
@@ -22027,7 +22040,7 @@ function App() {
                                             } })();
                                             const rawPlan = planOverviewMemo(pp, wk, cyc, history, saved);
                                             const plan = readOnly ? { ...rawPlan, upNext: null, weeks: rawPlan.weeks.map(w => ({ ...w, current: false, status: "todo" })) } : rawPlan;
-                                            return (_jsx(PlanView, { onOptimize:()=>openLinkedProgramOptimization(pp), onSwitchProgram:saved.length>1?()=>setSwitchOpen(true):null, program: pp, plan, readOnly, programs: _jsx(Home, { ...homeProps, section: "programs" }),
+                                            return (_jsx(PlanView, { onOptimize:()=>openLinkedProgramOptimization(pp), optimizationAvailable:canReviewProgramOptimization(pp), onSwitchProgram:saved.length>1?()=>setSwitchOpen(true):null, program: pp, plan, readOnly, programs: _jsx(Home, { ...homeProps, section: "programs" }),
                                                 blockNavigation: cyc && _jsx(CycleBlockNav, { cycle: cyc, saved, selectedId: pp.id, onCoach:()=>openCycleDetail(cyc.id,"plan"), onSelect: async id => { if (cyc.blockIds.indexOf(id) > Number(cyc.activeBlock || 0) && needsCyclePreviewRefresh(cyc)) await upgradeAdaptiveCycle(cyc.id); setPlanBlockId(id); scrollMemory.current.plan = 0; } }),
                                                 navigationMemory: planNavigationMemory.current, onCurrentWeekAdvance: () => { scrollMemory.current.plan = 0; },
                                                 onOpenDay: (dayId, week) => { if (readOnly) { setCycleBlockPreview({ programId: pp.id, initialWeek: week, initialDayId: dayId }); return; } setPreviewTarget({ programId: pp.id, dayId, weekIndex: week }); pushView("nextWorkout", "plan"); },
@@ -22096,7 +22109,7 @@ function App() {
                                                     return false;
                                                 const stored = saved.find(p => p.id === program.id);
                                                 return !!stored && !sameProgramContent(stored, program);
-                                            })(), onDiscardDraft: discardDraft, saveUndo: programSaveUndo?.id === program.id ? { available: canUndoProgramSave(programSaveUndo, saved, drafts, program), count: programSaveUndo.changes.length, onUndo: undoProgramSave } : null, onRegenerate: handleRegenerate, onRefreshProgramming:previewRemainingProgramming, onSwitchProgram:saved.length>1?()=>setSwitchOpen(true):null, onRestartOptimized:()=>openOptimizationScope([program.id],true), onReviewWeekTargets:previewWeekTargets, onNextCycle: startNextBlock, onBack: goBack, onStartDay: (day, weekIndex) => { setPreviewTarget({ program, programId: program.id, dayId: day.id, weekIndex }); pushView("nextWorkout", "program"); }, onCreateCustom: createCustom, initialWeek: program ? progWeek[program.id] : undefined, cycleLink: (() => {
+                                            })(), onDiscardDraft: discardDraft, saveUndo: programSaveUndo?.id === program.id ? { available: canUndoProgramSave(programSaveUndo, saved, drafts, program), count: programSaveUndo.changes.length, onUndo: undoProgramSave } : null, onRegenerate: handleRegenerate, onRefreshProgramming:previewRemainingProgramming, optimizationAvailable:canReviewProgramOptimization(program), onSwitchProgram:saved.length>1?()=>setSwitchOpen(true):null, onRestartOptimized:()=>openOptimizationScope([program.id],true), onReviewWeekTargets:previewWeekTargets, onNextCycle: startNextBlock, onBack: goBack, onStartDay: (day, weekIndex) => { setPreviewTarget({ program, programId: program.id, dayId: day.id, weekIndex }); pushView("nextWorkout", "program"); }, onCreateCustom: createCustom, initialWeek: program ? progWeek[program.id] : undefined, cycleLink: (() => {
                                                 const c = cycles.find(cy => Array.isArray(cy.blockIds) && cy.blockIds.includes(program.id));
                                                 if (!c)
                                                     return null;

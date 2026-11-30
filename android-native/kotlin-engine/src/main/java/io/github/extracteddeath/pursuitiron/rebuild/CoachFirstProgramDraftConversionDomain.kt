@@ -1,6 +1,7 @@
 package io.github.extracteddeath.pursuitiron.rebuild
 
 import java.util.Collections
+import java.math.BigDecimal
 
 /**
  * Convert a FULLY audited first-program prescription to the EXISTING custom
@@ -65,7 +66,11 @@ object CoachFirstProgramDraftConversionDomain {
             return null
         return CustomCoachAuditInputs(
             policiesByPhase=mapOf(policy.phase to policy),
-            nonSetSecondsByWeekday=Collections.unmodifiableMap(time))
+            nonSetSecondsByWeekday=Collections.unmodifiableMap(time),
+            continuityPolicy=if(policy.phase==TrainingPhase.PEAK &&
+                policy.policyId==CoachFirstProgramStartDomain.V15_POLICY_VERSION)
+                CustomCoachVolumeContinuityPolicy(BigDecimal("0.20"),BigDecimal("0.34"))
+            else null)
     }
 
     /** Present the EXISTING full-cycle audit, never independently add mini-set
@@ -86,6 +91,77 @@ object CoachFirstProgramDraftConversionDomain {
             result[index]=(seconds+59L)/60L
         }
         return Collections.unmodifiableMap(result)
+    }
+
+    /** Only a fresh v15 generated peak is eligible. Existing authored,
+     * issued and historical prescriptions never enter this route. Reuse
+     * the persisted week override format and independently audit every
+     * proposed reduction against the exact source policy and inventory.
+     * Conservative planning ceilings are provisional; no issuance here. */
+    internal fun taperedPeakForReview(
+        cycle:CustomTrainingCycle,
+        setup:AthleteSetupReview,
+        catalog:List<CatalogMovement>,
+        inputs:CustomCoachAuditInputs
+    ):CustomTrainingCycle? {
+        val block=cycle.blocks.singleOrNull() ?:return null
+        if(block.phase!=TrainingPhase.PEAK || block.purpose!=CustomBlockPurpose.TRAINING ||
+            block.weeks !in 2..4 || cycle.weekOverrides.isNotEmpty() ||
+            inputs.policiesByPhase[TrainingPhase.PEAK]?.policyId!=
+                CoachFirstProgramStartDomain.V15_POLICY_VERSION ||
+            inputs.continuityPolicy==null)return null
+        fun audit(candidate:CustomTrainingCycle)=runCatching {
+            CustomCycleCoachAuditDomain.review(candidate,setup,catalog,inputs)
+        }.getOrNull()?.takeIf {
+            it.status==CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW &&
+                it.issues.isEmpty() && it.weeks.size==block.weeks
+        }
+        val opening=audit(cycle) ?:return null
+        val openingSets=opening.weeks.first().workingSets
+        var current=cycle
+        // Keep two useful accessory sets where possible. Primary/secondary,
+        // pinned and amplified visits are untouched, as are physical loads
+        // and warmups. Each successive week must genuinely reduce work.
+        for(week in 2..block.weeks) {
+            val before=audit(current) ?:return null
+            val recipe=before.structuralReview?.let {
+                CustomTrainingCycleDomain.week(it,week)
+            } ?:return null
+            val slots=recipe.days.flatMap {day->day.slots.map {day.weekday to it}}
+                .filter {(_,slot)->slot.role==ComposerRole.ACCESSORY && !slot.pinned &&
+                    slot.sets.count{it.type==DraftSetType.WORKING}>2 &&
+                    slot.sets.none{it.amplifier!=null}}
+                .sortedWith(compareByDescending<Pair<Int,CustomExerciseSlot>> {
+                    it.second.sets.count{set->set.type==DraftSetType.WORKING}
+                }.thenBy{it.first}.thenBy{it.second.slotId})
+            var accepted=0
+            val desired=(openingSets/12).coerceIn(1,4)
+            for((weekday,slot) in slots.take(24)) {
+                if(accepted>=desired)break
+                val finalWorking=slot.sets.indexOfLast {it.type==DraftSetType.WORKING}
+                if(finalWorking<0)continue
+                val revised=slot.sets.filterIndexed {i,_->i!=finalWorking}
+                val additions=(week..block.weeks).map {w->
+                    CustomWeekSlotOverride(w,weekday,slot.slotId,revised)
+                }
+                val existing=current.weekOverrides[block.blockId].orEmpty()
+                    .filterNot {edit->edit.weekInBlock>=week &&
+                        edit.weekday==weekday && edit.slotId==slot.slotId}
+                val candidate=current.copy(weekOverrides=mapOf(
+                    block.blockId to Collections.unmodifiableList(existing+additions)))
+                val checked=audit(candidate) ?:continue
+                if(checked.weeks.zipWithNext().any {(left,right)->
+                    right.workingSets>left.workingSets
+                })continue
+                current=candidate
+                accepted++
+            }
+            if(accepted==0)return null
+        }
+        val final=audit(current) ?:return null
+        if(final.weeks.zipWithNext().any {(left,right)->right.workingSets>=left.workingSets})
+            return null
+        return current
     }
 
     fun propose(
@@ -284,7 +360,16 @@ object CoachFirstProgramDraftConversionDomain {
             }
             block.copy(days=Collections.unmodifiableList(savedDays))
         }
-        val persisted=next.copy(blocks=Collections.unmodifiableList(persistedBlocks))
+        val savedBase=next.copy(blocks=Collections.unmodifiableList(persistedBlocks))
+        val persisted=if(policy.policyId==CoachFirstProgramStartDomain.V15_POLICY_VERSION &&
+            policy.phase==TrainingPhase.PEAK && firstBlockWeeks>1) {
+            val inputs=policyForInitialFullCycleReview(reviewed,setup)
+                ?:return reject(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,
+                    "The versioned peak continuity policy is missing.")
+            taperedPeakForReview(savedBase,setup,curatedCatalog,inputs)
+                ?:return reject(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,
+                    "A progressive 2–4 week peak cannot preserve the reviewed muscle dose, frequency and time constraints. Review the phase length or targets; a flat block is not a tapered peak.")
+        } else savedBase
         // Re-review the identical cycle structure AFTER freezing choices,
         // using the same equipment and catalog sources. This refuses a
         // selection that could not be replayed on app restart.

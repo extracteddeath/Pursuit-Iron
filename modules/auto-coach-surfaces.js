@@ -8,6 +8,19 @@ import { futureFixedSplitOptions } from './next-engine/adaptive-cycle-upgrade.js
 import { publicSplitName } from './next-engine/method-policy.js';
 
 // Shared athlete-owned pressing control; not a strength-priority selector.
+export function CycleAdaptExerciseChoice({enabled,onChange,Check}) {
+    return _jsxs("button", { type: "button", onClick: () => onChange(v => !v), role: "checkbox",
+                "aria-checked": enabled, "aria-label": "Adapt exercises to each phase",
+                className: "pressable wpb-ui-card wpb-wizard-cycle-adapt", children: [
+                    _jsx("div", { className: "wpb-wizard-cycle-check", "aria-hidden": true,
+                        children: enabled && _jsx(Check, { size: 13 }) }),
+                    _jsxs("div", { className: "wpb-wizard-mode-copy", children: [
+                        _jsx("div", { className: "wpb-wizard-mode-title", children: "Adapt exercises to each phase" }),
+                        _jsx("div", { className: "wpb-wizard-mode-sub", children: "Real block history may change compatible exercises at the next phase while protecting successful lifts. Turn this off to preserve the exercise skeleton unless you explicitly change a block's weekly split, training days or priority lift." })
+                    ] })
+                ] });
+}
+
 export function PressingPreferenceChoice({value,set}) {
     return _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack",children:[
         _jsx("legend",{children:"Pressing preference · all phases"}),

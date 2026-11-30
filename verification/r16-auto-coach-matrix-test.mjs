@@ -71,7 +71,8 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
      const {staged}=reviewCompatibleProgramOptimization({source:forecast,candidate,firstWeek:1,history:[],issuance,legacyExercises:EXERCISES,retainedExerciseKeys:[]});
      assert.equal(staged.id,forecast.id);
      assert.deepEqual(staged.schedule,forecast.schedule);
-     assertForecastPredecessorContinuity(predecessor,staged,EXERCISES);
+     const volumes=assertForecastPredecessorContinuity(predecessor,staged,EXERCISES);
+     if(forecast.nextEngine.program.phase==='peak'&&volumes.length>1)assert.ok(volumes.every((sets,i)=>i===0||sets<=volumes[i-1]),'A reviewed peak cannot increase its working sets');
      const request=normalizeRequest(staged.nextEngine.request);
      const summary=Array.from({length:staged.config.weeks},(_,w)=>{
       const snap=captureShellVolumeSnapshot(staged,w+1,EXERCISES);
@@ -83,7 +84,7 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
      console.log('AUTO_COACH_OPTIMIZE_FORECAST '+JSON.stringify({i,phase:forecast.nextEngine.program.phase,status:'staged',summary}));
      predecessor=staged;
     }catch(error){
-     if(error.name==='AssertionError')throw error;
+     if(!['NEXT_REFRESH_REVIEW_UNAVAILABLE','NEXT_GENERATED_WEEK_REJECTED','NEXT_WEEK_CAPACITY_EXCEEDED','NEXT_CYCLE_SPLIT_SEARCH_REJECTED','NEXT_ENGINE_REJECTED'].includes(error.code))throw error;
      console.log('AUTO_COACH_OPTIMIZE_FORECAST '+JSON.stringify({i,phase:forecast.nextEngine.program.phase,status:'refused',code:error.code,reason:error.message}));
      predecessor=forecast;
     }

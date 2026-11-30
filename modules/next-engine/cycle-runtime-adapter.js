@@ -1079,14 +1079,14 @@ function autoCoachPlan(config, round) {
     return { templateId:'powerbuilding' };
 }
 // A one-set accessory in the base plan can become two sets in a later
-// executable week. Sequence fresh Auto Coach blocks before assigning shell
+// executable week. Sequence fresh or explicitly rebuildable cycle blocks before assigning shell
 // slot identities, then audit the actual saved weeks after all dose repairs.
-function sequenceAutoCoachBlock(program, request, previous=null, weeks=1, snapshot=null) {
+function reviewRebuildableCycleBlock(program, request, previous=null, weeks=1, snapshot=null) {
     const normalized = normalizeRequest(request);
     program=repairProductivePhaseCoverage(program,normalized,weeks,previous,snapshot);
     // Optimize already demonstrated that a complete, compatible predecessor
     // skeleton can outperform a freshly contracted forecast. Consider that
-    // same retargeted candidate for normal Auto Coach transitions, retaining
+    // same retargeted candidate for any rebuildable cycle transition, retaining
     // the measured generator's exact strength rows and explicit avoidances.
     if(previous&&phaseSessionUnderfill(program.sessions,normalized,program.phase)>0&&
         ['mixed_accumulation','hypertrophy_accumulation','strength_accumulation','intensification','peak'].includes(previous.phase)){
@@ -1129,13 +1129,13 @@ function sequenceAutoCoachBlock(program, request, previous=null, weeks=1, snapsh
     next.audit = auditProgram(next,normalized);
     return next;
 }
-function assertAutoCoachWeeks(program, legacyExercises) {
+function assertRebuildableCycleWeeks(program, legacyExercises) {
     const request=normalizeRequest(program.nextEngine.request);
     for(let week=1;week<=program.config.weeks;week++) {
         const view=captureShellVolumeSnapshot(program,week,legacyExercises);
-        if(!view||view.missing)throw new NextShellAdapterError('NEXT_GENERATED_WEEK_MISSING','Auto Coach has incomplete saved work-week prescriptions.');
+        if(!view||view.missing)throw new NextShellAdapterError('NEXT_GENERATED_WEEK_MISSING','Cycle has incomplete saved work-week prescriptions.');
         const audit=auditProgram({...program.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},request);
-        if(audit.result!=='pass')throw new NextShellAdapterError('NEXT_GENERATED_WEEK_REJECTED',`Auto Coach week ${week} cannot meet the selected training requirements.`,{week,findings:audit.findings});
+        if(audit.result!=='pass')throw new NextShellAdapterError('NEXT_GENERATED_WEEK_REJECTED',`Cycle week ${week} cannot meet the selected training requirements.`,{week,findings:audit.findings});
     }
     return program;
 }
@@ -1552,7 +1552,8 @@ function generateCycleCore(options, continuation = null) {
             previousVolumeSnapshot: i === 1 && options.replaceEntryWithPreviousShell ? options.previousVolumeSnapshot : null,
             legacyExercises: options.legacyExercises } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
-        if(options.autoCoachMode && !(i===0 && adaptedEntry))next=sequenceAutoCoachBlock(next,targetRequest,previous,spec.weeks,i>0?captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises):null);
+        const canReviewRoster=i===0||requiresExerciseRebuild(previous,selectedSpec,!!options.adaptBetweenBlocks,options.config);
+        if(canReviewRoster && !(i===0 && adaptedEntry))next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,i>0?captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises):null);
         selectedSpecs.push(selectedSpec);
         splitDecisions.push(decision);
         if (next.audit.result !== 'pass')
@@ -1565,7 +1566,7 @@ function generateCycleCore(options, continuation = null) {
         if(i===0 && adaptedEntry) {
             // Already finalized and audited by buildAdaptedBlock; no second
             // projection/repair can replace the history-conditioned first block.
-            if(options.autoCoachMode)assertAutoCoachWeeks(legacy,options.legacyExercises);
+            if(canReviewRoster)assertRebuildableCycleWeeks(legacy,options.legacyExercises);
             blocks.push(legacy); previous=legacy.nextEngine.program; continue;
         }
         // Static cycles lock exercise identity across blocks, but phase retargeting is complete
@@ -1602,7 +1603,7 @@ function generateCycleCore(options, continuation = null) {
         if (precedingShell || precedingSnapshot) legacy = finalizeStrengthContinuity(precedingShell, legacy, options.legacyExercises, precedingSnapshot);
         if (i > 0) attachWorkingWeekTransition(blocks[i - 1], legacy, decision, options.legacyExercises);
         attachRealizedCycleQuality(legacy, decision, options.legacyExercises);
-        if(options.autoCoachMode)assertAutoCoachWeeks(legacy,options.legacyExercises);
+        if(canReviewRoster)assertRebuildableCycleWeeks(legacy,options.legacyExercises);
         blocks.push(legacy);
         previous = legacy.nextEngine.program;
     }
@@ -1743,7 +1744,9 @@ export function convertProgramToNextCycleForShell(options) {
             return { next, request, previous };
         }, options.adaptBetweenBlocks ? { previousShell: blocks[i - 1],
             legacyExercises: options.legacyExercises } : null);
-        const { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
+        let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
+        const canReviewRoster=requiresExerciseRebuild(previous,selectedSpec,!!options.adaptBetweenBlocks,baseConfig);
+        if(canReviewRoster)next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises));
         selectedSpecs.push(selectedSpec);
         splitDecisions.push(decision);
         if (next.audit.result !== 'pass')
@@ -1770,6 +1773,7 @@ export function convertProgramToNextCycleForShell(options) {
         if (i > 0) legacy = finalizeStrengthContinuity(blocks[i - 1], legacy, options.legacyExercises);
         if (i > 0) attachWorkingWeekTransition(blocks[i - 1], legacy, decision, options.legacyExercises);
         attachRealizedCycleQuality(legacy, decision, options.legacyExercises);
+        if(canReviewRoster)assertRebuildableCycleWeeks(legacy,options.legacyExercises);
         blocks.push(legacy);
         previous = legacy.nextEngine.program;
     }
@@ -1868,7 +1872,8 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
     }, cycle?.nextEngineCycle?.adaptBetweenBlocks
         ? { previousShell: current, legacyExercises } : null);
     let { request, next, spec: selectedSpec, decision } = chosen;
-    if(cycle.nextEngineCycle?.autoCoach?.version===1)next=sequenceAutoCoachBlock(next,request,source,weeks,captureShellVolumeSnapshot(current,Math.max(1,Number(current.config?.weeks??current.weeks)||1),legacyExercises));
+    const canReviewRoster=requiresExerciseRebuild(source,selectedSpec,!!cycle?.nextEngineCycle?.adaptBetweenBlocks,baseCfg);
+    if(canReviewRoster)next=reviewRebuildableCycleBlock(next,request,source,weeks,captureShellVolumeSnapshot(current,Math.max(1,Number(current.config?.weeks??current.weeks)||1),legacyExercises));
     if (next.audit.result !== 'pass')
         throw new NextShellAdapterError('NEXT_CYCLE_ADAPT_REJECTED', `Pursuit Engine ${next.engineVersion} could not safely prepare ${label}.`, next.audit);
     const cfg = legacyBlockConfig(blockConfigForSpec(baseCfg, selectedSpec), target, weeks, `${cycle.name} · ${label}`);
@@ -1886,7 +1891,7 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
     finalized = finalizeStrengthContinuity(current, finalized, legacyExercises);
     attachWorkingWeekTransition(current, finalized, decision, legacyExercises);
     attachRealizedCycleQuality(finalized, decision, legacyExercises);
-    if(cycle.nextEngineCycle?.autoCoach?.version===1)assertAutoCoachWeeks(finalized,legacyExercises);
+    if(canReviewRoster)assertRebuildableCycleWeeks(finalized,legacyExercises);
     return finalized;
 }
 export function advanceNextCycleForShell(options) {

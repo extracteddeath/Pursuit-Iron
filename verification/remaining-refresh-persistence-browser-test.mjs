@@ -347,7 +347,7 @@ try{
  await page.setBypassServiceWorker(true);
  const cloneId=editedSource.id+'-batch-copy';
  const second={...structuredClone(editedSource),id:cloneId,name:'Second saved program'};
- const blocked={...structuredClone(editedSource),id:editedSource.id+'-endless',name:'Protected endless plan',config:{...editedSource.config,endless:true}};
+ const blocked={...structuredClone(editedSource),id:editedSource.id+'-endless',name:'Protected endless plan',programmingRefresh:{targetVersion:ENGINE_VERSION,firstWeek:1,scope:'remaining'},config:{...editedSource.config,endless:true}};
  const archived={id:'legacy-started-mobile',name:'Started older program',engineV:32,seed:original.seed,config:structuredClone(original.config),weeks:original.weeks,days:structuredClone(original.days),schedule:structuredClone(original.schedule),overrides:{[original.days[0].id+':0']:{rest:getNextShellCell(original,original.days[0],0,1).rest}}};
  const archiveHistory=completedHistory(original).filter(h=>h.weekIndex===1).map((h,i)=>({...h,id:'archive-history-'+i,programId:archived.id}));
  const batchSeed={...seed,saved:[editedSource,second,blocked,archived],history:[...history,...archiveHistory,...history.filter(h=>h.programId===editedSource.id).map((h,i)=>({...h,id:'batch-history-'+i,programId:cloneId}))]};
@@ -421,9 +421,7 @@ try{
  assert.deepEqual(errors,[]);
  await page.locator('[data-tab="plan"]').click();
  assert.equal(await page.$('[data-testid="engine-upgrade-available"]'),null,'The upgrade hint disappears once the only older plan has a reviewed copy');
- await press('[data-testid="legacy-programs"]','Optimize programming');
- await page.waitForFunction(()=>document.body.innerText.includes('An optimized copy already exists in your library.'));
- await clickLabel('Keep current programming');
+ assert.equal(await page.$eval('[data-testid="legacy-programs"]',el=>Array.from(el.querySelectorAll('button')).some(b=>b.textContent.trim()==='Optimize programming')),false,'An already copied older plan must not offer another upgrade');
  assert.deepEqual(stable(await store()),stable(batchAfter));
  console.log('PASS real mobile started legacy copy and physical references, protected manual target, batch cancel, rejected write, atomic retry, duplicate refusal, blocked plan and cold reload');
  await batchContext.close();
@@ -1058,5 +1056,34 @@ try{
  assert.deepEqual(errors,[]);
  console.log('PASS real mobile older generated cycle individual and whole-cycle review, bulk apply, preserved weekdays and cold reload');
  await rotatedContext.close();
+
+ // Fresh generated source: no fabricated previous-version marker, no
+ // history, no optimization receipt. The same saved generation payload
+ // used by the wizard must not advertise an upgrade on any surface.
+ const currentContext=await browser.createBrowserContext();
+ page=await currentContext.newPage();page.on('pageerror',e=>errors.push(e.message));
+ await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+ await page.setBypassServiceWorker(true);
+ const newProgram=generateNextProgramForShell({config:{...config,name:'Fresh current program'},legacyExercises:EXERCISES,seed:265265,makeId:ids('current-fresh-program')}).program;
+ assert.equal(newProgram.engineSourceVersion,ENGINE_VERSION);
+ assert.equal(newProgram.programmingRefresh,undefined);
+ await page.evaluateOnNewDocument(seed=>{if(!sessionStorage.getItem('refresh-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(seed));sessionStorage.setItem('refresh-seeded','1');}},
+     {...seed,saved:[newProgram],history:[],cycles:[],pinnedId:newProgram.id});
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+ await page.locator('[data-tab="plan"]').click();
+ assert.equal(await page.$('[data-testid="engine-upgrade-available"]'),null);
+ assert.equal(await page.$('[aria-label^="Optimize "]'),null);
+ assert.equal(await page.$('[data-testid="optimize-programming"]'),null);
+ assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Upgrade all programming')),false);
+ await page.locator('.hp-open').click();
+ await page.waitForSelector('button[title="Program details"]');
+ assert.equal(await page.$('[data-testid="optimize-programming"]'),null);
+ await page.reload({waitUntil:'networkidle0'});
+ await openProgram();
+ assert.equal(await page.$('[data-testid="optimize-programming"]'),null);
+ assert.equal((await store()).saved[0].engineSourceVersion,ENGINE_VERSION);
+ assert.deepEqual(errors,[]);
+ console.log('PASS fresh current generated program never advertises optimization in mobile library, plan, editor or cold reopen');
+ await currentContext.close();
 
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

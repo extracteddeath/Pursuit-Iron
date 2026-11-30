@@ -210,6 +210,8 @@ export function shellConfigToNextRequest(config, banned = [], legacyExercises = 
         throw new Error('The selected pressing exercise is unavailable with your gym or exercise exclusions. Change your pressing preference or gym equipment.');
     const pressingAvoidedExercises = [];
     if (pressing && pressing !== 'barbell_ohp') {
+        if (explicitStrength && priorities.overhead_press && priorities.overhead_press !== 'maintenance')
+            throw new Error('The selected bench replacement conflicts with your explicit overhead press strength priority. Exclude that target or change the pressing preference.');
         if (OHP_STRUCTURES.has(split))
             throw new Error('This named strength system requires overhead press. Choose a flexible split for a bench replacement.');
         for (const [id, def] of EXERCISE_MAP)

@@ -1339,9 +1339,16 @@ export async function generateFreshCycleRestartCandidate(cycle,context,legacyExe
     const result=await runGeneration('program',{config:migrated.settings.config,migrationPhase:migrated.settings.phase,
         banned,legacyExercises,seed:migrated.source.seed,makeId},'Rebuilding the custom first phase from Week 1');
     const review=reviewFreshMigratedCycleEntry(cycle,result.program,context,legacyExercises,retentionByBlock[migrated.source.id]??[]);
+    // Optimize is a protected copy of the saved realized phase structure,
+    // not an opportunity to silently select a different split. Preserve the
+    // existing adaptation preference for later transitions.
+    const restartTopology=cycle.blockIds.slice(1).map(id=>{
+        const source=context.saved.find(p=>p.id===id);
+        return {split:source.config.split,days:source.days.length};
+    });
     const converted=await runGeneration('convert_cycle',{program:review.candidate,templateId:'custom',name:opts.config.name,
         blocks:cycle.nextEngineCycle.plannedBlocks.slice(1),adaptBetweenBlocks:opts.adaptBetweenBlocks,
-        adaptTrainingSplit:opts.adaptTrainingSplit,banned,legacyExercises,seed:cycle.seed,makeId},'Building later phases from the reviewed first phase');
+        adaptTrainingSplit:opts.adaptTrainingSplit,restartTopology,banned,legacyExercises,seed:cycle.seed,makeId},'Building later phases from the reviewed first phase');
     return {cycle:{...converted.cycle,startedAt:null},blocks:converted.allBlocks,migrationCandidate:result.program};
 }
 

@@ -67,6 +67,16 @@ function describe(result){
   }
   assert.ok(Number.isFinite(d.realizedSelection.score)
     && Number.isFinite(d.realizedSelection.baseScore));
+  assert.ok(Number.isFinite(d.realizedSelection.executableProductiveRetention)
+    && d.realizedSelection.executableProductiveRetention>=0 && d.realizedSelection.executableProductiveRetention<=100,
+    'Final selection discloses bounded productive regional retention above minimum coverage');
+  assert.ok(d.realizedQuality.weeks.some(w=>w.week===d.realizedSelection.executableProductiveRetentionWeek));
+  assert.equal(d.realizedSelection.executableUnderfilledSlots,
+    Math.max(...d.realizedQuality.weeks.map(w=>w.underfilledExerciseSlots)),
+    'Final scoring must use the actual saved weekly complexity evidence');
+  for(const w of d.realizedQuality.weeks){
+    assert.ok(w.usefulTimePercent>=0&&w.usefulTimePercent<=100,'Time coverage remains bounded');
+  }
   assert.deepEqual(s.nextEngine.cycleTemplate.splitDecision.realizedSelection,d.realizedSelection);
  } else assert.equal(d.realizedSelection,undefined,
    'Fixed split must not execute or display adaptive finalist selection');

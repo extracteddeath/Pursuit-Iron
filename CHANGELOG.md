@@ -1,3 +1,7 @@
+## Build 1074 — Repeatable protected Week 1 restarts
+
+- Explicit program and cycle restarts can create a new reviewed copy even when an earlier copy exists. Original workouts, manual prescriptions and active training remain protected.
+
 ## Build 1073 — Productive Auto Coach phase coverage
 
 - Audit actual strength, intensification and peak days across forecast, measured activation and successor rounds.

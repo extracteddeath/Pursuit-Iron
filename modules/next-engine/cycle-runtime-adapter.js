@@ -1089,7 +1089,7 @@ function sequenceAutoCoachBlock(program, request, previous=null, weeks=1, snapsh
     // same retargeted candidate for normal Auto Coach transitions, retaining
     // the measured generator's exact strength rows and explicit avoidances.
     if(previous&&phaseSessionUnderfill(program.sessions,normalized,program.phase)>0&&
-        ['strength_accumulation','intensification','peak'].includes(previous.phase)){
+        ['mixed_accumulation','hypertrophy_accumulation','strength_accumulation','intensification','peak'].includes(previous.phase)){
         const priorSessions=snapshot?.sessions??previous.sessions;
         const alternative=retargetMatchedPhase(program,previous,priorSessions,normalized,program.phase,weeks);
         if(alternative){
@@ -1114,7 +1114,7 @@ function sequenceAutoCoachBlock(program, request, previous=null, weeks=1, snapsh
             const dose=rows=>rows.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0);
             const multi=rows=>rows.reduce((n,d)=>n+d.exercises.filter(e=>!isStrength(e)&&e.sets>=2).length,0);
             const recovery=assessWeeklyRecovery(program.sessions,normalized);
-            if(sessions.every(d=>d.exercises.every(e=>!context.isAvoided(e.exerciseId)&&context.equipmentEligible(context.exerciseMap.get(e.exerciseId),d.day)))&&
+            if(sessions.every(d=>d.exercises.every(e=>context.exerciseMap.has(e.exerciseId)&&!context.isAvoided(e.exerciseId)&&context.equipmentEligible(context.exerciseMap.get(e.exerciseId),d.day)))&&
                 candidate.audit.result==='pass'&&phaseSessionUnderfill(sessions,normalized,program.phase)<phaseSessionUnderfill(program.sessions,normalized,program.phase)&&
                 multi(sessions)>=multi(program.sessions)&&
                 (program.phase!=='peak'||dose(sessions)<=Math.max(dose(priorSessions),dose(program.sessions)))&&

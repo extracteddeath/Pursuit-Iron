@@ -1084,6 +1084,44 @@ function autoCoachPlan(config, round) {
 function sequenceAutoCoachBlock(program, request, previous=null, weeks=1, snapshot=null) {
     const normalized = normalizeRequest(request);
     program=repairProductivePhaseCoverage(program,normalized,weeks,previous,snapshot);
+    // Optimize already demonstrated that a complete, compatible predecessor
+    // skeleton can outperform a freshly contracted forecast. Consider that
+    // same retargeted candidate for normal Auto Coach transitions, retaining
+    // the measured generator's exact strength rows and explicit avoidances.
+    if(previous&&phaseSessionUnderfill(program.sessions,normalized,program.phase)>0&&
+        ['strength_accumulation','intensification','peak'].includes(previous.phase)){
+        const priorSessions=snapshot?.sessions??previous.sessions;
+        const alternative=retargetMatchedPhase(program,previous,priorSessions,normalized,program.phase,weeks);
+        if(alternative){
+            const context=createEngineContext(normalized);
+            const isStrength=e=>['primary_strength','secondary_strength'].includes(e.role);
+            const sessions=alternative.sessions.map((day,i)=>{
+                const generated=program.sessions[i],anchors=generated.exercises.filter(isStrength);
+                const anchorIds=new Set(anchors.map(e=>e.exerciseId));
+                const accessories=day.exercises.filter(e=>!isStrength(e)&&!anchorIds.has(e.exerciseId));
+                // Keep the measured generator's prescriptions for shared
+                // accessories where possible, rather than replacing their
+                // history-conditioned method selection with a static method.
+                const rows=accessories.map(e=>{
+                    const original=generated.exercises.find(g=>g.exerciseId===e.exerciseId&&g.role===e.role);
+                    return original?{...e,progression:original.progression,progressionStyle:original.progressionStyle,progressionSelection:original.progressionSelection}:e;
+                });
+                return finalizePlannedSession({...generated,exercises:[...anchors,...rows]},normalized);
+            });
+            const events=createTrainingSetEvents(sessions,normalized.customExercises);
+            const candidate={...program,sessions,events,muscleLedger:deriveMuscleLedger(events)};
+            candidate.audit=auditProgram(candidate,normalized);
+            const dose=rows=>rows.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0);
+            const multi=rows=>rows.reduce((n,d)=>n+d.exercises.filter(e=>!isStrength(e)&&e.sets>=2).length,0);
+            const recovery=assessWeeklyRecovery(program.sessions,normalized);
+            if(sessions.every(d=>d.exercises.every(e=>!context.isAvoided(e.exerciseId)&&context.equipmentEligible(context.exerciseMap.get(e.exerciseId),d.day)))&&
+                candidate.audit.result==='pass'&&phaseSessionUnderfill(sessions,normalized,program.phase)<phaseSessionUnderfill(program.sessions,normalized,program.phase)&&
+                multi(sessions)>=multi(program.sessions)&&
+                (program.phase!=='peak'||dose(sessions)<=Math.max(dose(priorSessions),dose(program.sessions)))&&
+                assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)
+                program=candidate;
+        }
+    }
     const map = createExerciseMap(normalized.customExercises);
     const sessions = program.sessions.map(s => sequenceSessionExercises(s, map));
     const events = createTrainingSetEvents(sessions, normalized.customExercises);
@@ -1259,6 +1297,27 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
 // preceding block. It is not a measured activation and creates no receipt.
 // Restore only the soft complexity hint from the authored time band: an
 // earlier capacity fallback must not compound on every optimization.
+// Shared source-relative retargeting candidate; use target calendar identities,
+// never predecessor weekday positions. No invented performance evidence.
+function retargetMatchedPhase(targetProgram,prior,priorSessions,request,phase,weeks){
+    const targetSessions=targetProgram.sessions;
+    const matched=targetSessions.map((day,index)=>matchingForecastDay(priorSessions,targetSessions,index));
+    if(targetSessions.length!==request.schedule.days.length||!matched.every(Boolean))return null;
+    try{
+        const sessions=targetSessions.map((day,index)=>({
+            ...day,exercises:matched[index].exercises.map(ex=>{
+                const {shellKey,shellId,shellSlot,...planned}=ex;
+                return planned;
+            }),estimatedMinutes:matched[index].estimatedMinutes
+        }));
+        const events=createTrainingSetEvents(sessions,request.customExercises);
+        const exit={...targetProgram,phase:prior.phase,engineVersion:ENGINE_VERSION,
+            sessions,events,muscleLedger:deriveMuscleLedger(events),rationale:[...prior.rationale]};
+        const retargeted=retargetStatic(exit,request,phase,weeks,phase==='peak'&&weeks>=2);
+        if(retargeted.audit.result==='pass')return retargeted;
+    }catch(error){if(!(error instanceof NextShellAdapterError))throw error;}
+    return null;
+}
 export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId}){
     const phase=source?.nextEngine?.program?.phase;
     if(!source?.cycleId||source.nextEngine?.cycleTemplate?.preview!==true||
@@ -1294,23 +1353,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         // the forecast's own schedule and topology, not the prior phase's
         // weekday positions. Retarget only when every target day has a real
         // predecessor counterpart; otherwise the normal generator owns it.
-        const targetSessions=source.nextEngine.program.sessions;
-        const matched=targetSessions.map((day,index)=>matchingForecastDay(snapshot.sessions,targetSessions,index));
-        if(targetSessions.length===request.schedule.days.length&&matched.every(Boolean)){
-            try{
-                const sessions=targetSessions.map((day,index)=>({
-                    ...day,exercises:matched[index].exercises.map(ex=>{
-                        const {shellKey,shellId,shellSlot,...planned}=ex;
-                        return planned;
-                    }),estimatedMinutes:matched[index].estimatedMinutes
-                }));
-                const events=createTrainingSetEvents(sessions,request.customExercises);
-                const exit={...source.nextEngine.program,phase:prior.phase,engineVersion:ENGINE_VERSION,
-                    sessions,events,muscleLedger:deriveMuscleLedger(events),rationale:[...prior.rationale]};
-                const retargeted=retargetStatic(exit,request,phase,spec.weeks,phase==='peak'&&spec.weeks>=2);
-                if(retargeted.audit.result==='pass')program=retargeted;
-            }catch(error){if(!(error instanceof NextShellAdapterError))throw error;}
-        }
+        program=retargetMatchedPhase(source.nextEngine.program,prior,snapshot.sessions,request,phase,spec.weeks);
         if(!program){
             const attempt=firstPassingCapacityProgram(request,config,{phase,blockWeeks:spec.weeks,
                 progressionStyle:request.preferences.progressionStyle});
@@ -1509,7 +1552,7 @@ function generateCycleCore(options, continuation = null) {
             previousVolumeSnapshot: i === 1 && options.replaceEntryWithPreviousShell ? options.previousVolumeSnapshot : null,
             legacyExercises: options.legacyExercises } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
-        if(options.autoCoachMode && !(i===0 && adaptedEntry))next=sequenceAutoCoachBlock(next,targetRequest,previous,spec.weeks);
+        if(options.autoCoachMode && !(i===0 && adaptedEntry))next=sequenceAutoCoachBlock(next,targetRequest,previous,spec.weeks,i>0?captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises):null);
         selectedSpecs.push(selectedSpec);
         splitDecisions.push(decision);
         if (next.audit.result !== 'pass')

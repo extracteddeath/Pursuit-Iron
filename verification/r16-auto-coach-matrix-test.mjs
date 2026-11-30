@@ -34,15 +34,22 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
   assert.equal(p.days.length,days);
   assert.equal(p.engineSourceVersion,ENGINE_VERSION,'Fresh or measured generation must carry current policy');
   assert.equal(programmingReviewAvailable(p),false,'Current programming must not immediately advertise an upgrade');
+  let previousPeakSets=Infinity;
   for(let week=1;week<=p.config.weeks;week++){
    const v=captureShellVolumeSnapshot(p,week,EXERCISES);
    assert.ok(v&&!v.missing);
    const a=auditProgram({...p.nextEngine.program,sessions:v.sessions,events:v.events,muscleLedger:v.muscleLedger},req);
    assert.equal(a.result,'pass',JSON.stringify(a.findings));
    assert.ok(v.sessions.every(d=>d.estimatedMinutes<=d.maxMinutes+.001),'Actual executable day must respect its time cap');
+   const weeklySets=v.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0);
+   if(phase==='peak'){
+    assert.ok(weeklySets<=previousPeakSets,`Executable ${stage} peak week ${week} increased working sets from ${previousPeakSets} to ${weeklySets}`);
+    previousPeakSets=weeklySets;
+   }
    weeks++;
    if(['strength_accumulation','intensification','peak'].includes(phase))
     executable.push({stage,phase,week,underfilled:phaseSessionUnderfill(v.sessions,req,phase),
+      weeklySets,directDose:targets.filter(t=>t.directPreferred>0).map(t=>[t.muscle,v.muscleLedger[t.muscle].directSets,t.directPreferred]),
       days:v.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,cap:d.maxMinutes,
         exercises:new Set(d.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size,
         workingSets:d.exercises.reduce((n,e)=>n+e.sets,0),
@@ -79,6 +86,7 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
       assert.ok(snap&&!snap.missing);
       return {week:w+1,underfill:phaseSessionUnderfill(snap.sessions,request,staged.nextEngine.program.phase),
        sets:snap.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0),
+       directDose:createMusclePrescriptions(request,staged.nextEngine.program.phase).filter(t=>t.directPreferred>0).map(t=>[t.muscle,snap.muscleLedger[t.muscle].directSets,t.directPreferred]),
        days:snap.sessions.map(d=>[d.intent,d.exercises.length,d.estimatedMinutes])};
      });
      console.log('AUTO_COACH_OPTIMIZE_FORECAST '+JSON.stringify({i,phase:forecast.nextEngine.program.phase,status:'staged',summary}));

@@ -600,7 +600,8 @@ export function reviewLinkedLegacyOptimization(source,candidate,context,{freshSt
                 throw new Error('An old authored prescription is unavailable.');
             oldCells[key][week]={...Object.fromEntries(fields.map(f=>[f,clone(old[f]??null)])),role};
             const sim=prescriptionForSimulationWeek({exercises:[planned]},week>work?'recovery':settings.phase,
-                week>work?1:week,week>work?1:work,{experience:request.athlete.experience,exerciseMap:map}).exercises[0];
+                week>work?1:week,week>work?1:work,{experience:request.athlete.experience,exerciseMap:map,
+                    scheduledRecovery:candidate.nextEngine.scheduledRecoveryDose===true}).exercises[0];
             const proposed=matched?.[week]?clone(matched[week]):{sets:sim.sets,reps:sim.prescription.reps,
                 rir:sim.prescription.rir,rest:sim.prescription.restSeconds,role:sim.role,progressionStyle:sim.progressionStyle,tech:null};
             // Manual fields are applied at their exact source identity;

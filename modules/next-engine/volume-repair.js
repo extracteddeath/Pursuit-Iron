@@ -319,7 +319,9 @@ function rebuild(program, changes, legacyExercises, addition = null, options = {
             const cells = { ...next.nextWeekPrescriptions[key] };
             for (let w = 1; w <= workWeeks(next) + (next.config.deload ? 1 : 0); w++) {
                 const deload = w > workWeeks(next);
-                const generated = prescriptionForSimulationWeek(session, deload ? 'recovery' : phaseOf(next), deload ? 1 : w, deload ? 1 : workWeeks(next), { experience: request.athlete.experience }).exercises[slot];
+                const generated = prescriptionForSimulationWeek(session, deload ? 'recovery' : phaseOf(next), deload ? 1 : w, deload ? 1 : workWeeks(next), {
+                    experience: request.athlete.experience, scheduledRecovery: next.nextEngine.scheduledRecoveryDose === true
+                }).exercises[slot];
                 const prior = cells[w];
                 // A roster edit can move a key without changing its issued strength prescription.
                 // Accessory repair must not silently re-round protected strength work.

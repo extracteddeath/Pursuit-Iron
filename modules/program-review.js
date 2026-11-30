@@ -1212,8 +1212,9 @@ export function reviewFreshCycleRestartSource(cycle,context,legacyExercises=Obje
     if(snap.recoveryInsertions||snap.pendingPreferences||meta.some(m=>m?.inserted))
         refuse('Recovery-adjusted or pending-preference cycles require separate restart review.');
     const migratedEntry=freshMigratedCycleEntrySource(cycle,context);
-    if(context.cycles.some(c=>c.optimizedCopyOf?.sourceId===cycle.id))
-        refuse('An optimized copy of this cycle already exists.');
+    // Explicit fresh restart is repeatable. The reviewed candidate's unique
+    // cycle/block IDs are checked against the entire library at review and save.
+    // A previous independent copy is provenance, not a transaction lock.
     const history=context.history??[];
     const blocks=ids.map((id,index)=>{
         const matches=(context.saved??[]).filter(p=>p.id===id);
@@ -1257,7 +1258,7 @@ export function completedOptimizationCopyBlockReason(source,context,legacyExerci
     }else if(!completedOptimizationSource(source,context))return 'A verified completed program or cycle block is required.';
     if(context.inProgress)return 'Finish or discard the workout in progress first.';
     if(context.drafts?.[source.id])return 'Save or discard the original draft first.';
-    if(context.saved?.some(p=>p.optimizedCopyOf?.sourceId===source.id))return 'An optimized copy already exists in your library.';
+    if(context.freshRestart!==true&&context.saved?.some(p=>p.optimizedCopyOf?.sourceId===source.id))return 'An optimized copy already exists in your library.';
     if(source.config?.percentScheme)return 'Percentage schemes need a separate protected migration.';
     if(Object.keys(source.nextEngine.request.customExercises??{}).length)return savedCustomCatalogBlockReason(source,legacyExercises);
     return '';

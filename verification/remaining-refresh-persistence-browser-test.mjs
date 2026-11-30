@@ -5,6 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import puppeteer from 'puppeteer-core';
 import {EXERCISES,STORE_VERSION,generateNextProgramForShell,generateNextCycleForShell, nextSessionCursor, exerciseAt, EX_BY_ID, getNextShellCell, reviewWeekPrescriptionEdit, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, reviewRemainingProgramRefresh, stageRemainingRefreshRevision} from '../modules/engine-api.js';
+import {ENGINE_VERSION} from '../modules/next-engine/config.js';
 import {weekRosterSlotCount,shellDayForWeek} from '../modules/next-engine/shell-projection.js';
 import {config,ids,completedHistory,auditedAccessoryEdit} from './m265-generation-fixture.mjs';
 
@@ -989,7 +990,7 @@ try{
  assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('[role="dialog"] [role="status"]')).filter(el=>el.textContent==='Not selected').length),rotated.programs.length);
  assert.deepEqual(stable(await store()),stable(rotatedBefore));
  await clickLabel('Apply reviewed upgrades');
- await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion==='0.65.10',{timeout:120000},standalone.id);
+ await page.waitForFunction((id,version)=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion===version,{timeout:120000},standalone.id,ENGINE_VERSION);
  const selectedAfter=await store();
  for(const p of rotated.programs)assert.deepEqual(selectedAfter.saved.find(n=>n.id===p.id),rotatedBefore.saved.find(n=>n.id===p.id));
  assert.deepEqual(selectedAfter.cycles,rotatedBefore.cycles);
@@ -1012,10 +1013,10 @@ try{
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
  assert.ok(!(await page.evaluate(()=>document.body.innerText.includes('Cycle needs attention'))));
  await clickLabel('Apply reviewed upgrades');
- await page.waitForFunction(ids=>{
+ await page.waitForFunction((ids,version)=>{
      const saved=JSON.parse(localStorage.getItem('wpb:v1')).saved;
-     return ids.every(id=>saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion==='0.65.10');
- },{timeout:120000},[rotated.source.id,standalone.id]);
+     return ids.every(id=>saved.find(p=>p.id===id)?.programmingRefresh?.targetVersion===version);
+ },{timeout:120000},[rotated.source.id,standalone.id],ENGINE_VERSION);
  const rotatedAfter=await store();
  const orderedBlocks=rotatedAfter.cycles[0].blockIds.map(id=>rotatedAfter.saved.find(p=>p.id===id));
  for(let i=1;i<orderedBlocks.length;i++)assertForecastPredecessorContinuity(orderedBlocks[i-1],orderedBlocks[i],EXERCISES);

@@ -592,7 +592,11 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         : clone(candidate), firstWeek, issuance, legacyExercises);
     const request = normalizeRequest(protectedCandidate.nextEngine.request);
     if(!Array.isArray(retainedExerciseKeys)||new Set(retainedExerciseKeys).size!==retainedExerciseKeys.length||retainedExerciseKeys.some(k=>typeof k!=='string'))refuse('Invalid exercise retention choices.');
-    const selected=new Set(retainedExerciseKeys), seen=new Set();
+    const inherited=issuance.futurePreview===true&&source.optimizedCopyOf?.sourceCycleId
+        ? source.optimizedCopyOf.retainedExerciseKeys??[] : [];
+    if(!Array.isArray(inherited)||new Set(inherited).size!==inherited.length||inherited.some(k=>typeof k!=='string'))
+        refuse('The saved copied forecast has invalid exercise retention evidence.');
+    const selected=new Set([...retainedExerciseKeys,...inherited]), seen=new Set();
     const weeks = [];
     for (let week = firstWeek; week <= lastWorkWeek(source); week++) {
         const review = compareProgramRefresh({source, candidate:protectedCandidate, sourceWeek:week, candidateWeek:week, legacyExercises});
@@ -879,6 +883,21 @@ function stageUnissuedRosterRefresh(review,{source,history,issuance,legacyExerci
             ...(source.nextEngine.cycleTemplate?{cycleTemplate:clone(source.nextEngine.cycleTemplate)}:{})},
         engineSourceVersion:candidate.engineSourceVersion
     };
+    if(issuance.futurePreview&&staged.optimizedCopyOf?.sourceCycleId){
+        // Preserve verified original-load links for retained physical
+        // identities only. A new exercise never inherits another load.
+        const before=cellsByIdentity(reviewWeek(source,1,legacyExercises));
+        const after=cellsByIdentity(reviewWeek(staged,1,legacyExercises));
+        const references=staged.optimizedCopyOf.startingReferences??[];
+        if(!Array.isArray(references))refuse('Copied starting-load evidence is invalid.');
+        staged.optimizedCopyOf={...staged.optimizedCopyOf,
+            retainedExerciseKeys:[...new Set([...(staged.optimizedCopyOf.retainedExerciseKeys??[]),...review.retainedExerciseKeys])].sort(),
+            startingReferences:references.filter(row=>{
+                const old=[...before.values()].find(e=>e.shellDayId===row.dayId&&e.legacyId===row.legacyId&&e.exerciseId===row.exerciseId);
+                const next=old&&after.get(old.key);
+                return !!next&&next.shellDayId===old.shellDayId&&next.legacyId===old.legacyId&&next.role===old.role;
+            })};
+    }
     const req=normalizeRequest(staged.nextEngine.request);
     for(let week=1;week<=totalWeeks(source);week++){
         // Authored labels do not affect training; all executable slots must match.

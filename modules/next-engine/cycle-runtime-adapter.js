@@ -1088,10 +1088,9 @@ function autoCoachPlan(config, round) {
 // A one-set accessory in the base plan can become two sets in a later
 // executable week. Sequence fresh Auto Coach blocks before assigning shell
 // slot identities, then audit the actual saved weeks after all dose repairs.
-function sequenceAutoCoachBlock(program, request, previous=null, weeks=1) {
+function sequenceAutoCoachBlock(program, request, previous=null, weeks=1, snapshot=null) {
     const normalized = normalizeRequest(request);
-    if(phaseSessionUnderfill(program.sessions,normalized,program.phase)>0&&program.audit.result==='pass')
-        program=repairAuthoredStrengthCoverage(program,normalized,{phase:program.phase,weeks},previous??program,{sessions:previous?.sessions??program.sessions},[],true,true);
+    program=repairProductivePhaseCoverage(program,normalized,weeks,previous,snapshot);
     const map = createExerciseMap(normalized.customExercises);
     const sessions = program.sessions.map(s => sequenceSessionExercises(s, map));
     const events = createTrainingSetEvents(sessions, normalized.customExercises);
@@ -1165,6 +1164,14 @@ export function forecastPeakCoverageDeficit(snapshot,sessions,request){
         return n+(s.maxMinutes>=60&&old>=5?Math.max(0,4-count(s)):0);
     },0);
 }
+// The same candidate review serves fresh Auto Coach, measured activation
+// and saved forecast optimization. The real phase landmarks, not clock
+// utilization, establish whether a direct accessory visit is useful.
+export function repairProductivePhaseCoverage(program,request,weeks,previous=null,snapshot=null){
+    const normalized=normalizeRequest(request);
+    if(program.audit.result!=='pass'||!phaseSessionUnderfill(program.sessions,normalized,program.phase))return program;
+    return repairAuthoredStrengthCoverage(program,normalized,{phase:program.phase,weeks},previous??program,snapshot??{sessions:previous?.sessions??program.sessions},[],true,true);
+}
 function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false,qualityCoverage=false){
     const peak=spec.phase==='peak';
     const normalized=normalizeRequest(request),context=createEngineContext(normalized);
@@ -1195,7 +1202,7 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
             if(qualityCoverage&&phaseSessionUnderfill([session],normalized,spec.phase)===0)continue;
             if(!previous&&!qualityCoverage)continue;
             const established=previous?.exercises??[];
-            const candidates=qualityCoverage?[...established,...targets.filter(p=>p.priority!=='maintenance'&&p.preferred>0&&INTENT_MUSCLES[session.intent]?.includes(p.muscle)).flatMap(p=>context.candidatesForMuscle(p.muscle).filter(d=>!d.flags.compound&&d.stability>=4&&(d.muscles[p.muscle]?.credit??0)>=1).sort((a,b)=>a.fatigue.systemic-b.fatigue.systemic||b.stability-a.stability||a.id.localeCompare(b.id)).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))]:established;
+            const candidates=qualityCoverage?[...established,...targets.filter(p=>p.priority!=='maintenance'&&p.preferred>0&&INTENT_MUSCLES[session.intent]?.includes(p.muscle)).flatMap(p=>context.candidatesForMuscle(p.muscle).filter(d=>!d.flags.compound&&d.stability>=4&&d.fatigue.systemic<=2&&d.fatigue.axial<=1&&context.equipmentEligible(d,session.day)&&!context.isAvoided(d.id)&&!session.exercises.some(e=>e.exerciseId===d.id)&&(d.muscles[p.muscle]?.credit??0)>=1).sort((a,b)=>a.fatigue.systemic-b.fatigue.systemic||b.stability-a.stability||a.id.localeCompare(b.id)).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))]:established;
             for(const old of candidates){
                 const def=context.exerciseMap.get(old.exerciseId);
                 if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
@@ -1217,8 +1224,9 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
                     next.audit=auditProgram(next,normalized);
                     if(next.audit.result!=='pass'||assessWeeklyRecovery(sessions,normalized).hardCollisions>recovery.hardCollisions)continue;
                     if(qualityCoverage){
-                        const productive=targets.some(p=>p.priority!=='maintenance'&&INTENT_MUSCLES[session.intent]?.includes(p.muscle)&&(def.muscles[p.muscle]?.credit??0)>=1&&Math.min(next.muscleLedger[p.muscle].fractionalSets,p.preferred)>Math.min(current.muscleLedger[p.muscle].fractionalSets,p.preferred)+.001);
-                        const losesUsefulDose=targets.some(p=>Math.min(next.muscleLedger[p.muscle].fractionalSets,p.preferred)+.001<Math.min(current.muscleLedger[p.muscle].fractionalSets,p.preferred));
+                        const useful=(ledger,p)=>Math.min(ledger[p.muscle].fractionalSets,p.preferred)+Math.min(ledger[p.muscle].directSets,p.directPreferred);
+                        const productive=targets.some(p=>p.priority!=='maintenance'&&INTENT_MUSCLES[session.intent]?.includes(p.muscle)&&(def.muscles[p.muscle]?.credit??0)>=1&&useful(next.muscleLedger,p)>useful(current.muscleLedger,p)+.001);
+                        const losesUsefulDose=targets.some(p=>useful(next.muscleLedger,p)+.001<useful(current.muscleLedger,p)||next.muscleLedger[p.muscle].fractionalSets>Math.max(p.upper,current.muscleLedger[p.muscle].fractionalSets)+.001);
                         if(!productive||losesUsefulDose)continue;
                     }
                     const loss=deficit(next);
@@ -1240,7 +1248,7 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
 export function assertForecastPredecessorContinuity(previous,forecast,legacyExercises=[]){
     const phase=forecast?.nextEngine?.program?.phase;
     const priorPhase=previous?.nextEngine?.program?.phase;
-    if(!['strength_accumulation','peak'].includes(phase))return;
+    if(!['strength_accumulation','intensification','peak'].includes(phase))return;
     if(!previous||previous.cycleId!==forecast.cycleId||previous.cycleIndex!==forecast.cycleIndex-1)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged forecast predecessor identity is unverified.');
     const prior=captureShellVolumeSnapshot(previous,Math.max(1,Number(previous.config?.weeks??previous.weeks)||1),legacyExercises);
@@ -1282,7 +1290,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     const phase=source?.nextEngine?.program?.phase;
     if(!source?.cycleId||source.nextEngine?.cycleTemplate?.preview!==true||
         previous?.cycleId!==source.cycleId||previous.cycleIndex!==source.cycleIndex-1||
-        !['strength_accumulation','peak'].includes(phase))
+        !['strength_accumulation','intensification','peak'].includes(phase))
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The saved forecast predecessor cannot be verified.');
     const prior=captureShellBaseProgram(previous,legacyExercises);
     const snapshot=captureShellVolumeSnapshot(previous,Math.max(1,Number(previous.config?.weeks??previous.weeks)||1),legacyExercises);
@@ -1338,6 +1346,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     }
     if(phase==='peak'&&['strength_accumulation','intensification'].includes(prior.phase)&&program.audit.result==='pass')
         program=repairAuthoredStrengthCoverage(program,effectiveRequest,spec,prior,snapshot,previous.days,true);
+    program=repairProductivePhaseCoverage(program,effectiveRequest,spec.weeks,prior,snapshot);
     if(program.audit.result!=='pass')
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The predecessor-aware phase could not pass the training audit.');
     checkRequestedPractice(program,spec,effectiveRequest);
@@ -1843,7 +1852,7 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
     }, cycle?.nextEngineCycle?.adaptBetweenBlocks
         ? { previousShell: current, legacyExercises } : null);
     let { request, next, spec: selectedSpec, decision } = chosen;
-    if(cycle.nextEngineCycle?.autoCoach?.version===1)next=sequenceAutoCoachBlock(next,request,source,weeks);
+    if(cycle.nextEngineCycle?.autoCoach?.version===1)next=sequenceAutoCoachBlock(next,request,source,weeks,captureShellVolumeSnapshot(current,Math.max(1,Number(current.config?.weeks??current.weeks)||1),legacyExercises));
     if (next.audit.result !== 'pass')
         throw new NextShellAdapterError('NEXT_CYCLE_ADAPT_REJECTED', `Pursuit Engine ${next.engineVersion} could not safely prepare ${label}.`, next.audit);
     const cfg = legacyBlockConfig(blockConfigForSpec(baseCfg, selectedSpec), target, weeks, `${cycle.name} · ${label}`);

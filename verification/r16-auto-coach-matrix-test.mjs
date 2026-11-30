@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {generateNextCycleForShell,advanceNextCycleForShell,EXERCISES,STORE_VERSION,parseStoredData,prepareCycleRolloverRecords} from '../modules/engine-api.js';
+import {generateNextProgramForShell,generateNextCycleForShell,advanceNextCycleForShell,EXERCISES,STORE_VERSION,parseStoredData,prepareCycleRolloverRecords} from '../modules/engine-api.js';
 import {captureShellVolumeSnapshot,auditShellVolume} from '../modules/next-engine/volume-repair.js';
 import {auditProgram} from '../modules/next-engine/arbiter.js';
 import {ENGINE_VERSION} from '../modules/next-engine/config.js';
@@ -63,6 +63,30 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
  }
  try{
   const built=generateNextCycleForShell(options);initial=true;assert.equal(JSON.stringify(cfg),original);built.blocks.forEach(p=>audit(p,'initial-forecast'));assert.equal(cycleProgrammingReviewAvailable(built.cycle,built.blocks),false);
+  // Equal inputs and rebuild permissions must not produce a different
+  // prescription merely because the user entered via Auto Coach.
+  if([4,7,8].includes(i)){
+   const standard=generateNextCycleForShell({...options,templateId:goal==='strength'?'strength_peak':'powerbuilding',
+    adaptBetweenBlocks:true,makeId:ids(name+'-standard')});
+   const signature=p=>Array.from({length:p.config.weeks},(_,w)=>{
+    const snap=captureShellVolumeSnapshot(p,w+1,EXERCISES);
+    assert.ok(snap&&!snap.missing);
+    return snap.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,cap:d.maxMinutes,
+     rows:d.exercises.map(e=>[e.exerciseId,e.role,e.sets,e.prescription])}));
+   });
+   assert.deepEqual(standard.blocks.map(p=>p.nextEngine.program.phase),built.blocks.map(p=>p.nextEngine.program.phase));
+   for(const [index,block] of standard.blocks.entries()){
+    audit(block,'standard-forecast');
+    assert.deepEqual(signature(block),signature(built.blocks[index]),'Equivalent cycle inputs must share executable prescriptions');
+   }
+   assert.equal(cycleProgrammingReviewAvailable(standard.cycle,standard.blocks),false);
+   const standalone=generateNextProgramForShell({...options,config:{...cfg,goal:'strength'},makeId:ids(name+'-standalone')}).program;
+   audit(standalone,'standalone');
+   const refreshed=generateNextProgramForShell({...options,config:standalone.config,refreshSource:standalone,seed:standalone.seed,
+    makeId:ids(name+'-standalone-refresh')}).program;
+   audit(refreshed,'standalone-refresh');
+   console.log('PROGRAMMING_MODE_PARITY '+JSON.stringify({i,standardBlocks:standard.blocks.length,standaloneWeeks:standalone.config.weeks,refreshWeeks:refreshed.config.weeks}));
+  }
   // Exercise the real future forecast generator and protected review for the
   // sparse long-duration cases, including a strength-only intensification
   // roadmap. Refusal must leave the exact source untouched, and a staged

@@ -269,7 +269,7 @@ export function ProgrammingOptimizationReview({scope,onClose,onPreview,onApply,o
             ...scope.items.filter(item=>scope.phase!=="choose"||!scope.selectionUnits||item.reason).map(item=>_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card",children:[
                 _jsx("strong",{children:item.name}),
                 _jsx("p",{role:"status",children:item.excluded?"Not selected":item.groupBlocked?(item.review?.noChange?"Up to date · cycle blocked":"Cycle blocked"):item.review?.noChange?"Up to date":item.reason?"Needs attention":item.review?(scope.freshCycleId?"Ready to copy":"Ready to apply"):scope.phase==="preparing"?"Checking programming…":"Available for review"}),
-                item.reason&&!restartBlocked&&!item.groupBlocked&&!item.review?.noChange&&_jsx(OptimizationReason,{reason:item.reason}),
+                item.reason&&!item.groupBlocked&&!item.review?.noChange&&!restartBlocked&&_jsx(OptimizationReason,{reason:item.reason}),
                 item.review&&!item.review.noChange&&!item.groupBlocked&&!scope.freshCycleId&&_jsx("p",{className:"wpb-type-support-muted",children:item.review.message}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsx(OptimizationOutcome,{refresh:item.review.remainingRefresh}),
                 item.review?.remainingRefresh&&!item.review.noChange&&!item.groupBlocked&&_jsxs("details",{children:[

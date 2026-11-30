@@ -23,6 +23,8 @@ const baseCertified=compareBase ? JSON.parse(fs.readFileSync(path.resolve(proces
 // session-name suffixes. Never normalize numerical or structural fields.
 const displayRenames={'back squat':'Back Squat','deadlift':'Deadlift','overhead press':'Overhead Press'};
 function reviewedDisplayChange(d) {
+    // Exact version-label transition only; the certified numerical hash is unchanged.
+    if (/^\/cells\/\d+\/note$/.test(d.path) && d.before === 'Pursuit Engine 0.65.10' && d.after === 'Pursuit Engine 0.65.11') return true;
     return /^\/sessions\/\d+\/name$/.test(d.path) && typeof d.before==='string' &&
         Object.entries(displayRenames).some(([old,next])=>d.before.endsWith(' — '+old) &&
             d.after===d.before.slice(0,-old.length)+next);

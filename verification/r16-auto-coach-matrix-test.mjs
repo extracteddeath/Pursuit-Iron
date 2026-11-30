@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {generateNextProgramForShell,generateNextCycleForShell,advanceNextCycleForShell,EXERCISES,STORE_VERSION,parseStoredData,prepareCycleRolloverRecords} from '../modules/engine-api.js';
+import {generateNextProgramForShell,generateNextCycleForShell,advanceNextCycleForShell,EXERCISES,EX_BY_ID,STORE_VERSION,parseStoredData,prepareCycleRolloverRecords} from '../modules/engine-api.js';
 import {captureShellVolumeSnapshot,auditShellVolume} from '../modules/next-engine/volume-repair.js';
 import {auditProgram} from '../modules/next-engine/arbiter.js';
 import {ENGINE_VERSION} from '../modules/next-engine/config.js';
@@ -7,7 +7,8 @@ import {programmingReviewAvailable,cycleProgrammingReviewAvailable} from '../mod
 import {phaseSessionUnderfill,generateForecastRefreshForShell,assertForecastPredecessorContinuity} from '../modules/next-engine/cycle-runtime-adapter.js';
 import {createMusclePrescriptions,normalizeRequest} from '../modules/next-engine/prescription.js';
 import {INTENT_MUSCLES} from '../modules/next-engine/topology.js';
-import {reviewCompatibleProgramOptimization} from '../modules/next-engine/program-refresh-review.js';
+import {reviewCompatibleProgramOptimization,endlessWaveBoundary,reviewRemainingProgramRefresh,stageRemainingRefreshRevision} from '../modules/next-engine/program-refresh-review.js';
+import {snapshotIssuedShellRoster} from '../modules/next-engine/shell-projection.js';
 import {config,ids,completedHistory} from './m265-generation-fixture.mjs';
 const profiles=[
  ['hypertrophy','beginner',2,'full_body','s40'], ['strength','beginner',3,'full_body','s60'], ['both','beginner',4,'upper_lower','s90'],
@@ -47,7 +48,8 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
     previousPeakSets=weeklySets;
    }
    weeks++;
-   if(['strength_accumulation','intensification','peak'].includes(phase))
+   // Include all work phases, not only the strength family. Keep the
+   // detailed per-day evidence bounded to the phases under active review.
     executable.push({stage,phase,week,underfilled:phaseSessionUnderfill(v.sessions,req,phase),
       weeklySets,directDose:targets.filter(t=>t.directPreferred>0).map(t=>[t.muscle,v.muscleLedger[t.muscle].directSets,t.directPreferred]),
       days:v.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,cap:d.maxMinutes,
@@ -55,7 +57,7 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
         workingSets:d.exercises.reduce((n,e)=>n+e.sets,0),
         singleAccessory:d.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.role)&&e.sets===1).length,
         multiAccessory:d.exercises.filter(e=>!['primary_strength','secondary_strength'].includes(e.role)&&e.sets>=2).length,
-        roster:d.exercises.map(e=>[e.exerciseId,e.sets,e.role]),
+        ...(['strength_accumulation','intensification','peak'].includes(phase)?{roster:d.exercises.map(e=>[e.exerciseId,e.sets,e.role])}:{}),
         ...(week===1&&d.exercises.length<4&&d.maxMinutes>=60?{unrealized:targets.filter(t=>t.priority!=='maintenance'&&INTENT_MUSCLES[d.intent]?.includes(t.muscle)).map(t=>({muscle:t.muscle,fractional:v.muscleLedger[t.muscle].fractionalSets,preferred:t.preferred,direct:v.muscleLedger[t.muscle].directSets,directPreferred:t.directPreferred,upper:t.upper}))}:{})}))});
   }
   const issues=auditShellVolume(p,EXERCISES).issues;
@@ -80,11 +82,48 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
     assert.deepEqual(signature(block),signature(built.blocks[index]),'Equivalent cycle inputs must share executable prescriptions');
    }
    assert.equal(cycleProgrammingReviewAvailable(standard.cycle,standard.blocks),false);
+   const custom=generateNextCycleForShell({...options,templateId:'custom',
+    blocks:standard.cycle.blockMeta.map(b=>({phase:b.phase,weeks:b.weeks})),
+    adaptBetweenBlocks:true,makeId:ids(name+'-custom')});
+   for(const [index,block] of custom.blocks.entries()){
+    audit(block,'custom-forecast');
+    assert.deepEqual(signature(block),signature(standard.blocks[index]),'Equivalent custom and standard cycles must share executable prescriptions');
+   }
+   // A regular cycle also executes the same measured transition authority.
+   // History belongs to its own program IDs, not the Auto Coach fixtures.
+   let active=standard.blocks[0],owner=standard.cycle,measured=[];
+   for(let n=1;n<standard.blocks.length;n++){
+    measured.push(...completedHistory(active));
+    const transition=advanceNextCycleForShell({cycle:owner,activeProgram:active,history:measured,
+     legacyExercises:EXERCISES,makeId:ids(name+'-standard-advance-'+n)});
+    assert.ok(transition.nextProgram,'A regular cycle must issue the next training block');
+    active=transition.nextProgram;owner=transition.cycle;audit(active,'standard-measured');
+   }
    const standalone=generateNextProgramForShell({...options,config:{...cfg,goal:'strength'},makeId:ids(name+'-standalone')}).program;
    audit(standalone,'standalone');
    const refreshed=generateNextProgramForShell({...options,config:standalone.config,refreshSource:standalone,seed:standalone.seed,
     makeId:ids(name+'-standalone-refresh')}).program;
    audit(refreshed,'standalone-refresh');
+   if(i===7){
+    const finite=generateNextProgramForShell({...options,config:{...cfg,goal:'strength',weeks:5,deload:true,endless:false},makeId:ids(name+'-finite-wave')}).program;
+    const endless=generateNextProgramForShell({...options,config:{...finite.config,endless:true},seed:finite.seed,makeId:ids(name+'-endless-wave')}).program;
+    audit(finite,'finite-wave');audit(endless,'endless-wave');
+    assert.deepEqual(signature(endless),signature(finite),'Endless and finite work waves with equivalent settings must share training quality');
+    const history=completedHistory({...endless,config:{...endless.config,weeks:6}}).map(h=>({...h,
+     issuedRoster:snapshotIssuedShellRoster(endless,endless.days.find(d=>d.id===h.dayId),h.weekIndex,EX_BY_ID)}));
+    const wave=endlessWaveBoundary(endless,history);
+    assert.ok(wave,'Completed recovery rotation must establish chronological issuance');
+    assert.equal(endlessWaveBoundary(endless,history.slice(0,-1)),null,'Incomplete recovery cannot be optimized');
+    const candidate=generateNextProgramForShell({...options,config:endless.config,refreshSource:endless,seed:endless.seed,makeId:ids(name+'-next-wave')}).program;
+    const input={source:endless,candidate,firstWeek:1,history,issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,endlessWave:wave},legacyExercises:EXERCISES};
+    const frozen=JSON.stringify(input);
+    const review=reviewRemainingProgramRefresh(input);
+    const staged=stageRemainingRefreshRevision(review,input);
+    assert.equal(JSON.stringify(input),frozen,'Wave optimization cannot mutate the source or receipts');
+    assert.deepEqual(staged.days,endless.days);
+    audit(staged,'endless-optimized-wave');
+    console.log('ENDLESS_PROGRAMMING_PARITY '+JSON.stringify({i,workWeeks:endless.config.weeks,history:history.length}));
+   }
    console.log('PROGRAMMING_MODE_PARITY '+JSON.stringify({i,standardBlocks:standard.blocks.length,standaloneWeeks:standalone.config.weeks,refreshWeeks:refreshed.config.weeks}));
   }
   // Exercise the real future forecast generator and protected review for the

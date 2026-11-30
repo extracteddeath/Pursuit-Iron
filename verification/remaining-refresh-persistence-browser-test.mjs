@@ -879,7 +879,7 @@ try{
  assert.deepEqual(stable(await store()),stable(legacyBefore));
  await page.locator('[aria-label^="Part of cycle"]').click();
  await page.waitForSelector('.wpb-cycle-detail',{visible:true});
- await clickLabel('Switch program');
+ await page.locator('.wpb-cycle-detail [aria-label="Switch program"]').click();
  await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
  await clickLabel('Done');
  await page.locator('[data-tab="plan"]').click();
@@ -1162,7 +1162,7 @@ try{
  await page.locator('[data-tab="plan"]').click();
  await clickLabel('Open full program');
  await page.waitForSelector('button[title="Program details"]',{visible:true});
- await clickLabel('Switch program');
+ await page.locator('[aria-label="Switch program"]').click();
  await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
  const returnName=rotatedAfter.saved.find(p=>p.id===rotated.source.id).name;
  await page.locator('.wpb-switcher-row[aria-label="Switch to '+returnName+'"]').click();

@@ -514,7 +514,7 @@ function weekModifier(phase, week, totalWeeks, role) {
         case 'intensification':
             return { setFactor: strength ? (.95 - .12 * p) : (.78 - .28 * p), repShift: strength ? -Math.round(p) : 0, rirShift: strength ? 0 : 1 };
         case 'peak':
-            return { setFactor: strength ? (1 - .28 * p) : (.65 - .35 * p), repShift: strength ? -Math.round(p) : 0, rirShift: strength ? 0 : 1 };
+            return { setFactor: strength ? (1 - .28 * p) : (.90 - .60 * p), repShift: strength ? -Math.round(p) : 0, rirShift: strength ? 0 : 1 };
         case 'foundation':
             return { setFactor: .82 + .18 * p, repShift: 0, rirShift: p < .5 ? 1 : 0 };
         case 'mixed_accumulation':

@@ -1114,10 +1114,25 @@ export function generateNextCycleForShell(options) {
 // Shared authored-entry capacity authority for future-only generation and
 // conversion of a freshly audited custom restart. The same coverage refusal
 // applies; no change to time, split permission or required lift practice.
-function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays){
+// Match equal day intents by their ordinal rather than weekday position.
+// A ULPPL -> PPLUL rotation must not hide a collapsed Push or Pull day.
+function matchingForecastDay(sessions,targets,index){
+    const intent=targets[index]?.intent;
+    const ordinal=targets.slice(0,index).filter(s=>s.intent===intent).length;
+    return sessions.filter(s=>s.intent===intent)[ordinal];
+}
+function forecastStrengthCoverageDeficit(snapshot,sessions){
+    const count=s=>new Set((s?.exercises??[]).filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
+    return sessions.reduce((n,s,i)=>{
+        const old=count(matchingForecastDay(snapshot.sessions,sessions,i));
+        return n+(old>=5?Math.max(0,Math.ceil(old/2)-count(s)):0);
+    },Math.max(0,Math.ceil(snapshot.sessions.reduce((n,s)=>n+count(s),0)/2)-sessions.reduce((n,s)=>n+count(s),0)));
+}
+function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false){
     const normalized=normalizeRequest(request),context=createEngineContext(normalized);
     const policy={...phasePolicyFor(spec.phase),blockWeeks:spec.weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
     const deficit=p=>{
+        if(strictForecast)return forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions);
         const count=s=>new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
         const weekly=Math.max(0,Math.ceil(sourceSnapshot.sessions.reduce((n,s)=>n+count(s),0)/2)-p.sessions.reduce((n,s)=>n+count(s),0));
         const days=p.sessions.reduce((n,s,i)=>{
@@ -1127,7 +1142,7 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         return weekly+days;
     };
     const covered=p=>!reviewConvertedStrengthExerciseCoverage(sourceSnapshot,p,sourceDays)&&
-        !unexplainedStrengthExerciseCollapse(prior,p,spec,request);
+        !unexplainedStrengthExerciseCollapse(prior,p,spec,request)&&(!strictForecast||forecastStrengthCoverageDeficit(sourceSnapshot,p.sessions)===0);
     let current=program;
     for(let step=0;step<8&&!covered(current);step++){
         const baseDeficit=deficit(current),recovery=assessWeeklyRecovery(current.sessions,normalized);
@@ -1197,7 +1212,8 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     let program,effectiveRequest=request;
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
         const attempt=authoredStrengthCapacityAttempt(request,config,spec,snapshot,previous.days,prior);
-        program=protectStrengthEntry(prior,attempt.result.program,spec,attempt.request);
+        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,prior,snapshot,previous.days,true);
+        program=protectStrengthEntry(prior,repaired,spec,attempt.request);
         effectiveRequest=attempt.request;
     }else{
         // For a compatible roster, a single intentional peak retarget
@@ -1222,14 +1238,14 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     let candidate=nextProgramToShellProgram(program,config,legacyExercises,makeId);
     candidate.nextEngine={...candidate.nextEngine,program:clone(program),request:clone(effectiveRequest),
         baseRequest:clone(source.nextEngine.baseRequest??requested),cycleTemplate:clone(source.nextEngine.cycleTemplate),
-        cycleState:clone(source.nextEngine.cycleState)};
+         ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})};
     candidate=finalizeFreshGeneratedProgram(candidate,legacyExercises);
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
         candidate=rebalanceFocusedStrengthEntry(previous,candidate,legacyExercises,snapshot);
         candidate=finalizeStrengthContinuity(previous,candidate,legacyExercises,snapshot);
         for(let week=1;week<=spec.weeks;week++){
             const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
-            if(!actual||actual.missing||reviewConvertedStrengthExerciseCoverage(snapshot,{sessions:actual.sessions},previous.days))
+            if(!actual||actual.missing||forecastStrengthCoverageDeficit(snapshot,actual.sessions)>0||reviewConvertedStrengthExerciseCoverage(snapshot,{sessions:actual.sessions},previous.days))
                 throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed strength week loses too much established exercise coverage.');
         }
     }

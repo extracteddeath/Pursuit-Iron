@@ -95,6 +95,62 @@ class CustomCycleCoachAuditDomainTest {
         assertFalse(result.mayAlterWorkoutHistory)
     }
 
+    @Test fun v15TaperRealizesThreeDistinctWeeksWithProtectedSlotsAndExactDose() {
+        val catalog=StarterExerciseTranche.movements()
+        val core=catalog.single{it.exerciseId=="bodyweight_crunch"}
+        val main=core.copy(exerciseId="taper-main",familyId="taper-main-family",
+            role=ComposerRole.PRIMARY)
+        val movements=catalog+main
+        val days=listOf(0,2,4).map {day->
+            CustomTrainingDay(day,"Day $day",ComposerSessionPurpose.STRENGTH_SKILL,
+                listOf(CustomExerciseSlot("main-$day",main.exerciseId,
+                    ComposerRole.PRIMARY,List(2){authoredSet()}),
+                    CustomExerciseSlot("accessory-$day",core.exerciseId,
+                        ComposerRole.ACCESSORY,List(4){authoredSet()},pinned=day==0)))
+        }
+        val block=CustomTrainingBlock("block-1","Peak",TrainingPhase.PEAK,
+            CustomBlockPurpose.TRAINING,3,CustomSplitIdentity.Named(ComposerSplit.FULL_BODY),
+            days)
+        val source=cycle().copy(blocks=listOf(block))
+        val bands=bounds(absMev="3",absMrv="30")
+        val peak=policy(bands).copy(
+            policyId=CoachFirstProgramStartDomain.V15_POLICY_VERSION,
+            revision="v15",phase=TrainingPhase.PEAK,
+            minimumPurposeDays=mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 3),
+            primaryLiftMinimumDays=mapOf(main.exerciseId to 3))
+        val input=inputs().copy(policiesByPhase=mapOf(TrainingPhase.PEAK to peak),
+            continuityPolicy=CustomCoachVolumeContinuityPolicy(n("0.20"),n("0.34")))
+        val reviewed=setup()
+        val before=CustomCycleCoachAuditDomain.review(source,reviewed,movements,input)
+        assertEquals(before.issues.toString(),CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW,before.status)
+        val candidate=checkNotNull(CoachFirstProgramDraftConversionDomain.taperedPeakForReview(
+            source,reviewed,movements,input))
+        val audit=CustomCycleCoachAuditDomain.review(candidate,reviewed,movements,input)
+        assertEquals(audit.issues.toString(),CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW,audit.status)
+        assertEquals(listOf(18,17,16),audit.weeks.map{it.workingSets})
+        assertEquals(listOf(n("18"),n("17"),n("16")),
+            audit.weeks.map{it.directSets.getValue(TrainingMuscle.ABS)})
+        assertEquals(source.blocks,candidate.blocks)
+        assertTrue(source.weekOverrides.isEmpty())
+        assertTrue(candidate.weekOverrides.values.flatten().all{
+            it.weekInBlock>=2 && it.weekday!=0 && it.slotId.startsWith("accessory-")
+        })
+        for(week in 1..3) {
+            val resolved=checkNotNull(CustomTrainingCycleDomain.week(
+                checkNotNull(audit.structuralReview),week))
+            assertEquals(days.map{it.weekday},resolved.days.map{it.weekday})
+            assertEquals(days.map{it.slots.first()},resolved.days.map{it.slots.first()})
+            assertEquals(days.first(),resolved.days.first())
+            assertTrue(resolved.days.all{it.slots.last().sets.size>=2})
+            assertFalse(resolved.canIssueWorkout)
+        }
+        assertNull(CoachFirstProgramDraftConversionDomain.taperedPeakForReview(
+            source,reviewed,movements,input.copy(continuityPolicy=null)))
+        assertNull(CoachFirstProgramDraftConversionDomain.taperedPeakForReview(
+            source,reviewed,movements,input.copy(continuityPolicy=
+                CustomCoachVolumeContinuityPolicy(n("0"),n("0")))))
+    }
+
     private fun mixedScopeTransition(expand:Boolean):CustomCoachAudit {
         val main=StarterExerciseTranche.movements().single {
             it.exerciseId=="bodyweight_crunch"

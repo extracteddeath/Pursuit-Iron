@@ -1154,8 +1154,23 @@ try{
  await page.locator('[data-tab="plan"]').click();
  await clickLabel('Switch program');
  await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
- await page.locator('[aria-label="Switch to Independent older plan"]').click();
- await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId===id,{timeout:30000},standalone.id);
+ // HomePrograms remains mounted beneath the sheet and exposes the same
+ // accessible label. Scope the real pointer click to the visible modal.
+ const switchTarget='.wpb-switcher-sheet button[aria-label="Switch to Independent older plan"]';
+ await page.waitForSelector(switchTarget,{visible:true});
+ await page.$eval(switchTarget,el=>el.scrollIntoView({block:'nearest'}));
+ await page.waitForFunction(sel=>{
+     const el=document.querySelector(sel);
+     if(!el||el.disabled)return false;
+     const b=el.getBoundingClientRect();
+     return el.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2));
+ },{},switchTarget);
+ await page.locator(switchTarget).click();
+ await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId===id,{timeout:30000},standalone.id).catch(async error=>{
+     console.error('Switch selection diagnostics',await page.evaluate(()=>({pinnedId:JSON.parse(localStorage.getItem('wpb:v1')).pinnedId,plan:document.querySelector('.wpb-plan-title')?.textContent,sheet:document.querySelector('.wpb-switcher-sheet')?.innerText,notices:[...document.querySelectorAll('[role="status"],[role="alert"]')].map(el=>el.textContent)})));
+     await page.screenshot({path:'verification/program-switch-selection-failure.png'});
+     throw error;
+ });
  const switched=await store();
  assert.deepEqual(switched.saved,rotatedAfter.saved);
  assert.deepEqual(switched.history,rotatedAfter.history);
@@ -1169,7 +1184,7 @@ try{
  await page.locator('[aria-label="Switch program"]').click();
  await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
  const returnName=rotatedAfter.saved.find(p=>p.id===rotated.source.id).name;
- await page.locator('.wpb-switcher-row[aria-label="Switch to '+returnName+'"]').click();
+ await page.locator('.wpb-switcher-sheet .wpb-switcher-row[aria-label="Switch to '+returnName+'"]').click();
  await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId===id,{timeout:30000},rotated.source.id);
  const switchedBack=await store();
  assert.deepEqual(switchedBack.saved,rotatedAfter.saved);

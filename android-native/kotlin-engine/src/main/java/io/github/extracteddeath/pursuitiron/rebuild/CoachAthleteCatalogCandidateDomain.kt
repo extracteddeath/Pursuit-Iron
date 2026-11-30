@@ -147,6 +147,8 @@ object CoachAthleteCatalogCandidateDomain {
             maximumBarbellExercisesPerDay=profile.maxBarbellExercisesPerDay,
             allowDirectTricepsOnLower=profile.allowTricepsOnLower,
             visitTimings=request.visitTimings,
+            preferConsolidatedAccessories=request.preferProductiveAccessoryPairs &&
+                request.phase in setOf(TrainingPhase.STRENGTH,TrainingPhase.PEAK),
             preferProductiveAccessoryPairs=request.preferProductiveAccessoryPairs)
         val plan=runCatching {
             CoachExerciseCatalogDomain.review(

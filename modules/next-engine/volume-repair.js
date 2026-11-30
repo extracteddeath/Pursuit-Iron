@@ -1088,8 +1088,10 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
     const useful=(ledger,p)=>Math.min(ledger[p.muscle].fractionalSets,p.preferred)+Math.min(ledger[p.muscle].directSets,p.directPreferred);
     const longSession=s=>s.maxMinutes>=60&&s.estimatedMinutes+8<=s.maxMinutes;
     const intendedFor=s=>targets.filter(p=>p.priority!=='maintenance'&&p.preferred>0&&INTENT_MUSCLES[s.intent]?.includes(p.muscle));
-    const directGap=p=>targets.reduce((n,t)=>n+(p.sessions.some(s=>longSession(s)&&intendedFor(s).includes(t))?
-        Math.max(0,t.directPreferred-p.muscleLedger[t.muscle].directSets):0),0);
+    // Fix the target set at the initial feasible time band so a proposal
+    // cannot appear to repair dose simply by consuming the last free minutes.
+    const directTargets=targets.filter(t=>t.directPreferred>0&&program.sessions.some(s=>longSession(s)&&intendedFor(s).includes(t)));
+    const directGap=p=>directTargets.reduce((n,t)=>n+Math.max(0,t.directPreferred-p.muscleLedger[t.muscle].directSets),0);
     // Missing direct stimulus matters even on an already varied session.
     // Coverage remains secondary to real muscle dose; neither is a time quota.
     const deficit=p=>sparse(p)+2*directGap(p);
@@ -1114,7 +1116,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
             const chosen=session.exercises.map(e=>({def:context.exerciseMap.get(e.exerciseId),role:e.role})).filter(e=>e.def);
             const eligible=d=>d&&!d.flags.barbell&&d.fatigue.systemic<=2&&d.fatigue.axial<=1&&context.equipmentEligible(d,session.day)&&!context.isAvoided(d.id)&&!session.exercises.some(e=>e.exerciseId===d.id)&&intended.some(p=>(d.muscles[p.muscle]?.credit??0)>=1);
             // A real direct-dose deficit can be resolved without inventing a
-            // fourth movement. Deepen an existing singleton first when it is
+            // fourth movement. Deepen an existing small isolation dose when it is
             // useful, low-fatigue, and compatible with the existing taper.
             for(const row of session.exercises){
                 if(row.role!=='hypertrophy_isolation'||row.sets>=Math.min(3,repairSetCap(normalized,row))||row.advancedTechnique||row.supersetGroup)continue;

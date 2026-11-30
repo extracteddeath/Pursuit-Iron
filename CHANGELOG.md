@@ -1,3 +1,8 @@
+## Build 1071 — Productive strength and progressive peak programming
+
+- Preserve useful accessory volume through peak entry and the final taper, and repair productive strength-day dose within audited time and recovery constraints.
+- Review actual executable muscle coverage, strength practice and single-set fragmentation; preserve manual prescriptions and saved workout history.
+
 ## Build 1070 — Connected strength and peak forecast optimization
 
 - Review current and future cycle blocks in phase order, using the actual preceding work week instead of independently contracting saved forecasts.

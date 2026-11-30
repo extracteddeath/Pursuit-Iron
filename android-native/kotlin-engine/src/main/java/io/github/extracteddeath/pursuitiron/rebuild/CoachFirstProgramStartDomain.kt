@@ -76,10 +76,12 @@ object CoachFirstProgramStartDomain {
     const val V13_POLICY_VERSION="first-program-reference-v13"
     /** v14 retains eligible generated weekly Auto intent; no new numeric dosage. */
     const val POLICY_VERSION="first-program-reference-v14"
+    /** New source-reviewed candidate; v14 stays the default until replay and UI gates pass. */
+    const val V15_POLICY_VERSION="first-program-reference-v15"
     fun supportsPolicy(version:String)=version in setOf(
         LEGACY_POLICY_VERSION,PREVIOUS_POLICY_VERSION,TIMED_POLICY_VERSION,
         ALLOCATION_POLICY_VERSION,PREVIOUS_PHASE_POLICY_VERSION,
-        V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION)
+        V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION)
     private const val MAX_PHASE_REVIEWS=32
     private val zero=BigDecimal.ZERO
     private fun num(v:Int)=BigDecimal(v)
@@ -114,7 +116,7 @@ object CoachFirstProgramStartDomain {
             // require a separately authored/approved V5 policy; never
             // mutate the old first-program seed or make legacy workouts
             // inherit three new zero-dose rows during cold replay.
-            V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION -> TrainingMuscleCoverage.legacyV4
+            V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION -> TrainingMuscleCoverage.legacyV4
             V10_POLICY_VERSION -> TrainingMuscleCoverage.legacyV3
             V9_POLICY_VERSION -> TrainingMuscleCoverage.legacyV2
             else -> TrainingMuscleCoverage.legacyV1
@@ -159,7 +161,7 @@ object CoachFirstProgramStartDomain {
      */
     fun review(input:FirstProgramStartRequest):FirstProgramStartReview {
         if(input.policyVersion !in setOf(
-                PREVIOUS_PHASE_POLICY_VERSION,V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION) ||
+                PREVIOUS_PHASE_POLICY_VERSION,V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) ||
             input.phase==TrainingPhase.HYPERTROPHY)
             return reviewOnce(input)
         if(!input.setup.mayReviewProgramCandidate || input.catalog.size !in 1..CoachExerciseCatalogDomain.MAX_CATALOG_ENTRIES ||
@@ -185,7 +187,7 @@ object CoachFirstProgramStartDomain {
         // A Romanian hinge is NOT silently substituted for a conventional
         // deadlift skill; this is a provisional 2/2/1 review offer, not
         // mandatory dogma for every athlete, phase or custom cycle.
-        val fiveDaySkill=if(input.policyVersion in setOf(V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION) &&
+        val fiveDaySkill=if(input.policyVersion in setOf(V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) &&
             input.setup.reviewed?.split==ComposerSplit.ULPPL && days==5) {
             fun main(family:String,variant:String?=null)=primaries.firstOrNull {
                 it.familyId==family &&
@@ -235,7 +237,7 @@ object CoachFirstProgramStartDomain {
         // a day to manufacture frequency.
         data class PhaseOffer(val lifts:List<String>,val requiredDays:Int)
         val repeatOffers=if(input.policyVersion !in setOf(
-                V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION) ||
+                V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) ||
             input.setup.reviewed?.split==ComposerSplit.FULL_BODY)
             emptyList() else groups.filter{2*it.size<=days}
                 .take(4).map{PhaseOffer(it,2)}
@@ -362,7 +364,7 @@ object CoachFirstProgramStartDomain {
         for(id in requested.sorted()) {
             val movement=checkNotNull(available[id])
             val coverageVersion=when(input.policyVersion) {
-                V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION -> 4
+                V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION -> 4
                 V10_POLICY_VERSION -> 3
                 V9_POLICY_VERSION -> 2
                 else -> 1
@@ -422,7 +424,7 @@ object CoachFirstProgramStartDomain {
         // incline variant when several were selected. V1-v5 replay unchanged.
         // This is a *required exposure*, not an automatic load transfer or
         // authority to replace the athlete's chosen main bench lift.
-        if(input.policyVersion in setOf(V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION) &&
+        if(input.policyVersion in setOf(V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) &&
             input.phase!=TrainingPhase.HYPERTROPHY) {
             val calibratedPrimaryFamilies=selected.filter {
                 it.role==ComposerRole.PRIMARY &&
@@ -453,7 +455,7 @@ object CoachFirstProgramStartDomain {
         // here would falsely set hamstrings/glutes to zero maximum and make
         // the fully checked deadlift visit impossible.
         val phaseDoseSources=if(input.policyVersion in setOf(
-                V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION) &&
+                V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) &&
             input.phase!=TrainingPhase.HYPERTROPHY &&
             namedPrimaries!=null)selected.filter {
                 it.role!=ComposerRole.PRIMARY ||
@@ -484,7 +486,7 @@ object CoachFirstProgramStartDomain {
             TrainingPhase.STRENGTH,TrainingPhase.PEAK ->
                 if(input.policyVersion in setOf(
                     PREVIOUS_PHASE_POLICY_VERSION,
-                    V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION) &&
+                    V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) &&
                     skillDays!=null)
                     linkedMapOf(ComposerSessionPurpose.STRENGTH_SKILL to skillDays,
                         ComposerSessionPurpose.GENERAL_PREPARATION to
@@ -512,6 +514,7 @@ object CoachFirstProgramStartDomain {
                 V11_POLICY_VERSION->"v11"
                 V12_POLICY_VERSION->"v12"
                 V13_POLICY_VERSION->"v13"
+                V15_POLICY_VERSION->"v15"
                 else->"v14"
             },
             rationale="Versioned provisional volume and effort starting plan; personal responses, fatigue and recoverable dose require calibration.",
@@ -526,7 +529,7 @@ object CoachFirstProgramStartDomain {
                 input.phase!=TrainingPhase.HYPERTROPHY)
                 if(input.policyVersion in setOf(
                     PREVIOUS_PHASE_POLICY_VERSION,
-                    V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION) &&
+                    V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) &&
                     namedPrimaries!=null)
                     namedPrimaries.associateWith{requiredPrimaryDays}
                 else mapOf(primary.exerciseId to 1) else emptyMap())
@@ -542,7 +545,7 @@ object CoachFirstProgramStartDomain {
             val desired=when {
                 // New peak primary prescriptions must actually be low-rep;
                 // preserve the older 3–6 source receipts on cold replay.
-                input.policyVersion in setOf(V13_POLICY_VERSION,POLICY_VERSION) && input.phase==TrainingPhase.PEAK &&
+                input.policyVersion in setOf(V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) && input.phase==TrainingPhase.PEAK &&
                     source.role==ComposerRole.PRIMARY -> RepBand(3,5)
                 input.phase!=TrainingPhase.HYPERTROPHY &&
                     source.role==ComposerRole.PRIMARY -> RepBand(3,6)
@@ -560,7 +563,7 @@ object CoachFirstProgramStartDomain {
             // Saved V1–V7 behavior and PRIMARY skill bands are untouched.
             val chosenReps=when {
                 lower<=upper->RepBand(lower,upper)
-                input.policyVersion !in setOf(V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION) ||
+                input.policyVersion !in setOf(V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) ||
                     source.role==ComposerRole.PRIMARY->return null
                 desired.maximum<practical.minimum->
                     RepBand(practical.minimum,
@@ -589,7 +592,7 @@ object CoachFirstProgramStartDomain {
         }
         val timed=input.policyVersion in setOf(TIMED_POLICY_VERSION,
             ALLOCATION_POLICY_VERSION,PREVIOUS_PHASE_POLICY_VERSION,
-            V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION)
+            V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION)
         val sharedPolicies=if(timed)purposes.keys.flatMap {purpose->choices.mapNotNull {choice->
             prescription(choice.exerciseId,choice.selectedLoad,
                 choice.activeSecondsPerSet,choice.restSecondsPerSet,
@@ -609,7 +612,8 @@ object CoachFirstProgramStartDomain {
                     },
                     preferredPatternsPerDay=2,
                     extraFocuses=input.extraFocuses,
-                    visitTimings=CoachSessionPrescriptionDomain.timingsForPolicies(sharedPolicies)))
+                    visitTimings=CoachSessionPrescriptionDomain.timingsForPolicies(sharedPolicies),
+                    preferProductiveAccessoryPairs=input.policyVersion==V15_POLICY_VERSION))
         var generated=runCatching {
             generate(choices)
         }.getOrElse {
@@ -618,7 +622,7 @@ object CoachFirstProgramStartDomain {
         }
         val initialAudit=generated.candidate?.catalogReview?.draft?.audit
         if(input.policyVersion in setOf(ALLOCATION_POLICY_VERSION,
-            PREVIOUS_PHASE_POLICY_VERSION,V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION) &&
+            PREVIOUS_PHASE_POLICY_VERSION,V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) &&
             generated.status!=AthleteGenerationStatus.GENERATED_FOR_REVIEW &&
             initialAudit?.satisfiesDeclaredHardConstraints==true &&
             initialAudit.sessions.any {it.finding==TimeWindowFinding.ABOVE_PREFERENCE}) {
@@ -663,7 +667,7 @@ object CoachFirstProgramStartDomain {
             // merely finding the deadlift on ANY skill day is insufficient.
             // It must share a real, audited squat-skill lower session.
             // Check actual visits, not labels or the authored intent alone.
-            val requiredCompanionDays=if(input.policyVersion in setOf(V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION) &&
+            val requiredCompanionDays=if(input.policyVersion in setOf(V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) &&
                 athlete.split==ComposerSplit.ULPPL && namedPrimaries!=null) {
                 val namedSquats=selected.filter {
                     it.exerciseId in namedPrimaries &&

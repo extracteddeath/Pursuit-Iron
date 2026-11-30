@@ -1608,9 +1608,23 @@ function generateCycleCore(options, continuation = null) {
                 afterOver: []
             };
         }
+        const unissuedEntry=i===0&&!adaptedEntry;
+        const beforeFinalization=legacy;
         legacy = spec.phase==='peak' && (options.adaptBetweenBlocks || changesWeek(selectedSpec))
             ? finalizeFreshGeneratedProgram(legacy, options.legacyExercises)
             : finalizeGeneratedShellVolume(legacy, options.legacyExercises);
+        // Even a locked cycle has no issued roster at fresh entry. If
+        // integer week projection introduced a real deficit, use the same
+        // fresh-generation repair as a standalone before establishing the
+        // immutable roster for subsequent blocks. Never bypass the audit.
+        if(unissuedEntry){
+            try{assertRebuildableCycleWeeks(legacy,options.legacyExercises);}
+            catch(error){
+                if(error.code!=='NEXT_GENERATED_WEEK_REJECTED')throw error;
+                legacy=finalizeFreshGeneratedProgram(beforeFinalization,options.legacyExercises);
+                assertRebuildableCycleWeeks(legacy,options.legacyExercises);
+            }
+        }
         const usesAuthoredExit = i === 0 || i === 1 && options.replaceEntryWithPreviousShell;
         const precedingShell = usesAuthoredExit ? options.previousShell : blocks[i - 1];
         const precedingSnapshot = usesAuthoredExit ? options.previousVolumeSnapshot : null;

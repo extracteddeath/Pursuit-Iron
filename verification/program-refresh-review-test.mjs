@@ -1711,6 +1711,9 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
             assert.ok(quality.every((w,i)=>!i||w.sets<=quality[i-1].sets),'Peak should taper progressively');
             const opening=quality[0].days.reduce((a,d)=>[a[0]+d.singleSetAccessories,a[1]+d.multiSetAccessories],[0,0]);
             assert.ok(opening[1]>=opening[0],'The high-volume fixture should not open peak with predominantly one-set accessories: '+JSON.stringify(opening));
+            const final=quality.at(-1).days.reduce((a,d)=>[a[0]+d.singleSetAccessories,a[1]+d.multiSetAccessories],[0,0]);
+            assert.ok(final[1]>0,'Final peak week must not fragment every accessory into one set: '+JSON.stringify(final));
+            assert.ok(quality.at(-1).sets<quality[0].sets,'A multi-week peak must still taper');
         }
         console.log('FORECAST_EXECUTABLE_QUALITY '+JSON.stringify({phase:forecast.nextEngine.program.phase,weeks:quality}));
         console.log('PREDECESSOR_FORECAST '+JSON.stringify({phase:forecast.nextEngine.program.phase,volumes,dayCounts:staged.days.map(d=>[d.label,d.exercises.length])}));

@@ -1,3 +1,7 @@
+## Build 1080 — Protected upgrades of previously migrated custom cycles
+
+- Recognize verified sequential custom-cycle migrations without adding invented weekday assignments. Preserve original training history, day identities and protected prescriptions.
+
 ## Build 1079 — Reliable cycle restart, pressing choices and faster programming
 
 - Optimize compatible saved mixed-split legacy cycles and restart independent reviewed copies from Week 1 while preserving original workouts, manual targets and adaptation preferences.

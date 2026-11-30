@@ -244,6 +244,29 @@ assert.throws(()=>reviewRemainingProgramRefresh({...futureInput,history:[...acti
 assert.throws(()=>stageRemainingRefreshRevision(futureReview,{...futureInput,issuance:{...futureIssuance,cycle:{...built.cycle,name:'Changed since review'}}}),/stale/);
 console.log('PASS future forecast owner fence and stale/issued refusal');
 
+// Same-phase forecast refresh is not a second taper. Reproduce the reported
+// five-exercise Push day becoming two exercises even while the weekly total
+// remains plausible. Check strength and peak separately against their OWN
+// existing work weeks, not against the preceding phase's heavier dose.
+{
+    const {forecastOptimizationContinuityReason}=await import('../modules/next-engine/program-refresh-review.js');
+    const day=(day,label,sets)=>({day,label,sets:sets.reduce((n,v)=>n+v,0),exercises:sets.map((sets,i)=>({exerciseId:day+'-'+i,sets}))});
+    const week=sessions=>({sessions,sets:sessions.reduce((n,d)=>n+d.sets,0)});
+    const before=week([day('monday','Push — Bench Volume',[3,3,4,3,3]),day('tuesday','Pull',[4,4,3,3])]);
+    const contracted=week([day('monday','Push — Bench Volume',[3,4]),day('tuesday','Pull',[4,4,3,3])]);
+    for(const phase of ['strength_accumulation','peak']){
+        assert.match(forecastOptimizationContinuityReason(phase,before,contracted),/exercise coverage.*Push/);
+        assert.equal(forecastOptimizationContinuityReason(phase,before,before),'');
+        const doseOnly=week([day('monday','Push — Bench Volume',[1,1,1,1,1]),day('tuesday','Pull',[1,1,1,1])]);
+        assert.match(forecastOptimizationContinuityReason(phase,before,doseOnly),/weekly working sets/);
+        const repaired=week([day('monday','Push — Bench Volume',[3,3,4,3]),day('tuesday','Pull',[4,4,3,3])]);
+        assert.equal(forecastOptimizationContinuityReason(phase,before,repaired),'');
+    }
+    assert.equal(forecastOptimizationContinuityReason('hypertrophy_accumulation',before,contracted),'');
+    console.log('PASS same-phase strength/peak forecast contraction guard');
+}
+
+
 const {completedOptimizationSource,completedOptimizationCopyBlockReason,reviewCompletedOptimizationCopy}=await import('../modules/program-review.js');
 const finishedHistory=completedHistory(original);
 const completedContext={history:finishedHistory,cycles:[],saved:[original],drafts:{},inProgress:false};

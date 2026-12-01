@@ -4431,12 +4431,15 @@ function underRecoveredWeekly(history, part) {
     return gaps.filter(g => g < rec * 0.85).length >= Math.ceil(gaps.length / 2);
 }
 
-function volumeAudit(program) {
+function volumeAudit(program, selectedWeek = null) {
     if (program?.engineSource === "pursuit-next")
-        return auditShellVolume(program, EXERCISES);
+        return auditShellVolume(program, EXERCISES, selectedWeek);
     if (!program || !program.days?.length)
         return { issues: [], volBias: {} };
-    const peak = weeksOf(program); // peak training week (before any deload) carries the most volume
+    const workWeeks = weeksOf(program);
+    if (selectedWeek != null && (!Number.isInteger(selectedWeek) || selectedWeek < 1 || selectedWeek > workWeeks))
+        return { issues: [], volBias: {}, ...(program.config?.deload && selectedWeek === workWeeks + 1 ? { recovery: true } : { missing: true }) };
+    const peak = selectedWeek ?? workWeeks; // default remains the block repair’s peak training week
     const vol = weeklyVolume(program, peak);
     const perDayBudget = (SESSIONS.find(s => s.id === program.config?.session)?.count) || 5;
     // whether any day has room to add a movement

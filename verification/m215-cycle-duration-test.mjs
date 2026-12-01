@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mergeStandaloneIntoGeneratedCycle, cycleProgress, planOverview, computeCell } from '../modules/engine-api.js';
+import { mergeStandaloneIntoGeneratedCycle, cycleProgress, planOverview, computeCell, volumeAudit, weeklyVolume } from '../modules/engine-api.js';
 import { combineRefreshUndoBoundaries, refreshUndoAllowed, reviewScheduledDeloadRemoval, stageScheduledDeloadRemoval } from '../modules/next-engine/program-refresh-review.js';
 
 import { currentProgram, generatedCycle, savedPrograms, staleCycle } from './m215-cycle-duration-fixture.mjs';
@@ -73,3 +73,12 @@ assert.throws(()=>stageScheduledDeloadRemoval(review,{...context,cycles:[{...own
 assert.throws(()=>stageScheduledDeloadRemoval(review,{...context,history:[...history,{programId:saved[1].id,weekIndex:1}]}),/upcoming block/);
 console.log('PASS protected fixed-program deload removal and cycle calendar staging');
 console.log('PASS M215 cycle duration: ten-week standalone conversion, stale saved metadata, calendar/deload/phase ranges, future 5/3-week blocks and custom intensifier schedule agree.');
+
+// A selected-week check is not a peak-week repair, and a scheduled deload has no normal work-week floor.
+for (const week of [1, 9, 10]) {
+    const audit = volumeAudit(currentProgram, week), volume = weeklyVolume(currentProgram, week);
+    for (const issue of audit.issues) assert.equal(issue.v, volume[issue.part] || 0);
+}
+assert.deepEqual(volumeAudit(currentProgram, 11), { issues: [], volBias: {}, recovery: true });
+assert.deepEqual(volumeAudit(currentProgram, 10), volumeAudit(currentProgram));
+console.log('PASS selected-week volume check and intentional deload scope');

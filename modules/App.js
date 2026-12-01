@@ -21,7 +21,7 @@ import { ProgramExerciseOptions } from './program-exercise-options.js';
 import { ProgramTrainingMaxes, TrainingMaxSummary } from './program-training-maxes.js';
 import { ContextMenu } from './ui-menu.js';
 import { PinnedNoteEditor, SetupFieldsDisplay } from './exercise-notes.js';
-import { VolumeBars, VolumeRampTable } from './program-volume-surfaces.js';
+import { VolumeBars, ProgramVolumeCard } from './program-volume-surfaces.js';
 import { WeeklyScheduleSheet } from './program-schedule-sheet.js';
 import { buildOptimizationScope, buildFreshCycleRestartScope, guardOptimizationGroups, toggleOptimizationRetentionChoice, toggleOptimizationScopeSelection, ProgramRevisionReview, ProgramLayoutHistory, ProgramSaveReview, CycleTransitionSummary, ProgrammingOptimizationReview } from './program-review-surfaces.js';
 import { AutoCoachRoundPreferences, CycleFutureSplitChoices, SecondPressingChoice, PressingPreferenceChoice, CycleAdaptExerciseChoice, CoachingActionEvidence, coachingStrategyRows } from './auto-coach-surfaces.js';
@@ -7137,6 +7137,8 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
             }
             return;
         }
+        // Legacy repairs change the block, so use the original block audit rather than a selected week's dose.
+        volBias = volumeAudit(program).volBias;
         if (!volBias || !Object.keys(volBias).length)
             return;
         const next = { ...program, slotBias: { ...(program.slotBias || {}) }, config: { ...program.config } };
@@ -7146,7 +7148,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
     };
     const renameDay = (dayId, label) => setProgram(p => ({ ...p, days: p.days.map(d => d.id === dayId ? { ...d, label: label.trim() || d.label } : d) }));
     const [volumeFixFeedback, setVolumeFixFeedback] = useState(null);
-    useEffect(() => { setVolumeFixFeedback(null); }, [program.id]);
+    useEffect(() => { setVolumeFixFeedback(null); }, [program.id, weekIndex]);
     // Per-day focus tag: "strength" | "hypertrophy" | null (null = follow the program goal).
     const setDayFocus = (dayId, focus) => setProgram(p => ({ ...p, days: p.days.map(d => d.id === dayId ? { ...d, focus: focus || undefined } : d) }));
     const addNewDay = () => setProgram(p => ({ ...p, days: [...p.days, { id: uid(), label: `Day ${p.days.length + 1}`, type: "custom", exercises: [], primaryIndex: 0 }] }));
@@ -8590,24 +8592,8 @@ function SwapSheet({ ex, alts, onPick, onBanCurrent, onClose, trend, program, da
 /* `program` and `week` are optional and only enable the contributing-exercise drill-down: this
    component also renders for LOGGED volume on Home and in history, where there is no program to
    attribute sets to. Without them it behaves exactly as before. */
-function VolumeCard({ volume, subVolume, program, onApplyFix, fixFeedback = null, open, onToggle, title = "Weekly volume", emptyLabel, target, history = null, week = 0, collapsible = true }) {
-    const parts = PART_ORDER.filter(p => (volume[p] || 0) > 0.05);
-    const verdicts = volumeVerdicts(history, volume, parts);
-    const verb = program ? "is planned at" : "logged";
-    const credits = parts.reduce((s, p) => s + volume[p], 0);
-    const workingSets = useMemo(() => program ? plannedWeek(program, week > 0 ? week : 1).sets : null, [program, week]);
-    const audit = program ? volumeAudit(program) : { issues: [], volBias: {} };
-    // Summarize using the SAME (peak-week) view the Volume check uses, so the header can't say
-    // "all in range" while the panel flags a muscle as over MRV. Falls back to the displayed week's
-    // zone count when there's no program (e.g. history view).
-    // "outside MEV-MRV" must not count the `high` band, which is inside it — see volumeZone.
-    const flags = program ? new Set(audit.issues.map(issue => issue.region || issue.part || issue.label)).size : parts.filter(p => !["productive", "high"].includes(partZone(p, volume[p], subVolume).label)).length;
-    const isEmpty = parts.length === 0;
-    return (_jsx(InfoCard, { icon: BarChart3, title: title, open: open, onToggle: onToggle, collapsible: collapsible, subtitle: isEmpty ? (program ? "No working sets planned" : "No sets logged yet") : `${workingSets != null ? `${fmtSets(workingSets)} working sets` : `${fmtSets(credits)} muscle set credits`} · ${parts.length} muscles${flags ? ` · ${flags} regions to review` : ""}`, children: isEmpty ? (_jsx("div", { className: "wpb-type-body-muted", style: { padding: "6px 2px 8px" }, children: emptyLabel || (program ? "No working sets are planned for this week. Check the selected week and saved exercise targets." : "Log a workout to see your set volume per muscle against your MEV–MRV landmarks.") })) : (_jsxs(_Fragment, { children: [audit.issues.length > 0 && (_jsxs("div", { className: "wpb-review-inset", children: [_jsxs("div", { className: "wpb-s956-display-flex wpb-s956-alignitems-center wpb-s956-gap-6 wpb-s956-marginbottom-8", children: [_jsx(AlertTriangle, { size: 14, color: C.warn }), _jsx("span", { className: "wpb-type-strong-label", children: "Volume check" }), _jsx("span", { className: "pi-t-faint-auto", children: program?.engineSource === "pursuit-next" ? "all training weeks" : "peak week vs MEV\u2013MRV" })] }), audit.issues.map(iss => (_jsxs("div", { style: { display: "flex", gap: 8, padding: "7px 0", borderTop: `1px solid ${C.borderSoft}` }, children: [_jsx("span", { style: { flexShrink: 0, marginTop: 1, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .3, color: iss.status === "under" ? C.muted : C.warn, width: 46 }, children: iss.status === "under" ? "Low" : "High" }), _jsxs("div", { className: "wpb-s956-flex-1 wpb-s956-minwidth-0", children: [_jsxs("div", { style: { fontSize: 14, fontWeight: 600, color: C.text }, children: [iss.label, " ", _jsxs("span", { className: "mono wpb-type-caption-faint", style: { fontWeight: 500 }, children: ["\u00B7 ", fmtSets(iss.v), " sets (", iss.status === "under" ? `MEV ${iss.mev}` : `MRV ${iss.mrv}`, ")"] })] }), _jsx("div", { className: "wpb-type-helper", children: iss.fix })] })] }, iss.part))), Object.keys(audit.volBias).length > 0 && onApplyFix && (_jsxs("button", { onClick: () => onApplyFix(audit.volBias), "data-volume-auto-fix": true, className: "pressable", style: { width: "100%", marginTop: 12, background: C.accent, border: "none", borderRadius: 12, color: C.accentText, cursor: "pointer", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "10px" }, children: [_jsx(Wand2, { size: 14 }), " Preview weekly volume fix"] })), Object.keys(audit.volBias).length === 0 && (_jsx("div", { className: "wpb-type-footnote", children: "These need an exercise added or a longer session \u2014 auto-fix can't resolve them without changing your day structure." }))] })), verdicts.length > 0 && (_jsxs("div", { className: "wpb-review-inset", children: [_jsxs("div", { className: "wpb-s956-display-flex wpb-s956-alignitems-center wpb-s956-gap-6 wpb-s956-marginbottom-8", children: [_jsx(Brain, { size: 14, color: C.accentInk }), _jsx("span", { className: "wpb-type-strong-label", children: "From your training" }), _jsx("span", { className: "pi-t-faint-auto", children: "your response, not averages" })] }), verdicts.map(v => (_jsxs("div", { style: { display: "flex", gap: 8, alignItems: "baseline", padding: "7px 0", borderTop: `1px solid ${C.borderSoft}` }, children: [_jsx("span", { style: { flexShrink: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .3, color: v.status === "in" ? C.accentInk : C.warn, minWidth: 44 }, children: v.status === "in" ? "on it" : v.status === "over" ? "above" : "below" }), _jsxs("div", { className: "wpb-type-body-muted", style: { flex: 1, minWidth: 0 }, children: [_jsx("b", { className: "pi-t-text", children: PART_LABEL[v.part] || v.part }), " ", v.status === "in"
-                                            ? `${verb} ${fmtSets(v.planned)} sets — inside the ${v.lo}–${v.hi} range that has driven your fastest gains.`
-                                            : v.status === "over"
-                                                ? `${verb} ${fmtSets(v.planned)} sets, above the ${v.lo}–${v.hi} that has driven your fastest gains. More sets haven't bought you more progress.`
-                                                : `${verb} ${fmtSets(v.planned)} sets, below the ${v.lo}–${v.hi} that has driven your fastest gains.`, _jsxs("span", { className: "wpb-type-faint", children: [" (", v.weeks, " weeks compared)"] })] })] }, v.part)))] })), history && _jsx("p", { className: "wpb-volume-credit-help", children: "Each performed working set counts once." }), _jsx(VolumeBars, { volume: volume, subVolume: subVolume, target: target, program: program, week: week, palette: C, partZone, catInk }), program && _jsx(VolumeRampTable, { program: program, volumeZone, catInk }), fixFeedback && _jsx("div", { role: "status", "data-volume-repair-status": fixFeedback.status, style: { marginTop: 10, padding: "10px 12px", borderRadius: 12, background: C.bg2, color: C.text, fontSize: 14, lineHeight: 1.5 }, children: fixFeedback.message })] })) }));
+function VolumeCard(props) {
+    return _jsx(ProgramVolumeCard, { ...props, palette: C, partZone, catInk, volumeZone });
 }
 function AddSheet({ parts, usedIds = [], onPick, onAddById, onCreate, onClose }) {
     const [mode, setMode] = useState("pick"); // pick | create

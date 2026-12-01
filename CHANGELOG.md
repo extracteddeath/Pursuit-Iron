@@ -1,3 +1,8 @@
+## Build 1089 — Same-phase training split preservation
+
+- Refresh and Optimize retain the actual saved phase split, even when an older request contains a stale or unlocked split.
+- Reject unexpected training-day intent changes while preserving authorized between-phase adaptation, history and manual targets.
+
 ## Build 1088 — Protected Optimize and Refresh direct accessory parity
 
 - Apply the audited direct strength accessory correction to the actual protected remaining-workout review, including layout-constrained Optimize.

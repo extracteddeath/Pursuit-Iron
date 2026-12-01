@@ -212,6 +212,47 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         'The retained paired exercise must remain paired');
     assert.ok(repairedPair.changes.some(c=>c.week===1&&c.reason==='strength_direct_accessory_pair'));
 
+    // An Optimize review may retain the original layout instead of using
+    // the regenerated roster (e.g. after a shared group blocks replacement).
+    // Even an already-current engine version must repair the actual reviewed
+    // cells, rather than deciding that an unchanged candidate is a no-op.
+    const unchangedCandidate={...structuredClone(uneven),id:'review-pair-unchanged'};
+    const futureIssuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:true};
+    const reviewedPair=reviewCompatibleProgramOptimization({source:uneven,candidate:unchangedCandidate,firstWeek:1,
+        history:[],issuance:futureIssuance,legacyExercises:EXERCISES});
+    assert.ok(reviewedPair.refresh.weeks.some(w=>w.changes.length),'The reviewed prescription must expose the actual improvement');
+    const reviewedRows=captureShellVolumeSnapshot(reviewedPair.staged,1,EXERCISES).sessions.flatMap(d=>d.exercises)
+        .filter(e=>(EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1);
+    assert.ok(reviewedRows.every(e=>e.sets>=2),'Optimize must repair the actual staged direct strength rows');
+    assert.equal(weekSets(reviewedPair.staged,1),weekSets(uneven,1),'Review uses the same dose-neutral correction');
+    assert.equal(JSON.stringify(uneven),unevenFrozen,'Optimize review cannot modify the saved source');
+
+    // Protect an earlier week and an issued session in the first remaining
+    // week, while still repairing a later unissued occurrence of the slot.
+    const partial=structuredClone(uneven);
+    for(const week of [2,3]){
+        partial.nextWeekPrescriptions[receiver.shellKey][week].sets=1;
+        partial.nextWeekPrescriptions[donor.shellKey][week].sets=5;
+    }
+    const receiverDay=originalView.sessions.find(d=>d.exercises.includes(receiver)).shellDayId;
+    const partialBefore=JSON.stringify(partial);
+    const partialCandidate={...structuredClone(partial),id:'review-pair-partial'};
+    const activeCycle={...structuredClone(built.cycle),activeBlock:strength.cycleIndex};
+    const partialIssuance={firstWeek:2,issuedWeeks:[1],issuedSessions:[{weekIndex:2,dayId:receiverDay}],
+        inProgress:false,cycle:activeCycle,futurePreview:false};
+    const partialReview=reviewCompatibleProgramOptimization({source:partial,candidate:partialCandidate,firstWeek:2,
+        history:[],issuance:partialIssuance,legacyExercises:EXERCISES});
+    for(const [key,cells] of Object.entries(partial.nextWeekPrescriptions)){
+        assert.deepEqual(partialReview.staged.nextWeekPrescriptions[key][1],cells[1],'Earlier week remains immutable');
+        if(key.startsWith(receiverDay+':'))assert.deepEqual(partialReview.staged.nextWeekPrescriptions[key][2],cells[2],
+            'The already-issued workout remains immutable');
+    }
+    assert.ok(captureShellVolumeSnapshot(partialReview.staged,3,EXERCISES).sessions.flatMap(d=>d.exercises)
+        .filter(e=>(EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1).every(e=>e.sets>=2),
+        'The later unissued strength workout is still repaired');
+    assert.equal(JSON.stringify(partial),partialBefore,'Review does not mutate the saved partial-week source');
+    console.log('PASS protected Optimize direct accessory parity and issuance boundary');
+
     const flatPeak=structuredClone(peak);
     for(const cells of Object.values(flatPeak.nextWeekPrescriptions))
         for(let week=2;week<=flatPeak.config.weeks;week++)

@@ -1021,8 +1021,16 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
 // Budget-neutral trades are tried first; extra sets are considered only
 // for an independently productive accumulation shortfall. Never force a
 // second set through recovery, a manual prescription, or a hard constraint.
-export function consolidateGeneratedAccessoryPairs(program, legacyExercises = [], {strengthDirectOnly=false} = {}) {
-    if(hasExplicitWeekRoster(program)||!program?.nextEngine?.program)return {program,changes:[]};
+export function consolidateGeneratedAccessoryPairs(program, legacyExercises = [], {strengthDirectOnly=false,reviewBoundary=null} = {}) {
+    // Generated candidates may repair every work week. A protected review
+    // explicitly authorizes only its unissued weeks and sessions. In that
+    // case canonical week identities already own each cell and no roster
+    // metadata is written by this set-only transaction.
+    if(!program?.nextEngine?.program||hasExplicitWeekRoster(program)&&!reviewBoundary)return {program,changes:[]};
+    if(reviewBoundary&&(!strengthDirectOnly||!Number.isInteger(reviewBoundary.firstWeek)||
+        reviewBoundary.firstWeek<1||reviewBoundary.firstWeek>workWeeks(program)||
+        typeof reviewBoundary.isIssued!=='function'||program.config?.percentScheme||
+        program.config?.progression==='manual'))return {program,changes:[]};
     const context=snapshotContext(program,legacyExercises), {request}=context,phase=phaseOf(program);
     if(strengthDirectOnly&&phase!=='strength_accumulation')return {program,changes:[]};
     if(phase==='recovery'||request.preferences.volumeApproach==='minimalist'||
@@ -1034,7 +1042,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
     const count=v=>v.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
     let current=program;
     const changes=[];
-    for(let week=1;week<=workWeeks(program);week++){
+    for(let week=reviewBoundary?.firstWeek??1;week<=workWeeks(program);week++){
         let before=captureShellVolumeSnapshot(current,week,legacyExercises,null,context);
         if(!before||before.missing)continue;
         const audit=v=>auditProgram({...program.nextEngine.program,sessions:v.sessions,events:v.events,muscleLedger:v.muscleLedger},request);
@@ -1044,6 +1052,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
         for(let pass=0;pass<12;pass++){
             const rows=before.sessions.flatMap(s=>s.exercises.map(e=>({s,e,def:context.exerciseMap.get(e.exerciseId)})))
                 .filter(({s,e,def})=>def&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&
+                    (!reviewBoundary||!reviewBoundary.isIssued(s.shellDayId,week))&&
                     !e.advancedTechnique&&(!e.supersetGroup||strengthDirectOnly)&&s.maxMinutes>=60&&
                     getNextShellCell(current,current.days.find(d=>d.id===s.shellDayId),e.shellSlot,week)?.ownership.sets==='engine'&&
                     (request.preferences.athleteResponse?.muscles?.[primaryMuscle(def)]?.doseScale??1)>=1);

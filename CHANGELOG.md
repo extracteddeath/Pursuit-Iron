@@ -1,3 +1,8 @@
+## Build 1088 — Protected Optimize and Refresh direct accessory parity
+
+- Apply the audited direct strength accessory correction to the actual protected remaining-workout review, including layout-constrained Optimize.
+- Preserve earlier weeks, issued sessions, manual targets, exercise identities, time and recovery limits.
+
 ## Build 1087 — Productive direct strength accessory allocation
 
 - Repair avoidable one-set direct strength accessories independently of the weekly dose total, including compatible supersets.

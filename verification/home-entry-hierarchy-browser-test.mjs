@@ -143,7 +143,8 @@ try{
       toggle=section.querySelector('.wpb-home-outline-toggle'),
       first=section.querySelector('.wpb-home-outline-list>li');
     return {outerInset:toggle.getBoundingClientRect().top-preview.getBoundingClientRect().top,
-      previewGap:preview.getBoundingClientRect().top-document.querySelector('.wpb-home-preview-action').getBoundingClientRect().bottom,
+      // B1080: "Not today? Skip" is the last hero action above the outline when present.
+      previewGap:preview.getBoundingClientRect().top-(document.querySelector('.wpb-home-skip-action')||document.querySelector('.wpb-home-preview-action')).getBoundingClientRect().bottom,
       margin:parseFloat(getComputedStyle(section).marginTop),
       padding:parseFloat(getComputedStyle(section).paddingTop),
       listGap:first.getBoundingClientRect().top-toggle.getBoundingClientRect().bottom,

@@ -4,6 +4,12 @@ import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { UiChoice, UiAction } from './ui-primitives.js';
 import { BARS, BAR_LABEL, barWeightFor, plateLoadPreview, repMaxPreview } from './engine-api.js';
 
+const RIR_REPS = [3, 5, 8, 10, 12, 15], RIR_COLUMNS = [0, 1, 2, 3];
+export function rirLoad(oneRM, reps, rir, increment) {
+    const raw = Number(oneRM) / (1 + (reps + rir) / 30);
+    const step = Number(increment) > 0 ? Number(increment) : 1;
+    return Number.isFinite(raw) && raw > 0 ? Math.round(Math.floor(raw / step + 1e-9) * step * 1000) / 1000 : 0;
+}
 export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialWeight = '', initialTab = 'plates', sheetDragRef, selectNumericInput }) {
     const [tab, setTab] = useState(initialTab === 'orm' ? 'orm' : 'plates');
     const [bar, setBar] = useState(BARS[initialBar] ? initialBar : 'barbell');
@@ -64,7 +70,15 @@ export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialW
                 _jsxs(UiAction,{'data-calculator-percent':percent,'aria-label':`${percent}%: ${load} ${unit}. View plates`,onClick:()=>{setWeight(String(load));setTab('plates');},children:[
                     _jsx('span',{children:`${percent}%`}),_jsx('strong',{className:'mono',children:`${load} ${unit}`})
                 ]},percent))}),
-            _jsx('p',{children:`Loads round down to ${estimate.increment} ${unit} steps. Tap a load to check the plates your gym can provide.`})
+            _jsx('p',{children:`Loads round down to ${estimate.increment} ${unit} steps. Tap a load to check the plates your gym can provide.`}),
+            /* B1080: loads for a rep target at a given reps-in-reserve. The same Epley estimate, read
+               backwards with reps-to-failure = reps + RIR, rounded down to the gym's step. */
+            _jsxs('table',{className:'wpb-calculator-rir','aria-label':'Load by reps and reps in reserve',children:[
+                _jsx('caption',{children:'Load by reps and RIR'}),
+                _jsx('thead',{children:_jsxs('tr',{children:[_jsx('th',{scope:'col',children:'Reps'}),...RIR_COLUMNS.map(rir=>_jsx('th',{scope:'col',children:`RIR ${rir}`},rir))]})}),
+                _jsx('tbody',{children:RIR_REPS.map(reps=>_jsxs('tr',{children:[_jsx('th',{scope:'row',className:'mono',children:reps}),
+                    ...RIR_COLUMNS.map(rir=>_jsx('td',{className:'mono','data-rir-load':`${reps}-${rir}`,children:rirLoad(estimate.oneRM,reps,rir,estimate.increment)},rir))]},reps))})
+            ]})
         ]})
     ]});
     return _jsx(SessionChoiceDialog,{title:'Calculators',onClose,panelRef:sheetDragRef,className:'wpb-loading-calculator',children:_jsxs('div',{className:'wpb-calculator-body wpb-scroll',children:[

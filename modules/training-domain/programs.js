@@ -400,7 +400,23 @@ function earlierPassIds(program, history) {
     return out;
 }
 
+/* B1080 — SKIPPED SESSIONS. A lifter can drop a planned session ("not today"): it counts as passed
+   for the rotation and the week, so the next day comes up, but it is not training. Skips live on the
+   program (program.skips: [{ programId, dayId, week, at }]), never in workout history, so progression,
+   volume, records and streaks cannot see them. Only the schedule readers below merge them in, as
+   history-shaped rows marked `skipped`. A skip is bound to its program id, so a reset or duplicate
+   (a new id) starts clean. With no skips the original history array is returned unchanged. */
+function planSkipRows(program) {
+    const skips = Array.isArray(program?.skips) ? program.skips : [];
+    return skips.filter(s => s && s.programId === program.id && s.dayId != null && Number.isFinite(Number(s.at)) && Number.isInteger(Number(s.week)) && Number(s.week) >= 1)
+        .map(s => ({ id: `skip:${s.dayId}:${s.week}:${s.at}`, programId: program.id, dayId: s.dayId, weekIndex: Number(s.week), date: Number(s.at), skipped: true }));
+}
+function historyWithPlanSkips(program, history) {
+    const rows = planSkipRows(program);
+    return rows.length ? [...(Array.isArray(history) ? history : []), ...rows] : history;
+}
 function nextSessionCursor(program, history) {
+    history = historyWithPlanSkips(program, history);
     const days = program.days || [];
     const dpw = days.length || 1;
     const entries = normalizeHistoryEntries(history, program.id).entries
@@ -453,7 +469,7 @@ function nextSessionCursor(program, history) {
             sinceDeload++;
         }
         const accumWk = Math.floor(sinceDeload / dpw) + 1;
-        const stalled = accumWk >= 3 && endlessStalled(program, entries, dpw);
+        const stalled = accumWk >= 3 && endlessStalled(program, entries.filter(h => !h.skipped), dpw);
         const deloadDue = accumWk > cap || stalled;
         const weekIndex = deloadDue ? cap + 1 : Math.min(accumWk, cap);
         return { dayIndex, weekIndex, done, scheduled, lastIdx, endless: true, accumWk: deloadDue ? 0 : accumWk, deload: deloadDue, stalled };
@@ -1195,4 +1211,4 @@ const EPLEY_SLOPE = 30;
 const E1RM_REP_CAP = 12;
 
 function e1rmRIR(w, reps, rir, cap = E1RM_REP_CAP, slope = EPLEY_SLOPE) { return w * (1 + (Math.min(reps, cap) + rir) / slope); }
-export { earlierPassIds, AXIAL_ADJACENT_COST, CODE_ALPHA, CODE_ASSIST, CODE_CARRIED_KEYS, CODE_EQUIP, CODE_EXERCISES, CODE_EXP, CODE_GOALS, CODE_IGNORED_KEYS, CODE_PROG, CODE_SCHEMES, CODE_SESSION, CODE_SPLITS, E1RM_REP_CAP, ENGINE_RULES, EPLEY_SLOPE, IDEAL_SLOTS, PART_ORDER, advanceLegacyFirstCycleBlock, axialCost, bitsToCode, buildWeekPlan, codeToBits, cycleConfigForStandaloneProgram, dayMuscleLoad, dayOverlap, decodeProgramCode, e1rm, e1rmRIR, encodeProgramCode, endlessStalled, engHas, engLacks, expandLegacyEquipment, galleryIssueBody, gallerySubmission, getBits, historyDayIndex, isAxialLoad, mergeStandaloneIntoGeneratedCycle, nextDueDayId, nextScheduledIndex, nextSessionCursor, programFingerprint, programSavePlan, propagateCycleEditsPure, putBits, ruleEngine, sameProgramContent };
+export { historyWithPlanSkips, planSkipRows, earlierPassIds, AXIAL_ADJACENT_COST, CODE_ALPHA, CODE_ASSIST, CODE_CARRIED_KEYS, CODE_EQUIP, CODE_EXERCISES, CODE_EXP, CODE_GOALS, CODE_IGNORED_KEYS, CODE_PROG, CODE_SCHEMES, CODE_SESSION, CODE_SPLITS, E1RM_REP_CAP, ENGINE_RULES, EPLEY_SLOPE, IDEAL_SLOTS, PART_ORDER, advanceLegacyFirstCycleBlock, axialCost, bitsToCode, buildWeekPlan, codeToBits, cycleConfigForStandaloneProgram, dayMuscleLoad, dayOverlap, decodeProgramCode, e1rm, e1rmRIR, encodeProgramCode, endlessStalled, engHas, engLacks, expandLegacyEquipment, galleryIssueBody, gallerySubmission, getBits, historyDayIndex, isAxialLoad, mergeStandaloneIntoGeneratedCycle, nextDueDayId, nextScheduledIndex, nextSessionCursor, programFingerprint, programSavePlan, propagateCycleEditsPure, putBits, ruleEngine, sameProgramContent };

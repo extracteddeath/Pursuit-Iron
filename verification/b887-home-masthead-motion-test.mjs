@@ -10,8 +10,9 @@ assert.ok(!home.includes('head.style.height') && !home.includes('data.homeCompac
   'Home has no late scroll-driven height writes or duplicate compact state');
 assert.ok(!home.includes('className: "wpb-home-brand-short"'),
   'The short Iron-only brand is not rendered');
-assert.ok(home.includes('children: "Pursuit Iron"') && home.includes('className: "wpb-home-brand-long"'),
-  'The full Pursuit Iron identity remains in the measured context');
+// B1080: Today's context is the date, as in the native app; the app name is not repeated.
+assert.ok(!home.includes('className: "wpb-home-brand-long"') && home.includes('className: "wpb-home-date"'),
+  'Today shows its date context, not a repeated app name');
 // B1080: the Home destination is titled Today (feature map).
 assert.ok(home.includes('_jsx(UiRootHeader, { title: "Today"'),
   'Home title and actions share the same root app-bar owner as other tabs');

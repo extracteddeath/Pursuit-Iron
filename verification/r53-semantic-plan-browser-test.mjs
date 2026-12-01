@@ -699,7 +699,7 @@ try{
           return {compact:home.querySelector('.wpb-home-context').getBoundingClientRect().bottom<=sc.getBoundingClientRect().top+1?'1':'0',
             header:rect(head),brand:rect(brand),tools:tools?rect(tools):null,
             buttons:buttons.map(b=>({label:b.getAttribute('aria-label'),...rect(b)})),
-            long:getComputedStyle(home.querySelector('.wpb-home-brand-long')).display,
+            long:getComputedStyle(home.querySelector('.wpb-home-date')).display, // B1080: date context
             short:home.querySelector('.wpb-home-brand-short') && getComputedStyle(home.querySelector('.wpb-home-brand-short')).display,
             maxScroll:sc.scrollHeight-sc.clientHeight,
             overflow:home.scrollWidth>home.clientWidth+1,

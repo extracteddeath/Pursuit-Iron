@@ -2,7 +2,7 @@
 // or rewrites an authored program, active cycle, or training history.
 import { captureShellVolumeSnapshot } from './volume-repair.js';
 import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, resolveNextShellExerciseId, shellDayForWeek, weekRosterSlotCount } from './shell-projection.js';
-import { effectiveRefreshRequest, generateNextProgramForShell } from './app-shell-adapter.js';
+import { effectiveRefreshRequest, generateNextProgramForShell, muscleId } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
 import { auditProgram } from './arbiter.js';
@@ -552,17 +552,24 @@ function refreshWeekBlocking(source,candidate,snap,request,week,issuance,legacyE
     return auditLegacyPartialWeek(candidate,snap,request,protectedDays,authoredFinisherDays).blocking;
 }
 
-// A hinge contributes to hamstring volume but cannot replace the saved
-// knee-flexion work. Restore matching authored curl sets only where the
-// actual remaining week can carry them.
-export function restoreAuthoredLegCurlDose(program, authored, {
+const authoredAccessoryMuscle = {
+    knee_flexion: 'hamstrings',
+    wrist_flexion: 'forearms',
+    wrist_extension: 'forearms',
+    shrug: 'traps'
+};
+
+// Compound work can contribute to these muscle totals without providing
+// the same stimulus as their saved isolation work. Restore matching
+// authored sets only where the actual remaining week can carry them.
+export function restoreAuthoredAccessoryDose(program, authored, {
     firstWeek, legacyExercises, request, isIssued, auditWeek
 }){
-    if(program.nextEngine.program.phase!=='hypertrophy_accumulation'||
-        request.goal.musclePriorities?.hamstrings==='maintenance')return program;
+    if(program.nextEngine.program.phase!=='hypertrophy_accumulation')return program;
     const legacy=new Map(legacyExercises.map(ex=>[ex.id,ex]));
     const exercises=createExerciseMap(request.customExercises);
     const authoredDays=new Map(authored.days.map(day=>[day.id,day]));
+    const reducedMuscles=new Set((program.config.reduce??[]).map(muscleId));
     let current=program;
     for(let week=firstWeek;week<=lastWorkWeek(program);week++){
         const snapshot=captureShellVolumeSnapshot(current,week,legacyExercises);
@@ -574,7 +581,9 @@ export function restoreAuthoredLegCurlDose(program, authored, {
             if(!priorDay)continue;
             const prior=shellDayForWeek(authored,priorDay,week);
             for(const row of session.exercises){
-                if(exercises.get(row.exerciseId)?.movementFamily!=='knee_flexion')continue;
+                const muscle=authoredAccessoryMuscle[exercises.get(row.exerciseId)?.movementFamily];
+                if(!muscle||(request.goal.musclePriorities?.[muscle]==='maintenance'&&
+                    (muscle==='hamstrings'||reducedMuscles.has(muscle))))continue;
                 const slot=prior.exercises.indexOf(row.shellId);
                 const definition=legacy.get(row.shellId);
                 if(slot<0||!definition||resolveNextShellExerciseId(authored,prior,slot,definition)!==row.exerciseId||
@@ -763,7 +772,7 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
     const request = normalizeRequest(protectedCandidate.nextEngine.request);
     const migration=verifiedSequentialMigration(source);
     if(migration){
-        protectedCandidate=restoreAuthoredLegCurlDose(protectedCandidate,migration.program,{
+        protectedCandidate=restoreAuthoredAccessoryDose(protectedCandidate,migration.program,{
             firstWeek,legacyExercises,request,
             isIssued:(dayId,week)=>protectedDayIds(issuance,week).has(dayId),
             auditWeek:(proposal,snapshot,week)=>refreshWeekBlocking(source,proposal,snapshot,request,week,issuance,legacyExercises)

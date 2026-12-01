@@ -1560,9 +1560,9 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
     const targets=shellVolumeTargets(candidate,request);
     const custom=new Set(request.customExercises.map(e=>e.id));
     const retained=new Set(source.optimizedCopyOf?.retainedExerciseKeys??[]);
-    const positional=['ss','pairs','rounds','slotBias','autoBias','weekOff','progStyle'];
+    const positional=['pairs','rounds','slotBias','autoBias','weekOff','progStyle'];
     const hasPositional=(p,id)=>positional.some(field=>Object.keys(p[field]??{}).some(key=>key===id||key.startsWith(id+':')));
-    const ordinary=e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&!e.advancedTechnique&&!e.supersetGroup;
+    const ordinary=e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&!e.advancedTechnique;
     const count=v=>v.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
     const singles=v=>v.sessions.reduce((n,s)=>n+s.exercises.filter(e=>ordinary(e)&&e.sets===1).length,0);
     const snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises);
@@ -1595,7 +1595,11 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
             const removable=rows.filter(x=>{
                 const prior=old.sessions.find(s=>s.day===x.s.day),day=current.days.find(d=>d.id===x.s.shellDayId);
                 const priorRow=prior.exercises.find(e=>e.exerciseId===x.e.exerciseId);
-                return !hasPositional(current,day.id)&&!hasPositional(source,prior.shellDayId)&&
+                // Week-local rosters still use the shared superset slots.
+                // Removing a trailing exercise can leave every pair intact.
+                const shiftsSuperset=x.s.exercises.some(row=>row.supersetGroup&&row.shellSlot>=x.e.shellSlot);
+                return !shiftsSuperset&&!priorRow?.supersetGroup&&
+                    !hasPositional(current,day.id)&&!hasPositional(source,prior.shellDayId)&&
                     x.e.sets===1&&x.s.exercises.length>Math.max(4,Math.ceil(prior.exercises.length/2))&&
                     x.e.shellSlot>(day.primaryIndex??0)&&(!priorRow||!retained.has(JSON.stringify([prior.shellDayId,priorRow.shellId])));
             });
@@ -1623,7 +1627,7 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
                     cells[key]={...cells[key],[week]:raw};
                 }
                 // The receiving session keeps its roster and positional metadata.
-                // Only the unpaired receiving exercise's generated set count changes.
+                // Only the receiving exercise's generated set count changes.
                 if(a.s!==b.s){
                     const key=b.e.shellKey, prior=current.nextWeekPrescriptions[key]?.[week];
                     if(!prior)throw new Error('Missing generated week prescription');

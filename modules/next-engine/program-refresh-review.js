@@ -1084,7 +1084,10 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
             }
         }
         if(!resizedDays.has(day.id))continue;
-        assertResizableDay(source,candidate,day.id);
+        // Existing explicit weeks may already have fewer slots than the
+        // authored day. Replaying the same identities at the same slots
+        // requires no reindexing of shared groups or other slot metadata.
+        if(rosterChanged)assertResizableDay(source,candidate,day.id);
         for(let week=review.firstWeek;week<=lastWorkWeek(source);week++){
             if(protectedDayIds(issuance,week).has(day.id))continue;
             const rows=reviewWeek(candidate,week,legacyExercises).sessions

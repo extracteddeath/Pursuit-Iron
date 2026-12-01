@@ -214,6 +214,9 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         }
         console.log('FOCUSED_CUSTOM_10_5_3 '+JSON.stringify({mode,phase:block.nextEngine.program.phase,directTargets,weeks}));
     };
+    const readWeek=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES);
+    const rows=(p,w)=>readWeek(p,w).sessions
+        .map(day=>day.exercises.map(e=>[e.exerciseId,e.sets,e.role,e.supersetGroup]));
     let prior=built.blocks[0];
     report(prior,'fresh');
     for(const source of built.blocks.slice(1)){
@@ -223,6 +226,23 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:true};
         const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],issuance,legacyExercises:EXERCISES});
         assertForecastPredecessorContinuity(prior,staged,EXERCISES);
+        if(source===peak){
+            const supersets=week=>readWeek(staged,week).sessions.map(day=>
+                day.exercises.filter(e=>e.supersetGroup).map(e=>[e.exerciseId,e.supersetGroup]));
+            const openingGroups=supersets(1);
+            assert.ok(openingGroups.some(group=>group.length>0),'Exercise the default enabled-superset path');
+            const singleRows=week=>readWeek(staged,week).sessions.flatMap(day=>day.exercises)
+                .filter(e=>e.sets===1&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)).length;
+            assert.ok(singleRows(2)<10&&singleRows(3)<12,'Reduce later peak fragmentation on the audited ULPPL cycle');
+            assert.deepEqual([1,2,3].map(week=>weekSets(staged,week)),[57,52,48],
+                'Consolidation preserves the audited taper totals');
+            const restored=JSON.parse(JSON.stringify(staged));
+            for(let week=1;week<=3;week++){
+                assert.deepEqual(supersets(week),openingGroups,'Week-local roster changes preserve the exercise pairs and their slots');
+                assert.deepEqual(rows(staged,week),rows(candidate,week),'Staging retains the reviewed executable roster');
+                assert.deepEqual(rows(restored,week),rows(staged,week),'Cold projection retains the reviewed roster and set counts');
+            }
+        }
         report(staged,'optimized');
         prior=staged;
     }
@@ -244,8 +264,6 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
     const changes=candidate.nextEngine.executablePeakAccessoryConsolidation??[];
     assert.ok(changes.some(change=>change.week===2&&change.after<change.before),'A later week should consolidate accessories');
     assert.ok(changes.every(change=>change.week>1),'The opening taper week must retain its prescription');
-    const rows=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions
-        .map(day=>day.exercises.map(e=>[e.exerciseId,e.sets,e.role,!!e.supersetGroup]));
     const restored=JSON.parse(JSON.stringify(staged));
     for(let week=1;week<=3;week++){
         assert.deepEqual(rows(staged,week),rows(candidate,week),'Staging must retain the reviewed executable roster');

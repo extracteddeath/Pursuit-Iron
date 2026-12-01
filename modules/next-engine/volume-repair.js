@@ -461,14 +461,38 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
         if(restore&&week!==1)break; // retain the authored week-to-week taper
         const base=program.nextEngine.program;
         const phase=phaseOf(program);
-        const sparseIntents=new Set(before.sessions.filter(s=>phaseSessionUnderfill([s],request,phase)>0).map(s=>s.intent));
+        // A session can have four or more movements and still be underdosed.
+        // In fresh entry weeks, recover audited base accessory work lost to
+        // integer rounding; do not treat the exercise count as a dose proxy.
+        const productiveEntry=restore&&['strength_accumulation','peak'].includes(phase)&&
+            (phase!=='peak'||workWeeks(program)>1)&&request.preferences.volumeApproach!=='minimalist'&&
+            (request.preferences.responseCapacityScale??1)>=.9;
+        const baseRow=(s,e)=>base.sessions.find(d=>d.id===s.id)?.exercises.find(x=>x.exerciseId===e.exerciseId&&x.role===e.role);
+        const entrySlots=new Set();
+        if(productiveEntry)for(const session of before.sessions){
+            const limit=request.schedule.days.find(d=>d.day===session.day);
+            const singles=session.exercises.filter(e=>!STRENGTH.has(e.role)&&e.sets===1);
+            if(session.maxMinutes<60||session.estimatedMinutes+8>session.maxMinutes||
+                !(session.estimatedMinutes<(limit?.minMinutes??0)||singles.length>=2))continue;
+            for(const e of singles){
+                const d=context.exerciseMap.get(e.exerciseId);
+                if(d&&!d.flags.barbell&&d.fatigue.systemic<=2&&d.fatigue.axial<=1&&
+                    !e.advancedTechnique&&!e.supersetGroup&&((baseRow(session,e)?.sets??0)>=2||phase==='peak'&&(baseRow(session,e)?.sets??0)===1)&&
+                    prescriptions.some(p=>p.priority!=='maintenance'&&p.preferred>0&&(d.muscles[p.muscle]?.credit??0)>=1)&&
+                    getNextShellCell(current,current.days.find(day=>day.id===session.shellDayId),e.shellSlot,week)?.ownership.sets==='engine')
+                    entrySlots.add(e.shellKey);
+            }
+        }
+        const sparseIntents=new Set(before.sessions.filter(s=>phaseSessionUnderfill([s],request,phase)>0||
+            s.exercises.some(e=>entrySlots.has(e.shellKey))).map(s=>s.intent));
         const restoreTargets=restore&&['strength_accumulation','peak'].includes(phase)&&base.muscleLedger?prescriptions.filter(p=>
             p.priority!=='maintenance'&&[...sparseIntents].some(intent=>INTENT_MUSCLES[intent]?.includes(p.muscle))).map(p=>({...p,
             fractionalFloor:phase==='strength_accumulation'?Math.min(p.preferred,base.muscleLedger[p.muscle].fractionalSets):0,
             directFloor:Math.min(p.directPreferred,base.muscleLedger[p.muscle].directSets)})):[];
         const objective=restore?snapshot=>restoreTargets.reduce((n,p)=>n+
             Math.max(0,p.fractionalFloor-snapshot.muscleLedger[p.muscle].fractionalSets)+
-            Math.max(0,p.directFloor-snapshot.muscleLedger[p.muscle].directSets),0):floorObjective;
+            Math.max(0,p.directFloor-snapshot.muscleLedger[p.muscle].directSets),0)+
+            snapshot.sessions.reduce((n,s)=>n+s.exercises.filter(e=>entrySlots.has(e.shellKey)&&e.sets===1).length,0):floorObjective;
         for (let guard = 0; guard < 32 && objective(before) > EPS; guard++) {
             const allSlots = before.sessions.flatMap(s => s.exercises.map(e => ({ s, e,
                 def: context.exerciseMap.get(e.exerciseId) }))).filter(x => x.def
@@ -526,7 +550,7 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
                 x.s.maxMinutes>=60&&x.s.estimatedMinutes+8<=x.s.maxMinutes&&!x.def.flags.barbell&&x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1&&!x.e.advancedTechnique&&!x.e.supersetGroup&&
                 getNextShellCell(current,current.days.find(d=>d.id===x.s.shellDayId),x.e.shellSlot,week)?.ownership.sets==='engine'&&
                 x.e.sets<(base.sessions.find(s=>s.id===x.s.id)?.exercises.find(e=>e.exerciseId===x.e.exerciseId&&e.role===x.e.role)?.sets??0)&&
-                restoreTargets.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0):
+                (entrySlots.has(x.e.shellKey)&&x.e.sets===1||restoreTargets.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0)):
                 (under.some(t => publicRegionContribution(x.def, t.region) > 0) || internalUnder.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0))));
             for (const x of recipients) propose([{ key: x.e.shellKey, delta: 1 }]);
             if(!restore)for (const x of donors) propose([{ key: x.e.shellKey, delta: -1 }]);
@@ -545,6 +569,28 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
                         for (let n = 1; n <= Math.min(2, d.e.sets - 1); n++)
                             propose([{ key: r.e.shellKey, delta: 1 }, { key: d.e.shellKey, delta: -n }]);
                 best = selectBest();
+            }
+            if (!best&&productiveEntry&&phase==='peak') {
+                // When a peak row has only one base set, restore a useful pair
+                // by reallocating a set, not increasing peak entry volume.
+                // Donors retain at least two sets, so fragmentation cannot
+                // merely move elsewhere. Preserve focused useful muscle dose.
+                const engineOwned=x=>getNextShellCell(current,current.days.find(d=>d.id===x.s.shellDayId),x.e.shellSlot,week)?.ownership.sets==='engine';
+                const receivers=slots.filter(x=>entrySlots.has(x.e.shellKey)&&x.e.sets===1&&engineOwned(x));
+                const transferable=slots.filter(x=>x.e.sets>=3&&engineOwned(x)&&!x.e.advancedTechnique&&!x.e.supersetGroup&&
+                    !x.def.flags.barbell&&x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1);
+                for(const r of receivers)for(const d of transferable){
+                    if(r.e.shellKey===d.e.shellKey)continue;
+                    if(r.s.shellDayId!==d.s.shellDayId&&primaryMuscle(r.def)!==primaryMuscle(d.def))continue;
+                    propose([{key:r.e.shellKey,delta:1},{key:d.e.shellKey,delta:-1}]);
+                }
+                best=proposals.filter(p=>p.operations.length===2&&prescriptions.every(t=>{
+                    const beforeDose=before.muscleLedger[t.muscle],afterDose=p.after.muscleLedger[t.muscle];
+                    const focused=['primary','specialization','high'].includes(t.priority);
+                    return afterDose.fractionalSets+EPS>=Math.min(beforeDose.fractionalSets,focused?t.preferred:t.minimum)&&
+                        afterDose.directSets+EPS>=Math.min(beforeDose.directSets,focused?t.directPreferred:t.directMinimum);
+                })).sort((a,b)=>b.score-a.score||a.receiverSessionSets-b.receiverSessionSets).find(p=>
+                    Object.entries(auditCounts(weekAudit(p.after))).every(([key,n])=>n<=(baselineCounts[key]||0)));
             }
             if (!best&&!restore) {
                 // Only restore a rounded anchor for a genuine floor shortfall.
@@ -831,14 +877,21 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             const focusedShortfall=prescriptions.some(p=>['high','specialization','primary'].includes(p.priority)
                 && (before.muscleLedger[p.muscle].fractionalSets+EPS<p.target || before.muscleLedger[p.muscle].directSets+EPS<p.directTarget));
             // On longer, non-minimalist strength sessions, a majority of single-set
-            // accessories is a cue to look for useful second sets, not to inflate
-            // volume automatically. Continue only while a majority of accessories
-            // have one set and an audited productive second set exists. This
+            // accessories or an underfilled session with a single-set row is a
+            // cue to look for useful second sets, not to inflate volume automatically.
+            // Continue only while an audited productive second set exists. This
             // converges on the actual prescription, not a per-call budget.
-            const fragmented = new Set(context.request.preferences.volumeApproach==='minimalist' ? [] :
-                before.sessions.filter(s=>s.maxMinutes>=60).filter(s=>{
+            const fragmented = new Set(context.request.preferences.volumeApproach==='minimalist' ||
+                (context.request.preferences.responseCapacityScale??1)<.9 ? [] :
+                before.sessions.filter(s=>s.maxMinutes>=60&&s.estimatedMinutes+8<=s.maxMinutes).filter(s=>{
                     const accessories=s.exercises.filter(e=>!STRENGTH.has(e.role));
-                    return accessories.length>=3&&accessories.filter(e=>e.sets===1).length*2>accessories.length;
+                    const singles=accessories.filter(e=>e.sets===1).length;
+                    // A short day with one or two productive single-set rows
+                    // need not be majority-single to warrant consolidation.
+                    // The same muscle-gain, ownership, time and audit gates below
+                    // still decide whether any second set is justified.
+                    return accessories.length>=3&&(singles*2>accessories.length||
+                        (singles>0&&underTime.has(s.shellDayId)));
                 }).map(s=>s.shellDayId));
             const fragmentationOnly=!belowFloor&&!regionShortfall&&!focusedShortfall&&!restoreCarryover;
             if (fragmentationOnly && !fragmented.size) break;
@@ -851,7 +904,11 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
                     && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user'
                     && (!restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(e.shellDayId))
-                    && (!fragmentationOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e)))
+                    && (!fragmentationOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e))
+                        && !e.advancedTechnique && !e.supersetGroup
+                        && prescriptions.some(p=>p.priority!=='maintenance'&&p.preferred>0&&
+                            (context.exerciseMap.get(e.exerciseId)?.muscles[p.muscle]?.credit??0)>=1&&
+                            (context.request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1))
                     && getNextShellCell(current,current.days.find(d=>e.shellKey===keyOf(d,e.shellSlot)),e.shellSlot,week)?.ownership.sets==='engine')
                 .sort((a, b) => a.sets - b.sets || a.shellKey.localeCompare(b.shellKey));
             for (const exercise of slots) {
@@ -901,6 +958,89 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
     ]);
 }
 
+// Prefer ordinary accessory pairs in fresh, unissued work weeks. This
+// operates on the actual saved week cells, not on the ranked base plan.
+// Budget-neutral trades are tried first; extra sets are considered only
+// for an independently productive accumulation shortfall. Never force a
+// second set through recovery, a manual prescription, or a hard constraint.
+export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []) {
+    if(hasExplicitWeekRoster(program)||!program?.nextEngine?.program)return {program,changes:[]};
+    const context=snapshotContext(program,legacyExercises), {request}=context,phase=phaseOf(program);
+    if(phase==='recovery'||request.preferences.volumeApproach==='minimalist'||
+        (request.preferences.responseCapacityScale??1)<.9)return {program,changes:[]};
+    const prescriptions=createMusclePrescriptions(request,phase),targets=shellVolumeTargets(program,request);
+    const accumulation=['hypertrophy_accumulation','strength_accumulation','mixed_accumulation'].includes(phase);
+    const focus=p=>['primary','specialization','high'].includes(p.priority);
+    const useful=(ledger,p)=>Math.min(ledger[p.muscle].fractionalSets,p.preferred)+Math.min(ledger[p.muscle].directSets,p.directPreferred);
+    const count=v=>v.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
+    let current=program;
+    const changes=[];
+    for(let week=1;week<=workWeeks(program);week++){
+        let before=captureShellVolumeSnapshot(current,week,legacyExercises,null,context);
+        if(!before||before.missing)continue;
+        const audit=v=>auditProgram({...program.nextEngine.program,sessions:v.sessions,events:v.events,muscleLedger:v.muscleLedger},request);
+        if(audit(before).result!=='pass')continue;
+        const originalCount=count(before);
+        const previous=week>1?captureShellVolumeSnapshot(current,week-1,legacyExercises,null,context):null;
+        for(let pass=0;pass<12;pass++){
+            const rows=before.sessions.flatMap(s=>s.exercises.map(e=>({s,e,def:context.exerciseMap.get(e.exerciseId)})))
+                .filter(({s,e,def})=>def&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&
+                    !e.advancedTechnique&&!e.supersetGroup&&s.maxMinutes>=60&&
+                    getNextShellCell(current,current.days.find(d=>d.id===s.shellDayId),e.shellSlot,week)?.ownership.sets==='engine'&&
+                    (request.preferences.athleteResponse?.muscles?.[primaryMuscle(def)]?.doseScale??1)>=1);
+            const receivers=rows.filter(x=>x.e.sets===1&&repairSetCap(request,x.e)>=2);
+            const donors=rows.filter(x=>x.e.sets>=3);
+            if(!receivers.length)break;
+            const recovery=assessWeeklyRecovery(before.sessions,request);
+            let best=null;
+            for(const r of receivers){
+                const deficit=prescriptions.some(p=>p.priority!=='maintenance'&&(r.def.muscles[p.muscle]?.credit??0)>=1&&
+                    (before.muscleLedger[p.muscle].fractionalSets+EPS<p.preferred||before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred));
+                const canAdd=accumulation&&deficit&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
+                    r.s.estimatedMinutes+8<=r.s.maxMinutes&&
+                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true);
+                // Prefer the same muscle, then compatible work in the same session.
+                const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||d.s.shellDayId===r.s.shellDayId),
+                    ...(canAdd?[null]:[])];
+                for(const d of options){
+                    const operations=[{key:r.e.shellKey,delta:1},...(d?[{key:d.e.shellKey,delta:-1}]:[])];
+                    const cells={...current.nextWeekPrescriptions};
+                    let valid=true;
+                    for(const {key,delta} of operations){
+                        const old=cells[key]?.[week];
+                        if(!old||!Number.isFinite(old.sets)){valid=false;break;}
+                        cells[key]={...cells[key],[week]:{...old,sets:old.sets+delta}};
+                    }
+                    if(!valid)continue;
+                    const candidate={...current,nextWeekPrescriptions:cells};
+                    const after=captureShellVolumeSnapshot(candidate,week,legacyExercises,null,context);
+                    if(!after||after.missing||count(after)!==count(before)+(d?0:1)||
+                        after.sessions.some(s=>s.estimatedMinutes>s.maxMinutes+EPS))continue;
+                    if(phase==='peak'&&(count(after)>originalCount||previous&&count(after)>count(previous)))continue;
+                    if(targets.some(t=>after.regions[t.region]+EPS<Math.min(before.regions[t.region],t.mev)||
+                        after.regions[t.region]>Math.max(before.regions[t.region],t.mrv)+EPS))continue;
+                    if(prescriptions.some(p=>{
+                        const b=before.muscleLedger[p.muscle],a=after.muscleLedger[p.muscle];
+                        return a.fractionalSets+EPS<Math.min(b.fractionalSets,focus(p)?p.preferred:p.minimum)||
+                            a.directSets+EPS<Math.min(b.directSets,focus(p)?p.directPreferred:p.directMinimum)||
+                            a.fractionalSets>Math.max(b.fractionalSets,p.upper)+EPS;
+                    }))continue;
+                    const gain=prescriptions.reduce((n,p)=>n+(focus(p)?3:1)*(useful(after.muscleLedger,p)-useful(before.muscleLedger,p)),0);
+                    if(gain< -EPS||!d&&gain<=EPS)continue;
+                    const score=(d?1000:0)+gain;
+                    if(best&&score<=best.score+EPS)continue;
+                    if(audit(after).result!=='pass'||assessWeeklyRecovery(after.sessions,request).hardCollisions>recovery.hardCollisions)continue;
+                    best={candidate,after,operations,score};
+                }
+            }
+            if(!best)break;
+            current=best.candidate;before=best.after;
+            changes.push({week,sets:best.operations,reason:'productive_accessory_pair'});
+        }
+    }
+    return {program:current,changes};
+}
+
 export function finalizeGeneratedShellVolume(program, legacyExercises = [], options = {}) {
     if (!program?.nextEngine?.program || !program.nextEngine.request) return program;
     program = pruneGeneratedShellTechniques(program, legacyExercises);
@@ -909,8 +1049,10 @@ export function finalizeGeneratedShellVolume(program, legacyExercises = [], opti
     // This second pass is explicitly limited to unissued/rebuildable entry.
     // Recover only previously audited accessory sets lost in integer projection.
     const rounded=options.restoreRoundedProductiveAccessories?reconcileShellWeekDose(capacity.program,legacyExercises,{...options,restoreRoundedProductiveAccessories:true}):{program:capacity.program,changes:[]};
-    const changes = [...result.changes, ...capacity.changes,...rounded.changes];
-    return attachRegionalDose(rounded.program, legacyExercises, changes);
+    const paired=options.restoreRoundedProductiveAccessories&&program.nextEngine.cycleTemplate&&['strength_accumulation','intensification','peak'].includes(phaseOf(program))
+        ?consolidateGeneratedAccessoryPairs(rounded.program,legacyExercises):{program:rounded.program,changes:[]};
+    const changes = [...result.changes, ...capacity.changes,...rounded.changes,...paired.changes];
+    return attachRegionalDose(paired.program, legacyExercises, changes);
 }
 // A new standalone program may still repair its roster before it is issued.
 // Once issued, the normal user-owned repair path remains separate.
@@ -1123,9 +1265,27 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
         normalized.preferences.volumeApproach==='minimalist'||(normalized.preferences.responseCapacityScale??1)<.9)return program;
     const sparse=p=>phaseSessionUnderfill(p.sessions,normalized,phase);
     const context=createEngineContext(normalized);
-    const targets=createMusclePrescriptions(normalized,phase);
-    const policy={...phasePolicyFor(phase),blockWeeks:weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
     const priorSessions=snapshot?.sessions??previous?.sessions??[];
+    const hasPredecessor=priorSessions.length>0&&(snapshot!=null||previous?.phase!==phase);
+    const priorLedger=hasPredecessor?(snapshot?.muscleLedger??deriveMuscleLedger(createTrainingSetEvents(priorSessions,normalized.customExercises,context.exerciseMap))):null;
+    const carryover=hasPredecessor&&(phase==='strength_accumulation'||phase==='peak'&&weeks>1);
+    // Actual preceding muscle dose is a soft target, not a clock quota.
+    // A topology change must not erase established dose merely because no
+    // same-intent predecessor day exists. Keep phase upper bounds and the
+    // measured recovery response authoritative.
+    const targets=createMusclePrescriptions(normalized,phase).map(p=>{
+        if(!carryover||p.priority==='maintenance'||p.preferred<=0||
+            (normalized.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)<1)return p;
+        const old=priorLedger[p.muscle];
+        if(!old)return p;
+        const focused=['primary','specialization','high'].includes(p.priority);
+        const target=phase==='strength_accumulation'?strengthContinuityDose(p,old,normalized.preferences):
+            {target:Math.min(p.upper,old.fractionalSets*(focused?.65:.55)),
+                directTarget:Math.min(p.upper,old.directSets*(focused?.60:.50))};
+        return {...p,preferred:Math.min(p.upper,Math.max(p.preferred,target.target)),
+            directPreferred:Math.min(p.upper,Math.max(p.directPreferred,target.directTarget))};
+    });
+    const policy={...phasePolicyFor(phase),blockWeeks:weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
     const useful=(ledger,p)=>Math.min(ledger[p.muscle].fractionalSets,p.preferred)+Math.min(ledger[p.muscle].directSets,p.directPreferred);
     const longSession=s=>s.maxMinutes>=60&&s.estimatedMinutes+8<=s.maxMinutes;
     // These eligibility targets and ranked catalog lists are invariant inside
@@ -1152,16 +1312,15 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
     // eligible sessions so time consumption cannot erase a deficit. Expanded
     // carryover applies only when a preceding roster exists. Independent
     // strength generation retains its certified sparse-session repair policy.
-    // Do not add a new preferred-volume objective to intensification or peak.
-    // Same-phase refresh supplies its own roster as evidence, not a preceding
-    // training phase. In particular a continuous wave must keep its identities.
-    const hasPredecessor=priorSessions.length>0&&(snapshot!=null||previous?.phase!==phase);
+    // Only a multi-week peak with an actual predecessor can use entry
+    // carryover. Intensification and independent generation retain their
+    // existing policy, and the final taper remains a separate projection.
     // Prefer the existing eligible work over additional setup cost in longer
     // strength/peak sessions. The budget is a soft objective, never a reason
     // to discard an explicit strength claim or leave required dose unmet.
     const complexityTarget=s=>phase==='peak'?5:6;
     const crowded=s=>s.maxMinutes>=60&&s.maxMinutes<=90&&s.exercises.length>=complexityTarget(s);
-    const accumulationTargets=phase==='strength_accumulation'?targets.filter(t=>
+    const accumulationTargets=phase==='strength_accumulation'||(phase==='peak'&&carryover)?targets.filter(t=>
         program.sessions.some(s=>(hasPredecessor?longSession(s):phaseSessionUnderfill([s],normalized,phase)>0)&&intendedFor(s).includes(t))):[];
     const accumulationGap=p=>accumulationTargets.reduce((n,t)=>n+Math.max(0,t.preferred-p.muscleLedger[t.muscle].fractionalSets),0);
     const hasDoseGap=(p,t)=>p.muscleLedger[t.muscle].directSets+EPS<t.directPreferred||
@@ -1176,7 +1335,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
         Math.min(after[p.muscle].directSets,p.directPreferred)+EPS<Math.min(before[p.muscle].directSets,p.directPreferred)||
         after[p.muscle].fractionalSets>Math.max(p.upper,before[p.muscle].fractionalSets)+EPS);
     let current=program;
-    for(let step=0;step<current.sessions.length*2&&deficit(current);step++){
+    for(let step=0;step<current.sessions.length*(carryover?3:2)&&deficit(current)>EPS;step++){
         const baseline=deficit(current), recovery=assessWeeklyRecovery(current.sessions,normalized);
         let best=null;
         for(const [i,session] of current.sessions.entries()){
@@ -1186,7 +1345,11 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                 !intended.some(p=>hasDoseGap(current,p)))continue;
             const ordinal=current.sessions.slice(0,i).filter(s=>s.intent===session.intent).length;
             const prior=priorSessions.filter(s=>s.intent===session.intent)[ordinal];
-            const established=(prior?.exercises??[]).filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role));
+            // Across split changes, established low-fatigue isolation work is
+            // still eligible on a compatible destination; do not invent a
+            // new movement just because the former day intent disappeared.
+            const established=(prior?.exercises??(carryover?priorSessions.flatMap(s=>s.exercises):[]))
+                .filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role));
             const chosen=session.exercises.map(e=>({def:context.exerciseMap.get(e.exerciseId),role:e.role})).filter(e=>e.def);
             const eligible=d=>d&&!d.flags.barbell&&d.fatigue.systemic<=2&&d.fatigue.axial<=1&&context.equipmentEligible(d,session.day)&&!context.isAvoided(d.id)&&!session.exercises.some(e=>e.exerciseId===d.id)&&intended.some(p=>(d.muscles[p.muscle]?.credit??0)>=1);
             // A real direct-dose deficit can be resolved without inventing a
@@ -1212,6 +1375,12 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                 next.audit=auditProgram(next,normalized);
                 if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};
             }
+            // Carryover is a soft preference: do not expand a longer session
+            // that is already two movements beyond its phase complexity target.
+            // Existing-row dose repairs above remain eligible, as do compatible
+            // less crowded destinations. Required work and existing rows are
+            // never removed by this admission rule.
+            if(carryover&&crowded(session)&&session.exercises.length>=complexityTarget(session)+2)continue;
             const candidates=[...established,...intended.flatMap(p=>rankedIsolation(p.muscle).filter(eligible).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))];
             const seen=new Set();
             for(const old of candidates){

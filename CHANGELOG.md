@@ -1,3 +1,8 @@
+## Build 1085 — Productive phase continuity and accurate regional programming
+
+- Improve audited strength and peak accessory carryover from the actual preceding phase, including focused muscle work and compatible exercise continuity.
+- Calculate regional carryover from the reviewed roster and verify every executable phase week. Preserve manual prescriptions, lift practice, time limits, and progressive peak taper.
+
 ## Build 1084 — Protected post-workout set updates
 
 - Review set changes for matching future unissued workouts in optimized programs. Preserve logged training, authored finishers, and audited capacity; save paired changes atomically.

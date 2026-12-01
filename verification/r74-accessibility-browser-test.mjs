@@ -96,16 +96,15 @@ try{
         await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
         await page.evaluateOnNewDocument(store=>localStorage.setItem('wpb:v1',JSON.stringify(store)),state(theme));
         await page.goto('http://127.0.0.1:8800/',{waitUntil:'networkidle0'});
-        await openSettings(page);
-        await page.waitForSelector('.wpb-settings');
-        assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('.wpb-settings-jump-select optgroup'),el=>el.label)),['Training','Personal','Data & support']);
-        for(const [section,heading] of [['rest','Rest timer'],['reminders','Training reminders']]){
-          await page.select('.wpb-settings select[aria-label="Go to Settings section"]',section);
+        // B1080: You's rows open Settings at a section and move focus to its heading.
+        for(const [row,heading] of [['During a workout','During a workout'],['Training reminders','Training reminders']]){
+          await page.click('[data-tab="profile"]');await page.waitForSelector('.wpb-you-settings');
+          await page.evaluate(row=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.querySelector('.wpb-ui-list-headline')?.textContent===row).click(),row);
+          await page.waitForSelector('.wpb-settings');
           await page.waitForFunction(heading=>document.activeElement?.getAttribute('role')==='heading'&&document.activeElement.textContent===heading,{},heading);
-          assert.equal(await page.$eval('.wpb-settings select[aria-label="Go to Settings section"]',el=>el.value),'');
         }
         await page.screenshot({path:path.join(root,'verification/1223-settings-reminders-'+theme+'-'+width+'.png')});
-        await page.select('.wpb-settings select[aria-label="Go to Settings section"]','training');
+        await openSettings(page);
         // Read the browser's actual accessibility names, including filled
         // fields: visual row captions and numeric placeholders are not names.
         const fieldName=async selector=>{

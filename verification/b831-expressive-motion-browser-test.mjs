@@ -1090,10 +1090,10 @@ try {
                         pickerBackground:picker ? getComputedStyle(picker).backgroundImage : '',
                         overflow:el.scrollWidth>el.clientWidth+1 };
                 });
-                assert.ok(heading.titleSize>=28 && heading.titleSize<=34 && heading.pickerHeight>=44 &&
-                    heading.selectHeight>=44 && heading.headerHeight<115 &&
-                    heading.pickerBackground==='none' && !heading.overflow,
-                    'R18 Settings keeps a compact header and functional section jump: '+JSON.stringify(heading));
+                // B1080: no section picker — You's rows and app search open each section directly.
+                assert.ok(heading.titleSize>=28 && heading.titleSize<=34 && !heading.pickerHeight &&
+                    heading.headerHeight<115 && !heading.overflow,
+                    'R18 Settings keeps a compact header without a section picker: '+JSON.stringify(heading));
             }
             if (tab === 'settings') {
                 assert.ok(await page.$eval('.wpb-settings-card', el =>
@@ -1135,7 +1135,7 @@ try {
                     r42.listAlpha===255 && r42.railAlpha===255 &&
                     r42.listImage==='none' && r42.railImage==='none' &&
                     r42.radius>=19 && r42.rowMinimum>=48 &&
-                    r42.segmentHeight>=48 && r42.pickerHeight>=48 &&
+                    r42.segmentHeight>=48 && r42.pickerHeight===0 &&
                     r42.segmentButtonHeights.length>=2 && r42.segmentButtonHeights.every(x=>x>=48) &&
                     r42.selected && !r42.overflow,
                     'R42 Settings grouped surfaces and active choices stay usable at '+width+'px: '+

@@ -608,9 +608,9 @@ try{
           assert.ok(density.header&&density.header.height<=155&&density.tabs.length===5&&density.tabs.every(x=>x.height>=48),
             'Progress title and five 48px tabs fit its header: '+JSON.stringify(density));
         }else if(tab==='settings'){
-          assert.ok(density.header&&density.jump&&density.picker&&density.picker.height>=48&&density.select&&density.select.height>=48
-            &&density.jump.bottom-density.header.top<=128,
-            'Settings title and Jump control use a compact, accessible header: '+JSON.stringify(density));
+          // B1080: no section picker; the header is just the title row with Back and Search.
+          assert.ok(density.header&&!density.jump&&!density.picker&&density.header.height<=96,
+            'Settings uses a compact header without a section picker: '+JSON.stringify(density));
         }else if(tab==='profile'){
           assert.ok(density.head&&density.edit&&density.hero&&density.topPadding<=16
             &&density.edit.width>=48&&density.edit.height>=48,
@@ -635,8 +635,8 @@ try{
           if(tab==='profile')assert.ok(small.edit.height>=48&&small.shareCard.width<=320
             &&small.shareCard.top>=small.head.bottom&&small.stats.every(w=>w>=64),
             'Profile edit/stats remain usable at 320dp: '+JSON.stringify(small));
-          if(tab==='settings')assert.ok(small.select.height>=48&&small.jump.bottom-small.header.top<=136,
-            'Settings Jump remains usable at 320dp: '+JSON.stringify(small));
+          if(tab==='settings')assert.ok(!small.jump&&small.header.height<=96,
+            'Settings header stays compact at 320dp without a picker (B1080): '+JSON.stringify(small));
           basic.smallDensity=small;
           await page.setViewport({width:393,height:852,deviceScaleFactor:1,isMobile:true,hasTouch:true});
         }

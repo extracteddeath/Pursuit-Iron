@@ -1113,7 +1113,6 @@ function StyleTag({ theme } = {}) {
       .wpb-progress .wpb-premium-tabs>button{font-size:14px!important;}
 
 
-      .wpb-settings-jump{gap:5px!important;}
       .wpb-settings-chip{min-height:36px!important;padding:6px 10px!important;border-radius:9px!important;font-size:12px!important;background:transparent!important;}
 
 
@@ -1156,7 +1155,6 @@ function StyleTag({ theme } = {}) {
       .wpb-workout .wpb-workout-scroll::-webkit-scrollbar-track{background:transparent!important;}
       .wpb-workout [data-noswipe] .pressable{touch-action:manipulation;}
 
-      .wpb-settings-jump{padding:8px 16px 10px!important;background:${C.bg};border-bottom:1px solid ${C.borderSoft};}
       .wpb-settings-chip{min-height:38px!important;padding:7px 12px!important;border-radius:10px!important;background:${C.bg2}!important;border-color:${C.borderSoft}!important;color:${C.muted}!important;}
       .wpb-settings .wpb-page-scroll{padding-left:16px!important;padding-right:16px!important;}
 
@@ -1706,7 +1704,6 @@ function StyleTag({ theme } = {}) {
         .wpb-workout-timer{min-width:86px!important;padding-left:6px!important;padding-right:6px!important;}
         .wpb-home .wpb-page-scroll,.wpb-settings .wpb-page-scroll{padding-left:12px!important;padding-right:12px!important;}
 
-        .wpb-settings-jump{padding-left:12px!important;padding-right:12px!important;}
         .wpb-workout .wpb-workout-scroll{padding-left:12px!important;padding-right:12px!important;}
       }
 
@@ -1899,7 +1896,6 @@ function StyleTag({ theme } = {}) {
       /* Settings: the jump affordance should read like a utility field, not a featured card. Grouped
          rows keep their existing semantics while section rhythm is tightened so the page scans like
          a native preferences screen. */
-      .wpb-settings-jump{padding-top:6px!important;padding-bottom:8px!important;}
 
       /* Dense phones: preserve line length and hierarchy; don't solve crowding by shrinking text. */
       @media(max-width:420px){
@@ -17752,7 +17748,15 @@ function SettingsView({ onBack = null, selfTestData = null, initialFocus = null,
             return;
         const t = setTimeout(() => {
             try {
-                document.querySelector(`[data-settings-anchor="${initialFocus}"]`)?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+                // B1080: You's rows and app search open a section; scroll to it and move keyboard
+                // focus to its heading (what the retired in-page picker did).
+                const el = document.querySelector(`[data-settings-anchor="${initialFocus}"]`);
+                if (el) {
+                    if (el.tagName === "DETAILS") el.open = true;
+                    el.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+                    const target = el.tagName === "DETAILS" ? el.querySelector("summary") : el.nextElementSibling;
+                    if (target?.matches('[role="heading"], summary')) { if (!target.hasAttribute("tabindex")) target.tabIndex = -1; target.focus({ preventScroll: true }); }
+                }
             }
             catch { }
             onFocusHandled?.();
@@ -17761,20 +17765,7 @@ function SettingsView({ onBack = null, selfTestData = null, initialFocus = null,
     }, [initialFocus]);
     const Title = SettingsTitle;
     const Row = SettingsRow;
-    return (_jsxs("div", { className: "wpb-page-shell wpb-settings", children: [_jsx(UiRootHeader, { title: "Settings", onBack }), _jsx("div", { className: "wpb-settings-jump", children: _jsxs("label", { className: "wpb-settings-jump-control", children: [_jsx("span", { className: "wpb-settings-jump-label", children: "Sections" }), _jsxs("select", { "aria-label": "Go to Settings section", defaultValue: "", onChange: e => {
-                                const id = e.target.value;
-                                if (!id)
-                                    return;
-                                const el = document.querySelector(`[data-settings-anchor="${id}"]`);
-                                if (el) {
-                                    if (el.tagName === "DETAILS")
-                                        el.open = true;
-                                    el.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-                                    const target = el.tagName === "DETAILS" ? el.querySelector("summary") : el.nextElementSibling;
-                                    if (target?.matches('[role="heading"] , summary')) { if (!target.hasAttribute("tabindex")) target.tabIndex = -1; target.focus({preventScroll:true}); }
-                                }
-                                e.target.value = "";
-                            }, className: "wpb-settings-jump-select", children: [_jsx("option", { value: "", children: "Go to\u2026" }), [["Training",[["training","Gyms & equipment"],["preferences","Training preferences"],["workout","During a workout"],["rest","Rest timer"],["reminders","Training reminders"]]],["Personal",[["appearance","Appearance"],["profile","Profile"]]],["Data & support",[["data","Training data"],["backup","Backup"],["feedback","Report a bug"],["about","About"],["diagnostics","Diagnostics (advanced)"]]]].map(([label,items])=>_jsx("optgroup",{label,children:items.map(([id,name])=>_jsx("option",{value:id,children:name},id))},label))] })] }) }), _jsxs("div", { className: "wpb-scroll wpb-page-scroll", children: [_jsx("div", { "data-settings-anchor": "training" }), _jsx(Title, { children: "Gyms & equipment" }), _jsx(UiCard, { className: "wpb-settings-card", children: _jsxs(UiAction, { variant: "text", "data-align": "start", onClick: onGyms, className: "wpb-settings-navigation", children: [_jsx(Dumbbell, { size: 17, color: C.muted }), _jsxs("div", { className: "wpb-settings-row-copy", children: [_jsx("div", { className: "wpb-settings-row-label", children: "Your gyms" }), _jsxs("div", { className: "wpb-settings-row-description", children: [gymName, gymCount > 1 ? ` · ${gymCount} saved` : ""] })] }), _jsx(ChevronRight, { size: 16, color: C.faint })] }) }), _jsx("div", { "data-settings-anchor": "appearance" }), _jsx(Title, { children: "Appearance" }), _jsx(ThemePicker, { theme, onChange: setTheme }), _jsx("div", { "data-settings-anchor": "preferences" }), _jsx(Title, { children: "Training preferences" }), _jsxs(UiCard, { className: "wpb-settings-card", children: [_jsx(Row, { label: "Weight unit", sub: "Used for logging, suggestions, and plates", right: _jsx(UiSegmented, { label: "Weight unit", options: [["kg", "kg"], ["lb", "lb"]], value: unit, onChange: setUnit }) }), setExperience && (_jsx(Row, { stack: true, label: "Training experience", sub: "Sets your weekly volume range", right: _jsx(UiSegmented, { label: "Training experience", className: "wpb-experience-segmented", optionClassName: "", options: [["novice", "New"], ["beginner", "Beginner"], ["intermediate", "Intermediate"], ["advanced", "Advanced"]], value: experience, onChange: setExperience }) })), _jsx(Row, { label: "Effort scale", sub: "Choose RIR or RPE", right: _jsx(UiSegmented, { label: "Effort scale", options: [["rir", "RIR"], ["rpe", "RPE"]], value: loadMode, onChange: setLoadMode }) }), setMinInc && (_jsx(Row, { label: "Smallest jump", sub: "Use a smaller increment with microplates", right: _jsx(UiSegmented, { label: "Smallest jump", options: unit === "lb" ? [[0, "Std"], [2.5, "2.5"], [1, "1"]] : [[0, "Std"], [1, "1"], [0.5, "0.5"]], value: minInc.v && minInc.unit !== unit ? null : (minInc.v || 0), onChange: v => setMinInc({ v, unit: v ? unit : null }) }) }))] }), plates && setPlates && (() => {
+    return (_jsxs("div", { className: "wpb-page-shell wpb-settings", children: [_jsx(UiRootHeader, { title: "Settings", onBack }), _jsxs("div", { className: "wpb-scroll wpb-page-scroll", children: [_jsx("div", { "data-settings-anchor": "training" }), _jsx(Title, { children: "Gyms & equipment" }), _jsx(UiCard, { className: "wpb-settings-card", children: _jsxs(UiAction, { variant: "text", "data-align": "start", onClick: onGyms, className: "wpb-settings-navigation", children: [_jsx(Dumbbell, { size: 17, color: C.muted }), _jsxs("div", { className: "wpb-settings-row-copy", children: [_jsx("div", { className: "wpb-settings-row-label", children: "Your gyms" }), _jsxs("div", { className: "wpb-settings-row-description", children: [gymName, gymCount > 1 ? ` · ${gymCount} saved` : ""] })] }), _jsx(ChevronRight, { size: 16, color: C.faint })] }) }), _jsx("div", { "data-settings-anchor": "appearance" }), _jsx(Title, { children: "Appearance" }), _jsx(ThemePicker, { theme, onChange: setTheme }), _jsx("div", { "data-settings-anchor": "preferences" }), _jsx(Title, { children: "Training preferences" }), _jsxs(UiCard, { className: "wpb-settings-card", children: [_jsx(Row, { label: "Weight unit", sub: "Used for logging, suggestions, and plates", right: _jsx(UiSegmented, { label: "Weight unit", options: [["kg", "kg"], ["lb", "lb"]], value: unit, onChange: setUnit }) }), setExperience && (_jsx(Row, { stack: true, label: "Training experience", sub: "Sets your weekly volume range", right: _jsx(UiSegmented, { label: "Training experience", className: "wpb-experience-segmented", optionClassName: "", options: [["novice", "New"], ["beginner", "Beginner"], ["intermediate", "Intermediate"], ["advanced", "Advanced"]], value: experience, onChange: setExperience }) })), _jsx(Row, { label: "Effort scale", sub: "Choose RIR or RPE", right: _jsx(UiSegmented, { label: "Effort scale", options: [["rir", "RIR"], ["rpe", "RPE"]], value: loadMode, onChange: setLoadMode }) }), setMinInc && (_jsx(Row, { label: "Smallest jump", sub: "Use a smaller increment with microplates", right: _jsx(UiSegmented, { label: "Smallest jump", options: unit === "lb" ? [[0, "Std"], [2.5, "2.5"], [1, "1"]] : [[0, "Std"], [1, "1"], [0.5, "0.5"]], value: minInc.v && minInc.unit !== unit ? null : (minInc.v || 0), onChange: v => setMinInc({ v, unit: v ? unit : null }) }) }))] }), plates && setPlates && (() => {
                         const cur = plates[unit] || PLATES[unit];
                         return (_jsxs(_Fragment, { children: [_jsxs(Title, { children: ["Plates available (", unit, ")"] }), _jsxs(UiCard, { className: "", children: [_jsx("div", { className: "wpb-type-section-intro", children: "Select the plates available at your gym (per side)." }), _jsx("div", { className: "wpb-s956-display-flex wpb-s956-flexwrap-wrap wpb-s956-gap-6", role: "group", "aria-label": `Available ${unit} plates per side`, children: ALL_PLATES[unit].map(p => {
                                                 const on = cur.includes(p);

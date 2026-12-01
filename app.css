@@ -513,13 +513,8 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   outline-offset:-2px!important;
 }
 /* M3 text-field and card affordances. No repaint of the compact set log. */
-#root[data-pi-motion="expressive"] .wpb-settings .wpb-settings-jump-control:focus-within{
-  border-color:color-mix(in srgb,currentColor 36%,transparent)!important;
-  box-shadow:0 0 0 2px color-mix(in srgb,currentColor 10%,transparent);
-}
-#root[data-pi-motion="expressive"] .wpb-settings .wpb-settings-jump-control select:focus-visible{
-  outline-offset:-2px!important;
-}
+
+
 #root[data-pi-motion="expressive"] .wpb-home .wpb-action-tile,
 #root[data-pi-motion="expressive"] .wpb-program .wpb-day-card{
   transition:border-color 150ms cubic-bezier(.2,.8,.25,1),
@@ -602,10 +597,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   outline:2px solid var(--pi-m3-overlay-focus)!important;
   outline-offset:2px!important;
 }
-#root[data-pi-motion="expressive"] .wpb .wpb-settings .wpb-settings-jump-control:focus-within{
-  border-color:var(--pi-m3-overlay-focus)!important;
-  box-shadow:0 0 0 2px var(--pi-m3-overlay-tonal-pressed)!important;
-}
+
 @media(prefers-reduced-motion:reduce){
   #root[data-pi-motion="expressive"] .wpb .wpb-sheet-close{
     transition:none!important;
@@ -1771,8 +1763,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
    gradients, with the existing focus/selection-driven shape morph intact. */
 
 #root[data-pi-motion="expressive"] .wpb-library.wpb-library.wpb-library .wpb-library-flag-filter,
-#root[data-pi-motion="expressive"] .wpb-wizard.wpb-wizard.wpb-wizard .wpb-wizard-option,
-#root[data-pi-motion="expressive"] .wpb-settings .wpb-settings-jump-control{
+#root[data-pi-motion="expressive"] .wpb-wizard.wpb-wizard.wpb-wizard .wpb-wizard-option{
   background-image:none!important;
   background-color:var(--pi-m3e-surface-container-low)!important;
 }
@@ -2132,18 +2123,10 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
    relationship to Progress, quiet Settings chrome, and let real Plan labels
    read without truncation. All changes are layout/paint; existing tracks,
    control callbacks, data and scrolling remain authoritative. */
-#root[data-pi-motion="expressive"] .wpb-settings .wpb-settings-jump-control{
-  padding:0 12px!important;
-}
+
 /* Plan's next workout may be a long user-authored name. Do not erase it
    under an ellipsis; allow two lines naturally while keeping Open accessible. */
-@media(forced-colors:active){
-  
-  #root[data-pi-motion="expressive"] .wpb-settings .wpb-settings-jump-control{
-    background:Canvas!important;
-    border:1px solid CanvasText!important;
-  }
-}
+
 
 /* M3 EXPRESSIVE R19 — LIBRARY AND PROGRAM CREATION FINISHING PASS
    Keep the user-facing hierarchy clear: search is the instrument, filters are
@@ -2783,7 +2766,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 #root[data-pi-motion="expressive"] :where(.wpb-action-tile):not(pi-pad.pi-pad),
 #root[data-pi-motion="expressive"] :is(.wpb-premium-tabs>button),
 #root[data-pi-motion="expressive"] :where(.wpb-settings-row):not(pi-pad.pi-pad),
-#root[data-pi-motion="expressive"] :where(.wpb-settings-jump-control):not(pi-pad.pi-pad),
 #root[data-pi-motion="expressive"] :where(.wpb-profile-achievement-toggle):not(pi-pad.pi-pad),
 #root[data-pi-motion="expressive"] :where(.wpb-wizard-option):not(pi-pad.pi-pad),
 #root[data-pi-motion="expressive"] :where(.wpb-wizard-back-action):not(pi-pad.pi-pad),
@@ -2800,7 +2782,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 #root[data-pi-motion="expressive"] :where(.wpb-action-tile):not(pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] :is(.wpb-premium-tabs>button):focus-visible,
 #root[data-pi-motion="expressive"] :where(.wpb-settings-row):not(pi-pad.pi-pad):focus-visible,
-#root[data-pi-motion="expressive"] :where(.wpb-settings-jump-control):not(pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] :where(.wpb-profile-achievement-toggle):not(pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] :where(.wpb-wizard-option):not(pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] :where(.wpb-wizard-back-action):not(pi-pad.pi-pad):focus-visible,
@@ -3316,7 +3297,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 @media(prefers-reduced-motion:reduce){.wpb-theme-chevron{transition:none}}
 @media(forced-colors:active){.wpb .wpb-theme-picker,.wpb .wpb-theme-options-body,.wpb .wpb-theme-option{background:Canvas;color:CanvasText;border-color:CanvasText}.wpb .wpb-theme-option[aria-pressed="true"]{background:Highlight;color:HighlightText;border-color:Highlight}
 
-  #root[data-pi-motion="expressive"] .wpb-settings .wpb-settings-card,#root[data-pi-motion="expressive"] .wpb-settings .wpb-settings-jump-control,#root[data-pi-motion="expressive"] .wpb-settings .wpb-segmented{
+  #root[data-pi-motion="expressive"] .wpb-settings .wpb-settings-card,#root[data-pi-motion="expressive"] .wpb-settings .wpb-segmented{
     background-color:Canvas!important;
     color:CanvasText!important;
     border-color:CanvasText!important;
@@ -3514,7 +3495,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-filter-chip):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-exercise-tabs>button):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-exercise-window-tabs>button):not(pi-pad.pi-pad.pi-pad):focus-visible,
-#root[data-pi-motion="expressive"] .wpb :where(.wpb-settings-jump-control):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented>button):focus-visible{
   outline:2px solid var(--pi-r45-keyboard-ring)!important;
   outline-offset:2px!important;
@@ -3533,7 +3513,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-filter-chip):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-exercise-tabs>button):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-exercise-window-tabs>button):not(pi-pad.pi-pad.pi-pad):focus-visible,
-#root[data-pi-motion="expressive"] .wpb :where(.wpb-settings-jump-control):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented>button):focus-visible{
     outline-color:Highlight!important;
   }
@@ -3866,20 +3845,9 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   border-color:transparent!important;
   box-shadow:none!important;
 }
-#root[data-pi-motion="expressive"] .wpb .wpb-settings .wpb-settings-jump{
-  background:var(--pi-color-canvas)!important;
-  background-image:none!important;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-settings .wpb-settings-jump-control{
-  background:var(--pi-color-control)!important;
-  border-color:var(--pi-color-divider)!important;
-  box-shadow:none!important;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-settings .wpb-settings-jump-control select{
-  background:transparent!important;
-  background-image:none!important;
-  color:var(--wpb-theme-text)!important;
-}
+
+
+
 /* Common control tracks: identical roles for Settings, Plan, Progress,
    filters and Exercise Detail, not arbitrary colors per screen. */
 #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented),
@@ -4291,7 +4259,6 @@ background:var(--pi-color-card)!important;
 @media(forced-colors:active){
   #root[data-pi-motion="expressive"] .wpb .wpb-settings-card,
 #root[data-pi-motion="expressive"] .wpb .wpb-theme-picker,
-#root[data-pi-motion="expressive"] .wpb .wpb-settings-jump-control,
 #root[data-pi-motion="expressive"] .wpb .wpb-profile-section,
 #root[data-pi-motion="expressive"] .wpb .wpb-history-session,
 #root[data-pi-motion="expressive"] .wpb .wpb-segmented,
@@ -4336,70 +4303,19 @@ background:var(--pi-color-card)!important;
 }
 /* M335 — semantic Settings section chooser. The native select is navigation,
    not search. Fixed geometry/paint belongs to this single Settings owner. */
-#root .wpb .wpb-settings .wpb-settings-jump{
-  padding:0 var(--pi-page-inset) var(--pi-space-2);
-  flex-shrink:0;
-}
-#root .wpb .wpb-settings .wpb-settings-jump-control{
-  box-sizing:border-box;
-  display:flex;
-  align-items:center;
-  gap:var(--pi-space-2);
-  min-height:var(--pi-control-min);
-  padding:0 var(--pi-space-3);
-  border:1px solid var(--pi-color-divider);
-  border-radius:var(--pi-shape-action);
-  background:var(--pi-color-control);
-  color:var(--pi-color-on-control);
-}
-#root .wpb .wpb-settings .wpb-settings-jump-label{
-  font-size:var(--pi-type-label);
-  font-weight:650;
-  white-space:nowrap;
-  color:var(--pi-color-on-muted);
-}
-#root .wpb .wpb-settings .wpb-settings-jump-select{
-  box-sizing:border-box;
-  flex:1;
-  min-width:0;
-  min-height:var(--pi-control-min);
-  padding:var(--pi-space-2) var(--pi-space-6) var(--pi-space-2) var(--pi-space-1);
-  border:0;
-  border-radius:var(--pi-shape-action);
-  background:transparent;
-  color:var(--pi-color-on-control);
-  font-size:var(--pi-type-support);
-  font-weight:650;
-  outline:none;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-settings.wpb-settings>.wpb-settings-jump{
-  padding:0 var(--pi-page-inset) var(--pi-space-2)!important;
-  flex-shrink:0;
-  border-bottom:1px solid var(--pi-color-divider)!important;
-  background:var(--pi-color-canvas)!important;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-settings.wpb-settings .wpb-settings-jump-control{
-  min-height:48px!important;
-  background:var(--pi-color-control)!important;
-  border:1px solid var(--pi-color-divider)!important;
-  border-radius:var(--pi-shape-action)!important;
-  color:var(--pi-color-on-control)!important;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-settings.wpb-settings .wpb-settings-jump-control select{
-  min-height:48px!important;
-  color:var(--pi-color-on-control)!important;
-}
+
+
+
+
+
+
+
 /* The native select already has an explicit accessible label. On compact phones,
    suppress its duplicate visible "Jump to" copy to leave room for the section name. */
-@media(max-width:420px){
-  #root[data-pi-motion="expressive"] .wpb .wpb-settings.wpb-settings .wpb-settings-jump-control>span{display:none;}
-}
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-settings-jump-control select):focus-visible{
-  outline:2px solid var(--pi-m3e-primary)!important;
-  outline-offset:2px!important;
-}
+
+
 @media(forced-colors:active){
-  #root[data-pi-motion="expressive"] .wpb .wpb-settings-jump-control.wpb-settings-jump-control,#root[data-pi-motion="expressive"] .wpb :is(.wpb-progress .wpb-premium-tabs){
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-progress .wpb-premium-tabs){
     color:ButtonText!important;
     background:Canvas!important;
     border-color:CanvasText!important;

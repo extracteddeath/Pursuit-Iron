@@ -18,12 +18,9 @@ assert.ok(app.includes('className: "wpb-wizard-progress"') &&
  primitives.includes('kind: "tab", selected: Object.is(value, key)'),
  'Wizard progress and native Settings segmented choices retain DOM classes, selection state and 48px CSS track');
 const nav=app.slice(app.indexOf('function SettingsView('),app.indexOf('function ',app.indexOf('function SettingsView(')+20));
-const chooser=nav.slice(nav.indexOf('className: "wpb-settings-jump"'),nav.indexOf('className: "wpb-scroll wpb-page-scroll"'));
-assert.ok(chooser.includes('Go to Settings section')&&chooser.includes('Sections'),'Native control declares section-navigation purpose');
-assert.ok(!chooser.includes('_jsx(Search,')&&!chooser.includes('children: "Jump to"'),'Section choice is not styled as text search');
-assert.ok(chooser.includes('window.matchMedia?.("(prefers-reduced-motion: reduce)").matches'),'Section scrolling respects reduced motion');
-assert.ok(!chooser.includes('style: {'),'Static section control paint belongs to CSS, not inline JSX');
-assert.ok(css.includes('.wpb-settings-jump-label')&&css.includes('.wpb-settings-jump-select'),'Sections share a token-based control owner');
+// B1080: sections are opened from You's rows and app search; the in-page picker is retired.
+assert.ok(!nav.includes('wpb-settings-jump')&&!css.includes('wpb-settings-jump'),'Settings has no section picker');
+assert.ok(nav.includes('window.matchMedia?.("(prefers-reduced-motion: reduce)").matches'),'Section scrolling respects reduced motion');
 console.log('PASS B910: stable wizard header, bounded non-flashing question motion and settings selection feedback.');
 
 /* Cohesion 08: one semantic switch owner and independently named reminder choices. */

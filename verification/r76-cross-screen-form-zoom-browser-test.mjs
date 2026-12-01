@@ -50,7 +50,7 @@ try{
       for(const [route,selector,actions] of [
         ['profile','.wpb-profile',['.wpb-profile-edit']],
         ['progress','.wpb-progress',['.wpb-premium-tabs>button']],
-        ['settings','.wpb-settings',['.wpb-settings-jump-control select']]
+        ['settings','.wpb-settings',['.wpb-settings .wpb-root-back']]
       ]){
         await goTab(page, route);
         await page.waitForSelector(selector);
@@ -75,7 +75,7 @@ try{
             alignment.headerRight===alignment.expected&&
             alignment.contentLeft===alignment.expected&&
             alignment.contentRight===alignment.expected&&alignment.headerOpaque&&
-            (route!=='settings'||Math.abs(alignment.railTop-alignment.headerBottom)<=1),
+
             'Root header and mobile scroll pane share one inset without a Settings rail gap: '+
               JSON.stringify({route,theme,width,alignment}));
         }
@@ -93,40 +93,13 @@ try{
           });
           assert.ok(groups.count===8&&groups.shared&&groups.opaque&&groups.owned&&groups.min>=48,
             'Every Settings row belongs to an explicit shared card: '+JSON.stringify(groups));
-          // M279: one final category rail, consistent 48px controls and legible section labels.
-          const hierarchy=await page.$eval('.wpb-settings',pane=>{
-            const rail=pane.querySelector('.wpb-settings-jump');
-            const control=pane.querySelector('.wpb-settings-jump-control');
-            const select=control?.querySelector('select');
-            const title=pane.querySelector('.wpb-settings-title');
-            const description=pane.querySelector('.wpb-settings-row-description');
-            const railRect=rail?.getBoundingClientRect();
-            const jumpRect=control?.getBoundingClientRect();
-            return {
-              railBottom:parseFloat(getComputedStyle(rail).paddingBottom),
-              opaque:getComputedStyle(rail).backgroundColor!=='rgba(0, 0, 0, 0)',
-              jumpHeight:jumpRect?.height,selectHeight:select?.getBoundingClientRect().height,
-              jumpRadius:parseFloat(getComputedStyle(control).borderTopLeftRadius),
-              titleSize:parseFloat(getComputedStyle(title).fontSize),
-              descriptionSize:parseFloat(getComputedStyle(description).fontSize),
-              withinViewport:railRect?.left>=-1&&railRect?.right<=innerWidth+1,
-              visibleLabelHidden:getComputedStyle(control.querySelector('span')).display==='none',
-              nativeSelectNamed:select.getAttribute('aria-label')==='Go to Settings section',
-              selectWidth:select.getBoundingClientRect().width
-            };
-          });
-          assert.ok(hierarchy.opaque&&hierarchy.railBottom>=8&&hierarchy.jumpHeight>=48&&
-            hierarchy.selectHeight>=48&&Math.abs(hierarchy.jumpRadius-20)<1&&
-            hierarchy.titleSize>=13&&hierarchy.descriptionSize>=13&&hierarchy.withinViewport&&
-            hierarchy.nativeSelectNamed&&hierarchy.selectWidth>=130&&
-            hierarchy.visibleLabelHidden===(width<=420),
-            'Settings category rail and readable controls use shared sizes: '+JSON.stringify(hierarchy));
-          const destinations=await page.$$eval('.wpb-settings-jump-control select option',
-            options=>options.map(el=>[el.value,el.textContent.trim()]));
-          assert.ok(destinations.some(([id,label])=>id==='training'&&label==='Gyms & equipment'),
-            'Settings directs equipment lookup to the actual gym section');
-          assert.ok(destinations.some(([id,label])=>id==='preferences'&&label==='Training preferences'),
-            'Settings exposes training options without hiding them under Units');
+          // B1080: no section picker rail; section labels and descriptions stay legible.
+          const hierarchy=await page.$eval('.wpb-settings',pane=>({
+            rail:!!pane.querySelector('.wpb-settings-jump'),
+            titleSize:parseFloat(getComputedStyle(pane.querySelector('.wpb-settings-title')).fontSize),
+            descriptionSize:parseFloat(getComputedStyle(pane.querySelector('.wpb-settings-row-description')).fontSize)}));
+          assert.ok(!hierarchy.rail&&hierarchy.titleSize>=13&&hierarchy.descriptionSize>=13,
+            'Settings labels use shared readable sizes without a picker rail: '+JSON.stringify(hierarchy));
           const headings=await page.$eval('.wpb-settings .wpb-page-scroll',
             pane=>pane.textContent);
           assert.ok(headings.includes('Training preferences')&&
@@ -135,25 +108,17 @@ try{
             'Related training controls remain together and readable');
           assert.equal(await page.$$eval('.wpb-settings [data-settings-anchor="preferences"]',
             anchors=>anchors.length),1,'Exactly one destination owns training preferences');
-          await page.select('.wpb-settings-jump-control select','preferences');
+          await page.click('[data-tab="profile"]');await page.waitForSelector('.wpb-you-settings');
+          await page.evaluate(()=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.querySelector('.wpb-ui-list-headline')?.textContent==='Training preferences').click());
+          await page.waitForSelector('.wpb-settings');
           await page.waitForFunction(()=>document.querySelector('.wpb-settings .wpb-page-scroll')?.scrollTop>10);
           await settle(page);
           if(width<=420){
-            const chrome=await page.$eval('.wpb-settings',pane=>{
-              const header=pane.querySelector('.wpb-root-header');
-              const rail=pane.querySelector('.wpb-settings-jump');
-              const content=pane.querySelector('.wpb-page-scroll');
-              return {offset:content.scrollTop,
-                gap:rail.getBoundingClientRect().top-header.getBoundingClientRect().bottom,
-                headerPaint:getComputedStyle(header).backgroundColor,
-                railPaint:getComputedStyle(rail).backgroundColor};
-            });
-            assert.ok(chrome.offset>10&&Math.abs(chrome.gap)<=1&&
-              chrome.headerPaint!=='rgba(0, 0, 0, 0)'&&chrome.railPaint!=='rgba(0, 0, 0, 0)',
-              'Settings category rail remains directly attached to opaque header after scroll: '+JSON.stringify({width,theme,chrome}));
+            const chrome=await page.$eval('.wpb-settings',pane=>({offset:pane.querySelector('.wpb-page-scroll').scrollTop,
+              headerPaint:getComputedStyle(pane.querySelector('.wpb-root-header')).backgroundColor}));
+            assert.ok(chrome.offset>10&&chrome.headerPaint!=='rgba(0, 0, 0, 0)',
+              'Settings header stays opaque over scrolled sections: '+JSON.stringify({width,theme,chrome}));
           }
-          assert.equal(await page.$eval('.wpb-settings-jump-control select',el=>el.value),'',
-            'Settings jump resets for the next deliberate navigation');
           if(width===320){
             await page.focus('.wpb-theme-picker>summary');
             await page.keyboard.press('Enter');
@@ -277,7 +242,9 @@ try{
           if(width===320||width===393)
             assert.ok(rows.length>0&&rows.every(r=>r.stacked&&r.copyFullWidth&&r.controlBelow),
               '200% Settings text uses full row before controls rather than splitting words: '+JSON.stringify(rows));
-          await page.select('.wpb-settings-jump-control select','preferences');
+          await page.click('[data-tab="profile"]');await page.waitForSelector('.wpb-you-settings');
+          await page.evaluate(()=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.querySelector('.wpb-ui-list-headline')?.textContent==='Training preferences').click());
+          await page.waitForSelector('.wpb-settings');
           await settle(page);
           if(width===320||width===393)await page.screenshot({path:path.join(root,'verification/c20-settings-'+theme+'-'+width+'-enlarged-phone.png')});
         }

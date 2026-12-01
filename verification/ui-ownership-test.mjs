@@ -922,13 +922,8 @@ assert.ok(!css.includes('.wpb-profile-stat-grid{gap:0!important}'),
 
 // M279: Settings has one final category rail owner and one class-owned card family.
 // The page inset handles 320px widths without parallel hardcoded media overrides.
-const jumpOwner=css.slice(css.indexOf('/* M287 — The R57 transitional spacing aliases'),css.indexOf('/* M270 — shared root typography'));
-assert.ok(jumpOwner.includes('.wpb-settings.wpb-settings>.wpb-settings-jump{') &&
-  jumpOwner.includes('padding:0 var(--pi-page-inset) var(--pi-space-2)!important;'),
-  'Settings category rail is owned by the shared page inset and does not expose sticky gaps');
-assert.ok(jumpOwner.includes('border-radius:var(--pi-shape-action)!important;') &&
-  jumpOwner.includes('.wpb-settings-jump-control select{'),
-  'Settings category choice shares the action shape and 48px touch owner');
+// B1080: the section picker is retired — You's rows and app search open each section directly.
+assert.ok(!css.includes('wpb-settings-jump')&&!app.includes('wpb-settings-jump'),'Settings has no section picker rail');
 assert.ok(css.includes('.wpb .wpb-settings-title{margin:var(--pi-space-5) 0 var(--pi-space-2);font-size:var(--pi-type-support);') &&
   css.includes('.wpb .wpb-settings-row-description{font-size:var(--pi-type-support);'),
   'Settings headings and descriptions keep a legible shared support type role');
@@ -936,8 +931,6 @@ assert.ok(!css.includes('.wpb-settings .wpb-settings-jump{\n  padding-bottom:8px
   !css.includes('.wpb-settings .wpb-settings-jump{\n  padding:8px 16px 10px!important;') &&
   !css.includes('.wpb-settings .wpb-settings-jump-control select{\n  min-height:44px!important;'),
   'Old Settings layout and undersized select rules must not return');
-assert.ok(css.includes('.wpb-settings-jump-control>span{display:none;}'),
-  'Compact Settings removes duplicate visible category text while retaining native select semantics');
 
 // M280: destination title words remain readable when root actions wrap at 200% text.
 // No separate Profile-only header override; UiRootHeader remains the sole owner.

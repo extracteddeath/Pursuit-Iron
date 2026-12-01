@@ -11,7 +11,7 @@ import {reviewCompatibleProgramOptimization} from '../modules/next-engine/progra
 import {cycleProgrammingReviewAvailable,programmingReviewLibrary} from '../modules/program-review.js';
 import {config,ids} from './m265-generation-fixture.mjs';
 import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
-import {normalizeRequest} from '../modules/next-engine/prescription.js';
+import {normalizeRequest,createMusclePrescriptions,focusedDirectWorkPolicyApplies} from '../modules/next-engine/prescription.js';
 
 const weekSets=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
 const distinct=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,s)=>n+new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size,0);
@@ -187,6 +187,9 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         assert.equal(req.preferences.preferredPressingExercise,'inc-bb-bench');
         assert.equal(req.goal.liftPriorities.deadlift,'maintenance');
         assert.equal(req.goal.liftPriorities.overhead_press,'maintenance');
+        const directTargets=createMusclePrescriptions(req,block.nextEngine.program.phase).filter(p=>focus.includes(p.muscle));
+        assert.ok(directTargets.every(p=>p.directPreferred>=p.directMinimum&&p.directPreferred<=p.preferred));
+        assert.ok(directTargets.every(p=>focusedDirectWorkPolicyApplies(req,block.nextEngine.program.phase,p.muscle)));
         const weeks=[];
         for(let week=1;week<=block.config.weeks;week++){
             const view=captureShellVolumeSnapshot(block,week,EXERCISES);
@@ -197,7 +200,7 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
                 days:view.sessions.map(s=>({intent:s.intent,minutes:s.estimatedMinutes,maxMinutes:s.maxMinutes,
                     rows:s.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role}))}))});
         }
-        console.log('FOCUSED_CUSTOM_10_5_3 '+JSON.stringify({mode,phase:block.nextEngine.program.phase,weeks}));
+        console.log('FOCUSED_CUSTOM_10_5_3 '+JSON.stringify({mode,phase:block.nextEngine.program.phase,directTargets,weeks}));
     };
     let prior=built.blocks[0];
     report(prior,'fresh');

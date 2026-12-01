@@ -1,5 +1,5 @@
 import { createExerciseMap } from './exercise-db.js';
-import { createMusclePrescriptions, createStrengthClaims, productiveTimeBandDoseTarget, selectStrengthClaimsForCapacity } from './prescription.js';
+import { createMusclePrescriptions, createStrengthClaims, focusedDirectWorkPolicyApplies, productiveTimeBandDoseTarget, selectStrengthClaimsForCapacity } from './prescription.js';
 import { phasePolicyFor } from './phase-policy.js';
 import { INTENT_MUSCLES } from './topology.js';
 import { publicMevInternalSafetyCeiling } from './public-mev.js';
@@ -240,6 +240,15 @@ export function auditProgram(program, request, options) {
             continue;
         if (actual < p.minimum * .85)
             findings.push({ code: 'MUSCLE_UNDER_MIN', severity: 'major', message: `${p.muscle} receives ${actual.toFixed(1)} fractional sets versus a ${p.minimum}-set minimum region.` });
+        // An indirect-credit total is not evidence that a direct target
+        // was achieved. Keep shortfall explicit without blocking otherwise
+        // safe constrained/historical plans merely for missing a soft prior.
+        if(focusedDirectWorkPolicyApplies(request,program.phase,p.muscle)&&p.directPreferred>0){
+            const direct=program.muscleLedger[p.muscle].directSets;
+            if(direct+.001<p.directPreferred)
+                findings.push({code:'FOCUSED_DIRECT_DOSE_SHORTFALL',severity:'warning',
+                    message:p.muscle+' receives '+direct.toFixed(1)+' direct sets versus a '+p.directPreferred+'-set direct preference ('+actual.toFixed(1)+' combined fractional sets).'});
+        }
         const effectiveUpper = publicMevInternalSafetyCeiling(request, program.phase, p.muscle, p.upper);
         if (actual > effectiveUpper * 1.2) {
             const strengthContribution = program.sessions.reduce((total, session) => total + session.exercises.reduce((sessionTotal, exercise) => {

@@ -1,3 +1,8 @@
+## Build 1081 — Productive hypertrophy work and protected curl prescriptions
+
+- Keep the last hypertrophy work week productive before a separately scheduled deload.
+- Preserve or recover saved leg-curl sets during custom-cycle optimization when the remaining workouts pass the programming audit and fit the session time limit.
+
 ## Build 1080 — Protected upgrades of previously migrated custom cycles
 
 - Recognize verified sequential custom-cycle migrations without adding invented weekday assignments. Preserve original training history, day identities and protected prescriptions.

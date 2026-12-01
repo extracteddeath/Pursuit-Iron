@@ -332,15 +332,36 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         checkSupersets(staged,candidate.nextEngine.executablePeakAccessoryConsolidation);
         const cold=JSON.parse(JSON.stringify(staged));
         assert.deepEqual(rows(cold,3),rows(candidate,3),'Cold reload preserves the week-local exercise pairs');
+        // New predecessor programming can legitimately change the fresh
+        // peak roster. Retention must be exercised on a real saved identity,
+        // not a hard-coded exercise that the source no longer contains.
         if(session==='s120'){
-            const upper=readWeek(peak,3).sessions.find(day=>day.intent==='upper');
-            const pressdown=upper.exercises.find(e=>e.exerciseId==='cable_triceps');
-            assert.ok(pressdown,'Exercise the original saved pressdown retention choice');
-            const selected=[JSON.stringify([upper.shellDayId,pressdown.shellId])];
-            const retained=stage(peak,predecessor,cycle,selected).staged;
-            assert.ok(readWeek(retained,3).sessions.find(day=>day.shellDayId===upper.shellDayId)
-                .exercises.some(e=>e.exerciseId===pressdown.exerciseId),
-                'An explicit retention choice disallows consolidating away the selected pressdown');
+            const retentionSource=structuredClone(peak);
+            const sourceWeek=readWeek(retentionSource,3);
+            const actualRemoval=(candidate.nextEngine.executablePeakAccessoryConsolidation??[])
+                .find(change=>change.week===3&&sourceWeek.sessions.some(day=>day.shellDayId===change.removedDay&&
+                    day.exercises.some(e=>e.exerciseId===change.removed)));
+            if(actualRemoval){
+                const day=sourceWeek.sessions.find(d=>d.shellDayId===actualRemoval.removedDay);
+                const exercise=day.exercises.find(e=>e.exerciseId===actualRemoval.removed);
+                const selected=[JSON.stringify([day.shellDayId,exercise.shellId])];
+                const retained=stage(retentionSource,predecessor,cycle,selected).staged;
+                assert.ok(readWeek(retained,3).sessions.find(d=>d.shellDayId===day.shellDayId)
+                    .exercises.some(e=>e.exerciseId===exercise.exerciseId),
+                    'An explicit retention choice disallows consolidating away a selected saved exercise');
+            }else{
+                // Test the saved triceps identity that actually exists in
+                // this revised source; do not invent a removed pressdown.
+                const day=sourceWeek.sessions.find(d=>d.exercises.some(e=>
+                    (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1));
+                assert.ok(day,'The saved peak must contain direct triceps work');
+                const exercise=day.exercises.find(e=>(EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1);
+                const selected=[JSON.stringify([day.shellDayId,exercise.shellId])];
+                const retained=stage(retentionSource,predecessor,cycle,selected).staged;
+                assert.ok(readWeek(retained,3).sessions.find(d=>d.shellDayId===day.shellDayId)
+                    .exercises.some(e=>e.exerciseId===exercise.exerciseId),
+                    'Explicit saved triceps retention must survive review');
+            }
         }
     }
 }

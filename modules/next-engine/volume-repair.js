@@ -867,7 +867,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         // Restore regional continuity even when the aggregate floor is met. Only
         // independently productive work may fill a set-count shortfall.
         const stepLimit=Math.max(0,carryoverTarget-count(before))+targets.length*3+before.sessions.reduce((n,s)=>n+s.exercises.length,0);
-        let directFallback=false;
+        let directFallback=false, durationFallback=false;
         for (let step=0; step<stepLimit; step++) {
             const belowFloor = count(before)<floor;
             const underTime = new Set(before.sessions.filter(s =>
@@ -906,11 +906,31 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             // not requiring every soft objective to have reached its target.
             // Switch only after the ordinary scan fails or has no objective.
             const directOnly=directFallback||(fragmentationOnly&&!fragmented.size);
-            const directNeeds=directOnly?prescriptions.filter(p=>
+            const directNeeds=directOnly&&!durationFallback?prescriptions.filter(p=>
                 ['biceps','triceps','side_delts','rear_delts','calves','traps','forearms'].includes(p.muscle)
                 && focusedDirectWorkPolicyApplies(context.request,'strength_accumulation',p.muscle)
                 && before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred):[];
-            if(directOnly&&!directNeeds.length)break;
+            // For severe underfill after direct-work repair, recover
+            // supporting muscle dose only when it is still below the
+            // phase's useful target. Do not make clock time a set quota.
+            // Keep this optional repair below a conservative fraction of
+            // the actual preceding accumulation week, so it cannot erase
+            // the phase transition or compensate for deliberate recovery.
+            const durationAllowed=context.request.preferences.volumeApproach!=='minimalist'&&
+                (context.request.preferences.responseCapacityScale??1)>=.9&&
+                count(before)<Math.floor(previousSets*.8);
+            if(directOnly&&!directNeeds.length&&!durationFallback){
+                if(!durationAllowed)break;
+                durationFallback=true;
+                continue;
+            }
+            const durationTarget=p=>Math.min(p.upper,Math.max(p.preferred,p.target));
+            const durationNeeds=durationFallback&&durationAllowed?prescriptions.filter(p=>
+                p.priority!=='maintenance'&&p.preferred>0&&
+                (context.request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1&&
+                before.muscleLedger[p.muscle].fractionalSets+.99<durationTarget(p)):[];
+            if(durationFallback&&!durationNeeds.length)break;
+            const needs=durationFallback?durationNeeds:directNeeds;
             // Projected exercise rows own shellKey/shellSlot, but the
             // session owns shellDayId. Resolve the actual parent rather
             // than testing an absent row-level field (which rejects every
@@ -919,10 +939,12 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 if(e.role!=='hypertrophy_isolation'||e.advancedTechnique)return false;
                 const session=before.sessions.find(s=>s.exercises.includes(e));
                 if(!session||!underTime.has(session.shellDayId))return false;
-                if((context.request.schedule.days.find(d=>d.day===session.day)?.minMinutes??0)<60)return false;
+                const minimum=context.request.schedule.days.find(d=>d.day===session.day)?.minMinutes??0;
+                if(minimum<60||durationFallback&&session.estimatedMinutes+12>minimum)return false;
                 const def=context.exerciseMap.get(e.exerciseId);
                 if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
-                    !directNeeds.some(p=>(def.muscles[p.muscle]?.credit??0)>=1))return false;
+                    !needs.some(p=>(def.muscles[p.muscle]?.credit??0)>=1&&
+                        (!durationFallback||INTENT_MUSCLES[session.intent]?.includes(p.muscle))))return false;
                 // A compatible generated superset need not lose useful
                 // direct volume. Keep the link and partner prescription
                 // unchanged: a remaining unpaired round is ordinary work.
@@ -981,9 +1003,21 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                         + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,Math.max(p.directPreferred,p.directTarget))),0);
                 // This fallback must independently improve focused direct
                 // dose without crossing that muscle's combined upper bound.
-                if(directOnly&&!directNeeds.some(p=>
+                if(directOnly&&!durationFallback&&!directNeeds.some(p=>
                     gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directPreferred)>EPS
                     && after.muscleLedger[p.muscle].fractionalSets<=p.upper+EPS))continue;
+                if(durationFallback){
+                    const parent=before.sessions.find(s=>s.exercises.includes(exercise));
+                    const next=after.sessions.find(s=>s.shellDayId===parent?.shellDayId);
+                    if(!next||next.estimatedMinutes<=parent.estimatedMinutes||
+                        !durationNeeds.some(p=>gain(before.muscleLedger[p.muscle].fractionalSets,
+                            after.muscleLedger[p.muscle].fractionalSets,durationTarget(p))>EPS&&
+                            after.muscleLedger[p.muscle].fractionalSets<=p.upper+EPS))continue;
+                    // Do not spend the optional budget on a set that
+                    // pushes any other muscle above its useful ceiling.
+                    if(prescriptions.some(p=>after.muscleLedger[p.muscle].fractionalSets>
+                        Math.max(p.upper,before.muscleLedger[p.muscle].fractionalSets)+EPS))continue;
+                }
                 // Rank productive additions; a continuity floor is not a license for filler.
                 if (minimumGain <= EPS && preferredGain <= EPS) continue;
                 if (!accepted || minimumGain > accepted.minimumGain + EPS
@@ -997,11 +1031,12 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 // A blocked ordinary objective must not prevent a feasible
                 // independent direct-work proposal from being evaluated.
                 if(!directOnly){directFallback=true;continue;}
+                if(!durationFallback&&durationAllowed){durationFallback=true;continue;}
                 break;
             }
             current = accepted.candidate;
             before = accepted.after;
-            changes.push({ week, key: accepted.key, delta: 1 });
+            changes.push({ week, key: accepted.key, delta: 1,...(durationFallback?{reason:'productive_strength_duration'}:{}) });
             if(directOnly)directFallback=true;
         }
     }
@@ -1010,7 +1045,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         strengthWeekContinuity: { previousSets, minimumWeeklySets: floor, changes } } };
     return attachRegionalDose(current, legacyExercises, [
         ...(program.nextEngine.regionalDose?.changes ?? []),
-        ...changes.map(({ week, key, delta }) => ({ week, sets: [{ key, delta }], reason: 'strength_week_continuity' }))
+        ...changes.map(({ week, key, delta, reason }) => ({ week, sets: [{ key, delta }], reason: reason??'strength_week_continuity' }))
     ]);
 }
 

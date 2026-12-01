@@ -1,3 +1,8 @@
+## Build 1090 — Productive strength accessory distribution and duration transparency
+
+- Extend audited same-muscle strength accessory pairing to shorter and capacity-relaxed sessions without increasing their weekly workload.
+- Distinguish effective capacity from estimated base-session durations. Preserve issued work, manual prescriptions, recovery and taper protections.
+
 ## Build 1089 — Same-phase training split preservation
 
 - Refresh and Optimize retain the actual saved phase split, even when an older request contains a stale or unlocked split.

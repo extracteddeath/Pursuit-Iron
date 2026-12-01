@@ -1066,7 +1066,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
             // problem, not as evidence that the whole muscle needs more sets.
             const directSlot=x=>x.e.role==='hypertrophy_isolation'&&!x.def.flags.barbell&&
                 x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1&&
-                (request.schedule.days.find(d=>d.day===x.s.day)?.minMinutes??0)>=60&&
+                (request.schedule.days.find(d=>d.day===x.s.day)?.minMinutes??0)>=40&&
                 prescriptions.some(p=>(p.muscle==='triceps'||focusedDirectWorkPolicyApplies(request,phase,p.muscle))&&
                     p.priority!=='maintenance'&&(x.def.muscles[p.muscle]?.credit??0)>=1&&
                     (request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1);
@@ -1083,7 +1083,10 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                 const structuralPair=strengthDirectOnly&&directSlot(r);
                 const canAdd=accumulation&&(deficit||directPair||structuralPair)&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
                     r.s.estimatedMinutes+8<=r.s.maxMinutes&&
-                    (!structuralPair||r.s.estimatedMinutes<(request.schedule.days.find(d=>d.day===r.s.day)?.minMinutes??0))&&
+                    // Shorter or capacity-relaxed strength days may trade sets,
+                    // but do not gain sets under the structural pairing policy.
+                    (!structuralPair||((request.schedule.days.find(d=>d.day===r.s.day)?.minMinutes??0)>=60&&
+                        r.s.estimatedMinutes<(request.schedule.days.find(d=>d.day===r.s.day)?.minMinutes??0)))&&
                     (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true||directPair||structuralPair);
                 // Prefer the same muscle, then compatible work in the same session.
                 const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||(!strengthDirectOnly&&d.s.shellDayId===r.s.shellDayId)),

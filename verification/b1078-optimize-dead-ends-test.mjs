@@ -134,9 +134,12 @@ for(const split of ['ulppl','pplul']){
             const v=captureShellVolumeSnapshot(p,week,EXERCISES);
             assert.ok(v&&!v.missing);
             const days=v.sessions.map(d=>({intent:d.intent,movements:d.exercises.filter(e=>e.sets>0).length,
-                sets:d.exercises.reduce((n,e)=>n+e.sets,0),minutes:d.estimatedMinutes}));
+                sets:d.exercises.reduce((n,e)=>n+e.sets,0),minutes:d.estimatedMinutes,
+                singleSetAccessories:d.exercises.filter(e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&e.sets===1).length,
+                multiSetAccessories:d.exercises.filter(e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&e.sets>=2).length}));
             assert.ok(v.sessions.every(d=>d.estimatedMinutes<=d.maxMinutes));
-            weeks.push({week,days});
+            const muscles=Object.fromEntries(['chest','biceps','triceps','traps','forearms','quads','hamstrings'].map(m=>[m,v.muscleLedger[m]]));
+            weeks.push({week,days,muscles});
         }
         return {max:Math.max(...weeks.flatMap(w=>w.days.map(d=>d.movements))),weeks};
     };

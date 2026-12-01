@@ -958,6 +958,89 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
     ]);
 }
 
+// Prefer ordinary accessory pairs in fresh, unissued work weeks. This
+// operates on the actual saved week cells, not on the ranked base plan.
+// Budget-neutral trades are tried first; extra sets are considered only
+// for an independently productive accumulation shortfall. Never force a
+// second set through recovery, a manual prescription, or a hard constraint.
+export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []) {
+    if(hasExplicitWeekRoster(program)||!program?.nextEngine?.program)return {program,changes:[]};
+    const context=snapshotContext(program,legacyExercises), {request}=context,phase=phaseOf(program);
+    if(phase==='recovery'||request.preferences.volumeApproach==='minimalist'||
+        (request.preferences.responseCapacityScale??1)<.9)return {program,changes:[]};
+    const prescriptions=createMusclePrescriptions(request,phase),targets=shellVolumeTargets(program,request);
+    const accumulation=['hypertrophy_accumulation','strength_accumulation','mixed_accumulation'].includes(phase);
+    const focus=p=>['primary','specialization','high'].includes(p.priority);
+    const useful=(ledger,p)=>Math.min(ledger[p.muscle].fractionalSets,p.preferred)+Math.min(ledger[p.muscle].directSets,p.directPreferred);
+    const count=v=>v.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
+    let current=program;
+    const changes=[];
+    for(let week=1;week<=workWeeks(program);week++){
+        let before=captureShellVolumeSnapshot(current,week,legacyExercises,null,context);
+        if(!before||before.missing)continue;
+        const audit=v=>auditProgram({...program.nextEngine.program,sessions:v.sessions,events:v.events,muscleLedger:v.muscleLedger},request);
+        if(audit(before).result!=='pass')continue;
+        const originalCount=count(before);
+        const previous=week>1?captureShellVolumeSnapshot(current,week-1,legacyExercises,null,context):null;
+        for(let pass=0;pass<12;pass++){
+            const rows=before.sessions.flatMap(s=>s.exercises.map(e=>({s,e,def:context.exerciseMap.get(e.exerciseId)})))
+                .filter(({s,e,def})=>def&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&
+                    !e.advancedTechnique&&!e.supersetGroup&&s.maxMinutes>=60&&
+                    getNextShellCell(current,current.days.find(d=>d.id===s.shellDayId),e.shellSlot,week)?.ownership.sets==='engine'&&
+                    (request.preferences.athleteResponse?.muscles?.[primaryMuscle(def)]?.doseScale??1)>=1);
+            const receivers=rows.filter(x=>x.e.sets===1&&repairSetCap(request,x.e)>=2);
+            const donors=rows.filter(x=>x.e.sets>=3);
+            if(!receivers.length)break;
+            const recovery=assessWeeklyRecovery(before.sessions,request);
+            let best=null;
+            for(const r of receivers){
+                const deficit=prescriptions.some(p=>p.priority!=='maintenance'&&(r.def.muscles[p.muscle]?.credit??0)>=1&&
+                    (before.muscleLedger[p.muscle].fractionalSets+EPS<p.preferred||before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred));
+                const canAdd=accumulation&&deficit&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
+                    r.s.estimatedMinutes+8<=r.s.maxMinutes&&
+                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true);
+                // Prefer the same muscle, then compatible work in the same session.
+                const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||d.s.shellDayId===r.s.shellDayId),
+                    ...(canAdd?[null]:[])];
+                for(const d of options){
+                    const operations=[{key:r.e.shellKey,delta:1},...(d?[{key:d.e.shellKey,delta:-1}]:[])];
+                    const cells={...current.nextWeekPrescriptions};
+                    let valid=true;
+                    for(const {key,delta} of operations){
+                        const old=cells[key]?.[week];
+                        if(!old||!Number.isFinite(old.sets)){valid=false;break;}
+                        cells[key]={...cells[key],[week]:{...old,sets:old.sets+delta}};
+                    }
+                    if(!valid)continue;
+                    const candidate={...current,nextWeekPrescriptions:cells};
+                    const after=captureShellVolumeSnapshot(candidate,week,legacyExercises,null,context);
+                    if(!after||after.missing||count(after)!==count(before)+(d?0:1)||
+                        after.sessions.some(s=>s.estimatedMinutes>s.maxMinutes+EPS))continue;
+                    if(phase==='peak'&&(count(after)>originalCount||previous&&count(after)>count(previous)))continue;
+                    if(targets.some(t=>after.regions[t.region]+EPS<Math.min(before.regions[t.region],t.mev)||
+                        after.regions[t.region]>Math.max(before.regions[t.region],t.mrv)+EPS))continue;
+                    if(prescriptions.some(p=>{
+                        const b=before.muscleLedger[p.muscle],a=after.muscleLedger[p.muscle];
+                        return a.fractionalSets+EPS<Math.min(b.fractionalSets,focus(p)?p.preferred:p.minimum)||
+                            a.directSets+EPS<Math.min(b.directSets,focus(p)?p.directPreferred:p.directMinimum)||
+                            a.fractionalSets>Math.max(b.fractionalSets,p.upper)+EPS;
+                    }))continue;
+                    const gain=prescriptions.reduce((n,p)=>n+(focus(p)?3:1)*(useful(after.muscleLedger,p)-useful(before.muscleLedger,p)),0);
+                    if(gain< -EPS||!d&&gain<=EPS)continue;
+                    const score=(d?1000:0)+gain;
+                    if(best&&score<=best.score+EPS)continue;
+                    if(audit(after).result!=='pass'||assessWeeklyRecovery(after.sessions,request).hardCollisions>recovery.hardCollisions)continue;
+                    best={candidate,after,operations,score};
+                }
+            }
+            if(!best)break;
+            current=best.candidate;before=best.after;
+            changes.push({week,sets:best.operations,reason:'productive_accessory_pair'});
+        }
+    }
+    return {program:current,changes};
+}
+
 export function finalizeGeneratedShellVolume(program, legacyExercises = [], options = {}) {
     if (!program?.nextEngine?.program || !program.nextEngine.request) return program;
     program = pruneGeneratedShellTechniques(program, legacyExercises);
@@ -966,8 +1049,9 @@ export function finalizeGeneratedShellVolume(program, legacyExercises = [], opti
     // This second pass is explicitly limited to unissued/rebuildable entry.
     // Recover only previously audited accessory sets lost in integer projection.
     const rounded=options.restoreRoundedProductiveAccessories?reconcileShellWeekDose(capacity.program,legacyExercises,{...options,restoreRoundedProductiveAccessories:true}):{program:capacity.program,changes:[]};
-    const changes = [...result.changes, ...capacity.changes,...rounded.changes];
-    return attachRegionalDose(rounded.program, legacyExercises, changes);
+    const paired=options.restoreRoundedProductiveAccessories?consolidateGeneratedAccessoryPairs(rounded.program,legacyExercises):{program:rounded.program,changes:[]};
+    const changes = [...result.changes, ...capacity.changes,...rounded.changes,...paired.changes];
+    return attachRegionalDose(paired.program, legacyExercises, changes);
 }
 // A new standalone program may still repair its roster before it is issued.
 // Once issued, the normal user-owned repair path remains separate.

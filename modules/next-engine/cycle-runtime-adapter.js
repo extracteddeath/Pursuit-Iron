@@ -1660,7 +1660,7 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
                 }))continue;
                 if(auditProgram({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass'||
                     assessWeeklyRecovery(after.sessions,request).hardCollisions>assessWeeklyRecovery(before.sessions,request).hardCollisions)continue;
-                accepted={proposed,after,change:{week,removed:a.e.exerciseId,removedDay:a.s.shellDayId,receiver:b.e.exerciseId,receiverDay:b.s.shellDayId,before:singles(before),after:singles(after)}};
+                accepted={proposed,after,change:{week,removed:a.e.exerciseId,removedDay:a.s.shellDayId,receiver:b.e.exerciseId,receiverDay:b.s.shellDayId,before:singles(before),after:singles(after),weeklySetsBefore:count(before),weeklySetsAfter:count(after)}};
                 break;
             }
             if(!accepted)break;

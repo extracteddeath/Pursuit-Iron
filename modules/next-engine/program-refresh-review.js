@@ -14,6 +14,7 @@ import { analyzeShellHistoryForNextEngine, validIssuedRoster } from './workout-h
 import { normalizeHistoryEntries } from './history-contract.js';
 import { nextSessionCursor } from '../training-domain/programs.js';
 import { computeCell } from '../training-domain/records.js';
+import { cycleBlockMetadata, programWorkingWeeks } from '../program-duration.js';
 const clone = value => JSON.parse(JSON.stringify(value));
 const refuse = message => { throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', message); };
 
@@ -360,6 +361,73 @@ function refreshHistoryContext(source,history,legacyExercises) {
         recoveryStatus:measured.recovery.status,
         needsRecoveryReview:measured.classification==='fatigue_limited'||measured.recovery.status==='deload_recommended'};
 }
+
+// Preview only the explicitly appended recovery week. Adaptive recovery
+// phases and continuous waves have their own issuance and return rules.
+export function reviewScheduledDeloadRemoval({programId,saved,cycles,history,drafts,inProgress,legacyExercises}){
+    const source=saved.find(program=>program.id===programId);
+    const workWeeks=programWorkingWeeks(source,null);
+    if(!source||!workWeeks||source.config?.deload!==true)
+        refuse('This program has no scheduled deload week to remove.');
+    if(source.config.endless||source.nextEngine?.program?.phase==='recovery')
+        refuse('This recovery is part of adaptive programming.');
+    if(inProgress!==false)refuse('Finish your active workout before changing the training calendar.');
+    if(drafts?.[programId])refuse('Save or discard the program draft before changing the training calendar.');
+    const recoveryWeek=workWeeks+1;
+    const dayIds=new Set(source.days.map(day=>day.id));
+    const targetHistory=history.filter(row=>row.programId===programId);
+    if(targetHistory.some(row=>!dayIds.has(row.dayId)||!Number.isInteger(row.weekIndex)||
+        row.weekIndex<1||row.weekIndex>=recoveryWeek))
+        refuse('The scheduled deload has started or its workout history cannot be verified.');
+    if(targetHistory.length&&source.engineSource==='pursuit-next'&&
+        refreshHistoryContext(source,history,legacyExercises).needsRecoveryReview)
+        refuse('Your completed workouts indicate accumulated fatigue. Review recovery before changing the calendar.');
+    const owner=source.cycleId?cycles.find(cycle=>cycle.id===source.cycleId):null;
+    let projectedOwner=null, successor=null;
+    const ids=owner?.blockIds??[];
+    const index=ids.indexOf(programId);
+    const ownedHistory=owner?history.filter(row=>ids.includes(row.programId)):targetHistory;
+    if(source.cycleId){
+        if(!owner||owner.done||index<0||owner.activeBlock!==index||source.cycleIndex!==index||
+            owner.blockMeta?.[index]?.id!==programId)
+            refuse('Only the current block of a verified fixed cycle can change its scheduled deload.');
+        if(owner.nextEngineCycle?.autoCoach||owner.blockMeta[index].phase==='recovery')
+            refuse('This recovery is part of adaptive programming.');
+        const upcoming=ids.slice(index+1);
+        if(upcoming.some(id=>drafts?.[id]||ownedHistory.some(row=>row.programId===id)))
+            refuse('An upcoming block already has edits or issued training.');
+        const blocks=cycleBlockMetadata(owner,saved);
+        if(blocks.length!==ids.length||blocks.some((block,i)=>block.id!==ids[i]||
+            !saved.some(program=>program.id===block.id)||!Number.isInteger(block.weeks)||block.weeks<1))
+            refuse('The saved cycle calendar is incomplete.');
+        if(upcoming.length){
+            const startWeek=1+blocks.slice(0,index+1).reduce((weeks,block)=>weeks+block.weeks+Number(block.deload),0);
+            const start=owner.startedAt||owner.createdAt;
+            const weekMs=7*86400000;
+            const beforeDate=Number.isFinite(start)?start+(startWeek-1)*weekMs:null;
+            successor={programId:upcoming[0],beforeWeek:startWeek,afterWeek:startWeek-1,
+                beforeDate,afterDate:beforeDate===null?null:beforeDate-weekMs};
+        }
+        projectedOwner={...owner,blockMeta:owner.blockMeta.map((block,i)=>i===index?{...block,deload:false}:block)};
+    }
+    const after={...source,config:{...source.config,deload:false}};
+    if(source.nextWeekPrescriptions){
+        after.nextWeekPrescriptions=Object.fromEntries(Object.entries(source.nextWeekPrescriptions).map(([slot,weeks])=>{
+            const cells={...weeks};
+            delete cells[recoveryWeek];
+            return [slot,cells];
+        }));
+    }
+    return {programId,recoveryWeek,beforeWeeks:recoveryWeek,afterWeeks:workWeeks,successor,
+        after:clone(after),cycle:clone(projectedOwner),evidence:JSON.stringify({source,owner,history:ownedHistory})};
+}
+
+export function stageScheduledDeloadRemoval(review,context){
+    const current=reviewScheduledDeloadRemoval(context);
+    if(!review||!same(review,current))refuse('The saved program or calendar changed. Review the deload removal again.');
+    return {program:current.after,cycle:current.cycle};
+}
+
 // Activation is still owned by the measured cycle transition. Reconcile
 // manual forecast prescriptions into that exact proposal before it is shown
 // for consent; an incompatible adaptive split or phase fails closed instead

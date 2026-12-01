@@ -517,10 +517,17 @@ function assertCompatibleRefreshRequest(source,candidate,{checkSchedule=true}={}
     // IDs as a PPLUL program. Compare the actual phase topology as well.
     if(source.nextEngine?.program?.split?.family!==candidate.nextEngine?.program?.split?.family)
         changes.push('realized training split');
-    if(checkSchedule&&source.days.some(d=>{
-        const next=candidate.days.find(row=>row.id===d.id);
-        return !next||String(d.focus??d.type)!==String(next.focus??next.type);
-    }))changes.push('saved training-day intent');
+    // Verified sequential migrations use authored custom labels as intent;
+    // the existing archive/history proof is required before interpreting
+    // those labels. Generated days keep their explicit intent contract.
+    if(checkSchedule){
+        const sequential=!!verifiedSequentialMigration(source);
+        const intent=d=>sequential?sequentialDayIntent(d):String(d.focus??d.type);
+        if(source.days.some(d=>{
+            const next=candidate.days.find(row=>row.id===d.id);
+            return !next||intent(d)!==intent(next);
+        }))changes.push('saved training-day intent');
+    }
     for(const key of ['goal','equipment','customExercises','restrictions'])
         if(!sameRefreshValue(sourceRequest[key],proposedRequest[key]))changes.push(key);
     // Compare explicit athlete intent, not optional generator preferences,

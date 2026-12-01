@@ -165,18 +165,18 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "1a407bb550525c8760d64c3a665165fc1222c3094e155477cdf9aa3b9bc0bb94",
+    "modules/App.js": "a6a12379e6afe2f452ef2547178102daa55f123aca7aa2cf1edf822162969ea2",
     "index.html": "63738a6ddad635269f3b2c46577ecb4eae7d5aefacf59b8d9eb538c82d8b1dbc",
-    "sw.js": "b8b087679ed18605842c7957bd7ca3df0cc8b868264a1eead605fa0eb14097d1",
-    "BUILD_PROFILE.json": "4ff9f0c0f698671bcd2875d0426f8a2d1dabf78970a9f972338d6016cbba4edf",
+    "sw.js": "f7bb91a6333bb47da5a8b77fe27106dd0249faf65183cfd7211385e2e7a8fb99",
+    "BUILD_PROFILE.json": "166b8bfd6d0101aa6b14d829bf5570d7958f1bf66981417661ab58c96c5f6db4",
     "CHANGELOG.md": "2c6a7d89f8cd224def7b5f086c93bfbeb649ff2a8bdc629ca713d1fcb8a58331",
-    "app.css": "91da5e427d12edf02b207782092c8ab9d5dea1b32a50516c11ff18fcc9d86555",
+    "app.css": "84f6e220e59ab8db4cd6738b4786f79cc1198412866b2c1058fff2fdb45f6975",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
     "manifest.webmanifest": "d8a41b75cbc87d6d49a03390d946fd61791cde3fc55df1e5dfb7d259eda23ccc"
   },
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1090-rcc339d74d4c8ef11",
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1090-r66849d9741076f1c",
   "uiMilestone": "Build 1090 · One design: feature-map navigation, search and session skips"
 }

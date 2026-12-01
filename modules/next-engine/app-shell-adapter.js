@@ -625,6 +625,8 @@ export function generateNextProgramForShell(options) {
     };
 
     const finalProgram = finalizeFreshGeneratedProgram(legacyProgram, options.legacyExercises);
+    if(source&&finalProgram.nextEngine.program.split?.family!==savedSplit)
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed candidate would change the saved training split.');
     return {
         program: finalProgram,
         nextProgram: finalProgram.nextEngine.program,

@@ -242,7 +242,8 @@ function immutableEngineSetCount(program, day, slotIndex, weekIndex) {
         const phase = deload ? 'recovery' : (engineProgram.phase ?? program?.nextEngine?.phase ?? 'hypertrophy');
         const week = deload ? 1 : Math.max(1, Math.min(workWeeks, Math.round(Number(weekIndex) || 1)));
         const totalWeeks = deload ? 1 : workWeeks;
-        const exercise = prescriptionForSimulationWeek(session, phase, week, totalWeeks)?.exercises?.[slotIndex];
+        const exercise = prescriptionForSimulationWeek(session, phase, week, totalWeeks,
+            { scheduledRecovery: program.nextEngine.scheduledRecoveryDose === true })?.exercises?.[slotIndex];
         return canonicalShellSetCount(exercise?.sets);
     }
     catch {

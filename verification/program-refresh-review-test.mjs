@@ -1850,6 +1850,63 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(optimized[0].id,source.id);
     assert.equal(optimized[0].config.weeks,10);
     assert.equal(nextSessionCursor(optimized[0],history).weekIndex,9);
+    // A later engine upgrade sees a migrated Pursuit Next source, not the
+    // original legacy entry. Its authored sequential schedule is still absent.
+    const {alignRefreshCandidateCalendar}=await import('../modules/next-engine/program-refresh-review.js');
+    const migrated=optimized[0];
+    const regenerated=generateNextProgramForShell({config:migrated.config,refreshSource:migrated,
+        legacyExercises:EXERCISES,seed:migrated.seed,makeId:ids('sekufit-migrated-refresh')}).program;
+    assert.equal(migrated.schedule,undefined);
+    assert.ok(regenerated.schedule);
+    const sourceEvidence=JSON.stringify(migrated),candidateEvidence=JSON.stringify(regenerated);
+    const aligned=alignRefreshCandidateCalendar(migrated,regenerated);
+    assert.equal(aligned.schedule,undefined);
+    assert.equal(aligned.scheduleBase,undefined);
+    assert.deepEqual(aligned.days.map(d=>d.id),migrated.days.map(d=>d.id));
+    assert.deepEqual(aligned.nextEngine.program.sessions.map(s=>[s.day,s.intent]),migrated.nextEngine.program.sessions.map(s=>[s.day,s.intent]));
+    assert.equal(aligned.nextEngine.program.audit.result,'pass');
+    assert.equal(JSON.stringify(migrated),sourceEvidence);
+    assert.equal(JSON.stringify(regenerated),candidateEvidence);
+    const unverified=structuredClone(migrated);
+    delete unverified.layoutHistory;
+    assert.throws(()=>alignRefreshCandidateCalendar(unverified,regenerated),/training-day mapping/);
+    const corrupted=structuredClone(migrated);
+    corrupted.schedule={0:corrupted.days[0].id};
+    assert.throws(()=>alignRefreshCandidateCalendar(corrupted,regenerated),/training-day mapping/);
+    console.log('PASS verified migrated custom sequential layout can align without assigning invented weekdays');
+    const migratedIssuance={firstWeek:9,issuedWeeks:[1,2,3,4,5,6,7,8],issuedSessions:[{weekIndex:9,dayId:migrated.days[0].id}],inProgress:false,cycle};
+    const reoptimized=reviewCompatibleProgramOptimization({source:migrated,candidate:regenerated,firstWeek:9,history,issuance:migratedIssuance,legacyExercises:EXERCISES,retainedExerciseKeys:[]});
+    assert.equal(reoptimized.staged.id,migrated.id);
+    assert.equal(reoptimized.staged.schedule,undefined);
+    assert.deepEqual(reoptimized.staged.nextEngine.legacyMeasuredHistory,migrated.nextEngine.legacyMeasuredHistory);
+    assert.deepEqual(nextSessionCursor(reoptimized.staged,history),nextSessionCursor(migrated,history));
+    assert.equal(JSON.stringify(migrated),sourceEvidence);
+    const curlSets=(program,week)=>captureShellVolumeSnapshot(program,week,EXERCISES).sessions
+        .flatMap(day=>day.exercises.filter(ex=>ex.exerciseId==='seated_leg_curl').map(ex=>ex.sets));
+    const savedCurlDose=week=>source.days.flatMap(day=>day.exercises.flatMap((id,slot)=>
+        id==='seated-curl'?[computeCell(source,day,id,slot,week).sets]:[]));
+    for(const week of [9,10]){
+        assert.deepEqual(curlSets(migrated,week),savedCurlDose(week));
+        assert.deepEqual(curlSets(reoptimized.staged,week),savedCurlDose(week));
+    }
+    const contracted=structuredClone(migrated);
+    for(const week of [9,10]){
+        const snapshot=captureShellVolumeSnapshot(contracted,week,EXERCISES);
+        for(const curl of snapshot.sessions.flatMap(day=>day.exercises).filter(ex=>ex.exerciseId==='seated_leg_curl')){
+            contracted.nextWeekPrescriptions[curl.shellKey][week].sets=2;
+        }
+    }
+    const repaired=reviewCompatibleProgramOptimization({source:contracted,candidate:regenerated,firstWeek:9,history,
+        issuance:migratedIssuance,legacyExercises:EXERCISES}).staged;
+    for(const week of [9,10]){
+        assert.deepEqual(curlSets(contracted,week),[2,2]);
+        assert.deepEqual(curlSets(repaired,week),savedCurlDose(week));
+        assert.ok(captureShellVolumeSnapshot(repaired,week,EXERCISES).sessions.every(day=>day.estimatedMinutes<=day.maxMinutes));
+    }
+    for(const week of [8,11]){
+        assert.deepEqual(captureShellVolumeSnapshot(repaired,week,EXERCISES),captureShellVolumeSnapshot(contracted,week,EXERCISES));
+    }
+    console.log('PASS repeated Optimize review of an already-migrated sequential first block');
     for(const forecast of future){
         const previous=optimized.at(-1);
         const generated=generateForecastRefreshForShell({refreshSource:forecast,forecastPredecessor:previous,
@@ -1864,7 +1921,26 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
         assertForecastPredecessorContinuity(previous,staged,EXERCISES);
         optimized.push(staged);
     }
+    const {withProgramRevision}=await import('../modules/program-review.js');
+    const {legacyMigrationRevisionFor}=await import('../modules/next-engine/program-refresh-review.js');
+    // Actually retain the reoptimized first block rather than restart the
+    // original first migration. Advance the bounded undo list beyond its
+    // original migration record and verify restart after the record ages out.
+    const initialRevision=legacyMigrationRevisionFor(migrated);
+    let revised=withProgramRevision(migrated,reoptimized.staged,'Before programming refresh',1);
+    assert.deepEqual(legacyMigrationRevisionFor(revised),initialRevision);
+    for(let n=2;n<=4;n++)revised=withProgramRevision(revised,revised,'Before programming refresh',n);
+    assert.ok(revised.layoutHistory.length<=3);
+    assert.ok(!revised.layoutHistory.some(r=>r.label===initialRevision.label));
+    assert.deepEqual(revised.nextEngine.legacyMigrationRevision,initialRevision);
+    revised=JSON.parse(JSON.stringify(revised));
+    assert.deepEqual(legacyMigrationRevisionFor(revised),initialRevision);
+    optimized[0]=revised;
     const copyContext={...context,saved:optimized,cycles:[cycle]};
+    assert.equal(reviewFreshCycleRestartSource(cycle,copyContext,EXERCISES).migratedEntry,true);
+    const damaged=structuredClone(revised);
+    damaged.nextEngine.legacyMigrationRevision.cycleRevision.after.id='foreign-cycle';
+    assert.throws(()=>reviewFreshCycleRestartSource(cycle,{...copyContext,saved:[damaged,...optimized.slice(1)]},EXERCISES),/migration revision/);
     const optimizedBefore=JSON.stringify(copyContext);
     const runGeneration=async(op,input)=>{
         if(op==='program')return generateNextProgramForShell(input);

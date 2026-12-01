@@ -500,14 +500,14 @@ function clampRange(range, delta) {
     const high = Math.max(low, range[1] + delta);
     return [low, high];
 }
-function weekModifier(phase, week, totalWeeks, role) {
+function weekModifier(phase, week, totalWeeks, role, scheduledRecovery = false) {
     const p = totalWeeks <= 1 ? 1 : (week - 1) / (totalWeeks - 1);
     const strength = role === 'primary_strength' || role === 'secondary_strength';
     switch (phase) {
         case 'hypertrophy_accumulation': {
-            // Accumulate useful work, then consolidate before the strength block rather than adding sets forever.
-            const final = totalWeeks >= 5 && week === totalWeeks;
-            return { setFactor: final ? .82 : (.9 + .18 * p), repShift: strength && p > .65 ? -1 : 0, rirShift: week <= 2 ? 1 : 0 };
+            // Consolidate at the end of longer blocks when there is no separate recovery week.
+            const consolidate = totalWeeks >= 5 && week === totalWeeks && !scheduledRecovery;
+            return { setFactor: consolidate ? .82 : (.9 + .18 * p), repShift: strength && p > .65 ? -1 : 0, rirShift: week <= 2 ? 1 : 0 };
         }
         case 'strength_accumulation':
             return { setFactor: strength ? (1 - .08 * p) : (.92 - .2 * p), repShift: strength ? -Math.round(2 * p) : 0, rirShift: week === 1 ? 1 : 0 };
@@ -602,7 +602,7 @@ export function effortForSimulationWeek(base, role, phase, week, totalWeeks, exp
 }
 export function prescriptionForSimulationWeek(session, phase, week, totalWeeks, options = {}) {
     const experience = options.experience ?? 'intermediate';
-    const modifiers = session.exercises.map(ex => weekModifier(phase, week, totalWeeks, ex.role));
+    const modifiers = session.exercises.map(ex => weekModifier(phase, week, totalWeeks, ex.role, options.scheduledRecovery));
     const weekSets = allocateWeekSets(session.exercises, modifiers.map(m => m.setFactor), ['strength_accumulation','mixed_accumulation'].includes(phase), phase === 'peak');
     const exercises = session.exercises.map((ex, idx) => {
         const modifier = modifiers[idx];
@@ -628,7 +628,7 @@ function summarizeSimulationWeek(sessions) {
     const minutes = sessions.map(session => session.estimatedMinutes);
     return { weeklySets: sets, strengthSets, accessorySets: sets - strengthSets, avgRepTarget: weighted(all, e => (e.prescription.reps[0] + e.prescription.reps[1]) / 2), avgStrengthRepTarget: weighted(strength, e => (e.prescription.reps[0] + e.prescription.reps[1]) / 2), avgRirTarget: weighted(all, e => (e.prescription.rir[0] + e.prescription.rir[1]) / 2), totalMinutes: minutes.reduce((n, value) => n + value, 0), peakSessionMinutes: minutes.length ? Math.max(...minutes) : 0 };
 }
-function simulateBlock(index, spec, program, request, profile, states) {
+function simulateBlock(index, spec, program, request, profile, states, scheduledRecovery) {
     const before = counterSnapshot(states);
     const weeks = [];
     const totalActions = actionCounter();
@@ -637,7 +637,7 @@ function simulateBlock(index, spec, program, request, profile, states) {
     for (let week = 1; week <= spec.weeks; week++) {
         const workouts = [];
         const weekActions = actionCounter();
-        const weeklySessions = program.sessions.map(baseSession => prescriptionForSimulationWeek(baseSession, spec.phase, week, spec.weeks, { experience: request.athlete.experience, exerciseMap }));
+        const weeklySessions = program.sessions.map(baseSession => prescriptionForSimulationWeek(baseSession, spec.phase, week, spec.weeks, { experience: request.athlete.experience, exerciseMap, scheduledRecovery }));
         for (let sessionIndex = 0; sessionIndex < weeklySessions.length; sessionIndex++) {
             const session = weeklySessions[sessionIndex];
             const decisions = simulateSession(session, request, states, profile, forcedStalls);
@@ -715,7 +715,7 @@ export function runPowerbuildingSimulation(options) {
         const carryover = historyCarryover(program, states);
         if (index > 0 && carryover.returningExercises)
             notes.push(`${carryover.returningExercises} exercises entered this block with simulated training history; ${carryover.returningStrengthExercises} were strength-role movements with carried load state.`);
-        const simulated = simulateBlock(index, spec, program, normalized, profile, states);
+        const simulated = simulateBlock(index, spec, program, normalized, profile, states, specs[index + 1]?.phase === 'recovery');
         blocks.push({
             index,
             spec,

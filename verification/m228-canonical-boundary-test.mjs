@@ -24,6 +24,7 @@ const baseCertified=compareBase ? JSON.parse(fs.readFileSync(path.resolve(proces
 const displayRenames={'back squat':'Back Squat','deadlift':'Deadlift','overhead press':'Overhead Press'};
 function reviewedDisplayChange(d) {
     // Exact version-label transition only; the certified numerical hash is unchanged.
+    if (/^\/cells\/\d+\/note$/.test(d.path) && d.before === 'Pursuit Engine 0.65.15' && d.after === 'Pursuit Engine 0.65.16') return true;
     if (/^\/cells\/\d+\/note$/.test(d.path) && (['Pursuit Engine 0.65.10','Pursuit Engine 0.65.11','Pursuit Engine 0.65.12','Pursuit Engine 0.65.13'].includes(d.before) && d.after === 'Pursuit Engine 0.65.14' || d.before === 'Pursuit Engine 0.65.14' && d.after === 'Pursuit Engine 0.65.15')) return true;
     return /^\/sessions\/\d+\/name$/.test(d.path) && typeof d.before==='string' &&
         Object.entries(displayRenames).some(([old,next])=>d.before.endsWith(' — '+old) &&
@@ -86,6 +87,9 @@ try {
             const reviewedDirectDose = actual.name==='strength_fb-6' &&
                 hash(previous)==='e652d4f545c3da0345aec088cc93e1ddf5038a5fef26a02355bc1e2153f1d04f' &&
                 actual.hash==='36f1984e000d337f30c4647be9a42bcdf34f63699a3b450b0b2eb5157b138ed5';
+            const reviewedScheduledRecovery = actual.name==='ulppl-7' &&
+                hash(previous)==='ba284b604255723393ed94341a5195724b99ce1ed4e63189526ca2a075d239bb' &&
+                actual.hash==='39fdbd610046349e8c5902027950f5970a54801bfe55ad11b81390bca8887ab9';
             if(reviewedDirectDose){
                 let gain=0;
                 const anchors=s=>s.sessions.map(d=>d.exercises.filter(e=>['primary_strength','secondary_strength','strength_support'].includes(e.role))
@@ -101,6 +105,19 @@ try {
                 }
                 assert.ok(gain>0,'Reviewed programming change must deliver actual direct-dose improvement');
                 console.log('REVIEWED_DIRECT_DOSE_DIFFERENTIAL '+JSON.stringify({name:actual.name,totalTricepsDirectSetGain:gain}));
+            }else if(reviewedScheduledRecovery){
+                assert.equal(row.config.deload,true);
+                assert.equal(row.config.weeks,6);
+                assert.ok(differences.every(d => reviewedDisplayChange(d) || /^\/weeks\/[^/]+\/6\/sets$/.test(d.path) ||
+                    (d.path.match(/^\/cells\/(\d+)\/sets$/)?.[1] % 3 === 2)),
+                    'Only the final work week and its executable set cells may change');
+                const snapshot = week => api.captureShellVolumeSnapshot(p,week,api.shell.EXERCISES);
+                const dose = session => session.exercises.reduce((sets, exercise) => sets + exercise.sets, 0);
+                const penultimate=snapshot(5), final=snapshot(6), deload=snapshot(7);
+                assert.ok([penultimate,final,deload].every(s => s && !s.missing));
+                assert.ok(final.sessions.every((s,i) => s.estimatedMinutes<=s.maxMinutes &&
+                    dose(s)>=dose(penultimate.sessions[i]) && dose(s)>dose(deload.sessions[i])),
+                    'The explicit deload must own the dose reduction and the final work must fit');
             }else assert.ok(differences.every(reviewedDisplayChange),'Unexpected training projection change: '+actual.name+' '+JSON.stringify(differences.slice(0,12)));
         }
         if (create) expected.push(actual);

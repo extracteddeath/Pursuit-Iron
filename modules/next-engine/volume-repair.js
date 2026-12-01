@@ -911,10 +911,14 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 && focusedDirectWorkPolicyApplies(context.request,'strength_accumulation',p.muscle)
                 && before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred):[];
             if(directOnly&&!directNeeds.length)break;
+            // Projected exercise rows own shellKey/shellSlot, but the
+            // session owns shellDayId. Resolve the actual parent rather
+            // than testing an absent row-level field (which rejects every
+            // direct fallback proposal even on a short workout).
             const directEligible=e=>{
-                if(e.role!=='hypertrophy_isolation'||e.advancedTechnique||e.supersetGroup||
-                    !underTime.has(e.shellDayId))return false;
-                const session=before.sessions.find(s=>s.shellDayId===e.shellDayId);
+                if(e.role!=='hypertrophy_isolation'||e.advancedTechnique||e.supersetGroup)return false;
+                const session=before.sessions.find(s=>s.exercises.includes(e));
+                if(!session||!underTime.has(session.shellDayId))return false;
                 if(!session||(context.request.schedule.days.find(d=>d.day===session.day)?.minMinutes??0)<60)return false;
                 const def=context.exerciseMap.get(e.exerciseId);
                 return !!def&&!def.flags.barbell&&def.fatigue.systemic<=2&&def.fatigue.axial<=1&&
@@ -928,7 +932,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             const slots = before.sessions.flatMap(s => s.exercises)
                 .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
                     && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user'
-                    && (!restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(e.shellDayId))
+                    && (directOnly || !restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(e.shellDayId))
                     && (!directOnly||directEligible(e))
                     && (!fragmentationOnly || directOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e))
                         && !e.advancedTechnique && !e.supersetGroup

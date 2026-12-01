@@ -461,14 +461,38 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
         if(restore&&week!==1)break; // retain the authored week-to-week taper
         const base=program.nextEngine.program;
         const phase=phaseOf(program);
-        const sparseIntents=new Set(before.sessions.filter(s=>phaseSessionUnderfill([s],request,phase)>0).map(s=>s.intent));
+        // A session can have four or more movements and still be underdosed.
+        // In fresh entry weeks, recover audited base accessory work lost to
+        // integer rounding; do not treat the exercise count as a dose proxy.
+        const productiveEntry=restore&&['strength_accumulation','peak'].includes(phase)&&
+            (phase!=='peak'||workWeeks(program)>1)&&request.preferences.volumeApproach!=='minimalist'&&
+            (request.preferences.responseCapacityScale??1)>=.9;
+        const baseRow=(s,e)=>base.sessions.find(d=>d.id===s.id)?.exercises.find(x=>x.exerciseId===e.exerciseId&&x.role===e.role);
+        const entrySlots=new Set();
+        if(productiveEntry)for(const session of before.sessions){
+            const limit=request.schedule.days.find(d=>d.day===session.day);
+            const singles=session.exercises.filter(e=>!STRENGTH.has(e.role)&&e.sets===1);
+            if(session.maxMinutes<60||session.estimatedMinutes+8>session.maxMinutes||
+                !(session.estimatedMinutes<(limit?.minMinutes??0)||singles.length>=2))continue;
+            for(const e of singles){
+                const d=context.exerciseMap.get(e.exerciseId);
+                if(d&&!d.flags.barbell&&d.fatigue.systemic<=2&&d.fatigue.axial<=1&&
+                    !e.advancedTechnique&&!e.supersetGroup&&(baseRow(session,e)?.sets??0)>=2&&
+                    prescriptions.some(p=>p.priority!=='maintenance'&&p.preferred>0&&(d.muscles[p.muscle]?.credit??0)>=1)&&
+                    getNextShellCell(current,current.days.find(day=>day.id===session.shellDayId),e.shellSlot,week)?.ownership.sets==='engine')
+                    entrySlots.add(e.shellKey);
+            }
+        }
+        const sparseIntents=new Set(before.sessions.filter(s=>phaseSessionUnderfill([s],request,phase)>0||
+            s.exercises.some(e=>entrySlots.has(e.shellKey))).map(s=>s.intent));
         const restoreTargets=restore&&['strength_accumulation','peak'].includes(phase)&&base.muscleLedger?prescriptions.filter(p=>
             p.priority!=='maintenance'&&[...sparseIntents].some(intent=>INTENT_MUSCLES[intent]?.includes(p.muscle))).map(p=>({...p,
             fractionalFloor:phase==='strength_accumulation'?Math.min(p.preferred,base.muscleLedger[p.muscle].fractionalSets):0,
             directFloor:Math.min(p.directPreferred,base.muscleLedger[p.muscle].directSets)})):[];
         const objective=restore?snapshot=>restoreTargets.reduce((n,p)=>n+
             Math.max(0,p.fractionalFloor-snapshot.muscleLedger[p.muscle].fractionalSets)+
-            Math.max(0,p.directFloor-snapshot.muscleLedger[p.muscle].directSets),0):floorObjective;
+            Math.max(0,p.directFloor-snapshot.muscleLedger[p.muscle].directSets),0)+
+            snapshot.sessions.reduce((n,s)=>n+s.exercises.filter(e=>entrySlots.has(e.shellKey)&&e.sets===1).length,0):floorObjective;
         for (let guard = 0; guard < 32 && objective(before) > EPS; guard++) {
             const allSlots = before.sessions.flatMap(s => s.exercises.map(e => ({ s, e,
                 def: context.exerciseMap.get(e.exerciseId) }))).filter(x => x.def
@@ -526,7 +550,7 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
                 x.s.maxMinutes>=60&&x.s.estimatedMinutes+8<=x.s.maxMinutes&&!x.def.flags.barbell&&x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1&&!x.e.advancedTechnique&&!x.e.supersetGroup&&
                 getNextShellCell(current,current.days.find(d=>d.id===x.s.shellDayId),x.e.shellSlot,week)?.ownership.sets==='engine'&&
                 x.e.sets<(base.sessions.find(s=>s.id===x.s.id)?.exercises.find(e=>e.exerciseId===x.e.exerciseId&&e.role===x.e.role)?.sets??0)&&
-                restoreTargets.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0):
+                (entrySlots.has(x.e.shellKey)&&x.e.sets===1||restoreTargets.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0)):
                 (under.some(t => publicRegionContribution(x.def, t.region) > 0) || internalUnder.some(p=>(x.def.muscles[p.muscle]?.credit??0)>0))));
             for (const x of recipients) propose([{ key: x.e.shellKey, delta: 1 }]);
             if(!restore)for (const x of donors) propose([{ key: x.e.shellKey, delta: -1 }]);

@@ -1930,6 +1930,20 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
         assert.equal(staged.config.split,forecast.config.split);
         assert.equal(staged.config.weeks,forecast.config.weeks);
         assertForecastPredecessorContinuity(previous,staged,EXERCISES);
+        const phaseDose=Array.from({length:staged.config.weeks},(_,i)=>{
+            const view=captureShellVolumeSnapshot(staged,i+1,EXERCISES);
+            return {week:i+1,sets:view.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0),
+                days:view.sessions.map(s=>({intent:s.intent,minutes:s.estimatedMinutes,maxMinutes:s.maxMinutes,
+                    sets:s.exercises.reduce((n,e)=>n+e.sets,0),
+                    singleSetAccessories:s.exercises.filter(e=>!['primary_strength','secondary_strength','strength_support'].includes(e.role)&&e.sets===1).length,
+                    multiSetAccessories:s.exercises.filter(e=>!['primary_strength','secondary_strength','strength_support'].includes(e.role)&&e.sets>=2).length,
+                    rows:s.exercises.map(e=>({id:e.exerciseId,role:e.role,sets:e.sets}))})),
+                muscles:view.muscleLedger};
+        });
+        console.log('SEKUFIT_PHASE_EXECUTABLE_DOSE '+JSON.stringify({phase:staged.nextEngine.program.phase,weeks:phaseDose}));
+        assert.ok(phaseDose.every(w=>w.days.every(d=>d.minutes<=d.maxMinutes)));
+        if(staged.nextEngine.program.phase==='peak')
+            assert.ok(phaseDose.slice(1).every((w,i)=>w.sets<=phaseDose[i].sets),'peak must retain its progressive taper');
         optimized.push(staged);
     }
     const {withProgramRevision}=await import('../modules/program-review.js');

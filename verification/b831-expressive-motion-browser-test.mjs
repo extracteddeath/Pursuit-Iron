@@ -1154,8 +1154,8 @@ try {
                 const expectedSize=homeType.size>=28&&homeType.size<=34;
                 assert.ok(expectedSize && homeType.weight >= 700,
                     'Home title keeps a stable expressive type scale while clipping smoothly: '+JSON.stringify(homeType));
-                // B1080: Today's app bar carries no tool icons (Exercises owns them).
-                assert.equal(homeType.actionHeight, null, 'Today app bar has no actions');
+                // B1080: Today's app bar carries only the app-wide Search action (tools live in Exercises).
+                assert.ok(homeType.actionHeight >= 44, 'Today app bar Search is a full-size target');
             }
             if (tab === 'progress') {
                 const progressType = await page.$eval('.wpb-progress', el => {

@@ -1,6 +1,7 @@
 // Stateless shared UI. Screen state, navigation and training stay with their feature owners.
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from 'react/jsx-runtime';
-import { Check, ChevronLeft, X } from 'lucide-react';
+import { createContext, useContext } from 'react';
+import { Check, ChevronLeft, Search, X } from 'lucide-react';
 import { navigateChoiceRow } from './ui-choice-navigation.js';
 
 // R61 foundations pilot. These primitives own presentation and native button semantics only;
@@ -9,7 +10,13 @@ export function UiHeader({ className = "", ...props }) {
     return _jsx("div", { ...props, className: `wpb-ui-header ${className}` });
 }
 // Root destinations share one app-bar anatomy. Deep screens keep their own Back action.
+/* B1080: one search for the whole app. Root app bars read this context and add the same Search
+   action, so every destination offers it without each screen wiring its own. */
+export const RootSearchContext = createContext(null);
 export function UiRootHeader({ title, titleClassName = "", actions, actionsClassName = "", children, className = "", onBack = null }) {
+    const onSearch = useContext(RootSearchContext);
+    if (onSearch) actions = [...(Array.isArray(actions) ? actions : actions ? [actions] : []),
+        _jsx(UiAction, { variant: "icon", "data-icon-only": true, className: "wpb-root-search", onClick: onSearch, "aria-label": "Search", title: "Search", children: _jsx(Search, { size: 20, "aria-hidden": true }) }, "search")];
     return _jsxs("header", { className: `wpb-root-header ${className}`, children: [
         _jsxs("div", { className: "wpb-root-title-row", children: [
             onBack && _jsx("button", { type: "button", className: "pressable hit wpb-root-back", onClick: onBack, "aria-label": "Back", children: _jsx(ChevronLeft, { size: 20 }) }),

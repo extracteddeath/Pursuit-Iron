@@ -112,5 +112,46 @@ try{
   assert.deepEqual(errors,[],'No page errors');
   await context.close();
  }
- console.log('PASS B1080 feature-map navigation: five destinations, Settings inside You, Exercises as a root tab, launch shortcuts, RIR loads, skip a session.');
+ // Search across the app: one action in every root app bar; results open their own screens.
+ {
+  const program={id:'search-check',name:'Search Strength Block',custom:true,weeks:4,config:{unit:'lb',goal:'both',experience:'intermediate',progression:'double',split:'custom',deload:false},
+   days:[{id:'upper',label:'Upper',primaryIndex:0,exercises:['bb-bench']}]};
+  const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});await page.setBypassServiceWorker(true);
+  const history=[{id:'w1',programId:program.id,dayId:'upper',dayLabel:'Upper',weekIndex:1,date:Date.now()-86400000,unit:'lb',perf:{'bb-bench':{weight:185,reps:5,sets:[{w:185,r:5,done:true}]}}}];
+  const state={v:13,savedAt:1,saved:[program],cycles:[],history,perf:{},drafts:{},tombs:{},seenIntro:999,seenWhatsNew:999,pinnedId:program.id,theme:'amethyst',unit:'lb',unitChosen:true,experience:'intermediate',bodyweight:185,installDismissedAt:Date.now(),lastBackup:Date.now()};
+  await page.evaluateOnNewDocument(s=>{if(!sessionStorage.getItem('b1080-search')){localStorage.setItem('wpb:v1',JSON.stringify(s));sessionStorage.setItem('b1080-search','1');}},state);
+  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html',{waitUntil:'networkidle0'});
+  for(const tab of ['home','plan','progress','profile']){
+   await page.click(`[data-tab="${tab}"]`);await page.waitForSelector(`[data-view-frame="${tab}"] .wpb-root-search`);
+   const box=await page.$eval(`[data-view-frame="${tab}"] .wpb-root-search`,b=>b.getBoundingClientRect().toJSON());
+   assert.ok(box.width>=44&&box.height>=44,'Search is a 44px+ action on '+tab);
+  }
+  const search=async q=>{await page.click('.wpb-root-search');await page.waitForSelector('.wpb-global-search input');
+   assert.equal(await page.$eval('.wpb-global-search input',i=>i.value),'','Search opens empty every time');await page.type('.wpb-global-search input',q);};
+  // An exercise opens its detail page in Exercises.
+  await page.click('[data-tab="home"]');await search('bench');
+  await page.waitForSelector('[data-search-result^="exercises:"]');
+  await page.click('[data-search-result="exercises:bb-bench"]');
+  await page.waitForSelector('.wpb-exercise-detail');
+  assert.equal(await page.$eval('[data-tab][aria-current="page"]',e=>e.dataset.tab),'library','Exercise results open in Exercises');
+  // A setting opens Settings inside You.
+  await page.click('[data-tab="progress"]');await search('rest timer');
+  await page.waitForSelector('[data-search-result="settings:rest"]');await page.click('[data-search-result="settings:rest"]');await page.waitForSelector('.wpb-settings');
+  assert.equal(await page.$eval('[data-tab][aria-current="page"]',e=>e.dataset.tab),'profile','Settings results open inside You');
+  // A logged workout opens Progress history filtered to it.
+  await page.click('[data-tab="plan"]');await search('upper');
+  await page.waitForSelector('[data-search-result="workouts:w1"]');await page.click('[data-search-result="workouts:w1"]');await page.waitForSelector('[data-view-frame="progress"]');
+  await page.waitForSelector('#history-search');assert.equal(await page.$eval('#history-search',i=>i.value),'Upper','Workout results filter history');
+  // A program opens its program screen; an empty query lists nothing; no match says so.
+  await page.click('[data-tab="home"]');await search('zzzz');
+  assert.match(await page.$eval('.wpb-global-search-status',e=>e.textContent),/No matches/);
+  await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.wpb-global-search'));
+  await page.waitForFunction(()=>!document.querySelector('.wpb-global-search'));await search('strength block');
+  await page.waitForSelector('[data-search-result="programs:search-check"]');await page.click('[data-search-result="programs:search-check"]');await page.waitForSelector('.wpb-program');
+  assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')))).history.length,1,'Search never writes training data');
+  assert.deepEqual(errors,[],'No page errors');
+  await context.close();
+ }
+ console.log('PASS B1080 feature-map navigation: five destinations, Settings inside You, Exercises as a root tab, launch shortcuts, RIR loads, skip a session, search.');
 }finally{await browser?.close();server.close();}

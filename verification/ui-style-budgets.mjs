@@ -6,7 +6,7 @@ export const uiStyleBudget=Object.freeze({
   // superseded outlines; total measured after the rewrite pass.
   // B1080: feature-map navigation adds selectors only (+295); retiring the four Plan pane tabs
   // (Plan is one scroll) removes their owner and priority overrides.
-  cssCharacters:657393,
+  cssCharacters:658124,
   // Monotonic priority debt ceiling: reductions are welcome, additions are not.
   cssPriorityDeclarations:1555,
   appInlineObjects:793,

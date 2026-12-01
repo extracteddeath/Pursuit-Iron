@@ -1039,9 +1039,27 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
         const originalCount=count(before);
         const previous=week>1?captureShellVolumeSnapshot(current,week-1,legacyExercises,null,context):null;
         for(let pass=0;pass<12;pass++){
+            // Strength is a working phase, not a peak taper. A safe
+            // ordinary second set can be restored inside a generated pair
+            // without changing its partner or the authored superset link.
+            const strength=phase==='strength_accumulation';
+            const underRequested=s=>strength&&
+                (request.schedule.days.find(d=>d.day===s.day)?.minMinutes??0)>=60&&
+                s.estimatedMinutes+8<=(request.schedule.days.find(d=>d.day===s.day)?.minMinutes??0);
+            const pairCompatible=(s,e,def)=>{
+                if(!e.supersetGroup)return true;
+                if(!underRequested(s)||e.sets!==1)return false;
+                const pair=s.exercises.filter(x=>x.supersetGroup===e.supersetGroup);
+                const partner=pair.find(x=>x!==e);
+                const other=partner&&context.exerciseMap.get(partner.exerciseId);
+                return pair.length===2&&!!other&&!partner.advancedTechnique&&!STRENGTH.has(partner.role)&&
+                    Math.abs(2-partner.sets)<=1&&
+                    getNextShellCell(current,current.days.find(d=>d.id===s.shellDayId),partner.shellSlot,week)?.ownership.sets==='engine'&&
+                    !Object.keys(def.muscles).some(m=>(def.muscles[m]?.credit??0)>=.5&&(other.muscles[m]?.credit??0)>=.5);
+            };
             const rows=before.sessions.flatMap(s=>s.exercises.map(e=>({s,e,def:context.exerciseMap.get(e.exerciseId)})))
                 .filter(({s,e,def})=>def&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&
-                    !e.advancedTechnique&&!e.supersetGroup&&s.maxMinutes>=60&&
+                    !e.advancedTechnique&&pairCompatible(s,e,def)&&s.maxMinutes>=60&&
                     getNextShellCell(current,current.days.find(d=>d.id===s.shellDayId),e.shellSlot,week)?.ownership.sets==='engine'&&
                     (request.preferences.athleteResponse?.muscles?.[primaryMuscle(def)]?.doseScale??1)>=1);
             // The same direct-work policy applies to every eligible focused
@@ -1061,7 +1079,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                 const directPair=directNeeds.length>0;
                 const canAdd=accumulation&&(deficit||directPair)&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
                     r.s.estimatedMinutes+8<=r.s.maxMinutes&&
-                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true||directPair);
+                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true||directPair||underRequested(r.s));
                 // Prefer the same muscle, then compatible work in the same session.
                 const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||d.s.shellDayId===r.s.shellDayId),
                     ...(canAdd?[null]:[])];

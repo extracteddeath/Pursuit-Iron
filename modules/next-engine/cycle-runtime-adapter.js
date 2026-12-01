@@ -1447,6 +1447,88 @@ function trimForecastPeakSets(program,request,excess){
     }
     return current;
 }
+// Consolidate only generated surplus roster entries in a future peak.
+// Do not remove any exercise in the saved forecast's executable roster:
+// it may be a manual target, a custom movement, or a retention choice.
+// Preserve the established strength rows and check the projected work
+// weeks, not just the base allocation, before accepting a consolidation.
+function consolidateForecastPeakPairs(program,candidate,source,snapshot,request,weeks,cap,legacyExercises,buildCandidate){
+    const normalized=normalizeRequest(request);
+    if(weeks<2||normalized.preferences.volumeApproach==='minimalist'||
+        (normalized.preferences.responseCapacityScale??1)<.9)return {program,candidate};
+    const context=createEngineContext(normalized), prescriptions=createMusclePrescriptions(normalized,'peak');
+    const protectedRows=new Set();
+    const rowKey=(day,id)=>JSON.stringify([day,id]);
+    for(let w=1;w<=weeks;w++){
+        const saved=captureShellVolumeSnapshot(source,w,legacyExercises);
+        if(!saved||saved.missing)return {program,candidate};
+        for(const s of saved.sessions)for(const e of s.exercises)protectedRows.add(rowKey(s.day,e.exerciseId));
+    }
+    const views=p=>Array.from({length:weeks},(_,i)=>captureShellVolumeSnapshot(p,i+1,legacyExercises));
+    const total=v=>v.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
+    const roster=v=>v.sessions.reduce((n,s)=>n+s.exercises.length,0);
+    const single=v=>v.sessions.reduce((n,s)=>n+s.exercises.filter(e=>e.sets===1&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)).length,0);
+    const anchors=v=>JSON.stringify(v.sessions.map(s=>[s.day,s.exercises.filter(e=>['primary_strength','secondary_strength','strength_support'].includes(e.role)).map(e=>[e.exerciseId,e.role,e.sets,e.prescription,e.progressionStyle])]));
+    const ordinary=e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&!e.advancedTechnique&&!e.supersetGroup;
+    const signature=d=>JSON.stringify(Object.entries(d.muscles).sort(([a],[b])=>a.localeCompare(b)).map(([m,v])=>[m,v.credit]));
+    const saved=views(source);
+    let before=views(candidate);
+    if([...before,...saved].some(v=>!v||v.missing))return {program,candidate};
+    const originalSingle=before.reduce((n,v)=>n+single(v),0);
+    for(let round=0;round<3;round++){
+        const slots=program.sessions.flatMap((s,si)=>s.exercises.map((e,ei)=>({s,si,e,ei,def:context.exerciseMap.get(e.exerciseId)})))
+            .filter(x=>x.def&&ordinary(x.e)&&!x.def.flags.barbell&&x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1);
+        const singleWeeks=x=>before.filter(v=>v.sessions.find(s=>s.day===x.s.day)?.exercises.some(e=>e.exerciseId===x.e.exerciseId&&e.sets===1)).length;
+        const sources=slots.filter(x=>singleWeeks(x)>0&&!protectedRows.has(rowKey(x.s.day,x.e.exerciseId))&&x.s.exercises.length>4)
+            .sort((a,b)=>singleWeeks(b)-singleWeeks(a)||a.e.sets-b.e.sets||a.si-b.si||a.ei-b.ei);
+        let accepted=null, attempts=0;
+        outer:for(const a of sources){
+            const dests=slots.filter(b=>a!==b&&a.e.role===b.e.role&&
+                a.def.flags.compound===b.def.flags.compound&&signature(a.def)===signature(b.def)&&
+                a.e.sets+b.e.sets<=Math.min(5,b.e.workingSetCap??5))
+                .sort((x,y)=>singleWeeks(y)-singleWeeks(x)||Number(y.si===a.si)-Number(x.si===a.si));
+            for(const b of dests){
+                if(++attempts>12)break outer;
+                const sessions=program.sessions.map((s,i)=>{
+                    if(i!==a.si&&i!==b.si)return s;
+                    const exercises=s.exercises.flatMap((e,j)=>i===a.si&&j===a.ei?[]:
+                        [i===b.si&&j===b.ei?{...e,sets:e.sets+a.e.sets}:e]);
+                    return {...s,exercises,estimatedMinutes:estimateSessionMinutes(exercises)};
+                });
+                if(sessions.some(s=>s.estimatedMinutes>s.maxMinutes))continue;
+                const events=createTrainingSetEvents(sessions,normalized.customExercises);
+                const next={...program,sessions,events,muscleLedger:deriveMuscleLedger(events)};
+                next.audit=auditProgram(next,normalized);
+                if(next.audit.result!=='pass')continue;
+                let built;
+                try{built=buildCandidate(next)}catch(error){if(!(error instanceof NextShellAdapterError))throw error;continue;}
+                const after=views(built);
+                if(after.some(v=>!v||v.missing)||total(after[0])>cap||
+                    after.reduce((n,v)=>n+single(v),0)>=before.reduce((n,v)=>n+single(v),0))continue;
+                if(after.some((v,i)=>single(v)>single(before[i])||roster(v)<roster(saved[i])||
+                    total(v)>total(before[i])||(i>0&&total(v)>total(after[i-1]))||
+                    anchors(v)!==anchors(before[i])||
+                    v.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+                    forecastPeakCoverageDeficit(snapshot,v.sessions,normalized)>0||
+                    prescriptions.some(p=>{
+                        const old=before[i].muscleLedger[p.muscle],now=v.muscleLedger[p.muscle];
+                        const focused=['primary','specialization','high'].includes(p.priority);
+                        return now.fractionalSets+.001<Math.min(old.fractionalSets,focused?p.preferred:p.minimum)||
+                            now.directSets+.001<Math.min(old.directSets,focused?p.directPreferred:p.directMinimum);
+                    })||
+                    auditProgram({...next,sessions:v.sessions,events:v.events,muscleLedger:v.muscleLedger},normalized).result!=='pass'||
+                    assessWeeklyRecovery(v.sessions,normalized).hardCollisions>assessWeeklyRecovery(before[i].sessions,normalized).hardCollisions))continue;
+                accepted={next,built,after};break outer;
+            }
+        }
+        if(!accepted)break;
+        program=accepted.next;candidate=accepted.built;before=accepted.after;
+    }
+    const finalSingle=before.reduce((n,v)=>n+single(v),0);
+    if(finalSingle<originalSingle)candidate={...candidate,nextEngine:{...candidate.nextEngine,
+        peakAccessoryConsolidation:{before:originalSingle,after:finalSingle}}};
+    return {program,candidate};
+}
 export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId}){
     const phase=source?.nextEngine?.program?.phase;
     if(!source?.cycleId||source.nextEngine?.cycleTemplate?.preview!==true||
@@ -1516,6 +1598,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
             if(trimmed===program)break;
             program=trimmed;candidate=buildCandidate(program);
         }
+        ({program,candidate}=consolidateForecastPeakPairs(program,candidate,source,snapshot,effectiveRequest,spec.weeks,cap,legacyExercises,buildCandidate));
     }
     const normalized=normalizeRequest(candidate.nextEngine.request);
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){

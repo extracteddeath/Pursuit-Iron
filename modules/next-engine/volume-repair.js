@@ -1049,7 +1049,8 @@ export function finalizeGeneratedShellVolume(program, legacyExercises = [], opti
     // This second pass is explicitly limited to unissued/rebuildable entry.
     // Recover only previously audited accessory sets lost in integer projection.
     const rounded=options.restoreRoundedProductiveAccessories?reconcileShellWeekDose(capacity.program,legacyExercises,{...options,restoreRoundedProductiveAccessories:true}):{program:capacity.program,changes:[]};
-    const paired=options.restoreRoundedProductiveAccessories?consolidateGeneratedAccessoryPairs(rounded.program,legacyExercises):{program:rounded.program,changes:[]};
+    const paired=options.restoreRoundedProductiveAccessories&&program.nextEngine.cycleTemplate&&['strength_accumulation','intensification','peak'].includes(phaseOf(program))
+        ?consolidateGeneratedAccessoryPairs(rounded.program,legacyExercises):{program:rounded.program,changes:[]};
     const changes = [...result.changes, ...capacity.changes,...rounded.changes,...paired.changes];
     return attachRegionalDose(paired.program, legacyExercises, changes);
 }

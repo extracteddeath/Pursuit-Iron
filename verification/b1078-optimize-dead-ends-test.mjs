@@ -13,6 +13,7 @@ import {config,ids} from './m265-generation-fixture.mjs';
 import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
 import {normalizeRequest,createMusclePrescriptions,focusedDirectWorkPolicyApplies} from '../modules/next-engine/prescription.js';
 import {getNextShellCell} from '../modules/next-engine/shell-projection.js';
+import {consolidateGeneratedAccessoryPairs} from '../modules/next-engine/volume-repair.js';
 
 const weekSets=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
 const distinct=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,s)=>n+new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size,0);
@@ -185,6 +186,32 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
     assert.deepEqual(built.blocks.map(b=>b.config.weeks),[10,5,3]);
     const frozen=JSON.stringify(built);
     const [,strength,peak]=built.blocks;
+    // Weekly totals alone cannot detect a one-set direct exercise.
+    // Deliberately redistribute the verified 3+3 dose to 1+5 on
+    // a saved, engine-owned strength week with a real superset.
+    const uneven=structuredClone(strength);
+    const originalView=captureShellVolumeSnapshot(uneven,1,EXERCISES);
+    const directRows=originalView.sessions.flatMap(day=>day.exercises.filter(e=>
+        (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1));
+    assert.equal(directRows.length,2);
+    assert.ok(directRows.some(e=>e.supersetGroup),'Exercise the real superset path');
+    const receiver=directRows.find(e=>e.supersetGroup),donor=directRows.find(e=>e!==receiver);
+    assert.equal(receiver.sets+donor.sets,6);
+    uneven.nextWeekPrescriptions[receiver.shellKey][1].sets=1;
+    uneven.nextWeekPrescriptions[donor.shellKey][1].sets=5;
+    const unevenFrozen=JSON.stringify(uneven);
+    const repairedPair=consolidateGeneratedAccessoryPairs(uneven,EXERCISES,{strengthDirectOnly:true});
+    assert.equal(JSON.stringify(uneven),unevenFrozen,'Pair repair cannot mutate the source');
+    const repairedView=captureShellVolumeSnapshot(repairedPair.program,1,EXERCISES);
+    const repairedRows=repairedView.sessions.flatMap(day=>day.exercises.filter(e=>
+        (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1));
+    assert.ok(repairedRows.every(e=>e.sets>=2),'Satisfied weekly dose does not excuse single-set triceps');
+    assert.equal(repairedView.muscleLedger.triceps.directSets,6,'Use a dose-neutral trade before adding sets');
+    assert.equal(weekSets(repairedPair.program,1),weekSets(uneven,1));
+    assert.ok(repairedRows.find(e=>e.shellKey===receiver.shellKey)?.supersetGroup,
+        'The retained paired exercise must remain paired');
+    assert.ok(repairedPair.changes.some(c=>c.week===1&&c.reason==='strength_direct_accessory_pair'));
+
     const flatPeak=structuredClone(peak);
     for(const cells of Object.values(flatPeak.nextWeekPrescriptions))
         for(let week=2;week<=flatPeak.config.weeks;week++)
@@ -239,6 +266,7 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
                 // improvement over the former four-set late strength weeks.
                 assert.ok(view.muscleLedger.triceps.directSets>=6,
                     mode+' week '+week+' failed to meet the verified direct triceps preference');
+                assert.ok(tricepsRows.every(e=>e.sets>=2),mode+' week '+week+' contains a fragmented single-set direct triceps exercise');
             }
             weeks.push({week,muscles:Object.fromEntries([...focus,'quads','hamstrings'].map(m=>[m,view.muscleLedger[m]])),
                 days:view.sessions.map(s=>({intent:s.intent,minutes:s.estimatedMinutes,maxMinutes:s.maxMinutes,

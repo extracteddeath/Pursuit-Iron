@@ -267,12 +267,13 @@ export function reviewLegacyOptimizationSettings(source,{cycles=[]}={}){
             const labels=days.map(d=>String(d.label??'').trim().toLowerCase());
             const exact=(values)=>labels.length===values.length&&labels.every((v,i)=>v===values[i]);
             const isULPPL=exact(['upper','lower','push','pull','legs']);
+            const isPPLUL=exact(['push','pull','legs','upper','lower']);
             const isUL=labels.length>=2&&labels.every((v,i)=>v===(i%2?'lower':'upper'));
             const isPPL=labels.length>=3&&labels.every((v,i)=>v===['push','pull','legs'][i%3]);
             const isFull=labels.length>=2&&labels.every(v=>v==='full body'||v==='full-body');
-            if(!isULPPL&&!isUL&&!isPPL&&!isFull)
+            if(!isULPPL&&!isPPLUL&&!isUL&&!isPPL&&!isFull)
                 return {reason:'Confirm the intended split for these custom training days; it cannot be recovered unambiguously.',changes};
-            const split=isULPPL?'ulppl':isUL?'upper_lower':isPPL?'ppl':'full_body';
+            const split=isULPPL?'ulppl':isPPLUL?'pplul':isUL?'upper_lower':isPPL?'ppl':'full_body';
             if(cycleConfigForStandaloneProgram(source).split!==split&& !isFull)
                 return {reason:'The saved split evidence is inconsistent.',changes};
             changes.push({label:'Training split',before:cfg.split??null,after:split});

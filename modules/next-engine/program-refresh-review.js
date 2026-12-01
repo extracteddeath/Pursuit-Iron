@@ -972,10 +972,15 @@ export function stageWorkoutSetReview({source,review,history,issuance,legacyExer
         }
         if(!edits.length)continue;
         const snap=captureShellVolumeSnapshot(candidate,week,legacyExercises);
-        if(!snap||snap.missing||snap.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
-            auditProgram({...source.nextEngine.program,sessions:snap.sessions,events:snap.events,
-                muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
-            refuse('The requested sets do not pass the training or session capacity audit for week '+week+'. Choose fewer sets or edit that week separately.');
+        if(!snap||snap.missing)refuse('Week '+week+' has incomplete exercise prescriptions. Your workout is saved.');
+        const over=snap.sessions.find(s=>s.estimatedMinutes>s.maxMinutes);
+        if(over)refuse('Week '+week+': '+(over.name??'Workout')+' would take '+Math.ceil(over.estimatedMinutes)+' min, above its '+over.maxMinutes+'-minute limit. Adjust the requested sets or review the session length.');
+        const audited=auditProgram({...source.nextEngine.program,sessions:snap.sessions,events:snap.events,
+            muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true});
+        if(audited.result!=='pass'){
+            const finding=audited.findings.find(f=>f.severity==='critical'||f.severity==='major');
+            refuse('Week '+week+': '+(finding?.message??'The requested sets do not pass the training audit.')+' Your workout is saved; review the future set counts.');
+        }
         const comparison=compareProgramRefresh({source,candidate,sourceWeek:week,candidateWeek:week,legacyExercises});
         if(comparison.changes.length!==edits.length||comparison.changes.some(c=>c.kind!=='changed'||
             !edits.some(e=>e.key===c.before.key&&e.slot===c.before.slot)||

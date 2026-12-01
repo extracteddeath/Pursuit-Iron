@@ -182,6 +182,17 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('focused-custom-10-5-3')});
     assert.deepEqual(built.blocks.map(b=>b.config.weeks),[10,5,3]);
     const frozen=JSON.stringify(built);
+    const [,strength,peak]=built.blocks;
+    const flatPeak=structuredClone(peak);
+    for(const cells of Object.values(flatPeak.nextWeekPrescriptions))
+        for(let week=2;week<=flatPeak.config.weeks;week++)
+            cells[week]=structuredClone(cells[1]);
+    const flatSets=weekSets(flatPeak,1);
+    assert.ok(flatSets<weekSets(strength,strength.config.weeks),'Flat-peak fixture already reduces work at entry');
+    assert.deepEqual([2,3].map(week=>weekSets(flatPeak,week)),[flatSets,flatSets]);
+    assert.throws(()=>assertForecastPredecessorContinuity(strength,flatPeak,EXERCISES),
+        error=>error?.code==='NEXT_REFRESH_REVIEW_UNAVAILABLE'&&/does not reduce working sets/.test(error.message),
+        'A decrease at entry cannot substitute for a taper across the peak');
     const report=(block,mode)=>{
         const req=normalizeRequest(block.nextEngine.request);
         assert.equal(req.preferences.preferredPressingExercise,'inc-bb-bench');

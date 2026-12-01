@@ -1383,7 +1383,10 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
         request.schedule.days.every(d=>d.maxMinutes>=60)){
         if(volumes[0]<Math.ceil(priorSets*.4))
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','Peak week 1 is already excessively tapered relative to the preceding strength block.');
-        if(volumes[0]>priorSets||volumes.some((sets,i)=>i>0&&sets>volumes[i-1]))
+        // Integer rounding can hold adjacent weeks level, but a multi-week
+        // taper needs a lower final dose than its own opening week.
+        const workIncreases=volumes[0]>priorSets||volumes.some((sets,i)=>i>0&&sets>volumes[i-1]);
+        if(workIncreases||volumes.at(-1)>=volumes[0])
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The peak does not reduce working sets from the preceding strength block through its final week.');
     }
     return volumes;

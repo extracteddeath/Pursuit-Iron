@@ -4,6 +4,8 @@ import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { savedPrograms, staleCycle } from './m215-cycle-duration-fixture.mjs';
+import { EXERCISES, STORE_VERSION, convertProgramToNextCycleForShell, generateNextProgramForShell } from '../modules/engine-api.js';
+import { config, ids } from './m265-generation-fixture.mjs';
 
 const root = path.resolve(new URL('../', import.meta.url).pathname);
 const importMap = fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/<script type="importmap">[\s\S]*?<\/script>/)?.[0];
@@ -127,4 +129,84 @@ try{
  assert.doesNotMatch(await page.evaluate(()=>document.body.innerText),/10w|6w|6 weeks/);
  assert.deepEqual(errors,[]);
  console.log('PASS M215/M216 phone browser: ten-week cycle duration is consistent; cycle-owned 5/3-week phases display their length; compact stepping, typing, invalid/blank drafts and uncommon custom lengths save/reload correctly at 320–390px.');
+ const program=generateNextProgramForShell({config:{...config,name:'Fixed deload test',weeks:4,deload:true},
+  legacyExercises:EXERCISES,seed:265265,makeId:ids('m215-deload')}).program;
+ const built=convertProgramToNextCycleForShell({program,templateId:'custom',blocks:[{phase:'strength_accumulation',weeks:3}],
+  legacyExercises:EXERCISES,seed:265265,makeId:ids('m215-deload-cycle'),adaptBetweenBlocks:true});
+ const seed={v:STORE_VERSION,savedAt:Date.now(),saved:built.allBlocks,cycles:[built.cycle],history:[],perf:{},drafts:{},tombs:{},
+  seenIntro:999,seenWhatsNew:999,lastBackup:Date.now(),installDismissedAt:Date.now(),
+  pinnedId:program.id,unit:'lb',unitChosen:true,experience:'intermediate',theme:'amethyst'};
+ const app=await browser.newPage();
+ app.on('pageerror',error=>errors.push(error.message));
+ await app.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+ await app.setBypassServiceWorker(true);
+ await app.evaluateOnNewDocument(seed=>{
+  if(!sessionStorage.getItem('m215-deload-seeded')){
+   localStorage.setItem('wpb:v1',JSON.stringify(seed));
+   sessionStorage.setItem('m215-deload-seeded','1');
+  }
+ },seed);
+ const state=()=>app.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+ const dialog='[role="dialog"][aria-label="Remove scheduled deload"]';
+ const click=async(label,scope)=>{
+  const target=await app.waitForFunction((label,scope)=>[...document.querySelectorAll(scope+' button')]
+   .find(button=>!button.disabled&&button.getClientRects().length&&button.textContent.trim()===label),{},label,scope);
+  await target.asElement().click();
+  await target.dispose();
+ };
+ const removal=()=>click('Review deload removal','.wpb-cycle-detail');
+ const openCycle=()=>app.locator('[aria-label="Open active cycle"]').click();
+ await app.goto('http://127.0.0.1:8771/index.html',{waitUntil:'networkidle0'});
+ await openCycle();
+ await removal();
+ assert.match(await app.$eval(dialog,el=>el.innerText),/week 5.*5 to 4 weeks/s);
+ assert.match(await app.$eval(dialog,el=>el.innerText),/one week earlier/);
+ const prior=await state();
+ await click('Keep deload',dialog);
+ assert.deepEqual((await state()).saved,prior.saved);
+ await removal();
+ await app.evaluate(programId=>{
+  const write=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(key,value){
+   if(key==='wpb:v1'&&JSON.parse(value).saved?.some(p=>p.id===programId&&p.config.deload===false)){
+    Storage.prototype.setItem=write;
+    throw new DOMException('Test rejected write','QuotaExceededError');
+   }
+   return write.call(this,key,value);
+  };
+ },program.id);
+ await click('Remove deload',dialog);
+ await app.waitForSelector(dialog+' [role="alert"]',{visible:true});
+ assert.deepEqual((await state()).saved,prior.saved);
+ assert.deepEqual((await state()).cycles,prior.cycles);
+ await click('Remove deload',dialog);
+ await app.waitForSelector(dialog,{hidden:true});
+ const removed=await state();
+ const current=removed.saved.find(p=>p.id===program.id);
+ assert.equal(current.config.deload,false);
+ assert.equal(removed.cycles[0].blockMeta[0].deload,false);
+ assert.match(await app.$eval('.wpb-cycle-schedule',el=>el.innerText),/7 weeks of training/);
+ assert.deepEqual(removed.history,prior.history);
+ assert.deepEqual(removed.saved.filter(p=>p.id!==program.id),prior.saved.filter(p=>p.id!==program.id));
+ assert.deepEqual(current.nextWeekPrescriptions,Object.fromEntries(Object.entries(program.nextWeekPrescriptions)
+  .map(([key,weeks])=>[key,Object.fromEntries(Object.entries(weeks).filter(([week])=>week!=='5'))])));
+ await app.reload({waitUntil:'networkidle0'});
+ assert.deepEqual((await state()).saved,removed.saved);
+ await openCycle();
+ await app.locator('.wpb-cycle-block-row[data-state="active"]').click();
+ await app.locator('button[title="Program details"]').click();
+ await app.locator('[data-restore-program-layout="0"]').click();
+ await app.locator('[data-apply-program-review]').click();
+ await app.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p=>p.id===id)?.config.deload===true,{},program.id);
+ const restored=await state();
+ assert.deepEqual(restored.cycles[0],prior.cycles[0]);
+ assert.deepEqual(restored.history,prior.history);
+ assert.deepEqual(restored.saved.find(p=>p.id===program.id).nextWeekPrescriptions,program.nextWeekPrescriptions);
+ await app.waitForSelector('[data-program-review]',{hidden:true});
+ await app.locator('button[title="Program details"]').click();
+ await click('Review deload removal','body');
+ await click('Keep deload',dialog);
+ assert.deepEqual((await state()).saved,restored.saved);
+ assert.deepEqual(errors,[]);
+ console.log('PASS phone browser scheduled deload cancellation, save failure/retry, reload, and protected cycle undo');
 }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

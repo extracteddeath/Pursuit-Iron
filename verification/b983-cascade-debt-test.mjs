@@ -7,6 +7,7 @@ import fs from 'node:fs';
 // intentionally independent of a chosen theme and of the DOM fixture.
 const css=fs.readFileSync('app.css','utf8');
 const app=fs.readFileSync('modules/App.js','utf8');
+const volumePresentation=fs.readFileSync('modules/program-volume-surfaces.js','utf8');
 const exact=(regexp,label)=>assert.equal((css.match(regexp)||[]).length,1,label);
 for(const name of ['quiet','raised','hero','selected','edge','accent-stroke'])
   exact(new RegExp('--pi-r11-'+name+'\\s*:', 'g'),'One canonical tonal role: '+name);
@@ -161,9 +162,10 @@ for(const [role,count,old] of b1005Roles){
 const b1006Roles=[["wpb-quiet-faint",3,"style: { background: \"none\", border: \"none\", color: C.faint, cursor: \"pointer\", padding: 2 }"],["wpb-quiet-back",2,"style: { background: \"none\", border: \"none\", color: C.text, cursor: \"pointer\", padding: 4 }"],["wpb-compare-panel",2,"style: { background: C.card, borderRadius: 16, padding: \"4px 15px 13px\", marginBottom: 16 }"],["wpb-compact-card",3,"style: { padding: \"10px 12px\", borderRadius: 12, background: C.card }"],["wpb-compare-cue",2,"style: { background: C.card, borderRadius: 12, padding: \"11px 13px\" }"],["wpb-split-choices",2,"style: { display: \"flex\", background: C.card, borderRadius: 12, padding: 2 }"],["wpb-review-inset",2,"style: { marginBottom: 12, background: C.bg2, borderRadius: 12, padding: \"12px 13px\" }"],["wpb-type-micro-faint",8,"style: { fontSize: 11, color: C.faint, fontWeight: 600 }"]];
 for(const [role,count,old] of b1006Roles){
   assert.ok(css.includes('.'+role),'B1006 owner missing: '+role);
-  assert.equal((app.match(new RegExp('\\b'+role+'\\b','g'))||[]).length,count,
+  const source=role==='wpb-review-inset'?app+'\n'+volumePresentation:app;
+  assert.equal((source.match(new RegExp('\\b'+role+'\\b','g'))||[]).length,count,
     'B1006 role use count: '+role);
-  assert.ok(!app.includes(old),'B1006 retired presentation restored: '+role);
+  assert.ok(!source.includes(old),'B1006 retired presentation restored: '+role);
 }
 assert.ok(css.includes('.wpb-review-inset{margin-bottom:12px;background:var(--wpb-theme-bg-tint)'),
   'B1006 inset surface must use the exact mapped theme token');
@@ -350,9 +352,11 @@ const b1009Contract=[
 ];
 assert.ok((app.match(/style: \{/g)||[]).length<=874,'B1009 never restores retired inline text paint');
 for(const [role,count,retired] of b1009Contract){
-  const matches=app.match(new RegExp('(?:^|[\\s"])'+role+'(?=[\\s"])','g'))||[];
+  // Count the extracted card in its actual presentation owner, without relaxing any role count.
+  const source=app+'\n'+volumePresentation.slice(volumePresentation.indexOf('export function ProgramVolumeCard('));
+  const matches=source.match(new RegExp('(?:^|[\\s"])'+role+'(?=[\\s"])','g'))||[];
   assert.equal(matches.length,count,'B1009 shared presentation count for '+role);
-  assert.ok(!app.includes(retired),'B1009 fixed inline typography must stay retired: '+role);
+  assert.ok(!source.includes(retired),'B1009 fixed inline typography must stay retired: '+role);
   assert.ok(css.includes('.'+role),'B1009 CSS role missing: '+role);
 }
 assert.equal((b1009SharedRules.match(/!important/g)||[]).length,0,

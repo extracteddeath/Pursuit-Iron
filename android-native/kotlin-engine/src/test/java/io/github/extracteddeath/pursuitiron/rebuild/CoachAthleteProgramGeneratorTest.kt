@@ -336,6 +336,49 @@ class CoachAthleteProgramGeneratorTest {
         assertNotNull(generated.candidate)
     }
 
+    @Test fun fixedHybridOrderCannotBeSilentlyRearranged() {
+        val s=setup(ComposerSplit.ULPPL,setOf(0,1,2,4,5))
+        val original=request(s=s)
+        val orders=listOf(
+            listOf(ComposerFocus.UPPER,ComposerFocus.LOWER,ComposerFocus.PUSH,
+                ComposerFocus.PULL,ComposerFocus.LEGS),
+            listOf(ComposerFocus.PUSH,ComposerFocus.PULL,ComposerFocus.LEGS,
+                ComposerFocus.UPPER,ComposerFocus.LOWER))
+        for(order in orders) {
+            val reviewed=CoachAthleteProgramGenerator.generate(
+                original.copy(fixedFocusOrder=order))
+            assertNotEquals(AthleteGenerationStatus.INPUTS_UNRESOLVED,reviewed.status)
+            // An infeasible fixed calendar is a refusal, not authority to
+            // return another layout. Every emitted review must preserve it.
+            if(reviewed.focusByWeekday.isNotEmpty()) {
+                assertEquals(listOf(0,1,2,4,5),reviewed.focusByWeekday.keys.toList())
+                assertEquals(order,reviewed.focusByWeekday.values.toList())
+                assertNotNull(reviewed.candidate)
+            } else {
+                assertEquals(AthleteGenerationStatus.PLACEMENTS_UNRESOLVED,reviewed.status)
+                assertNull(reviewed.candidate)
+                assertTrue(reviewed.issues.any {
+                    it.kind==AthleteGenerationIssueKind.SCHEDULE_CONFLICT
+                })
+            }
+            assertFalse(reviewed.mayIssueWorkout)
+        }
+        val wrong=listOf(
+            emptyList(),orders.first().dropLast(1),
+            orders.first().dropLast(1)+ComposerFocus.UPPER)
+        for(order in wrong) {
+            val refused=CoachAthleteProgramGenerator.generate(
+                original.copy(fixedFocusOrder=order))
+            assertEquals(AthleteGenerationStatus.INPUTS_UNRESOLVED,refused.status)
+            assertTrue(refused.issues.any {it.field=="fixedFocusOrder"})
+            assertNull(refused.candidate)
+            assertEquals(0,refused.search.draftsAudited)
+        }
+        val adaptive=CoachAthleteProgramGenerator.generate(original)
+        assertEquals(5,adaptive.focusByWeekday.size)
+        assertNull(original.fixedFocusOrder)
+    }
+
     @Test fun PPLFourDaysRequiresExtraFocusButSixDaysDoesNot() {
         val four=setup(ComposerSplit.PUSH_PULL_LEGS,setOf(0,1,3,5))
         val unresolved=CoachAthleteProgramGenerator.generate(request(s=four))

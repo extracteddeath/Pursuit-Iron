@@ -12,6 +12,7 @@ import {cycleProgrammingReviewAvailable,programmingReviewLibrary} from '../modul
 import {config,ids} from './m265-generation-fixture.mjs';
 import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
 import {normalizeRequest,createMusclePrescriptions,focusedDirectWorkPolicyApplies} from '../modules/next-engine/prescription.js';
+import {getNextShellCell} from '../modules/next-engine/shell-projection.js';
 
 const weekSets=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
 const distinct=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,s)=>n+new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size,0);
@@ -227,7 +228,17 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
                     return {day:s.day,intent:s.intent,minimum,minutes:s.estimatedMinutes,
                         gap:Math.max(0,minimum-s.estimatedMinutes)};
                 });
-                console.log('FOCUSED_STRENGTH_WEEK_GAPS '+JSON.stringify({mode,week,dose,sessionGaps}));
+                const tricepsRows=view.sessions.flatMap(s=>s.exercises.filter(e=>
+                    (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1)
+                    .map(e=>({day:s.day,intent:s.intent,id:e.exerciseId,sets:e.sets,
+                        cap:e.workingSetCap??null,paired:!!e.supersetGroup,technique:!!e.advancedTechnique,
+                        setsOwner:getNextShellCell(block,block.days.find(d=>d.id===s.shellDayId),e.shellSlot,week)?.ownership?.sets})));
+                console.log('FOCUSED_STRENGTH_WEEK_GAPS '+JSON.stringify({mode,week,dose,sessionGaps,tricepsRows}));
+                // This well-equipped, non-minimalist fixture has two
+                // established triceps slots and ample time. Require an actual
+                // improvement over the former four-set late strength weeks.
+                assert.ok(view.muscleLedger.triceps.directSets>=5,
+                    mode+' week '+week+' failed to improve the known direct triceps deficit');
             }
             weeks.push({week,muscles:Object.fromEntries([...focus,'quads','hamstrings'].map(m=>[m,view.muscleLedger[m]])),
                 days:view.sessions.map(s=>({intent:s.intent,minutes:s.estimatedMinutes,maxMinutes:s.maxMinutes,

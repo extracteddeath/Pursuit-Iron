@@ -975,10 +975,12 @@ export function stageWorkoutSetReview({source,review,history,issuance,legacyExer
         if(!snap||snap.missing)refuse('Week '+week+' has incomplete exercise prescriptions. Your workout is saved.');
         const over=snap.sessions.find(s=>s.estimatedMinutes>s.maxMinutes);
         if(over)refuse('Week '+week+': '+(over.name??'Workout')+' would take '+Math.ceil(over.estimatedMinutes)+' min, above its '+over.maxMinutes+'-minute limit. Adjust the requested sets or review the session length.');
-        const audited=auditProgram({...source.nextEngine.program,sessions:snap.sessions,events:snap.events,
-            muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true});
-        if(audited.result!=='pass'){
-            const finding=audited.findings.find(f=>f.severity==='critical'||f.severity==='major');
+        // Use the same verified authored-finisher and immutable-issued-session
+        // audit authority as Optimize. All critical and unissued blocking
+        // findings remain authoritative, including new dose/time violations.
+        const blocking=refreshWeekBlocking(source,candidate,snap,request,week,issuance,legacyExercises);
+        if(blocking.length){
+            const finding=blocking[0];
             refuse('Week '+week+': '+(finding?.message??'The requested sets do not pass the training audit.')+' Your workout is saved; review the future set counts.');
         }
         const comparison=compareProgramRefresh({source,candidate,sourceWeek:week,candidateWeek:week,legacyExercises});

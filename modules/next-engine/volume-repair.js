@@ -944,10 +944,11 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             let accepted = null;
             const priorityWeight = priority => ({primary:3,specialization:2.6,high:1.9,normal:1,maintenance:.12}[priority] ?? 1);
             const gain = (before, after, target) => Math.max(0, Math.min(after,target)-Math.min(before,target));
+            const parentDayByRow=new Map(before.sessions.flatMap(s=>s.exercises.map(e=>[e,s.shellDayId])));
             const slots = before.sessions.flatMap(s => s.exercises)
                 .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
                     && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user'
-                    && (directOnly || !restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(e.shellDayId))
+                    && (directOnly || !restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(parentDayByRow.get(e)))
                     && (!directOnly||directEligible(e))
                     && (!fragmentationOnly || directOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e))
                         && !e.advancedTechnique && !e.supersetGroup

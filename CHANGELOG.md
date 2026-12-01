@@ -1,3 +1,8 @@
+## Build 1091 — Strength continuity and authored split recovery
+
+- Use the actual parent workout identity when evaluating productive strength carryover on underfilled days.
+- Recognize explicitly authored PPLUL ordering during legacy recovery and standalone cycle conversion while retaining existing history, capacity and recovery protections.
+
 ## Build 1090 — Productive strength accessory distribution and duration transparency
 
 - Extend audited same-muscle strength accessory pairing to shorter and capacity-relaxed sessions without increasing their weekly workload.

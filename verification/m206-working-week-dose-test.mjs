@@ -4,7 +4,7 @@ import { EXERCISES, computeCell, plannedWeek, weeklyVolume } from '../modules/en
 
 import { generateNextProgramForShell, nextProgramToShellProgram, getNextShellCell, markUserPrescriptionOverride } from '../modules/next-engine/app-shell-adapter.js';
 import { generateNextCycleForShell, convertProgramToNextCycleForShell } from '../modules/next-engine/cycle-runtime-adapter.js';
-import { auditShellVolume, captureShellVolumeSnapshot, reconcileShellWeekDose, repairShellVolume, enforceShellWeekCapacity } from '../modules/next-engine/volume-repair.js';
+import { auditShellVolume, captureShellVolumeSnapshot, reconcileShellWeekDose, repairShellVolume, enforceShellWeekCapacity, consolidateGeneratedAccessoryPairs } from '../modules/next-engine/volume-repair.js';
 import { createMusclePrescriptions, normalizeRequest } from '../modules/next-engine/prescription.js';
 import { publicMevContractApplies, PUBLIC_REGION_MUSCLE } from '../modules/next-engine/public-mev.js';
 import { prescriptionForSimulationWeek } from '../modules/next-engine/simulation.js';
@@ -47,7 +47,14 @@ for (const fixture of fixtures) {
     assert.deepEqual(after.issues, [], fixture.label + ': retain actual regional floors and ceilings');
     assertClock(after);
     assert.deepEqual(repaired.after.issues, [], fixture.label + ': the direct transaction must match generation');
-    assert.deepEqual(repaired.program.nextWeekPrescriptions, built.program.nextWeekPrescriptions);
+    // The regional-floor transaction is intentionally separate from the
+    // fresh, unissued strength-only accessory allocation pass. Replay both
+    // authorities and require exact parity, without relaxing the floor test.
+    const paired=consolidateGeneratedAccessoryPairs(repaired.program,EXERCISES,{strengthDirectOnly:true});
+    assertOnlySetChanges(raw,paired.program);
+    assert.deepEqual(paired.program.nextWeekPrescriptions,built.program.nextWeekPrescriptions);
+    assert.equal(consolidateGeneratedAccessoryPairs(paired.program,EXERCISES,{strengthDirectOnly:true}).changes.length,0,
+        'The strength direct-pair pass is idempotent');
     const rerun = reconcileShellWeekDose(repaired.program, EXERCISES);
     assert.equal(rerun.changed, false, 'repair is idempotent');
     const savedFix = repairShellVolume(raw, EXERCISES);

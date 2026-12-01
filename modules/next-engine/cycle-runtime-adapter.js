@@ -1595,10 +1595,10 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
             const removable=rows.filter(x=>{
                 const prior=old.sessions.find(s=>s.day===x.s.day),day=current.days.find(d=>d.id===x.s.shellDayId);
                 const priorRow=prior.exercises.find(e=>e.exerciseId===x.e.exerciseId);
-                // Week-local rosters still use the shared superset slots.
-                // Removing a trailing exercise can leave every pair intact.
+                // Unpaired removals can keep shared slots if they shift no
+                // pair. A paired removal needs an explicit week layout.
                 const shiftsSuperset=x.s.exercises.some(row=>row.supersetGroup&&row.shellSlot>=x.e.shellSlot);
-                return !shiftsSuperset&&!priorRow?.supersetGroup&&
+                return (!shiftsSuperset||x.e.supersetGroup)&&!priorRow?.supersetGroup&&
                     !hasPositional(current,day.id)&&!hasPositional(source,prior.shellDayId)&&
                     x.e.sets===1&&x.s.exercises.length>Math.max(4,Math.ceil(prior.exercises.length/2))&&
                     x.e.shellSlot>(day.primaryIndex??0)&&(!priorRow||!retained.has(JSON.stringify([prior.shellDayId,priorRow.shellId])));
@@ -1608,6 +1608,9 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
                 if(!fragmented&&!isFocusedSingle(a)&&!isFocusedSingle(b))continue;
                 if(a===b||a.e.role!==b.e.role||b.e.sets>=Math.min(3,b.e.workingSetCap??3)||a.def.flags.compound!==b.def.flags.compound)continue;
                 const exact=equivalent(a.def,b.def);
+                // Only merge a focused single into established work with
+                // identical muscle credits when retiring its existing pair.
+                if(a.e.supersetGroup&&(!exact||!isFocusedSingle(a)||b.e.sets<2))continue;
                 if(!exact&&!primary(a.def).some(m=>primary(b.def).includes(m)))continue;
                 pairs.push({a,b,score:(b.e.sets===1?100:0)+(exact?20:0)+(a.s===b.s?5:0)});
             }
@@ -1616,13 +1619,21 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
             for(const {a,b} of pairs.slice(0,24)){
                 const cells={...current.nextWeekPrescriptions};
                 const remaining=a.s.exercises.filter(e=>e!==a.e);
+                const supersetLinks=remaining.flatMap((e,slot)=>
+                    e.supersetGroup&&e.supersetGroup===remaining[slot+1]?.supersetGroup?[slot]:[]);
+                const explicitLinks=!!a.e.supersetGroup||Array.isArray(cells[a.s.shellDayId+':0']?.[week]?.supersetLinks);
                 for(const [slot,e] of remaining.entries()){
                     const prior=current.nextWeekPrescriptions[e.shellKey]?.[week];
                     if(!prior)throw new Error('Missing generated week prescription');
                     const raw={...prior,sets:e.sets+(e===b.e?1:0),
                         rosterIdentity:{schemaVersion:1,legacyId:e.shellId,exerciseId:e.exerciseId}};
-                    if(slot===0)raw.rosterLength=remaining.length;
-                    else delete raw.rosterLength;
+                    if(slot===0){
+                        raw.rosterLength=remaining.length;
+                        if(explicitLinks)raw.supersetLinks=supersetLinks;
+                    }else{
+                        delete raw.rosterLength;
+                        delete raw.supersetLinks;
+                    }
                     const key=a.s.shellDayId+':'+slot;
                     cells[key]={...cells[key],[week]:raw};
                 }

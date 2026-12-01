@@ -5,7 +5,7 @@
 // 2. Completed training (done cycles, finished standalone programs) never keeps
 //    the cycle action or the Home upgrade banner armed.
 import assert from 'node:assert/strict';
-import {generateNextCycleForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
+import {generateNextCycleForShell,EXERCISES,EXERCISE_MAP,captureShellVolumeSnapshot} from '../modules/engine-api.js';
 import {generateForecastRefreshForShell,assertForecastPredecessorContinuity} from '../modules/next-engine/cycle-runtime-adapter.js';
 import {reviewCompatibleProgramOptimization} from '../modules/next-engine/program-refresh-review.js';
 import {cycleProgrammingReviewAvailable,programmingReviewLibrary} from '../modules/program-review.js';
@@ -217,6 +217,19 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
     const readWeek=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES);
     const rows=(p,w)=>readWeek(p,w).sessions
         .map(day=>day.exercises.map(e=>[e.exerciseId,e.sets,e.role,e.supersetGroup]));
+    const supersets=(p,week)=>readWeek(p,week).sessions.flatMap(day=>day.exercises.flatMap((e,i)=>{
+        const next=day.exercises[i+1];
+        return e.supersetGroup&&e.supersetGroup===next?.supersetGroup?[[day.shellDayId,e.exerciseId,next.exerciseId]]:[];
+    }));
+    const checkSupersets=(p,changes)=>{
+        const opening=supersets(p,1);
+        assert.ok(opening.length,'Exercise the enabled-superset path');
+        for(let week=2;week<=3;week++){
+            const retained=opening.filter(([day,...pair])=>!changes.some(change=>
+                change.week===week&&change.removedDay===day&&pair.includes(change.removed)));
+            assert.deepEqual(supersets(p,week),retained,'Only a pair containing a removed exercise may be retired');
+        }
+    };
     let prior=built.blocks[0];
     report(prior,'fresh');
     for(const source of built.blocks.slice(1)){
@@ -227,10 +240,7 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],issuance,legacyExercises:EXERCISES});
         assertForecastPredecessorContinuity(prior,staged,EXERCISES);
         if(source===peak){
-            const supersets=week=>readWeek(staged,week).sessions.map(day=>
-                day.exercises.filter(e=>e.supersetGroup).map(e=>[e.exerciseId,e.supersetGroup]));
-            const openingGroups=supersets(1);
-            assert.ok(openingGroups.some(group=>group.length>0),'Exercise the default enabled-superset path');
+            checkSupersets(staged,candidate.nextEngine.executablePeakAccessoryConsolidation);
             const singleRows=week=>readWeek(staged,week).sessions.flatMap(day=>day.exercises)
                 .filter(e=>e.sets===1&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)).length;
             assert.ok(singleRows(2)<10&&singleRows(3)<12,'Reduce later peak fragmentation on the audited ULPPL cycle');
@@ -238,7 +248,6 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
                 'Consolidation preserves the audited taper totals');
             const restored=JSON.parse(JSON.stringify(staged));
             for(let week=1;week<=3;week++){
-                assert.deepEqual(supersets(week),openingGroups,'Week-local roster changes preserve the exercise pairs and their slots');
                 assert.deepEqual(rows(staged,week),rows(candidate,week),'Staging retains the reviewed executable roster');
                 assert.deepEqual(rows(restored,week),rows(staged,week),'Cold projection retains the reviewed roster and set counts');
             }
@@ -250,17 +259,17 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
 
     const unpaired=generateNextCycleForShell({...cycleOptions,seed:7012,config:{...cfg,noSupersets:true},
         makeId:ids('focused-unpaired-10-5-3')});
-    const unpairedIssuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:unpaired.cycle,futurePreview:true};
-    const stage=(source,predecessor)=>{
+    const stage=(source,predecessor,cycle)=>{
         const candidate=generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:predecessor,
-            legacyExercises:EXERCISES,seed:source.seed,makeId:ids('unpaired-'+source.id)}).program;
+            legacyExercises:EXERCISES,seed:source.seed,makeId:ids('peak-'+source.id)}).program;
+        const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle,futurePreview:true};
         const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],
-            issuance:unpairedIssuance,legacyExercises:EXERCISES});
+            issuance,legacyExercises:EXERCISES});
         assertForecastPredecessorContinuity(predecessor,staged,EXERCISES);
         return {candidate,staged};
     };
     const [base,unpairedStrength,unpairedPeak]=unpaired.blocks;
-    const {candidate,staged}=stage(unpairedPeak,stage(unpairedStrength,base).staged);
+    const {candidate,staged}=stage(unpairedPeak,stage(unpairedStrength,base,unpaired.cycle).staged,unpaired.cycle);
     const changes=candidate.nextEngine.executablePeakAccessoryConsolidation??[];
     assert.ok(changes.some(change=>change.week===2&&change.after<change.before),'A later week should consolidate accessories');
     assert.ok(changes.every(change=>change.week>1),'The opening taper week must retain its prescription');
@@ -268,6 +277,20 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
     for(let week=1;week<=3;week++){
         assert.deepEqual(rows(staged,week),rows(candidate,week),'Staging must retain the reviewed executable roster');
         assert.deepEqual(rows(restored,week),rows(staged,week),'Cold reads must retain week-local identities and sets');
+    }
+    for(const [session,expectedSets] of [['s60',37],['s120',50]]){
+        const {cycle,blocks:[entry,strength,peak]}=generateNextCycleForShell({...cycleOptions,seed:7010,
+            config:{...cfg,session},makeId:ids('triceps-peak-'+session)});
+        const {candidate,staged}=stage(peak,stage(strength,entry,cycle).staged,cycle);
+        const final=readWeek(staged,3);
+        const triceps=final.sessions.flatMap(day=>day.exercises.filter(e=>
+            (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1));
+        assert.deepEqual(triceps.map(e=>e.sets),[3],'Consolidate the final-week pressdown into the existing extension');
+        assert.equal(final.muscleLedger.triceps.directSets,3);
+        assert.equal(weekSets(staged,3),expectedSets);
+        checkSupersets(staged,candidate.nextEngine.executablePeakAccessoryConsolidation);
+        const cold=JSON.parse(JSON.stringify(staged));
+        assert.deepEqual(rows(cold,3),rows(candidate,3),'Cold reload preserves the week-local exercise pairs');
     }
 }
 console.log('PASS focused 10/5/3 custom cycle preserves pressing, explicit strength choices and exact executable weeks');

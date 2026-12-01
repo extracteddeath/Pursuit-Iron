@@ -1,7 +1,7 @@
 // Read-only presentation of audited cycle/program data. Never issues a workout
 // or rewrites an authored program, active cycle, or training history.
 import { captureShellVolumeSnapshot } from './volume-repair.js';
-import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, resolveNextShellExerciseId, shellDayForWeek, weekRosterSlotCount } from './shell-projection.js';
+import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, resolveNextShellExerciseId, shellDayForWeek, shellSupersetLinked, weekRosterSlotCount } from './shell-projection.js';
 import { effectiveRefreshRequest, generateNextProgramForShell, muscleId } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
@@ -59,7 +59,7 @@ function reviewWeek(program, week, legacyExercises) {
             if (!cell || cell.missing) refuse('A training prescription is missing or invalid.');
             return { key: JSON.stringify([s.day, ex.exerciseId, count]), exerciseId: ex.exerciseId,
                 shellDayId: day.id, slot: ex.shellSlot, legacyId:ex.shellId, role: cell.role, effortProfile: cell.effortProfile ?? null,
-                rawTechnique: cell.tech ?? null,
+                rawTechnique: cell.tech ?? null, linked: shellSupersetLinked(program, day, ex.shellSlot, week),
                 name: ex.name, sets: ex.sets, reps: ex.prescription.reps, rir: ex.prescription.rir,
                 restSeconds: ex.prescription.restSeconds, progressionStyle: ex.progressionStyle ?? null,
                 technique: ex.advancedTechnique?.type ?? null,
@@ -81,7 +81,7 @@ export function compareProgramRefresh({ source, candidate, sourceWeek, candidate
     const after = reviewWeek(candidate, candidateWeek, legacyExercises);
     const old = new Map(before.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
     const next = new Map(after.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
-    const fields = ['slot','legacyId','sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile'];
+    const fields = ['slot','legacyId','sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile','linked'];
     const changes = [];
     for (const [key, ex] of old) {
         const newer = next.get(key);
@@ -1052,7 +1052,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
     // Treat any canonical identity or ordering change as a roster change too.
     const roster = p => ({days:p.days.map(d=>[d.id,d.type,d.focus,d.primaryIndex,d.exercises]),
         canonical:Array.from({length:lastWorkWeek(p)-review.firstWeek+1},(_,i)=>
-            reviewWeek(p,review.firstWeek+i,legacyExercises).sessions.map(d=>d.exercises.map(e=>[e.slot,e.legacyId,e.exerciseId])))});
+            reviewWeek(p,review.firstWeek+i,legacyExercises).sessions.map(d=>d.exercises.map(e=>[e.slot,e.legacyId,e.exerciseId,e.linked])))});
     const rosterChanged=!same(roster(source),roster(candidate)) ||
         !same(source.ss ?? {},candidate.ss ?? {}) ||
         !same(source.pairs ?? {},candidate.pairs ?? {}) ||

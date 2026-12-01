@@ -7,6 +7,8 @@
 // engine built the original, so a code stays readable across releases.
 import { EX_BY_ID, EQUIPMENT, ENGINE_V, daysInWeek, weeksOf, sessionPrescriptionRows, markUserPrescriptionOverride, uid } from './engine-api.js';
 
+import { shellSupersetLinked } from './next-engine/shell-projection.js';
+
 const PREFIX = 'PI2-';
 const MAX_DAYS = 14, MAX_SLOTS = 30;
 
@@ -48,7 +50,7 @@ export async function encodeShareCode(program, weekIndex = 1, { compress = canCo
             if (!known) skipped++;
             return known;
         }).slice(0, MAX_SLOTS);
-        const linked = rows.map(row => !!program.ss?.[`${day.id}:${row.slot}`]);
+        const linked = rows.map((row, i) => rows[i + 1]?.slot === row.slot + 1 && shellSupersetLinked(program, day, row.slot, week));
         return [String(day.label || 'Day').slice(0, 40), rows.map((row, i) => {
             const c = row.cell, rest = Number(c.rest);
             const slot = [row.id, Number(c.sets) || 1, String(c.range || c.reps || ''), c.rir == null ? '' : String(c.rir)];

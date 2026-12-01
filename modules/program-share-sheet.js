@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Check, Copy, Layers } from 'lucide-react';
 import { UiAction } from './ui-primitives.js';
 import { UiSheet } from './ui-sheet.js';
+import { shellSupersetLinked } from './next-engine/shell-projection.js';
 import { SPLITS, weeksOf, daysInWeek, sessionPrescriptionRows, effortLabel,
     percentagePlanFor, gallerySubmission, galleryIssueBody } from './engine-api.js';
 
@@ -22,8 +23,8 @@ export function programToText(program, loadMode = 'rir', unit = 'kg', weekIndex 
         const rows = sessionPrescriptionRows(program, day, weekIndex);
         if (!rows.length) lines.push('  No executable exercises in this week.');
         for (const { ex, slot, cell } of rows) {
-            const grouped = !cfg.noSupersets && (program.ss?.[`${day.id}:${slot}`]
-                || (slot > 0 && program.ss?.[`${day.id}:${slot - 1}`]));
+            const grouped = (shellSupersetLinked(program, day, slot, weekIndex)
+                || shellSupersetLinked(program, day, slot - 1, weekIndex));
             const effort = cell.rir != null ? ` @ ${effortLabel(cell.rir, loadMode)}` : '';
             lines.push(`${grouped ? '   ↳' : `  ${slot + 1}.`} ${ex.name} — ${cell.sets} × ${cell.range}${effort}`);
             const percentage = percentagePlanFor(program, day, ex, slot, weekIndex, unit, history);

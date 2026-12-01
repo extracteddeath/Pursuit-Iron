@@ -1,6 +1,6 @@
 import { createExerciseMap } from './exercise-db.js';
 import { progressionInstruction } from './progression-style.js';
-import { hasExplicitWeekRoster, shellDayForWeek, getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
+import { hasExplicitWeekRoster, shellDayForWeek, shellSupersetLinked, getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
 import { advancedTechniqueFromCell } from './workout-runtime.js';
 import { normalizeRequest, createMusclePrescriptions, focusedDirectWorkPolicyApplies, strengthContinuityDose } from './prescription.js';
 import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicRegionMinimum, publicMevInternalSafetyCeiling, publicRegionContribution, publicMevLedger, strengthRegionalCarryoverTarget } from './public-mev.js';
@@ -77,7 +77,7 @@ function projectShellSession(program, day, di, week, context) {
             shellKey: key, shellId: id, shellSlot: slot };
     }).filter(Boolean);
     for (let slot = 0; slot < exercises.length - 1; slot++) {
-        if (!program.config?.noSupersets && program.ss?.[keyOf(day, slot)] && !exercises[slot].supersetGroup && !exercises[slot + 1].supersetGroup) {
+        if (shellSupersetLinked(program,day,slot,week) && !exercises[slot].supersetGroup && !exercises[slot + 1].supersetGroup) {
             exercises[slot].supersetGroup = `${day.id}:pair:${slot}`;
             exercises[slot + 1].supersetGroup = `${day.id}:pair:${slot}`;
         }

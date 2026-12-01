@@ -1,5 +1,5 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds, repeatCycleOptions } from './engine-api.js';
-import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription, resolveLegacyExerciseByIdentity } from './next-engine/shell-projection.js';
+import { shellDayForWeek, shellSupersetLinked, resolveNextShellExerciseId, snapshotNextShellPrescription, resolveLegacyExerciseByIdentity } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
 import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor, auditLegacyPartialWeek, legacyLocalQualityCodes, legacyMigrationRevisionFor, restoreAuthoredAccessoryDose } from './next-engine/program-refresh-review.js';
 import { nextSessionCursor, cycleConfigForStandaloneProgram } from './training-domain/programs.js';
@@ -77,7 +77,7 @@ const cellText = (program, day, slot, week) => {
         + (cell.rest != null ? ` · ${cell.rest}s rest` : '')
         + (cell.tech ? ` · ${cell.tech}` : '')
         + (style ? ` · ${PROG_STYLES[style] || style}` : '')
-        + (program.ss?.[`${day.id}:${slot}`] && !program.config?.noSupersets ? ' · superset' : '')
+        + (shellSupersetLinked(program, day, slot, week) ? ' · superset' : '')
         + (program.rounds?.[`${day.id}:${slot}`] ? ` · ${program.rounds[`${day.id}:${slot}`]} rounds` : '');
 };
 const runs = values => {

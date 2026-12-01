@@ -49,6 +49,8 @@ export function RemainingRefreshDetails({refresh}) {
             ...week.changes.map((change,i)=>_jsxs("article",{className:"wpb-program-review-row",children:[
                 _jsx("strong",{children:(change.after??change.before).name}),
                 change.changedFields?.includes('slot')&&_jsx("p",{className:"wpb-type-support-muted",children:`Exercise order: ${change.before.slot+1} → ${change.after.slot+1}`}),
+                change.changedFields?.includes('linked')&&_jsx("p",{className:"wpb-type-support-muted",
+                    children:change.after.linked?"Superset with the next exercise":"Superset link removed"}),
                 _jsx("small",{children:`${change.kind==='added'?'Added':change.kind==='removed'?'Removed':'Updated'} · ${[...week.after.sessions,...week.before.sessions].find(d=>d.exercises.some(e=>e.key===(change.after??change.before).key))?.label??'Training day'}`}),
                 _jsx("div",{className:"wpb-program-review-columns",children:[
                     _jsxs("div",{children:[_jsx("h4",{children:"Before"}),_jsx("p",{children:value(change.before)})]}),

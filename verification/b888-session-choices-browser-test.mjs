@@ -361,6 +361,7 @@ try {
   try{expected=stageWorkoutSetReview(input);}catch(error){reason=error.message;}
   if(reason){
    assert.match(reason,/Week 10:/,'exact pair must reach a real executable-week audit');
+   assert.doesNotMatch(reason,/Hammer Curl and Reverse EZ-Bar Curl/,'verified authored finisher must not block an unrelated set-only update');
    await button.click();await phone.waitForSelector('.wpb-session-dialog [role="alert"]');
    assert.equal(await phone.$eval('.wpb-session-dialog [role="alert"]',n=>n.textContent),reason);
    assert.deepEqual((await read()).saved,before.saved);

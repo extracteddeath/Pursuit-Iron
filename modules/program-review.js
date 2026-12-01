@@ -1,7 +1,7 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds, repeatCycleOptions } from './engine-api.js';
 import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription, resolveLegacyExerciseByIdentity } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
-import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor, auditLegacyPartialWeek, legacyLocalQualityCodes, legacyMigrationRevisionFor } from './next-engine/program-refresh-review.js';
+import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor, auditLegacyPartialWeek, legacyLocalQualityCodes, legacyMigrationRevisionFor, restoreAuthoredLegCurlDose } from './next-engine/program-refresh-review.js';
 import { nextSessionCursor, cycleConfigForStandaloneProgram } from './training-domain/programs.js';
 import { cycleBlockMetadata, programWorkingWeeks } from './program-duration.js';
 import { historyNumber, legacyMeasuredHistoryBoundary } from './next-engine/history-contract.js';
@@ -662,7 +662,12 @@ export function reviewLinkedLegacyOptimization(source,candidate,context,{freshSt
         return !!authoredCurlFinisher(exercises,map);
     }).map(day=>day.id));
     const repaired=repairLinkedLegacyRemainingLayout(upgraded,boundary,request,authoredFinisherDays,retainedExerciseKeys);
-    upgraded=repaired.program;
+    upgraded=restoreAuthoredLegCurlDose(repaired.program,source,{
+        firstWeek:boundary.firstWeek,legacyExercises:Object.values(EX_BY_ID),request,
+        isIssued:(dayId,week)=>week===boundary.firstWeek&&boundary.protectedDayIds.includes(dayId),
+        auditWeek:(proposal,snapshot,week)=>auditLegacyPartialWeek(proposal,snapshot,request,
+            new Set(week===boundary.firstWeek?boundary.protectedDayIds:[]),authoredFinisherDays).blocking
+    });
     const historicalNotes=[];
     for(let week=boundary.firstWeek;week<=work;week++){
         const {snap,blocking,historical}=linkedLegacyRemainingAudit(upgraded,week,boundary,request,authoredFinisherDays);

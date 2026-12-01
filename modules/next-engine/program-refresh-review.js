@@ -1,17 +1,19 @@
 // Read-only presentation of audited cycle/program data. Never issues a workout
 // or rewrites an authored program, active cycle, or training history.
 import { captureShellVolumeSnapshot } from './volume-repair.js';
-import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, shellDayForWeek, weekRosterSlotCount } from './shell-projection.js';
+import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, resolveNextShellExerciseId, shellDayForWeek, weekRosterSlotCount } from './shell-projection.js';
 import { effectiveRefreshRequest, generateNextProgramForShell } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
 import { auditProgram } from './arbiter.js';
+import { createExerciseMap } from './exercise-db.js';
 import { phasePolicyFor } from './phase-policy.js';
 import { createTrainingSetEvents } from './events.js';
 import { deriveMuscleLedger } from './ledgers.js';
 import { analyzeShellHistoryForNextEngine, validIssuedRoster } from './workout-history-adapter.js';
 import { normalizeHistoryEntries } from './history-contract.js';
 import { nextSessionCursor } from '../training-domain/programs.js';
+import { computeCell } from '../training-domain/records.js';
 const clone = value => JSON.parse(JSON.stringify(value));
 const refuse = message => { throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', message); };
 
@@ -550,6 +552,51 @@ function refreshWeekBlocking(source,candidate,snap,request,week,issuance,legacyE
     return auditLegacyPartialWeek(candidate,snap,request,protectedDays,authoredFinisherDays).blocking;
 }
 
+// A hinge contributes to hamstring volume but cannot replace the saved
+// knee-flexion work. Restore matching authored curl sets only where the
+// actual remaining week can carry them.
+export function restoreAuthoredLegCurlDose(program, authored, {
+    firstWeek, legacyExercises, request, isIssued, auditWeek
+}){
+    if(program.nextEngine.program.phase!=='hypertrophy_accumulation'||
+        request.goal.musclePriorities?.hamstrings==='maintenance')return program;
+    const legacy=new Map(legacyExercises.map(ex=>[ex.id,ex]));
+    const exercises=createExerciseMap(request.customExercises);
+    const authoredDays=new Map(authored.days.map(day=>[day.id,day]));
+    let current=program;
+    for(let week=firstWeek;week<=lastWorkWeek(program);week++){
+        const snapshot=captureShellVolumeSnapshot(current,week,legacyExercises);
+        if(!snapshot||snapshot.missing)continue;
+        for(const session of snapshot.sessions){
+            if(isIssued(session.shellDayId,week))continue;
+            const day=current.days.find(d=>d.id===session.shellDayId);
+            const priorDay=authoredDays.get(day.id);
+            if(!priorDay)continue;
+            const prior=shellDayForWeek(authored,priorDay,week);
+            for(const row of session.exercises){
+                if(exercises.get(row.exerciseId)?.movementFamily!=='knee_flexion')continue;
+                const slot=prior.exercises.indexOf(row.shellId);
+                const definition=legacy.get(row.shellId);
+                if(slot<0||!definition||resolveNextShellExerciseId(authored,prior,slot,definition)!==row.exerciseId||
+                    getNextShellCell(current,day,row.shellSlot,week)?.ownership.sets!=='engine')continue;
+                const target=computeCell(authored,prior,row.shellId,slot,week)?.sets;
+                if(!Number.isInteger(target)||target>20||target<=row.sets)continue;
+                for(let sets=target;sets>row.sets;sets--){
+                    const cells=current.nextWeekPrescriptions[row.shellKey];
+                    const proposal={...current,nextWeekPrescriptions:{...current.nextWeekPrescriptions,
+                        [row.shellKey]:{...cells,[week]:{...cells[week],sets}}}};
+                    const projected=captureShellVolumeSnapshot(proposal,week,legacyExercises);
+                    if(!projected||projected.missing||projected.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+                        auditWeek(proposal,projected,week).length)continue;
+                    current=proposal;
+                    break;
+                }
+            }
+        }
+    }
+    return current;
+}
+
 export function alignRefreshCandidateCalendar(source,candidate){
     if(sameRefreshValue(source.schedule??null,candidate.schedule??null))return candidate;
     const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
@@ -710,10 +757,18 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
     assertRefreshBoundary(source, firstWeek, history, issuance);
     candidate=alignRefreshCandidateCalendar(source,candidate);
     assertCompatibleRefreshRequest(source,candidate);
-    const protectedCandidate = preserveIssuedSessions(source, protectManual
+    let protectedCandidate = preserveIssuedSessions(source, protectManual
         ? protectRemainingPrescriptions(source, candidate, firstWeek, legacyExercises)
         : clone(candidate), firstWeek, issuance, legacyExercises);
     const request = normalizeRequest(protectedCandidate.nextEngine.request);
+    const migration=verifiedSequentialMigration(source);
+    if(migration){
+        protectedCandidate=restoreAuthoredLegCurlDose(protectedCandidate,migration.program,{
+            firstWeek,legacyExercises,request,
+            isIssued:(dayId,week)=>protectedDayIds(issuance,week).has(dayId),
+            auditWeek:(proposal,snapshot,week)=>refreshWeekBlocking(source,proposal,snapshot,request,week,issuance,legacyExercises)
+        });
+    }
     if(!Array.isArray(retainedExerciseKeys)||new Set(retainedExerciseKeys).size!==retainedExerciseKeys.length||retainedExerciseKeys.some(k=>typeof k!=='string'))refuse('Invalid exercise retention choices.');
     const inherited=issuance.futurePreview===true&&source.optimizedCopyOf?.sourceCycleId
         ? source.optimizedCopyOf.retainedExerciseKeys??[] : [];

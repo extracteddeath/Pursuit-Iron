@@ -1881,6 +1881,31 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.deepEqual(reoptimized.staged.nextEngine.legacyMeasuredHistory,migrated.nextEngine.legacyMeasuredHistory);
     assert.deepEqual(nextSessionCursor(reoptimized.staged,history),nextSessionCursor(migrated,history));
     assert.equal(JSON.stringify(migrated),sourceEvidence);
+    const curlSets=(program,week)=>captureShellVolumeSnapshot(program,week,EXERCISES).sessions
+        .flatMap(day=>day.exercises.filter(ex=>ex.exerciseId==='seated_leg_curl').map(ex=>ex.sets));
+    const savedCurlDose=week=>source.days.flatMap(day=>day.exercises.flatMap((id,slot)=>
+        id==='seated-curl'?[computeCell(source,day,id,slot,week).sets]:[]));
+    for(const week of [9,10]){
+        assert.deepEqual(curlSets(migrated,week),savedCurlDose(week));
+        assert.deepEqual(curlSets(reoptimized.staged,week),savedCurlDose(week));
+    }
+    const contracted=structuredClone(migrated);
+    for(const week of [9,10]){
+        const snapshot=captureShellVolumeSnapshot(contracted,week,EXERCISES);
+        for(const curl of snapshot.sessions.flatMap(day=>day.exercises).filter(ex=>ex.exerciseId==='seated_leg_curl')){
+            contracted.nextWeekPrescriptions[curl.shellKey][week].sets=2;
+        }
+    }
+    const repaired=reviewCompatibleProgramOptimization({source:contracted,candidate:regenerated,firstWeek:9,history,
+        issuance:migratedIssuance,legacyExercises:EXERCISES}).staged;
+    for(const week of [9,10]){
+        assert.deepEqual(curlSets(contracted,week),[2,2]);
+        assert.deepEqual(curlSets(repaired,week),savedCurlDose(week));
+        assert.ok(captureShellVolumeSnapshot(repaired,week,EXERCISES).sessions.every(day=>day.estimatedMinutes<=day.maxMinutes));
+    }
+    for(const week of [8,11]){
+        assert.deepEqual(captureShellVolumeSnapshot(repaired,week,EXERCISES),captureShellVolumeSnapshot(contracted,week,EXERCISES));
+    }
     console.log('PASS repeated Optimize review of an already-migrated sequential first block');
     for(const forecast of future){
         const previous=optimized.at(-1);

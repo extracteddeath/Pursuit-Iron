@@ -417,6 +417,17 @@ function protectStrengthEntry(previous, next, spec, request) {
     const before = totalSets(previous), floor = strengthEntryMinimumSets(before);
     const lostVariety = unexplainedStrengthExerciseCollapse(previous, next, spec, request);
     if (lostVariety) {
+        // Restore compatible predecessor work before falling back to a
+        // wholesale static retarget. Direct-priority allocation must not
+        // sacrifice an established leg/upper-body movement pattern.
+        const normalized=normalizeRequest(request);
+        const events=createTrainingSetEvents(previous.sessions,normalized.customExercises);
+        const source={sessions:previous.sessions,muscleLedger:deriveMuscleLedger(events),
+            regions:publicMevLedger(previous.sessions,createExerciseMap(normalized.customExercises))};
+        const restored=repairAuthoredStrengthCoverage(next,normalized,spec,previous,source,[],true);
+        if(restored.audit.result==='pass'&&totalSets(restored)>=floor&&
+            !unexplainedStrengthExerciseCollapse(previous,restored,spec,normalized))
+            return restored;
         // Prefer a source-preserving, fully-audited retarget when athlete
         // constraints can fit it. Do not silently force eight lifts in a
         // shorter or heavier session: when this fails, give a typed refusal.

@@ -1147,9 +1147,27 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
         normalized.preferences.volumeApproach==='minimalist'||(normalized.preferences.responseCapacityScale??1)<.9)return program;
     const sparse=p=>phaseSessionUnderfill(p.sessions,normalized,phase);
     const context=createEngineContext(normalized);
-    const targets=createMusclePrescriptions(normalized,phase);
-    const policy={...phasePolicyFor(phase),blockWeeks:weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
     const priorSessions=snapshot?.sessions??previous?.sessions??[];
+    const hasPredecessor=priorSessions.length>0&&(snapshot!=null||previous?.phase!==phase);
+    const priorLedger=hasPredecessor?(snapshot?.muscleLedger??deriveMuscleLedger(createTrainingSetEvents(priorSessions,normalized.customExercises,context.exerciseMap))):null;
+    const carryover=hasPredecessor&&(phase==='strength_accumulation'||phase==='peak'&&weeks>1);
+    // Actual preceding muscle dose is a soft target, not a clock quota.
+    // A topology change must not erase established dose merely because no
+    // same-intent predecessor day exists. Keep phase upper bounds and the
+    // measured recovery response authoritative.
+    const targets=createMusclePrescriptions(normalized,phase).map(p=>{
+        if(!carryover||p.priority==='maintenance'||p.preferred<=0||
+            (normalized.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)<1)return p;
+        const old=priorLedger[p.muscle];
+        if(!old)return p;
+        const focused=['primary','specialization','high'].includes(p.priority);
+        const target=phase==='strength_accumulation'?strengthContinuityDose(p,old,normalized.preferences):
+            {target:Math.min(p.upper,old.fractionalSets*(focused?.65:.55)),
+                directTarget:Math.min(p.upper,old.directSets*(focused?.60:.50))};
+        return {...p,preferred:Math.min(p.upper,Math.max(p.preferred,target.target)),
+            directPreferred:Math.min(p.upper,Math.max(p.directPreferred,target.directTarget))};
+    });
+    const policy={...phasePolicyFor(phase),blockWeeks:weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
     const useful=(ledger,p)=>Math.min(ledger[p.muscle].fractionalSets,p.preferred)+Math.min(ledger[p.muscle].directSets,p.directPreferred);
     const longSession=s=>s.maxMinutes>=60&&s.estimatedMinutes+8<=s.maxMinutes;
     // These eligibility targets and ranked catalog lists are invariant inside
@@ -1176,16 +1194,15 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
     // eligible sessions so time consumption cannot erase a deficit. Expanded
     // carryover applies only when a preceding roster exists. Independent
     // strength generation retains its certified sparse-session repair policy.
-    // Do not add a new preferred-volume objective to intensification or peak.
-    // Same-phase refresh supplies its own roster as evidence, not a preceding
-    // training phase. In particular a continuous wave must keep its identities.
-    const hasPredecessor=priorSessions.length>0&&(snapshot!=null||previous?.phase!==phase);
+    // Only a multi-week peak with an actual predecessor can use entry
+    // carryover. Intensification and independent generation retain their
+    // existing policy, and the final taper remains a separate projection.
     // Prefer the existing eligible work over additional setup cost in longer
     // strength/peak sessions. The budget is a soft objective, never a reason
     // to discard an explicit strength claim or leave required dose unmet.
     const complexityTarget=s=>phase==='peak'?5:6;
     const crowded=s=>s.maxMinutes>=60&&s.maxMinutes<=90&&s.exercises.length>=complexityTarget(s);
-    const accumulationTargets=phase==='strength_accumulation'?targets.filter(t=>
+    const accumulationTargets=phase==='strength_accumulation'||(phase==='peak'&&carryover)?targets.filter(t=>
         program.sessions.some(s=>(hasPredecessor?longSession(s):phaseSessionUnderfill([s],normalized,phase)>0)&&intendedFor(s).includes(t))):[];
     const accumulationGap=p=>accumulationTargets.reduce((n,t)=>n+Math.max(0,t.preferred-p.muscleLedger[t.muscle].fractionalSets),0);
     const hasDoseGap=(p,t)=>p.muscleLedger[t.muscle].directSets+EPS<t.directPreferred||
@@ -1200,7 +1217,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
         Math.min(after[p.muscle].directSets,p.directPreferred)+EPS<Math.min(before[p.muscle].directSets,p.directPreferred)||
         after[p.muscle].fractionalSets>Math.max(p.upper,before[p.muscle].fractionalSets)+EPS);
     let current=program;
-    for(let step=0;step<current.sessions.length*2&&deficit(current);step++){
+    for(let step=0;step<current.sessions.length*(carryover?3:2)&&deficit(current)>EPS;step++){
         const baseline=deficit(current), recovery=assessWeeklyRecovery(current.sessions,normalized);
         let best=null;
         for(const [i,session] of current.sessions.entries()){
@@ -1210,7 +1227,11 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                 !intended.some(p=>hasDoseGap(current,p)))continue;
             const ordinal=current.sessions.slice(0,i).filter(s=>s.intent===session.intent).length;
             const prior=priorSessions.filter(s=>s.intent===session.intent)[ordinal];
-            const established=(prior?.exercises??[]).filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role));
+            // Across split changes, established low-fatigue isolation work is
+            // still eligible on a compatible destination; do not invent a
+            // new movement just because the former day intent disappeared.
+            const established=(prior?.exercises??(carryover?priorSessions.flatMap(s=>s.exercises):[]))
+                .filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role));
             const chosen=session.exercises.map(e=>({def:context.exerciseMap.get(e.exerciseId),role:e.role})).filter(e=>e.def);
             const eligible=d=>d&&!d.flags.barbell&&d.fatigue.systemic<=2&&d.fatigue.axial<=1&&context.equipmentEligible(d,session.day)&&!context.isAvoided(d.id)&&!session.exercises.some(e=>e.exerciseId===d.id)&&intended.some(p=>(d.muscles[p.muscle]?.credit??0)>=1);
             // A real direct-dose deficit can be resolved without inventing a

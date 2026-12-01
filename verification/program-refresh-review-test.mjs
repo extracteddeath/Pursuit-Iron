@@ -696,6 +696,17 @@ const {legacyOptimizationCopyBlockReason,reviewLegacyOptimizationCopy,reviewLega
     assert.equal(recovery.reason,'');
     assert.equal(recovery.config.days,5);
     assert.equal(recovery.config.split,'ulppl');
+    // The exact authored order distinguishes PPLUL from ULPPL. Neither
+    // the standalone conversion nor migration may collapse them together.
+    const pplul={...structuredClone(source),days:[...source.days.slice(2),...source.days.slice(0,2)]};
+    const pplulBefore=JSON.stringify(pplul);
+    const pplulRecovery=reviewLegacyOptimizationSettings(pplul,context);
+    assert.equal(pplulRecovery.reason,'');
+    assert.equal(pplulRecovery.config.split,'pplul');
+    const {cycleConfigForStandaloneProgram}=await import('../modules/training-domain/programs.js');
+    assert.equal(cycleConfigForStandaloneProgram(pplul).split,'pplul');
+    assert.equal(cycleConfigForStandaloneProgram(source).split,'ulppl');
+    assert.equal(JSON.stringify(pplul),pplulBefore);
     assert.equal(recovery.config.weeks,10);
     assert.equal(recovery.config.goal,'both');
     assert.equal(recovery.phase,'hypertrophy_accumulation');

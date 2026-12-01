@@ -38,7 +38,11 @@ data class AthleteProgramGenerationRequest(
      */
     val sourceStrengthArms:StrengthSourceArmReview?=null,
     /** Explicit new-policy opt-in; old generated requests replay unchanged. */
-    val preferProductiveAccessoryPairs:Boolean=false
+    val preferProductiveAccessoryPairs:Boolean=false,
+    /** Explicit ordered day intent in ascending confirmed weekday order.
+     * Null preserves historical adaptive placement. A fixed request must
+     * match the declared split counts; never substitute a different order. */
+    val fixedFocusOrder:List<ComposerFocus>?=null
 )
 enum class AthleteGenerationStatus {
     INPUTS_UNRESOLVED, PLACEMENTS_UNRESOLVED, GENERATED_FOR_REVIEW
@@ -479,6 +483,13 @@ object CoachAthleteProgramGenerator {
                 "Select each extra Upper/Lower, PPL or ULPPL day explicitly.")
             return result(AthleteGenerationStatus.INPUTS_UNRESOLVED)
         }
+        val fixedOrder=input.fixedFocusOrder?.toList()
+        if(fixedOrder!=null && (fixedOrder.size!=weekdays.size ||
+            fixedOrder.groupingBy {it}.eachCount()!=counts)) {
+            fail("fixedFocusOrder",AthleteGenerationIssueKind.FOCUS_DISTRIBUTION_INVALID,
+                "The fixed weekday order must match the confirmed split and extra day choices.")
+            return result(AthleteGenerationStatus.INPUTS_UNRESOLVED)
+        }
         val purposeCounts=policy.minimumPurposeDays
         if(purposeCounts.isEmpty() ||
             purposeCounts.keys.any {it==ComposerSessionPurpose.UNSPECIFIED} ||
@@ -567,7 +578,8 @@ object CoachAthleteProgramGenerator {
         // Use the same true-overlap recovery model when ordering bounded
         // focus arrangements. A normal Push/Pull pairing is not an
         // artificial conflict that should consume the search budget.
-        val focuses=arrangements(counts).sortedWith(compareBy<List<ComposerFocus>> {
+        val focuses=if(fixedOrder!=null) listOf(fixedOrder) else
+            arrangements(counts).sortedWith(compareBy<List<ComposerFocus>> {
             adjacentRepeatCount(emptyList(),it,weekdays)
         }.thenBy {it.joinToString(",") {focus ->focus.name}})
         val purposes=arrangements(purposeCounts).sortedWith(

@@ -296,6 +296,91 @@ try {
   await context.close();
  }
  console.log('PASS M331 browser: source origins survive resume/finish; saved/draft conflicts, legacy/deleted review, duplicate clicks and failed-write/reload/retry preserve training.');
+
+ // Exact reported shape: a started ten-week custom cycle, two accessory
+ // changes in week nine, and an optimized identity-bearing future roster.
+ {
+  const {defectiveLegacyCycleFixture}=await import('./legacy-custom-cycle-fixture.mjs');
+  const {reviewLinkedLegacyOptimization}=await import('../modules/program-review.js');
+  const {EXERCISES,STORE_VERSION,captureShellVolumeSnapshot,nextSessionCursor,stageWorkoutSetReview,getNextShellCell}=await import('../modules/engine-api.js');
+  const {hasExplicitWeekRoster}=await import('../modules/next-engine/shell-projection.js');
+  const {source,owner,future,history,candidate}=defectiveLegacyCycleFixture({sekufitShape:true});
+  const migration=reviewLinkedLegacyOptimization(source,candidate,{saved:[source,...future],cycles:[owner],history,drafts:{},inProgress:false});
+  const revised=structuredClone(migration.candidate),cycle=migration.cycleCandidate;
+  const ids=['seated-curl','wrist-curl'],previous=[2,3],day=revised.days[1];
+  const changes=[];
+  for(const week of [9,10]){
+   const snapshot=captureShellVolumeSnapshot(revised,week,EXERCISES);
+   const session=snapshot.sessions.find(s=>s.shellDayId===day.id);
+   for(let i=0;i<ids.length;i++){
+    const row=session.exercises.find(e=>e.shellId===ids[i]);
+    assert.ok(row,'fixture must retain '+ids[i]+' on the same workout day in week '+week);
+    const raw=revised.nextWeekPrescriptions[row.shellKey][week];
+    raw.rosterIdentity={schemaVersion:1,legacyId:row.shellId,exerciseId:row.exerciseId};
+    raw.weekOverride={...raw.weekOverride,sets:previous[i]};
+    if(week===9)changes.push({exerciseId:row.shellId,slot:row.shellSlot,weekIndex:9,previousSets:previous[i],sets:4});
+   }
+  }
+  assert.ok(hasExplicitWeekRoster(revised));
+  const prior=history.find(h=>h.dayId===day.id&&h.weekIndex===8);
+  const entry={...structuredClone(prior),id:'m1254-week-nine-lower',weekIndex:9,date:history[0].date+86400000,
+   programUpdateStatus:'pending',programExerciseChanges:changes};
+  entry.perf={...entry.perf,...Object.fromEntries(ids.map(id=>[id,{sets:Array.from({length:4},()=>({w:55,r:10,done:true,rir:2,rirReported:true}))}]))};
+  const logged=[entry,...history],saved=[revised,...future];
+  assert.equal(nextSessionCursor(revised,logged).weekIndex,9);
+  const issuance={firstWeek:9,issuedWeeks:[1,2,3,4,5,6,7,8],issuedSessions:logged.filter(h=>h.weekIndex===9).map(h=>({dayId:h.dayId,weekIndex:9})),inProgress:false,cycle};
+  const context=await browser.createBrowserContext(),phone=await context.newPage();
+  phone.on('pageerror',e=>errors.push(e.message));
+  await phone.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await phone.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+  await phone.evaluateOnNewDocument(seed=>{
+   if(!sessionStorage.getItem('m1254-seeded')){
+    sessionStorage.setItem('m1254-seeded','1');localStorage.setItem('wpb:v1',JSON.stringify(seed));localStorage.removeItem('wpb:live');
+   }
+   const write=Storage.prototype.setItem;
+   Storage.prototype.setItem=function(key,value){
+    if(key==='wpb:v1'&&window.__m1254Fail)throw new DOMException('Full','QuotaExceededError');
+    return write.call(this,key,value);
+   };
+  },{...store,v:STORE_VERSION,saved,cycles:[cycle],history:logged,perf:{},pinnedId:revised.id,drafts:{}});
+  const read=()=>phone.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+  const dialog='[aria-label="Update program?"]';
+  const confirm=async()=>{const b=await phone.waitForSelector('xpath/.//section[contains(@class, "wpb-session-dialog")]//button[normalize-space(.)="Update program"]');await b.click();};
+  await phone.goto('http://127.0.0.1:8798/index.html',{waitUntil:'networkidle0'});
+  await phone.waitForSelector(dialog);
+  assert.match(await phone.$eval(dialog,n=>n.textContent),/matching future, unissued work weeks/);
+  assert.equal(await phone.$eval('[aria-label="Future sets for Seated Leg Curl"]',n=>n.value),'4');
+  assert.equal(await phone.$eval('[aria-label="Future sets for Wrist Curl"]',n=>n.value),'4');
+  const button=await phone.waitForSelector('xpath/.//section[contains(@class, "wpb-session-dialog")]//button[normalize-space(.)="Update program"]');
+  assert.equal(await button.evaluate(n=>n.disabled),false,'optimized roster must no longer silently disable confirmation');
+  const before=await read();
+  // The audit is the same one the production confirmation uses. The exact
+  // fixture must succeed before a write-failure test can establish atomicity.
+  const expected=stageWorkoutSetReview({source:before.saved.find(p=>p.id===revised.id),review:before.history.find(h=>h.id===entry.id),history:before.history,issuance,legacyExercises:EXERCISES});
+  await phone.evaluate(()=>{window.__m1254Fail=true;window.storage={set:async()=>{throw new Error('Unavailable');}};});
+  await button.click();
+  await phone.waitForSelector('.wpb-session-dialog [role="alert"]');
+  assert.match(await phone.$eval('.wpb-session-dialog [role="alert"]',n=>n.textContent),/Could not save/);
+  const failed=await read();
+  assert.deepEqual(failed.saved,before.saved);assert.deepEqual(failed.history,before.history);
+  await phone.reload({waitUntil:'networkidle0'});await phone.waitForSelector(dialog);
+  await confirm();
+  await phone.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).history.find(h=>h.id===id)?.programUpdateStatus==='applied',{},entry.id);
+  const after=await read(),applied=after.saved.find(p=>p.id===revised.id);
+  assert.deepEqual(applied.nextWeekPrescriptions,expected.nextWeekPrescriptions);
+  assert.deepEqual(after.cycles,before.cycles);
+  assert.deepEqual(after.saved.filter(p=>p.id!==revised.id),before.saved.filter(p=>p.id!==revised.id));
+  assert.deepEqual(after.history.filter(h=>h.id!==entry.id),before.history.filter(h=>h.id!==entry.id));
+  assert.deepEqual(after.history.find(h=>h.id===entry.id).perf,before.history.find(h=>h.id===entry.id).perf);
+  for(const row of captureShellVolumeSnapshot(applied,10,EXERCISES).sessions.find(s=>s.shellDayId===day.id).exercises.filter(e=>ids.includes(e.shellId))){
+   assert.equal(row.sets,4);assert.equal(getNextShellCell(applied,day,row.shellSlot,10).ownership.sets,'user');
+  }
+  await phone.reload({waitUntil:'networkidle0'});
+  assert.equal(await phone.$(dialog),null);
+  assert.deepEqual((await read()).saved.find(p=>p.id===revised.id).nextWeekPrescriptions,expected.nextWeekPrescriptions);
+  await context.close();
+  console.log('PASS #1254 exact 2→4 seated leg curl and 3→4 wrist curl, week 9/10 optimized custom cycle, atomic write failure/retry and cold reload.');
+ }
  assert.deepEqual(errors,[],'no runtime errors');
  console.log('PASS B888 browser: Home injury persistence, tags, progression isolation, protected sets, note recovery, durable post-save program choice');
 } finally {if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}

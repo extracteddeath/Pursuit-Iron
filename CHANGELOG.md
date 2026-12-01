@@ -1,3 +1,7 @@
+## Build 1082 — Protected wrist-curl and shrug prescriptions
+
+- Preserve or recover saved wrist-curl and shrug sets during custom-cycle hypertrophy optimization when the remaining workouts pass the training audit and fit the scheduled session.
+
 ## Build 1081 — Productive hypertrophy work and protected curl prescriptions
 
 - Keep the last hypertrophy work week productive before a separately scheduled deload.

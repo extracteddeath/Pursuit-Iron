@@ -988,6 +988,11 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                     !e.advancedTechnique&&!e.supersetGroup&&s.maxMinutes>=60&&
                     getNextShellCell(current,current.days.find(d=>d.id===s.shellDayId),e.shellSlot,week)?.ownership.sets==='engine'&&
                     (request.preferences.athleteResponse?.muscles?.[primaryMuscle(def)]?.doseScale??1)>=1);
+            // Focused triceps need purposeful direct elbow-extension work, even
+            // when benching has already filled the fractional muscle target.
+            const focusedTriceps=x=>x.def.movementFamily==='elbow_extension'&&
+                (x.def.muscles.triceps?.credit??0)>=1&&prescriptions.some(p=>p.muscle==='triceps'&&focus(p))&&
+                (request.preferences.athleteResponse?.muscles?.triceps?.doseScale??1)>=1;
             const receivers=rows.filter(x=>x.e.sets===1&&repairSetCap(request,x.e)>=2);
             const donors=rows.filter(x=>x.e.sets>=3);
             if(!receivers.length)break;
@@ -996,9 +1001,10 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
             for(const r of receivers){
                 const deficit=prescriptions.some(p=>p.priority!=='maintenance'&&(r.def.muscles[p.muscle]?.credit??0)>=1&&
                     (before.muscleLedger[p.muscle].fractionalSets+EPS<p.preferred||before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred));
-                const canAdd=accumulation&&deficit&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
+                const directPair=focusedTriceps(r)&&before.muscleLedger.triceps.directSets<Math.max(2,prescriptions.find(p=>p.muscle==='triceps').directPreferred+1);
+                const canAdd=accumulation&&(deficit||directPair)&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
                     r.s.estimatedMinutes+8<=r.s.maxMinutes&&
-                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true);
+                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true||directPair);
                 // Prefer the same muscle, then compatible work in the same session.
                 const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||d.s.shellDayId===r.s.shellDayId),
                     ...(canAdd?[null]:[])];
@@ -1026,8 +1032,11 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                             a.fractionalSets>Math.max(b.fractionalSets,p.upper)+EPS;
                     }))continue;
                     const gain=prescriptions.reduce((n,p)=>n+(focus(p)?3:1)*(useful(after.muscleLedger,p)-useful(before.muscleLedger,p)),0);
-                    if(gain< -EPS||!d&&gain<=EPS)continue;
-                    const score=(d?1000:0)+gain;
+                    const pairGain=directPair&&after.muscleLedger.triceps.directSets>before.muscleLedger.triceps.directSets?1:0;
+                    // A second direct triceps set can be useful even where the
+                    // rounded generic direct-preference target was already met.
+                    if(gain< -EPS||!d&&gain<=EPS&&!pairGain)continue;
+                    const score=(d?1000:0)+gain+pairGain*10;
                     if(best&&score<=best.score+EPS)continue;
                     if(audit(after).result!=='pass'||assessWeeklyRecovery(after.sessions,request).hardCollisions>recovery.hardCollisions)continue;
                     best={candidate,after,operations,score};

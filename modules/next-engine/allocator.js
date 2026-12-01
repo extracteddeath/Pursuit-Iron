@@ -1,6 +1,6 @@
 import { ALLOCATION_CONFIG, PRIORITY_UTILITY } from './config.js';
 import { phasePolicyFor } from './phase-policy.js';
-import { productiveTimeBandDoseTarget, selectStrengthClaimsForCapacity } from './prescription.js';
+import { focusedDirectWorkPolicyApplies, productiveTimeBandDoseTarget, selectStrengthClaimsForCapacity } from './prescription.js';
 const projectedStrengthContribution = {
     bench_press: { chest: 7, triceps: 3.5, front_delts: 3.5 },
     back_squat: { quads: 4, glutes: 2 },
@@ -274,6 +274,20 @@ export function allocateTraining(request, muscles, strengthClaims, phase, option
                 action: 'floor',
                 reason: `${p.muscle} direct-work floor is not yet met after indirect compound credit.`
             });
+        }
+    }
+    // Fund a prioritized direct-work preference separately from the
+    // fractional floor. Only reserve feasible work inside the same minute
+    // and combined-dose limits; normal marginal bidding still owns surplus.
+    const directOrder=[...muscles].filter(p=>focusedDirectWorkPolicyApplies(request,phase,p.muscle)&&SMALL.includes(p.muscle))
+        .sort((a,b)=>PRIORITY_UTILITY[b.priority]-PRIORITY_UTILITY[a.priority]||
+            (directTarget(b)-state.direct[b.muscle])-(directTarget(a)-state.direct[a.muscle])||a.muscle.localeCompare(b.muscle));
+    for(const p of directOrder){
+        while(state.direct[p.muscle]+.001<directTarget(p)&&state.dose[p.muscle]+1<=p.upper+.001&&
+            state.estimatedMinutesUsed+MINUTES_PER_SET[p.muscle]<=state.weeklyMinuteBudget){
+            addDose(state,p,true);
+            decisionLog.push({iteration:iteration++,target:p.muscle,action:'floor',
+                reason:p.muscle+' receives direct priority work within the combined dose and time budget.'});
         }
     }
     // Capacity-aware productive reservation. M50 restored the minimum→preferred part of the old time-

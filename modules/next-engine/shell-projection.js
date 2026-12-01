@@ -330,15 +330,33 @@ export function weekRosterEditAllowed(before,after) {
 // complete identity-bearing contiguous row; legacy days remain unchanged.
 export function weekRosterSlotCount(program,day,week) {
     const first=program?.nextWeekPrescriptions?.[`${day?.id}:0`]?.[week];
-    if(!hasOwn(first??{},'rosterLength'))return undefined;
+    if(!hasOwn(first??{},'rosterLength'))return hasOwn(first??{},'supersetLinks')?null:undefined;
     const count=first.rosterLength;
     if(!Number.isInteger(count)||count<1||count>40)return null;
+    if(hasOwn(first,'supersetLinks')&&!validWeekSupersetLinks(first.supersetLinks,count))return null;
     const identities=Array.from({length:count},(_,slot)=>weekRosterIdentity(program,day,slot,week));
     // Workout history is keyed by legacy exercise ID and measured
     // progression by canonical identity. Duplicate rows are ambiguous.
     if(!identities.every(Boolean)||new Set(identities.map(x=>x.legacyId)).size!==count||
         new Set(identities.map(x=>x.exerciseId)).size!==count)return null;
     return count;
+}
+
+function validWeekSupersetLinks(links, count) {
+    return Array.isArray(links) && links.every((slot, i) =>
+        Number.isInteger(slot) && slot>=0 && slot+1<count && (i===0 || slot>links[i-1]+1));
+}
+
+// Generated roster edits can retire a pair when one member leaves a week.
+// Older programs keep their authored links, including legacy circuits.
+export function shellSupersetLinked(program,day,slot,week) {
+    if(program?.config?.noSupersets || !Number.isInteger(slot) || slot<0)return false;
+    const first=program?.nextWeekPrescriptions?.[`${day?.id}:0`]?.[week];
+    if(program?.engineSource==='pursuit-next' && hasOwn(first??{},'supersetLinks')){
+        return Number.isSafeInteger(first.rosterLength) && first.rosterLength<=40 &&
+            validWeekSupersetLinks(first.supersetLinks,first.rosterLength) && first.supersetLinks.includes(slot);
+    }
+    return !!program?.ss?.[`${day?.id}:${slot}`];
 }
 function authoredDayForWeek(program,day,week) {
     // A previously projected day is a view, not the authored layout.

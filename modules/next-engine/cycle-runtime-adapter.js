@@ -18,6 +18,8 @@ import { historyDecision, withProgramExplainability } from './explainability.js'
 import { analyzeShellHistoryForNextEngine, carryForwardAvoidedExercises } from './workout-history-adapter.js';
 import { requestWithAthleteResponse } from './athlete-response.js';
 import { effectiveRefreshRequest, shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
+import { getNextShellCell, hasExplicitWeekRoster } from './shell-projection.js';
+import { shellVolumeTargets } from './volume-repair.js';
 import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
 import { firstPassingCapacityProgram } from './capacity-generation.js';
 import { makePlanned } from './realizer-prescriptions.js';
@@ -415,6 +417,17 @@ function protectStrengthEntry(previous, next, spec, request) {
     const before = totalSets(previous), floor = strengthEntryMinimumSets(before);
     const lostVariety = unexplainedStrengthExerciseCollapse(previous, next, spec, request);
     if (lostVariety) {
+        // Restore compatible predecessor work before falling back to a
+        // wholesale static retarget. Direct-priority allocation must not
+        // sacrifice an established leg/upper-body movement pattern.
+        const normalized=normalizeRequest(request);
+        const events=createTrainingSetEvents(previous.sessions,normalized.customExercises);
+        const source={sessions:previous.sessions,muscleLedger:deriveMuscleLedger(events),
+            regions:publicMevLedger(previous.sessions,createExerciseMap(normalized.customExercises))};
+        const restored=repairAuthoredStrengthCoverage(next,normalized,spec,previous,source,[],true);
+        if(restored.audit.result==='pass'&&totalSets(restored)>=floor&&
+            !unexplainedStrengthExerciseCollapse(previous,restored,spec,normalized))
+            return restored;
         // Prefer a source-preserving, fully-audited retarget when athlete
         // constraints can fit it. Do not silently force eight lifts in a
         // shorter or heavier session: when this fails, give a typed refusal.
@@ -1370,7 +1383,10 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
         request.schedule.days.every(d=>d.maxMinutes>=60)){
         if(volumes[0]<Math.ceil(priorSets*.4))
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','Peak week 1 is already excessively tapered relative to the preceding strength block.');
-        if(volumes[0]>priorSets||volumes.some((sets,i)=>i>0&&sets>volumes[i-1]))
+        // Integer rounding can hold adjacent weeks level, but a multi-week
+        // taper needs a lower final dose than its own opening week.
+        const workIncreases=volumes[0]>priorSets||volumes.some((sets,i)=>i>0&&sets>volumes[i-1]);
+        if(workIncreases||volumes.at(-1)>=volumes[0])
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The peak does not reduce working sets from the preceding strength block through its final week.');
     }
     return volumes;
@@ -1529,7 +1545,132 @@ function consolidateForecastPeakPairs(program,candidate,source,snapshot,request,
         peakAccessoryConsolidation:{before:originalSingle,after:finalSingle}}};
     return {program,candidate};
 }
-export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId}){
+// A taper should remove a redundant setup before fragmenting productive
+// work. Use the existing week-local roster identity format; never change
+// the base roster, earlier weeks, explicit recovery or issued work.
+// This initial authority accepts only independent, unissued forecasts.
+export function consolidateExecutablePeakAccessories(candidate,source,predecessor,legacyExercises=[],retainedExerciseKeys=[]){
+    const request=normalizeRequest(candidate.nextEngine.request);
+    const weeks=Number(candidate.config.weeks??candidate.weeks);
+    if(candidate.nextEngine.program.phase!=='peak'||weeks<2||source.nextEngine?.cycleTemplate?.preview!==true||
+        source.config?.deload||candidate.config?.deload||candidate.config?.percentScheme||
+        candidate.config?.progression==='manual'||request.preferences.volumeApproach==='minimalist'||
+        (request.preferences.responseCapacityScale??1)<.9||hasExplicitWeekRoster(source))return candidate;
+    const context=createEngineContext(request),prescriptions=createMusclePrescriptions(request,'peak');
+    const targets=shellVolumeTargets(candidate,request);
+    const custom=new Set(request.customExercises.map(e=>e.id));
+    const retained=new Set([...(source.optimizedCopyOf?.retainedExerciseKeys??[]),...retainedExerciseKeys]);
+    const positional=['pairs','rounds','slotBias','autoBias','weekOff','progStyle'];
+    const hasPositional=(p,id)=>positional.some(field=>Object.keys(p[field]??{}).some(key=>key===id||key.startsWith(id+':')));
+    const ordinary=e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&!e.advancedTechnique;
+    const count=v=>v.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
+    const singles=v=>v.sessions.reduce((n,s)=>n+s.exercises.filter(e=>ordinary(e)&&e.sets===1).length,0);
+    const snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises);
+    const anchors=v=>JSON.stringify(v.sessions.map(s=>[s.day,s.exercises.filter(e=>['primary_strength','secondary_strength','strength_support'].includes(e.role)).map(e=>[e.exerciseId,e.role,e.sets,e.prescription,e.progressionStyle])]));
+    const equivalent=(a,b)=>Object.keys({...a.muscles,...b.muscles}).every(m=>(a.muscles[m]?.credit??0)===(b.muscles[m]?.credit??0));
+    const primary=d=>Object.entries(d.muscles).filter(([,v])=>v.credit>=1).map(([m])=>m);
+    const focused=new Set(prescriptions.filter(p=>['primary','specialization','high'].includes(p.priority)).map(p=>p.muscle));
+    let current=candidate;
+    const changes=[];
+    for(let week=2;week<=weeks;week++){
+        let before=snapshot(current,week);
+        const old=snapshot(source,week);
+        if(!before||before.missing||!old||old.missing)continue;
+        const safeDay=s=>{
+            const day=current.days.find(d=>d.id===s.shellDayId);
+            const previous=old.sessions.find(d=>d.day===s.day);
+            if(!day||!previous)return false;
+            const allEngine=(p,d,w)=>d.exercises.every(e=>{
+                const cell=getNextShellCell(p,p.days.find(x=>x.id===d.shellDayId),e.shellSlot,w);
+                return !!cell&&!cell.missing&&Object.values(cell.ownership??{}).every(owner=>owner!=='user');
+            });
+            return allEngine(current,s,week)&&allEngine(source,previous,week);
+        };
+        for(let pass=0;pass<6;pass++){
+            const rows=before.sessions.filter(s=>s.maxMinutes>=60&&safeDay(s)).flatMap(s=>s.exercises.map(e=>({s,e,def:context.exerciseMap.get(e.exerciseId)})))
+                .filter(x=>x.def&&ordinary(x.e)&&!custom.has(x.e.exerciseId)&&!x.def.flags.barbell&&x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1);
+            const isFocusedSingle=x=>x.e.sets===1&&primary(x.def).some(m=>focused.has(m));
+            const fragmented=singles(before)>=4;
+            if(!fragmented&&!rows.some(isFocusedSingle))break;
+            const removable=rows.filter(x=>{
+                const prior=old.sessions.find(s=>s.day===x.s.day),day=current.days.find(d=>d.id===x.s.shellDayId);
+                const priorRow=prior.exercises.find(e=>e.exerciseId===x.e.exerciseId);
+                // Unpaired removals can keep shared slots if they shift no
+                // pair. A paired removal needs an explicit week layout.
+                const shiftsSuperset=x.s.exercises.some(row=>row.supersetGroup&&row.shellSlot>=x.e.shellSlot);
+                return (!shiftsSuperset||x.e.supersetGroup)&&!priorRow?.supersetGroup&&
+                    !hasPositional(current,day.id)&&!hasPositional(source,prior.shellDayId)&&
+                    x.e.sets===1&&x.s.exercises.length>Math.max(4,Math.ceil(prior.exercises.length/2))&&
+                    x.e.shellSlot>(day.primaryIndex??0)&&(!priorRow||!retained.has(JSON.stringify([prior.shellDayId,priorRow.shellId])));
+            });
+            const pairs=[];
+            for(const a of removable)for(const b of rows){
+                if(!fragmented&&!isFocusedSingle(a)&&!isFocusedSingle(b))continue;
+                if(a===b||a.e.role!==b.e.role||b.e.sets>=Math.min(3,b.e.workingSetCap??3)||a.def.flags.compound!==b.def.flags.compound)continue;
+                const exact=equivalent(a.def,b.def);
+                // Only merge a focused single into established work with
+                // identical muscle credits when retiring its existing pair.
+                if(a.e.supersetGroup&&(!exact||!isFocusedSingle(a)||b.e.sets<2))continue;
+                if(!exact&&!primary(a.def).some(m=>primary(b.def).includes(m)))continue;
+                pairs.push({a,b,score:(b.e.sets===1?100:0)+(exact?20:0)+(a.s===b.s?5:0)});
+            }
+            pairs.sort((a,b)=>b.score-a.score);
+            let accepted=null;
+            for(const {a,b} of pairs.slice(0,24)){
+                const cells={...current.nextWeekPrescriptions};
+                const remaining=a.s.exercises.filter(e=>e!==a.e);
+                const supersetLinks=remaining.flatMap((e,slot)=>
+                    e.supersetGroup&&e.supersetGroup===remaining[slot+1]?.supersetGroup?[slot]:[]);
+                const explicitLinks=!!a.e.supersetGroup||Array.isArray(cells[a.s.shellDayId+':0']?.[week]?.supersetLinks);
+                for(const [slot,e] of remaining.entries()){
+                    const prior=current.nextWeekPrescriptions[e.shellKey]?.[week];
+                    if(!prior)throw new Error('Missing generated week prescription');
+                    const raw={...prior,sets:e.sets+(e===b.e?1:0),
+                        rosterIdentity:{schemaVersion:1,legacyId:e.shellId,exerciseId:e.exerciseId}};
+                    if(slot===0){
+                        raw.rosterLength=remaining.length;
+                        if(explicitLinks)raw.supersetLinks=supersetLinks;
+                    }else{
+                        delete raw.rosterLength;
+                        delete raw.supersetLinks;
+                    }
+                    const key=a.s.shellDayId+':'+slot;
+                    cells[key]={...cells[key],[week]:raw};
+                }
+                // The receiving session keeps its roster and positional metadata.
+                // Only the receiving exercise's generated set count changes.
+                if(a.s!==b.s){
+                    const key=b.e.shellKey, prior=current.nextWeekPrescriptions[key]?.[week];
+                    if(!prior)throw new Error('Missing generated week prescription');
+                    cells[key]={...cells[key],[week]:{...prior,sets:b.e.sets+1}};
+                }
+                const proposed={...current,nextWeekPrescriptions:cells};
+                const after=snapshot(proposed,week);
+                if(!after||after.missing||count(after)!==count(before)||singles(after)>=singles(before)||
+                    anchors(after)!==anchors(before)||after.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+                    forecastPeakCoverageDeficit(predecessor,after.sessions,request)>0)continue;
+                if(targets.some(t=>after.regions[t.region]+.001<Math.min(before.regions[t.region],t.mev)||
+                    after.regions[t.region]>Math.max(before.regions[t.region],t.mrv)+.001))continue;
+                if(prescriptions.some(p=>{
+                    const x=before.muscleLedger[p.muscle],y=after.muscleLedger[p.muscle];
+                    const focused=['primary','specialization','high'].includes(p.priority);
+                    return y.fractionalSets+.001<(focused?x.fractionalSets:Math.min(x.fractionalSets,p.minimum))||
+                        y.directSets+.001<(focused?x.directSets:Math.min(x.directSets,p.directMinimum))||
+                        y.fractionalSets>Math.max(x.fractionalSets,p.upper)+.001;
+                }))continue;
+                if(auditProgram({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass'||
+                    assessWeeklyRecovery(after.sessions,request).hardCollisions>assessWeeklyRecovery(before.sessions,request).hardCollisions)continue;
+                accepted={proposed,after,change:{week,removed:a.e.exerciseId,removedDay:a.s.shellDayId,receiver:b.e.exerciseId,receiverDay:b.s.shellDayId,before:singles(before),after:singles(after),weeklySetsBefore:count(before),weeklySetsAfter:count(after)}};
+                break;
+            }
+            if(!accepted)break;
+            current=accepted.proposed;before=accepted.after;changes.push(accepted.change);
+        }
+    }
+    if(!changes.length)return candidate;
+    return {...current,nextEngine:{...current.nextEngine,executablePeakAccessoryConsolidation:changes}};
+}
+export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId,retainedExerciseKeys=[]}){
     const phase=source?.nextEngine?.program?.phase;
     if(!source?.cycleId||source.nextEngine?.cycleTemplate?.preview!==true||
         previous?.cycleId!==source.cycleId||previous.cycleIndex!==source.cycleIndex-1||
@@ -1599,6 +1740,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
             program=trimmed;candidate=buildCandidate(program);
         }
         ({program,candidate}=consolidateForecastPeakPairs(program,candidate,source,snapshot,effectiveRequest,spec.weeks,cap,legacyExercises,buildCandidate));
+        candidate=consolidateExecutablePeakAccessories(candidate,source,snapshot,legacyExercises,retainedExerciseKeys);
     }
     const normalized=normalizeRequest(candidate.nextEngine.request);
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){

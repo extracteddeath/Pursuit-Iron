@@ -30,11 +30,26 @@ export function buildProgramExplainability(program, request, extra = []) {
         why: locked ? 'The user locked this structure, so topology search was not allowed to replace it.' : preferred ? 'The user preferred this structure and it remained feasible under the final audit.' : 'Topology search selected this structure from the feasible candidates for the requested frequency, goals and recovery pattern.',
         metrics: { days: program.sessions.length, locked, preferred }
     });
+    const minimumRequestedMinutes=minMinutes.length?Math.min(...minMinutes):0;
+    const maximumAllowedMinutes=Math.max(...minutes);
+    const baseMinutes=program.sessions.map(s=>s.estimatedMinutes).filter(Number.isFinite);
+    const belowEffectiveMinimum=program.sessions.filter(s=>{
+        const minimum=request.schedule.days.find(d=>d.day===s.day)?.minMinutes;
+        return Number.isFinite(minimum)&&Number.isFinite(s.estimatedMinutes)&&s.estimatedMinutes<minimum;
+    }).length;
     decisions.push({
-        category: 'constraint', subject: 'Session capacity', outcome: `${Math.min(...minutes)}–${Math.max(...minutes)} min available per session`,
+        category: 'constraint', subject: 'Session capacity', outcome: `${minimumRequestedMinutes}–${maximumAllowedMinutes} min available per session`,
         why: 'Time is treated as usable capacity, not a quota to minimize. Productive work can fill the selected bucket while audit prevents overrun.',
-        metrics: { minimumRequestedMinutes: minMinutes.length ? Math.min(...minMinutes) : 0, maximumAllowedMinutes: Math.max(...minutes) }
+        metrics: { minimumRequestedMinutes, maximumAllowedMinutes }
     });
+    if(baseMinutes.length===program.sessions.length&&baseMinutes.length){
+        decisions.push({
+            category:'constraint',subject:'Base session duration',
+            outcome:`${Math.min(...baseMinutes)}–${Math.max(...baseMinutes)} min estimated · ${belowEffectiveMinimum} below the effective lower edge`,
+            why:'These are the generated base-session estimates, not a guarantee for every working week. Available time is not itself a reason to add low-value work. The selected session limit, effective generation request and actual week prescriptions are distinct.',
+            metrics:{minimumEstimatedMinutes:Math.min(...baseMinutes),maximumEstimatedMinutes:Math.max(...baseMinutes),belowEffectiveMinimum}
+        });
+    }
     if (request.equipment.bodyweight === 'exclude')
         decisions.push({ category: 'constraint', subject: 'Bodyweight exercises', outcome: 'Excluded', why: 'The user disabled bodyweight exercises, so they are ineligible during selection and repair.' });
     if (request.restrictions.allowSupersets === false)

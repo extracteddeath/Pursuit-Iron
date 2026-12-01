@@ -916,13 +916,28 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             // than testing an absent row-level field (which rejects every
             // direct fallback proposal even on a short workout).
             const directEligible=e=>{
-                if(e.role!=='hypertrophy_isolation'||e.advancedTechnique||e.supersetGroup)return false;
+                if(e.role!=='hypertrophy_isolation'||e.advancedTechnique)return false;
                 const session=before.sessions.find(s=>s.exercises.includes(e));
                 if(!session||!underTime.has(session.shellDayId))return false;
-                if(!session||(context.request.schedule.days.find(d=>d.day===session.day)?.minMinutes??0)<60)return false;
+                if((context.request.schedule.days.find(d=>d.day===session.day)?.minMinutes??0)<60)return false;
                 const def=context.exerciseMap.get(e.exerciseId);
-                return !!def&&!def.flags.barbell&&def.fatigue.systemic<=2&&def.fatigue.axial<=1&&
-                    directNeeds.some(p=>(def.muscles[p.muscle]?.credit??0)>=1);
+                if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
+                    !directNeeds.some(p=>(def.muscles[p.muscle]?.credit??0)>=1))return false;
+                // A compatible generated superset need not lose useful
+                // direct volume. Keep the link and partner prescription
+                // unchanged: a remaining unpaired round is ordinary work.
+                // Never extend a user-owned or locally interfering pair.
+                if(e.supersetGroup){
+                    const pair=session.exercises.filter(x=>x.supersetGroup===e.supersetGroup);
+                    const partner=pair.find(x=>x!==e);
+                    const other=partner&&context.exerciseMap.get(partner.exerciseId);
+                    const day=current.days.find(d=>d.id===session.shellDayId);
+                    if(pair.length!==2||!other||partner.advancedTechnique||STRENGTH.has(partner.role)||
+                        Math.abs(e.sets+1-partner.sets)>1||
+                        pair.some(x=>getNextShellCell(current,day,x.shellSlot,week)?.ownership.sets!=='engine')||
+                        Object.keys(def.muscles).some(m=>(def.muscles[m]?.credit??0)>=.5&&(other.muscles[m]?.credit??0)>=.5))return false;
+                }
+                return true;
             };
             const baseline = audit(before);
             const recoveryBefore=assessWeeklyRecovery(before.sessions,context.request);

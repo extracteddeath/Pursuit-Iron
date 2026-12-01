@@ -162,3 +162,55 @@ for(const split of ['ulppl','pplul']){
     assert.equal(JSON.stringify(built),frozen,'Forecast review must not mutate original cycle');
 }
 console.log('PASS high-focus fixed-cycle and Optimize density regressions with executable dose and taper');
+
+
+/* Keep the focused diagnostic separate from the unfocused legacy fixture.
+ * Exercise the actual 10/5/3 custom phase lengths and explicit bench/squat
+ * strength choices. This is synthetic; it is not a copy of the user's data.
+ */
+{
+    const focus=['chest','biceps','triceps','traps','forearms'];
+    const cfg={...config,goal:'both',days:5,session:'s90',split:'ulppl',
+        equipment:[...new Set([...config.equipment,'inclinebench'])],
+        focus:Object.fromEntries(focus.map(m=>[m,1])),focusList:focus,
+        pressingPreference:'inc-bb-bench',strengthPreferences:{
+            bench_press:{priority:'primary',frequency:2,secondaryExerciseId:'inc-bb-bench'},
+            back_squat:{priority:'high',frequency:2},
+            deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}};
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',config:cfg,
+        blocks:[{phase:'hypertrophy_accumulation',weeks:10},{phase:'strength_accumulation',weeks:5},{phase:'peak',weeks:3}],
+        adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('focused-custom-10-5-3')});
+    assert.deepEqual(built.blocks.map(b=>b.config.weeks),[10,5,3]);
+    const frozen=JSON.stringify(built);
+    const report=(block,mode)=>{
+        const req=normalizeRequest(block.nextEngine.request);
+        assert.equal(req.preferences.preferredPressingExercise,'inc-bb-bench');
+        assert.equal(req.goal.liftPriorities.deadlift,'maintenance');
+        assert.equal(req.goal.liftPriorities.overhead_press,'maintenance');
+        const weeks=[];
+        for(let week=1;week<=block.config.weeks;week++){
+            const view=captureShellVolumeSnapshot(block,week,EXERCISES);
+            assert.ok(view&&!view.missing);
+            assert.ok(view.sessions.every(s=>s.estimatedMinutes<=s.maxMinutes));
+            assert.ok(view.sessions.some(s=>s.exercises.some(e=>e.exerciseId==='inc-bb-bench')));
+            weeks.push({week,muscles:Object.fromEntries([...focus,'quads','hamstrings'].map(m=>[m,view.muscleLedger[m]])),
+                days:view.sessions.map(s=>({intent:s.intent,minutes:s.estimatedMinutes,maxMinutes:s.maxMinutes,
+                    rows:s.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role}))}))});
+        }
+        console.log('FOCUSED_CUSTOM_10_5_3 '+JSON.stringify({mode,phase:block.nextEngine.program.phase,weeks}));
+    };
+    let prior=built.blocks[0];
+    report(prior,'fresh');
+    for(const source of built.blocks.slice(1)){
+        report(source,'fresh');
+        const candidate=generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:prior,
+            legacyExercises:EXERCISES,seed:source.seed,makeId:ids('focused-custom-refresh')}).program;
+        const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:true};
+        const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],issuance,legacyExercises:EXERCISES});
+        assertForecastPredecessorContinuity(prior,staged,EXERCISES);
+        report(staged,'optimized');
+        prior=staged;
+    }
+    assert.equal(JSON.stringify(built),frozen);
+}
+console.log('PASS focused 10/5/3 custom cycle preserves pressing, explicit strength choices and exact executable weeks');

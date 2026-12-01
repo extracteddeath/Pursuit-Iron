@@ -261,6 +261,22 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         'The retained paired exercise must remain paired');
     assert.ok(repairedPair.changes.some(c=>c.week===1&&c.reason==='strength_direct_accessory_pair'));
 
+    // Capacity search may relax the requested minimum while retaining
+    // the same available maximum. A useful dose-neutral trade must
+    // still be possible, but the repair may not add weekly work.
+    const relaxed=structuredClone(uneven);
+    relaxed.nextEngine.request.schedule.days=relaxed.nextEngine.request.schedule.days.map(d=>({...d,minMinutes:40}));
+    const relaxedFrozen=JSON.stringify(relaxed);
+    const relaxedRepair=consolidateGeneratedAccessoryPairs(relaxed,EXERCISES,{strengthDirectOnly:true});
+    const relaxedView=captureShellVolumeSnapshot(relaxedRepair.program,1,EXERCISES);
+    assert.ok(relaxedView.sessions.flatMap(d=>d.exercises)
+        .filter(e=>(EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1).every(e=>e.sets>=2),
+        'Capacity-relaxed strength preserves useful direct pairs');
+    for(let w=1;w<=relaxed.config.weeks;w++)
+        assert.equal(weekSets(relaxedRepair.program,w),weekSets(relaxed,w),'Relaxed lower clock edge does not authorize extra work');
+    assert.equal(JSON.stringify(relaxed),relaxedFrozen);
+    console.log('PASS capacity-relaxed strength direct accessory pairs preserve weekly dose');
+
     // An Optimize review may retain the original layout instead of using
     // the regenerated roster (e.g. after a shared group blocks replacement).
     // Even an already-current engine version must repair the actual reviewed

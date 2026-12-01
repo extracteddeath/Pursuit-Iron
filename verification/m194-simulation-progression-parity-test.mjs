@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { generateProgram } from '../modules/next-engine/generate.js';
 import { blocksForCycleTemplate, prescriptionForSimulationWeek, runPowerbuildingSimulation } from '../modules/next-engine/simulation.js';
+import { EXERCISES, captureShellVolumeSnapshot, generateNextProgramForShell } from '../modules/engine-api.js';
+import { reviewCompatibleProgramOptimization } from '../modules/next-engine/program-refresh-review.js';
+import { completedHistory, config } from './m265-generation-fixture.mjs';
 
 const equipment=['barbell','rack','bench','dumbbell','cable','machine','smith','leg_press','pullup_bar','bodyweight'];
 const loading={
@@ -89,4 +92,60 @@ assert.match(simulationSource,/nextBlockWeeks: spec\.weeks/,'adaptive simulation
 assert.match(simulationSource,/progressionEvidenceByExercise: priorResponse\?\.progressionEvidenceByExercise/,'adaptive simulator must feed its per-lift evidence into phase transition');
 assert.match(simulationSource,/retargetProgramWithoutStructuralAdaptation\(priorProgram, normalized, spec\.phase, spec\.weeks\)/,'static simulation transitions must receive target block duration');
 
+const hypertrophy = { phase: 'hypertrophy_accumulation', label: 'Hypertrophy', weeks: 6 };
+const recovery = { phase: 'recovery', label: 'Recovery', weeks: 1 };
+const simulatedRecovery = runPowerbuildingSimulation({
+    request: { ...request, goal: { type: 'hypertrophy', musclePriorities: {}, liftPriorities: {} } },
+    blocks: [hypertrophy, recovery], adaptBetweenBlocks: true
+});
+assert.equal(simulatedRecovery.blocks[1].spec.phase, recovery.phase);
+const simulatedWork = simulatedRecovery.blocks[0].weeks.map(row => row.prescription.weeklySets);
+assert.ok(simulatedWork.at(-1) >= simulatedWork.at(-2), 'a separate recovery block should own the reduction');
+
+for (const weeks of [5, 6, 10]) {
+    const generate = deload => generateNextProgramForShell({
+        config: { ...config, goal: 'hypertrophy', split: 'ulppl', days: 5, weeks, deload },
+        legacyExercises: EXERCISES, seed: 265265
+    }).program;
+    const workSets = (program, week) => {
+        const snapshot = captureShellVolumeSnapshot(program, week, EXERCISES);
+        assert.ok(snapshot && !snapshot.missing);
+        assert.ok(snapshot.sessions.every(session => session.estimatedMinutes <= session.maxMinutes));
+        return snapshot.sessions.flatMap(session => session.exercises).reduce((sets, exercise) => sets + exercise.sets, 0);
+    };
+    const scheduled = generate(true);
+    const standalone = generate(false);
+    const scheduledVolume = Array.from({ length: weeks + 1 }, (_, i) => workSets(scheduled, i + 1));
+    const standaloneVolume = Array.from({ length: weeks }, (_, i) => workSets(standalone, i + 1));
+    assert.deepEqual(scheduledVolume.slice(0, weeks - 1), standaloneVolume.slice(0, -1));
+    assert.ok(standaloneVolume.at(-1) < standaloneVolume.at(-2), `week ${weeks} should consolidate without separate recovery`);
+    assert.ok(scheduledVolume.at(-2) >= scheduledVolume.at(-3), `week ${weeks} should remain a productive work week`);
+    assert.ok(scheduledVolume.at(-1) < scheduledVolume.at(-2), `week ${weeks + 1} should be the explicit deload`);
+
+    if (weeks === 10) {
+        const source = structuredClone(scheduled);
+        delete source.nextEngine.scheduledRecoveryDose;
+        for (const [key, cells] of Object.entries(standalone.nextWeekPrescriptions)) {
+            source.nextWeekPrescriptions[key][weeks] = cells[weeks];
+        }
+        const history = completedHistory(source).filter(row => row.weekIndex === 1);
+        const before = structuredClone({ source, history });
+        const candidate = generateNextProgramForShell({
+            config: source.config, refreshSource: source, legacyExercises: EXERCISES, seed: source.seed
+        }).program;
+        const { staged } = reviewCompatibleProgramOptimization({
+            source, candidate, history, firstWeek: 2, legacyExercises: EXERCISES,
+            issuance: { issuedWeeks: [1], issuedSessions: [], inProgress: false, cycle: null }
+        });
+        assert.equal(workSets(staged, weeks), scheduledVolume.at(-2));
+        for (const [key, cells] of Object.entries(staged.nextWeekPrescriptions)) {
+            assert.deepEqual(cells[1], source.nextWeekPrescriptions[key][1]);
+            assert.deepEqual(cells[weeks + 1], source.nextWeekPrescriptions[key][weeks + 1]);
+        }
+        assert.deepEqual(staged.schedule, source.schedule);
+        assert.deepEqual({ source, history }, before);
+    }
+}
+
 console.log(`PASS M194: simulator progression now mirrors production block context, carries per-lift evidence, preserves manual methods through weekly prescriptions, and keeps Auto's tested within-block schedule.`);
+console.log('PASS separate recovery owns the volume reduction in simulation and in 5-, 6- and 10-week executable hypertrophy plans');

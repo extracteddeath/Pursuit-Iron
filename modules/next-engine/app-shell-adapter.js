@@ -400,7 +400,10 @@ export function nextProgramToShellProgram(nextProgram, config, legacyExercises, 
     const ss = {};
     const nextWeekPrescriptions = {};
     const totalWeeks = Math.max(1, Math.round(Number(config.weeks) || 4));
-    const projection = { experience: experienceOf(config.experience) };
+    // Record the projection policy so a later set repair can replay the dose
+    // without reinterpreting already saved plans that used consolidation.
+    const scheduledRecovery = !!config.deload && nextProgram.phase === 'hypertrophy_accumulation';
+    const projection = { experience: experienceOf(config.experience), scheduledRecovery };
     const effortProfile = config.generatedSetEffort === 'progressive_rir_v1' && !config.percentScheme && config.progression !== 'manual' && projection.experience !== 'novice' && ['hypertrophy_accumulation','mixed_accumulation'].includes(nextProgram.phase) ? 'progressive_rir_v1' : undefined;
     const days = nextProgram.sessions.map((session, dayIndex) => {
         const id = `next-${dayIndex + 1}-${session.day}`;
@@ -477,7 +480,8 @@ export function nextProgramToShellProgram(nextProgram, config, legacyExercises, 
         config: { ...config }, weeks: totalWeeks, days, overrides, progStyle, ss, nextWeekPrescriptions, weekPlan, schedule, scheduleBase: { ...schedule },
         nextEngine: {
             displayLoadingModes, version: nextProgram.engineVersion, phase: nextProgram.phase, split: nextProgram.split, audit: nextProgram.audit, rationale: nextProgram.rationale, explainability: nextProgram.explainability, sourceProgramId: nextProgram.id,
-            progressionPlan: nextProgram.sessions.flatMap(session => session.exercises.map(exercise => progressionPlanItem(config, exercise)))
+            progressionPlan: nextProgram.sessions.flatMap(session => session.exercises.map(exercise => progressionPlanItem(config, exercise))),
+            ...(scheduledRecovery ? { scheduledRecoveryDose: true } : {})
         }
     };
 }

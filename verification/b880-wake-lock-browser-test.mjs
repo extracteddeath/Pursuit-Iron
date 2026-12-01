@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { openSettings } from './open-settings.mjs';
 
 const root = path.resolve(new URL('../', import.meta.url).pathname);
 const program = { id: 'b880-awake', name: 'Wake fixture', custom: true, weeks: 6,
@@ -113,7 +114,7 @@ try {
     // 5. Settings toggle writes the device preference and reflects it.
     {
         const { context, page, errors } = await open(null);
-        await page.click('[data-tab="settings"]');
+        await openSettings(page);
         const sel = 'button[role="switch"][aria-label="Keep screen on during workouts"]';
         await page.waitForSelector(sel);
         assert.equal(await page.$eval(sel, el => el.getAttribute('aria-checked')), 'true');

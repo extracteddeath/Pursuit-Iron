@@ -154,7 +154,7 @@ try {
         if (action === 'cancel') await page.click('[data-cancel-generation]');
         else if (action === 'escape') await page.keyboard.press('Escape');
         else if (action === 'back') await page.evaluate(() => history.back());
-        else await page.$eval('[data-tab="settings"]', button => button.click());
+        else await page.$eval('[data-tab="profile"]', button => button.click()); // B1080: any tab switch navigates away
         await done(page);
         await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 1300)));
         assert.ok(await page.evaluate(() => window.__m265.terminated >= 1));

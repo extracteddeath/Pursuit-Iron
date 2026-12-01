@@ -231,6 +231,7 @@ export const contractGroups = Object.freeze({
 
 export const browserShards = Object.freeze({
     lifecycle: Object.freeze([
+        'b1080-feature-map-navigation-browser-test.mjs',
         'm178-pwa-update-browser-test.mjs',
         'm217-android-lifecycle-browser-test.mjs',
         'm218-phone-polish-browser-test.mjs'

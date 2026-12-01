@@ -222,7 +222,7 @@ try{
   }
   await page.click('[data-plan-pane="schedule"]');
   // B1029: cycles are managed with programs in Plan.
-  await page.click('.wpb-tabbar [aria-label="Home"]');await page.waitForSelector('.wpb-home');
+  await page.click('.wpb-tabbar [data-tab="home"]');await page.waitForSelector('.wpb-home');
   assert.equal(await page.$('[aria-label="Open cycle SekuFit Cycle"]'),null,'Home does not list cycles');
   await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-programs [aria-label="Open cycle SekuFit Cycle"]');
   await page.click('.wpb-plan-programs [aria-label="Open cycle SekuFit Cycle"]');await page.waitForSelector('.wpb-cycle-detail');

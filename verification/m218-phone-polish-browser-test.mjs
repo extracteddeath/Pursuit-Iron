@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { CHANGELOG } from '../modules/release-notes.js';
+import { openSettings } from './open-settings.mjs';
 
 // Use the complete production app: reading notes, choosing themes, jumping weeks, and editing a resumed workout
 // must preserve the user's training data as well as fit the phone.
@@ -81,7 +82,7 @@ try {
     await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('.wpb-tabbar');
     assert.equal(await page.$$eval('[data-wn-item]', nodes => nodes.length), 0, 'dismissal survives reload');
     const beforeNotes = await saved();
-    await page.click('[data-tab="settings"]');
+    await openSettings(page);
     await clickText("What's new in this version");
     await page.waitForSelector('.wpb-backdrop [data-wn-item]', { visible: true });
     assert.equal(await page.$$eval('.wpb-backdrop [data-wn-item]', nodes => nodes.length), CHANGELOG[0].items.length, 'Settings replays the dismissed release');
@@ -104,7 +105,7 @@ try {
     await page.evaluate(snapshot => localStorage.setItem('wpb:live', JSON.stringify(snapshot)), live);
     await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('.wpb-live-dock');
 
-    await page.click('[data-tab="settings"]');
+    await openSettings(page);
     await page.waitForSelector('[data-theme-summary]');
     assert.equal(await page.$eval('.wpb-theme-picker', n => n.open), false);
     assert.match(await page.$eval('[data-theme-summary]', n => n.textContent), /Amethyst/);
@@ -117,7 +118,7 @@ try {
     assert.deepEqual((await saved()).saved, beforeTheme.saved, 'changing appearance cannot rewrite the program');
     assert.deepEqual((await saved()).history, beforeTheme.history);
     await page.reload({ waitUntil: 'networkidle0' });
-    await page.click('[data-tab="settings"]'); await page.waitForSelector('[data-theme-summary]');
+    await openSettings(page); await page.waitForSelector('[data-theme-summary]');
     assert.equal(await page.$eval('.wpb-theme-picker', n => n.open), false);
     assert.match(await page.$eval('[data-theme-summary]', n => n.textContent), /Mint · Light/);
     await page.click('[data-theme-summary]'); await page.click('[data-theme-option="amethyst"]');

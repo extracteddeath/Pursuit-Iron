@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { wizardAccessibilityHtml, verifyWizardSteps } from './r74-wizard-fixture.mjs';
+import { navTab, openSettings } from './open-settings.mjs';
 
 // Real dismissible forms and reading surfaces, using the ordinary persisted
 // store. Enlarged text is measured independently from whole-page zoom.
@@ -95,7 +96,7 @@ try{
         await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
         await page.evaluateOnNewDocument(store=>localStorage.setItem('wpb:v1',JSON.stringify(store)),state(theme));
         await page.goto('http://127.0.0.1:8800/',{waitUntil:'networkidle0'});
-        await page.click('[data-tab="settings"]');
+        await openSettings(page);
         await page.waitForSelector('.wpb-settings');
         assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('.wpb-settings-jump-select optgroup'),el=>el.label)),['Training','Personal','Data & support']);
         for(const [section,heading] of [['rest','Rest timer'],['reminders','Training reminders']]){
@@ -160,7 +161,7 @@ try{
         await page.waitForSelector(programField,{hidden:true});
         assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).saved),[program],
           'Inspecting import fields never restores or creates a program');
-        await page.click('[data-tab="settings"]');await page.waitForSelector('.wpb-settings');
+        await openSettings(page);await page.waitForSelector('.wpb-settings');
         await page.evaluate(()=>{
           const opener=[...document.querySelectorAll('.wpb-settings button')]
             .find(el=>el.textContent.includes('Your gyms'));
@@ -282,8 +283,8 @@ try{
         // Read actual text at twice its rendered size, including px-based
         // legacy labels. This is text enlargement, not a pinch-zoom claim.
         for(const route of ['home','plan','progress','profile','settings']){
-          await page.focus('[data-tab="'+route+'"]');
-          await page.keyboard.press('Enter');
+          if(route==='settings') await openSettings(page); // B1080: Settings is inside You
+          else { await page.focus('[data-tab=\"'+route+'\"]'); await page.keyboard.press('Enter'); }
           await page.waitForSelector('[data-view-frame="'+route+'"]');
           await page.evaluate(()=>{
             window.__r74Text=[...document.querySelectorAll('.wpb *')]
@@ -360,7 +361,7 @@ try{
               enlarged.tabIndicator.selected===1,
               'Selected navigation uses one filled indicator without a permanent gray rim: '+JSON.stringify({theme,width,route,indicator:enlarged.tabIndicator}));
           if(route==='profile'&&width===320)
-            assert.ok(enlarged.rootTitle?.text==='Profile'&&enlarged.rootTitle.lines===1&&
+            assert.ok(enlarged.rootTitle?.text==='You'&&enlarged.rootTitle.lines===1&&
               !enlarged.rootTitle.overlapsAction,
               'Profile root title stays one intact word and Edit remains separate at 200%: '+JSON.stringify({theme,width,title:enlarged.rootTitle}));
           if(route==='home')
@@ -529,7 +530,7 @@ try{
           {timeout:5000},origin);
         assert.equal(await page.$eval('.wpb-library-search input',el=>el.value),'bench',
           'Escape preserves the filtered Library list');
-        await page.click('.wpb-library-header button[aria-label="Back"]');
+        await page.click('[data-tab="home"]'); // B1080: Exercises is a root tab; leave it by the bar
         await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-programs .wpb-home-new-program');
         await page.$eval('.wpb-home-new-program',el=>el.scrollIntoView({block:'center'}));
         await page.click('.wpb-home-new-program');

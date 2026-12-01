@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { plannedWeek } from '../modules/engine-api.js';
+import { goTab, navTab, openSettings } from './open-settings.mjs';
 
 // R53: two real saved-palette contexts, same program, same phone geometry.
 // Both layouts must resolve the same semantic surface roles. Screenshot
@@ -93,7 +94,7 @@ async function verifyFoundationStates(browser){
         // Exercise the Settings theme control itself, then reopen Plan and warm reload.
         const other=theme==='rose'?'rosewater':'rose';
         for(const palette of [theme,other,theme]){
-          await page.click('[data-tab="settings"]');
+          await openSettings(page);
           await page.waitForSelector('.wpb-theme-picker');
           await page.$eval('.wpb-theme-picker',el=>el.open=true);
           await page.click('[data-theme-option="'+palette+'"]');
@@ -110,10 +111,10 @@ async function verifyFoundationStates(browser){
         // R63: a change to shared materials must survive every real theme choice.
         // Check painted Plan labels and selected week text after a live switch.
         if(theme==='rose'){
-          await page.click('[data-tab="settings"]');
+          await openSettings(page);
           const palettes=await page.$$eval('[data-theme-option]',buttons=>buttons.map(b=>b.dataset.themeOption));
           for(const palette of palettes){
-            await page.click('[data-tab="settings"]');
+            await openSettings(page);
             await page.$eval('.wpb-theme-picker',el=>el.open=true);
             await page.click('[data-theme-option="'+palette+'"]');
             await page.click('[data-tab="plan"]');
@@ -123,7 +124,7 @@ async function verifyFoundationStates(browser){
             assert.ok(name.contrast>=4.5&&week.contrast>=4.5,
               'Every theme keeps Plan names and selected weeks readable: '+JSON.stringify({palette,name,week}));
           }
-          await page.click('[data-tab="settings"]');
+          await openSettings(page);
           await page.$eval('.wpb-theme-picker',el=>el.open=true);
           await page.click('[data-theme-option="'+theme+'"]');
           console.log('PASS R63: live theme switching and actual Plan label/selected-week contrast for '+palettes.length+' presets.');
@@ -523,7 +524,7 @@ try{
     await page.waitForSelector('.wpb-tabbar');
     const surfaces={};
     for(const tab of ['home','plan','progress','profile','settings']){
-      await page.click('[data-tab="'+tab+'"]');
+      await goTab(page, tab);
       await page.waitForSelector('[data-view-frame="'+tab+'"][data-pi-surface]');
       await page.waitForFunction(t=>document.querySelector('[data-view-frame="'+t+'"]')?.style.getPropertyValue('--pi-surface-opacity')==='1',{},tab);
       const basic=await page.evaluate(t=>{
@@ -536,7 +537,7 @@ try{
           page:getComputedStyle(document.querySelector(t==='plan'?'.wpb-plan-view':'.wpb-'+t)).backgroundColor};
       },tab);
       assert.equal(basic.theme,theme,'Selected saved theme persists across destinations');
-      assert.equal(basic.current,tab,'Correct bottom navigation destination remains selected');
+      assert.equal(basic.current,navTab(tab),'Correct bottom navigation destination remains selected');
       assert.ok(!basic.overflow,'No horizontal scrolling at 393px: '+JSON.stringify(basic));
       if(tab==='plan'){
         Object.assign(basic,await page.evaluate(()=>{
@@ -743,7 +744,7 @@ try{
         assert.notEqual(restored.long,'none','Full masthead returns on scroll-to-top');
         await page.click('.wpb-home-tools button[aria-label="Exercise library"]');
         await page.waitForSelector('.wpb-library');
-        await page.click('.wpb-library-header button[aria-label="Back"]');
+        await page.click('[data-tab="home"]'); // B1080: Exercises is a root tab; leave it by the bar
         await page.waitForSelector('.wpb-home');
         surfaces[tab].header={expanded:expanded.header.h,compact:compact.header.h,
           compactButtons:compact.buttons.length,smallHeader:small.header.h};

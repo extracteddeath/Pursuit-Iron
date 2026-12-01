@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { goTab } from './open-settings.mjs';
 
 // R65: exercise the real shell and route owners at compact, medium and expanded
 // windows. No simulated DOM rail or forked state; each test seeds ordinary wpb:v1.
@@ -116,8 +117,8 @@ try{
             'Bottom navigation stays below content');
         }
         let titleAnchor=null,largeTitleAnchor=null;
-        for(const route of ['plan','progress','profile','settings','home']){
-          await page.click('[data-tab="'+route+'"]');
+        for(const route of ['plan','progress','profile','home']){ // B1080: Settings is a screen inside You, not a root
+          await goTab(page, route);
           await page.waitForSelector('[data-view-frame="'+route+'"]');
           const shell=await page.evaluate(()=>({
             title:[...document.querySelectorAll('.wpb-screen-title')].map(el=>({
@@ -132,7 +133,7 @@ try{
             'M270 root titles share one relative typography role: '+JSON.stringify({route,shell}));
           assert.equal(shell.headers,1,'Exactly one shared root app bar');
           assert.equal(shell.back,0,'Root app bars never imply a parent screen');
-          assert.equal(shell.title[0].text,route[0].toUpperCase()+route.slice(1),'Title identifies the destination');
+          assert.equal(shell.title[0].text,{home:'Today',profile:'You'}[route]||route[0].toUpperCase()+route.slice(1),'Title identifies the destination');
           titleAnchor ||= shell.title[0];
           assert.ok(Math.abs(shell.title[0].x-titleAnchor.x)<1&&Math.abs(shell.title[0].y-titleAnchor.y)<1,
             'M271 root titles share an exact position: '+JSON.stringify({route,anchor:titleAnchor,title:shell.title[0]}));
@@ -535,7 +536,7 @@ try{
         const backFocus=await page.evaluate(()=>document.activeElement?.textContent?.trim());
         assert.equal(backFocus,originRowText,
           'Back returns focus to the same Library origin');
-        await page.click('.wpb-library-header button[aria-label="Back"]');
+        await page.click('[data-tab="home"]'); // B1080: Exercises is a root tab; leave it by the bar
         await page.waitForSelector('[data-view-frame="home"]');
         // R71: exercise the real Home→Wizard path. The right-hand overview
         // reads the ONE active form; resizing never remounts or copies the draft.
@@ -655,7 +656,7 @@ try{
                 document.querySelector('.wpb-tabbar [aria-current="page"]')?.dataset.tab
             }),{capture:true,once:true});
           },route);
-          await page.click('[data-tab="'+route+'"]');
+          await goTab(page, route);
           try{
             await page.waitForFunction(target=>{
               const frame=document.querySelector('[data-view-frame]');
@@ -681,7 +682,7 @@ try{
           // the *actual* tap geometry; do not add an arbitrary sleep.
           await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(
             ()=>requestAnimationFrame(resolve))));
-          for(const route of ['plan','progress','settings','home']){
+          for(const route of ['plan','progress','library','home']){
             await zoomNavClick(route,theme,width);
             const zoom=await page.evaluate(()=>{
               const nav=[...document.querySelectorAll('.wpb-tabbar button[data-tab]')];

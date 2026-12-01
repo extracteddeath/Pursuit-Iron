@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { openSettings } from './open-settings.mjs';
 
 // Exercise the complete production app, including its real store, Back bridge and service worker.
 const root = process.env.APP_ROOT || path.resolve(new URL('../', import.meta.url).pathname);
@@ -95,7 +96,7 @@ async function verifyStorageOwner(browser) {
             await clickText(first, 'Save & finish');
             await first.waitForFunction(() => JSON.parse(localStorage.getItem('wpb:v1')).history.length === 1);
             await second.bringToFront();
-            await second.click('[data-tab="settings"]');
+            await openSettings(second);
             await second.locator('[data-theme-summary]').click();
             await second.locator('[data-theme-option="rosewater"]').click();
             await second.waitForFunction(() => JSON.parse(localStorage.getItem('wpb:v1')).theme === 'rosewater');

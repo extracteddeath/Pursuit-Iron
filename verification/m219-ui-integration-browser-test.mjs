@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { waitForRouteOrDiagnose, assertNavigationTapClear } from './browser-route-diagnostics.mjs';
+import { goTab, openSettings } from './open-settings.mjs';
 
 const root = path.resolve(new URL('../', import.meta.url).pathname);
 const program = { id: 'm219-ui', name: 'UI integration', custom: true, weeks: 4,
@@ -52,7 +53,7 @@ try {
     await assertNavigationTapClear(page, 'plan');
     await page.click('[data-tab="plan"]'); await waitForRouteOrDiagnose(page, '.wpb-plan-view', {label:'m219 Plan tab',errors});
     const standard = await page.$eval('[data-plan-week="1"]', n => n.textContent);
-    await page.click('[data-tab="settings"]'); await clickText('Long');
+    await openSettings(page); await clickText('Long');
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('wpb:v1')).restScale === 1.3);
     await page.click('[data-tab="plan"]'); await waitForRouteOrDiagnose(page, '.wpb-plan-view', {label:'m219 Plan tab',errors});
     const longer = await page.$eval('[data-plan-week="1"]', n => n.textContent);
@@ -62,12 +63,12 @@ try {
     const themes = await page.evaluate(async () => Object.keys((await import('/modules/App.js')).THEMES));
     const r36Observations = [];
     for (const theme of themes) {
-        await page.click('[data-tab="settings"]'); await page.waitForSelector('[data-theme-summary]');
+        await openSettings(page); await page.waitForSelector('[data-theme-summary]');
         await page.$eval('.wpb-theme-picker', n => { n.open = true; });
         await page.click('[data-theme-option="' + theme + '"]');
         await page.waitForFunction(id => JSON.parse(localStorage.getItem('wpb:v1')).theme === id, {}, theme);
         for (const tab of ['home', 'plan', 'progress', 'profile', 'settings']) {
-            await page.click('[data-tab="' + tab + '"]'); await settled();
+            await goTab(page, tab); await settled();
             const bounds = await page.$eval('.wpb', n => ({ width: n.getBoundingClientRect().width, scroll: n.scrollWidth }));
             assert.ok(bounds.width <= 321 && bounds.scroll <= 321, JSON.stringify({ theme, tab, bounds }));
 
@@ -287,7 +288,7 @@ try {
     try {
         await lightPage.goto('http://127.0.0.1:8774/',{waitUntil:'networkidle0'});
         await lightPage.waitForSelector('.wpb-tabbar');
-        await lightPage.click('[data-tab="settings"]');
+        await openSettings(lightPage);
         await lightPage.waitForSelector('.wpb-settings');
         // A whole-page overflow check missed clipped gym descriptions. Check
         // the actual label/description fragments against their button instead.
@@ -296,7 +297,7 @@ try {
             // Changing mobile emulation may reload the document. Reopen the
             // same Settings destination before measuring its current content.
             await lightPage.waitForSelector('.wpb-tabbar');
-            await lightPage.locator('[data-tab="settings"]').click();
+            await openSettings(lightPage);
             await lightPage.waitForSelector('.wpb-settings-navigation');
             await lightPage.evaluate(large=>document.documentElement.style.fontSize=large?'200%':'',enlarged);
             await lightPage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -316,7 +317,7 @@ try {
         await lightPage.evaluate(()=>document.documentElement.style.fontSize='');
         await lightPage.setViewport({width:320,height:740,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await lightPage.waitForSelector('.wpb-tabbar');
-        await lightPage.locator('[data-tab="settings"]').click();
+        await openSettings(lightPage);
         await lightPage.waitForSelector('.wpb-settings-navigation');
         console.log('R36 LIGHT SETTINGS ACTIONS '+JSON.stringify(
             await lightPage.evaluate(() => [...document.querySelectorAll('.wpb-settings button')]

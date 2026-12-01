@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { goTab } from './open-settings.mjs';
 
 const root=path.resolve(new URL('../',import.meta.url).pathname);
 const program={id:'home-entry',name:'My Program',custom:true,weeks:6,schedule:{'1':'upper','3':'lower','5':'upper'},
@@ -39,7 +40,7 @@ try{
     await page.evaluateOnNewDocument(s=>{if(!sessionStorage.getItem('b1036')){sessionStorage.setItem('b1036','1');localStorage.setItem('wpb:v1',JSON.stringify(s));}},state);
     await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
     await page.waitForSelector('.wpb-home-hero',{timeout:60000});await wait(900);
-    const tab=async id=>{await page.click(`[data-tab="${id}"]`);await wait(700);};
+    const tab=async id=>{await goTab(page, id);await wait(700);};
     const ctx=JSON.stringify({width});
 
     // The older custom plan must exercise the actual new upgrade notice, not an empty Home.
@@ -103,7 +104,8 @@ try{
     assert.ok(rails.length&&rails.every(r=>r.left<=1&&r.right<=1&&r.pad===inset&&r.endGap>=inset-1),'Library chip rails bleed with the page gutter at both ends '+JSON.stringify({width,rails}));
     // B1053: the Library header is a one-row small top app bar with uncontained 48px icon buttons.
     const bar=await page.evaluate(()=>{const h=document.querySelector('.wpb-library-header');const cs=x=>getComputedStyle(x);
-      return {h:h.getBoundingClientRect().height,icons:[...h.querySelectorAll('.wpb-library-back,.wpb-library-find')].map(b=>({bg:cs(b).backgroundColor,border:cs(b).borderTopWidth,w:b.getBoundingClientRect().width,ht:b.getBoundingClientRect().height})),
+      return {h:h.getBoundingClientRect().height,icons:[...h.querySelectorAll('.wpb-library-calc,.wpb-library-find')].map(b=>({bg:cs(b).backgroundColor,border:cs(b).borderTopWidth,w:b.getBoundingClientRect().width,ht:b.getBoundingClientRect().height})),
+    // B1080: Exercises is a root tab — Calculators takes the leading icon slot Back held.
         compare:h.querySelector('.wpb-library-compare')?.getBoundingClientRect().height};});
     assert.ok(bar.h<=72&&bar.icons.length===2&&bar.icons.every(b=>b.bg==='rgba(0, 0, 0, 0)'&&b.border==='0px'&&b.w===48&&b.ht===48)&&bar.compare>=48,'Library header is one flat top-app-bar row '+JSON.stringify({width,bar}));
     await page.evaluate(()=>document.querySelector('.wpb-library-row').click());await page.waitForSelector('.wpb-exercise-detail-header');await wait(700);

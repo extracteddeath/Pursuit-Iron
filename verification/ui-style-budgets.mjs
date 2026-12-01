@@ -4,7 +4,9 @@
 export const uiStyleBudget=Object.freeze({
   // B1079: Compose M3E foundation (round buttons, tonal cards, pill groups) retired
   // superseded outlines; total measured after the rewrite pass.
-  cssCharacters:661030,
+  // B1080: feature-map navigation (Settings inside You, Exercises tab) reuses the grouped-list
+  // owner and adds only selectors: +295.
+  cssCharacters:661325,
   // Monotonic priority debt ceiling: reductions are welcome, additions are not.
   cssPriorityDeclarations:1575,
   appInlineObjects:793,

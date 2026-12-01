@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import puppeteer from 'puppeteer-core';
+import { openSettings } from './open-settings.mjs';
 
 const root=path.resolve(new URL('../',import.meta.url).pathname);
 const program={
@@ -50,7 +51,7 @@ try{
           localStorage.setItem('wpb:v1',JSON.stringify(seed)),state(theme));
         await page.goto(origin,{waitUntil:'networkidle0'});
         await page.waitForSelector('.wpb-home');
-        await page.click('[data-tab="settings"]');
+        await openSettings(page);
         await page.waitForSelector('.wpb-settings');
 
         const layout=()=>page.evaluate(()=>{

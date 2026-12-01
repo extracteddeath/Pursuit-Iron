@@ -12,7 +12,8 @@ assert.ok(!home.includes('className: "wpb-home-brand-short"'),
   'The short Iron-only brand is not rendered');
 assert.ok(home.includes('children: "Pursuit Iron"') && home.includes('className: "wpb-home-brand-long"'),
   'The full Pursuit Iron identity remains in the measured context');
-assert.ok(home.includes('_jsx(UiRootHeader, { title: "Home"'),
+// B1080: the Home destination is titled Today (feature map).
+assert.ok(home.includes('_jsx(UiRootHeader, { title: "Today"'),
   'Home title and actions share the same root app-bar owner as other tabs');
 assert.ok(css.includes('.wpb-root-title-row{display:flex;flex-wrap:wrap;') && css.includes('min-height:var(--pi-control-min)'),
   'The root action row follows shared geometry and allows enlarged-text reflow');

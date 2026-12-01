@@ -5,6 +5,7 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { waitForRouteOrDiagnose, assertNavigationTapClear } from './browser-route-diagnostics.mjs';
 import { sessionPrescriptionRows, effortLabel, weeksOf, EXERCISES, generateNextProgramForShell } from '../modules/engine-api.js';
+import { openSettings } from './open-settings.mjs';
 
 // R54: screenshot and semantic-state contract for routes R53's paired primary
 // destination test does not exercise. No writes to workout production storage.
@@ -338,7 +339,7 @@ async function verifyPinnedNoteTransactions(browser){
       assert.equal((await read()).notes['bb-bench'],'Workout cue');
       assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')).data),dataBefore,'Saving pinned data does not alter logged/entered sets');
       await page.evaluate(()=>history.back());await page.waitForSelector('.wpb-workout',{hidden:true});
-      await page.click('[data-tab="settings"]');
+      await openSettings(page);
       await page.$$eval('.wpb-settings button',buttons=>buttons.find(b=>b.textContent.includes('Exercise library')).click());
       await page.waitForSelector('.wpb-library-row');
       await page.$$eval('.wpb-library-row',rows=>rows.find(row=>row.textContent.includes('Barbell Bench Press')).click());
@@ -767,7 +768,7 @@ async function verifyBrowseMemory(browser,theme,width){
     const recordsScroll=await setScroll(120);assert.ok(recordsScroll>=0); // Records can fit now that Strength has its own section.
     await clickText('Exercises','[data-lift-pane]');await assertScroll(0,'Exercises does not inherit the Records offset');
     await page.type('input[aria-label="Search your lifts"]','curl');
-    await page.click('[data-tab="settings"]');await page.click('[data-tab="progress"]');
+    await openSettings(page);await page.click('[data-tab="progress"]');
     assert.equal(await page.$eval('.wpb-premium-tabs [aria-selected="true"]',button=>button.textContent),'Lifts');
     assert.equal(await page.$eval('[data-lift-pane][aria-current="true"]',button=>button.dataset.liftPane),'exercises');
     assert.equal(await page.$eval('input[aria-label="Search your lifts"]',input=>input.value),'curl');
@@ -916,7 +917,7 @@ try{
       },selector);
     };
     // Library and exercise detail have historically been separate palettes.
-    await page.click('[data-tab="settings"]');
+    await openSettings(page);
     await page.waitForSelector('.wpb-settings');
     await page.$$eval('button',buttons=>{
       const b=buttons.find(n=>n.textContent.includes('Exercise library'));

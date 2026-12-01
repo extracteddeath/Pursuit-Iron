@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { waitForRouteOrDiagnose, assertNavigationTapClear } from './browser-route-diagnostics.mjs';
+import { goTab, navTab, openSettings } from './open-settings.mjs';
 
 const root = path.resolve(new URL('../', import.meta.url).pathname);
 // M3E 2026 design contract: colored surfaces stay tonal, never decorative
@@ -530,8 +531,8 @@ try {
         }, selectors);
         // Root tabs keep their navigation semantics, respond immediately, and settle without layout growth.
         for (const tab of ['plan','progress','profile','settings','home']) {
-            await assertNavigationTapClear(page, tab);
-            await page.click(`[data-tab="${tab}"]`);
+            await assertNavigationTapClear(page, navTab(tab));
+            await goTab(page, tab);
             await waitForRouteOrDiagnose(page, `[data-view-frame="${tab}"]`, {label:'b831 navigation '+tab, errors});
             // Root frames are the stable render owner; data-pi-surface is reserved for actual
             // moving cards/sheets, not the entire route. Keep the entrance-count assertion below.
@@ -623,7 +624,7 @@ try {
                     JSON.stringify(motion));
             }
             await page.waitForFunction(tab => document.querySelector(`[data-view-frame="${tab}"]`)?.style.getPropertyValue('--pi-surface-opacity') === '1', {}, tab);
-            assert.equal(await page.$eval(`[data-tab="${tab}"]`, b => b.getAttribute('aria-current')), 'page');
+            assert.equal(await page.$eval(`[data-tab=\"${navTab(tab)}\"]`, b => b.getAttribute('aria-current')), 'page');
             const navDir = await page.$eval(`[data-view-frame="${tab}"]`, el => ({
                 direction:el.dataset.piNavDirection,
                 scale:Number.parseFloat(el.style.getPropertyValue('--pi-surface-scale')),
@@ -664,14 +665,14 @@ try {
             assert.ok(shellR45.pageOpaque&&shellR45.navOpaque&&
                 shellR45.pageImage==='none'&&shellR45.navImage==='none'&&
                 shellR45.indicatorImage==='none'&&
-                shellR45.selectedTab===tab&&shellR45.hitHeight>=52&&
+                shellR45.selectedTab===navTab(tab)&&shellR45.hitHeight>=52&&
                 !shellR45.overflow,
                 'R45 app destinations use opaque non-gradient chrome and a separate selected icon pill: '+
                 JSON.stringify(shellR45));
             // page.click produces a real touch ripple. Check idle icon styling only AFTER
             // animationend clears the transient layer, not while the active ::after paints.
             await page.waitForFunction(tab => !document.querySelector(`[data-tab="${tab}"]`)?.hasAttribute('data-pi-ink'),
-                { timeout: 5000 }, tab);
+                { timeout: 5000 }, navTab(tab));
             await page.waitForFunction(() => {
                 const el=document.querySelector('.wpb-tabbar[data-pi-m3-track]');
                 const b=el?.querySelector('[aria-current="page"]');
@@ -1367,10 +1368,10 @@ try {
             const focus=await page.evaluate(() => document.activeElement?.getAttribute('data-tab'));
             assert.equal(focus,destination,`R33 ${key}: focus follows ${destination}`);
         };
-        await navigateKeyboardR33('home','ArrowLeft','settings');
-        await navigateKeyboardR33('settings','ArrowRight','home');
-        await navigateKeyboardR33('home','End','settings');
-        await navigateKeyboardR33('settings','Home','home');
+        await navigateKeyboardR33('home','ArrowLeft','profile');
+        await navigateKeyboardR33('profile','ArrowRight','home');
+        await navigateKeyboardR33('home','End','profile');
+        await navigateKeyboardR33('profile','Home','home');
         assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).saved),initial.saved,
             'R33 keyboard navigation preserves the saved training program');
 
@@ -1563,7 +1564,7 @@ try {
                 Math.abs(parseFloat(group.style.getPropertyValue('--pi-m3-track-x')) - chosen.offsetLeft) < .2;
         },{timeout:5000});
         await page.evaluate(() => document.querySelector('[data-pi-exercise-test]').remove());
-        await page.click('[data-tab="settings"]'); await page.waitForSelector('.wpb-settings');
+        await openSettings(page); await page.waitForSelector('.wpb-settings');
         const settingsTrack = await page.$eval('.wpb-settings .wpb-segmented[data-pi-m3-track]', el => ({
             x: Number.parseFloat(el.style.getPropertyValue('--pi-m3-track-x')),
             width: Number.parseFloat(el.style.getPropertyValue('--pi-m3-track-width')),
@@ -1579,7 +1580,7 @@ try {
 
         // Choice controls show a quiet touch-origin state layer, even for rapid repeated taps.
         // This must not add nodes or modify the actual workout logging grid.
-        const ink = await page.$eval('[data-tab="settings"]', el => {
+        const ink = await page.$eval('[data-tab="profile"]', el => {
             const r = el.getBoundingClientRect(), children = el.childElementCount;
             const x = r.left + r.width * .25, y = r.top + r.height * .35;
             el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 95, clientX: x, clientY: y }));
@@ -1595,11 +1596,11 @@ try {
         assert.ok(ink.x > 0 && ink.y > 0 && ink.childrenUnchanged, 'tap origin is tracked without DOM or layout additions');
         assert.ok(ink.animation.includes('piInkBurst') && ink.rippleVisible,
             'touch feedback is painted and transient even on the selected navigation tab');
-        await page.waitForFunction(() => !document.querySelector('[data-tab="settings"]')?.hasAttribute('data-pi-ink'));
+        await page.waitForFunction(() => !document.querySelector('[data-tab="profile"]')?.hasAttribute('data-pi-ink'));
         // R90: Android can cancel a pointer on system-gesture takeover or when
         // a finger begins scrolling. The navigation spring must settle without
         // dispatching an accidental route change or leaving an ink state behind.
-        const interruptTab='[data-tab="settings"]';
+        const interruptTab='[data-tab="profile"]';
         const pointerDownR90=async pointerId=>page.$eval(interruptTab,(el,id)=>{
             const r=el.getBoundingClientRect();
             const x=r.left+r.width/2,y=r.top+r.height/2;
@@ -1610,21 +1611,21 @@ try {
         },pointerId);
         await pointerDownR90(990);
         await page.waitForFunction(()=>Number.parseFloat(
-            document.querySelector('[data-tab="settings"]').style.getPropertyValue('--pi-control-scale'))<.999);
+            document.querySelector('[data-tab="profile"]').style.getPropertyValue('--pi-control-scale'))<.999);
         await page.evaluate(()=>document.dispatchEvent(new PointerEvent('pointercancel',{
             bubbles:true,button:0,pointerId:990
         })));
-        await page.waitForFunction(()=>document.querySelector('[data-tab="settings"]')
+        await page.waitForFunction(()=>document.querySelector('[data-tab="profile"]')
             ?.style.getPropertyValue('--pi-control-scale')==='1');
-        await page.waitForFunction(()=>!document.querySelector('[data-tab="settings"]')
+        await page.waitForFunction(()=>!document.querySelector('[data-tab="profile"]')
             ?.hasAttribute('data-pi-ink'));
         const startR90=await pointerDownR90(991);
         await page.waitForFunction(()=>Number.parseFloat(
-            document.querySelector('[data-tab="settings"]').style.getPropertyValue('--pi-control-scale'))<.999);
+            document.querySelector('[data-tab="profile"]').style.getPropertyValue('--pi-control-scale'))<.999);
         await page.evaluate(({x,y})=>document.dispatchEvent(new PointerEvent('pointermove',{
             bubbles:true,button:0,pointerId:991,clientX:x+24,clientY:y+24
         })),startR90);
-        await page.waitForFunction(()=>document.querySelector('[data-tab="settings"]')
+        await page.waitForFunction(()=>document.querySelector('[data-tab="profile"]')
             ?.style.getPropertyValue('--pi-control-scale')==='1');
         await page.evaluate(()=>document.dispatchEvent(new PointerEvent('pointerup',{
             bubbles:true,button:0,pointerId:991
@@ -1639,7 +1640,7 @@ try {
                 hit:!!current&&current.contains(document.elementFromPoint(
                     chosen.left+chosen.width/2,chosen.top+chosen.height/2))};
         });
-        assert.ok(cancelR90.selected==='settings'&&cancelR90.activeViews===1&&
+        assert.ok(cancelR90.selected==='profile'&&cancelR90.activeViews===1&&
             cancelR90.unchangedTargets&&cancelR90.hit,
             'R90 cancelled or scrolling touches preserve the original live destination and hit targets: '+
                 JSON.stringify(cancelR90));
@@ -1648,24 +1649,24 @@ try {
         await page.focus(interruptTab);
         await page.keyboard.down(' ');
         await page.waitForFunction(()=>Number.parseFloat(
-            document.querySelector('[data-tab="settings"]').style.getPropertyValue('--pi-control-scale'))<.999);
+            document.querySelector('[data-tab="profile"]').style.getPropertyValue('--pi-control-scale'))<.999);
         await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
-        await page.waitForFunction(()=>document.querySelector('[data-tab="settings"]')
+        await page.waitForFunction(()=>document.querySelector('[data-tab="profile"]')
             ?.style.getPropertyValue('--pi-control-scale')==='1');
         await page.keyboard.up(' ');
         assert.equal(await page.$eval('.wpb-tabbar [aria-current="page"]',el=>el.dataset.tab),
-            'settings','R90 interrupted keyboard press never changes route');
+            'profile','R90 interrupted keyboard press never changes route');
 
         // Losing window focus cancels a held button instead of leaving a scaled control.
-        await page.$eval('[data-tab="settings"]', el => {
+        await page.$eval('[data-tab="profile"]', el => {
             const r = el.getBoundingClientRect();
             el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 96,
                 clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
             window.dispatchEvent(new Event('blur'));
         });
-        await page.waitForFunction(() => document.querySelector('[data-tab="settings"]')?.style.getPropertyValue('--pi-control-scale') === '1');
+        await page.waitForFunction(() => document.querySelector('[data-tab="profile"]')?.style.getPropertyValue('--pi-control-scale') === '1');
         await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
-        const reducedInk = await page.$eval('[data-tab="settings"]', el => {
+        const reducedInk = await page.$eval('[data-tab="profile"]', el => {
             const r = el.getBoundingClientRect();
             el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 97,
                 clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
@@ -1674,10 +1675,11 @@ try {
         });
         assert.equal(reducedInk, false, 'reduced motion never starts the state-layer burst');
         await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
-        await page.focus('[data-tab="settings"]'); await page.keyboard.down(' ');
-        await page.waitForFunction(() => Number.parseFloat(document.querySelector('[data-tab="settings"]').style.getPropertyValue('--pi-control-scale')) < .999);
+        await page.focus('[data-tab="profile"]'); await page.keyboard.down(' ');
+        await page.waitForFunction(() => Number.parseFloat(document.querySelector('[data-tab="profile"]').style.getPropertyValue('--pi-control-scale')) < .999);
         await page.keyboard.up(' ');
-        await page.waitForFunction(() => document.querySelector('[data-tab="settings"]').style.getPropertyValue('--pi-control-scale') === '1');
+        await page.waitForFunction(() => document.querySelector('[data-tab="profile"]').style.getPropertyValue('--pi-control-scale') === '1');
+        await openSettings(page); // B1080: pressing You inside Settings returns to You
         await clickText('Your gyms'); await page.waitForSelector('[data-sheet-drag][data-pi-surface]');
         await page.waitForFunction(() => document.querySelector('[data-sheet-drag]')?.style.getPropertyValue('--pi-surface-y') === '0px');
         // Shared M3 sheets retain the existing native edge-attachment, detent and
@@ -2433,7 +2435,7 @@ try {
         if (width === 430) await page.screenshot({ path: path.join(root, 'verification/b831-m3-wizard-phone.png') });
         await page.click('.wpb-wizard-header button[aria-label="Back"]');
         await page.waitForSelector('.wpb-home-new-program');
-        await page.click('[data-tab="settings"]');
+        await openSettings(page);
         await page.waitForSelector('.wpb-settings');
         await clickText('Exercise library');
         await page.waitForSelector('.wpb-library-flag-filter[data-pi-m3-track]');
@@ -2517,7 +2519,7 @@ try {
             const row=shell.querySelector('.wpb-library-row');
             const title=row?.querySelector(':scope > div:nth-child(2) > div:first-child');
             const statusButtons=[...shell.querySelectorAll('.wpb-library-flag')];
-            const headerBack=shell.querySelector('.wpb-library-header button[aria-label="Back"]');
+            const headerBack=shell.querySelector('.wpb-library-header button[aria-label="Calculators"]'); // B1080: root tab, no Back
             return {searchHeight:search?.getBoundingClientRect().height,
                 inputBackground:getComputedStyle(search).backgroundColor,
                 inputBorder:getComputedStyle(search).borderTopWidth,
@@ -2753,7 +2755,7 @@ try {
         },initial);
         await page.reload({waitUntil:'networkidle0'});
         await page.waitForSelector('.wpb-tabbar');
-        await page.click('[data-tab="settings"]');
+        await openSettings(page);
         await page.waitForSelector('.wpb-settings');
         await clickText('Exercise library');
         await page.waitForSelector('.wpb-library-search input');
@@ -2937,7 +2939,7 @@ try {
         // touch targets to stay in physical CSS pixels while text is larger.
         await page.evaluate(()=>{document.documentElement.style.fontSize='20px';});
         for(const tab of ['home','progress','profile','plan','settings']){
-            await page.click('[data-tab="'+tab+'"]');
+            await goTab(page, tab);
             await page.waitForSelector('[data-view-frame="'+tab+'"]');
             const r40=await page.evaluate(tab=>{
                 const bar=document.querySelector('.wpb-tabbar');
@@ -2983,7 +2985,7 @@ try {
         for(const px of [16,20]){
             await page.evaluate(value=>{document.documentElement.style.fontSize=value+'px';},px);
             for(const tab of ['home','plan','progress','profile','settings']){
-                await page.click('[data-tab="'+tab+'"]');
+                await goTab(page, tab);
                 await page.waitForSelector('[data-view-frame="'+tab+'"]');
                 const phoneR46=await page.evaluate(tab=>{
                     const root=document.querySelector('.wpb');
@@ -3006,7 +3008,7 @@ try {
                 },tab);
                 assert.ok(phoneR46.layoutHeight>=56&&phoneR46.navHeight>=44&&
                     phoneR46.hit&&phoneR46.labelGap>=7&&
-                    phoneR46.labelFits&&phoneR46.selected===tab&&
+                    phoneR46.labelFits&&phoneR46.selected===navTab(tab)&&
                     !phoneR46.overflow&&!phoneR46.clipped,
                     'R46 393px mid-phone layout stays navigable at '+px+'px text: '+JSON.stringify(phoneR46));
                 if(px===16&&tab==='home')
@@ -3041,7 +3043,7 @@ try {
         // labels in 320/393/430 phone layouts. Sample real CSS layout boxes
         // rather than transform-scaled rectangles during page entrance.
         for(const tab of ['plan','progress','settings']){
-            await page.click('[data-tab="'+tab+'"]');
+            await goTab(page, tab);
             await page.waitForSelector('[data-view-frame="'+tab+'"]');
             const r47=await page.evaluate(tab=>{
                 const selectors=tab==='plan'?['.wpb-plan-panes']:

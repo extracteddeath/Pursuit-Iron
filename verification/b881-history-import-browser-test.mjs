@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { openSettings } from './open-settings.mjs';
 
 const root = path.resolve(new URL('../', import.meta.url).pathname);
 const existing = { id: 'mine-1', date: Date.UTC(2026, 6, 20), updatedAt: Date.UTC(2026, 6, 20), programId: 'gone', dayId: 'd', dayLabel: 'Mine', unit: 'lb',
@@ -196,7 +197,7 @@ async function backupContracts(browser, url, width, theme) {
             }))), impact, 'Reflow preserves every record/count mapping');
             await page.evaluate(() => document.documentElement.style.fontSize = '');
         };
-        await page.goto(url, { waitUntil: 'networkidle0' }); await page.click('[data-tab="settings"]');
+        await page.goto(url, { waitUntil: 'networkidle0' }); await openSettings(page);
         await page.waitForSelector('.wpb-storage-status');
         await action('Protect');
         await page.waitForFunction(() => document.querySelector('.wpb-storage-status [role="status"]')?.textContent.includes("hasn't granted"));
@@ -463,7 +464,7 @@ try {
             localStorage.setItem('b881-seeded', '1'); localStorage.setItem('wpb:v1', JSON.stringify(store));
         }, initial);
         await page.goto(url, { waitUntil: 'networkidle0' });
-        await page.click('[data-tab="settings"]');
+        await openSettings(page);
         const restore = await page.waitForSelector('xpath/.//button[contains(., "Restore backup")]');
         await restore.evaluate(el => el.scrollIntoView({ block: 'center' }));
         await restore.click();

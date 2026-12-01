@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { goTab } from './open-settings.mjs';
 
 // R76: real Profile/Progress/Settings routes, not a static UI mock.
 // Text enlargement is distinct from layout viewport zoom, and no app data
@@ -51,7 +52,7 @@ try{
         ['progress','.wpb-progress',['.wpb-premium-tabs>button']],
         ['settings','.wpb-settings',['.wpb-settings-jump-control select']]
       ]){
-        await page.click('[data-tab="'+route+'"]');
+        await goTab(page, route);
         await page.waitForSelector(selector);
         await settle(page);
         // M283: scrolling content and the canonical root header must share a

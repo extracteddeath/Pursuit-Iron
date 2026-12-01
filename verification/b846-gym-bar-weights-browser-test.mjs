@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { openSettings } from './open-settings.mjs';
 
 const root=path.resolve(new URL('../',import.meta.url).pathname);
 const store={v:13,savedAt:1,saved:[],cycles:[],history:[],perf:{},drafts:{},tombs:{},
@@ -39,7 +40,7 @@ try{
       await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
       await page.evaluateOnNewDocument(state=>{if(!sessionStorage.getItem('b846-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(state));sessionStorage.setItem('b846-seeded','1');}},{...store,theme});
       await page.goto('http://127.0.0.1:8799/',{waitUntil:'networkidle0'});
-      await page.click('[data-tab="settings"]');
+      await openSettings(page);
       await page.waitForSelector('.wpb-settings-card');
       const opened=await page.evaluate(()=>{
         const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('Your gyms'));

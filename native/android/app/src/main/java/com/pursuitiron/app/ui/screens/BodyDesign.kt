@@ -202,7 +202,7 @@ fun BodyMeasureCard(vm: AppViewModel) {
                         }
                         if (last != null) { val dl = last - rows.first().d("v")
                             Text(if (Math.abs(dl) < 0.001) "±0" else (if (dl > 0) "+" else "−") + fx(Math.abs(dl)), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = cs.onSurfaceVariant) }
-                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(cs.surface).clickable { if (last == null) typing = k else vm.logMeasurement(k, Math.round((last - step) * 1000) / 1000.0) }
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(cs.surface).clickable { if (last == null) typing = k else vm.logMeasurement(k, Math.round((last - step) * 1000) / 1000.0) }
                             .semantics { contentDescription = "$name down ${if (inch) "a quarter inch" else "half a centimetre"}"; role = Role.Button }, contentAlignment = Alignment.Center) { Text("−") }
                         Text(last?.let { fx(it) } ?: "—", style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center,
                             modifier = Modifier.width(44.dp).clip(RoundedCornerShape(8.dp)).clickable { typing = k }.semantics { contentDescription = "$name ${last?.let { fx(it) + " " + lu } ?: "not logged"}. Tap to type" })

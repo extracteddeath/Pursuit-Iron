@@ -120,9 +120,9 @@ fun StrengthStandardsSheet(vm: AppViewModel, onClose: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Age", style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
                         if (age != null) {
-                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh).clickable { vm.setProfile(age = (age - 1).coerceAtLeast(14)) }.semantics { contentDescription = "Younger"; role = Role.Button }, contentAlignment = Alignment.Center) { Text("−", fontSize = 18.sp) }
+                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHigh).clickable { vm.setProfile(age = (age - 1).coerceAtLeast(14)) }.semantics { contentDescription = "Younger"; role = Role.Button }, contentAlignment = Alignment.Center) { Text("−", fontSize = 18.sp) }
                             Text("$age", style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), modifier = Modifier.width(36.dp), textAlign = TextAlign.Center)
-                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh).clickable { vm.setProfile(age = (age + 1).coerceAtMost(90)) }.semantics { contentDescription = "Older"; role = Role.Button }, contentAlignment = Alignment.Center) { Text("+", fontSize = 18.sp) }
+                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHigh).clickable { vm.setProfile(age = (age + 1).coerceAtMost(90)) }.semantics { contentDescription = "Older"; role = Role.Button }, contentAlignment = Alignment.Center) { Text("+", fontSize = 18.sp) }
                         } else {
                             Text("Not set", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                             androidx.compose.material3.TextButton(onClick = { ageEditing = true }) { Text("Add age") }

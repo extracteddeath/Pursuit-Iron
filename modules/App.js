@@ -75,7 +75,7 @@ import {
     programPrescriptionIssues, programSavePlan, projectNextTM, PV_PAD_TOP, RACK_PRESETS, rankSwapAlts,
     recommendedSplit, reconcilePendingRepTargets, REFERENCES,
     refreshPendingSetTargets, refusalFixes, RELEASE_DIAG_CAP, RELEASE_DIAG_FIELDS, RELEASE_DIAG_KEY,
-    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, cycleOptimizationGroupReason, reconcileOptimizedForecastTransition, reviewCompatibleProgramOptimization, endlessWaveBoundary, reviewWeekPrescriptionEdit, reviewScheduledDeloadRemoval, stageScheduledDeloadRemoval, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
+    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, cycleOptimizationGroupReason, reconcileOptimizedForecastTransition, reviewCompatibleProgramOptimization, endlessWaveBoundary, reviewWeekPrescriptionEdit, stageWorkoutSetReview, reviewScheduledDeloadRemoval, stageScheduledDeloadRemoval, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
     rmAt, rollbackLiveAutoregulation, roundTo, sameProgramContent, sanitizeRepsInput, sanitizeWeightInput,
     SCORE_PATTERN_LABEL, scoreAttribution, scoreLevelIdx, scoreTargetFor, scoreTo100, secondaryOf,
     SELF_TEST_FRAME_BUDGET_MS, SELF_TEST_HISTORY_LIMIT, SELF_TEST_SUPPORTED_ENGINES, SESSION_BOUNDS,
@@ -95,7 +95,7 @@ import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
 import { programmingUpgradeAvailable, programmingReviewAvailable as canUpgrade, cycleProgrammingReviewAvailable as canUpgradeCycle, programmingReviewLibrary, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy, prepareOptimizationScopeReview, verifyOptimizationScopeForecasts, retentionForCycle, stageFreshCycleRestart } from './program-review.js';
-const __APP_VERSION__='4.0.0'; const __BUILD__='1083';
+const __APP_VERSION__='4.0.0'; const __BUILD__='1084';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
 import { createPortal } from "../vendor/react-dom.js";
@@ -21637,10 +21637,17 @@ function App() {
         setAppToast({ msg: `Saved "${nm}" to your library` });
     };
     const pendingProgramUpdate = !sessionDay && history.find(h => h.programUpdateStatus === 'pending' && (h.progressionChanges || h.programExerciseChanges?.length));
-    const validProgramSetCounts = !hasExplicitWeekRoster(saved.find(p=>p.id===pendingProgramUpdate?.programId)) &&
-        (pendingProgramUpdate?.programExerciseChanges || []).every(change => Number.isInteger(Number(change.sets)) && Number(change.sets) >= 1 && Number(change.sets) <= 20);
+    const revisedProgramUpdate = hasExplicitWeekRoster(saved.find(p=>p.id===pendingProgramUpdate?.programId));
+    const validProgramSetCounts = (pendingProgramUpdate?.programExerciseChanges || []).every(change => Number.isInteger(Number(change.sets)) && Number(change.sets) >= 1 && Number(change.sets) <= 20);
     useEffect(() => { setProgramUpdateError(''); }, [pendingProgramUpdate?.id]);
-    const applyProgramChoices = target => withWorkoutProgramReview(target, pendingProgramUpdate);
+    const applyProgramChoices = target => {
+        if(!revisedProgramUpdate)return withWorkoutProgramReview(target,pendingProgramUpdate);
+        if(drafts[target.id]&&!sameProgramContent(target,drafts[target.id])||
+            program?.id===target.id&&!sameProgramContent(target,program))
+            throw new Error('Save or discard your program draft before applying these future sets.');
+        return stageWorkoutSetReview({source:target,review:pendingProgramUpdate,history,
+            issuance:readRefreshIssuance(target),legacyExercises:EXERCISES});
+    };
     const completeProgramUpdate = async apply => {
         if (!pendingProgramUpdate || programUpdateLock.current || apply && !validProgramSetCounts) return;
         programUpdateLock.current = true;
@@ -21651,9 +21658,9 @@ function App() {
             if (apply && !target) throw new Error('This program is no longer saved. Keep this change for the completed session only.');
             const updated = apply ? { ...applyProgramChoices(target), edited: true, updatedAt: Date.now() } : null;
             const nextSaved = updated ? saved.map(p => p.id === updated.id ? updated : p) : saved;
-            const nextDrafts = updated && drafts[updated.id] ? { ...drafts, [updated.id]: applyProgramChoices(drafts[updated.id]) } : drafts;
+            const nextDrafts = updated && drafts[updated.id] ? { ...drafts, [updated.id]: revisedProgramUpdate ? updated : applyProgramChoices(drafts[updated.id]) } : drafts;
             const nextActive = updated && program?.id === updated.id
-                ? { ...applyProgramChoices(program), edited: true, updatedAt: updated.updatedAt } : null;
+                ? revisedProgramUpdate ? updated : { ...applyProgramChoices(program), edited: true, updatedAt: updated.updatedAt } : null;
             const nextHistory = history.map(h => h.id === pendingProgramUpdate.id ? { ...h, programUpdateStatus: apply ? 'applied' : 'session-only', updatedAt: Date.now() } : h);
             if (!(await persistAppStore({ saved: nextSaved, drafts: nextDrafts, history: nextHistory }))) throw new Error('Could not save program choice. Your review is still pending. Try again.');
             setSaved(nextSaved); setDrafts(nextDrafts); setHistory(nextHistory);
@@ -22210,10 +22217,11 @@ function App() {
         (pendingProgramUpdate.programExerciseChanges || []).map((change, index) => _jsxs("div", { className: "wpb-program-set-review", children: [
             _jsx("strong", { children: EX_BY_ID[change.exerciseId]?.name || "Exercise" }),
             _jsx("p", { children: change.added ? "Add to this workout day" : `Previously ${change.previousSets} working sets` }),
-            !change.added && _jsx("p", { children: `Applies every week to this workout slot${change.slotExerciseIds?.length > 1 ? " (" + change.slotExerciseIds.map(id => EX_BY_ID[id]?.name || "Exercise").join(" / ") + ")" : ""}. Other workout days and cycle blocks stay unchanged.` }),
+            !change.added && _jsx("p", { children: revisedProgramUpdate ? "Applies to matching future, unissued work weeks on this workout day. Completed weeks and other cycle blocks stay unchanged." : `Applies every week to this workout slot${change.slotExerciseIds?.length > 1 ? " (" + change.slotExerciseIds.map(id => EX_BY_ID[id]?.name || "Exercise").join(" / ") + ")" : ""}. Other workout days and cycle blocks stay unchanged.` }),
             _jsx(WorkingSetCountControl, { label: "Future sets for " + (EX_BY_ID[change.exerciseId]?.name || "Exercise"), value: change.sets, disabled: programUpdateSaving, onChange: sets => setHistory(entries => entries.map(entry => entry.id === pendingProgramUpdate.id ? { ...entry, updatedAt: Date.now(), programExerciseChanges: entry.programExerciseChanges.map((item, i) => i === index ? { ...item, sets } : item) } : entry)) })] }, change.exerciseId)),
         Object.entries(pendingProgramUpdate.progressionChanges || {}).map(([id, style]) => _jsx("p", { children: (EX_BY_ID[id]?.name || "Exercise") + " · " + (PROG_STYLES[style] || style) }, id)),
         Object.keys(pendingProgramUpdate.progressionChanges || {}).length > 0 && _jsx("p", { children: "Progression applies to every occurrence of each listed lift in this program. Other cycle blocks keep their own methods." }),
+        revisedProgramUpdate && _jsx("p", { children: "The app checks your remaining workouts and session capacity before saving. Changes to exercise additions or progression require a separate program review." }),
         programUpdateError && _jsx("div", { role: "alert", className: "wpb-build-alert", children: programUpdateError }),
         _jsx("button", { type: "button", disabled: programUpdateSaving || !validProgramSetCounts, className: "wpb-session-choice pressable", onClick: () => completeProgramUpdate(true), children: "Update program" }),
         _jsx("button", { type: "button", disabled: programUpdateSaving, className: "wpb-session-choice pressable", onClick: () => completeProgramUpdate(false), children: "Keep this session only" })] }) }),

@@ -1,3 +1,7 @@
+## Build 1084 — Protected post-workout set updates
+
+- Review set changes for matching future unissued workouts in optimized programs. Preserve logged training, authored finishers, and audited capacity; save paired changes atomically.
+
 ## Build 1083 — Weekly volume accuracy and protected scheduled deload removal
 
 - Show the selected week's actual muscle-volume findings, while retaining a separate full-block repair review.

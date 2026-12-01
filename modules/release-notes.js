@@ -2,6 +2,13 @@
 import { Accessibility, Activity, AlertTriangle, Award, Ban, BarChart3, Brain, Calendar, Check, CheckCircle2, Clock, Dumbbell, Flame, GripVertical, HardDrive, HelpCircle, Home as HomeIcon, Info, Layers, Library, Maximize2, Medal, Milestone, Minus, Palette, Play, Plus, PlusCircle, RefreshCw, Repeat, Save, Search, Settings2, Share2, Shield, Smartphone, Sparkles, Target, Timer, Trash2, TrendingUp, Trophy, Undo2, Wand2, Zap } from 'lucide-react';
 
 export const CHANGELOG = [
+    { version: "4.0.0", build: "1090", items: [
+        "Five tabs, one place for everything: Today, Plan, Progress, Exercises and You. Settings now live in You.",
+        "Search from the top of any tab to find an exercise, a program, a past workout or a setting.",
+        "Not today? Skip the next session from Today. It counts as passed for the week, never as training.",
+        "Plan is one page: this week's sessions first, then volume and the details of your block.",
+        "The 1RM calculator shows loads for each rep count and RIR, and a long-press on the app icon starts your workout."
+    ] },
     { version: "4.0.0", build: "1027", items: [
         "Buttons filled with your theme colour (Finish workout, Add exercise, the warm-up button and dialog confirms) now use readable dark-on-accent text.",
         "Progress tabs and other segmented controls no longer split words across lines.",

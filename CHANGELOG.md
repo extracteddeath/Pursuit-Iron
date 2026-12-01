@@ -1,3 +1,12 @@
+## Build 1090 — One design: feature-map navigation, search and session skips
+
+- Every feature has one home: Today, Plan, Progress, Exercises and You. Settings live in You and open at the section you choose; the exercise library is its own tab with the calculators.
+- Material 3 Expressive throughout, matching the native app: round actions, tonal cards, the native hero shape, one vivid Start on Today, and a single-scroll Plan without panes.
+- Search from any tab finds exercises, programs, logged workouts and settings, and opens each in its own screen.
+- Skip the next planned session from Today. It counts as passed for the week; progression, volume, records and streaks ignore it. Undo restores it.
+- The 1RM calculator lists loads by reps and RIR. The installed app offers Start workout, Log bodyweight and Exercises shortcuts.
+- Fix clipped cycle titles at 200% text and the gap under short exercise names in a workout.
+
 ## Build 1089 — Same-phase training split preservation
 
 - Refresh and Optimize retain the actual saved phase split, even when an older request contains a stale or unlocked split.

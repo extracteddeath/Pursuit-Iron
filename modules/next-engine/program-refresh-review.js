@@ -512,6 +512,15 @@ function assertCompatibleRefreshRequest(source,candidate,{checkSchedule=true}={}
     const settings=['goal','experience','days','split','session','unit','progression','progressionStyle',
         'strengthPreferences','pressingPreference','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload','endless'];
     const changes=settings.filter(key=>!sameRefreshValue(source.config?.[key],candidate.config?.[key]));
+    // Config labels and weekday keys alone do not prove the realized split.
+    // In particular, regenerated full-body days can have exactly the same
+    // IDs as a PPLUL program. Compare the actual phase topology as well.
+    if(source.nextEngine?.program?.split?.family!==candidate.nextEngine?.program?.split?.family)
+        changes.push('realized training split');
+    if(checkSchedule&&source.days.some(d=>{
+        const next=candidate.days.find(row=>row.id===d.id);
+        return !next||String(d.focus??d.type)!==String(next.focus??next.type);
+    }))changes.push('saved training-day intent');
     for(const key of ['goal','equipment','customExercises','restrictions'])
         if(!sameRefreshValue(sourceRequest[key],proposedRequest[key]))changes.push(key);
     // Compare explicit athlete intent, not optional generator preferences,

@@ -154,5 +154,7 @@ for (const goal of ['hypertrophy', 'strength', 'both']) {
 const app = productionSource();
 assert.match(app, /onReviewProgram\(\{ before: program, after: result.program/, 'Volume repair is reviewed before committing');
 assert.match(app, /commitProgram\(next\)/, 'Reviewed edits use the canonical saved-plan commit');
-assert.match(app, /data-volume-repair-status/, 'failed/partial repairs need visible feedback');
+const volumeSurface = fs.readFileSync(new URL('../modules/program-volume-surfaces.js', import.meta.url), 'utf8');
+assert.match(volumeSurface, /data-volume-repair-status/, 'failed/partial repairs need visible feedback in the actual volume presentation owner');
+assert.match(app, /_jsx\(ProgramVolumeCard,/, 'the app renders the canonical volume presentation');
 console.log('PASS M199 volume repair: ignored legacy bias reproduced; row credits corrected; existing rows first; capacity reallocation; honest failure; reload/accounting consistency; arm buckets; Full Body across three goals.');

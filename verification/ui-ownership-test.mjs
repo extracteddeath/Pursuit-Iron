@@ -847,10 +847,12 @@ const b958Names=["PlanView","NextWorkoutView","Home","SettingsView","ProgressDet
 // B1030: PlanView dropped the phase archive and Up next card (11 → 9 utilities).
 const b958Counts=[9,6,2,2,1,1,8,7,3,4,5,3,9,13];
 for(let i=0;i<b958Names.length;i++){
-  const name=b958Names[i],start=app.indexOf("function "+name+"(");
-  const end=app.indexOf(String.fromCharCode(10)+"function ",start+1);
+  const name=b958Names[i], source=name==="VolumeCard"?programVolume:app;
+  const actual=name==="VolumeCard"?"ProgramVolumeCard":name;
+  const start=source.indexOf("function "+actual+"(");
+  const next=source.indexOf(String.fromCharCode(10)+"function ",start+1), end=next<0?source.length:next;
   assert.ok(start>=0&&end>start,"B958 component moved "+name);
-  assert.equal((app.slice(start,end).match(/className: "wpb-s95(?:6|7|8)-/g)||[]).length>=b958Counts[i],true,"B958 owner styles lost "+name);
+  assert.equal((source.slice(start,end).match(/className: "wpb-s95(?:6|7|8)-/g)||[]).length>=b958Counts[i],true,"B958 owner styles lost "+name);
 }
 for(const cls of ["wpb-s958-marginbottom-10","wpb-s958-position-relative","wpb-s958-fontweight-750"])assert.ok(css.includes("."+cls+","),"Missing B958 utility "+cls);
 console.log('PASS UI ownership: important ' + report.important + '/' + MAX_IMPORTANT +

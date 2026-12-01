@@ -60,7 +60,25 @@ export function RemainingRefreshDetails({refresh}) {
 }
 
 export function ProgramRevisionReview({ review, onApply, onClose }) {
-    const changes = useMemo(() => review.remainingRefresh ? null : reviewProgramChanges(review.before, review.after), [review]);
+    const changes = useMemo(() => review.remainingRefresh || review.deloadRemoval ? null : reviewProgramChanges(review.before, review.after), [review]);
+    if(review.deloadRemoval){
+        const {recoveryWeek,beforeWeeks,afterWeeks,successor}=review.deloadRemoval;
+        const date=value=>new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+        return _jsx(SessionChoiceDialog,{title:review.title,onClose,dismissible:!review.saving,className:'wpb-program-revision',
+            footer:_jsxs('div',{className:'wpb-program-revision-footer',children:[
+                _jsx(UiAction,{disabled:!!review.saving,onClick:onClose,children:'Keep deload'}),
+                _jsx(UiAction,{variant:'primary',disabled:!!review.saving,onClick:onApply,children:review.saving?'Removing…':'Remove deload'})
+            ]}),
+            children:_jsxs('div',{'data-program-review':true,children:[
+                _jsx('p',{children:`Remove the scheduled recovery in week ${recoveryWeek}. This block goes from ${beforeWeeks} to ${afterWeeks} weeks.`}),
+                successor&&_jsx('p',{children:successor.beforeDate===null?
+                    `${review.successorName} starts in cycle week ${successor.afterWeek}, one week earlier.`:
+                    `${review.successorName} would start ${date(successor.afterDate)}, one week earlier than ${date(successor.beforeDate)}.`}),
+                _jsx('p',{children:'Working weeks and completed workouts stay the same. Restore the deload from Earlier layouts before logging another workout.'}),
+                review.saveError&&_jsx('p',{role:'alert',children:review.saveError})
+            ]})
+        });
+    }
     if (review.remainingRefresh) return _jsx(SessionChoiceDialog,{title:review.title,onClose,dismissible:!review.saving,className:"wpb-program-revision",footer:_jsxs("div",{className:"wpb-program-revision-footer",children:[_jsx(UiAction,{disabled:!!review.saving,onClick:onClose,children:"Keep current plan"}),!review.readOnly&&_jsx(UiAction,{variant:"primary",disabled:!!review.saving,onClick:onApply,"data-apply-program-review":true,children:review.saving?"Saving…":review.remainingRefresh.mode==='manual_week'?"Apply week targets":"Apply remaining changes"})]}),children:_jsxs("div",{"data-program-review":true,children:[_jsx("p",{className:"wpb-program-review-status",children:"Preview · nothing has changed"}),_jsx("p",{children:review.message}),review.saveError&&_jsx("p",{role:"alert",className:"wpb-program-review-status",children:review.saveError}),review.readOnly&&_jsx("p",{role:"status",className:"wpb-program-review-status",children:review.readOnlyReason}),_jsx(RemainingRefreshDetails,{refresh:review.remainingRefresh})]})});
     return _jsx(SessionChoiceDialog, { title: review.title, onClose, className: "wpb-program-revision", footer:
         _jsxs("div", { className: "wpb-program-revision-footer", children: [

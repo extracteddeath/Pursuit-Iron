@@ -163,14 +163,20 @@ export function shellDayMuscleBreakdown(program, day, week, legacyExercises = []
     return Object.values(map).filter(r => r.sets >= .5).map(r => ({ ...r, from: r.from.sort((a, b) => b.contrib - a.contrib) })).sort((a, b) => b.sets - a.sets);
 }
 
-export function auditShellVolume(program, legacyExercises = []) {
+export function auditShellVolume(program, legacyExercises = [], selectedWeek = null) {
     if (!program?.nextEngine?.program || !program.nextEngine.request)
         return { issues: [], volBias: {}, missing: true, targets: [] };
     const context = snapshotContext(program, legacyExercises);
     const targets = shellVolumeTargets(program, context.request);
-    const weeks = Array.from({ length: workWeeks(program) }, (_, i) =>
-        captureShellVolumeSnapshot(program, i + 1, legacyExercises, null, context)
+    const count = workWeeks(program);
+    if (selectedWeek != null && (!Number.isInteger(selectedWeek) || selectedWeek < 1 || selectedWeek > count))
+        return { issues: [], volBias: {}, targets, weeks: [], timeIssues: [], missing: !(program.config?.deload && selectedWeek === count + 1), recovery: !!program.config?.deload && selectedWeek === count + 1 };
+    const firstWeek = selectedWeek ?? 1;
+    const weeks = Array.from({ length: selectedWeek == null ? count : 1 }, (_, i) =>
+        captureShellVolumeSnapshot(program, i + firstWeek, legacyExercises, null, context)
         ?? { sessions: [], regions: Object.fromEntries(PUBLIC_MEV_REGIONS.map(r => [r, 0])), missing: true });
+    if (selectedWeek != null && weeks[0].missing)
+        return { issues: [], volBias: {}, targets, weeks, timeIssues: [], missing: true };
     const issues = [];
     for (const target of targets) {
         const values = weeks.map(s => s.regions[target.region]);
@@ -180,12 +186,12 @@ export function auditShellVolume(program, legacyExercises = []) {
         const v = status === 'under' ? lo : hi;
         const need = status === 'under' ? target.mev - v : v - target.mrv;
         issues.push({ ...target, v, status, need, fits: false,
-            week: values.findIndex(n => Math.abs(n - v) < EPS) + 1,
+            week: values.findIndex(n => Math.abs(n - v) < EPS) + firstWeek,
             fix: status === 'under' ? 'Add useful sets to existing movements first; rebalance other work if the session is full.' : 'Reduce accessory sets while protecting the rest of the plan.' });
     }
     issues.sort((a, b) => (a.status === 'under' ? 0 : 1) - (b.status === 'under' ? 0 : 1) || b.need - a.need);
     const timeIssues = weeks.flatMap((w, wi) => w.sessions.filter(s => s.estimatedMinutes > s.maxMinutes)
-        .map(s => ({ week: wi + 1, dayId: s.shellDayId, minutes: s.estimatedMinutes, maximum: s.maxMinutes })));
+        .map(s => ({ week: wi + firstWeek, dayId: s.shellDayId, minutes: s.estimatedMinutes, maximum: s.maxMinutes })));
     return { issues, volBias: Object.fromEntries(issues.map(i => [i.part, i.status === 'under' ? Math.ceil(i.need) : -Math.ceil(i.need)])),
         targets, weeks, timeIssues, missing: weeks.some(w => w.missing) };
 }

@@ -1681,9 +1681,12 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     if(!prior||!snapshot||snapshot.missing)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The preceding phase has incomplete executable prescriptions.');
     const config=source.config,requested=clone(effectiveRefreshRequest(source));
+    const savedSplit=source.nextEngine.program.split?.family;
+    if(!SUPPORTED_SPLIT_FAMILIES.includes(savedSplit))
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The saved forecast training split cannot be verified.');
     const authored=shellConfigToNextRequest(config,banned,legacyExercises,seed??source.seed);
     const request={...requested,seed:seed??source.seed,preferences:{...requested.preferences,
-        lockedSplit:config.split,preferredSplit:config.split,
+        lockedSplit:savedSplit,preferredSplit:savedSplit,
         avoidedExercises:[...new Set([...(requested.preferences?.avoidedExercises??[]),...(authored.preferences?.avoidedExercises??[])])],
         preferredExercises:[...new Set([...(requested.preferences?.preferredExercises??[]),...snapshot.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))])]},
         schedule:{...requested.schedule,days:requested.schedule.days.map(d=>{
@@ -1719,6 +1722,8 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The predecessor-aware phase could not pass the training audit.');
     checkRequestedPractice(program,spec,effectiveRequest);
     const buildCandidate=next=>{
+        if(next.split?.family!==savedSplit)
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed forecast would change the saved training split.');
         let built=nextProgramToShellProgram(next,config,legacyExercises,makeId);
         built.nextEngine={...built.nextEngine,program:clone(next),request:clone(effectiveRequest),
             baseRequest:clone(source.nextEngine.baseRequest??requested),cycleTemplate:clone(source.nextEngine.cycleTemplate),

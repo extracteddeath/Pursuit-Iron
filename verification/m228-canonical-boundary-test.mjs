@@ -108,6 +108,32 @@ try {
                 }
                 assert.ok(gain>0,'Reviewed programming change must deliver actual direct-dose improvement');
                 console.log('REVIEWED_DIRECT_DOSE_DIFFERENTIAL '+JSON.stringify({name:actual.name,totalTricepsDirectSetGain:gain}));
+            }else if(actual.name==='strength_fb-6'&&
+                hash(previous)==='36f1984e000d337f30c4647be9a42bcdf34f63699a3b450b0b2eb5157b138ed5'&&
+                actual.hash==='30e26704d8224302391a76604abb7ae3d5d60e50cf83ddbe336c6fdb3ab58553'){
+                const expectedPaths=['/weeks/next-3-friday:5/5/sets','/weeks/next-3-friday:5/6/sets','/cells/47/sets'];
+                const numeric=differences.filter(d=>!reviewedDisplayChange(d));
+                assert.deepEqual(numeric.map(d=>d.path).sort(),expectedPaths.sort());
+                assert.ok(numeric.every(d=>d.before===1&&d.after===2));
+                for(let week=1;week<=row.config.weeks;week++){
+                    const before=compareBase.captureShellVolumeSnapshot(old,week,compareBase.shell.EXERCISES);
+                    const after=api.captureShellVolumeSnapshot(p,week,api.shell.EXERCISES);
+                    assert.ok(before&&!before.missing&&after&&!after.missing);
+                    assert.ok(after.sessions.every(d=>d.estimatedMinutes<=d.maxMinutes));
+                    const prior=before.sessions.flatMap(d=>d.exercises);
+                    const next=after.sessions.flatMap(d=>d.exercises);
+                    assert.equal(prior.length,next.length);
+                    assert.deepEqual(next.map(e=>[e.exerciseId,e.role,e.prescription,e.progressionStyle]),
+                        prior.map(e=>[e.exerciseId,e.role,e.prescription,e.progressionStyle]));
+                    const changed=next.filter((e,i)=>e.sets!==prior[i].sets);
+                    assert.equal(changed.length,week>=5?1:0);
+                    if(changed.length){
+                        assert.equal(changed[0].role,'hypertrophy_isolation');
+                        assert.ok(/triceps|tricep|pressdown|kickback/i.test(changed[0].exerciseId),
+                            'Only the intended direct triceps accessory may change');
+                        assert.equal(after.muscleLedger.triceps.directSets,before.muscleLedger.triceps.directSets+1);
+                    }
+                }
             }else if(reviewedScheduledRecovery){
                 assert.equal(row.config.deload,true);
                 assert.equal(row.config.weeks,6);

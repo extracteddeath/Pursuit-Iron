@@ -1,3 +1,8 @@
+## Build 1086 — Executable peak accessory consolidation and focused direct-work programming
+
+- Consolidate compatible later-week peak accessories while preserving audited taper totals, lift practice, exercise retention and manual prescriptions.
+- Model focused direct work separately from fractional volume and audit actual executable week rosters, supersets and session duration.
+
 ## Build 1085 — Productive phase continuity and accurate regional programming
 
 - Improve audited strength and peak accessory carryover from the actual preceding phase, including focused muscle work and compatible exercise continuity.

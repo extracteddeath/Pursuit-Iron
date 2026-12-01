@@ -776,7 +776,7 @@ assert.ok(!plan.includes('style: { fontSize: 26, fontWeight: 740, color: C.text'
 assert.equal((plan.match(/wpb-plan-open-program/g)||[]).length,1,
   'One full-program action belongs at the top of Plan, not a duplicate footer');
 assert.ok(plan.includes('className: "wpb-plan-context-heading"') &&
-  plan.indexOf('wpb-plan-open-program')<plan.indexOf('wpb-plan-panes'),
+  plan.indexOf('wpb-plan-open-program')<plan.indexOf('wpb-plan-week-picker'),
   'Full-program action stays alongside selected program context');
 assert.ok(css.includes('.wpb-plan-week-picker{\n  position:sticky;top:0;z-index:3;isolation:isolate;\n  margin:0;'),
   'Sticky week rail must not expose a transparent bottom margin');

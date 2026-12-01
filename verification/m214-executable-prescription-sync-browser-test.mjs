@@ -74,7 +74,7 @@ try {
         if(p.id===matrixProgram.id){
             await matrixPage.locator('[data-tab="plan"]').click();
             await matrixPage.locator('[data-plan-week-picker] [aria-label="Week 4"]').click();
-            await matrixPage.locator('[data-plan-pane="volume"]').click();
+            // B1080: Plan is one scroll; the week's volume card follows its sessions.
             const volumePane=await matrixPage.$eval('.wpb-plan-view',n=>n.textContent);
             assert.ok(volumePane.includes('Week 4 volume')&&volumePane.includes(`${plannedWeek(p,4).sets} working sets`),'Plan Volume must keep the selected deload week and its executable set count');
             assert.ok(await matrixPage.$('[data-plan-week-picker] [aria-label="Week 4"][aria-pressed="true"]'),'Volume keeps its selected week control');

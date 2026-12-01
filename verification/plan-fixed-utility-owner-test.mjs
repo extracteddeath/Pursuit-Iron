@@ -27,7 +27,7 @@ assert.ok(plan.includes('onClick: () => onOpenDay && onOpenDay(d.dayId, w.week)'
  plan.includes('onClick: () => onOpenProgram(openWeek || plan.currentWeek)'),
  'Plan native navigation and week disclosure callbacks remain');
 assert.ok(plan.includes('role: "group"') &&
- plan.includes('pane === "schedule" && featuredWeek'),
+ plan.includes('featuredWeek && _jsx("section", { className: "wpb-plan-selected-week"'), // B1080: one scroll
  'Plan selected week and disclosure structure remain');
 // B1030: the phase archive under the selected week is gone; the week chip names the phase.
 assert.ok(plan.includes('caption: chipCaption(w)')&&

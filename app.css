@@ -1709,36 +1709,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   height:7px!important;
   border-radius:999px!important;
 }
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes{
-  display:flex!important;
-  gap:4px!important;
-  padding:4px!important;
-  isolation:isolate;
-  position:relative;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes>button{
-  flex:var(--pi-choice-grow,1) 1 var(--pi-plan-tab-basis,0%)!important;
-  min-width:0!important;
-  position:relative;z-index:1;
-  gap:2px!important;
-  line-height:1.17;
-  padding:7px 2px!important;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes[data-pi-m3-track]>button[aria-pressed="true"]{
-  background:transparent!important;
-  background-image:none!important;
-  box-shadow:none!important;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes[data-pi-m3-track]::before{
-  --pi-m3-track-x:inherit;--pi-m3-track-y:inherit;--pi-m3-track-width:inherit;--pi-m3-track-height:inherit;
-  content:"";
-  position:absolute;top:0;left:0;z-index:0;pointer-events:none;
-  width:var(--pi-m3-track-width,0px);
-  height:var(--pi-m3-track-height,0px);
-  translate:var(--pi-m3-track-x,0px) var(--pi-m3-track-y,0px);
-  background:var(--pi-m3-track-fill,transparent);
-  will-change:translate,width;
-}
 /* Sessions, Sets and recent PRs now read as one substantial statistic and two
    supporting facts, not three interchangeable badges. */
 
@@ -1748,13 +1718,8 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
     padding:10px 7px!important;min-height:76px;
   }
   #root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile>div:last-child{font-size:18px!important}
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-panes>button{font-size:11.5px!important}
 }
-@media(prefers-reduced-motion:reduce),(forced-colors:active){
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-panes[data-pi-m3-track]::before{
-    will-change:auto!important;
-  }
-}
+
 
 /* MATERIAL 3 EXPRESSIVE 2026 — TONAL COLOR ROLE CORRECTION (R7)
    Meaningful surfaces use solid theme-derived tonal roles, not direction-based
@@ -2814,7 +2779,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
    input handlers remain owned by the original components. */
 #root[data-pi-motion="expressive"] :where(.wpb-home-create):not(pi-pad.pi-pad),
 #root[data-pi-motion="expressive"] :where(.wpb-action-tile):not(pi-pad.pi-pad),
-#root[data-pi-motion="expressive"] :is(.wpb-plan-panes>button),
 #root[data-pi-motion="expressive"] :is(.wpb-premium-tabs>button),
 #root[data-pi-motion="expressive"] :where(.wpb-settings-row):not(pi-pad.pi-pad),
 #root[data-pi-motion="expressive"] :where(.wpb-settings-jump-control):not(pi-pad.pi-pad),
@@ -2832,7 +2796,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 }
 #root[data-pi-motion="expressive"] :where(.wpb-home-create):not(pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] :where(.wpb-action-tile):not(pi-pad.pi-pad):focus-visible,
-#root[data-pi-motion="expressive"] :is(.wpb-plan-panes>button):focus-visible,
 #root[data-pi-motion="expressive"] :is(.wpb-premium-tabs>button):focus-visible,
 #root[data-pi-motion="expressive"] :where(.wpb-settings-row):not(pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] :where(.wpb-settings-jump-control):not(pi-pad.pi-pad):focus-visible,
@@ -2852,7 +2815,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 @media(forced-colors:active){
   #root[data-pi-motion="expressive"] :where(.wpb-home-create):not(pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] :where(.wpb-action-tile):not(pi-pad.pi-pad):focus-visible,
-#root[data-pi-motion="expressive"] :is(.wpb-plan-panes>button):focus-visible,
 #root[data-pi-motion="expressive"] :is(.wpb-premium-tabs>button):focus-visible,
 #root[data-pi-motion="expressive"] :where(.wpb-settings-row):not(pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] :where(.wpb-profile-achievement-toggle):not(pi-pad.pi-pad):focus-visible,
@@ -3377,21 +3339,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   border-radius:28px!important;
   background-color:var(--pi-r11-hero)!important;
 }
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes{
-  box-sizing:border-box;
-  border-radius:var(--pi-shape-pill)!important;
-  border:1px solid transparent!important;
-  background-color:var(--pi-r11-raised)!important;
-  background-image:none!important;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes>button{
-  min-width:0;
-  border-radius:var(--pi-shape-pill)!important;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes[data-pi-m3-track]::before{
-  border-radius:var(--pi-shape-pill)!important;
-  box-shadow:none!important;
-}
 #root[data-pi-motion="expressive"] .wpb-program{
   background-color:light-dark(var(--pi-m3e-base),var(--pi-r41-page))!important;
   background-image:none!important;
@@ -3436,13 +3383,9 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   #root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile{
     padding-inline:7px!important;
   }
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-panes>button{
-    padding-inline:2px!important;
-  }
 }
 @media(forced-colors:active){
   #root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile.wpb-plan-glance-tile,
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes.wpb-plan-panes,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-week-rail>button):not(.pi-pad.pi-pad),
 #root[data-pi-motion="expressive"] .wpb .wpb-day-card.wpb-day-card,
 #root[data-pi-motion="expressive"] .wpb :is(.wpb-day-card>.wpb-expand){
@@ -3562,7 +3505,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 /* Keyboard/TV/switch navigation should be clearly visible regardless of
    accent/theme and component border style. Outlines do not affect geometry. */
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-tabbar .wpb-tab):not(pi-pad.pi-pad.pi-pad):focus-visible,
-#root[data-pi-motion="expressive"] .wpb :where(.wpb-plan-panes>button):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-premium-tabs>button):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-week-rail>button):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-day-toggle):not(pi-pad.pi-pad.pi-pad):focus-visible,
@@ -3582,7 +3524,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 }
 @media(forced-colors:active){
   #root[data-pi-motion="expressive"] .wpb :where(.wpb-tabbar .wpb-tab):not(pi-pad.pi-pad.pi-pad):focus-visible,
-#root[data-pi-motion="expressive"] .wpb :where(.wpb-plan-panes>button):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-premium-tabs>button):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-week-rail>button):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-day-toggle):not(pi-pad.pi-pad.pi-pad):focus-visible,
@@ -3609,7 +3550,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
    M3 moving-indicator rails, the outline can fall outside a rounded track
    and fight the adjacent button. Keep stand-alone focus outlines outward,
    but draw segmented-button focus *inside* the actual tap surface. */
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs,.wpb-settings .wpb-segmented)>button:focus-visible{
+#root[data-pi-motion="expressive"] .wpb :is(.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs,.wpb-settings .wpb-segmented)>button:focus-visible{
   outline:2px solid var(--pi-r45-keyboard-ring)!important;
   outline-offset:-2px!important;
   position:relative;
@@ -3619,13 +3560,12 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   outline-offset:-2px!important;
 }
 @media(forced-colors:active){
-  #root[data-pi-motion="expressive"] .wpb :is(.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs,.wpb-settings .wpb-segmented)>button:focus-visible{
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs,.wpb-settings .wpb-segmented)>button:focus-visible{
     outline-color:Highlight!important;
   }
 }
 
-/* R47: usable 48px touch controls and consistent expressive control rhythm. */
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes,
+
 #root[data-pi-motion="expressive"] .wpb-progress .wpb-premium-tabs,
 #root[data-pi-motion="expressive"] .wpb-progress .wpb-progress-grouping,
 #root[data-pi-motion="expressive"] .wpb-settings .wpb-segmented,
@@ -3634,7 +3574,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 #root[data-pi-motion="expressive"] .wpb-exercise-detail.wpb-exercise-detail.wpb-exercise-detail .wpb-exercise-window-tabs{
   min-height:56px!important;
 }
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes>button,
+
 #root[data-pi-motion="expressive"] .wpb-progress .wpb-premium-tabs>button,
 #root[data-pi-motion="expressive"] .wpb-progress .wpb-progress-grouping>button,
 #root[data-pi-motion="expressive"] .wpb-settings .wpb-segmented>button,
@@ -3651,7 +3591,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   font-variant-numeric:tabular-nums;
 }
 @media(forced-colors:active){
-  #root[data-pi-motion="expressive"] .wpb :is(.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-segmented,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)>button:focus-visible{
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-premium-tabs,.wpb-progress-grouping,.wpb-segmented,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)>button:focus-visible{
     outline-color:Highlight!important;
   }
 }
@@ -3941,7 +3881,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 /* Common control tracks: identical roles for Settings, Plan, Progress,
    filters and Exercise Detail, not arbitrary colors per screen. */
 #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented),
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes.wpb-plan-panes,
 #root[data-pi-motion="expressive"] .wpb .wpb-premium-tabs.wpb-premium-tabs,
 #root[data-pi-motion="expressive"] .wpb .wpb-progress-grouping.wpb-progress-grouping,
 #root[data-pi-motion="expressive"] .wpb .wpb-library-flag-filter.wpb-library-flag-filter,
@@ -4004,7 +3943,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 /* The spring owns selection geometry, while semantic color owns paint.
    Prevent stale JS theme sampling from yielding a different selected fill. */
 #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented)[data-pi-m3-track]::before,
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes.wpb-plan-panes[data-pi-m3-track]::before,
 #root[data-pi-motion="expressive"] .wpb .wpb-premium-tabs.wpb-premium-tabs[data-pi-m3-track]::before,
 #root[data-pi-motion="expressive"] .wpb .wpb-progress-grouping.wpb-progress-grouping[data-pi-m3-track]::before,
 #root[data-pi-motion="expressive"] .wpb .wpb-library-flag-filter.wpb-library-flag-filter[data-pi-m3-track]::before,
@@ -4014,21 +3952,21 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   background-image:none!important;
   box-shadow:none!important;
 }
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs):not([data-pi-m3-track])
+#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs):not([data-pi-m3-track])
   >button:is([aria-pressed="true"],[aria-selected="true"],[aria-current="page"]){
   background:var(--pi-color-active)!important;
   background-image:none!important;
   color:var(--pi-color-on-active)!important;
   box-shadow:none!important;
 }
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)[data-pi-m3-track]
+#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)[data-pi-m3-track]
   >button:is([aria-pressed="true"],[aria-selected="true"],[aria-current="page"]){
   background:transparent!important;
   background-image:none!important;
   color:var(--pi-color-on-active)!important;
   box-shadow:none!important;
 }
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)
+#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)
   >button:not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-current="page"]){
   color:var(--pi-color-on-control)!important;
 }
@@ -4344,7 +4282,7 @@ background:var(--pi-color-card)!important;
     outline:2px solid Highlight!important;
   }
 }
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)>button:focus-visible{
+#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)>button:focus-visible{
   outline:2px solid var(--pi-m3e-primary)!important;
   outline-offset:-2px!important;
 }
@@ -4355,7 +4293,6 @@ background:var(--pi-color-card)!important;
 #root[data-pi-motion="expressive"] .wpb .wpb-profile-section,
 #root[data-pi-motion="expressive"] .wpb .wpb-history-session,
 #root[data-pi-motion="expressive"] .wpb .wpb-segmented,
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes,
 #root[data-pi-motion="expressive"] .wpb .wpb-premium-tabs,
 #root[data-pi-motion="expressive"] .wpb .wpb-progress-grouping,
 #root[data-pi-motion="expressive"] .wpb .wpb-library-flag-filter,
@@ -4368,7 +4305,7 @@ background:var(--pi-color-card)!important;
   #root[data-pi-motion="expressive"] .wpb [data-pi-m3-track]::before{
     background:Highlight!important;
   }
-  #root[data-pi-motion="expressive"] .wpb :is(.wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)>button:focus-visible{
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)>button:focus-visible{
     outline-color:Highlight!important;
   }
 }
@@ -5125,10 +5062,6 @@ background:var(--pi-color-card)!important;
     grid-column:1;
   }
   .wpb-plan-view>.wpb-plan-context{grid-column:1 / -1;}
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-view>.wpb-plan-panes{
-    grid-column:1;
-    grid-row:2;
-  }
   #root[data-pi-motion="expressive"] .wpb .wpb-plan-view>.wpb-plan-overview{
     grid-column:2;
     grid-row:2 / span 4;
@@ -5674,12 +5607,12 @@ background:var(--pi-color-card)!important;
    foreground color changes on the actual buttons. No geometric animation,
    pseudo-element overlay, delayed click, or new theme-specific gray. */
 #root[data-pi-motion="expressive"] .wpb .wpb-ui-choice[data-choice-kind="summary"],
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)>button{
+#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)>button{
   transition:color var(--pi-r73-state-duration) var(--pi-r73-state-ease)!important;
 }
 @media (prefers-reduced-motion:reduce){
   #root[data-pi-motion="expressive"] .wpb .wpb-ui-choice[data-choice-kind="summary"],
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)>button{
+#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)>button{
     transition:none!important;
   }
 }
@@ -5701,14 +5634,14 @@ background:var(--pi-color-card)!important;
    an unstyled transparent hover against an almost identical surrounding rail.
    The selected moving-indicator paint and tap ownership remain untouched. */
 @media (hover:hover) and (pointer:fine) and (forced-colors:none){
-  #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)
     >button:not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-current="page"]):not(:disabled):hover{
     background-color:var(--pi-color-feature)!important;
     background-image:none!important;
   }
 }
 @media (forced-colors:none){
-  #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)
     >button:not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-current="page"]):not(:disabled):active{
     background-color:var(--pi-color-inset)!important;
     background-image:none!important;
@@ -5720,7 +5653,7 @@ background:var(--pi-color-card)!important;
    ::before indicator alone paints active selection; a transient old pressed
    fill on the button made the indicator look doubled during fast navigation.
    Animate hover tint only while the button is still idle. */
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)
+#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)
   >button:not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-current="page"]),
 #root[data-pi-motion="expressive"] .wpb .wpb-progress.wpb-progress .wpb-premium-tabs
   >button:not([aria-selected="true"]){
@@ -5728,7 +5661,7 @@ background:var(--pi-color-card)!important;
              background-color var(--pi-r73-state-duration) var(--pi-r73-state-ease)!important;
 }
 @media (prefers-reduced-motion:reduce){
-  #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-settings .wpb-segmented,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs)
     >button:not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-current="page"]),
 #root[data-pi-motion="expressive"] .wpb .wpb-progress.wpb-progress .wpb-premium-tabs
     >button:not([aria-selected="true"]){
@@ -5754,7 +5687,7 @@ background:var(--pi-color-card)!important;
    every semantic selected tab; a real underline survives disabled shadows
    and background-image suppression without changing element geometry. */
 @media (forced-colors:active){
-  #root[data-pi-motion="expressive"] .wpb :is(.wpb-plan-panes,.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs,.wpb-settings .wpb-segmented)>button:is([aria-selected="true"],[aria-pressed="true"],[aria-current="page"]){
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-premium-tabs,.wpb-progress-grouping,.wpb-library-flag-filter,.wpb-exercise-tabs,.wpb-exercise-window-tabs,.wpb-settings .wpb-segmented)>button:is([aria-selected="true"],[aria-pressed="true"],[aria-current="page"]){
     text-decoration:underline!important;
     text-decoration-thickness:2px!important;
     text-underline-offset:.17em!important;
@@ -8286,17 +8219,8 @@ background:var(--pi-color-card)!important;
   #root[data-pi-motion="expressive"] .wpb .wpb-settings .wpb-reminder-day.wpb-ui-choice {border-color:ButtonText;background:ButtonFace;color:ButtonText;}
   #root[data-pi-motion="expressive"] .wpb .wpb-settings .wpb-reminder-day.wpb-ui-choice[aria-pressed="true"] {background:Highlight;color:HighlightText;border-color:Highlight;}
 }
-
-/* Cohesion 12 — Plan pane and week selection presentation has one CSS owner. */
-.wpb-plan-panes{flex-wrap:wrap;container-type:inline-size;padding:3px;margin-bottom:12px;border-radius:var(--pi-shape-pill);background:var(--pi-color-control,transparent);}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes>.wpb-plan-pane-tab{box-sizing:border-box;display:flex;flex:1 1 0;min-width:0;min-height:48px;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:8px 4px;border:0;border-radius:var(--pi-shape-pill);background:transparent;color:var(--pi-color-on-control,inherit);font-size:11px;font-weight:700;cursor:pointer;}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-panes>.wpb-plan-pane-tab[aria-pressed="true"]{background:var(--pi-color-card,transparent);color:var(--pi-m3e-primary,var(--wpb-theme-accent,currentColor));font-weight:800;}
-.wpb-plan-pane-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* B937: keep complete Plan labels before words wrap mid-syllable on 320px phones. */
-@media (max-width:360px){
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-panes>.wpb-plan-pane-tab{--pi-plan-tab-basis:calc(50% - 4px);--pi-plan-tab-min-height:48px;}
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-pane-label{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;text-align:center;}
-}
+
 .wpb-plan-week-picker{
   position:sticky;top:0;z-index:3;isolation:isolate;
   margin:0;

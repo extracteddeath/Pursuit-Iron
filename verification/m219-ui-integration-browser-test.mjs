@@ -122,9 +122,9 @@ try {
             // for all 20 saved themes, not just token declarations. The moving
             // track (::before) owns selection paint; individual button backgrounds
             // do not represent the visible selected surface.
-            if(tab==='plan'||tab==='progress'){
+            if(tab==='progress'){ // B1080: Plan no longer has a tab group
                 const tone=await page.evaluate(tab=>{
-                    const selector=tab==='plan'?'.wpb-plan-panes':'.wpb-premium-tabs';
+                    const selector='.wpb-premium-tabs';
                     const track=document.querySelector(selector);
                     if(!track)throw new Error('Missing semantic tab group '+selector);
                     const buttons=[...track.querySelectorAll(':scope > button')];

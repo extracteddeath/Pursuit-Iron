@@ -159,11 +159,10 @@ try {
         });
     }
     await page.screenshot({ path: path.join(root, 'verification/m218-plan-week-jump-phone.png') });
-    for (const pane of ['volume', 'progression', 'blueprint', 'schedule']) {
-        await page.click('[data-plan-pane="' + pane + '"]');
-        await page.waitForFunction(id => document.querySelector('[data-plan-pane="' + id + '"]').getAttribute('aria-pressed') === 'true', {}, pane);
-    }
-    assert.equal(await page.$eval('button[aria-label="Week 5"]', n => n.getAttribute('aria-pressed')), 'true', 'week selection survives view changes');
+    // B1080: Plan is one scroll; opening and closing its folded cards keeps the chosen week.
+    await page.$$eval('.wpb-plan-view .wpb-info-card-toggle', bs => bs.forEach(b => b.click()));
+    await page.$$eval('.wpb-plan-view .wpb-info-card-toggle', bs => bs.forEach(b => b.click()));
+    assert.equal(await page.$eval('button[aria-label="Week 5"]', n => n.getAttribute('aria-pressed')), 'true', 'week selection survives card changes');
 
     await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
     await page.waitForSelector('.wpb-workout');

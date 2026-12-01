@@ -550,23 +550,9 @@ try {
                     .filter(el=>el.style.getPropertyValue('--pi-nav-scale')).length);
             assert.equal(bouncingIcons,0,'M377 tab icons do not bounce in addition to the indicator');
 
-            if (tab === 'plan' && width <= 360) {
-                const narrowPlan = await page.$eval('.wpb-plan-panes', rail => {
-                    const buttons=[...rail.querySelectorAll('.wpb-plan-pane-tab')];
-                    const rows=[...new Set(buttons.map(b => Math.round(b.getBoundingClientRect().top)))];
-                    const text=buttons.find(b => b.textContent.includes('Progression'))
-                        ?.querySelector('.wpb-plan-pane-label');
-                    const selection=document.createRange();
-                    if(text) selection.selectNodeContents(text);
-                    const lines=text ? [...selection.getClientRects()].filter(r => r.width>0 && r.height>0).length : 0;
-                    return { buttons:buttons.length,rows:rows.length,lines,
-                        minTouch:Math.min(...buttons.map(b => b.getBoundingClientRect().height)),
-                        overflow:rail.scrollWidth>rail.clientWidth+1 };
-                });
-                assert.ok(narrowPlan.buttons===4 && narrowPlan.rows===2 &&
-                    narrowPlan.lines===1 && narrowPlan.minTouch>=48 && !narrowPlan.overflow,
-                    'B937 Plan pane labels stay intact in a reachable 2×2 narrow grid: '+
-                    JSON.stringify(narrowPlan));
+            if (tab === 'plan') {
+                // B1080: Plan is one scroll; the former four panes are sections, not tabs.
+                assert.equal(await page.$('.wpb-plan-panes, .wpb-plan-pane-tab'), null, 'Plan has no pane tabs');
             }
 
             if (tab === 'settings') {
@@ -1012,7 +998,7 @@ try {
                 const state = await page.$eval('.wpb-plan-view', el => {
                     const metrics = [...el.querySelectorAll('.wpb-plan-glance .wpb-ui-stat')];
                     const first = metrics[0];
-                    const group = el.querySelector('.wpb-plan-panes[data-pi-m3-track]');
+                    const group = el.querySelector('[data-infocard]'); // B1080: folded cards replace panes
                     const title = el.closest('.wpb-plan').querySelector('.wpb-root-header h1');
                     return {
                         count:metrics.length,
@@ -1026,9 +1012,8 @@ try {
                     };
                 });
                 assert.ok(state.count===3 && state.size>=28 && state.size<=34 && state.firstFlat &&
-                    state.firstSize>=16 && state.buttons===4 && state.selected===1 &&
-                    state.trackFill?.length>3 && !state.overflow,
-                    'Plan has a real featured week and elastic four-pane navigator: '+JSON.stringify(state));
+                    state.firstSize>=16 && state.buttons>=1 && !state.overflow,
+                    'Plan has a real featured week and its sections in one scroll (B1080): '+JSON.stringify(state));
                 // R43 uses solid and distinct low/raised/hero surfaces on
                 // the real Plan dashboard, not merely declared theme tokens.
                 const r43Plan = await page.$eval('.wpb-plan-view', root => {
@@ -1036,7 +1021,7 @@ try {
                     const first=el('.wpb-plan-selected-week .wpb-plan-week-card');
                     const second=el('.wpb-plan-glance');
                     const next=el('.wpb-plan-selected-week .wpb-plan-week-card');
-                    const choices=el('.wpb-plan-panes');
+                    const choices=el('[data-infocard]'); // B1080: first folded section card
                     const buttons=[...(choices?.querySelectorAll('button')||[])];
                     const cs=x=>x?getComputedStyle(x):null;
                     const box=x=>x?.getBoundingClientRect();
@@ -1059,14 +1044,16 @@ try {
                         buttonHeights:buttons.map(x=>box(x).height),
                         overflow:root.scrollWidth>root.clientWidth+1};
                 });
+                // B1080: with no pane control, the week card and section cards share the card surface;
+                // the distinction that remains is card against the flat page.
                 assert.ok(r43Plan.opaque &&
-                    r43Plan.featured!==r43Plan.raised &&
+                    r43Plan.featured!==r43Plan.quiet &&
                     r43Plan.images.every(x=>x==='none') &&
                     r43Plan.featuredHeight>=80 && r43Plan.choiceHeight>=52 &&
-                    r43Plan.buttonHeights.length===4 &&
+                    r43Plan.buttonHeights.length>=1 &&
                     r43Plan.buttonHeights.every(x=>x>=44) &&
                     !r43Plan.overflow,
-                    'R43 Plan separates summary, active workout and four-way control at '+
+                    'R43 Plan separates summary, active workout and its section cards at '+
                     width+'px: '+JSON.stringify(r43Plan));
             }
             if (tab === 'progress') {
@@ -3016,9 +3003,8 @@ try {
                     await page.screenshot({path:path.join(root,'verification/b831-r46-home-393-phone.png')});
                 if(px===16&&tab==='settings')
                     await page.screenshot({path:path.join(root,'verification/b831-r46-settings-393-phone.png')});
-                if(tab==='plan'||tab==='progress'){
-                    const selector=tab==='plan'?'.wpb-plan-panes>button:first-child':
-                        '.wpb-premium-tabs>button:first-child';
+                if(tab==='progress'){ // B1080: Plan has no segmented control to focus
+                    const selector='.wpb-premium-tabs>button:first-child';
                     await page.keyboard.press('Tab');
                     const focusR46=await page.$eval(selector,el=>{
                         el.focus();
@@ -3043,7 +3029,7 @@ try {
         // R47: larger selection-rail targets must not steal space from
         // labels in 320/393/430 phone layouts. Sample real CSS layout boxes
         // rather than transform-scaled rectangles during page entrance.
-        for(const tab of ['plan','progress','settings']){
+        for(const tab of ['progress','settings']){ // B1080: Plan has no segmented track
             await goTab(page, tab);
             await page.waitForSelector('[data-view-frame="'+tab+'"]');
             const r47=await page.evaluate(tab=>{

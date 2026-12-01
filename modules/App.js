@@ -6568,18 +6568,14 @@ function PlanView({ programs = null, program, plan, blockNavigation = null, read
         return remembered && (remembered.openWeek === null || plan?.weeks.some(w => w.week === remembered.openWeek))
             ? remembered.openWeek : plan?.currentWeek ?? null;
     });
-    /* FOUR VIEWS OF ONE PLAN, not four screens. The schedule answers "what am I doing and when";
-       the other three answer questions a lifter asks ABOUT a plan rather than of it — is the volume
-       where it should be, how do the lifts progress, what shape is the block. Those three previously
-       existed only behind a button on the PROGRAM screen, which is a different destination reached a
-       different way, so the tab named Plan could not answer any of them. Schedule stays the default
-       because it is the one you open the tab for. */
-    const rememberedPane = program?.cycleId ? navigationMemory?.cyclePanes?.[program.cycleId] ?? remembered?.pane : remembered?.pane;
-    const [pane, setPane] = useState(() => ["schedule", "volume", "progression", "blueprint"].includes(rememberedPane) ? rememberedPane : "schedule");
+    /* B1080: ONE SCROLL, no panes (feature map). The schedule answers "what am I doing and when"
+       and comes first; the week's volume follows it, then the cards that answer questions ABOUT the
+       plan (how lifts progress, the load wave, the block's shape), folded by default so the
+       schedule stays the screen's subject. Each card's open state is remembered per program. */
     const [volOpen, setVolOpen] = useState(remembered?.volOpen ?? true);
-    const [progOpen, setProgOpen] = useState(remembered?.progOpen ?? true);
-    const [waveOpen, setWaveOpen] = useState(remembered?.waveOpen ?? true);
-    const [blockOpen, setBlockOpen] = useState(remembered?.blockOpen ?? true);
+    const [progOpen, setProgOpen] = useState(remembered?.progOpen ?? false);
+    const [waveOpen, setWaveOpen] = useState(remembered?.waveOpen ?? false);
+    const [blockOpen, setBlockOpen] = useState(remembered?.blockOpen ?? false);
     // Browsing context belongs to this program for the current app visit. It never enters training
     // storage, and changing the active program cannot inherit another program's selected week.
     useEffect(() => {
@@ -6589,10 +6585,9 @@ function PlanView({ programs = null, program, plan, blockNavigation = null, read
             setOpenWeek(plan.currentWeek);
             onCurrentWeekAdvance?.();
         }
-        if (navigationMemory && program?.cycleId) { navigationMemory.cyclePanes ||= Object.create(null); navigationMemory.cyclePanes[program.cycleId] = pane; }
         if (navigationMemory && program?.id)
-            navigationMemory[program.id] = { currentWeek: plan?.currentWeek, openWeek, pane, volOpen, progOpen, waveOpen, blockOpen };
-    }, [navigationMemory, program?.id, plan?.currentWeek, onCurrentWeekAdvance, openWeek, pane, volOpen, progOpen, waveOpen, blockOpen]);
+            navigationMemory[program.id] = { currentWeek: plan?.currentWeek, openWeek, volOpen, progOpen, waveOpen, blockOpen };
+    }, [navigationMemory, program?.id, plan?.currentWeek, onCurrentWeekAdvance, openWeek, volOpen, progOpen, waveOpen, blockOpen]);
     const scrollRoot = useRef(null);
     const pickedWeek = useRef(null);
     useEffect(() => {
@@ -6613,10 +6608,10 @@ function PlanView({ programs = null, program, plan, blockNavigation = null, read
             root.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
         });
         return () => cancelAnimationFrame(frame);
-    }, [openWeek, pane, program?.id]);
+    }, [openWeek, program?.id]);
     const pickWeek = week => {
         const next = week;
-        pickedWeek.current = pane === "schedule" ? next : null;
+        pickedWeek.current = next;
         setOpenWeek(next);
     };
     if (!program || !plan)
@@ -6649,22 +6644,19 @@ function PlanView({ programs = null, program, plan, blockNavigation = null, read
     return (_jsxs("div", { className: "wpb-page-shell wpb-plan", children: [
         _jsx(UiRootHeader, { title: "Plan" }),
         _jsxs("div", { ref: scrollRoot, className: "wpb-scroll wpb-plan-view", children: [
-            _jsxs("div", { className: "wpb-plan-context", children: [_jsx("div", { className: "wpb-plan-context-heading", children: _jsx("h2", { className: "wpb-plan-title", children: program.name }) }), _jsxs(UiChipRow, { "aria-label": "Program actions", children: [_jsx(UiAssistChip, { icon: Dumbbell, trailingIcon: ChevronRight, onClick: () => onOpenProgram(openWeek || plan.currentWeek), className: "wpb-plan-open-program", "aria-label": readOnly ? "View full block exercises" : "Open full program", children: readOnly ? "View block exercises" : "Open full program" }), onSwitchProgram && _jsx(UiAssistChip,{icon:Layers,onClick:onSwitchProgram,children:"Switch program"}), onOptimize && optimizationAvailable && _jsx(UiAssistChip,{icon:Wand2,emphasis:"tonal",onClick:onOptimize,children:"Optimize programming"})] }), blockNavigation, readOnly && _jsx("p", { className: "wpb-plan-preview-notice", children: "Viewing a block preview. Your current training block is unchanged." })] }), _jsx("div", { className: "wpb-plan-panes", children: [["schedule", "Schedule", Calendar], ["volume", "Volume", BarChart3], ["progression", "Progression", TrendingUp], ["blueprint", "Blueprint", Layers]].map(([id, label, Icon]) => {
-                    const on = pane === id;
-                    return (_jsxs(UiChoice, { selected: on, kind: "tab", onClick: () => setPane(id), "aria-label": label, "data-plan-pane": id, className: "wpb-plan-pane-tab", children: [_jsx(Icon, { size: 15 }), _jsx("span", { className: "wpb-plan-pane-label", children: label })] }, id));
-                }) }), (pane === "schedule" || pane === "volume") && plan.totalWeeks > 1 && (_jsx("div", { className: "wpb-hscroll wpb-choice-rail wpb-plan-week-picker", "data-plan-week-picker": true, children: plan.weeks.map(w => {
+            _jsxs("div", { className: "wpb-plan-context", children: [_jsx("div", { className: "wpb-plan-context-heading", children: _jsx("h2", { className: "wpb-plan-title", children: program.name }) }), _jsxs(UiChipRow, { "aria-label": "Program actions", children: [_jsx(UiAssistChip, { icon: Dumbbell, trailingIcon: ChevronRight, onClick: () => onOpenProgram(openWeek || plan.currentWeek), className: "wpb-plan-open-program", "aria-label": readOnly ? "View full block exercises" : "Open full program", children: readOnly ? "View block exercises" : "Open full program" }), onSwitchProgram && _jsx(UiAssistChip,{icon:Layers,onClick:onSwitchProgram,children:"Switch program"}), onOptimize && optimizationAvailable && _jsx(UiAssistChip,{icon:Wand2,emphasis:"tonal",onClick:onOptimize,children:"Optimize programming"})] }), blockNavigation, readOnly && _jsx("p", { className: "wpb-plan-preview-notice", children: "Viewing a block preview. Your current training block is unchanged." })] }), plan.totalWeeks > 1 && (_jsx("div", { className: "wpb-hscroll wpb-choice-rail wpb-plan-week-picker", "data-plan-week-picker": true, children: plan.weeks.map(w => {
                     const on = featuredWeek?.week === w.week;
                     return (_jsx(UiChoice, { selected: on, kind: "summary", onClick: () => pickWeek(w.week), className: "wpb-plan-week-chip", "aria-label": `Week ${w.week}`, "aria-description": w.total ? `${w.done} of ${w.total} sessions done` : undefined,
                         // B1047: the same per-session dots as the program editor's week chips.
                         "data-week-status": w.status, label: w.total ? _jsxs(_Fragment, { children: [`Week ${w.week}`, _jsx("span", { className: "wpb-week-dots", "aria-hidden": true,
                             children: Array.from({ length: w.total }, (_, k) => _jsx("i", { "data-done": k < w.done ? "true" : undefined }, k)) })] }) : `Week ${w.week}`, caption: chipCaption(w) }, w.week));
-                }) })), pane === "schedule" && (() => {
+                }) })), (() => {
                 const wi = weekIntent(program, openWeek || plan.currentWeek);
                 if (!wi)
                     return null;
                 const tone = wi.deload ? (C.warn || C.accent) : C.accent;
                 return (_jsxs(UiStatus, { "data-week-intent": wi.label, style: { display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 12, padding: "4px 0 10px", background: "none", border: "none", borderBottom: `1px solid ${C.borderSoft}`, borderRadius: 0 }, children: [_jsx(Activity, { size: 14, color: tone, className: "wpb-b961-leading-icon" }), _jsxs("div", { className: "wpb-type-body", children: [_jsx("span", { className: "wpb-s956-fontweight-700", children: wi.label }), _jsxs("span", { className: "pi-t-muted", children: [" \u00B7 ", wi.detail] })] })] }));
-            })(), pane === "schedule" && featuredWeek && _jsx("section", { className: "wpb-plan-selected-week", "aria-label": "Selected week sessions", children: renderWeekCard(featuredWeek) }), pane === "volume" && featuredWeek && (_jsx(VolumeCard, { program: program, week: featuredWeek.week, volume: weeklyVolume(program, featuredWeek.week), subVolume: weeklySubVolume(program, featuredWeek.week), title: `Week ${featuredWeek.week} volume`, open: volOpen, onToggle: () => setVolOpen(v => !v) })), pane === "progression" && _jsx(ProgressionCard, { program: program, open: progOpen, onToggle: () => setProgOpen(v => !v) }), pane === "blueprint" && (_jsxs(_Fragment, { children: [_jsx(LoadWaveCard, { program: program, open: waveOpen, onToggle: () => setWaveOpen(v => !v) }), (() => {
+            })(), featuredWeek && _jsx("section", { className: "wpb-plan-selected-week", "aria-label": "Selected week sessions", children: renderWeekCard(featuredWeek) }), featuredWeek && (_jsx(VolumeCard, { program: program, week: featuredWeek.week, volume: weeklyVolume(program, featuredWeek.week), subVolume: weeklySubVolume(program, featuredWeek.week), title: `Week ${featuredWeek.week} volume`, open: volOpen, onToggle: () => setVolOpen(v => !v) })), _jsx(ProgressionCard, { program: program, open: progOpen, onToggle: () => setProgOpen(v => !v) }), (_jsxs(_Fragment, { children: [_jsx(LoadWaveCard, { program: program, open: waveOpen, onToggle: () => setWaveOpen(v => !v) }), (() => {
                         const bp = blockPlanFor(program);
                         if (!bp)
                             return null;

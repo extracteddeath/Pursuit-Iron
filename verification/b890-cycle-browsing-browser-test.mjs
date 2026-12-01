@@ -178,8 +178,9 @@ try{
   await page.$$eval('.wpb-plan-block-nav button',ns=>ns[0].click());await page.waitForFunction(()=>!document.querySelector('.wpb-plan-preview-notice'));
   // B1030: the current block's selected week marks the next session (Plan no longer repeats Home's Up next).
   assert.ok(await page.$('.wpb-plan-selected-week .wpb-plan-session-link[data-next="true"]'));
-  for(const pane of ['volume','progression','blueprint']){
-   await page.click(`[data-plan-pane="${pane}"]`);
+  // B1080: Plan is one scroll; the former panes are folded cards, so open them in place.
+  await page.$$eval('.wpb-plan-view .wpb-info-card-toggle[aria-expanded="false"]',bs=>bs.forEach(b=>b.click()));
+  for(const pane of ['progression']){
    if(pane==='progression'&&[320,390,1280].includes(width)){
     await page.waitForSelector('.wpb-progression-week-header');
     await page.waitForFunction(()=>document.querySelector('.wpb-progression .wpb-progression-row')&&
@@ -216,11 +217,9 @@ try{
    }
    for(const index of [1,2,0]){
     await page.$$eval('.wpb-plan-block-nav button',(ns,index)=>ns[index].click(),index);
-    await page.waitForFunction((pane,index)=>document.querySelector(`[data-plan-pane="${pane}"]`)?.getAttribute('aria-pressed')==='true'
-     && document.querySelectorAll('.wpb-plan-block-nav button')[index]?.getAttribute('aria-pressed')==='true',{},pane,index);
+    await page.waitForFunction(index=>document.querySelectorAll('.wpb-plan-block-nav button')[index]?.getAttribute('aria-pressed')==='true',{},index);
    }
   }
-  await page.click('[data-plan-pane="schedule"]');
   // B1029: cycles are managed with programs in Plan.
   await page.click('.wpb-tabbar [data-tab="home"]');await page.waitForSelector('.wpb-home');
   assert.equal(await page.$('[aria-label="Open cycle SekuFit Cycle"]'),null,'Home does not list cycles');

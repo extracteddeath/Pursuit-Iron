@@ -442,10 +442,12 @@ async function verifyNavigationFlow(browser,theme,width){
     await page.click('[data-tab="plan"]');
     await page.click('button[aria-label="Open R59 Alternate"]');await page.waitForSelector('.wpb-program');
     await back();await route('plan');await assertPlan(3);
-    await page.click('[data-plan-pane="volume"]');
-    await page.click('[data-tab="profile"]');await page.click('[data-tab="plan"]');
-    assert.equal(await page.$eval('[data-plan-pane="volume"]',node=>node.getAttribute('aria-pressed')),'true',
-      'Switching tabs retains the selected Plan section');
+    // B1080: Plan is one scroll; which folded sections are open is the browsing state it keeps.
+    const openSections=()=>page.$$eval('.wpb-plan-view .wpb-info-card-toggle[aria-expanded="true"]',bs=>bs.length);
+    await page.$$eval('.wpb-plan-view .wpb-info-card-toggle[aria-expanded="false"]',bs=>bs[0]?.click());
+    const opened=await openSections();
+    await page.click('[data-tab="profile"]');await page.click('[data-tab="plan"]');await route('plan');
+    assert.equal(await openSections(),opened,'Switching tabs retains the open Plan sections');
 
     // Each actual program switch gets its own browsing context, never another program's week.
     await page.click('[data-tab="plan"]');await page.click('button[aria-label="Switch to R59 Alternate"]');
@@ -455,8 +457,8 @@ async function verifyNavigationFlow(browser,theme,width){
     await page.click('[data-plan-week-picker] [aria-label="Week 2"]');
     await page.click('[data-tab="plan"]');await page.click('button[aria-label="Switch to R54 Manual"]');
     await page.click('[data-tab="plan"]');
-    assert.equal(await page.$eval('[data-plan-pane="volume"]',node=>node.getAttribute('aria-pressed')),'true');
-    await page.click('[data-plan-pane="schedule"]');await assertPlan(3);
+    assert.equal(await openSections(),opened,'Returning to a program restores its open Plan sections');
+    await assertPlan(3);
 
     await page.click('[data-plan-week="3"] .wpb-plan-session-link');await route('nextWorkout');
     await clickText('Start workout');await page.waitForSelector('.wpb-workout');

@@ -178,8 +178,8 @@ try{
           }
           // R73 semantic tabs: the same motion contract applies on Plan and
           // Progress in both palettes and across all existing viewports.
-          if(route==='plan'||route==='progress'){
-            const selector=route==='plan'?'.wpb-plan-panes>button':'.wpb-premium-tabs>button';
+          if(route==='progress'){ // B1080: Plan no longer has a tab group
+            const selector='.wpb-premium-tabs>button';
             await page.waitForSelector(selector);
             const reduced=await page.evaluate(selector=>{
               const nodes=[...document.querySelectorAll(selector)];
@@ -289,7 +289,7 @@ try{
             await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
           }
           if(route==='plan'){
-            await page.waitForSelector('.wpb-plan-view .wpb-plan-panes');
+            await page.waitForSelector('.wpb-plan-view .wpb-plan-selected-week');
             await page.waitForSelector('.wpb-plan-view .wpb-plan-overview');
             const layout=await page.evaluate(()=>{
               const parent=document.querySelector('.wpb-plan-view');
@@ -297,7 +297,7 @@ try{
                 return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width};};
               return {grid:getComputedStyle(parent).display==='grid',
                 planWidth:rect(parent)?.width,
-                panes:rect(parent.querySelector('.wpb-plan-panes')),
+                panes:rect(parent.querySelector('.wpb-plan-selected-week')), // B1080: the schedule column
                 upNext:rect(parent.querySelector('.wpb-plan-up-next')),
                 overview:rect(parent.querySelector('.wpb-plan-overview')),
                 weekPicker:rect(parent.querySelector('.wpb-plan-week-picker')),

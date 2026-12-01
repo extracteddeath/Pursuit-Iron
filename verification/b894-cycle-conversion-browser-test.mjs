@@ -121,11 +121,10 @@ try{
   await page.waitForSelector('.wpb-home');
   const baseline=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
   await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-block-nav');
-  await page.click('[data-plan-pane="volume"]');
   await page.$$eval('.wpb-plan-block-nav button',ns=>ns[1].click());
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')||'{}').cycles?.[0]?.nextEngineCycle?.previewRevision===1,{timeout:120000});
   await page.waitForSelector('.wpb-plan-preview-notice');
-  assert.equal(await page.$eval('[data-plan-pane="volume"]',n=>n.getAttribute('aria-pressed')),'true');
+  assert.ok(await page.$('.wpb-plan-view .wpb-plan-selected-week'),'B1080: the block preview keeps Plan as one scroll');
   const after=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
   assert.deepEqual(after.saved.find(p=>p.id===c.blockIds[0]),baseline.saved.find(p=>p.id===c.blockIds[0]));
   assert.deepEqual(after.history,baseline.history);

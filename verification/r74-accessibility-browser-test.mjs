@@ -323,8 +323,9 @@ try{
             }:null;
             const orbit=document.querySelector('.wpb-home .wpb-m3-day-orbit');
             const planHeading=document.querySelector('.wpb-plan-view .wpb-plan-title');
-            const planModes=[...document.querySelectorAll('.wpb-plan-panes>.wpb-plan-pane-tab')].map(button=>{
-              const label=button.querySelector('.wpb-plan-pane-label');
+            // B1080: Plan is one scroll; its folded cards' toggles replace the four pane tabs.
+            const planModes=[...document.querySelectorAll('.wpb-plan-view .wpb-info-card-toggle')].map(button=>{
+              const label=button.querySelector('.wpb-info-card-title');
               if(!label)return null;
               const range=document.createRange();range.selectNodeContents(label);
               const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
@@ -386,9 +387,9 @@ try{
               '200% Plan optimization routes retain complete visible title and supporting copy');
             assert.ok(enlarged.planReading?.titleFits,
               '200% Plan title wraps within the page instead of clipping: '+JSON.stringify({theme,width,enlarged}));
-            assert.ok(enlarged.planReading.modes.length===4&&enlarged.planReading.modes.every(
+            assert.ok(enlarged.planReading.modes.length>=3&&enlarged.planReading.modes.every(
               mode=>mode.name&&mode.fits&&!mode.truncated),
-              '200% Plan pane labels show complete text in their buttons: '+JSON.stringify({theme,width,enlarged}));
+              '200% Plan card titles show complete text in their toggles: '+JSON.stringify({theme,width,enlarged}));
           }
           if(route==='plan'&&width>=1060&&height>=700){
             assert.ok(enlarged.plan.nextBottom<=enlarged.plan.overviewTop+1,

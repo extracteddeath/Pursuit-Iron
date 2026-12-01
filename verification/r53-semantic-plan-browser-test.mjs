@@ -291,13 +291,11 @@ async function verifyTaskHierarchy(browser){
        assert.ok(planChrome.sticky==='sticky'&&planChrome.marginBottom==='0px'&&
          planChrome.bg!=='rgba(0, 0, 0, 0)'&&planChrome.hasBottomRule,
          'Sticky week picker fills its lower edge with an opaque themed surface: '+JSON.stringify(planChrome));
-       const choices=await page.evaluate(()=>[...document.querySelectorAll('.wpb-plan-panes>button')].map(b=>({
-        pane:b.dataset.planPane,pressed:b.getAttribute('aria-pressed'),height:b.getBoundingClientRect().height
-      })));
-      assert.deepEqual(choices.map(b=>b.pane),['schedule','volume','progression','blueprint'],'Plan keeps four panes');
-      assert.ok(choices.every(b=>b.height>=44)&&choices.filter(b=>b.pressed==='true').length===1,'One active 44px+ pane');
-      await page.click('[data-plan-pane="volume"]');
-      assert.equal(await page.$eval('[data-plan-pane="volume"]',b=>b.getAttribute('aria-pressed')),'true');
+      // B1080: Plan is one scroll. Schedule, the week's volume and the folded plan cards are
+      // sections of the same page rather than four panes.
+      assert.equal(await page.$('.wpb-plan-panes'),null,'Plan has no pane tabs');
+      const sections=await page.$$eval('.wpb-plan-view .wpb-info-card-toggle',bs=>bs.map(b=>b.getBoundingClientRect().height));
+      assert.ok(sections.length>=3&&sections.every(h=>h>=44),'Plan section cards have 44px+ toggles: '+JSON.stringify(sections));
       // M380: in a planned week the contributors' heading must be a native
       // keyboard-accessible button, not a pointer-only clickable div.
       await page.waitForSelector('.wpb-plan button[data-vol-part]');
@@ -326,7 +324,7 @@ async function verifyTaskHierarchy(browser){
       // M379: this is the actual Plan blueprint renderer, not a duplicated
       // graph fixture. Its planned sets use canonical 1-based weeks and the
       // optional deload is exactly one final additional week.
-      await page.click('[data-plan-pane="blueprint"]');
+      await page.$$eval('.wpb-plan-view .wpb-info-card-toggle',bs=>bs.find(b=>b.textContent.includes('Volume load wave')&&b.getAttribute('aria-expanded')==='false')?.click());
       await page.waitForSelector('[data-load-wave] [data-wave-week]');
       const loadWave = await page.$eval('[data-load-wave]', el =>
         [...el.querySelectorAll('[data-wave-week]')].map(row=>({
@@ -362,8 +360,6 @@ async function verifyTaskHierarchy(browser){
       }
       await page.evaluate(()=>document.documentElement.style.fontSize='16px');
       await resize(393,800);
-      await page.click('[data-plan-pane="schedule"]');
-      assert.equal(await page.$eval('[data-plan-pane="schedule"]',b=>b.getAttribute('aria-pressed')),'true');
       assert.ok(planOrder.nextFirst&&planOrder.pickerFirst&&planOrder.sessionsFirst&&
         planOrder.selectedAfterPicker&&planOrder.selectedBeforeTimeline&&planOrder.selectedCount===1&&planOrder.uniqueWeekCount===1,
         'Plan puts next session, location and sessions before aggregate metrics: '+JSON.stringify(planOrder));
@@ -426,7 +422,6 @@ async function verifyVolumeDetails(browser){
       await page.goto('http://127.0.0.1:8795/',{waitUntil:'networkidle0'});
       await page.waitForSelector('.wpb-tabbar');
       await page.click('[data-tab="plan"]');
-      await page.click('[data-plan-pane="volume"]');
       const trigger='.wpb-plan button[data-vol-part="chest"]';
       await page.waitForSelector(trigger);
       await page.focus(trigger);await page.keyboard.press('Enter');

@@ -259,12 +259,12 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
 
     const unpaired=generateNextCycleForShell({...cycleOptions,seed:7012,config:{...cfg,noSupersets:true},
         makeId:ids('focused-unpaired-10-5-3')});
-    const stage=(source,predecessor,cycle)=>{
+    const stage=(source,predecessor,cycle,retainedExerciseKeys=[])=>{
         const candidate=generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:predecessor,
-            legacyExercises:EXERCISES,seed:source.seed,makeId:ids('peak-'+source.id)}).program;
+            legacyExercises:EXERCISES,seed:source.seed,makeId:ids('peak-'+source.id),retainedExerciseKeys}).program;
         const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle,futurePreview:true};
         const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],
-            issuance,legacyExercises:EXERCISES});
+            issuance,legacyExercises:EXERCISES,retainedExerciseKeys});
         assertForecastPredecessorContinuity(predecessor,staged,EXERCISES);
         return {candidate,staged};
     };
@@ -281,7 +281,8 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
     for(const [session,expectedSets] of [['s60',37],['s120',50]]){
         const {cycle,blocks:[entry,strength,peak]}=generateNextCycleForShell({...cycleOptions,seed:7010,
             config:{...cfg,session},makeId:ids('triceps-peak-'+session)});
-        const {candidate,staged}=stage(peak,stage(strength,entry,cycle).staged,cycle);
+        const predecessor=stage(strength,entry,cycle).staged;
+        const {candidate,staged}=stage(peak,predecessor,cycle);
         const final=readWeek(staged,3);
         const triceps=final.sessions.flatMap(day=>day.exercises.filter(e=>
             (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1));
@@ -291,6 +292,16 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         checkSupersets(staged,candidate.nextEngine.executablePeakAccessoryConsolidation);
         const cold=JSON.parse(JSON.stringify(staged));
         assert.deepEqual(rows(cold,3),rows(candidate,3),'Cold reload preserves the week-local exercise pairs');
+        if(session==='s120'){
+            const upper=readWeek(peak,3).sessions.find(day=>day.intent==='upper');
+            const pressdown=upper.exercises.find(e=>e.exerciseId==='cable_triceps');
+            assert.ok(pressdown,'Exercise the original saved pressdown retention choice');
+            const selected=[JSON.stringify([upper.shellDayId,pressdown.shellId])];
+            const retained=stage(peak,predecessor,cycle,selected).staged;
+            assert.ok(readWeek(retained,3).sessions.find(day=>day.shellDayId===upper.shellDayId)
+                .exercises.some(e=>e.exerciseId===pressdown.exerciseId),
+                'An explicit retention choice disallows consolidating away the selected pressdown');
+        }
     }
 }
 console.log('PASS focused 10/5/3 custom cycle preserves pressing, explicit strength choices and exact executable weeks');

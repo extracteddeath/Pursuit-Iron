@@ -1549,7 +1549,7 @@ function consolidateForecastPeakPairs(program,candidate,source,snapshot,request,
 // work. Use the existing week-local roster identity format; never change
 // the base roster, earlier weeks, explicit recovery or issued work.
 // This initial authority accepts only independent, unissued forecasts.
-export function consolidateExecutablePeakAccessories(candidate,source,predecessor,legacyExercises=[]){
+export function consolidateExecutablePeakAccessories(candidate,source,predecessor,legacyExercises=[],retainedExerciseKeys=[]){
     const request=normalizeRequest(candidate.nextEngine.request);
     const weeks=Number(candidate.config.weeks??candidate.weeks);
     if(candidate.nextEngine.program.phase!=='peak'||weeks<2||source.nextEngine?.cycleTemplate?.preview!==true||
@@ -1559,7 +1559,7 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
     const context=createEngineContext(request),prescriptions=createMusclePrescriptions(request,'peak');
     const targets=shellVolumeTargets(candidate,request);
     const custom=new Set(request.customExercises.map(e=>e.id));
-    const retained=new Set(source.optimizedCopyOf?.retainedExerciseKeys??[]);
+    const retained=new Set([...(source.optimizedCopyOf?.retainedExerciseKeys??[]),...retainedExerciseKeys]);
     const positional=['pairs','rounds','slotBias','autoBias','weekOff','progStyle'];
     const hasPositional=(p,id)=>positional.some(field=>Object.keys(p[field]??{}).some(key=>key===id||key.startsWith(id+':')));
     const ordinary=e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&!e.advancedTechnique;
@@ -1670,7 +1670,7 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
     if(!changes.length)return candidate;
     return {...current,nextEngine:{...current.nextEngine,executablePeakAccessoryConsolidation:changes}};
 }
-export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId}){
+export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId,retainedExerciseKeys=[]}){
     const phase=source?.nextEngine?.program?.phase;
     if(!source?.cycleId||source.nextEngine?.cycleTemplate?.preview!==true||
         previous?.cycleId!==source.cycleId||previous.cycleIndex!==source.cycleIndex-1||
@@ -1740,7 +1740,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
             program=trimmed;candidate=buildCandidate(program);
         }
         ({program,candidate}=consolidateForecastPeakPairs(program,candidate,source,snapshot,effectiveRequest,spec.weeks,cap,legacyExercises,buildCandidate));
-        candidate=consolidateExecutablePeakAccessories(candidate,source,snapshot,legacyExercises);
+        candidate=consolidateExecutablePeakAccessories(candidate,source,snapshot,legacyExercises,retainedExerciseKeys);
     }
     const normalized=normalizeRequest(candidate.nextEngine.request);
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){

@@ -208,6 +208,27 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
             assert.ok(view&&!view.missing);
             assert.ok(view.sessions.every(s=>s.estimatedMinutes<=s.maxMinutes));
             assert.ok(view.sessions.some(s=>s.exercises.some(e=>e.exerciseId==='inc-bb-bench')));
+            // Measure actual week cells separately from the phase's base
+            // prescription. A passing fractional floor is not proof that
+            // the athlete's direct-work or session-band preference was met.
+            if(block.nextEngine.program.phase==='strength_accumulation'){
+                const dose=directTargets.map(p=>{
+                    const actual=view.muscleLedger[p.muscle];
+                    assert.ok(actual.directSets>=p.directMinimum,
+                        mode+' week '+week+' '+p.muscle+' lost focused direct minimum');
+                    return {muscle:p.muscle,direct:actual.directSets,preferred:p.directPreferred,
+                        directGap:Math.max(0,p.directPreferred-actual.directSets),
+                        fractional:actual.fractionalSets,fractionalGap:Math.max(0,p.preferred-actual.fractionalSets)};
+                });
+                const sessionGaps=view.sessions.map(s=>{
+                    const day=req.schedule.days.find(d=>d.day===s.day);
+                    assert.ok(day,'Executable session must map to an actual schedule day');
+                    const minimum=day.minMinutes??0;
+                    return {day:s.day,intent:s.intent,minimum,minutes:s.estimatedMinutes,
+                        gap:Math.max(0,minimum-s.estimatedMinutes)};
+                });
+                console.log('FOCUSED_STRENGTH_WEEK_GAPS '+JSON.stringify({mode,week,dose,sessionGaps}));
+            }
             weeks.push({week,muscles:Object.fromEntries([...focus,'quads','hamstrings'].map(m=>[m,view.muscleLedger[m]])),
                 days:view.sessions.map(s=>({intent:s.intent,minutes:s.estimatedMinutes,maxMinutes:s.maxMinutes,
                     rows:s.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role}))}))});

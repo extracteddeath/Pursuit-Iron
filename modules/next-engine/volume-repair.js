@@ -1257,6 +1257,12 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                 next.audit=auditProgram(next,normalized);
                 if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};
             }
+            // Carryover is a soft preference: do not expand a longer session
+            // that is already two movements beyond its phase complexity target.
+            // Existing-row dose repairs above remain eligible, as do compatible
+            // less crowded destinations. Required work and existing rows are
+            // never removed by this admission rule.
+            if(carryover&&crowded(session)&&session.exercises.length>=complexityTarget(session)+2)continue;
             const candidates=[...established,...intended.flatMap(p=>rankedIsolation(p.muscle).filter(eligible).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))];
             const seen=new Set();
             for(const old of candidates){

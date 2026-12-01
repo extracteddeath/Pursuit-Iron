@@ -930,7 +930,11 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
         let best = eligible[0];
         for (const item of eligible.slice(1))
             if (item.realized.score > best.realized.score + .0001) best = item;
-        winner = best.reviewedCandidate;
+        // Selection above deliberately uses the original ranked score and
+        // the audited executable finalist. Report base metrics for the actual
+        // reviewed roster, not the now-obsolete pre-repair candidate.
+        winner = {...best.reviewedCandidate, quality:cycleProgramScore(best.reviewedCandidate.next,
+            best.reviewedCandidate.request,spec.phase,best.reviewedCandidate.previous??realizedContext.previousShell?.nextEngine?.program,config.split)};
         realizedSelection = { mode: 'finalized_strength_top_two',
             evaluatedFinalists: finalists.length, selectedFromBaseWinner: best.candidate === baseWinner,
             protectedPriorityLiftFrequencies: priorityLifts,

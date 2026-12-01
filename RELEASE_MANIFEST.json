@@ -3,7 +3,7 @@
   "milestone": "M234",
   "appVersion": "4.0.0",
   "build": 1089,
-  "engineVersion": "0.65.22",
+  "engineVersion": "0.65.23",
   "candidateStatus": "verification_enforced_by_ci",
   "runtimeAggregate": "45eef14693d06f53f644c302645fff072c8438ba3eb35442eb0c5ea20edef799",
   "runtimeFiles": {

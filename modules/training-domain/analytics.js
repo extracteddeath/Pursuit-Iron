@@ -1,5 +1,5 @@
 import { sanitizeMachineVariants } from '../next-engine/machine-instances.js';
-import { shellDayForWeek, weekRosterSlotCount } from '../next-engine/shell-projection.js';
+import { shellDayForWeek, shellSupersetLinked, weekRosterSlotCount } from '../next-engine/shell-projection.js';
 // Canonical analytics domain. Maintained production source; independent of React and browser APIs.
 import { EXERCISE_MAP as NEXT_EXERCISE_MAP } from "../next-engine/exercise-db.js";
 import { canonicalRepRange, generateNextProgramForShell, getNextShellCell, markUserPrescriptionOverride, nextExerciseIdForShellExercise } from "../next-engine/app-shell-adapter.js";
@@ -1097,7 +1097,7 @@ function addedSeconds(program, day, weekIndex, withTransitions) {
         sec += exerciseSlotSec(ex, {
             sets: Number(cell.sets),
             goal: goalForDay(program, day), isPrimary: slot === day.primaryIndex,
-            linked: !program.config?.noSupersets && !!program.ss?.[`${day.id}:${slot}`],
+            linked: shellSupersetLinked(program, day, slot, weekIndex),
             restCustom: program.overrides?.[`${day.id}:${slot}`]?.rest,
             withTransitions
         });
@@ -1124,7 +1124,7 @@ function daySeconds(program, day, weekIndex, withTransitions, rows = null) {
         sec += exerciseSlotSec(ex, {
             sets: Number(cell.sets),
             goal: goalForDay(program, day), isPrimary: slot === day.primaryIndex,
-            linked: !program.config?.noSupersets && !!program.ss?.[`${day.id}:${slot}`],
+            linked: shellSupersetLinked(program, day, slot, weekIndex),
             restCustom: program.overrides?.[`${day.id}:${slot}`]?.rest,
             withTransitions
         });

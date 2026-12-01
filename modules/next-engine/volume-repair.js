@@ -1,8 +1,8 @@
 import { createExerciseMap } from './exercise-db.js';
 import { progressionInstruction } from './progression-style.js';
-import { hasExplicitWeekRoster, shellDayForWeek, getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
+import { hasExplicitWeekRoster, shellDayForWeek, shellSupersetLinked, getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
 import { advancedTechniqueFromCell } from './workout-runtime.js';
-import { normalizeRequest, createMusclePrescriptions, strengthContinuityDose } from './prescription.js';
+import { normalizeRequest, createMusclePrescriptions, focusedDirectWorkPolicyApplies, strengthContinuityDose } from './prescription.js';
 import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicRegionMinimum, publicMevInternalSafetyCeiling, publicRegionContribution, publicMevLedger, strengthRegionalCarryoverTarget } from './public-mev.js';
 import { createTrainingSetEvents } from './events.js';
 import { deriveMuscleLedger } from './ledgers.js';
@@ -77,7 +77,7 @@ function projectShellSession(program, day, di, week, context) {
             shellKey: key, shellId: id, shellSlot: slot };
     }).filter(Boolean);
     for (let slot = 0; slot < exercises.length - 1; slot++) {
-        if (!program.config?.noSupersets && program.ss?.[keyOf(day, slot)] && !exercises[slot].supersetGroup && !exercises[slot + 1].supersetGroup) {
+        if (shellSupersetLinked(program,day,slot,week) && !exercises[slot].supersetGroup && !exercises[slot + 1].supersetGroup) {
             exercises[slot].supersetGroup = `${day.id}:pair:${slot}`;
             exercises[slot + 1].supersetGroup = `${day.id}:pair:${slot}`;
         }
@@ -867,6 +867,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         // Restore regional continuity even when the aggregate floor is met. Only
         // independently productive work may fill a set-count shortfall.
         const stepLimit=Math.max(0,carryoverTarget-count(before))+targets.length*3+before.sessions.reduce((n,s)=>n+s.exercises.length,0);
+        let directFallback=false;
         for (let step=0; step<stepLimit; step++) {
             const belowFloor = count(before)<floor;
             const underTime = new Set(before.sessions.filter(s =>
@@ -894,7 +895,50 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                         (singles>0&&underTime.has(s.shellDayId)));
                 }).map(s=>s.shellDayId));
             const fragmentationOnly=!belowFloor&&!regionShortfall&&!focusedShortfall&&!restoreCarryover;
-            if (fragmentationOnly && !fragmented.size) break;
+            // Only after the normal continuity/fragmentation work has
+            // converged, look for independent direct-work shortfalls.
+            // Do not let a low-direct-dose predecessor cap this preference.
+            // Restrict this fallback to productive small-muscle isolation
+            // on underfilled long sessions; ordinary split scoring is unchanged
+            // unless an explicit focused direct deficit can actually be repaired.
+            // An unresolved regional or fragmentation objective can have no
+            // legal recipient. Convergence means exhausting legal proposals,
+            // not requiring every soft objective to have reached its target.
+            // Switch only after the ordinary scan fails or has no objective.
+            const directOnly=directFallback||(fragmentationOnly&&!fragmented.size);
+            const directNeeds=directOnly?prescriptions.filter(p=>
+                ['biceps','triceps','side_delts','rear_delts','calves','traps','forearms'].includes(p.muscle)
+                && focusedDirectWorkPolicyApplies(context.request,'strength_accumulation',p.muscle)
+                && before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred):[];
+            if(directOnly&&!directNeeds.length)break;
+            // Projected exercise rows own shellKey/shellSlot, but the
+            // session owns shellDayId. Resolve the actual parent rather
+            // than testing an absent row-level field (which rejects every
+            // direct fallback proposal even on a short workout).
+            const directEligible=e=>{
+                if(e.role!=='hypertrophy_isolation'||e.advancedTechnique)return false;
+                const session=before.sessions.find(s=>s.exercises.includes(e));
+                if(!session||!underTime.has(session.shellDayId))return false;
+                if((context.request.schedule.days.find(d=>d.day===session.day)?.minMinutes??0)<60)return false;
+                const def=context.exerciseMap.get(e.exerciseId);
+                if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
+                    !directNeeds.some(p=>(def.muscles[p.muscle]?.credit??0)>=1))return false;
+                // A compatible generated superset need not lose useful
+                // direct volume. Keep the link and partner prescription
+                // unchanged: a remaining unpaired round is ordinary work.
+                // Never extend a user-owned or locally interfering pair.
+                if(e.supersetGroup){
+                    const pair=session.exercises.filter(x=>x.supersetGroup===e.supersetGroup);
+                    const partner=pair.find(x=>x!==e);
+                    const other=partner&&context.exerciseMap.get(partner.exerciseId);
+                    const day=current.days.find(d=>d.id===session.shellDayId);
+                    if(pair.length!==2||!other||partner.advancedTechnique||STRENGTH.has(partner.role)||
+                        Math.abs(e.sets+1-partner.sets)>1||
+                        pair.some(x=>getNextShellCell(current,day,x.shellSlot,week)?.ownership.sets!=='engine')||
+                        Object.keys(def.muscles).some(m=>(def.muscles[m]?.credit??0)>=.5&&(other.muscles[m]?.credit??0)>=.5))return false;
+                }
+                return true;
+            };
             const baseline = audit(before);
             const recoveryBefore=assessWeeklyRecovery(before.sessions,context.request);
             let accepted = null;
@@ -903,8 +947,9 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             const slots = before.sessions.flatMap(s => s.exercises)
                 .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
                     && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user'
-                    && (!restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(e.shellDayId))
-                    && (!fragmentationOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e))
+                    && (directOnly || !restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(e.shellDayId))
+                    && (!directOnly||directEligible(e))
+                    && (!fragmentationOnly || directOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e))
                         && !e.advancedTechnique && !e.supersetGroup
                         && prescriptions.some(p=>p.priority!=='maintenance'&&p.preferred>0&&
                             (context.exerciseMap.get(e.exerciseId)?.muscles[p.muscle]?.credit??0)>=1&&
@@ -927,13 +972,18 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 const focusedGain=prescriptions.filter(p=>['high','specialization','primary'].includes(p.priority)).reduce((n,p)=>n+
                     gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.target)
                     +gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directTarget),0);
-                if(!fragmentationOnly && !belowFloor && !restoreCarryover && regionalGain<=EPS && focusedGain<=EPS)continue;
+                if(!directOnly&&!fragmentationOnly && !belowFloor && !restoreCarryover && regionalGain<=EPS && focusedGain<=EPS)continue;
                 const minimumGain = targets.reduce((n,t)=>n+gain(before.regions[t.region],after.regions[t.region],t.mev),0)
                     + prescriptions.reduce((n,p)=>n+gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.minimum)
                         + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directMinimum),0);
                 const preferredGain = targets.reduce((n,t)=>n+priorityWeight(t.priority)*gain(before.regions[t.region],after.regions[t.region],regionTargets[t.region]),0)
                     + prescriptions.reduce((n,p)=>n+priorityWeight(p.priority)*(gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,Math.max(p.preferred,p.target))
                         + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,Math.max(p.directPreferred,p.directTarget))),0);
+                // This fallback must independently improve focused direct
+                // dose without crossing that muscle's combined upper bound.
+                if(directOnly&&!directNeeds.some(p=>
+                    gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directPreferred)>EPS
+                    && after.muscleLedger[p.muscle].fractionalSets<=p.upper+EPS))continue;
                 // Rank productive additions; a continuity floor is not a license for filler.
                 if (minimumGain <= EPS && preferredGain <= EPS) continue;
                 if (!accepted || minimumGain > accepted.minimumGain + EPS
@@ -943,18 +993,26 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                     accepted = { candidate, after, key, minimumGain, preferredGain };
                 }
             }
-            if (!accepted) break; // The caller rejects an unrepairable finalist.
+            if (!accepted) {
+                // A blocked ordinary objective must not prevent a feasible
+                // independent direct-work proposal from being evaluated.
+                if(!directOnly){directFallback=true;continue;}
+                break;
+            }
             current = accepted.candidate;
             before = accepted.after;
             changes.push({ week, key: accepted.key, delta: 1 });
+            if(directOnly)directFallback=true;
         }
     }
-    if (!changes.length) return program;
-    current = { ...current, nextEngine: { ...current.nextEngine,
+    const paired=consolidateGeneratedAccessoryPairs(current,legacyExercises,{strengthDirectOnly:true});
+    if (!changes.length&&!paired.changes.length) return program;
+    current = { ...paired.program, nextEngine: { ...paired.program.nextEngine,
         strengthWeekContinuity: { previousSets, minimumWeeklySets: floor, changes } } };
     return attachRegionalDose(current, legacyExercises, [
         ...(program.nextEngine.regionalDose?.changes ?? []),
-        ...changes.map(({ week, key, delta }) => ({ week, sets: [{ key, delta }], reason: 'strength_week_continuity' }))
+        ...changes.map(({ week, key, delta }) => ({ week, sets: [{ key, delta }], reason: 'strength_week_continuity' })),
+        ...paired.changes
     ]);
 }
 
@@ -963,9 +1021,18 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
 // Budget-neutral trades are tried first; extra sets are considered only
 // for an independently productive accumulation shortfall. Never force a
 // second set through recovery, a manual prescription, or a hard constraint.
-export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []) {
-    if(hasExplicitWeekRoster(program)||!program?.nextEngine?.program)return {program,changes:[]};
+export function consolidateGeneratedAccessoryPairs(program, legacyExercises = [], {strengthDirectOnly=false,reviewBoundary=null} = {}) {
+    // Generated candidates may repair every work week. A protected review
+    // explicitly authorizes only its unissued weeks and sessions. In that
+    // case canonical week identities already own each cell and no roster
+    // metadata is written by this set-only transaction.
+    if(!program?.nextEngine?.program||hasExplicitWeekRoster(program)&&!reviewBoundary)return {program,changes:[]};
+    if(reviewBoundary&&(!strengthDirectOnly||!Number.isInteger(reviewBoundary.firstWeek)||
+        reviewBoundary.firstWeek<1||reviewBoundary.firstWeek>workWeeks(program)||
+        typeof reviewBoundary.isIssued!=='function'||program.config?.percentScheme||
+        program.config?.progression==='manual'))return {program,changes:[]};
     const context=snapshotContext(program,legacyExercises), {request}=context,phase=phaseOf(program);
+    if(strengthDirectOnly&&phase!=='strength_accumulation')return {program,changes:[]};
     if(phase==='recovery'||request.preferences.volumeApproach==='minimalist'||
         (request.preferences.responseCapacityScale??1)<.9)return {program,changes:[]};
     const prescriptions=createMusclePrescriptions(request,phase),targets=shellVolumeTargets(program,request);
@@ -975,7 +1042,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
     const count=v=>v.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
     let current=program;
     const changes=[];
-    for(let week=1;week<=workWeeks(program);week++){
+    for(let week=reviewBoundary?.firstWeek??1;week<=workWeeks(program);week++){
         let before=captureShellVolumeSnapshot(current,week,legacyExercises,null,context);
         if(!before||before.missing)continue;
         const audit=v=>auditProgram({...program.nextEngine.program,sessions:v.sessions,events:v.events,muscleLedger:v.muscleLedger},request);
@@ -985,10 +1052,25 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
         for(let pass=0;pass<12;pass++){
             const rows=before.sessions.flatMap(s=>s.exercises.map(e=>({s,e,def:context.exerciseMap.get(e.exerciseId)})))
                 .filter(({s,e,def})=>def&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&
-                    !e.advancedTechnique&&!e.supersetGroup&&s.maxMinutes>=60&&
+                    (!reviewBoundary||!reviewBoundary.isIssued(s.shellDayId,week))&&
+                    !e.advancedTechnique&&(!e.supersetGroup||strengthDirectOnly)&&s.maxMinutes>=60&&
                     getNextShellCell(current,current.days.find(d=>d.id===s.shellDayId),e.shellSlot,week)?.ownership.sets==='engine'&&
                     (request.preferences.athleteResponse?.muscles?.[primaryMuscle(def)]?.doseScale??1)>=1);
-            const receivers=rows.filter(x=>x.e.sets===1&&repairSetCap(request,x.e)>=2);
+            // The same direct-work policy applies to every eligible focused
+            // muscle, not just triceps. A compound can be direct for its primary muscle.
+            const focusedDirect=x=>prescriptions.filter(p=>focusedDirectWorkPolicyApplies(request,phase,p.muscle)&&
+                (x.def.muscles[p.muscle]?.credit??0)>=1&&
+                before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred);
+            // A weekly direct target can be satisfied by an uneven 5+1
+            // distribution. Treat the single-set slot as a separate quality
+            // problem, not as evidence that the whole muscle needs more sets.
+            const directSlot=x=>x.e.role==='hypertrophy_isolation'&&!x.def.flags.barbell&&
+                x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1&&
+                (request.schedule.days.find(d=>d.day===x.s.day)?.minMinutes??0)>=60&&
+                prescriptions.some(p=>(p.muscle==='triceps'||focusedDirectWorkPolicyApplies(request,phase,p.muscle))&&
+                    p.priority!=='maintenance'&&(x.def.muscles[p.muscle]?.credit??0)>=1&&
+                    (request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1);
+            const receivers=rows.filter(x=>x.e.sets===1&&repairSetCap(request,x.e)>=2&&(!strengthDirectOnly||directSlot(x)));
             const donors=rows.filter(x=>x.e.sets>=3);
             if(!receivers.length)break;
             const recovery=assessWeeklyRecovery(before.sessions,request);
@@ -996,11 +1078,15 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
             for(const r of receivers){
                 const deficit=prescriptions.some(p=>p.priority!=='maintenance'&&(r.def.muscles[p.muscle]?.credit??0)>=1&&
                     (before.muscleLedger[p.muscle].fractionalSets+EPS<p.preferred||before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred));
-                const canAdd=accumulation&&deficit&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
+                const directNeeds=focusedDirect(r);
+                const directPair=directNeeds.length>0;
+                const structuralPair=strengthDirectOnly&&directSlot(r);
+                const canAdd=accumulation&&(deficit||directPair||structuralPair)&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
                     r.s.estimatedMinutes+8<=r.s.maxMinutes&&
-                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true);
+                    (!structuralPair||r.s.estimatedMinutes<(request.schedule.days.find(d=>d.day===r.s.day)?.minMinutes??0))&&
+                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true||directPair||structuralPair);
                 // Prefer the same muscle, then compatible work in the same session.
-                const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||d.s.shellDayId===r.s.shellDayId),
+                const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||(!strengthDirectOnly&&d.s.shellDayId===r.s.shellDayId)),
                     ...(canAdd?[null]:[])];
                 for(const d of options){
                     const operations=[{key:r.e.shellKey,delta:1},...(d?[{key:d.e.shellKey,delta:-1}]:[])];
@@ -1017,6 +1103,27 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                     if(!after||after.missing||count(after)!==count(before)+(d?0:1)||
                         after.sessions.some(s=>s.estimatedMinutes>s.maxMinutes+EPS))continue;
                     if(phase==='peak'&&(count(after)>originalCount||previous&&count(after)>count(previous)))continue;
+                    if(strengthDirectOnly){
+                        // Keep each generated superset intact. Both partners
+                        // must be engine-owned; no worsening of an already
+                        // unequal pair beyond the existing two-set tolerance.
+                        const validPair=x=>{
+                            if(!x.e.supersetGroup)return true;
+                            const pair=x.s.exercises.filter(e=>e.supersetGroup===x.e.supersetGroup);
+                            const day=current.days.find(day=>day.id===x.s.shellDayId);
+                            const next=after.sessions.find(day=>day.shellDayId===x.s.shellDayId);
+                            if(pair.length!==2||!next||pair.some(e=>STRENGTH.has(e.role)||e.advancedTechnique||
+                                getNextShellCell(current,day,e.shellSlot,week)?.ownership.sets!=='engine'))return false;
+                            const updated=pair.map(e=>next.exercises.find(n=>n.shellKey===e.shellKey));
+                            return updated.every(e=>e?.supersetGroup===x.e.supersetGroup)&&
+                                Math.abs(updated[0].sets-updated[1].sets)<=Math.max(2,Math.abs(pair[0].sets-pair[1].sets));
+                        };
+                        if(!validPair(r)||d&&!validPair(d))continue;
+                        // A dose-neutral trade must not reduce actual direct
+                        // work for the receiving muscle, even above preference.
+                        if(prescriptions.some(p=>(r.def.muscles[p.muscle]?.credit??0)>=1&&
+                            after.muscleLedger[p.muscle].directSets+EPS<before.muscleLedger[p.muscle].directSets))continue;
+                    }
                     if(targets.some(t=>after.regions[t.region]+EPS<Math.min(before.regions[t.region],t.mev)||
                         after.regions[t.region]>Math.max(before.regions[t.region],t.mrv)+EPS))continue;
                     if(prescriptions.some(p=>{
@@ -1026,8 +1133,12 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                             a.fractionalSets>Math.max(b.fractionalSets,p.upper)+EPS;
                     }))continue;
                     const gain=prescriptions.reduce((n,p)=>n+(focus(p)?3:1)*(useful(after.muscleLedger,p)-useful(before.muscleLedger,p)),0);
-                    if(gain< -EPS||!d&&gain<=EPS)continue;
-                    const score=(d?1000:0)+gain;
+                    const pairGain=directNeeds.reduce((n,p)=>n+Math.max(0,
+                        Math.min(p.directPreferred,after.muscleLedger[p.muscle].directSets)-
+                        Math.min(p.directPreferred,before.muscleLedger[p.muscle].directSets)),0);
+                    // Prefer purposeful direct accessory pairs over filler.
+                    if(gain< -EPS||!d&&gain<=EPS&&!pairGain&&!structuralPair)continue;
+                    const score=(d?1000:0)+gain+pairGain*10;
                     if(best&&score<=best.score+EPS)continue;
                     if(audit(after).result!=='pass'||assessWeeklyRecovery(after.sessions,request).hardCollisions>recovery.hardCollisions)continue;
                     best={candidate,after,operations,score};
@@ -1035,7 +1146,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
             }
             if(!best)break;
             current=best.candidate;before=best.after;
-            changes.push({week,sets:best.operations,reason:'productive_accessory_pair'});
+            changes.push({week,sets:best.operations,reason:strengthDirectOnly?'strength_direct_accessory_pair':'productive_accessory_pair'});
         }
     }
     return {program:current,changes};
@@ -1077,6 +1188,8 @@ export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
             }
         }
     }
+    const paired=consolidateGeneratedAccessoryPairs(current,legacyExercises,{strengthDirectOnly:true});
+    if(paired.changes.length)current=attachRegionalDose(paired.program,legacyExercises,[...(current.nextEngine.regionalDose?.changes??[]),...paired.changes]);
     const final=auditShellVolume(current,legacyExercises);
     if(final.missing)throw new NextShellAdapterError('NEXT_GENERATED_WEEK_MISSING','The generated program has incomplete saved work-week prescriptions.');
     for(const [i,w] of final.weeks.entries()) {

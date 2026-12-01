@@ -362,6 +362,26 @@ export function normalizeRequest(request) {
     }
     return normalizedBase;
 }
+// Direct work and fractional stimulus are different programming objectives.
+// The independent target is a conservative coaching prior, not a claim
+// that every muscle needs the same isolation dose. A direct compound set
+// counts when the muscle is a primary contributor. Secondary credit still
+// consumes the same combined-dose and recovery budget.
+const FOCUSED_DIRECT_RATIO=Object.freeze({
+    chest:.75,back:.75,quads:.75,hamstrings:.70,glutes:.55,
+    biceps:.65,triceps:.65,side_delts:.65,rear_delts:.60,
+    calves:.65,traps:.50,forearms:.50
+});
+export function focusedDirectWorkPolicyApplies(request,phase,muscle){
+    const priority=request.goal.musclePriorities[muscle];
+    return FOCUSED_DIRECT_RATIO[muscle]!==undefined&&['high','specialization','primary'].includes(priority)&&
+        ['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak'].includes(phase)&&
+        request.athlete.experience!=='novice'&&request.preferences.volumeApproach!=='minimalist'&&
+        request.schedule.days.length>=4&&
+        request.schedule.days.reduce((n,d)=>n+d.maxMinutes,0)/request.schedule.days.length>=60&&
+        (request.preferences.responseCapacityScale??1)>=.9&&
+        (request.preferences.athleteResponse?.muscles?.[muscle]?.doseScale??1)>=1;
+}
 export function createMusclePrescriptions(request, phase = initialPhaseForGoal(request.goal.type)) {
     const prior = MUSCLE_DOSE_PRIOR[request.athlete.experience];
     const policy = phasePolicyFor(phase);
@@ -425,8 +445,16 @@ export function createMusclePrescriptions(request, phase = initialPhaseForGoal(r
         const minimum = equipmentImpossibleNormal ? 0 : normalFrontDelt ? 0 : optionalMaintenance ? 0 : compactStrengthSmallOptional ? 0 : Math.max(minimumFloor, Math.round(base.minimum * Math.min(1, mult) * scale.minimum * resourceScale));
         const preferred = equipmentImpossibleNormal ? 0 : normalFrontDelt ? 0 : optionalMaintenance ? 0 : Math.max(minimum, Math.round(base.preferred * mult * scale.preferred * resourceScale));
         const upper = equipmentImpossibleNormal ? 0 : normalFrontDelt ? Math.max(isPeak ? 2 : 4, Math.round(base.upper * .45)) : optionalMaintenance ? Math.max(2, Math.round(base.upper * .25)) : Math.max(preferred, Math.round(base.upper * mult * scale.upper));
-        const directPreferred = normalWithoutDirect ? 0 : optionalMaintenance || equipmentImpossibleNormal ? 0 : Math.round(preferred * scale.direct);
-        const directMinimum = normalWithoutDirect ? 0 : optionalMaintenance || equipmentImpossibleNormal ? 0 : priority === 'high' || priority === 'specialization' || priority === 'primary' ? Math.max(2, Math.round(minimum * scale.direct)) : 0;
+        let directPreferred = normalWithoutDirect ? 0 : optionalMaintenance || equipmentImpossibleNormal ? 0 : Math.round(preferred * scale.direct);
+        let directMinimum = normalWithoutDirect ? 0 : optionalMaintenance || equipmentImpossibleNormal ? 0 : priority === 'high' || priority === 'specialization' || priority === 'primary' ? Math.max(2, Math.round(minimum * scale.direct)) : 0;
+        if(equipmentFeasibility.direct&&focusedDirectWorkPolicyApplies(request,phase,muscle)){
+            // Start with experience and phase, not the residual after indirect
+            // pressing/pulling credit. Never exceed the existing combined
+            // preferred region or invent more available recovery capacity.
+            const target=Math.max(2,Math.round(base.preferred*mult*resourceScale*FOCUSED_DIRECT_RATIO[muscle]));
+            directPreferred=Math.min(preferred,Math.max(directPreferred,directMinimum,target));
+            directMinimum=Math.min(preferred,Math.max(directMinimum,Math.floor(directPreferred*.5)));
+        }
         return personalizeMusclePrescription({
             muscle,
             priority,

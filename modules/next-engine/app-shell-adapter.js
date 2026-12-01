@@ -540,11 +540,18 @@ export function generateNextProgramForShell(options) {
     const source = options.refreshSource;
     if (source && (!source.nextEngine?.request || !source.nextEngine?.program?.phase))
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', 'The saved phase request is unavailable.');
+    // A refresh is a same-phase review, not permission to run split
+    // selection again. Older cycle snapshots may carry the entry split or
+    // an unlocked adaptive request. The realized phase owns its topology.
+    const savedSplit=source?.nextEngine?.program?.split?.family;
+    if(source&&!SUPPORTED_SPLITS.has(savedSplit))
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The saved training split cannot be verified.');
     const originalRequest = source ? {
         ...JSON.parse(JSON.stringify(effectiveRefreshRequest(source))),
         seed: options.seed ?? source.seed,
         preferences: {
             ...source.nextEngine.request.preferences,
+            lockedSplit:savedSplit,preferredSplit:savedSplit,
             avoidedExercises: [...new Set([...(source.nextEngine.request.preferences?.avoidedExercises ?? []),
                 ...mapBanned(options.banned ?? [], options.legacyExercises ?? [])])]
         }
@@ -618,6 +625,8 @@ export function generateNextProgramForShell(options) {
     };
 
     const finalProgram = finalizeFreshGeneratedProgram(legacyProgram, options.legacyExercises);
+    if(source&&finalProgram.nextEngine.program.split?.family!==savedSplit)
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed candidate would change the saved training split.');
     return {
         program: finalProgram,
         nextProgram: finalProgram.nextEngine.program,

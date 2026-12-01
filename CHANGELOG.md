@@ -1,3 +1,23 @@
+## Build 1089 — Same-phase training split preservation
+
+- Refresh and Optimize retain the actual saved phase split, even when an older request contains a stale or unlocked split.
+- Reject unexpected training-day intent changes while preserving authorized between-phase adaptation, history and manual targets.
+
+## Build 1088 — Protected Optimize and Refresh direct accessory parity
+
+- Apply the audited direct strength accessory correction to the actual protected remaining-workout review, including layout-constrained Optimize.
+- Preserve earlier weeks, issued sessions, manual targets, exercise identities, time and recovery limits.
+
+## Build 1087 — Productive direct strength accessory allocation
+
+- Repair avoidable one-set direct strength accessories independently of the weekly dose total, including compatible supersets.
+- Prefer audited same-muscle redistribution, preserving strength work, manual targets, exercise identities, time limits and recovery.
+
+## Build 1086 — Executable peak accessory consolidation and focused direct-work programming
+
+- Consolidate compatible later-week peak accessories while preserving audited taper totals, lift practice, exercise retention and manual prescriptions.
+- Model focused direct work separately from fractional volume and audit actual executable week rosters, supersets and session duration.
+
 ## Build 1085 — Productive phase continuity and accurate regional programming
 
 - Improve audited strength and peak accessory carryover from the actual preceding phase, including focused muscle work and compatible exercise continuity.

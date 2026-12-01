@@ -1,7 +1,7 @@
 // Read-only presentation of audited cycle/program data. Never issues a workout
 // or rewrites an authored program, active cycle, or training history.
-import { captureShellVolumeSnapshot } from './volume-repair.js';
-import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, resolveNextShellExerciseId, shellDayForWeek, weekRosterSlotCount } from './shell-projection.js';
+import { captureShellVolumeSnapshot, consolidateGeneratedAccessoryPairs } from './volume-repair.js';
+import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, resolveNextShellExerciseId, shellDayForWeek, shellSupersetLinked, weekRosterSlotCount } from './shell-projection.js';
 import { effectiveRefreshRequest, generateNextProgramForShell, muscleId } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
@@ -59,7 +59,7 @@ function reviewWeek(program, week, legacyExercises) {
             if (!cell || cell.missing) refuse('A training prescription is missing or invalid.');
             return { key: JSON.stringify([s.day, ex.exerciseId, count]), exerciseId: ex.exerciseId,
                 shellDayId: day.id, slot: ex.shellSlot, legacyId:ex.shellId, role: cell.role, effortProfile: cell.effortProfile ?? null,
-                rawTechnique: cell.tech ?? null,
+                rawTechnique: cell.tech ?? null, linked: shellSupersetLinked(program, day, ex.shellSlot, week),
                 name: ex.name, sets: ex.sets, reps: ex.prescription.reps, rir: ex.prescription.rir,
                 restSeconds: ex.prescription.restSeconds, progressionStyle: ex.progressionStyle ?? null,
                 technique: ex.advancedTechnique?.type ?? null,
@@ -81,7 +81,7 @@ export function compareProgramRefresh({ source, candidate, sourceWeek, candidate
     const after = reviewWeek(candidate, candidateWeek, legacyExercises);
     const old = new Map(before.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
     const next = new Map(after.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
-    const fields = ['slot','legacyId','sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile'];
+    const fields = ['slot','legacyId','sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile','linked'];
     const changes = [];
     for (const [key, ex] of old) {
         const newer = next.get(key);
@@ -512,6 +512,22 @@ function assertCompatibleRefreshRequest(source,candidate,{checkSchedule=true}={}
     const settings=['goal','experience','days','split','session','unit','progression','progressionStyle',
         'strengthPreferences','pressingPreference','focus','focusList','reduce','barbellCap','noBodyweight','noSupersets','volumeApproach','deload','endless'];
     const changes=settings.filter(key=>!sameRefreshValue(source.config?.[key],candidate.config?.[key]));
+    // Config labels and weekday keys alone do not prove the realized split.
+    // In particular, regenerated full-body days can have exactly the same
+    // IDs as a PPLUL program. Compare the actual phase topology as well.
+    if(source.nextEngine?.program?.split?.family!==candidate.nextEngine?.program?.split?.family)
+        changes.push('realized training split');
+    // Verified sequential migrations use authored custom labels as intent;
+    // the existing archive/history proof is required before interpreting
+    // those labels. Generated days keep their explicit intent contract.
+    if(checkSchedule){
+        const sequential=!!verifiedSequentialMigration(source);
+        const intent=d=>sequential?sequentialDayIntent(d):String(d.focus??d.type);
+        if(source.days.some(d=>{
+            const next=candidate.days.find(row=>row.id===d.id);
+            return !next||intent(d)!==intent(next);
+        }))changes.push('saved training-day intent');
+    }
     for(const key of ['goal','equipment','customExercises','restrictions'])
         if(!sameRefreshValue(sourceRequest[key],proposedRequest[key]))changes.push(key);
     // Compare explicit athlete intent, not optional generator preferences,
@@ -851,6 +867,18 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
             auditWeek:(proposal,snapshot,week)=>refreshWeekBlocking(source,proposal,snapshot,request,week,issuance,legacyExercises)
         });
     }
+    // Review the executable post-protection layout, including the hybrid
+    // used when a fresh candidate cannot replace shared saved groups.
+    // Generation already repairs new plans; these set-only proposals also
+    // need to be evaluated after manual and issuance protection is applied.
+    // Historical waves retain their separate chronological replay authority.
+    if(protectManual&&!issuance.endlessWave&&protectedCandidate.nextEngine.program.phase==='strength_accumulation'){
+        const paired=consolidateGeneratedAccessoryPairs(protectedCandidate,legacyExercises,{
+            strengthDirectOnly:true,
+            reviewBoundary:{firstWeek,isIssued:(dayId,week)=>protectedDayIds(issuance,week).has(dayId)}
+        });
+        protectedCandidate=paired.program;
+    }
     if(!Array.isArray(retainedExerciseKeys)||new Set(retainedExerciseKeys).size!==retainedExerciseKeys.length||retainedExerciseKeys.some(k=>typeof k!=='string'))refuse('Invalid exercise retention choices.');
     const inherited=issuance.futurePreview===true&&source.optimizedCopyOf?.sourceCycleId
         ? source.optimizedCopyOf.retainedExerciseKeys??[] : [];
@@ -1052,7 +1080,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
     // Treat any canonical identity or ordering change as a roster change too.
     const roster = p => ({days:p.days.map(d=>[d.id,d.type,d.focus,d.primaryIndex,d.exercises]),
         canonical:Array.from({length:lastWorkWeek(p)-review.firstWeek+1},(_,i)=>
-            reviewWeek(p,review.firstWeek+i,legacyExercises).sessions.map(d=>d.exercises.map(e=>[e.slot,e.legacyId,e.exerciseId])))});
+            reviewWeek(p,review.firstWeek+i,legacyExercises).sessions.map(d=>d.exercises.map(e=>[e.slot,e.legacyId,e.exerciseId,e.linked])))});
     const rosterChanged=!same(roster(source),roster(candidate)) ||
         !same(source.ss ?? {},candidate.ss ?? {}) ||
         !same(source.pairs ?? {},candidate.pairs ?? {}) ||
@@ -1084,7 +1112,10 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
             }
         }
         if(!resizedDays.has(day.id))continue;
-        assertResizableDay(source,candidate,day.id);
+        // Existing explicit weeks may already have fewer slots than the
+        // authored day. Replaying the same identities at the same slots
+        // requires no reindexing of shared groups or other slot metadata.
+        if(rosterChanged)assertResizableDay(source,candidate,day.id);
         for(let week=review.firstWeek;week<=lastWorkWeek(source);week++){
             if(protectedDayIds(issuance,week).has(day.id))continue;
             const rows=reviewWeek(candidate,week,legacyExercises).sessions

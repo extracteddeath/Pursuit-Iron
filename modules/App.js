@@ -1,6 +1,6 @@
 import { GymLoadFields } from './gym-load-fields.js';
 import { publicSplitName } from './next-engine/method-policy.js';
-import { shellDayForWeek, weekRosterSlotCount, hasExplicitWeekRoster, weekRosterEditAllowed } from './next-engine/shell-projection.js';
+import { shellDayForWeek, shellSupersetLinked, weekRosterSlotCount, hasExplicitWeekRoster, weekRosterEditAllowed } from './next-engine/shell-projection.js';
 import { exerciseBenchLevel, exerciseAttachmentFacet, matchesVariantFacets } from './exercise-variant-browse.js';
 import { ExercisePickerSheet as VariantExercisePickerSheet, ExerciseVariantFacetFilters } from './exercise-picker-sheet.js';
 import { PlateCalcSheet } from './loading-calculator.js';
@@ -96,7 +96,7 @@ import { readCycleSetupDraft, writeCycleSetupDraft, clearCycleSetupDraft, CYCLE_
 import { INJURY_AREAS, INJURY_IMPACTS, INJURY_LEVELS, injuryLevel, injuryPlan, injuryTitle, injuryMatchesExercise, normalizeInjuryLog, mergeInjuryReports } from './injury-tools.js';
 import { withProgressionChoices, workoutProgressionOrigin, withWorkoutProgramReview, repeatedNote, refreshProgressionSets, exerciseSessionTags, workoutProgramChanges, buildSessionReview, workoutRowMatchesPrescription, beginWorkoutProgramSwap, undoWorkoutProgramSwap } from './session-tools.js';
 import { programmingUpgradeAvailable, programmingReviewAvailable as canUpgrade, cycleProgrammingReviewAvailable as canUpgradeCycle, programmingReviewLibrary, reviewProgramChanges, programReviewKey, withProgramRevision, reviewLegacyOptimizationSettings, linkedLegacyOptimization, stageLinkedCycleRevisionRestore, legacyOptimizationCopyBlockReason, reviewLegacyOptimizationCopy, reviewAuthoredOptimizationContinuation, savedCustomCatalogBlockReason, completedOptimizationSource, completedOptimizationCopyBlockReason, reviewCompletedOptimizationCopy, prepareOptimizationScopeReview, verifyOptimizationScopeForecasts, retentionForCycle, stageFreshCycleRestart } from './program-review.js';
-const __APP_VERSION__='4.0.0'; const __BUILD__='1085';
+const __APP_VERSION__='4.0.0'; const __BUILD__='1089';
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { createElement, useCallback, useState, useEffect, useLayoutEffect, useMemo, useRef, Component } from "react";
 import { createPortal } from "../vendor/react-dom.js";
@@ -8076,7 +8076,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                                                                         : isNext
                                                                             ? _jsxs("span", { className: "wpb-status wpb-status--solid", children: [_jsx(Play, { size: 8, fill: C.accentText }), " Next"] })
                                                                             : _jsx("span", { className: "wpb-status", style: { color: catInk(chip.color), background: chip.dim }, children: chip.text }), (() => {
-                                                                        const n = day.exercises.reduce((a, _, s) => a + (program.ss?.[`${day.id}:${s}`] ? 1 : 0), 0);
+                                                                        const n = day.exercises.reduce((a, _, s) => a + (shellSupersetLinked(program, day, s, activeWeek) ? 1 : 0), 0);
                                                                         return n > 0 ? _jsxs("span", { className: "wpb-status wpb-status--neutral", children: [_jsx(Layers, { size: 9 }), " ", n, " superset", n > 1 ? "s" : ""] }) : null;
                                                                     })()] }), !open && day.exercises.length > 0 && (() => {
                                                                 const names = summary.lifts;
@@ -8109,15 +8109,15 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                                                 const stall = program.config?.percentScheme ? null
                                                     : plateauOf((trendByDayEx[day.id] || {})[id] || null);
                                                 const pctMain = percentagePlanFor(program, day, ex, slot, activeWeek, unit, history);
-                                                const ssKey = s => `${day.id}:${s}`;
-                                                const linkedPrev = !program.config?.noSupersets && slot > 0 && !!program.ss?.[ssKey(slot - 1)];
-                                                const linkedNext = !program.config?.noSupersets && !!program.ss?.[ssKey(slot)];
+                                                const linked = s => shellSupersetLinked(program, day, s, activeWeek);
+                                                const linkedPrev = linked(slot - 1);
+                                                const linkedNext = linked(slot);
                                                 const inGroup = linkedPrev || linkedNext;
                                                 const groupStart = linkedNext && !linkedPrev;
                                                 let groupLen = 0;
                                                 if (groupStart) {
                                                     let s = slot;
-                                                    while (program.ss?.[ssKey(s)]) {
+                                                    while (linked(s)) {
                                                         groupLen++;
                                                         s++;
                                                     }
@@ -8127,11 +8127,11 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                                                 let ssLabel = null;
                                                 if (inGroup) {
                                                     let gStart = slot;
-                                                    while (gStart > 0 && program.ss?.[ssKey(gStart - 1)])
+                                                    while (gStart > 0 && linked(gStart - 1))
                                                         gStart--;
                                                     let gi = 0;
                                                     for (let s2 = 0; s2 < gStart; s2++) {
-                                                        if (program.ss?.[ssKey(s2)] && !(s2 > 0 && program.ss?.[ssKey(s2 - 1)]))
+                                                        if (linked(s2) && !linked(s2 - 1))
                                                             gi++;
                                                     }
                                                     ssLabel = String.fromCharCode(65 + gi) + (slot - gStart + 1);
@@ -8360,7 +8360,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                         canLink: !hasExplicitWeekRoster(program)&&!program.config?.noSupersets && slot < day.exercises.length - 1,
                         onWeekTargets:hasExplicitWeekRoster(program)&&isSaved&&!hasDraft&&activeWeek>=currentTrainingWeek()&&activeWeek<=totalWeeks&&!isDayDone(dayId,activeWeek)&&onReviewWeekTargets
                             ?()=>setWeekTargetPick(`${program.id}:${dayId}:${slot}:${activeWeek}`):undefined,
-                        linked: !!program.ss?.[`${dayId}:${slot}`], note: exNotes[exId], setup: exSetup[exId],
+                        linked: shellSupersetLinked(program, day, slot, activeWeek), note: exNotes[exId], setup: exSetup[exId],
                         onClose: () => setRowMenu(null), sheetDragRef,
                         onNote: () => setNoteEdit({ dayId, slot, exId }), onSuperset: () => toggleSS(dayId, slot),
                         onWhy: () => setWhyPick({ dayId, slot, exId }), onInfo: () => setExInfo({ dayId, slot, exId }),
@@ -11006,7 +11006,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
             const safeSets=machineId ? seedMachineReferenceRows(machineSets,lastMachine,machineId,unit) : machineSets;
             return ({ id, slot, ...(machineId ? {machineInstanceId:machineId} : {}),
                 sets:safeSets, ...(() => { const last = history.find(h => h.programId === program.id && h.dayId === day.id && h.perf?.[id]);
-                const n = repeatedNote(last?.perf?.[id]?.note, last?.perf?.[id]?.noteRepeat); return { note: n.text, noteRepeat: n.repeat }; })(), superset: !program.config?.noSupersets && !!program.ss?.[`${day.id}:${slot}`],
+                const n = repeatedNote(last?.perf?.[id]?.note, last?.perf?.[id]?.noteRepeat); return { note: n.text, noteRepeat: n.repeat }; })(), superset: shellSupersetLinked(program, day, slot, weekIndex),
                 restCustom: program.overrides?.[`${day.id}:${slot}`]?.rest || 0 });
         }).filter(Boolean);
         const restored = liveStatus === "resume" ? liveMatch.data
@@ -20534,7 +20534,7 @@ function App() {
         if(firstWeek>programWorkingWeeks(source))throw new Error('There are no remaining work weeks in this block.');
         const request=source.nextEngine.request;
         const config={...source.config,...(request.equipment?.loading?{loadingInventory:request.equipment.loading}:{})};
-        const result=await runGeneration('program',{config,refreshSource:source,forecastPredecessor,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},forecastPredecessor?'Optimizing the next phase from its reviewed predecessor':'Optimizing remaining programming');
+        const result=await runGeneration('program',{config,refreshSource:source,forecastPredecessor,retainedExerciseKeys,banned,legacyExercises:EXERCISES,seed:source.seed,makeId:uid},forecastPredecessor?'Optimizing the next phase from its reviewed predecessor':'Optimizing remaining programming');
         const input={source,candidate:result.program,firstWeek,history,issuance,legacyExercises:EXERCISES,retainedExerciseKeys};
         let refresh,after=null,readOnlyReason='',layoutConstrained=false;
         try {const reviewed=reviewCompatibleProgramOptimization(input);refresh=reviewed.refresh;after=reviewed.staged;layoutConstrained=reviewed.layoutConstrained;}

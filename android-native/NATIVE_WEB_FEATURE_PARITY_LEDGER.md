@@ -4,6 +4,39 @@
 
 **Status vocabulary:** **Implemented/source-tested** = exact behavior is in native source, with explicit tests/CI required before release; **Partial** = some native behavior exists but meaningful web capability is missing; **Open** = not verified in current Kotlin rebuild and must not be advertised as available; **Adapt** = web-specific mechanism not appropriate for native Android, preserve the user value by a native equivalent. No status is a release sign-off without real phone/foldable/TalkBack acceptance.
 
+## Build 1091 native cutover — December 1, 2026
+
+**Merged source reference:** Build 1091, engine 0.65.24, web merge
+`8a811a31e20c063434b6e39a6376aeabecf592f6` (#1272). All 12 candidate jobs
+[46766529883](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46766529883)
+and all five exact-head production workflows passed (release 46767870500,
+core 46767870408, independent 46767870359, phone 46767870439, hosted
+premerge integrity 46767870435). Actual hosted postmerge deployment is not
+yet independently confirmed. Native development resumes as requested;
+separate web feature development is paused. Release qualification is
+tracked by #1273 under #557, including protected explicit split restoration
+which is not yet implemented on web.
+
+**Existing native baseline:** #1226 head
+`98c68c0c6bc4ddb53b30c19dca2ff2e741fe346b`, rules 46479089543 and
+Compose 46479089512 passed. These results only certify that revision.
+`CoachWeekComposer` currently has no PPLUL enum; `CoachFirstProgramStartDomain`
+defaults to V14 with V15 opt-in. Do not change historical policies or import
+the web runtime. Extend existing Kotlin owners through explicit versioned
+requests and replay-safe contracts.
+
+| Acceptance delta since 1077 | Required native proof |
+| --- | --- |
+| Strength accessory quality and capacity | Test actual executable work weeks, including focused triceps, traps, forearms and lower-body balance. Correct session-parent ownership, useful direct pairs and recoverable productive work; preserve manual sets, minimalist/reduced recovery settings, exercise diversity and time limits. Distinguish effective requested range, base estimate, and actual executable duration. Do not pad workouts. |
+| Optimize / Refresh | Compare identical policy outcomes for fresh generation and reviewed remaining work, including actual preceding phase exit, partial issued weeks and whole-cycle atomic review; protect history, retained exercises and manual targets; no stale prompts or fabricated loads. |
+| Split continuity | Lock actual realized phase topology during ordinary refresh. Recognize exact ULPPL vs PPLUL ordered intent, preserve weekday IDs and issued sessions. Explicit, reviewed topology changes only on safe unissued scope or new independent copy; do not claim restoration of an already changed phase from a lock alone. |
+| Full release | Regression ledger maps every reported defect to executable native tests. Matched quality matrix, deterministic replay and persistence fault injection; reference-device cold/warm p50/p95 benchmarks, physical-device and Compose acceptance. Proposed performance budgets and test protocol in #1273 are targets, not measurements. |
+
+No APK/AAB or submission; no native release claim until actual complete
+onboarding-to-Finish journeys and full release qualification. Prior
+deployed references below remain archival evidence, not current parity
+certification.
+
 ## Build 1077 deployed reference — November 30, 2026
 
 **Verified immutable reference:** web PR #1242 merged at

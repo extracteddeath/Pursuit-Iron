@@ -164,6 +164,18 @@ jobs:
           TARGET_BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
           set -euo pipefail
+          # The PR event can retain an older base SHA after a preceding
+          # candidate merges. Accept the live main baseline only when its
+          # complete tree is identical to the common ancestor; otherwise
+          # require integration and fresh verification before finalization.
+          git fetch origin main
+          live_base="$(git rev-parse FETCH_HEAD)"
+          common_base="$(git merge-base HEAD "${live_base}")"
+          if ! git diff --quiet "${common_base}" "${live_base}"; then
+            echo "Main changed since this candidate integrated its baseline; integrate and reverify before finalizing." >&2
+            exit 1
+          fi
+          RELEASE_BASE="${live_base}"
           base_build="$(git show "${RELEASE_BASE}:RELEASE_MANIFEST.json" | node -e 'let input="";process.stdin.on("data",c=>input+=c);process.stdin.on("end",()=>console.log(JSON.parse(input).build))')"
           current_build="$(node -p 'require("./RELEASE_MANIFEST.json").build')"
           if [[ "${current_build}" == "${base_build}" ]]; then
@@ -368,7 +380,7 @@ jobs:
             git commit -m "Build $((base_build + 1)): finalize consolidated M3 UI, runtime and offline identity"
             git push origin "HEAD:refs/heads/${TARGET_BRANCH}"
           elif [[ "${current_build}" == "$((base_build + 1))" ]]; then
-            if [[ "${TARGET_BRANCH}" == "fix/1216-optimization-usability" || "${TARGET_BRANCH}" == "fix/legacy-custom-cycle-migration" || "${TARGET_BRANCH}" == "fix/optimization-real-saved-layouts" || "${TARGET_BRANCH}" == "ux/1223-product-polish" || "${TARGET_BRANCH}" == "fix/1067-optimize-review-clarity" || "${TARGET_BRANCH}" == "ux/1068-selection-and-restart-clarity" || "${TARGET_BRANCH}" == "fix/1069-forecast-continuity" || "${TARGET_BRANCH}" == "fix/1070-peak-dose-quality" || "${TARGET_BRANCH}" == "fix/1071-upgrade-discovery-session-coverage" || "${TARGET_BRANCH}" == "audit/1072-optimize-auto-coach-executable-journeys" || "${TARGET_BRANCH}" == "fix/1073-repeatable-optimized-restarts" || "${TARGET_BRANCH}" == "fix/1074-productive-phase-dose" || "${TARGET_BRANCH}" == "fix/1075-optimize-entry-and-switching" || "${TARGET_BRANCH}" == "fix/1241-effective-refresh-calendar" || "${TARGET_BRANCH}" == "fix/1078-pressing-creation-parity" || "${TARGET_BRANCH}" == "fix/1249-migrated-custom-calendar" ]]; then
+            if [[ "${TARGET_BRANCH}" == "fix/1216-optimization-usability" || "${TARGET_BRANCH}" == "fix/legacy-custom-cycle-migration" || "${TARGET_BRANCH}" == "fix/optimization-real-saved-layouts" || "${TARGET_BRANCH}" == "ux/1223-product-polish" || "${TARGET_BRANCH}" == "fix/1067-optimize-review-clarity" || "${TARGET_BRANCH}" == "ux/1068-selection-and-restart-clarity" || "${TARGET_BRANCH}" == "fix/1069-forecast-continuity" || "${TARGET_BRANCH}" == "fix/1070-peak-dose-quality" || "${TARGET_BRANCH}" == "fix/1071-upgrade-discovery-session-coverage" || "${TARGET_BRANCH}" == "audit/1072-optimize-auto-coach-executable-journeys" || "${TARGET_BRANCH}" == "fix/1073-repeatable-optimized-restarts" || "${TARGET_BRANCH}" == "fix/1074-productive-phase-dose" || "${TARGET_BRANCH}" == "fix/1075-optimize-entry-and-switching" || "${TARGET_BRANCH}" == "fix/1241-effective-refresh-calendar" || "${TARGET_BRANCH}" == "fix/1078-pressing-creation-parity" || "${TARGET_BRANCH}" == "fix/1249-migrated-custom-calendar" || "${TARGET_BRANCH}" == "engine/1254-protected-workout-set-updates" ]]; then
               node scripts/finalize-release.mjs
               PURSUIT_RELEASE_BASE="${RELEASE_BASE}" node scripts/verify-release.mjs
               git config user.name "github-actions[bot]"

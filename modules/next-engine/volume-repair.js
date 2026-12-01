@@ -477,7 +477,7 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
             for(const e of singles){
                 const d=context.exerciseMap.get(e.exerciseId);
                 if(d&&!d.flags.barbell&&d.fatigue.systemic<=2&&d.fatigue.axial<=1&&
-                    !e.advancedTechnique&&!e.supersetGroup&&(baseRow(session,e)?.sets??0)>=2&&
+                    !e.advancedTechnique&&!e.supersetGroup&&((baseRow(session,e)?.sets??0)>=2||phase==='peak'&&(baseRow(session,e)?.sets??0)===1)&&
                     prescriptions.some(p=>p.priority!=='maintenance'&&p.preferred>0&&(d.muscles[p.muscle]?.credit??0)>=1)&&
                     getNextShellCell(current,current.days.find(day=>day.id===session.shellDayId),e.shellSlot,week)?.ownership.sets==='engine')
                     entrySlots.add(e.shellKey);
@@ -569,6 +569,28 @@ export function reconcileShellWeekDose(program, legacyExercises = [], options = 
                         for (let n = 1; n <= Math.min(2, d.e.sets - 1); n++)
                             propose([{ key: r.e.shellKey, delta: 1 }, { key: d.e.shellKey, delta: -n }]);
                 best = selectBest();
+            }
+            if (!best&&productiveEntry&&phase==='peak') {
+                // When a peak row has only one base set, restore a useful pair
+                // by reallocating a set, not increasing peak entry volume.
+                // Donors retain at least two sets, so fragmentation cannot
+                // merely move elsewhere. Preserve focused useful muscle dose.
+                const engineOwned=x=>getNextShellCell(current,current.days.find(d=>d.id===x.s.shellDayId),x.e.shellSlot,week)?.ownership.sets==='engine';
+                const receivers=slots.filter(x=>entrySlots.has(x.e.shellKey)&&x.e.sets===1&&engineOwned(x));
+                const transferable=slots.filter(x=>x.e.sets>=3&&engineOwned(x)&&!x.e.advancedTechnique&&!x.e.supersetGroup&&
+                    !x.def.flags.barbell&&x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1);
+                for(const r of receivers)for(const d of transferable){
+                    if(r.e.shellKey===d.e.shellKey)continue;
+                    if(r.s.shellDayId!==d.s.shellDayId&&primaryMuscle(r.def)!==primaryMuscle(d.def))continue;
+                    propose([{key:r.e.shellKey,delta:1},{key:d.e.shellKey,delta:-1}]);
+                }
+                best=proposals.filter(p=>p.operations.length===2&&prescriptions.every(t=>{
+                    const beforeDose=before.muscleLedger[t.muscle],afterDose=p.after.muscleLedger[t.muscle];
+                    const focused=['primary','specialization','high'].includes(t.priority);
+                    return afterDose.fractionalSets+EPS>=Math.min(beforeDose.fractionalSets,focused?t.preferred:t.minimum)&&
+                        afterDose.directSets+EPS>=Math.min(beforeDose.directSets,focused?t.directPreferred:t.directMinimum);
+                })).sort((a,b)=>b.score-a.score||a.receiverSessionSets-b.receiverSessionSets).find(p=>
+                    Object.entries(auditCounts(weekAudit(p.after))).every(([key,n])=>n<=(baselineCounts[key]||0)));
             }
             if (!best&&!restore) {
                 // Only restore a rounded anchor for a genuine floor shortfall.

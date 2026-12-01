@@ -681,8 +681,8 @@ private fun RestCard(vm: AppViewModel, s: JSONObject, endAt: Long) {
                 com.pursuitiron.app.ui.common.RollingText(mmss(left), MaterialTheme.typography.headlineMedium)
             }
             listOf(-15 to "−15", 15 to "+15").forEach { (d, t) ->
-                Box(Modifier.height(44.dp).clip(RoundedCornerShape(16.dp)).background(cs.onPrimary).clickable { vm.act("restAdjust", "delta" to d) }
-                    .padding(horizontal = 10.dp).semantics { contentDescription = if (d < 0) "15 seconds less" else "15 seconds more"; role = Role.Button },
+                Box(Modifier.height(44.dp).clip(CircleShape).background(cs.onPrimary).clickable { vm.act("restAdjust", "delta" to d) }
+                    .padding(horizontal = 14.dp).semantics { contentDescription = if (d < 0) "15 seconds less" else "15 seconds more"; role = Role.Button },
                     contentAlignment = Alignment.Center) { Text(t, style = MaterialTheme.typography.labelLarge, color = cs.primary) }
             }
             OutlinedButton(onClick = { vm.act("restDone") }, colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.onPrimary),
@@ -699,8 +699,9 @@ private fun Dock(vm: AppViewModel, s: JSONObject, ei: Int, exs: List<JSONObject>
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val nxt = exs.getOrNull(ei + 1)
         if (nxt != null) {
-            Row(Modifier.weight(1f).height(h).clip(RoundedCornerShape(20.dp)).background(cs.secondaryContainer).clickable { vm.act("select", "ei" to ei + 1) }
-                .semantics { contentDescription = "Next exercise: ${nxt.s("name")}"; role = Role.Button }.padding(start = 16.dp, end = 8.dp),
+            // One footer shape: "Up next" is the same full pill as Finish beside it.
+            Row(Modifier.weight(1f).height(h).clip(CircleShape).background(cs.secondaryContainer).clickable { vm.act("select", "ei" to ei + 1) }
+                .semantics { contentDescription = "Next exercise: ${nxt.s("name")}"; role = Role.Button }.padding(start = 22.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Kicker("Up next", cs.onSecondaryContainer)

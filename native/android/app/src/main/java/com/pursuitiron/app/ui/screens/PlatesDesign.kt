@@ -135,7 +135,7 @@ fun PlatePairList(rows: List<JSONObject>, unit: String, pad: Dp, btn: Dp, radius
                         .background(if (n > 0) cs.primary else cs.outlineVariant.copy(alpha = 0.5f)))
                 }
                 Text(label, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.ExtraBold), modifier = Modifier.weight(1f))
-                Box(Modifier.size(btn).clip(RoundedCornerShape(12.dp)).background(cs.surface).clickable(enabled = n > 0) { onSet(size, n - 1) }
+                Box(Modifier.size(btn).clip(RoundedCornerShape(16.dp)).background(cs.surface).clickable(enabled = n > 0) { onSet(size, n - 1) }
                     .semantics { contentDescription = "One fewer pair of $label"; role = Role.Button }, contentAlignment = Alignment.Center) {
                     Icon(PiIcons.Minus, null, Modifier.size(18.dp), tint = if (n > 0) cs.onSurface else cs.onSurfaceVariant)
                 }

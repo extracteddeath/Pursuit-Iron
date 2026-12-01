@@ -352,9 +352,11 @@ const b1009Contract=[
 ];
 assert.ok((app.match(/style: \{/g)||[]).length<=874,'B1009 never restores retired inline text paint');
 for(const [role,count,retired] of b1009Contract){
-  const matches=app.match(new RegExp('(?:^|[\\s"])'+role+'(?=[\\s"])','g'))||[];
+  // Count the extracted card in its actual presentation owner, without relaxing any role count.
+  const source=app+'\n'+volumePresentation.slice(volumePresentation.indexOf('export function ProgramVolumeCard('));
+  const matches=source.match(new RegExp('(?:^|[\\s"])'+role+'(?=[\\s"])','g'))||[];
   assert.equal(matches.length,count,'B1009 shared presentation count for '+role);
-  assert.ok(!app.includes(retired),'B1009 fixed inline typography must stay retired: '+role);
+  assert.ok(!source.includes(retired),'B1009 fixed inline typography must stay retired: '+role);
   assert.ok(css.includes('.'+role),'B1009 CSS role missing: '+role);
 }
 assert.equal((b1009SharedRules.match(/!important/g)||[]).length,0,

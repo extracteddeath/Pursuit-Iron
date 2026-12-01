@@ -1,7 +1,7 @@
 import { exerciseAt, computeCell, weeksOf, EX_BY_ID, PROG_STYLES, estimateMinutesFor, trainingMaxForUnit, reviewRemainingProgramRefresh, stageRemainingRefreshRevision, normalizeHistoryEntries, completedHistorySets, historyExerciseMatches, nextExerciseIdForShellExercise, captureShellVolumeSnapshot, getNextShellCell, markUserPrescriptionOverride, canonicalRepRange, effortBounds, repeatCycleOptions } from './engine-api.js';
 import { shellDayForWeek, resolveNextShellExerciseId, snapshotNextShellPrescription, resolveLegacyExerciseByIdentity } from './next-engine/shell-projection.js';
 import { eligibleHistoryReference, validIssuedRoster } from './next-engine/workout-history-adapter.js';
-import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor, auditLegacyPartialWeek, legacyLocalQualityCodes, legacyMigrationRevisionFor, restoreAuthoredLegCurlDose } from './next-engine/program-refresh-review.js';
+import { reviewCompatibleProgramOptimization, endlessWaveBoundary, programmingVersionFor, auditLegacyPartialWeek, legacyLocalQualityCodes, legacyMigrationRevisionFor, restoreAuthoredAccessoryDose } from './next-engine/program-refresh-review.js';
 import { nextSessionCursor, cycleConfigForStandaloneProgram } from './training-domain/programs.js';
 import { cycleBlockMetadata, programWorkingWeeks } from './program-duration.js';
 import { historyNumber, legacyMeasuredHistoryBoundary } from './next-engine/history-contract.js';
@@ -93,6 +93,7 @@ const settings = [
     ['goal', 'Goal', v => ({ strength: 'Strength', hypertrophy: 'Muscle', both: 'Both' })[v] || v],
     ['session', 'Session length', v => ({ s20: 'Up to 20 min', s40: '20–40 min', s60: '40–60 min', s90: '60–90 min', s120: '90–120 min', s150: 'Over 120 min' })[v] || v],
     ['progression', 'Progression', v => v === 'manual' ? 'Authored targets' : 'Automatic'],
+    ['deload', 'Scheduled deload', v => v ? 'Included' : 'None'],
     ['barbellCap', 'Barbell limit', v => v == null ? 'No limit' : String(v)],
     ['noBodyweight', 'Bodyweight exercises', v => v ? 'Excluded' : 'Allowed'],
     ['noSupersets', 'Supersets', v => v ? 'Disabled' : 'Allowed'],
@@ -662,7 +663,7 @@ export function reviewLinkedLegacyOptimization(source,candidate,context,{freshSt
         return !!authoredCurlFinisher(exercises,map);
     }).map(day=>day.id));
     const repaired=repairLinkedLegacyRemainingLayout(upgraded,boundary,request,authoredFinisherDays,retainedExerciseKeys);
-    upgraded=restoreAuthoredLegCurlDose(repaired.program,source,{
+    upgraded=restoreAuthoredAccessoryDose(repaired.program,source,{
         firstWeek:boundary.firstWeek,legacyExercises:Object.values(EX_BY_ID),request,
         isIssued:(dayId,week)=>week===boundary.firstWeek&&boundary.protectedDayIds.includes(dayId),
         auditWeek:(proposal,snapshot,week)=>auditLegacyPartialWeek(proposal,snapshot,request,

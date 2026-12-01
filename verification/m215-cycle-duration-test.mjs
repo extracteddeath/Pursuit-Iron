@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mergeStandaloneIntoGeneratedCycle, cycleProgress, planOverview, computeCell } from '../modules/engine-api.js';
-import { reviewScheduledDeloadRemoval, stageScheduledDeloadRemoval } from '../modules/next-engine/program-refresh-review.js';
+import { combineRefreshUndoBoundaries, refreshUndoAllowed, reviewScheduledDeloadRemoval, stageScheduledDeloadRemoval } from '../modules/next-engine/program-refresh-review.js';
 
 import { currentProgram, generatedCycle, savedPrograms, staleCycle } from './m215-cycle-duration-fixture.mjs';
 import { programWorkingWeeks, cycleBlockMetadata } from '../modules/program-duration.js';
@@ -36,7 +36,7 @@ assert.deepEqual(overview.phases.map(p => p.weeks), [10, 5, 3]);
 assert.deepEqual(overview.phases.map(p => [p.weekFrom, p.weekTo]), [[1, 11], [12, 16], [17, 19]]);
 assert.deepEqual({ currentProgram, generatedCycle, savedPrograms, staleCycle }, before, 'all duration reads and conversion must leave inputs unchanged');
 
-const owner={...staleCycle,startedAt:1791388800000};
+const owner={...staleCycle,done:false,startedAt:1791388800000};
 const source={...savedPrograms[0],nextWeekPrescriptions:{'upper-duration:0':{10:{sets:4},11:{sets:2}}}};
 const saved=[source,...savedPrograms.slice(1)];
 const history=[{programId:source.id,weekIndex:9,dayId:source.days[0].id}];
@@ -55,6 +55,12 @@ assert.deepEqual(staged.program.days,source.days);
 assert.deepEqual(context,evidence);
 const onDisk=JSON.parse(JSON.stringify(staged));
 assert.equal(cycleProgress(onDisk.cycle,[onDisk.program,...saved.slice(1)]).totalWeeks,18);
+assert.ok(refreshUndoAllowed(staged.program,onDisk.undoBoundary,history,false));
+assert.ok(refreshUndoAllowed(staged.program,combineRefreshUndoBoundaries([onDisk.undoBoundary]),history,false));
+assert.equal(refreshUndoAllowed(staged.program,onDisk.undoBoundary,[...history,{...history[0],id:'new',weekIndex:1}],false),false,
+    'logging the start of another pass blocks restoring the old calendar');
+assert.equal(refreshUndoAllowed(staged.program,onDisk.undoBoundary,[...history,{programId:saved[1].id,id:'next'}],false),false,
+    'issuing the next phase blocks restoring its old start');
 const standalone={...source,cycleId:null};
 assert.equal(reviewScheduledDeloadRemoval({...context,saved:[standalone],cycles:[]}).successor,null);
 assert.throws(()=>stageScheduledDeloadRemoval(review,{...context,history:[...history,{...history[0],weekIndex:10}]}),/changed/);

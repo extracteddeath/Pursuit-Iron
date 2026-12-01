@@ -2,7 +2,7 @@
 // or rewrites an authored program, active cycle, or training history.
 import { captureShellVolumeSnapshot } from './volume-repair.js';
 import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, resolveNextShellExerciseId, shellDayForWeek, weekRosterSlotCount } from './shell-projection.js';
-import { effectiveRefreshRequest, generateNextProgramForShell } from './app-shell-adapter.js';
+import { effectiveRefreshRequest, generateNextProgramForShell, muscleId } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
 import { normalizeRequest } from './prescription.js';
 import { auditProgram } from './arbiter.js';
@@ -388,7 +388,7 @@ export function reviewScheduledDeloadRemoval({programId,saved,cycles,history,dra
     const index=ids.indexOf(programId);
     const ownedHistory=owner?history.filter(row=>ids.includes(row.programId)):targetHistory;
     if(source.cycleId){
-        if(!owner||owner.done||index<0||owner.activeBlock!==index||source.cycleIndex!==index||
+        if(!owner||owner.done!==false||index<0||owner.activeBlock!==index||source.cycleIndex!==index||
             owner.blockMeta?.[index]?.id!==programId)
             refuse('Only the current block of a verified fixed cycle can change its scheduled deload.');
         if(owner.nextEngineCycle?.autoCoach||owner.blockMeta[index].phase==='recovery')
@@ -397,8 +397,9 @@ export function reviewScheduledDeloadRemoval({programId,saved,cycles,history,dra
         if(upcoming.some(id=>drafts?.[id]||ownedHistory.some(row=>row.programId===id)))
             refuse('An upcoming block already has edits or issued training.');
         const blocks=cycleBlockMetadata(owner,saved);
-        if(blocks.length!==ids.length||blocks.some((block,i)=>block.id!==ids[i]||
-            !saved.some(program=>program.id===block.id)||!Number.isInteger(block.weeks)||block.weeks<1))
+        if(blocks.length!==ids.length||new Set(ids).size!==ids.length||blocks.some((block,i)=>block.id!==ids[i]||
+            !saved.some(program=>program.id===block.id&&program.cycleId===owner.id&&program.cycleIndex===i)||
+            !Number.isInteger(block.weeks)||block.weeks<1))
             refuse('The saved cycle calendar is incomplete.');
         if(upcoming.length){
             const startWeek=1+blocks.slice(0,index+1).reduce((weeks,block)=>weeks+block.weeks+Number(block.deload),0);
@@ -425,7 +426,11 @@ export function reviewScheduledDeloadRemoval({programId,saved,cycles,history,dra
 export function stageScheduledDeloadRemoval(review,context){
     const current=reviewScheduledDeloadRemoval(context);
     if(!review||!same(review,current))refuse('The saved program or calendar changed. Review the deload removal again.');
-    return {program:current.after,cycle:current.cycle};
+    const calendarProgramIds=current.cycle?.blockIds??[current.programId];
+    return {program:current.after,cycle:current.cycle,undoBoundary:{
+        firstWeek:current.recoveryWeek,protectedDayIds:[],calendarProgramIds,
+        calendarHistoryKeys:calendarProgramIds.flatMap(id=>waveHistoryKeys({id},context.history))
+    }};
 }
 
 // Activation is still owned by the measured cycle transition. Reconcile
@@ -620,17 +625,24 @@ function refreshWeekBlocking(source,candidate,snap,request,week,issuance,legacyE
     return auditLegacyPartialWeek(candidate,snap,request,protectedDays,authoredFinisherDays).blocking;
 }
 
-// A hinge contributes to hamstring volume but cannot replace the saved
-// knee-flexion work. Restore matching authored curl sets only where the
-// actual remaining week can carry them.
-export function restoreAuthoredLegCurlDose(program, authored, {
+const authoredAccessoryMuscle = {
+    knee_flexion: 'hamstrings',
+    wrist_flexion: 'forearms',
+    wrist_extension: 'forearms',
+    shrug: 'traps'
+};
+
+// Compound work can contribute to these muscle totals without providing
+// the same stimulus as their saved isolation work. Restore matching
+// authored sets only where the actual remaining week can carry them.
+export function restoreAuthoredAccessoryDose(program, authored, {
     firstWeek, legacyExercises, request, isIssued, auditWeek
 }){
-    if(program.nextEngine.program.phase!=='hypertrophy_accumulation'||
-        request.goal.musclePriorities?.hamstrings==='maintenance')return program;
+    if(program.nextEngine.program.phase!=='hypertrophy_accumulation')return program;
     const legacy=new Map(legacyExercises.map(ex=>[ex.id,ex]));
     const exercises=createExerciseMap(request.customExercises);
     const authoredDays=new Map(authored.days.map(day=>[day.id,day]));
+    const reducedMuscles=new Set((program.config.reduce??[]).map(muscleId));
     let current=program;
     for(let week=firstWeek;week<=lastWorkWeek(program);week++){
         const snapshot=captureShellVolumeSnapshot(current,week,legacyExercises);
@@ -642,7 +654,9 @@ export function restoreAuthoredLegCurlDose(program, authored, {
             if(!priorDay)continue;
             const prior=shellDayForWeek(authored,priorDay,week);
             for(const row of session.exercises){
-                if(exercises.get(row.exerciseId)?.movementFamily!=='knee_flexion')continue;
+                const muscle=authoredAccessoryMuscle[exercises.get(row.exerciseId)?.movementFamily];
+                if(!muscle||(request.goal.musclePriorities?.[muscle]==='maintenance'&&
+                    (muscle==='hamstrings'||reducedMuscles.has(muscle))))continue;
                 const slot=prior.exercises.indexOf(row.shellId);
                 const definition=legacy.get(row.shellId);
                 if(slot<0||!definition||resolveNextShellExerciseId(authored,prior,slot,definition)!==row.exerciseId||
@@ -831,7 +845,7 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
     const request = normalizeRequest(protectedCandidate.nextEngine.request);
     const migration=verifiedSequentialMigration(source);
     if(migration){
-        protectedCandidate=restoreAuthoredLegCurlDose(protectedCandidate,migration.program,{
+        protectedCandidate=restoreAuthoredAccessoryDose(protectedCandidate,migration.program,{
             firstWeek,legacyExercises,request,
             isIssued:(dayId,week)=>protectedDayIds(issuance,week).has(dayId),
             auditWeek:(proposal,snapshot,week)=>refreshWeekBlocking(source,proposal,snapshot,request,week,issuance,legacyExercises)
@@ -1080,17 +1094,26 @@ export function combineRefreshUndoBoundaries(boundaries) {
     const firstWeek=Math.min(...boundaries.map(b=>b.firstWeek));
     const earliest=boundaries.filter(b=>b.firstWeek===firstWeek);
     const protectedDayIds=[...new Set(earliest[0].protectedDayIds)].filter(id=>earliest.every(b=>b.protectedDayIds.includes(id)));
+    const calendar=boundaries.filter(b=>Array.isArray(b.calendarProgramIds));
+    if(calendar.length&&calendar.some(b=>!same(b.calendarProgramIds,calendar[0].calendarProgramIds)||
+        !same(b.calendarHistoryKeys,calendar[0].calendarHistoryKeys)))
+        refuse('Cannot combine revisions across different training calendars.');
+    const calendarGuard=calendar.length?{
+        calendarProgramIds:calendar[0].calendarProgramIds,calendarHistoryKeys:calendar[0].calendarHistoryKeys
+    }:{};
     const waveBoundaries=boundaries.filter(b=>Array.isArray(b.waveHistoryKeys));
     if(waveBoundaries.length){
         if(waveBoundaries.length!==boundaries.length||waveBoundaries.some(b=>!same(b.waveHistoryKeys,waveBoundaries[0].waveHistoryKeys)))
             refuse('Cannot combine revisions across different continuous waves.');
-        return {firstWeek,protectedDayIds,waveHistoryKeys:waveBoundaries[0].waveHistoryKeys};
+        return {firstWeek,protectedDayIds,waveHistoryKeys:waveBoundaries[0].waveHistoryKeys,...calendarGuard};
     }
-    return {firstWeek,protectedDayIds};
+    return {firstWeek,protectedDayIds,...calendarGuard};
 }
 export function refreshUndoAllowed(program, boundary, history, inProgress) {
     if(!program?.id||!Number.isInteger(boundary?.firstWeek)||boundary.firstWeek<1||!Array.isArray(boundary.protectedDayIds)||
         !Array.isArray(history)||inProgress!==false)return false;
+    if(Array.isArray(boundary.calendarProgramIds)&&(!boundary.calendarProgramIds.includes(program.id)||
+        !same(boundary.calendarHistoryKeys,boundary.calendarProgramIds.flatMap(id=>waveHistoryKeys({id},history)))))return false;
     if(Array.isArray(boundary.waveHistoryKeys))return program.config?.endless===true&&same(boundary.waveHistoryKeys,waveHistoryKeys(program,history));
     const protectedIds=new Set(boundary.protectedDayIds);
     return !history.some(h=>h.programId===program.id&&(!Number.isInteger(h.weekIndex)||

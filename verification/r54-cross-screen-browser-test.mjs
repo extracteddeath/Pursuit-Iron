@@ -792,12 +792,12 @@ async function verifyBrowseMemory(browser,theme,width){
     }
     await clickText('Strength','.wpb-premium-tabs button');await assertScroll(strengthScroll,'Strength restores its own exact scroll position');
     await clickText('Body','.wpb-premium-tabs button');await assertScroll(0,'Body does not inherit the Strength offset');
-    await clickText('Sessions','.wpb-premium-tabs button');await assertScroll(sessionsScroll,'Switching sections restores Sessions exactly');
+    await clickText('History','.wpb-premium-tabs button');await assertScroll(sessionsScroll,'Switching sections restores Sessions exactly');
     await clickText('Lifts','.wpb-premium-tabs button');
     // B1029: Home no longer duplicates the Progress tab with a history shortcut.
     await page.click('[data-tab="home"]');assert.equal(await page.$('button[aria-label="Workout history"]'),null,'Home has no history shortcut');
-    await page.click('[data-tab="progress"]');await clickText('Sessions','.wpb-premium-tabs button');await page.waitForSelector('#history-search');
-    assert.equal(await page.$eval('.wpb-premium-tabs [aria-selected="true"]',button=>button.textContent),'Sessions');
+    await page.click('[data-tab="progress"]');await clickText('History','.wpb-premium-tabs button');await page.waitForSelector('#history-search');
+    assert.equal(await page.$eval('.wpb-premium-tabs [aria-selected="true"]',button=>button.textContent),'History');
     assert.deepEqual(await training(),before,'Browsing never changes saved programs, history, performance or drafts');
     assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:live')),null,'Browsing never starts a workout');
 

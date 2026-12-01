@@ -64,7 +64,7 @@ try{
     // M292: exercise the actual Progress panes and native controls after the
     // fixed presentation migrates to CSS. Only explicit body logs may change data.
     const chooseTab=async label=>{
-      const index=['Sessions','Strength','Lifts','Volume','Body'].indexOf(label)+1;
+      const index=['History','Strength','Lifts','Volume','Body'].indexOf(label)+1;
       const button=await page.$('.wpb-premium-tabs button:nth-child('+index+')');
       await button.focus();await page.keyboard.press('Enter');
       assert.equal(await button.evaluate(b=>b.getAttribute('aria-selected')),'true','native keyboard selects '+label);
@@ -72,7 +72,7 @@ try{
     const choosePane=async id=>{const button=await page.$('[data-lift-pane="'+id+'"]');await button.focus();await page.keyboard.press('Enter');assert.equal(await button.evaluate(b=>b.getAttribute('aria-current')),'true');};
     for(const enlarged of [false,true]){
       await page.evaluate(large=>document.documentElement.style.fontSize=large?'200%':'100%',enlarged);
-      await chooseTab('Sessions');
+      await chooseTab('History');
       assert.equal(await page.$$eval('.wpb-history-session',rows=>rows.length),history.length,'all logged sessions remain available');
       const compact=await page.$eval('.wpb-history-session-toggle',button=>{
         const title=button.querySelector('.wpb-progress-item-title'),summary=button.querySelector('.wpb-history-session-total');

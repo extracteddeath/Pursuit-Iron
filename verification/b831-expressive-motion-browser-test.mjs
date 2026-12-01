@@ -1461,7 +1461,7 @@ try {
         await page.keyboard.press('Home');
         await page.waitForFunction(() => {
             const group = document.querySelector('.wpb-progress .wpb-premium-tabs');
-            return group?.querySelector('[aria-selected="true"]')?.textContent?.trim() === 'Sessions';
+            return group?.querySelector('[aria-selected="true"]')?.textContent?.trim() === 'History'; // B1080 label
         }, { timeout: 5000 });
         assert.equal(await page.$eval('.wpb-progress .wpb-premium-tabs>button:first-child',
             b => document.activeElement === b), true,

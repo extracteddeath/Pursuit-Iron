@@ -233,7 +233,18 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
                     .map(e=>({day:s.day,intent:s.intent,id:e.exerciseId,sets:e.sets,
                         cap:e.workingSetCap??null,paired:!!e.supersetGroup,technique:!!e.advancedTechnique,
                         setsOwner:getNextShellCell(block,block.days.find(d=>d.id===s.shellDayId),e.shellSlot,week)?.ownership?.sets})));
-                console.log('FOCUSED_STRENGTH_WEEK_GAPS '+JSON.stringify({mode,week,dose,sessionGaps,tricepsRows}));
+                const productiveDurationChanges=(block.nextEngine.strengthWeekContinuity?.changes??[])
+                    .filter(c=>c.week===week&&c.reason==='productive_strength_duration');
+                console.log('FOCUSED_STRENGTH_WEEK_GAPS '+JSON.stringify({mode,week,dose,sessionGaps,tricepsRows,
+                    productiveDurationChanges,totalMinutes:view.sessions.reduce((n,s)=>n+s.estimatedMinutes,0)}));
+                if(mode==='optimized'&&week===5){
+                    // Baseline from the fully audited direct-dose candidate:
+                    // 51/47/31/39/34 minutes on its actual executable days.
+                    // Require real useful duration improvement, not a
+                    // changed display estimate or a clock-filling quota.
+                    assert.ok(view.sessions.reduce((n,s)=>n+s.estimatedMinutes,0)>202,
+                        'Productive late strength work must improve the known session-duration shortfall');
+                }
                 // This well-equipped, non-minimalist fixture has two
                 // established triceps slots and ample time. Require an actual
                 // improvement over the former four-set late strength weeks.

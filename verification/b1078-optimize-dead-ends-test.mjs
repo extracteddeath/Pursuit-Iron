@@ -177,9 +177,10 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
             bench_press:{priority:'primary',frequency:2,secondaryExerciseId:'inc-bb-bench'},
             back_squat:{priority:'high',frequency:2},
             deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}};
-    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',config:cfg,
-        blocks:[{phase:'hypertrophy_accumulation',weeks:10},{phase:'strength_accumulation',weeks:5},{phase:'peak',weeks:3}],
-        adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('focused-custom-10-5-3')});
+    const phases=[{phase:'hypertrophy_accumulation',weeks:10},{phase:'strength_accumulation',weeks:5},{phase:'peak',weeks:3}];
+    const cycleOptions={legacyExercises:EXERCISES,templateId:'custom',blocks:phases,
+        adaptBetweenBlocks:true,adaptTrainingSplit:false};
+    const built=generateNextCycleForShell({...cycleOptions,seed:7010,config:cfg,makeId:ids('focused-custom-10-5-3')});
     assert.deepEqual(built.blocks.map(b=>b.config.weeks),[10,5,3]);
     const frozen=JSON.stringify(built);
     const [,strength,peak]=built.blocks;
@@ -226,5 +227,29 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         prior=staged;
     }
     assert.equal(JSON.stringify(built),frozen);
+
+    const unpaired=generateNextCycleForShell({...cycleOptions,seed:7012,config:{...cfg,noSupersets:true},
+        makeId:ids('focused-unpaired-10-5-3')});
+    const unpairedIssuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:unpaired.cycle,futurePreview:true};
+    const stage=(source,predecessor)=>{
+        const candidate=generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:predecessor,
+            legacyExercises:EXERCISES,seed:source.seed,makeId:ids('unpaired-'+source.id)}).program;
+        const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],
+            issuance:unpairedIssuance,legacyExercises:EXERCISES});
+        assertForecastPredecessorContinuity(predecessor,staged,EXERCISES);
+        return {candidate,staged};
+    };
+    const [base,unpairedStrength,unpairedPeak]=unpaired.blocks;
+    const {candidate,staged}=stage(unpairedPeak,stage(unpairedStrength,base).staged);
+    const changes=candidate.nextEngine.executablePeakAccessoryConsolidation??[];
+    assert.ok(changes.some(change=>change.week===2&&change.after<change.before),'A later week should consolidate accessories');
+    assert.ok(changes.every(change=>change.week>1),'The opening taper week must retain its prescription');
+    const rows=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions
+        .map(day=>day.exercises.map(e=>[e.exerciseId,e.sets,e.role,!!e.supersetGroup]));
+    const restored=JSON.parse(JSON.stringify(staged));
+    for(let week=1;week<=3;week++){
+        assert.deepEqual(rows(staged,week),rows(candidate,week),'Staging must retain the reviewed executable roster');
+        assert.deepEqual(rows(restored,week),rows(staged,week),'Cold reads must retain week-local identities and sets');
+    }
 }
 console.log('PASS focused 10/5/3 custom cycle preserves pressing, explicit strength choices and exact executable weeks');

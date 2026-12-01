@@ -1569,16 +1569,17 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
     const anchors=v=>JSON.stringify(v.sessions.map(s=>[s.day,s.exercises.filter(e=>['primary_strength','secondary_strength','strength_support'].includes(e.role)).map(e=>[e.exerciseId,e.role,e.sets,e.prescription,e.progressionStyle])]));
     const equivalent=(a,b)=>Object.keys({...a.muscles,...b.muscles}).every(m=>(a.muscles[m]?.credit??0)===(b.muscles[m]?.credit??0));
     const primary=d=>Object.entries(d.muscles).filter(([,v])=>v.credit>=1).map(([m])=>m);
+    const focused=new Set(prescriptions.filter(p=>['primary','specialization','high'].includes(p.priority)).map(p=>p.muscle));
     let current=candidate;
     const changes=[];
     for(let week=2;week<=weeks;week++){
         let before=snapshot(current,week);
         const old=snapshot(source,week);
-        if(!before||before.missing||!old||old.missing||singles(before)<4)continue;
-        const safeDay=(s)=>{
+        if(!before||before.missing||!old||old.missing)continue;
+        const safeDay=s=>{
             const day=current.days.find(d=>d.id===s.shellDayId);
             const previous=old.sessions.find(d=>d.day===s.day);
-            if(!day||!previous||hasPositional(current,day.id)||hasPositional(source,previous.shellDayId))return false;
+            if(!day||!previous)return false;
             const allEngine=(p,d,w)=>d.exercises.every(e=>{
                 const cell=getNextShellCell(p,p.days.find(x=>x.id===d.shellDayId),e.shellSlot,w);
                 return !!cell&&!cell.missing&&Object.values(cell.ownership??{}).every(owner=>owner!=='user');
@@ -1588,14 +1589,19 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
         for(let pass=0;pass<6;pass++){
             const rows=before.sessions.filter(s=>s.maxMinutes>=60&&safeDay(s)).flatMap(s=>s.exercises.map(e=>({s,e,def:context.exerciseMap.get(e.exerciseId)})))
                 .filter(x=>x.def&&ordinary(x.e)&&!custom.has(x.e.exerciseId)&&!x.def.flags.barbell&&x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1);
+            const isFocusedSingle=x=>x.e.sets===1&&primary(x.def).some(m=>focused.has(m));
+            const fragmented=singles(before)>=4;
+            if(!fragmented&&!rows.some(isFocusedSingle))break;
             const removable=rows.filter(x=>{
                 const prior=old.sessions.find(s=>s.day===x.s.day),day=current.days.find(d=>d.id===x.s.shellDayId);
                 const priorRow=prior.exercises.find(e=>e.exerciseId===x.e.exerciseId);
-                return x.e.sets===1&&x.s.exercises.length>Math.max(4,Math.ceil(prior.exercises.length/2))&&
+                return !hasPositional(current,day.id)&&!hasPositional(source,prior.shellDayId)&&
+                    x.e.sets===1&&x.s.exercises.length>Math.max(4,Math.ceil(prior.exercises.length/2))&&
                     x.e.shellSlot>(day.primaryIndex??0)&&(!priorRow||!retained.has(JSON.stringify([prior.shellDayId,priorRow.shellId])));
             });
             const pairs=[];
             for(const a of removable)for(const b of rows){
+                if(!fragmented&&!isFocusedSingle(a)&&!isFocusedSingle(b))continue;
                 if(a===b||a.e.role!==b.e.role||b.e.sets>=Math.min(3,b.e.workingSetCap??3)||a.def.flags.compound!==b.def.flags.compound)continue;
                 const exact=equivalent(a.def,b.def);
                 if(!exact&&!primary(a.def).some(m=>primary(b.def).includes(m)))continue;
@@ -1605,18 +1611,23 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
             let accepted=null;
             for(const {a,b} of pairs.slice(0,24)){
                 const cells={...current.nextWeekPrescriptions};
-                for(const s of [...new Set([a.s,b.s])]){
-                    const rows=s.exercises.filter(e=>e!==a.e);
-                    for(const [slot,e] of rows.entries()){
-                        const prior=current.nextWeekPrescriptions[e.shellKey]?.[week];
-                        if(!prior)throw new Error('Missing generated week prescription');
-                        const raw={...prior,sets:e.sets+(e===b.e?1:0),
-                            rosterIdentity:{schemaVersion:1,legacyId:e.shellId,exerciseId:e.exerciseId}};
-                        if(slot===0)raw.rosterLength=rows.length;
-                        else delete raw.rosterLength;
-                        const key=s.shellDayId+':'+slot;
-                        cells[key]={...cells[key],[week]:raw};
-                    }
+                const remaining=a.s.exercises.filter(e=>e!==a.e);
+                for(const [slot,e] of remaining.entries()){
+                    const prior=current.nextWeekPrescriptions[e.shellKey]?.[week];
+                    if(!prior)throw new Error('Missing generated week prescription');
+                    const raw={...prior,sets:e.sets+(e===b.e?1:0),
+                        rosterIdentity:{schemaVersion:1,legacyId:e.shellId,exerciseId:e.exerciseId}};
+                    if(slot===0)raw.rosterLength=remaining.length;
+                    else delete raw.rosterLength;
+                    const key=a.s.shellDayId+':'+slot;
+                    cells[key]={...cells[key],[week]:raw};
+                }
+                // The receiving session keeps its roster and positional metadata.
+                // Only the unpaired receiving exercise's generated set count changes.
+                if(a.s!==b.s){
+                    const key=b.e.shellKey, prior=current.nextWeekPrescriptions[key]?.[week];
+                    if(!prior)throw new Error('Missing generated week prescription');
+                    cells[key]={...cells[key],[week]:{...prior,sets:b.e.sets+1}};
                 }
                 const proposed={...current,nextWeekPrescriptions:cells};
                 const after=snapshot(proposed,week);

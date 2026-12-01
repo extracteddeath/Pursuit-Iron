@@ -233,7 +233,14 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
                     .map(e=>({day:s.day,intent:s.intent,id:e.exerciseId,sets:e.sets,
                         cap:e.workingSetCap??null,paired:!!e.supersetGroup,technique:!!e.advancedTechnique,
                         setsOwner:getNextShellCell(block,block.days.find(d=>d.id===s.shellDayId),e.shellSlot,week)?.ownership?.sets})));
-                console.log('FOCUSED_STRENGTH_WEEK_GAPS '+JSON.stringify({mode,week,dose,sessionGaps,tricepsRows}));
+                const ordinarySingles=view.sessions.flatMap(s=>s.exercises.filter(e=>e.sets===1&&
+                    ['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&!e.advancedTechnique)
+                    .map(e=>({day:s.day,id:e.exerciseId,paired:!!e.supersetGroup,minutes:s.estimatedMinutes})));
+                console.log('FOCUSED_STRENGTH_WEEK_GAPS '+JSON.stringify({mode,week,dose,sessionGaps,tricepsRows,ordinarySingles}));
+                if(mode==='optimized'&&week===5){
+                    assert.ok(ordinarySingles.length<3,
+                        'Reduce the three ordinary one-set accessories in the Build 1086 strength exit fixture');
+                }
                 // This well-equipped, non-minimalist fixture has two
                 // established triceps slots and ample time. Require an actual
                 // improvement over the former four-set late strength weeks.

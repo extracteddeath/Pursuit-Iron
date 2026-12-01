@@ -1,3 +1,12 @@
+## Build 1084 — Protected post-workout set updates
+
+- Review set changes for matching future unissued workouts in optimized programs. Preserve logged training, authored finishers, and audited capacity; save paired changes atomically.
+
+## Build 1083 — Weekly volume accuracy and protected scheduled deload removal
+
+- Show the selected week's actual muscle-volume findings, while retaining a separate full-block repair review.
+- Review and remove an unstarted scheduled deload from a standalone plan or current fixed-cycle block, with protected calendar persistence and undo.
+
 ## Build 1082 — Protected wrist-curl and shrug prescriptions
 
 - Preserve or recover saved wrist-curl and shrug sets during custom-cycle hypertrophy optimization when the remaining workouts pass the training audit and fit the scheduled session.

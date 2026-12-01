@@ -93,6 +93,7 @@ const settings = [
     ['goal', 'Goal', v => ({ strength: 'Strength', hypertrophy: 'Muscle', both: 'Both' })[v] || v],
     ['session', 'Session length', v => ({ s20: 'Up to 20 min', s40: '20–40 min', s60: '40–60 min', s90: '60–90 min', s120: '90–120 min', s150: 'Over 120 min' })[v] || v],
     ['progression', 'Progression', v => v === 'manual' ? 'Authored targets' : 'Automatic'],
+    ['deload', 'Scheduled deload', v => v ? 'Included' : 'None'],
     ['barbellCap', 'Barbell limit', v => v == null ? 'No limit' : String(v)],
     ['noBodyweight', 'Bodyweight exercises', v => v ? 'Excluded' : 'Allowed'],
     ['noSupersets', 'Supersets', v => v ? 'Disabled' : 'Allowed'],

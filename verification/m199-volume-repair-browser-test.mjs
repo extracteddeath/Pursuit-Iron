@@ -70,9 +70,14 @@ try {
     const before = await page.evaluate(async id => {
         const { volumeAudit, plannedWeek } = await import('./modules/engine-api.js');
         const p = JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p => p.id === id);
-        return { issues: volumeAudit(p).issues, counts: Array.from({ length: 6 }, (_, i) => plannedWeek(p, i + 1).sets) };
+        return { issues: volumeAudit(p).issues, weekIssues: Array.from({ length: 6 }, (_, i) => volumeAudit(p, i + 1).issues), counts: Array.from({ length: 6 }, (_, i) => plannedWeek(p, i + 1).sets) };
     }, fixture.id);
     assert.ok(before.issues.some(i => i.region === 'upper_back'));
+    assert.equal(before.weekIssues[0].some(i => i.region === 'upper_back'), false, 'fixture has a healthy opening-week upper back');
+    assert.ok(before.weekIssues.slice(1).some(issues => issues.some(i => i.region === 'upper_back')), 'later weeks still need repair');
+    assert.equal(await page.$('[data-week-volume-check]'), null, 'healthy selected week must not display later-week shortfalls');
+    assert.ok(await page.$('[data-block-volume-repair]'), 'full-block repair remains discoverable independently');
+    for (let i=0;i<before.weekIssues.length;i++) assert.ok(before.weekIssues[i].every(issue=>issue.week===i+1), 'next-engine findings identify the actual week');
     // The details sheet and volume panel animate. A coordinate click immediately after DOM
     // attachment can miss a moving target on fast CI machines. Keep a real pointer click, but
     // let the locator wait for a visible, enabled target with a stable bounding box.

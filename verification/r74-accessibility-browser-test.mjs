@@ -422,8 +422,8 @@ try{
         // creation form. Search, exercise identity and typed draft survive.
         await page.focus('[data-tab="home"]');
         await page.keyboard.press('Enter');
-        await page.waitForSelector('button[aria-label="Exercise library"]');
-        await page.click('button[aria-label="Exercise library"]');
+        await page.waitForSelector('[data-tab="library"]');
+        await page.click('[data-tab="library"]');
         await page.waitForSelector('.wpb-library-search input');
         await page.type('.wpb-library-search input','bench');
         await page.waitForFunction(()=>document.querySelectorAll('.wpb-library-row').length>1);

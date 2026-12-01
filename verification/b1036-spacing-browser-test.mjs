@@ -97,7 +97,7 @@ try{
     // B1052: the library's chip rails bleed to the screen edge with the gutter as scroll padding, and
     // Exercise detail is a full-width top app bar over one 16px-gutter column.
     await tab('home');
-    await page.click('button[aria-label="Exercise library"]');await page.waitForSelector('.wpb-library-row');await wait(600);
+    await page.click('[data-tab="library"]');await page.waitForSelector('.wpb-library-row');await wait(600);
     const rails=await page.evaluate(()=>[...document.querySelectorAll('.wpb-library-filter-strip')].map(r=>{const b=r.getBoundingClientRect(),cs=getComputedStyle(r);
       r.scrollLeft=r.scrollWidth;const last=[...r.children].pop().getBoundingClientRect();return {left:Math.round(b.left),right:Math.round(innerWidth-b.right),pad:parseFloat(cs.paddingLeft),endGap:Math.round(b.right-last.right)};}));
     const inset=await page.evaluate(()=>parseFloat(getComputedStyle(document.querySelector('.wpb')).getPropertyValue('--pi-page-inset')));

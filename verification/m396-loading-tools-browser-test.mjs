@@ -15,7 +15,7 @@ try{
   const gym={id:'load-tools',name:'Load tools gym',equipment:['barbell','smith','dumbbell'],barWeights:{unit:'lb',barbell:45,smith:0},limits:{dumbbell:50},inventory:{machine:[10,15,20]},limitUnit:'kg',updatedAt:123};
   const store={v:13,savedAt:1,saved:[],history:[],cycles:[],perf:{},drafts:{},tombs:{},theme,unit:'lb',unitChosen:true,experience:'intermediate',gyms:[gym],activeGymId:gym.id,seenIntro:999,seenWhatsNew:999,lastBackup:Date.now(),installDismissedAt:Date.now()};
   await page.evaluateOnNewDocument(store=>{if(!sessionStorage.getItem('m396')){localStorage.setItem('wpb:v1',JSON.stringify(store));sessionStorage.setItem('m396','1');}},store);
-  await page.goto(`http://127.0.0.1:${server.address().port}/`,{waitUntil:'networkidle0'});await page.waitForSelector('[aria-label="Calculators"]');
+  await page.goto(`http://127.0.0.1:${server.address().port}/`,{waitUntil:'networkidle0'});await page.click('[data-tab="library"]');await page.waitForSelector('[aria-label="Calculators"]'); // B1080: Exercises owns the calculators
   const original=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
   await page.click('[aria-label="Calculators"]');
   const target='#calculator-target';
@@ -54,7 +54,7 @@ try{
   await page.waitForSelector('.wpb-loading-calculator',{hidden:true});await cdp.detach();
   assert.deepEqual(await page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('wpb:v1'));return {saved:d.saved,history:d.history,gyms:d.gyms};}),{saved:original.saved,history:original.history,gyms:original.gyms},'calculator use is read-only');
   await page.evaluate(()=>{document.documentElement.style.fontSize='';const state=JSON.parse(localStorage.getItem('wpb:v1'));state.gyms[0].platePairs={lb:{}};localStorage.setItem('wpb:v1',JSON.stringify(state));});
-  await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('[aria-label="Calculators"]');await page.click('[aria-label="Calculators"]');await type(target,'135');
+  await page.reload({waitUntil:'networkidle0'});await page.click('[data-tab="library"]');await page.waitForSelector('[aria-label="Calculators"]');await page.click('[aria-label="Calculators"]');await type(target,'135');
   assert.match(await page.$eval('[data-load-result]',node=>node.textContent),/45.*lb/,'an empty inventory still reports the empty-bar load');
   assert.match(await page.$eval('[data-load-result]',node=>node.textContent),/no.*plate/i,'an empty inventory explains why the target cannot be loaded');
   assert.deepEqual(errors,[]);await context.close();console.log(`PASS M396 calculator ${width}/${theme}: strict input, available loads, percentages, enlarged text, dismissal and immutable training.`);

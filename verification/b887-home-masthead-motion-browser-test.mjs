@@ -43,7 +43,7 @@ try{
    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
    const box=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom};};
    const brand=home.querySelector('.wpb-root-title-row h1'),tools=home.querySelector('.wpb-home-tools');
-   return {full,viewportTop:sc.getBoundingClientRect().top,scroll:sc.scrollTop,maxScroll:sc.scrollHeight-sc.clientHeight,header:box(header),greeting:box(greeting),brand:box(brand),tools:box(tools),brandText:home.querySelector('.wpb-home-brand-long').textContent.trim(),shortExists:!!brand.querySelector('.wpb-home-brand-short'),compact:home.dataset.homeCompact,buttons:[...tools.querySelectorAll('button')].map(box),overflow:home.scrollWidth>home.clientWidth+1};
+   return {full,viewportTop:sc.getBoundingClientRect().top,scroll:sc.scrollTop,maxScroll:sc.scrollHeight-sc.clientHeight,header:box(header),greeting:box(greeting),brand:box(brand),tools:tools?box(tools):null,brandText:home.querySelector('.wpb-home-brand-long').textContent.trim(),shortExists:!!brand.querySelector('.wpb-home-brand-short'),compact:home.dataset.homeCompact,buttons:tools?[...tools.querySelectorAll('button')].map(box):[],overflow:home.scrollWidth>home.clientWidth+1};
   },{val:step,baseline});
   const samples=[await get(0)];
   for(const step of [.3,.7,.93,.96,.99,1,1.15,.96,.93,.7,.3,0])samples.push(await get(step,samples[0].full));
@@ -53,10 +53,9 @@ try{
    assert.ok(Math.abs(item.header.h-top.header.h)<=1,'Home app-bar geometry stays fixed during scroll');
    assert.equal(item.brandText,'Pursuit Iron',`full app identity on ${width} ${theme} scroll ${item.scroll}`);
    assert.equal(item.shortExists,false,'no Iron-only substitute in DOM');
-   assert.equal(item.buttons.length,2,'both tools persist (B1029: history lives in the Progress tab)');
-   assert.ok(item.buttons.every(b=>b.w>=48&&b.h>=48),'48px touch targets preserved');
-   assert.ok(item.brand.right+3<=item.tools.x&&!item.overflow,`no overlap or horizontal overflow: ${JSON.stringify(item)}`);
-   assert.ok(Math.abs(item.tools.x-top.tools.x)<2.5,`tool position does not jump from ${top.tools.x}px: ${JSON.stringify(item)}`);
+   // B1080: Today's app bar carries no tools; the library and calculators live in Exercises.
+   assert.equal(item.tools,null,'Today app bar has no tool icons');
+   assert.ok(!item.overflow,`no horizontal overflow: ${JSON.stringify(item)}`);
   }
   if(width<600) assert.ok(end.header.h<=70,`phone app bar stays compact: ${end.header.h}`);
   assert.ok(end.greeting.bottom<=end.viewportTop+1,'Supporting context scrolls fully out of the viewport');

@@ -15,3 +15,11 @@ export async function goTab(page, tab) {
     if (tab === 'settings') return openSettings(page);
     await page.click(`[data-tab="${tab}"]`);
 }
+/* B1080: the injury journal is reached from You (Today shows only an active injury). */
+export async function openInjuries(page) {
+    await page.waitForSelector('[data-tab="profile"]');
+    await page.click('[data-tab="profile"]');
+    await page.waitForSelector('[data-open-injuries]');
+    await page.$eval('[data-open-injuries]', el => el.scrollIntoView({ block: 'center' }));
+    await page.click('[data-open-injuries]');
+}

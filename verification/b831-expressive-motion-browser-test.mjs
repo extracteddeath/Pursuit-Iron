@@ -1156,14 +1156,15 @@ try {
                     const title = getComputedStyle(el);
                     const actions = el.closest('.wpb-home-header').querySelector('.wpb-root-actions');
                     return { size: parseFloat(title.fontSize), weight: Number(title.fontWeight),
-                        actionHeight: actions.getBoundingClientRect().height,
+                        actionHeight: actions ? actions.getBoundingClientRect().height : null,
                         scrolled: el.closest('.wpb-home')?.dataset.scrolled==='1' };
                 });
                 // M270: root destinations share the same responsive 1.75–2.125rem title scale.
                 const expectedSize=homeType.size>=28&&homeType.size<=34;
                 assert.ok(expectedSize && homeType.weight >= 700,
                     'Home title keeps a stable expressive type scale while clipping smoothly: '+JSON.stringify(homeType));
-                assert.ok(homeType.actionHeight >= 48, 'Home root actions retain full-size targets');
+                // B1080: Today's app bar carries no tool icons (Exercises owns them).
+                assert.equal(homeType.actionHeight, null, 'Today app bar has no actions');
             }
             if (tab === 'progress') {
                 const progressType = await page.$eval('.wpb-progress', el => {

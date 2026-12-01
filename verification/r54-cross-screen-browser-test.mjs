@@ -612,7 +612,7 @@ async function verifyBrowseMemory(browser,theme,width){
     const assertScroll=async(expected,label)=>{await settle();const actual=await scroll();
       assert.ok(Math.abs(actual-expected)<=2,label+' '+JSON.stringify({theme,width,expected,actual}));};
 
-    await page.click('button[aria-label="Exercise library"]');await page.waitForSelector('.wpb-library');
+    await page.click('[data-tab="library"]');await page.waitForSelector('.wpb-library');
     // Design spec v1, 6: chips and flag filters are primary repeated touch
     // actions. Measure the rendered targets, including responsive overrides,
     // rather than trusting the lower-specificity base CSS declaration.

@@ -435,7 +435,7 @@ try{
         }
         // R69: use the real Home→Library→Detail path. Wide screens reflow
         // the existing detail into a pane; compact and medium retain overlay.
-        await page.click('button[aria-label="Exercise library"]');
+        await page.click('[data-tab="library"]');
         await page.waitForSelector('.wpb-library-row');
         await page.click('.wpb-library-row');
         await page.waitForSelector('.wpb-exercise-detail');

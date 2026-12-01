@@ -6,7 +6,7 @@
 //    the cycle action or the Home upgrade banner armed.
 import assert from 'node:assert/strict';
 import {generateNextCycleForShell,EXERCISES,EXERCISE_MAP,captureShellVolumeSnapshot} from '../modules/engine-api.js';
-import {generateForecastRefreshForShell,assertForecastPredecessorContinuity} from '../modules/next-engine/cycle-runtime-adapter.js';
+import {generateForecastRefreshForShell,assertForecastPredecessorContinuity,FORECAST_PEAK_ENTRY_FRACTION} from '../modules/next-engine/cycle-runtime-adapter.js';
 import {reviewCompatibleProgramOptimization} from '../modules/next-engine/program-refresh-review.js';
 import {cycleProgrammingReviewAvailable,programmingReviewLibrary} from '../modules/program-review.js';
 import {config,ids} from './m265-generation-fixture.mjs';
@@ -237,8 +237,8 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
                 // This well-equipped, non-minimalist fixture has two
                 // established triceps slots and ample time. Require an actual
                 // improvement over the former four-set late strength weeks.
-                assert.ok(view.muscleLedger.triceps.directSets>=5,
-                    mode+' week '+week+' failed to improve the known direct triceps deficit');
+                assert.ok(view.muscleLedger.triceps.directSets>=6,
+                    mode+' week '+week+' failed to meet the verified direct triceps preference');
             }
             weeks.push({week,muscles:Object.fromEntries([...focus,'quads','hamstrings'].map(m=>[m,view.muscleLedger[m]])),
                 days:view.sessions.map(s=>({intent:s.intent,minutes:s.estimatedMinutes,maxMinutes:s.maxMinutes,
@@ -276,8 +276,16 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
             const singleRows=week=>readWeek(staged,week).sessions.flatMap(day=>day.exercises)
                 .filter(e=>e.sets===1&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)).length;
             assert.ok(singleRows(2)<10&&singleRows(3)<12,'Reduce later peak fragmentation on the audited ULPPL cycle');
-            assert.deepEqual([1,2,3].map(week=>weekSets(staged,week)),[57,52,48],
-                'Consolidation preserves the audited taper totals');
+            const totals=[1,2,3].map(week=>weekSets(staged,week));
+            const priorSets=weekSets(prior,prior.config.weeks);
+            assert.equal(priorSets,71,'Verified stronger strength exit is the actual taper predecessor');
+            assert.deepEqual(totals,[60,54,49],
+                'The stronger audited predecessor produces a progressive taper');
+            assert.ok(totals[0]<=Math.floor(priorSets*FORECAST_PEAK_ENTRY_FRACTION));
+            for(const change of candidate.nextEngine.executablePeakAccessoryConsolidation){
+                assert.equal(change.weeklySetsBefore,change.weeklySetsAfter,'Consolidation itself must never increase or reduce total dose');
+                assert.equal(change.weeklySetsAfter,totals[change.week-1],'Staged week retains the exact pre-consolidation taper dose');
+            }
             const restored=JSON.parse(JSON.stringify(staged));
             for(let week=1;week<=3;week++){
                 assert.deepEqual(rows(staged,week),rows(candidate,week),'Staging retains the reviewed executable roster');

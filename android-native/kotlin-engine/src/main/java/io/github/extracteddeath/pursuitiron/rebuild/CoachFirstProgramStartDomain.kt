@@ -15,6 +15,15 @@ import java.util.Collections
  * specific lifter can complete 30 lb for 12 reps. No load is selected from
  * stock unless the athlete explicitly calibrated that exact movement.
  */
+enum class FirstProgramFiveDayOrder(focuses:List<ComposerFocus>) {
+    ULPPL(listOf(ComposerFocus.UPPER,ComposerFocus.LOWER,ComposerFocus.PUSH,
+        ComposerFocus.PULL,ComposerFocus.LEGS)),
+    PPLUL(listOf(ComposerFocus.PUSH,ComposerFocus.PULL,ComposerFocus.LEGS,
+        ComposerFocus.UPPER,ComposerFocus.LOWER));
+
+    val focuses:List<ComposerFocus> = Collections.unmodifiableList(focuses)
+}
+
 data class FirstProgramStartRequest(
     val setup:AthleteSetupReview,
     val catalog:List<CatalogMovement>,
@@ -28,7 +37,9 @@ data class FirstProgramStartRequest(
     /** Planning assumption. Editable, not inferred from the time bucket. */
     val nonSetSecondsPerDay:Int = 900,
     /** Saved calibrations replay their original policy; new plans use v14. */
-    val policyVersion:String = CoachFirstProgramStartDomain.POLICY_VERSION
+    val policyVersion:String = CoachFirstProgramStartDomain.POLICY_VERSION,
+    /** Explicit order for the five-day Upper/Lower + Push/Pull/Legs split. */
+    val fiveDayOrder:FirstProgramFiveDayOrder? = null
 )
 enum class FirstProgramStartStatus {
     SETUP_REQUIRED, CALIBRATION_REQUIRED, INVALID_CALIBRATION,
@@ -325,6 +336,13 @@ object CoachFirstProgramStartDomain {
             return output(FirstProgramStartStatus.INVALID_CALIBRATION)
         }
 
+        if(input.fiveDayOrder!=null &&
+            (athlete.split!=ComposerSplit.ULPPL || athlete.trainingWeekdays.size!=5 ||
+                input.extraFocuses.isNotEmpty())) {
+            issues+="Choose five training days in the Upper/Lower + Push/Pull/Legs split to use a fixed order."
+            return output(FirstProgramStartStatus.INVALID_CALIBRATION)
+        }
+
         // Filter by recorded physical facilities, implement identity, unit,
         // bodyweight consent and explicit exercise exclusions. Do not choose
         // an invented stock item or infer ability from the lightest plate.
@@ -613,7 +631,8 @@ object CoachFirstProgramStartDomain {
                     preferredPatternsPerDay=2,
                     extraFocuses=input.extraFocuses,
                     visitTimings=CoachSessionPrescriptionDomain.timingsForPolicies(sharedPolicies),
-                    preferProductiveAccessoryPairs=input.policyVersion==V15_POLICY_VERSION))
+                    preferProductiveAccessoryPairs=input.policyVersion==V15_POLICY_VERSION,
+                    fixedFocusOrder=input.fiveDayOrder?.focuses))
         var generated=runCatching {
             generate(choices)
         }.getOrElse {

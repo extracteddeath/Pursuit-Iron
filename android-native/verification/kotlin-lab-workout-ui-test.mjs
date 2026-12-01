@@ -1551,11 +1551,15 @@ assert.match(firstUi,/else if\(state\.includeMyoFinisher\)"base estimate"/);
 assert.match(firstUi,/includeMyoFinisher=before\.includeMyoFinisher/);
 assert.match(firstHost,/includeMyoFinisher=seed\.includeMyoFinisher/);
 assert.match(firstHost,/includeMyoFinisher=includeMyoFinisher/);
-assert.match(firstSeed,/if\(seed\.includeMyoFinisher\)version else originalVersion/);
-assert.match(firstSeed,/if\(storedVersion==version\)data\.readBoolean\(\) else false/);
-assert.match(firstSeed,/val technique=if\(storedVersion==techniqueVersion\)CustomAmplifierKind\.valueOf\(data\.readUTF\(\)\) else null/);
+assert.match(firstSeed,/seed\.includeMyoFinisher -> version\s+else -> originalVersion/);
+assert.match(firstSeed,/storedVersion==version \|\| order!=null\) && data\.readBoolean\(\)/);
+assert.match(firstSeed,/storedVersion==techniqueVersion -> CustomAmplifierKind\.valueOf\(data\.readUTF\(\)\)/);
 assert.match(firstSeed,/private val version=2/);
 assert.match(firstSeed,/private val techniqueVersion=3/);
+assert.match(firstSeed,/private val fixedOrderVersion=4/);
+assert.match(firstUi,/fiveDayOrder=initial\.fiveDayOrder/);
+assert.match(firstHost,/optionalFinisher,input\.fiveDayOrder\)/);
+assert.match(firstHost,/seed\.policyVersion,seed\.fiveDayOrder\)/);
 assert.doesNotMatch(firstUi,/includeMyoFinisher:Boolean=true/);
 
 
@@ -2044,4 +2048,4 @@ assert.ok(basicPreviewScreen.includes('controller.previewTieredTransition(false,
 
 assert.match(firstUi,/controller\.chooseOptionalFinisher\(/);
 assert.match(firstHost,/optionalFinisher=seed\.optionalFinisher/);
-assert.match(firstSeed,/if\(seed\.optionalFinisher!=null\)techniqueVersion/);
+assert.match(firstSeed,/seed\.optionalFinisher!=null -> techniqueVersion/);

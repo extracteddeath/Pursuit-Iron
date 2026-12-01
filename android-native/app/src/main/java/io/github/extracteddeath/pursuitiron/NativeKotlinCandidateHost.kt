@@ -3706,7 +3706,7 @@ internal class NativeKotlinCandidateHost(context:Context) {
                     source.revision,input.policyVersion,
                     input.phase,input.startingLoads,
                     input.selectedBodyweightExerciseIds,input.extraFocuses,
-                    input.nonSetSecondsPerDay,includeMyoFinisher,optionalFinisher)
+                    input.nonSetSecondsPerDay,includeMyoFinisher,optionalFinisher,input.fiveDayOrder)
                 // Write immutable calibration FIRST under the same owner
                 // lock. If interrupted, an orphan cannot issue or be listed
                 // as a program; the draft only appears after this succeeds.
@@ -3761,7 +3761,7 @@ internal class NativeKotlinCandidateHost(context:Context) {
                         FirstProgramStartRequest(
                             source.setup,source.catalog,seed.startingLoads,
                             seed.bodyweightExercises,seed.phase,
-                            seed.extraFocuses,seed.nonSetSeconds,seed.policyVersion))
+                            seed.extraFocuses,seed.nonSetSeconds,seed.policyVersion,seed.fiveDayOrder))
                 }.getOrNull()
                 val candidate=replay?.let {
                     CoachFirstProgramDraftConversionDomain.propose(

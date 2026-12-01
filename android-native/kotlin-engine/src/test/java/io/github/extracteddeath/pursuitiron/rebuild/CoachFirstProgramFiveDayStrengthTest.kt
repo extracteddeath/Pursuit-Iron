@@ -65,6 +65,37 @@ class CoachFirstProgramFiveDayStrengthTest {
         StarterExerciseTranche.movements(),starts,emptySet(),phase,
         nonSetSecondsPerDay=overhead,policyVersion=version)
 
+    @Test fun fixedOrderSurvivesFirstProgramReviewAndDraftConversion() {
+        val orderByChoice=mapOf(
+            FirstProgramFiveDayOrder.ULPPL to listOf("Upper","Lower","Push","Pull","Legs"),
+            FirstProgramFiveDayOrder.PPLUL to listOf("Push","Pull","Legs","Upper","Lower")
+        )
+        for((order,labels) in orderByChoice) {
+            val request=input().copy(fiveDayOrder=order)
+            val review=CoachFirstProgramStartDomain.review(request)
+            assertEquals("$order: ${review.issues}",
+                FirstProgramStartStatus.PRESCRIBED_DRAFT_FOR_REVIEW,review.status)
+            val converted=CoachFirstProgramDraftConversionDomain.propose(
+                review,request.setup,request.catalog,"fixed-order","Fixed order",4)
+            assertEquals(converted.reason,FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT,
+                converted.status)
+            val days=checkNotNull(converted.cycle).blocks.single().days
+            assertEquals(listOf(0,1,3,4,5),days.map{it.weekday})
+            assertEquals(labels,days.map{it.label})
+            assertTrue(days.all {day ->
+                day.slots.any {slot -> slot.sets.any {it.type==DraftSetType.WORKING}}
+            })
+        }
+    }
+
+    @Test fun fixedFiveDayOrderRefusesAnExtraFocus() {
+        val review=CoachFirstProgramStartDomain.review(input(
+            phase=TrainingPhase.HYPERTROPHY).copy(
+            extraFocuses=listOf(ComposerFocus.UPPER),fiveDayOrder=FirstProgramFiveDayOrder.PPLUL))
+        assertEquals(FirstProgramStartStatus.INVALID_CALIBRATION,review.status)
+        assertNull(review.prescription)
+    }
+
     @Test fun calibratedFiveDayULPPLCanReviewTwoBenchTwoSquatOneDeadliftWithNoLoadTransfer() {
         val result=CoachFirstProgramStartDomain.review(input())
         assertEquals(

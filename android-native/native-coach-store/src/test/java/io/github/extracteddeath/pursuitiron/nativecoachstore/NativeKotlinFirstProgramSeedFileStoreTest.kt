@@ -141,6 +141,25 @@ class NativeKotlinFirstProgramSeedFileStoreTest {
             (store().inventoryOwner("owner-1") as NativeFirstProgramSeedInventory.Verified).seeds.mapNotNull{it.optionalFinisher}.toSet())
     }
 
+    @Test fun fixedOrderAndFinisherConsentSurviveColdReopenTogether() {
+        val source=seed().copy(
+            startingLoads=mapOf("db_bench" to BigDecimal("25"),"db_row" to BigDecimal("30")),
+            extraFocuses=emptyList(),fiveDayOrder=FirstProgramFiveDayOrder.PPLUL)
+        val orderedSeeds=listOf(
+            source.copy(cycleId="fixed-no-finisher"),
+            source.copy(cycleId="fixed-myo",includeMyoFinisher=true),
+            source.copy(cycleId="fixed-drop",optionalFinisher=CustomAmplifierKind.DROP_SET,
+                fiveDayOrder=FirstProgramFiveDayOrder.ULPPL)
+        )
+        for(expected in orderedSeeds) {
+            assertEquals(NativeFirstProgramSeedWrite.Committed,store().create("owner-1",expected))
+            assertEquals(NativeFirstProgramSeedRead.Found(expected),
+                store().read("owner-1",expected.cycleId))
+        }
+        assertEquals(NativeFirstProgramSeedWrite.Rejected(NativeFirstProgramSeedRefusal.INVALID_SEED),
+            store().create("owner-1",source.copy(extraFocuses=listOf(ComposerFocus.PUSH))))
+    }
+
     @Test fun changingOnlyOptInFlagDoesNotOverwritePriorSeed() {
         assertEquals(NativeFirstProgramSeedWrite.Committed,
             store().create("owner-1",seed()))

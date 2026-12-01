@@ -130,9 +130,11 @@ class NativeKotlinGeneratedProgramJourneyTest {
         includeNewTargets:Boolean=false,blockWeeks:Int=4,
         includeMyoFinisher:Boolean=false,
         optionalFinisher:CustomAmplifierKind?=null,
-        allowSupersets:Boolean=false
+        allowSupersets:Boolean=false,
+        fiveDayOrder:FirstProgramFiveDayOrder?=null
     ):Pair<CustomTrainingCycle,CustomCoachAuditInputs> {
-        val baseInput=request(split,phase,includeHipMachines,includeTrapBar,includeNewTargets).copy(policyVersion=policyVersion)
+        val baseInput=request(split,phase,includeHipMachines,includeTrapBar,includeNewTargets)
+            .copy(policyVersion=policyVersion,fiveDayOrder=fiveDayOrder)
             .let{requested->if(!allowSupersets)requested else requested.copy(
                 setup=requested.setup.copy(reviewed=checkNotNull(requested.setup.reviewed).copy(allowSupersets=true)))}
         // Explicitly calibrate a stable, stretch-position calf machine for
@@ -173,7 +175,8 @@ class NativeKotlinGeneratedProgramJourneyTest {
                 .create(owner,NativeFirstProgramSeed(
                     cycleId,cycle.title,blockWeeks,1,input.policyVersion,
                     phase,input.startingLoads,input.selectedBodyweightExerciseIds,emptyList(),900,
-                    includeMyoFinisher=includeMyoFinisher,optionalFinisher=optionalFinisher)))
+                    includeMyoFinisher=includeMyoFinisher,optionalFinisher=optionalFinisher,
+                    fiveDayOrder=input.fiveDayOrder)))
         assertTrue(disk.consent.confirm(owner,cycleId,1,1,0,inputs,true)
             is NativeCustomSignoffWrite.Committed)
         val enrollment=NativeKotlinHistoryEnrollmentCoordinator(
@@ -2461,15 +2464,24 @@ class NativeKotlinGeneratedProgramJourneyTest {
         completeGeneratedWeek(ComposerSplit.PUSH_PULL_LEGS,TrainingPhase.STRENGTH)
     }
 
+    @Test fun fixedPplulCompletesInOrderAndColdReplaysTheSelectedSchedule() {
+        completeGeneratedWeek(ComposerSplit.ULPPL,TrainingPhase.STRENGTH,
+            fiveDayOrder=FirstProgramFiveDayOrder.PPLUL)
+    }
+
     private fun completeGeneratedWeek(split:ComposerSplit,
         phase:TrainingPhase=TrainingPhase.HYPERTROPHY,
         includeHipMachines:Boolean=false,includeTrapBar:Boolean=false,
         completionClock:NativeHistoryCompletionClock=NativeHistoryCompletionClock.Undated,
-        includeNewTargets:Boolean=false) {
+        includeNewTargets:Boolean=false,
+        fiveDayOrder:FirstProgramFiveDayOrder?=null) {
         val (cycle,inputs)=saveGenerated(split=split,phase=phase,
-            includeHipMachines=includeHipMachines,includeTrapBar=includeTrapBar,includeNewTargets=includeNewTargets)
+            includeHipMachines=includeHipMachines,includeTrapBar=includeTrapBar,
+            includeNewTargets=includeNewTargets,fiveDayOrder=fiveDayOrder)
         val days=cycle.blocks.single().days.sortedBy{it.weekday}
         assertEquals(weekdays(split).sorted(),days.map{it.weekday})
+        if(fiveDayOrder==FirstProgramFiveDayOrder.PPLUL)
+            assertEquals(listOf("Push","Pull","Legs","Upper","Lower"),days.map{it.label})
         assertTrue(days.all{it.slots.size>=3})
         if(phase==TrainingPhase.PEAK) {
             val main=days.flatMap{it.slots}.filter{slot->
@@ -2637,7 +2649,8 @@ class NativeKotlinGeneratedProgramJourneyTest {
         val savedSource=(Disk().sources.read(owner) as NativeAuthoringSourceRead.Found).source
         val replayInput=FirstProgramStartRequest(savedSource.setup,savedSource.catalog,
             seed.startingLoads,seed.bodyweightExercises,seed.phase,seed.extraFocuses,
-            seed.nonSetSeconds,seed.policyVersion)
+            seed.nonSetSeconds,seed.policyVersion,seed.fiveDayOrder)
+        assertEquals(fiveDayOrder,seed.fiveDayOrder)
         val regenerated=CoachFirstProgramStartDomain.review(replayInput)
         assertEquals(cycle,CoachFirstProgramDraftConversionDomain.propose(
             regenerated,replayInput.setup,catalog,cycleId,seed.title,seed.blockWeeks).cycle)

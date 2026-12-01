@@ -914,7 +914,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 .wpb-library-headline>.wpb-library-compare{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;min-width:48px;min-height:48px;margin:0;padding:0 16px;border:0;border-radius:999px;background:transparent;color:var(--pi-m3e-primary,var(--wpb-theme-accent));cursor:pointer}
 .wpb-library-compare-label{font-size:.875rem;font-weight:600;line-height:1.43;letter-spacing:.006em;white-space:nowrap}
 .wpb-library-headline>.wpb-library-back:active,.wpb-library-headline>.wpb-library-find:active,.wpb-root-back:active,.wpb-library-headline>.wpb-library-calc:active,.wpb-library-headline>.wpb-library-compare:active{background:color-mix(in srgb,currentColor 12%,transparent)}
-@media(max-width:374px){.wpb-library-headline>.wpb-library-compare{width:48px;color:var(--pi-color-on-control);padding:0;border-radius:50%}.wpb-library-compare-label{display:none}}
+@media(max-width:599px){.wpb-library-headline>.wpb-library-compare{width:48px;color:var(--pi-color-on-control);padding:0;border-radius:50%}.wpb-library-compare-label{display:none}}
 .wpb-library-result-count{position:absolute;width:1px;height:1px;white-space:nowrap;overflow:hidden;clip-path:inset(50%)}
 .wpb-library-controls{display:grid;gap:var(--pi-space-2);min-width:0;margin-bottom:var(--pi-space-4)}
 .wpb-library-search-icon{position:absolute;left:var(--pi-space-3);top:50%;transform:translateY(-50%);color:var(--pi-color-on-muted);pointer-events:none}
@@ -4301,19 +4301,6 @@ background:var(--pi-color-card)!important;
 @media (max-width:339px){
   #root[data-pi-motion="expressive"] .wpb .wpb-progress.wpb-progress .wpb-premium-tabs>button{font-size:var(--pi-type-caption)!important}
 }
-/* M335 — semantic Settings section chooser. The native select is navigation,
-   not search. Fixed geometry/paint belongs to this single Settings owner. */
-
-
-
-
-
-
-
-/* The native select already has an explicit accessible label. On compact phones,
-   suppress its duplicate visible "Jump to" copy to leave room for the section name. */
-
-
 @media(forced-colors:active){
   #root[data-pi-motion="expressive"] .wpb :is(.wpb-progress .wpb-premium-tabs){
     color:ButtonText!important;
@@ -4812,7 +4799,7 @@ background:var(--pi-color-card)!important;
     box-sizing:border-box;
     order:-1;
     flex:0 0 auto!important;
-    width:max(100px,10ch)!important;
+    width:max(100px,11ch)!important;
     height:100%;
     min-height:0;
     display:flex!important;

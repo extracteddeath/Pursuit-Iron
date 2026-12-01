@@ -1005,12 +1005,14 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             if(directOnly)directFallback=true;
         }
     }
-    if (!changes.length) return program;
-    current = { ...current, nextEngine: { ...current.nextEngine,
+    const paired=consolidateGeneratedAccessoryPairs(current,legacyExercises,{strengthDirectOnly:true});
+    if (!changes.length&&!paired.changes.length) return program;
+    current = { ...paired.program, nextEngine: { ...paired.program.nextEngine,
         strengthWeekContinuity: { previousSets, minimumWeeklySets: floor, changes } } };
     return attachRegionalDose(current, legacyExercises, [
         ...(program.nextEngine.regionalDose?.changes ?? []),
-        ...changes.map(({ week, key, delta }) => ({ week, sets: [{ key, delta }], reason: 'strength_week_continuity' }))
+        ...changes.map(({ week, key, delta }) => ({ week, sets: [{ key, delta }], reason: 'strength_week_continuity' })),
+        ...paired.changes
     ]);
 }
 
@@ -1019,9 +1021,10 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
 // Budget-neutral trades are tried first; extra sets are considered only
 // for an independently productive accumulation shortfall. Never force a
 // second set through recovery, a manual prescription, or a hard constraint.
-export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []) {
+export function consolidateGeneratedAccessoryPairs(program, legacyExercises = [], {strengthDirectOnly=false} = {}) {
     if(hasExplicitWeekRoster(program)||!program?.nextEngine?.program)return {program,changes:[]};
     const context=snapshotContext(program,legacyExercises), {request}=context,phase=phaseOf(program);
+    if(strengthDirectOnly&&phase!=='strength_accumulation')return {program,changes:[]};
     if(phase==='recovery'||request.preferences.volumeApproach==='minimalist'||
         (request.preferences.responseCapacityScale??1)<.9)return {program,changes:[]};
     const prescriptions=createMusclePrescriptions(request,phase),targets=shellVolumeTargets(program,request);
@@ -1041,7 +1044,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
         for(let pass=0;pass<12;pass++){
             const rows=before.sessions.flatMap(s=>s.exercises.map(e=>({s,e,def:context.exerciseMap.get(e.exerciseId)})))
                 .filter(({s,e,def})=>def&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&
-                    !e.advancedTechnique&&!e.supersetGroup&&s.maxMinutes>=60&&
+                    !e.advancedTechnique&&(!e.supersetGroup||strengthDirectOnly)&&s.maxMinutes>=60&&
                     getNextShellCell(current,current.days.find(d=>d.id===s.shellDayId),e.shellSlot,week)?.ownership.sets==='engine'&&
                     (request.preferences.athleteResponse?.muscles?.[primaryMuscle(def)]?.doseScale??1)>=1);
             // The same direct-work policy applies to every eligible focused
@@ -1049,7 +1052,16 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
             const focusedDirect=x=>prescriptions.filter(p=>focusedDirectWorkPolicyApplies(request,phase,p.muscle)&&
                 (x.def.muscles[p.muscle]?.credit??0)>=1&&
                 before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred);
-            const receivers=rows.filter(x=>x.e.sets===1&&repairSetCap(request,x.e)>=2);
+            // A weekly direct target can be satisfied by an uneven 5+1
+            // distribution. Treat the single-set slot as a separate quality
+            // problem, not as evidence that the whole muscle needs more sets.
+            const directSlot=x=>x.e.role==='hypertrophy_isolation'&&!x.def.flags.barbell&&
+                x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1&&
+                (request.schedule.days.find(d=>d.day===x.s.day)?.minMinutes??0)>=60&&
+                prescriptions.some(p=>(p.muscle==='triceps'||focusedDirectWorkPolicyApplies(request,phase,p.muscle))&&
+                    p.priority!=='maintenance'&&(x.def.muscles[p.muscle]?.credit??0)>=1&&
+                    (request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1);
+            const receivers=rows.filter(x=>x.e.sets===1&&repairSetCap(request,x.e)>=2&&(!strengthDirectOnly||directSlot(x)));
             const donors=rows.filter(x=>x.e.sets>=3);
             if(!receivers.length)break;
             const recovery=assessWeeklyRecovery(before.sessions,request);
@@ -1059,11 +1071,13 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                     (before.muscleLedger[p.muscle].fractionalSets+EPS<p.preferred||before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred));
                 const directNeeds=focusedDirect(r);
                 const directPair=directNeeds.length>0;
-                const canAdd=accumulation&&(deficit||directPair)&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
+                const structuralPair=strengthDirectOnly&&directSlot(r);
+                const canAdd=accumulation&&(deficit||directPair||structuralPair)&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
                     r.s.estimatedMinutes+8<=r.s.maxMinutes&&
-                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true||directPair);
+                    (!structuralPair||r.s.estimatedMinutes<(request.schedule.days.find(d=>d.day===r.s.day)?.minMinutes??0))&&
+                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true||directPair||structuralPair);
                 // Prefer the same muscle, then compatible work in the same session.
-                const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||d.s.shellDayId===r.s.shellDayId),
+                const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||(!strengthDirectOnly&&d.s.shellDayId===r.s.shellDayId)),
                     ...(canAdd?[null]:[])];
                 for(const d of options){
                     const operations=[{key:r.e.shellKey,delta:1},...(d?[{key:d.e.shellKey,delta:-1}]:[])];
@@ -1080,6 +1094,27 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                     if(!after||after.missing||count(after)!==count(before)+(d?0:1)||
                         after.sessions.some(s=>s.estimatedMinutes>s.maxMinutes+EPS))continue;
                     if(phase==='peak'&&(count(after)>originalCount||previous&&count(after)>count(previous)))continue;
+                    if(strengthDirectOnly){
+                        // Keep each generated superset intact. Both partners
+                        // must be engine-owned; no worsening of an already
+                        // unequal pair beyond the existing two-set tolerance.
+                        const validPair=x=>{
+                            if(!x.e.supersetGroup)return true;
+                            const pair=x.s.exercises.filter(e=>e.supersetGroup===x.e.supersetGroup);
+                            const day=current.days.find(day=>day.id===x.s.shellDayId);
+                            const next=after.sessions.find(day=>day.shellDayId===x.s.shellDayId);
+                            if(pair.length!==2||!next||pair.some(e=>STRENGTH.has(e.role)||e.advancedTechnique||
+                                getNextShellCell(current,day,e.shellSlot,week)?.ownership.sets!=='engine'))return false;
+                            const updated=pair.map(e=>next.exercises.find(n=>n.shellKey===e.shellKey));
+                            return updated.every(e=>e?.supersetGroup===x.e.supersetGroup)&&
+                                Math.abs(updated[0].sets-updated[1].sets)<=Math.max(2,Math.abs(pair[0].sets-pair[1].sets));
+                        };
+                        if(!validPair(r)||d&&!validPair(d))continue;
+                        // A dose-neutral trade must not reduce actual direct
+                        // work for the receiving muscle, even above preference.
+                        if(prescriptions.some(p=>(r.def.muscles[p.muscle]?.credit??0)>=1&&
+                            after.muscleLedger[p.muscle].directSets+EPS<before.muscleLedger[p.muscle].directSets))continue;
+                    }
                     if(targets.some(t=>after.regions[t.region]+EPS<Math.min(before.regions[t.region],t.mev)||
                         after.regions[t.region]>Math.max(before.regions[t.region],t.mrv)+EPS))continue;
                     if(prescriptions.some(p=>{
@@ -1093,7 +1128,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                         Math.min(p.directPreferred,after.muscleLedger[p.muscle].directSets)-
                         Math.min(p.directPreferred,before.muscleLedger[p.muscle].directSets)),0);
                     // Prefer purposeful direct accessory pairs over filler.
-                    if(gain< -EPS||!d&&gain<=EPS&&!pairGain)continue;
+                    if(gain< -EPS||!d&&gain<=EPS&&!pairGain&&!structuralPair)continue;
                     const score=(d?1000:0)+gain+pairGain*10;
                     if(best&&score<=best.score+EPS)continue;
                     if(audit(after).result!=='pass'||assessWeeklyRecovery(after.sessions,request).hardCollisions>recovery.hardCollisions)continue;
@@ -1102,7 +1137,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
             }
             if(!best)break;
             current=best.candidate;before=best.after;
-            changes.push({week,sets:best.operations,reason:'productive_accessory_pair'});
+            changes.push({week,sets:best.operations,reason:strengthDirectOnly?'strength_direct_accessory_pair':'productive_accessory_pair'});
         }
     }
     return {program:current,changes};
@@ -1144,6 +1179,8 @@ export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
             }
         }
     }
+    const paired=consolidateGeneratedAccessoryPairs(current,legacyExercises,{strengthDirectOnly:true});
+    if(paired.changes.length)current=attachRegionalDose(paired.program,legacyExercises,[...(current.nextEngine.regionalDose?.changes??[]),...paired.changes]);
     const final=auditShellVolume(current,legacyExercises);
     if(final.missing)throw new NextShellAdapterError('NEXT_GENERATED_WEEK_MISSING','The generated program has incomplete saved work-week prescriptions.');
     for(const [i,w] of final.weeks.entries()) {

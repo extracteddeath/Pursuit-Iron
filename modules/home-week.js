@@ -2,7 +2,7 @@
 // numbers come from engine-api's weeklyRecap and the lifter's own history and program schedule.
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo, useState } from 'react';
-import { Check, Flame, Share2, BarChart3 } from 'lucide-react';
+import { Check, Flame, Share2, BarChart3, ChevronRight } from 'lucide-react';
 import { weeklyRecap, PART_LABEL } from './engine-api.js';
 import { UiCard, UiAction, UiStatTile } from './ui-primitives.js';
 
@@ -53,15 +53,24 @@ const fmtMinutes = (m) => m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? `
 const fmtVolume = (v) => v >= 100000 ? `${Math.round(v / 1000)}k` : v >= 10000 ? `${(v / 1000).toFixed(1)}k` : v.toLocaleString();
 const fmtLoad = (w) => (Math.round(w * 10) / 10).toString();
 
-export function HomeWeekStrip({ history, program, weekLabel }) {
+export function HomeWeekStrip({ history, program, weekLabel, blockLabel = '', onOpenPlan = null }) {
     const strip = useMemo(() => weekStrip(history, program), [history, program]);
+    // Native week card: one segment per planned session, filled as this week's sessions are logged.
+    const planned = program?.schedule && typeof program.schedule === 'object' ? Object.keys(program.schedule).length : (program?.days?.length || 0);
+    const segments = Math.min(planned, 7);
+    const title = [weekLabel, blockLabel ? `${blockLabel} block` : ''].filter(Boolean).join(' \u00B7 ');
     const streakLine = strip.streak === 0
         ? 'Log a workout this week to start a streak'
         : strip.atRisk
             ? `${strip.streak}-week streak · train this week to keep it`
             : `${strip.streak}-week streak · one a week keeps it`;
     return _jsxs(UiCard, { className: 'wpb-home-strip', 'aria-label': 'This week', children: [
-        weekLabel && _jsx('div', { className: 'wpb-home-strip-title', children: weekLabel }),
+        (title || onOpenPlan) && _jsxs('div', { className: 'wpb-home-strip-head', children: [
+            _jsx('div', { className: 'wpb-home-strip-title', children: title }),
+            onOpenPlan && _jsxs('button', { type: 'button', className: 'pressable wpb-home-strip-plan', onClick: onOpenPlan, 'aria-label': 'Open this week in Plan', children: ['Plan', _jsx(ChevronRight, { size: 16, 'aria-hidden': true })] })
+        ] }),
+        segments > 0 && _jsx('div', { className: 'wpb-home-strip-segments', role: 'img', 'aria-label': `${Math.min(strip.trainedThisWeek, segments)} of ${segments} sessions this week`,
+            children: Array.from({ length: segments }, (_, i) => _jsx('span', { 'data-done': i < strip.trainedThisWeek ? 'true' : 'false' }, i)) }),
         _jsx('ol', { className: 'wpb-home-strip-days', children: strip.days.map(d => _jsxs('li', {
             className: 'wpb-home-strip-day', 'data-trained': d.trained ? 'true' : 'false', 'data-today': d.today ? 'true' : 'false',
             'data-scheduled': d.scheduled ? 'true' : 'false', 'data-future': d.future ? 'true' : 'false',

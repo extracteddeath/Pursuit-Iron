@@ -1,5 +1,5 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { UiChoice, UiAction } from './ui-primitives.js';
 import { BARS, BAR_LABEL, barWeightFor, plateLoadPreview, repMaxPreview } from './engine-api.js';
@@ -11,7 +11,9 @@ export function rirLoad(oneRM, reps, rir, increment) {
     return Number.isFinite(raw) && raw > 0 ? Math.round(Math.floor(raw / step + 1e-9) * step * 1000) / 1000 : 0;
 }
 export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialWeight = '', initialTab = 'plates', sheetDragRef, selectNumericInput }) {
-    const [tab, setTab] = useState(initialTab === 'orm' ? 'orm' : 'plates');
+    const [tab, setTab] = useState(initialTab === 'orm' || initialTab === 'rir' ? 'orm' : 'plates');
+    // Exercises' "RIR loads" tool opens the 1RM pane at its load-by-RIR table.
+    useEffect(() => { if (initialTab !== 'rir') return; const t = setTimeout(() => document.querySelector('.wpb-calculator-rir')?.scrollIntoView({ block: 'start' }), 120); return () => clearTimeout(t); }, [initialTab]);
     const [bar, setBar] = useState(BARS[initialBar] ? initialBar : 'barbell');
     const [weight, setWeight] = useState(initialWeight == null ? '' : String(initialWeight));
     const [ormWeight, setOrmWeight] = useState(''), [ormReps, setOrmReps] = useState('');

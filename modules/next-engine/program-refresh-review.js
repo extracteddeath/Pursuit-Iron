@@ -1,6 +1,6 @@
 // Read-only presentation of audited cycle/program data. Never issues a workout
 // or rewrites an authored program, active cycle, or training history.
-import { captureShellVolumeSnapshot } from './volume-repair.js';
+import { captureShellVolumeSnapshot, consolidateGeneratedAccessoryPairs } from './volume-repair.js';
 import { canonicalRepRange, getNextShellCell, markUserPrescriptionOverride, NextShellAdapterError, hasExplicitWeekRoster, resolveNextShellExerciseId, shellDayForWeek, shellSupersetLinked, weekRosterSlotCount } from './shell-projection.js';
 import { effectiveRefreshRequest, generateNextProgramForShell, muscleId } from './app-shell-adapter.js';
 import { autoCoachNextRoundSettings } from './cycle-runtime-adapter.js';
@@ -850,6 +850,18 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
             isIssued:(dayId,week)=>protectedDayIds(issuance,week).has(dayId),
             auditWeek:(proposal,snapshot,week)=>refreshWeekBlocking(source,proposal,snapshot,request,week,issuance,legacyExercises)
         });
+    }
+    // Review the executable post-protection layout, including the hybrid
+    // used when a fresh candidate cannot replace shared saved groups.
+    // Generation already repairs new plans; these set-only proposals also
+    // need to be evaluated after manual and issuance protection is applied.
+    // Historical waves retain their separate chronological replay authority.
+    if(protectManual&&!issuance.endlessWave&&protectedCandidate.nextEngine.program.phase==='strength_accumulation'){
+        const paired=consolidateGeneratedAccessoryPairs(protectedCandidate,legacyExercises,{
+            strengthDirectOnly:true,
+            reviewBoundary:{firstWeek,isIssued:(dayId,week)=>protectedDayIds(issuance,week).has(dayId)}
+        });
+        protectedCandidate=paired.program;
     }
     if(!Array.isArray(retainedExerciseKeys)||new Set(retainedExerciseKeys).size!==retainedExerciseKeys.length||retainedExerciseKeys.some(k=>typeof k!=='string'))refuse('Invalid exercise retention choices.');
     const inherited=issuance.futurePreview===true&&source.optimizedCopyOf?.sourceCycleId

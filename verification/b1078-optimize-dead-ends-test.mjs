@@ -10,7 +10,7 @@ import {generateForecastRefreshForShell,assertForecastPredecessorContinuity,FORE
 import {reviewCompatibleProgramOptimization} from '../modules/next-engine/program-refresh-review.js';
 import {cycleProgrammingReviewAvailable,programmingReviewLibrary} from '../modules/program-review.js';
 import {config,ids} from './m265-generation-fixture.mjs';
-import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
+import {shellConfigToNextRequest,generateNextProgramForShell} from '../modules/next-engine/app-shell-adapter.js';
 import {normalizeRequest,createMusclePrescriptions,focusedDirectWorkPolicyApplies} from '../modules/next-engine/prescription.js';
 import {getNextShellCell} from '../modules/next-engine/shell-projection.js';
 import {consolidateGeneratedAccessoryPairs} from '../modules/next-engine/volume-repair.js';
@@ -164,6 +164,55 @@ for(const split of ['ulppl','pplul']){
     assert.equal(JSON.stringify(built),frozen,'Forecast review must not mutate original cycle');
 }
 console.log('PASS high-focus fixed-cycle and Optimize density regressions with executable dose and taper');
+
+// The executable phase split, not a stale entry request or a matching
+// weekday-ID map, owns the layout of an ordinary refresh or Optimize review.
+{
+    const cfg={...config,goal:'both',days:5,session:'s90',split:'pplul',
+        focus:{chest:1,biceps:1,triceps:1,traps:1,forearms:1},
+        focusList:['chest','biceps','triceps','traps','forearms']};
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'powerbuilding',config:cfg,
+        adaptBetweenBlocks:true,adaptTrainingSplit:false,makeId:ids('saved-split')});
+    const [hyp,strength]=built.blocks;
+    assert.equal(strength.nextEngine.program.split.family,'pplul');
+    const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:true};
+    const intents=p=>p.nextEngine.program.sessions.map(s=>s.intent).sort();
+    assert.deepEqual(intents(strength),['legs','lower','pull','push','upper']);
+    for(const stale of ['full_body',null]){
+        const source=structuredClone(strength);
+        if(stale===null){
+            delete source.nextEngine.request.preferences.lockedSplit;
+            delete source.nextEngine.request.preferences.preferredSplit;
+        }else{
+            source.nextEngine.request.preferences.lockedSplit=stale;
+            source.nextEngine.request.preferences.preferredSplit=stale;
+        }
+        const frozen=JSON.stringify(source);
+        const refreshed=generateNextProgramForShell({config:source.config,refreshSource:source,legacyExercises:EXERCISES,
+            seed:source.seed,makeId:ids('ordinary-split-refresh-'+stale)}).program;
+        const optimized=generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:hyp,legacyExercises:EXERCISES,
+            seed:source.seed,makeId:ids('forecast-split-refresh-'+stale)}).program;
+        for(const candidate of [refreshed,optimized]){
+            assert.equal(candidate.nextEngine.program.split.family,'pplul');
+            assert.equal(candidate.nextEngine.request.preferences.lockedSplit,'pplul');
+            assert.deepEqual(intents(candidate),intents(source));
+        }
+        const reviewed=reviewCompatibleProgramOptimization({source,candidate:optimized,firstWeek:1,history:[],issuance,legacyExercises:EXERCISES});
+        assert.deepEqual(reviewed.staged.days.map(d=>[d.id,d.focus??d.type]),source.days.map(d=>[d.id,d.focus??d.type]));
+        assert.equal(reviewed.staged.nextEngine.program.split.family,'pplul');
+        assert.equal(JSON.stringify(source),frozen,'The saved phase must not be mutated');
+    }
+    // Identical calendar keys previously short-circuited intent alignment.
+    const wrong={...structuredClone(strength),id:'wrong-realized-split'};
+    wrong.nextEngine.program.split.family='full_body';
+    assert.throws(()=>reviewCompatibleProgramOptimization({source:strength,candidate:wrong,firstWeek:1,
+        history:[],issuance,legacyExercises:EXERCISES}),/realized training split/);
+    wrong.nextEngine.program.split.family='pplul';
+    wrong.days[0].focus='full';
+    assert.throws(()=>reviewCompatibleProgramOptimization({source:strength,candidate:wrong,firstWeek:1,
+        history:[],issuance,legacyExercises:EXERCISES}),/saved training-day intent/);
+    console.log('PASS same-phase Refresh and Optimize preserve actual PPLUL split under stale and unlocked requests');
+}
 
 
 /* Keep the focused diagnostic separate from the unfocused legacy fixture.

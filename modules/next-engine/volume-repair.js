@@ -894,7 +894,27 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                         (singles>0&&underTime.has(s.shellDayId)));
                 }).map(s=>s.shellDayId));
             const fragmentationOnly=!belowFloor&&!regionShortfall&&!focusedShortfall&&!restoreCarryover;
-            if (fragmentationOnly && !fragmented.size) break;
+            // Only after the normal continuity/fragmentation work has
+            // converged, look for independent direct-work shortfalls.
+            // Do not let a low-direct-dose predecessor cap this preference.
+            // Restrict this fallback to productive small-muscle isolation
+            // on underfilled long sessions; ordinary split scoring is unchanged
+            // unless an explicit focused direct deficit can actually be repaired.
+            const directOnly=fragmentationOnly&&!fragmented.size;
+            const directNeeds=directOnly?prescriptions.filter(p=>
+                ['biceps','triceps','side_delts','rear_delts','calves','traps','forearms'].includes(p.muscle)
+                && focusedDirectWorkPolicyApplies(context.request,'strength_accumulation',p.muscle)
+                && before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred):[];
+            if(directOnly&&!directNeeds.length)break;
+            const directEligible=e=>{
+                if(e.role!=='hypertrophy_isolation'||e.advancedTechnique||e.supersetGroup||
+                    !underTime.has(e.shellDayId))return false;
+                const session=before.sessions.find(s=>s.shellDayId===e.shellDayId);
+                if(!session||(context.request.schedule.days.find(d=>d.day===session.day)?.minMinutes??0)<60)return false;
+                const def=context.exerciseMap.get(e.exerciseId);
+                return !!def&&!def.flags.barbell&&def.fatigue.systemic<=2&&def.fatigue.axial<=1&&
+                    directNeeds.some(p=>(def.muscles[p.muscle]?.credit??0)>=1);
+            };
             const baseline = audit(before);
             const recoveryBefore=assessWeeklyRecovery(before.sessions,context.request);
             let accepted = null;
@@ -904,7 +924,8 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
                     && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user'
                     && (!restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(e.shellDayId))
-                    && (!fragmentationOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e))
+                    && (!directOnly||directEligible(e))
+                    && (!fragmentationOnly || directOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e))
                         && !e.advancedTechnique && !e.supersetGroup
                         && prescriptions.some(p=>p.priority!=='maintenance'&&p.preferred>0&&
                             (context.exerciseMap.get(e.exerciseId)?.muscles[p.muscle]?.credit??0)>=1&&
@@ -934,6 +955,11 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 const preferredGain = targets.reduce((n,t)=>n+priorityWeight(t.priority)*gain(before.regions[t.region],after.regions[t.region],regionTargets[t.region]),0)
                     + prescriptions.reduce((n,p)=>n+priorityWeight(p.priority)*(gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,Math.max(p.preferred,p.target))
                         + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,Math.max(p.directPreferred,p.directTarget))),0);
+                // This fallback must independently improve focused direct
+                // dose without crossing that muscle's combined upper bound.
+                if(directOnly&&!directNeeds.some(p=>
+                    gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directPreferred)>EPS
+                    && after.muscleLedger[p.muscle].fractionalSets<=p.upper+EPS))continue;
                 // Rank productive additions; a continuity floor is not a license for filler.
                 if (minimumGain <= EPS && preferredGain <= EPS) continue;
                 if (!accepted || minimumGain > accepted.minimumGain + EPS

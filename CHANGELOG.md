@@ -1,3 +1,8 @@
+## Build 1087 — Productive direct strength accessory allocation
+
+- Repair avoidable one-set direct strength accessories independently of the weekly dose total, including compatible supersets.
+- Prefer audited same-muscle redistribution, preserving strength work, manual targets, exercise identities, time limits and recovery.
+
 ## Build 1086 — Executable peak accessory consolidation and focused direct-work programming
 
 - Consolidate compatible later-week peak accessories while preserving audited taper totals, lift practice, exercise retention and manual prescriptions.

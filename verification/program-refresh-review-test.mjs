@@ -1906,6 +1906,17 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     for(const week of [8,11]){
         assert.deepEqual(captureShellVolumeSnapshot(repaired,week,EXERCISES),captureShellVolumeSnapshot(contracted,week,EXERCISES));
     }
+    const directWork = new Set(['wrist-curl','reverse-wrist-curl','smith-shrug','bb-shrug']);
+    const accessoryRows=(program,week)=>captureShellVolumeSnapshot(program,week,EXERCISES).sessions
+        .flatMap(day=>day.exercises.filter(ex=>directWork.has(ex.shellId)));
+    for(const row of accessoryRows(contracted,10))contracted.nextWeekPrescriptions[row.shellKey][10].sets=2;
+    const restoredAccessories=reviewCompatibleProgramOptimization({source:contracted,candidate:regenerated,firstWeek:9,history,
+        issuance:migratedIssuance,legacyExercises:EXERCISES}).staged;
+    const savedAccessories=source.days.flatMap(day=>day.exercises.flatMap((id,slot)=>
+        directWork.has(id)?[[id,computeCell(source,day,id,slot,10).sets]]:[]));
+    assert.deepEqual(accessoryRows(restoredAccessories,10).map(row=>[row.shellId,row.sets]),savedAccessories);
+    assert.ok(captureShellVolumeSnapshot(restoredAccessories,10,EXERCISES).sessions.every(day=>day.estimatedMinutes<=day.maxMinutes));
+    assert.deepEqual(captureShellVolumeSnapshot(restoredAccessories,8,EXERCISES),captureShellVolumeSnapshot(contracted,8,EXERCISES));
     console.log('PASS repeated Optimize review of an already-migrated sequential first block');
     for(const forecast of future){
         const previous=optimized.at(-1);

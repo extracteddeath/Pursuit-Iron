@@ -1512,7 +1512,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   padding-top:0!important;
 }
 #root[data-pi-motion="expressive"] .wpb-home .wpb-home-hero{
-  border-radius:37px 18px 37px 37px!important;
+  border-radius:36px 36px 36px 12px!important;
   border:1px solid transparent!important;
 }
 #root[data-pi-motion="expressive"] .wpb-home .wpb-home-hero .wpb-primary-action{
@@ -1892,10 +1892,12 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 /* The started program's action is the single filled high-emphasis CTA.
    The softer, still-theme-native dark fill keeps white foreground legible;
    the preferred light color scheme and its original on-accent role survive. */
-#root[data-pi-motion="expressive"] .wpb .wpb-home .wpb-home-hero .wpb-primary-action{
+/* B1080: R10 subdues dark primaries so two vivid slabs never compete. Today now has one primary
+   task, so its Start takes the full primary tone with dark on-primary ink, as the native app does. */
+#root[data-pi-motion="expressive"] .wpb .wpb-home .wpb-home-hero .wpb-primary-action.wpb-ui-action{
   background-image:none!important;
-  background-color:light-dark(var(--pi-m3e-primary),var(--pi-m3e-dark-action))!important;
-  color:light-dark(var(--wpb-theme-on-accent,#17101b),var(--pi-m3e-on-dark-accent))!important;
+  background:light-dark(var(--pi-ui-primary-fill),var(--pi-m3e-primary))!important;
+  color:light-dark(var(--pi-ui-primary-ink),color-mix(in srgb,var(--pi-m3e-primary) 24%,#000))!important;
   box-shadow:none!important;
   border-color:transparent!important;
 }

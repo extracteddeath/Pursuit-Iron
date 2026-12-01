@@ -927,10 +927,14 @@ try {
                 assert.ok(homeAccent.primary && homeAccent.primary.height >= 44,
                     'R10 Start Workout retains its accessible 44px+ target: '+JSON.stringify(homeAccent));
                 if (homeAccent.scheme.includes('dark')) {
+                    // B1080: Today carries one primary task, so its Start takes the full primary tone
+                    // (R10's rule against two competing vivid fills still holds: there is only one).
                     assert.ok(homeAccent.primary.contrast >= 4.5 &&
-                        homeAccent.primary.background < .30 &&
+                        homeAccent.primary.background > homeAccent.hero.background &&
                         homeAccent.primary.backgroundImage === 'none',
-                        'R10 dark Start Workout is subdued, filled and legible: '+JSON.stringify(homeAccent));
+                        'R10 dark Start Workout is the one vivid, filled, legible primary: '+JSON.stringify(homeAccent));
+                    assert.equal(await page.$$eval('.wpb-home [data-action="primary"]', els => els.length), 1,
+                        'Today has exactly one primary action');
                 }
             }
             if (tab === 'home') {
@@ -2293,7 +2297,7 @@ try {
         if (homeWithoutDock.scheme.includes('dark')) {
             assert.ok(homeWithoutDock.primary.contrast >= 4.5 &&
                 homeWithoutDock.secondary.contrast >= 4.5 &&
-                homeWithoutDock.primary.background < .30 &&
+                // B1080: Today's single Start takes the full primary tone; the secondary stays quiet.
                 homeWithoutDock.secondary.background < .12 &&
                 homeWithoutDock.primary.background > homeWithoutDock.secondary.background * 1.3 &&
                 homeWithoutDock.primary.backgroundImage === 'none' &&

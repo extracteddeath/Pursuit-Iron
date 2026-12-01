@@ -867,6 +867,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         // Restore regional continuity even when the aggregate floor is met. Only
         // independently productive work may fill a set-count shortfall.
         const stepLimit=Math.max(0,carryoverTarget-count(before))+targets.length*3+before.sessions.reduce((n,s)=>n+s.exercises.length,0);
+        let directFallback=false;
         for (let step=0; step<stepLimit; step++) {
             const belowFloor = count(before)<floor;
             const underTime = new Set(before.sessions.filter(s =>
@@ -900,7 +901,11 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             // Restrict this fallback to productive small-muscle isolation
             // on underfilled long sessions; ordinary split scoring is unchanged
             // unless an explicit focused direct deficit can actually be repaired.
-            const directOnly=fragmentationOnly&&!fragmented.size;
+            // An unresolved regional or fragmentation objective can have no
+            // legal recipient. Convergence means exhausting legal proposals,
+            // not requiring every soft objective to have reached its target.
+            // Switch only after the ordinary scan fails or has no objective.
+            const directOnly=directFallback||(fragmentationOnly&&!fragmented.size);
             const directNeeds=directOnly?prescriptions.filter(p=>
                 ['biceps','triceps','side_delts','rear_delts','calves','traps','forearms'].includes(p.muscle)
                 && focusedDirectWorkPolicyApplies(context.request,'strength_accumulation',p.muscle)
@@ -948,7 +953,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 const focusedGain=prescriptions.filter(p=>['high','specialization','primary'].includes(p.priority)).reduce((n,p)=>n+
                     gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.target)
                     +gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directTarget),0);
-                if(!fragmentationOnly && !belowFloor && !restoreCarryover && regionalGain<=EPS && focusedGain<=EPS)continue;
+                if(!directOnly&&!fragmentationOnly && !belowFloor && !restoreCarryover && regionalGain<=EPS && focusedGain<=EPS)continue;
                 const minimumGain = targets.reduce((n,t)=>n+gain(before.regions[t.region],after.regions[t.region],t.mev),0)
                     + prescriptions.reduce((n,p)=>n+gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.minimum)
                         + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directMinimum),0);
@@ -969,10 +974,16 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                     accepted = { candidate, after, key, minimumGain, preferredGain };
                 }
             }
-            if (!accepted) break; // The caller rejects an unrepairable finalist.
+            if (!accepted) {
+                // A blocked ordinary objective must not prevent a feasible
+                // independent direct-work proposal from being evaluated.
+                if(!directOnly){directFallback=true;continue;}
+                break;
+            }
             current = accepted.candidate;
             before = accepted.after;
             changes.push({ week, key: accepted.key, delta: 1 });
+            if(directOnly)directFallback=true;
         }
     }
     if (!changes.length) return program;

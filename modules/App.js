@@ -17505,7 +17505,7 @@ function ProfileView({ history, bodyweight, sex, age, birth, unit, onSettings, o
                             _jsxs("header", {
                                 className: "wpb-profile-person",
                                 children: [
-                                    _jsx("h2", { className: "wpb-profile-name", children: profilePrefs.cardName.trim() || "My training" }),
+                                    profilePrefs.cardName.trim() && _jsx("h2", { className: "wpb-profile-name", children: profilePrefs.cardName.trim() }),
                                     _jsx("p", { className: "wpb-profile-card-caption", children: [bodyLabel, ageLabel].filter(Boolean).join(" \u00B7 ") }),
                                     sectionContent.level,
                                     _jsxs("div", {

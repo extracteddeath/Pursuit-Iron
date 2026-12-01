@@ -855,14 +855,21 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             const focusedShortfall=prescriptions.some(p=>['high','specialization','primary'].includes(p.priority)
                 && (before.muscleLedger[p.muscle].fractionalSets+EPS<p.target || before.muscleLedger[p.muscle].directSets+EPS<p.directTarget));
             // On longer, non-minimalist strength sessions, a majority of single-set
-            // accessories is a cue to look for useful second sets, not to inflate
-            // volume automatically. Continue only while a majority of accessories
-            // have one set and an audited productive second set exists. This
+            // accessories or an underfilled session with a single-set row is a
+            // cue to look for useful second sets, not to inflate volume automatically.
+            // Continue only while an audited productive second set exists. This
             // converges on the actual prescription, not a per-call budget.
-            const fragmented = new Set(context.request.preferences.volumeApproach==='minimalist' ? [] :
-                before.sessions.filter(s=>s.maxMinutes>=60).filter(s=>{
+            const fragmented = new Set(context.request.preferences.volumeApproach==='minimalist' ||
+                (context.request.preferences.responseCapacityScale??1)<.9 ? [] :
+                before.sessions.filter(s=>s.maxMinutes>=60&&s.estimatedMinutes+8<=s.maxMinutes).filter(s=>{
                     const accessories=s.exercises.filter(e=>!STRENGTH.has(e.role));
-                    return accessories.length>=3&&accessories.filter(e=>e.sets===1).length*2>accessories.length;
+                    const singles=accessories.filter(e=>e.sets===1).length;
+                    // A short day with one or two productive single-set rows
+                    // need not be majority-single to warrant consolidation.
+                    // The same muscle-gain, ownership, time and audit gates below
+                    // still decide whether any second set is justified.
+                    return accessories.length>=3&&(singles*2>accessories.length||
+                        (singles>0&&underTime.has(s.shellDayId)));
                 }).map(s=>s.shellDayId));
             const fragmentationOnly=!belowFloor&&!regionShortfall&&!focusedShortfall&&!restoreCarryover;
             if (fragmentationOnly && !fragmented.size) break;
@@ -875,7 +882,11 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
                     && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user'
                     && (!restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(e.shellDayId))
-                    && (!fragmentationOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e)))
+                    && (!fragmentationOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e))
+                        && !e.advancedTechnique && !e.supersetGroup
+                        && prescriptions.some(p=>p.priority!=='maintenance'&&p.preferred>0&&
+                            (context.exerciseMap.get(e.exerciseId)?.muscles[p.muscle]?.credit??0)>=1&&
+                            (context.request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1))
                     && getNextShellCell(current,current.days.find(d=>e.shellKey===keyOf(d,e.shellSlot)),e.shellSlot,week)?.ownership.sets==='engine')
                 .sort((a, b) => a.sets - b.sets || a.shellKey.localeCompare(b.shellKey));
             for (const exercise of slots) {

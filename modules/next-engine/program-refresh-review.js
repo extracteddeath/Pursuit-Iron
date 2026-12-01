@@ -850,6 +850,69 @@ export function remainingRefreshIsCurrent(review, {source,history,issuance}) {
 // Manual edits use the same issuance fence, executable projection,
 // independent training audit, freshness evidence and revision transaction
 // as optimization. They may modify only the explicitly selected week/slot.
+// Post-workout consent is a set-only remaining-week edit for revised rosters.
+// Reuse the manual target review's issuance fence, projection and audit.
+export function stageWorkoutSetReview({source,review,history,issuance,legacyExercises}) {
+    if(!source?.id||source.id!==review?.programId||!hasExplicitWeekRoster(source)||
+        source.config?.endless||issuance?.futurePreview===true)
+        refuse('Choose an active saved program with verified remaining weeks.');
+    if(Object.keys(review.progressionChanges??{}).length||review.programExerciseChanges?.some(c=>c.added))
+        refuse('This revised program requires separate review of exercise additions or progression changes. Your workout is saved.');
+    const changes=review.programExerciseChanges??[];
+    if(!changes.length||!Number.isInteger(review.weekIndex)||review.weekIndex<1||
+        !history.some(h=>h.id===review.id&&h.programId===source.id&&h.dayId===review.dayId&&h.weekIndex===review.weekIndex))
+        refuse('The completed workout identity cannot be verified.');
+    assertRefreshBoundary(source,issuance?.firstWeek,history,issuance);
+    const origin=reviewWeek(source,review.weekIndex,legacyExercises).sessions.flatMap(d=>d.exercises)
+        .filter(e=>e.shellDayId===review.dayId);
+    const targets=changes.map(change=>{
+        const ex=origin.find(e=>e.slot===change.slot&&e.legacyId===change.exerciseId);
+        const sets=Number(change.sets);
+        if(!ex||change.weekIndex!==review.weekIndex||ex.sets!==Number(change.previousSets)||
+            !Number.isInteger(sets)||sets<1||sets>20)
+            refuse('The original workout prescription changed or cannot be verified. Review the current program.');
+        return {...ex,requestedSets:sets};
+    });
+    if(new Set(targets.map(e=>e.exerciseId)).size!==targets.length)
+        refuse('The reviewed exercise identity is ambiguous.');
+    const candidate=clone(source);
+    candidate.id=source.id+':workout-set-preview';
+    const found=new Set();
+    const request=normalizeRequest(source.nextEngine.request);
+    for(let week=issuance.firstWeek;week<=lastWorkWeek(source);week++){
+        if(week<=review.weekIndex||protectedDayIds(issuance,week).has(review.dayId))continue;
+        const rows=reviewWeek(source,week,legacyExercises).sessions.flatMap(d=>d.exercises)
+            .filter(e=>e.shellDayId===review.dayId);
+        const edits=[];
+        for(const target of targets){
+            const matches=rows.filter(e=>e.legacyId===target.legacyId&&e.exerciseId===target.exerciseId&&e.role===target.role);
+            if(matches.length>1)refuse('A future workout has duplicate matching exercise identities.');
+            if(!matches.length)continue;
+            const ex=matches[0];
+            found.add(target.exerciseId);
+            if(ex.sets===target.requestedSets)continue;
+            const raw=candidate.nextWeekPrescriptions?.[ex.shellDayId+':'+ex.slot]?.[week];
+            if(!raw)refuse('A future prescription could not be verified.');
+            raw.rosterIdentity={schemaVersion:1,legacyId:ex.legacyId,exerciseId:ex.exerciseId};
+            raw.weekOverride={...raw.weekOverride,sets:target.requestedSets};
+            edits.push(ex);
+        }
+        if(!edits.length)continue;
+        const snap=captureShellVolumeSnapshot(candidate,week,legacyExercises);
+        if(!snap||snap.missing||snap.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+            auditProgram({...source.nextEngine.program,sessions:snap.sessions,events:snap.events,
+                muscleLedger:snap.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
+            refuse('The requested sets do not pass the training or session capacity audit for week '+week+'. Choose fewer sets or edit that week separately.');
+        const comparison=compareProgramRefresh({source,candidate,sourceWeek:week,candidateWeek:week,legacyExercises});
+        if(comparison.changes.length!==edits.length||comparison.changes.some(c=>c.kind!=='changed'||
+            !edits.some(e=>e.key===c.before.key&&e.slot===c.before.slot)||
+            !same(c.changedFields,['sets'])))
+            refuse('The set update would change another exercise or prescription field.');
+    }
+    if(found.size!==targets.length)refuse('One or more exercises have no matching future unissued workout in this block.');
+    return {...candidate,id:source.id};
+}
+
 export function reviewWeekPrescriptionEdit({source,history,issuance,legacyExercises,edit}) {
     if(!source?.id||!hasExplicitWeekRoster(source)||source.config?.endless||issuance?.futurePreview===true)
         refuse('Choose a saved program with week-specific prescriptions.');

@@ -1122,6 +1122,32 @@ assert.equal(getNextShellCell(followStage,followStage.days.find(d=>d.id===edit.d
 assert.equal(getNextShellCell(followStage,followStage.days.find(d=>d.id===edit.dayId),edit.slot,edit.week).ownership.sets,'user');
 console.log('PASS audited week-specific manual target edit, issuance refusal, cold ownership and subsequent optimization protection');
 
+const {stageWorkoutSetReview}=await import('../modules/engine-api.js');
+const workoutSetHistory=editedHistory.find(h=>h.dayId===changedDay.id&&h.weekIndex===2);
+assert.ok(workoutSetHistory,'revised partial-week fixture must include a completed workout');
+const workoutSetOrigin=coldRoster.days.find(d=>d.id===workoutSetHistory.dayId);
+let reviewedSetUpdate,reviewedSetChange;
+for(let slot=0;slot<shellDayForWeek(coldRoster,workoutSetOrigin,2).exercises.length&&!reviewedSetUpdate;slot++){
+    const exerciseId=shellDayForWeek(coldRoster,workoutSetOrigin,2).exercises[slot];
+    const cell=getNextShellCell(coldRoster,workoutSetOrigin,slot,2);
+    if(!cell||cell.role!=='hypertrophy_isolation')continue;
+    for(const sets of [cell.sets+1,cell.sets-1]){
+        const change={exerciseId,slot,weekIndex:2,previousSets:cell.sets,sets};
+        const input={source:coldRoster,review:{...workoutSetHistory,programExerciseChanges:[change]},
+            history:editedHistory,issuance:weekEditIssuance,legacyExercises:EXERCISES};
+        try{reviewedSetUpdate=stageWorkoutSetReview(input);reviewedSetChange=input;break;}catch{}
+    }
+}
+assert.ok(reviewedSetUpdate,'fixture requires a capacity-audited post-workout future set update');
+assert.equal(JSON.stringify(coldRoster),weekEditBefore);
+assert.equal(reviewedSetUpdate.id,coldRoster.id);
+for(const [key,weeks] of Object.entries(coldRoster.nextWeekPrescriptions))for(const week of Object.keys(weeks))
+    if(Number(week)<=2)assert.deepEqual(reviewedSetUpdate.nextWeekPrescriptions[key][week],weeks[week]);
+assert.notDeepEqual(reviewedSetUpdate.nextWeekPrescriptions,coldRoster.nextWeekPrescriptions,'an actual future cell changes');
+assert.throws(()=>stageWorkoutSetReview({...reviewedSetChange,issuance:{...weekEditIssuance,inProgress:true}}),/Finish/);
+assert.throws(()=>stageWorkoutSetReview({...reviewedSetChange,review:{...reviewedSetChange.review,programExerciseChanges:[{...reviewedSetChange.review.programExerciseChanges[0],previousSets:99}]}}),/original workout prescription/);
+console.log('PASS protected post-workout future set update on revised roster');
+
 
 // End-to-end revision staging for a longer executable roster followed by
 // contraction. Use a real generated program and independently audited

@@ -1,0 +1,6 @@
+cold start ms: 2269, 1865, 1838 (median 1865)
+Today: Total frames rendered: 74 | Janky frames: 69 (93.24%) | 50th percentile: 93ms | 90th percentile: 150ms | 99th percentile: 200ms
+Plan: Total frames rendered: 83 | Janky frames: 75 (90.36%) | 50th percentile: 97ms | 90th percentile: 129ms | 99th percentile: 150ms
+Progress: Total frames rendered: 89 | Janky frames: 82 (92.13%) | 50th percentile: 105ms | 90th percentile: 125ms | 99th percentile: 150ms
+Exercises: Total frames rendered: 91 | Janky frames: 82 (90.11%) | 50th percentile: 97ms | 90th percentile: 129ms | 99th percentile: 150ms
+You: Total frames rendered: 84 | Janky frames: 78 (92.86%) | 50th percentile: 105ms | 90th percentile: 129ms | 99th percentile: 150ms

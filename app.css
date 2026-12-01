@@ -4845,7 +4845,7 @@ background:var(--pi-color-card)!important;
 @media (min-width:1180px) and (min-height:560px){
   #root[data-pi-motion="expressive"] .wpb>div:has(>.wpb-tabbar)>.wpb-tabbar{
     flex-basis:auto!important;
-    width:max(112px,10ch)!important;
+    width:max(112px,11ch)!important;
     padding-inline:14px!important;
   }
   #root[data-pi-motion="expressive"] .wpb>div:has(>.wpb-tabbar) .wpb-live-dock{

@@ -1,0 +1,93 @@
+// Read-only bridge from the existing exercise catalog data shape. No
+// legacy generation or ranking imports. Day placement, timing and dose
+// bounds must be supplied explicitly by a reviewed policy; this adapter
+// does not invent them or silently omit required/retained movements.
+const array=v=>Array.isArray(v);
+const key=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(v);
+const milli=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1&&
+    Math.abs(v*1000-Math.round(v*1000))<1e-7?Math.round(v*1000):null;
+const regions={chest:'chest',lats:'back',upper_back:'back',side_delts:'side_delts',
+    rear_delts:'rear_delts',biceps:'biceps',triceps:'triceps',quads:'quads',
+    hamstrings:'hamstrings',glutes:'glutes',calves:'calves',core:'core'};
+function regionalCredit(ex,region){
+    const family=ex.movementFamily,part=ex.legacyPart,sub=ex.legacySubregion;
+    if(region==='side_delts')return family==='lateral_raise'||sub==='side_delts'?1:0;
+    if(region==='rear_delts')return family==='rear_delt'||sub==='rear_delts'?1:0;
+    if(region==='lats'){
+        if(part==='upper_back')return .4;
+        if(part==='lats'||family==='vertical_pull'||family==='shoulder_extension')return 1;
+        return family==='horizontal_pull'?.4:0;
+    }
+    if(region==='upper_back'){
+        if(part==='lats')return family==='shoulder_extension'?0:.4;
+        if(part==='upper_back'||family==='horizontal_pull')return 1;
+        return family==='vertical_pull'?.4:0;
+    }
+    return ex.muscles[regions[region]]?.credit??0;
+}
+function contribution(ex,target){
+    const [kind,name,...extra]=target.split('.');
+    if(extra.length||!name)return null;
+    if(kind==='region')return Object.hasOwn(regions,name)?milli(regionalCredit(ex,name)):null;
+    const credit=milli(ex.muscles[name]?.credit??0);
+    if(credit===null)return null;
+    if(kind==='fractional')return credit;
+    if(kind==='direct')return credit===1000?1000:0;
+    return null;
+}
+function eligible(ex,equipment,allowBodyweight,excluded){
+    if(excluded.has(ex.id)||!ex.flags||typeof ex.flags.barbell!=='boolean'||
+        typeof ex.flags.bodyweight!=='boolean'||!array(ex.equipment))return false;
+    if((ex.flags.bodyweight||ex.equipment.includes('bodyweight'))&&!allowBodyweight)return false;
+    const alternatives=ex.equipmentAlternatives??[];
+    if(!array(alternatives))return false;
+    return [ex.equipment,...alternatives].some(setup=>array(setup)&&setup.every(item=>
+        item==='bodyweight'?allowBodyweight:equipment.has(item)));
+}
+const refused=(reason,detail)=>({status:'invalid_request',reason,detail,contract:null});
+export function catalogWeekContract(input){
+    if(!input||!array(input.catalog)||!array(input.days)||!array(input.targets)||
+        !array(input.visits)||!array(input.equipment)||!array(input.excludedExerciseIds)||
+        typeof input.allowBodyweight!=='boolean'||
+        input.catalog.some(ex=>!ex||!key(ex.id)||!ex.muscles||typeof ex.muscles!=='object')||
+        input.days.some(d=>!d||!key(d.id)||(d.equipmentOverride!==undefined&&!array(d.equipmentOverride)))||
+        input.targets.some(t=>!t||!key(t.id))||
+        input.visits.some(v=>!v||!key(v.id)||!key(v.exerciseId)||!key(v.dayId)))
+        return refused('INVALID_CATALOG_CONTRACT',null);
+    const catalog=new Map(input.catalog.map(ex=>[ex.id,ex]));
+    const days=new Map(input.days.map(d=>[d.id,d]));
+    if(catalog.size!==input.catalog.length||days.size!==input.days.length||
+        new Set(input.visits.map(v=>v.id)).size!==input.visits.length)
+        return refused('DUPLICATE_IDENTITY',null);
+    const excluded=new Set(input.excludedExerciseIds),options=[],omitted=[];
+    for(const v of input.visits){
+        const ex=catalog.get(v.exerciseId),day=days.get(v.dayId);
+        if(!ex||!day)return refused('UNKNOWN_EXERCISE_OR_DAY',v.id);
+        if(!Number.isSafeInteger(v.requiredSets)||v.requiredSets<0)
+            return refused('INVALID_REQUIRED_SETS',v.id);
+        if(!eligible(ex,new Set(day.equipmentOverride??input.equipment),
+            input.allowBodyweight,excluded)){
+            if(v.requiredSets>0)return refused('REQUIRED_EXERCISE_UNAVAILABLE',v.id);
+            omitted.push({id:v.id,reason:'INELIGIBLE'});
+            continue;
+        }
+        const entries=[];
+        for(const t of input.targets){
+            const amount=contribution(ex,t.id);
+            if(amount===null)return refused('INVALID_CATALOG_CREDIT',v.id+':'+t.id);
+            if(amount)entries.push([t.id,amount]);
+        }
+        options.push({id:v.id,exerciseId:ex.id,dayId:day.id,barbell:ex.flags.barbell,
+            requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
+            maximumSets:v.maximumSets,setupSeconds:v.setupSeconds,
+            activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
+            credits:Object.fromEntries(entries)});
+    }
+    if(!options.length)return refused('NO_ELIGIBLE_OPTIONS',null);
+    return {status:'ready_for_construction',omitted,contract:{
+        days:input.days.map(({id,maximumSeconds,overheadSeconds,maxVisits,maxBarbellVisits})=>
+            ({id,maximumSeconds,overheadSeconds,maxVisits,maxBarbellVisits})),
+        targets:input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),
+        options
+    }};
+}

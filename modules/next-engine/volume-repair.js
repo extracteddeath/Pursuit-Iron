@@ -1213,6 +1213,7 @@ export function finalizeGeneratedShellVolume(program, legacyExercises = [], opti
 export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
     let current = finalizeGeneratedShellVolume(program, legacyExercises, {restoreRoundedAnchors:true,restoreRoundedProductiveAccessories:true});
     const context = snapshotContext(current, legacyExercises);
+    const initiallyFinalized = current;
     const before = auditShellVolume(current, legacyExercises);
     const strengthFingerprint = view => JSON.stringify(view.sessions.flatMap(s=>s.exercises.filter(e=>STRENGTH.has(e.role))
         .map(e=>[s.id,e.exerciseId,e.role,e.sets,e.prescription.reps,e.prescription.rir,e.prescription.restSeconds,e.progressionStyle])));
@@ -1233,7 +1234,10 @@ export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
     }
     const paired=consolidateGeneratedAccessoryPairs(current,legacyExercises,{strengthDirectOnly:true});
     if(paired.changes.length)current=attachRegionalDose(paired.program,legacyExercises,[...(current.nextEngine.regionalDose?.changes??[]),...paired.changes]);
-    const final=auditShellVolume(current,legacyExercises);
+    // All accepted repair/pair operations return a new candidate. If none
+    // was accepted, reuse the already captured executable weeks. The full
+    // engine audit below still runs independently for every saved week.
+    const final=current===initiallyFinalized?before:auditShellVolume(current,legacyExercises);
     if(final.missing)throw new NextShellAdapterError('NEXT_GENERATED_WEEK_MISSING','The generated program has incomplete saved work-week prescriptions.');
     for(const [i,w] of final.weeks.entries()) {
         const audit=auditWeek(current,w);

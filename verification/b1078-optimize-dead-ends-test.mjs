@@ -437,9 +437,12 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
 
     const unpaired=generateNextCycleForShell({...cycleOptions,seed:7012,config:{...cfg,noSupersets:true},
         makeId:ids('focused-unpaired-10-5-3')});
-    const stage=(source,predecessor,cycle,retainedExerciseKeys=[])=>{
-        const candidate=generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:predecessor,
-            legacyExercises:EXERCISES,seed:source.seed,makeId:ids('peak-'+source.id),retainedExerciseKeys}).program;
+    const stage=(source,predecessor,cycle,retainedExerciseKeys=[],diagnosticLabel=null)=>{
+        const result=generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:predecessor,
+            legacyExercises:EXERCISES,seed:source.seed,makeId:ids('peak-'+source.id),retainedExerciseKeys,
+            includeReviewDiagnostics:!!diagnosticLabel});
+        const candidate=result.program;
+        if(diagnosticLabel)console.log('FOCUSED_TAPER_FINALISTS '+JSON.stringify({session:diagnosticLabel,predecessorExit:weekSets(predecessor,predecessor.config.weeks),review:result.reviewDiagnostics,repair:candidate.nextEngine.forecastPeakTaperRepair??[]}));
         const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle,futurePreview:true};
         const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],
             issuance,legacyExercises:EXERCISES,retainedExerciseKeys});
@@ -460,8 +463,9 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         const {cycle,blocks:[entry,strength,peak]}=generateNextCycleForShell({...cycleOptions,seed:7010,
             config:{...cfg,session},makeId:ids('triceps-peak-'+session)});
         const predecessor=stage(strength,entry,cycle).staged;
-        const {candidate,staged}=stage(peak,predecessor,cycle);
+        const {candidate,staged}=stage(peak,predecessor,cycle,[],session);
         const final=readWeek(staged,3);
+        console.log('FOCUSED_TAPER_ACTUAL '+JSON.stringify({session,expectedSets,predecessorExit:weekSets(predecessor,predecessor.config.weeks),weeklySets:[1,2,3].map(w=>weekSets(staged,w)),finalLedger:final.muscleLedger,finalRows:final.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,rows:d.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role,pair:e.supersetGroup??null}))}))}));
         const triceps=final.sessions.flatMap(day=>day.exercises.filter(e=>
             (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1));
         assert.deepEqual(triceps.map(e=>e.sets),[3],'Consolidate the final-week pressdown into the existing extension');

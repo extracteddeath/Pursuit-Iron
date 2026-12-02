@@ -36,6 +36,7 @@ export function issueWorkout(input){
     }
     return ok({schemaVersion:1,workoutId:input.workoutId,planRevision:input.planRevision,
         issuedAt:input.issuedAt,lastEventAt:input.issuedAt,revision:0,status:'active',
+        issuance:structuredClone(input),
         rows,timer:null,events:[],finishedAt:null},'ISSUED');
 }
 export function restRemainingSeconds(state,now){
@@ -108,7 +109,6 @@ export function workoutReceipts(state){
     }
     const receipts=[];
     for(const group of grouped.values()){
-        if(!group.some(r=>r.status==='performed'))continue;
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
             receiptId:JSON.stringify([state.workoutId,group[0].identity.slotId]),
             workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
@@ -117,4 +117,21 @@ export function workoutReceipts(state){
                 load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir}:{position:r.position,status:'skipped'})});
     }
     return {status:'receipts_ready',receipts};
+}
+
+// Rebuild from issuance and ordered events, rather than trusting saved
+// timer/actual/target summaries. Persisted snapshots are never authority.
+export function restoreWorkout(snapshot){
+    if(!snapshot||!Array.isArray(snapshot.events)||snapshot.events.length>5000)
+        return refuse('INVALID_RESTORED_SESSION');
+    let result=issueWorkout(snapshot.issuance);
+    if(result.status!=='session_ready')return result;
+    for(const event of snapshot.events){
+        result=reduceWorkout(result.state,event);
+        if(result.status!=='session_ready'||result.reason==='ALREADY_APPLIED')
+            return refuse('RESTORED_EVENT_REPLAY_FAILED');
+    }
+    if(result.state.workoutId!==snapshot.workoutId||result.state.revision!==snapshot.revision)
+        return refuse('RESTORED_REVISION_MISMATCH');
+    return ok(result.state,'REPLAYED');
 }

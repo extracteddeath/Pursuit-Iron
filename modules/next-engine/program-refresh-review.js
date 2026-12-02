@@ -796,7 +796,7 @@ export function reviewCompatibleProgramOptimization(input){
         return {refresh,staged,layoutConstrained:false};
     }catch(error){
         if(error?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
-            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|removes a selected exercise|preserve all exercise identities|forecast excessively contracts established/i.test(error.message))throw error;
+            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|removes a selected exercise|preserve all exercise identities|forecast excessively contracts established|optimization excessively contracts established/i.test(error.message))throw error;
         const {source,candidate,firstWeek,issuance,legacyExercises}=input;
         assertCompatibleRefreshRequest(source,candidate);
         assertRefreshBoundary(source,firstWeek,input.history,issuance);
@@ -804,7 +804,13 @@ export function reviewCompatibleProgramOptimization(input){
         const hybrid={...clone(source),id:candidate.id,engineSourceVersion:candidate.engineSourceVersion,
             nextEngine:{...clone(source.nextEngine),request:clone(candidate.nextEngine.request)}};
         let matched=0;
-        const changedFields=['sets','reps','rir','rest','progressionStyle','tech','effortProfile'];
+        // An ordinary same-phase hypertrophy optimization must not turn a
+        // high-volume saved plan into a lower-volume template merely because
+        // the regenerated roster fits. In a layout-constrained review keep
+        // the established set dose and audit any compatible target updates.
+        const preserveHypertrophyDose=source.nextEngine.program.phase==='hypertrophy_accumulation' &&
+            source.nextEngine.request.preferences?.volumeApproach!=='minimalist';
+        const changedFields=[...(preserveHypertrophyDose?[]:['sets']),'reps','rir','rest','progressionStyle','tech','effortProfile'];
         for(let week=firstWeek;week<=lastWorkWeek(source);week++){
             const proposed=cellsByIdentity(reviewWeek(candidate,week,legacyExercises));
             for(const row of cellsByIdentity(reviewWeek(source,week,legacyExercises)).values()){
@@ -832,6 +838,20 @@ export function reviewCompatibleProgramOptimization(input){
 // Refreshing an unissued strength or peak forecast is a same-phase
 // optimization, not a second phase transition or another taper. Compare
 // each actual work week against the prior executable forecast.
+// A same-phase upgrade is not a new request for less training. These
+// conservative regression limits are review guards, not universal scientific
+// MEV/MRV prescriptions. Explicit volume/capacity changes must use the
+// separate settings review rather than silently masquerade as Optimize.
+export function hypertrophyOptimizationContinuityReason(before,after){
+    if(before.sets>=16&&after.sets<Math.ceil(before.sets*.85))
+        return 'The proposed optimization excessively contracts established weekly working sets. Keep the saved volume or review a lower-volume setting separately.';
+    for(const [region,dose] of Object.entries(before.regions??{})){
+        if(dose>=6&&(after.regions?.[region]??0)+.001<dose*.75)
+            return 'The proposed optimization excessively contracts established '+region+' regional volume. Keep the saved dose or explicitly review a reduction.';
+    }
+    return '';
+}
+
 export function forecastOptimizationContinuityReason(phase,before,after){
     if(!['strength_accumulation','peak'].includes(phase))return '';
     for(const session of before.sessions){
@@ -888,6 +908,11 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
     const weeks = [];
     for (let week = firstWeek; week <= lastWorkWeek(source); week++) {
         const review = compareProgramRefresh({source, candidate:protectedCandidate, sourceWeek:week, candidateWeek:week, legacyExercises});
+        if(source.nextEngine.program.phase==='hypertrophy_accumulation'&&
+            request.preferences.volumeApproach!=='minimalist'){
+            const continuity=hypertrophyOptimizationContinuityReason(review.before,review.after);
+            if(continuity)refuse(continuity);
+        }
         if(issuance.futurePreview===true){
             const continuity=forecastOptimizationContinuityReason(source.nextEngine.program.phase,review.before,review.after);
             if(continuity)refuse(continuity);

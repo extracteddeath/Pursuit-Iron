@@ -873,8 +873,9 @@ function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacy
     if (cliff)
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
             `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`);
+    const prescriptions=createMusclePrescriptions(normalized,next.phase);
     const carryovers = realized.weeks.map(week=>({week:week.week,...scoreRegionalCarryover(preceding.regions, week.regionalSets,
-        normalized.goal.musclePriorities, createMusclePrescriptions(normalized, next.phase))}));
+        normalized.goal.musclePriorities, prescriptions)}));
     const carryover = carryovers.reduce((a,b)=>b.percent<a.percent?b:a);
     const weakestFocused = Math.min(...carryovers.map(c=>c.weakestFocusedPercent));
     const weakestSupporting = Math.min(...carryovers.map(c=>c.weakestSupportingPercent));
@@ -884,7 +885,6 @@ function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacy
     // real predecessor work and the phase ceiling. This is a ranking signal,
     // never a required set target. Recovery-limited and minimalist athletes
     // must not be pressured toward the ordinary high-volume preference.
-    const prescriptions=createMusclePrescriptions(normalized,next.phase);
     const preserveProductiveDose=normalized.preferences.volumeApproach!=='minimalist'&&
         (normalized.preferences.responseCapacityScale??1)>=.9;
     const continuityTargets=Object.fromEntries(PUBLIC_MEV_REGIONS.map(region=>{

@@ -1,6 +1,7 @@
 import {constructWeek} from './construct-week.mjs';
 import {catalogWeekContract} from './catalog-contract.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
+import {selectWeekTechniques} from './automatic-techniques.mjs';
 
 // Candidate cycle review, not issuance. Each week gets its explicit policy
 // BEFORE construction; no post-projection multiplier or repair pass. A
@@ -107,7 +108,13 @@ export function constructCycle(input){
                 return fail('WEEK_CONTINUITY_BOUND',{...where,sets,predecessor,
                     minimumRatio:policy.minimumPreviousSetRatioPermille,
                     maximumRatio:policy.maximumPreviousSetRatioPermille},completed);
-            const realized=realizePrescriptionRows(policy,block.phase,index+1,block.weeks.length,
+            const enhancements=policy.automaticTechniques===undefined||policy.automaticTechniques===false?
+                {status:'ready',policy,audit:result.proposal.audit,evidence:{reason:'DISABLED',added:[],rejected:[]}}:
+                selectWeekTechniques({policy,contract,rows:result.proposal.rows,catalog:input.catalog,
+                    phase:block.phase,week:index+1,weeks:block.weeks.length});
+            if(enhancements.status!=='ready'||enhancements.audit.status!=='pass')
+                return fail('AUTOMATIC_TECHNIQUES_REFUSED',{...where,enhancements},completed);
+            const realized=realizePrescriptionRows(enhancements.policy,block.phase,index+1,block.weeks.length,
                 result.proposal.rows,input.catalog);
             if(realized.status==='unresolved')
                 return fail('PRESCRIPTION_REALIZATION_REFUSED',{...where,realized},completed);
@@ -121,10 +128,11 @@ export function constructCycle(input){
                 }).map(o=>o.id)
             };
             completed.push({...where,phase:block.phase,rows:result.proposal.rows,rosterChanges,
-                audit:result.proposal.audit,evidence:result.evidence,doseContinuity:continuity,
+                audit:enhancements.audit,evidence:result.evidence,doseContinuity:continuity,
+                techniqueEvidence:enhancements.evidence,
                 prescriptionStatus:realized.status,sessions:realized.sessions});
             predecessor=sets;
-            previousLedger=new Map(result.proposal.audit.ledgers.map(t=>[t.id,t.actual]));
+            previousLedger=new Map(enhancements.audit.ledgers.map(t=>[t.id,t.actual]));
             previousDayOrder=thisOrder;
             previousVisits=selected;
         }

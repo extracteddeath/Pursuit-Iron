@@ -3,7 +3,7 @@ import { progressionInstruction } from './progression-style.js';
 import { hasExplicitWeekRoster, shellDayForWeek, shellSupersetLinked, getNextShellCell, nextExerciseIdForShellExercise, resolveNextShellExerciseId, resolveLegacyExercise, shellPrescriptionFieldOwner, NextShellAdapterError } from './shell-projection.js';
 import { advancedTechniqueFromCell } from './workout-runtime.js';
 import { normalizeRequest, createMusclePrescriptions, focusedDirectWorkPolicyApplies, strengthContinuityDose } from './prescription.js';
-import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicRegionMinimum, publicMevInternalSafetyCeiling, publicRegionContribution, publicMevLedger, strengthRegionalCarryoverTarget } from './public-mev.js';
+import { PUBLIC_MEV_REGIONS, PUBLIC_REGION_MUSCLE, publicMevInternalSafetyCeiling, publicRegionContribution, publicMevLedger } from './public-mev.js';
 import { createTrainingSetEvents } from './events.js';
 import { deriveMuscleLedger } from './ledgers.js';
 import { deriveArmCoverage } from './arm-coverage.js';
@@ -20,14 +20,14 @@ import { INTENT_MUSCLES } from './topology.js';
 import { makePlanned } from './realizer-prescriptions.js';
 import { primaryMuscle, floorSpilloverAllowed } from './realizer-ranking.js';
 import { requestedSoftMinimumForDay } from './capacity-policy.js';
+import { createRegionalDoseTargets, createStrengthConstructionContract, strengthEntryMinimumSets } from './strength-construction-contract.js';
+export { strengthEntryMinimumSets } from './strength-construction-contract.js';
 
 const EPS = .001;
 const STRENGTH = new Set(['primary_strength', 'secondary_strength', 'strength_support']);
 // Repair may reduce an existing over-cap slot, but must not create a new over-cap dose.
 const repairSetCap = (request, exercise) => Math.min(request.preferences.volumeApproach === 'minimalist' ? 3 : 5,
     Number.isFinite(exercise?.workingSetCap) ? exercise.workingSetCap : Infinity);
-const LABELS = { upper_back: 'Upper back', lats: 'Lats', side_delts: 'Side delts', rear_delts: 'Rear delts', core: 'Core' };
-const label = id => LABELS[id] || id.charAt(0).toUpperCase() + id.slice(1).replaceAll('_', ' ');
 const fmt = n => Number(n.toFixed(1)).toString();
 const workWeeks = p => Math.max(1, Number(p.config?.weeks ?? p.weeks) || 4);
 const phaseOf = p => p.nextEngine.program.phase;
@@ -204,16 +204,7 @@ export function projectSingleSetCountChange(current,week,legacyExercises,dayId,s
 // Normal floors come from the same experience/phase/priority/capacity prescriptions as the
 // allocator and arbiter. The explicit 5-day accumulation contract retains its public region MEVs.
 export function shellVolumeTargets(program, normalizedRequest = null) {
-    const request = normalizedRequest ?? requestOf(program), phase = phaseOf(program);
-    const prescriptions = createMusclePrescriptions(request, phase);
-    return PUBLIC_MEV_REGIONS.map(region => {
-        const p = prescriptions.find(p => p.muscle === PUBLIC_REGION_MUSCLE[region]);
-        const splitBack = p.muscle === 'back' ? .5 : 1;
-        const mev = publicRegionMinimum(request, phase, region, p);
-        const mav = Math.max(mev, p.preferred * splitBack);
-        const mrv = Math.max(mav, publicMevInternalSafetyCeiling(request, phase, p.muscle, p.upper) * 1.2);
-        return { part: region === 'core' ? 'abs' : region, region, muscle: p.muscle, label: label(region), mev, mav, mrv, priority: p.priority };
-    });
+    return createRegionalDoseTargets(normalizedRequest??requestOf(program),phaseOf(program));
 }
 
 export function shellDayMuscleBreakdown(program, day, week, legacyExercises = []) {
@@ -932,18 +923,6 @@ export function rebalanceFocusedStrengthEntry(previous, program, legacyExercises
 // already-large hypertrophy week may reduce fatigue, but never silently lose
 // half its working sets. Return a typed refusal when the approved session
 // duration/equipment constraints cannot safely support this continuity.
-export function strengthEntryMinimumSets(previousSets, request = null) {
-    if (!Number.isFinite(previousSets) || previousSets < 16) return 0;
-    if (previousSets >= 130 && request?.schedule?.days?.length >= 5 &&
-        request.schedule.days.every(day => day.maxMinutes >= 60) &&
-        request.preferences?.volumeApproach !== 'minimalist' &&
-        (request.preferences?.responseCapacityScale ?? 1) >= .9)
-        return Math.ceil(previousSets * (request.schedule.days.every(day => day.maxMinutes >= 90) ? .60 : .55));
-    // Monotone envelope of the prior thresholds. This is a review floor,
-    // not authority to add nonproductive sets or override recovery/time caps.
-    return previousSets < 68 ? Math.ceil(previousSets * .7)
-        : Math.max(Math.ceil(67 * .7), Math.ceil(previousSets * .5));
-}
 // Preserve executable strength-week continuity using spare accessory capacity.
 // Only engine-owned cells are eligible. Each single-set addition must preserve
 // regional/muscle ceilings, session time and the complete engine audit vector.
@@ -954,34 +933,11 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
     if (!prior || prior.missing) return program;
     const count = view => view.sessions.reduce((n, s) => n + s.exercises.reduce((m, e) => m + e.sets, 0), 0);
     const context = snapshotContext(program, legacyExercises);
-    const previousSets = count(prior), floor = strengthEntryMinimumSets(previousSets, context.request);
-    const largeCarryover = floor > strengthEntryMinimumSets(previousSets);
-    if (!floor) return program;
-    const carryoverTarget = context.request.preferences.volumeApproach !== 'minimalist'
-        && (context.request.preferences.responseCapacityScale ?? 1) >= .9
-        ? Math.max(floor, Math.ceil(previousSets * .7)) : floor;
-    const targets = shellVolumeTargets(program, context.request);
-    const wantedMinutes = day => requestedSoftMinimumForDay(context.request, program.nextEngine.baseRequest, day);
-    // Legacy authored exits supply the real roster and regional ledger, but
-    // may predate internal muscle snapshots. Derive missing evidence from
-    // that same roster rather than treating prior productive dose as zero.
-    const priorMuscleLedger = prior.muscleLedger ?? deriveMuscleLedger(createTrainingSetEvents(prior.sessions, context.request.customExercises));
-    const prescriptions = createMusclePrescriptions(context.request, 'strength_accumulation').map(p => ({...p,
-        ...strengthContinuityDose(p, priorMuscleLedger[p.muscle], context.request.preferences)}));
-    const continuityRegionTargets = Object.fromEntries(targets.map(t=>{
-        const p=prescriptions.find(p=>p.muscle===t.muscle);
-        const ordinary=strengthRegionalCarryoverTarget(t.region,prior.regions[t.region],p,t.priority);
-        // Large established rosters need independent width/thickness targets.
-        // Keep each within its share of the existing combined muscle ceiling.
-        const established=largeCarryover&&t.muscle==='back'&&p.priority!=='maintenance'&&
-            (context.request.preferences.athleteResponse?.muscles?.back?.doseScale??1)>=1
-            ? Math.min((prior.regions[t.region]??0)*.5,p.upper*.5):0;
-        return [t.region,Math.max(ordinary,established)];
-    }));
-    const regionTargets = Object.fromEntries(targets.map(t=>{
-        const p=prescriptions.find(p=>p.muscle===t.muscle);
-        return [t.region, Math.max(t.mav, continuityRegionTargets[t.region], Math.min((prior.regions[t.region]??0)*.65, (p?.target??0)*(t.muscle==='back'?.5:1)))];
-    }));
+    const contract=createStrengthConstructionContract(context.request,prior,program.nextEngine.baseRequest);
+    if(!contract||!contract.floor)return program;
+    const {previousSets,floor,largeCarryover,carryoverTarget,targets,priorMuscleLedger,prescriptions,
+        continuityRegionTargets,regionTargets,softMinutes}=contract;
+    const wantedMinutes=day=>softMinutes[day]??requestedSoftMinimumForDay(context.request,program.nextEngine.baseRequest,day);
     const evaluateAudit=createProgramAuditor(context.request,'strength_accumulation');
     const focusedPrescriptions=prescriptions.filter(p=>['high','specialization','primary'].includes(p.priority));
     const internalCeilings=Object.fromEntries(prescriptions.map(p=>[p.muscle,publicMevInternalSafetyCeiling(context.request,'strength_accumulation',p.muscle,p.upper)*1.2]));

@@ -174,6 +174,7 @@ object CoachReviewedWholeCycleDomain {
             }
             var refusal:String?=null
             val blocks=mutableListOf<CustomTrainingBlock>()
+            val weekOverrides=linkedMapOf<String,List<CustomWeekSlotOverride>>()
             val policies=linkedMapOf<TrainingPhase,AuthoredGoalProgramPolicy>()
             var expectedTiming:Map<Int,Int>?=null
             var expectedSplit:CustomSplitIdentity?=null
@@ -211,13 +212,24 @@ object CoachReviewedWholeCycleDomain {
                 }
                 policies[phase]=policy
                 val block=original.cycle.blocks.single()
+                val phaseBlockId="phase_"+phase.name.lowercase()
+                // The starter owns its actual authored weekly prescriptions.
+                // Rename the block key, never flatten a reviewed peak taper
+                // or rebase its stable slots/relative week numbers.
+                if(original.cycle.weekOverrides.keys.any{it!=block.blockId}) {
+                    refusal="The ${phase.name.lowercase()} starter contains weekly prescriptions for an unrelated block."
+                    break
+                }
+                original.cycle.weekOverrides[block.blockId]?.let { edits ->
+                    weekOverrides[phaseBlockId]=Collections.unmodifiableList(edits.toList())
+                }
                 if(expectedSplit!=null && expectedSplit!=block.split) {
                     refusal="The phase starters disagree about the weekly split order."
                     break
                 }
                 expectedSplit=block.split
                 blocks+=block.copy(
-                    blockId="phase_"+phase.name.lowercase(),
+                    blockId=phaseBlockId,
                     label=phase.name.lowercase().replaceFirstChar {it.uppercase()},
                     weeks=weeks,
                     purpose=CustomBlockPurpose.TRAINING)
@@ -231,6 +243,7 @@ object CoachReviewedWholeCycleDomain {
                 val proposed=CustomTrainingCycle(
                     request.cycleId,1,athlete.athleteProfileId,athlete.goal,
                     request.title,Collections.unmodifiableList(blocks.toList()),
+                    weekOverrides=Collections.unmodifiableMap(weekOverrides),
                     authorNote="Provisional audited phase templates. Block durations are reviewable coaching conventions, not proven optimal; no progression or test performance was inferred.")
                 val coaching=CustomCoachAuditInputs(
                     policiesByPhase=Collections.unmodifiableMap(policies),

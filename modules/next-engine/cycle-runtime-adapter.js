@@ -820,6 +820,14 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
     attachBlockContext(shell, next, request, baseRequest, { phase: next.phase, weeks: spec.weeks, label: spec.label });
     const finished = finalizeCycleBlockVolume(shell, legacyExercises, candidate.rosterReviewed === true, previousShell, priorSnapshot);
     if(candidate.rosterReviewed===true)assertRebuildableCycleWeeks(finished,legacyExercises);
+    return scoreFinalizedStrengthCandidate(finished, previousShell, config, legacyExercises, priorSnapshot, quality);
+}
+
+// Score exactly the executable candidate that is eligible for persistence.
+// Forecast review and fresh cycle selection must not invent separate scoring
+// formulas or materialize a second, potentially different set prescription.
+function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacyExercises, priorSnapshot, quality) {
+    const {program:next, request} = finished.nextEngine;
     const realized = describeRealizedCycleQuality(finished, legacyExercises, quality);
     if (!realized?.weeks?.length || realized.weeks.some(w => w.overCapacityDays.length))
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_CAPACITY',
@@ -889,6 +897,18 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
         executableUnderfilledSlots:worstUnderfill,
         firstWeekSets: first.weeklySets, lastWeekSets: last.weeklySets };
 }
+// The reference is the best initial lawful candidate when it survived
+// realization. Optional improvements cannot sacrifice its prioritized lift
+// exposures. Stable ordering resolves exact score ties.
+export function selectRealizedStrengthCandidate(evaluated, reference, priorityLifts) {
+    if (!evaluated.length) return null;
+    const eligible = reference ? evaluated.filter(item => priorityLifts.every(lift =>
+        item.realized.executableLiftFrequencies[lift] >= reference.realized.executableLiftFrequencies[lift])) : evaluated;
+    let best = eligible[0];
+    for (const item of eligible.slice(1))
+        if (item.realized.score > best.realized.score + .0001) best = item;
+    return best;
+}
 function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realizedContext = null) {
     const candidates = cycleSplitCandidates(spec, config, enabled);
     let winner = null, firstError = null, passing = 0;
@@ -951,12 +971,7 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
         const priorityLifts = Object.entries(normalizeRequest(baseWinner.request).goal.liftPriorities)
             .filter(([, priority]) => ['primary','specialization','high'].includes(priority))
             .map(([lift]) => lift);
-        const eligible = baseRealized ? evaluated.filter(item => priorityLifts.every(lift =>
-            item.realized.executableLiftFrequencies[lift]
-                >= baseRealized.realized.executableLiftFrequencies[lift])) : evaluated;
-        let best = eligible[0];
-        for (const item of eligible.slice(1))
-            if (item.realized.score > best.realized.score + .0001) best = item;
+        const best = selectRealizedStrengthCandidate(evaluated, baseRealized, priorityLifts);
         // Selection above deliberately uses the original ranked score and
         // the audited executable finalist. Report base metrics for the actual
         // reviewed roster, not the now-obsolete pre-repair candidate.

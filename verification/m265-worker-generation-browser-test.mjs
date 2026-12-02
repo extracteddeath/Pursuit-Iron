@@ -129,21 +129,28 @@ try {
         assert.deepEqual(await page.evaluate(() => window.__m265.jobs.map(j => j.operation)), ['program', 'program', 'program']);
         await context.close();
     }
-    // Saved-plan settings wait for the worker and retain identity and completed history.
-    {
-        const { page, context } = await open(storeFor([program], [], completedHistory(program)), 390);
-        await plan(page); const beforeHistory = (await readStore(page)).history;
+    // Saved-plan settings can rebuild an unissued program. The same edit
+    // cannot remove a week with completed workouts.
+    for (const history of [[], completedHistory(program)]) {
+        const { page, context } = await open(storeFor([program], [], history), 390);
+        await plan(page); const before = await readStore(page);
         await page.click('.wpb-plan-open-program'); await page.waitForSelector('.wpb-program');
         await page.click('button[aria-label="Program settings"]');
         await page.waitForSelector('input[aria-label="Block length in weeks"]');
         await page.click('button[aria-label="Decrease block length"]');
         await page.click('button[aria-label="Save program settings"]');
         await page.waitForSelector('[data-generation-busy]'); await done(page);
-        await page.waitForSelector('[data-program-review]'); await page.click('[data-apply-program-review]');
-        await page.waitForFunction(id => JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p => p.id === id)?.config.weeks === 5, {}, program.id);
+        if (history.length) {
+            await page.waitForFunction(() => /would (rewrite|remove) an issued workout/.test(document.body.innerText));
+            assert.equal(await page.$('[data-program-review]'), null);
+            assert.deepEqual((await readStore(page)).saved, before.saved);
+        } else {
+            await page.waitForSelector('[data-program-review]'); await page.click('[data-apply-program-review]');
+            await page.waitForFunction(id => JSON.parse(localStorage.getItem('wpb:v1')).saved.find(p => p.id === id)?.config.weeks === 5, {}, program.id);
+        }
         const current = await readStore(page);
         assert.equal(current.saved.length, 1); assert.equal(current.pinnedId, program.id);
-        assert.deepEqual(current.history, beforeHistory);
+        assert.deepEqual(current.history, before.history);
         assert.deepEqual(await page.evaluate(() => window.__m265.jobs.map(j => j.operation)), ['program']);
         await context.close();
     }

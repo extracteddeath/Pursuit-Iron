@@ -142,6 +142,32 @@ const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 const executableDay = ({label,...day}) => day;
 const executableWeek = ({sessions,...week}) => ({...week,sessions:sessions.map(executableDay)});
 
+// A generic generated replacement has no issued-week routing of its own.
+// Compare the actual saved sessions before allowing it to keep the same ID.
+export function assertGeneratedRevisionPreservesIssuedTraining(source, candidate, history, legacyExercises) {
+    if (source.engineSource !== 'pursuit-next') return;
+    const issued = new Map();
+    for (const row of history) {
+        if (row.programId !== source.id) continue;
+        const ids = issued.get(row.weekIndex) ?? new Set();
+        ids.add(row.dayId);
+        issued.set(row.weekIndex, ids);
+    }
+    for (const [week, ids] of issued) {
+        if (week > totalWeeks(candidate))
+            refuse('This change would remove an issued workout. Use Optimize to review the remaining workouts.');
+        const before = reviewWeek(source, week, legacyExercises).sessions;
+        const after = reviewWeek(candidate, week, legacyExercises).sessions;
+        for (const id of ids) {
+            const prior = before.find(day => day.exercises.some(row => row.shellDayId === id));
+            const proposed = after.find(day => day.exercises.some(row => row.shellDayId === id));
+            if (!prior || !proposed || !same(executableDay(prior), executableDay(proposed)))
+                refuse('This change would rewrite an issued workout. Use Optimize to review the remaining workouts.');
+        }
+    }
+}
+
+
 // A version-only upgrade is meaningful even when all visible prescriptions match.
 // Do not equate an unavailable/failed stage or an unknown version with a no-op.
 // A whole-cycle optimization must not commit only a subset of the current
@@ -796,7 +822,7 @@ export function reviewCompatibleProgramOptimization(input){
         return {refresh,staged,layoutConstrained:false};
     }catch(error){
         if(error?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
-            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|removes a selected exercise|preserve all exercise identities|forecast excessively contracts established/i.test(error.message))throw error;
+            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|removes a selected exercise|preserve all exercise identities|forecast excessively contracts established|optimization excessively contracts established/i.test(error.message))throw error;
         const {source,candidate,firstWeek,issuance,legacyExercises}=input;
         assertCompatibleRefreshRequest(source,candidate);
         assertRefreshBoundary(source,firstWeek,input.history,issuance);
@@ -804,7 +830,13 @@ export function reviewCompatibleProgramOptimization(input){
         const hybrid={...clone(source),id:candidate.id,engineSourceVersion:candidate.engineSourceVersion,
             nextEngine:{...clone(source.nextEngine),request:clone(candidate.nextEngine.request)}};
         let matched=0;
-        const changedFields=['sets','reps','rir','rest','progressionStyle','tech','effortProfile'];
+        // Keep the saved set allocation when the proposed week loses
+        // established dose. Other compatible targets still need a full audit.
+        const preserveDose=/excessively contracts established/.test(error.message) ||
+            (['hypertrophy_accumulation','mixed_accumulation'].includes(source.nextEngine.program.phase) &&
+                source.nextEngine.request.preferences?.volumeApproach!=='minimalist');
+        const changedFields=[...(preserveDose?[]:['sets']),'reps','rir','rest','progressionStyle','tech','effortProfile'];
+        const restoreSets=[];
         for(let week=firstWeek;week<=lastWorkWeek(source);week++){
             const proposed=cellsByIdentity(reviewWeek(candidate,week,legacyExercises));
             for(const row of cellsByIdentity(reviewWeek(source,week,legacyExercises)).values()){
@@ -817,13 +849,25 @@ export function reviewCompatibleProgramOptimization(input){
                 for(const field of changedFields){
                     const owner=field==='effortProfile'?'rir':field;
                     if(row.userOwnedFields.includes(owner))continue;
+                    if(field==='sets')restoreSets.push({cell:to,sets:to.sets});
                     if(Object.prototype.hasOwnProperty.call(from,field))to[field]=clone(from[field]);
                     else delete to[field];
                 }
             }
         }
         if(!matched)refuse('The generated layout has no compatible prescriptions to optimize without changing protected day structure.');
-        const refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
+        let refresh;
+        try{
+            refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
+        }catch(hybridError){
+            if(preserveDose||hybridError?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
+                !/excessively contracts established/.test(hybridError.message))throw hybridError;
+            for(const {cell,sets} of restoreSets){
+                if(sets===undefined)delete cell.sets;
+                else cell.sets=sets;
+            }
+            refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
+        }
         const staged=stageRemainingRefreshRevision(refresh,input);
         return {refresh,staged,layoutConstrained:true};
     }
@@ -832,17 +876,36 @@ export function reviewCompatibleProgramOptimization(input){
 // Refreshing an unissued strength or peak forecast is a same-phase
 // optimization, not a second phase transition or another taper. Compare
 // each actual work week against the prior executable forecast.
+// A same-phase upgrade is not a new request for less training. These
+// conservative regression limits are review guards, not universal scientific
+// MEV/MRV prescriptions. Explicit volume/capacity changes must use the
+// separate settings review rather than silently masquerade as Optimize.
+export function hypertrophyOptimizationContinuityReason(before,after){
+    return optimizationVolumeContinuityReason(before,after,.85);
+}
+
+function optimizationVolumeContinuityReason(before,after,minimumFraction,regionalFraction=.75){
+    if(before.sets>=16&&after.sets<Math.ceil(before.sets*minimumFraction))
+        return 'The proposed optimization excessively contracts established weekly working sets. Keep the saved volume or review a lower-volume setting separately.';
+    for(const [region,dose] of Object.entries(before.regions??{})){
+        if(dose>=6&&(after.regions?.[region]??0)+.001<dose*regionalFraction)
+            return 'The proposed optimization excessively contracts established '+region+' regional volume. Keep the saved dose or explicitly review a reduction.';
+    }
+    return '';
+}
+
 export function forecastOptimizationContinuityReason(phase,before,after){
-    if(!['strength_accumulation','peak'].includes(phase))return '';
+    if(!['strength_accumulation','intensification','peak'].includes(phase))return '';
     for(const session of before.sessions){
         const next=after.sessions.find(d=>d.day===session.day);
         if(!next)return 'The proposed forecast loses a saved training day.';
         if(session.exercises.length>=4&&next.exercises.length<Math.ceil(session.exercises.length/2))
             return 'The proposed forecast excessively contracts established exercise coverage on '+session.label+'.';
     }
-    if(before.sets>=16&&after.sets<Math.ceil(before.sets*.7))
-        return 'The proposed forecast excessively contracts established weekly working sets.';
-    return '';
+    // Intensification and peak can redistribute accessory dose as lift
+    // specificity increases. Preserve meaningful coverage and allow the
+    // separate predecessor-aware taper checks to govern weekly totals.
+    return optimizationVolumeContinuityReason(before,after,.7,phase==='strength_accumulation'?.75:.5);
 }
 
 export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
@@ -886,12 +949,17 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         refuse('The saved copied forecast has invalid exercise retention evidence.');
     const selected=new Set([...retainedExerciseKeys,...inherited]), seen=new Set();
     const weeks = [];
+    const phase=source.nextEngine.program.phase;
+    const protectsAccumulationDose=request.preferences.volumeApproach!=='minimalist'&&
+        ['hypertrophy_accumulation','mixed_accumulation'].includes(phase);
     for (let week = firstWeek; week <= lastWorkWeek(source); week++) {
         const review = compareProgramRefresh({source, candidate:protectedCandidate, sourceWeek:week, candidateWeek:week, legacyExercises});
-        if(issuance.futurePreview===true){
-            const continuity=forecastOptimizationContinuityReason(source.nextEngine.program.phase,review.before,review.after);
-            if(continuity)refuse(continuity);
-        }
+        const continuity=protectsAccumulationDose
+            ? hypertrophyOptimizationContinuityReason(review.before,review.after)
+            : ['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase)
+                ? optimizationVolumeContinuityReason(review.before,review.after,.7)
+                : forecastOptimizationContinuityReason(phase,review.before,review.after);
+        if(continuity)refuse(continuity);
         const covered=protectedDayIds(issuance,week);
         for(const id of covered){
             const before=review.before.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
@@ -1148,6 +1216,12 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
             staged.nextWeekPrescriptions[key][week] = raw;
         }
     }
+    // Some saved blocks still carry the cycle entry's split preference.
+    // The audited, realized phase owns the topology for this revision.
+    const stagedPreferences=staged.nextEngine.request.preferences;
+    const savedSplit=staged.nextEngine.program.split.family;
+    if(stagedPreferences?.lockedSplit && stagedPreferences.lockedSplit!==savedSplit)
+        staged.nextEngine.request.preferences={...stagedPreferences,lockedSplit:savedSplit,preferredSplit:savedSplit};
     const request = normalizeRequest(staged.nextEngine.request);
     for (let week=review.firstWeek;week<=lastWorkWeek(source);week++) {
         const expected = reviewWeek(candidate,week,legacyExercises);

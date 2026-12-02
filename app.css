@@ -1867,12 +1867,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   }
 }
 
-/* M3 EXPRESSIVE R10 — DARK THEME COLOR EMPHASIS
-   Evidence: the user-provided Oct 10 Android Home screen puts equally vivid
-   hot-pink Start Workout and Create Program slabs on a nearly-black page.
-   M3 Expressive emphasizes one primary task, not two competing bright fills.
-   light-dark() follows the effective theme color-scheme (not OS preference),
-   so manually selected light themes keep their prior controls. */
+/* M3 EXPRESSIVE R10 — DARK THEME COLOR EMPHASIS */
 #root[data-pi-motion="expressive"] .wpb{
   --pi-m3e-on-dark-accent:var(--wpb-theme-text,#f7eff4);
   --pi-m3e-dark-action:color-mix(in srgb,var(--pi-m3e-primary) 52%,var(--wpb-theme-bg,#110c15));
@@ -1973,12 +1968,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   }
 }
 
-/* M3 EXPRESSIVE R12 — LIBRARY TO FULL-SCREEN DETAIL CONTINUITY
-   Detail already paints an opaque fullscreen backdrop; animate only the
-   visible title and exercise art relative to the row the user tapped.
-   No backdrop fade/ghosting, duplicate image, layout reflow or Back hit change.
-   CSS owns only the bounded presentation while ui-motion.js owns the source
-   geometry and the React detail screen owns content and dismissal. */
+/* M3 EXPRESSIVE R12 — LIBRARY TO FULL-SCREEN DETAIL CONTINUITY */
 #root[data-pi-motion="expressive"] .wpb .wpb-exercise-detail[data-pi-detail-linked="1"]
   .wpb-exercise-detail-header>div:last-child{
   animation:piR12DetailTitleArrival 315ms cubic-bezier(.18,.82,.2,1) both;
@@ -2008,11 +1998,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   }
 }
 
-/* M3 EXPRESSIVE R13 — HOME PRIMARY ACTION FINISHING PASS
-   R12's quiet dark tonal palette is preserved. The actual Start Workout
-   control gets a centered, legible play glyph, stable target dimensions and
-   responsive type without a decorative glow, gradient or duplicate action.
-   Keep data-pi-control spring corners authoritative while a finger presses. */
+/* M3 EXPRESSIVE R13 — HOME PRIMARY ACTION FINISHING PASS */
 #root[data-pi-motion="expressive"] .wpb-home .wpb-home-hero>.wpb-primary-action{
   display:flex!important;
   align-items:center!important;
@@ -2028,11 +2014,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   --pi-corner-2:24px;
   --pi-corner-3:24px;}
 
-/* M3 EXPRESSIVE R13 — HOME PRIMARY ACTION FINISHING PASS
-   R12's quiet dark tonal palette is preserved. The actual Start Workout
-   control gets a centered, legible play glyph, stable target dimensions and
-   responsive type without a decorative glow, gradient or duplicate action.
-   Keep data-pi-control spring corners authoritative while a finger presses. */
+/* M3 EXPRESSIVE R13 — HOME PRIMARY ACTION FINISHING PASS */
 #root[data-pi-motion="expressive"] .wpb-home .wpb-home-hero>.wpb-primary-action:not(:where(.wpb-gym-done)){
   font-size:16px!important;
   line-height:1.2!important;
@@ -2080,11 +2062,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   }
 }
 
-/* M3 EXPRESSIVE R14 — SOLID, CONNECTED HOME COMPOSE DOCK
-   The legacy Home bottom actions used an inline linear-gradient veil that
-   bled Strength Score content through behind the dock. Replace the rendered
-   paint with a fully opaque theme-native surface, keep the existing scroll
-   spacer, and preserve separate Create Program / Quick click targets. */
+/* M3 EXPRESSIVE R14 — SOLID, CONNECTED HOME COMPOSE DOCK */
 /* R15 regression correction: R14's "surface-container" variables use
    translucent 3% / 8% currentColor paints. "No gradient" is not the same
    as an opaque surface. Mix with the *live* theme background published by
@@ -6673,7 +6651,9 @@ background:var(--pi-color-card)!important;
 .wpb-plan-skipped{flex-shrink:0;font-size:11px;font-weight:700;letter-spacing:.03em;color:var(--pi-color-on-muted)}
 /* B1080: search across the app. */
 .wpb-global-search-field{display:flex;align-items:center;gap:var(--pi-space-2);min-height:56px;padding:0 var(--pi-space-4);border-radius:999px;background:var(--pi-color-control);color:var(--pi-color-on-muted)}
-.wpb-global-search-field input{flex:1;min-width:0;border:0;background:none;color:var(--wpb-theme-text);font:inherit;font-size:16px;outline:none}
+.wpb-global-search-field>svg{flex-shrink:0}
+#root .wpb .wpb-global-search-field>.wpb-ui-basic-field{flex:1 1 0;width:0;min-width:0;min-height:48px;padding:0;border:0;background:transparent;color:var(--wpb-theme-text);font:inherit;font-size:16px;outline:none;box-shadow:none}
+.wpb-global-search-field:focus-within{outline:2px solid var(--pi-color-active);outline-offset:2px}
 .wpb-global-search-status{margin:var(--pi-space-2) var(--pi-space-1);color:var(--pi-color-on-muted)}
 .wpb-global-search-group h3{margin:var(--pi-space-3) var(--pi-space-1) var(--pi-space-1);font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--pi-color-active)}
 .wpb-global-search-row{border-radius:16px}
@@ -7611,7 +7591,11 @@ background:var(--pi-color-card)!important;
 
 #root .wpb-cycle-actions{padding:10px 16px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--wpb-theme-border);background:var(--wpb-theme-bg);box-shadow:0 -1px 0 var(--section-rule);}
 #root .wpb-cycle-next-action{width:100%;font-size:.875rem;white-space:normal;overflow-wrap:anywhere;}
-#root .wpb-cycle-option-actions{display:grid;gap:10px;}
+#root .wpb-cycle-option-actions{display:grid;gap:10px;min-width:0;}
+#root .wpb .wpb-cycle-split-options{box-sizing:border-box;border:0;padding:0;margin:0;min-width:0;width:100%;max-width:none;}
+#root .wpb .wpb-cycle-split-options>legend{padding:0;margin-block:var(--pi-space-2);font-weight:var(--pi-weight-action);}
+#root .wpb .wpb-cycle-option-actions>.wpb-ui-action,#root .wpb .wpb-cycle-split-options .wpb-ui-action,#root .wpb .wpb-cycle-split-options .wpb-ui-choice{box-sizing:border-box;width:100%;min-height:48px;border-radius:999px;white-space:normal;}
+#root .wpb .wpb-cycle-split-options .wpb-ui-choice{justify-content:flex-start;text-align:left;}
 #root .wpb-cycle-list-card{box-sizing:border-box;min-width:0;max-width:100%;margin-bottom:var(--pi-space-3);padding:var(--pi-space-3);border:1px solid transparent;border-radius:var(--pi-shape-card);background:var(--pi-color-card);box-shadow:none;}
 #root .wpb-cycle-open{display:flex;gap:10px;align-items:center;width:100%;min-height:48px;padding:0;border:0;background:none;color:var(--wpb-theme-text);text-align:left;}
 #root .wpb-cycle-list-icon{flex-shrink:0;}
@@ -8330,8 +8314,8 @@ background:var(--pi-color-card)!important;
 .wpb-plan-glance-value{margin-top:3px;line-height:1.2;font-size:1.125rem;font-weight:650;color:var(--pi-color-on-control);}
 .wpb-plan-glance-tile[data-featured="true"] .wpb-plan-glance-value{color:var(--pi-m3e-primary,var(--wpb-theme-accent));}
 /* M274 — Program detail title, animated metadata and save status share the design roles. */
-.wpb-program-title-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--pi-space-2);min-width:0;}
-.wpb-program-name-column{flex:1 1 14em;min-width:0;}
+.wpb-program-title-row{display:flex;flex-wrap:nowrap;align-items:center;gap:var(--pi-space-2);min-width:0;}
+.wpb-program-name-column{flex:1 1 0;min-width:0;}
 .wpb-program-name{display:flex;align-items:center;gap:6px;max-width:100%;border:0;padding:0;background:none;color:var(--pi-color-on-control);cursor:pointer;}
 .wpb-program-name-text{min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left;font-size:var(--pi-type-heading);line-height:1.2;font-weight:var(--pi-weight-action);letter-spacing:-.028em;}
 /* Very large titles remain scrollable without taking the working form off screen. */
@@ -8341,7 +8325,7 @@ background:var(--pi-color-card)!important;
 .wpb-program-commit-copy p{margin:var(--pi-space-1) 0 0;color:var(--pi-color-on-muted);}
 .wpb-program-commit-actions{display:flex;flex-direction:column;gap:var(--pi-space-1);flex:1 1 7em;min-width:0;}
 .wpb .wpb-program-commit-actions>.wpb-ui-action{display:inline-flex;align-items:center;justify-content:center;gap:var(--pi-space-2);min-width:0;white-space:normal;overflow-wrap:anywhere;}
-.wpb-program-meta-collapse{overflow:hidden;will-change:height,opacity,transform;}
+.wpb-program-meta-collapse{min-width:0;overflow-wrap:anywhere;}
 .wpb-program-meta-line{display:flex;align-items:center;flex-wrap:wrap;gap:var(--pi-space-1);padding-top:2px;font-size:var(--pi-type-support);color:var(--pi-color-on-muted);}
 .wpb-program-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--pi-space-1);margin-top:var(--pi-space-3);--pi-control-padding-inline:var(--pi-space-1);}
 .wpb-program-actions-spacer{flex:1 1 auto;}

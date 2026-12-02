@@ -41,32 +41,69 @@ export function RoutinePickerSheet({ routines, onStartEmpty, onStart, onRemove, 
         ] });
 }
 
-// Saved training selection uses the same existing sheet chrome; activation stays in App.
-export function ProgramSwitcherSheet({ saved, cycles, history, activeId, onPick, onClose, sheetDragRef, mutedColor }) {
-    const [q, setQ] = useState("");
-    const rows = useMemo(() => {
-        const cycleById = Object.fromEntries((cycles || []).map(c => [c.id, c]));
-        const doneBy = {};
-        for (const h of history || [])
-            if (h && h.programId)
-                doneBy[h.programId] = (doneBy[h.programId] || 0) + 1;
-        return (saved || []).map(p => {
-            const cyc = p.cycleId ? cycleById[p.cycleId] : null;
-            const meta = cyc && (cyc.blockMeta || []).find(m => m.id === p.id);
-            const days = (p.days || []).length;
-            const weeks = weeksOf(p) + (p.config?.deload ? 1 : 0);
-            const total = days * weeks;
-            const done = Math.min(doneBy[p.id] || 0, total);
-            const cycleIndex = cyc ? (cyc.blockIds || []).indexOf(p.id) : -1;
-            const lockedPreview = !!(cyc?.engineSource === "pursuit-next" && !cyc.done && cycleIndex >= 0 && cycleIndex !== (cyc.activeBlock || 0));
-            return { p, id: p.id, name: p.name, days, weeks, done, total,
-                pct: total ? Math.round((done / total) * 100) : 0,
-                cycleName: cyc ? (cyc.name || "Cycle") : null, blockLabel: meta ? meta.label : (p.blockLabel || null),
-                active: p.id === activeId, lockedPreview, last: doneBy[p.id] ? 1 : 0 };
-        }).sort((a, b) => (a.active ? -1 : b.active ? 1 : 0) || Number(a.lockedPreview)-Number(b.lockedPreview) || b.last - a.last || a.name.localeCompare(b.name));
-    }, [saved, cycles, history, activeId]);
-    const needle = q.trim().toLowerCase();
-    const shown = needle ? rows.filter(r => r.name.toLowerCase().includes(needle) || (r.cycleName || "").toLowerCase().includes(needle)) : rows;
-    return (_jsx("div", { onClick: onClose, className: "wpb-backdrop wpb-selection-backdrop", children: _jsxs("div", { ref: sheetDragRef, "data-sheet-drag": true, onClick: e => e.stopPropagation(), className: "wpb-scroll wpb-switcher-sheet wpb-selection-sheet", children: [_jsxs("div", { className: "wpb-selection-heading", children: [_jsxs("div", { className: "wpb-selection-copy", children: [_jsx("div", { className: "wpb-selection-title", children: "Switch program" }), _jsx("div", { className: "wpb-selection-intro", children: "Your next workout comes from whichever is active." })] }), _jsx(UiAction, { variant: "primary", onClick: onClose, className: "wpb-switcher-done", children: "Done" })] }), rows.length > 3 && (_jsx(UiField, { value: q, onChange: e => setQ(e.target.value), placeholder: "Search programs\u2026", "aria-label": "Search programs", className: "wpb-switcher-search" })), _jsxs("div", { className: "wpb-switcher-list", children: [shown.map(r => (_jsxs(UiClickable, { onClick: () => { if (r.active || r.lockedPreview)
-                                return; onClose(); onPick(r.id); }, "aria-label": r.active ? `${r.name}, currently active` : r.lockedPreview ? `${r.name}, locked cycle phase` : `Switch to ${r.name}`, "data-state": r.active ? "active" : r.lockedPreview ? "locked" : "available", disabled: r.active || r.lockedPreview, className: `wpb-switcher-row ${r.active || r.lockedPreview ? "" : "pressable"}`, children: [_jsxs("div", { className: "wpb-selection-copy", children: [_jsxs("div", { className: "wpb-switcher-name-row", children: [_jsx("span", { className: "wpb-switcher-name", children: r.name }), r.active && _jsx("span", { className: "mono wpb-switcher-active", children: "Active" }), r.lockedPreview && _jsx("span", { className: "mono wpb-switcher-locked", children: "Adapts later" })] }), r.cycleName && (_jsxs("div", { className: "mono wpb-switcher-cycle", children: [r.cycleName, r.blockLabel ? ` · ${r.blockLabel}` : ""] })), _jsxs("div", { className: "mono wpb-switcher-dose", children: [r.days, "\u00D7/wk \u00B7 ", r.weeks, " wk", r.total ? ` · ${r.done}/${r.total} done` : ""] })] }), r.total > 0 && (_jsxs("div", { className: "mono wpb-switcher-progress", "data-has-progress": r.pct > 0, children: [r.pct, "%"] })), !r.active && _jsx(ChevronRight, { size: 16, color: mutedColor, className: "wpb-selection-chevron" })] }, r.id))), !shown.length && _jsxs("div", { className: "wpb-switcher-empty", children: ["No programs match \u201C", q, "\u201D."] })] })] }) }));
+// The cycle is the switchable training destination, not each phase.
+// Only a verified current block is eligible; finished cycles and all other
+// phases remain accessible through the cycle browser, without activation.
+export function switchableTrainingRows(saved = [], cycles = [], history = [], activeId = null) {
+    const programs=new Map(saved.filter(p=>p?.id&&!p.quick).map(p=>[p.id,p]));
+    const claimed=new Set(cycles.flatMap(c=>c.blockIds??[]));
+    const doneBy=new Map();
+    for(const h of history)if(h?.programId)doneBy.set(h.programId,(doneBy.get(h.programId)??0)+1);
+    const makeRow=(p,cycle=null,index=null)=>{
+        const days=p.days?.length??0,weeks=weeksOf(p)+(p.config?.deload?1:0);
+        const total=days*weeks,done=Math.min(doneBy.get(p.id)??0,total);
+        const blockLabel=cycle?(cycle.blockMeta??[]).find(m=>m.id===p.id)?.label??p.blockLabel??p.name:null;
+        return {p,id:p.id,name:cycle?cycle.name||'Training cycle':p.name||'Program',
+            cycleId:cycle?.id??null,blockLabel,index,blockCount:cycle?.blockIds.length??null,
+            days,weeks,done,total,pct:total?Math.round(done/total*100):0,
+            active:p.id===activeId,last:doneBy.get(p.id)?1:0};
+    };
+    const rows=[];
+    for(const cycle of cycles){
+        if(!cycle||cycle.done||!Array.isArray(cycle.blockIds)||!cycle.blockIds.length)continue;
+        const index=cycle.activeBlock??0;
+        if(!Number.isInteger(index)||index<0||index>=cycle.blockIds.length)continue;
+        const p=programs.get(cycle.blockIds[index]);
+        if(!p||p.cycleId!==cycle.id||p.cycleIndex!=null&&p.cycleIndex!==index)continue;
+        rows.push(makeRow(p,cycle,index));
+    }
+    for(const p of programs.values()){
+        if(!p.cycleId&&!claimed.has(p.id))rows.push(makeRow(p));
+    }
+    return rows.sort((a,b)=>Number(b.active)-Number(a.active)||b.last-a.last||a.name.localeCompare(b.name));
+}
+
+export function ProgramSwitcherSheet({ saved, cycles, history, activeId, onPick, onBrowseCycles, onClose, sheetDragRef, mutedColor }) {
+    const [q,setQ]=useState("");
+    const rows=useMemo(()=>switchableTrainingRows(saved,cycles,history,activeId),[saved,cycles,history,activeId]);
+    const needle=q.trim().toLowerCase();
+    const shown=needle?rows.filter(r=>[r.name,r.blockLabel,r.p.name].some(v=>String(v??'').toLowerCase().includes(needle))):rows;
+    const row=r=>_jsxs(UiClickable,{onClick:()=>{if(!r.active){onClose();onPick(r.id);}},
+        "aria-label":r.active?`${r.name}, currently active`:`Switch to ${r.name}`,
+        "data-state":r.active?"active":"available","data-switch-cycle":r.cycleId??undefined,
+        "data-switch-program":r.id,disabled:r.active,
+        className:`wpb-switcher-row ${r.active?"":"pressable"}`,children:[
+            _jsxs("div",{className:"wpb-selection-copy",children:[
+                _jsxs("div",{className:"wpb-switcher-name-row",children:[
+                    _jsx("span",{className:"wpb-switcher-name",children:r.name}),
+                    r.active&&_jsx("span",{className:"mono wpb-switcher-active",children:"Active"})]}),
+                r.cycleId&&_jsx("div",{className:"mono wpb-switcher-cycle",children:`Block ${r.index+1} of ${r.blockCount} · ${r.blockLabel}`}),
+                _jsxs("div",{className:"mono wpb-switcher-dose",children:[r.days,"×/wk · ",r.weeks," wk",r.total?` · ${r.done}/${r.total} done`:""]})]}),
+            r.total>0&&_jsxs("div",{className:"mono wpb-switcher-progress","data-has-progress":r.pct>0,children:[r.pct,"%"]}),
+            !r.active&&_jsx(ChevronRight,{size:16,color:mutedColor,className:"wpb-selection-chevron"})]},r.id);
+    return _jsx("div",{onClick:onClose,className:"wpb-backdrop wpb-selection-backdrop",children:
+        _jsxs("div",{ref:sheetDragRef,"data-sheet-drag":true,onClick:e=>e.stopPropagation(),className:"wpb-scroll wpb-switcher-sheet wpb-selection-sheet",children:[
+            _jsxs("div",{className:"wpb-selection-heading",children:[
+                _jsxs("div",{className:"wpb-selection-copy",children:[
+                    _jsx("div",{className:"wpb-selection-title",children:"Switch program"}),
+                    _jsx("div",{className:"wpb-selection-intro",children:"Choose a training cycle or standalone program. Cycles resume at their current block."})]}),
+                _jsx(UiAction,{variant:"primary",onClick:onClose,className:"wpb-switcher-done",children:"Done"})]}),
+            rows.length>3&&_jsx(UiField,{value:q,onChange:e=>setQ(e.target.value),placeholder:"Search programs…","aria-label":"Search programs",className:"wpb-switcher-search"}),
+            _jsxs("div",{className:"wpb-switcher-list",children:[
+                ...[["Training cycles",shown.filter(r=>r.cycleId)],["Standalone programs",shown.filter(r=>!r.cycleId)]].flatMap(([title,items])=>
+                    items.length?[_jsx("h3",{className:"wpb-ui-list-subheader",children:title},title),...items.map(row)]:[]),
+                !shown.length&&_jsx("div",{className:"wpb-switcher-empty",children:needle?"No matching training plans.":"No available training plans."}),
+                onBrowseCycles&&cycles?.length>0&&_jsx(UiListItem,{headline:"Browse training cycles",supporting:"View current, future and completed blocks without switching",onClick:()=>{onClose();onBrowseCycles();},trailing:_jsx(ChevronRight,{size:16,"aria-hidden":true})})
+            ]})
+        ]})});
 }

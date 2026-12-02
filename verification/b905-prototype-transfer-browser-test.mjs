@@ -4,8 +4,11 @@ import { generateNextProgramForShell } from '../modules/engine-api.js';
 import { generationInput, completedHistory, equipment, ids } from './m265-generation-fixture.mjs';
 const root=path.resolve(new URL('../',import.meta.url).pathname);
 const program=generateNextProgramForShell({...generationInput(),makeId:ids('b905-browser')}).program;
-const history=completedHistory(program);
-const initial={v:13,savedAt:1,saved:[program],cycles:[],history,perf:{},drafts:{},tombs:{},seenIntro:999,seenWhatsNew:999,
+// Exercise rebuild and restore on an unissued program while retaining a
+// separate program's completed history in the same library.
+const trained={...program,id:'b905-trained',name:'Completed training fixture'};
+const history=completedHistory(trained);
+const initial={v:13,savedAt:1,saved:[program,trained],cycles:[],history,perf:{},drafts:{},tombs:{},seenIntro:999,seenWhatsNew:999,
  pinnedId:program.id,theme:'amethyst',unit:'lb',unitChosen:true,experience:'intermediate',restAutoStart:false,warmupCard:false,
  gyms:[{id:'test',name:'Test gym',equipment,inventory:{},limits:{},limitUnit:'lb'}],activeGymId:'test',bodyweight:185,
  installDismissedAt:Date.now(),lastBackup:Date.now()};

@@ -15,12 +15,13 @@ const profiles=[
  ['hypertrophy','intermediate',5,'ulppl','s120'],['strength','intermediate',6,'ppl','s120p'],['both','intermediate',2,'upper_lower','s40'],
  ['hypertrophy','advanced',6,'ppl','s60'],['strength','advanced',4,'upper_lower','s90'],['both','advanced',5,'ulppl','s120'],
  ['hypertrophy','intermediate',3,'auto','s90'],['strength','intermediate',4,'auto','s120'],['both','advanced',6,'ppl','s20'],
+ ['both','advanced',5,'pplul','s120'],
 ];
 const selected=process.argv.slice(2).map(Number);let fails=0;
 for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
  if(selected.length&&!selected.includes(i))continue;
  const name=`r16-${i}-${goal}-${experience}-${days}-${split}-${session}`;
- const cfg={...config,name,goal,experience,days,split,session,equipment:[...config.equipment,'inclinebench'],...(i===8?{focus:{biceps:2,chest:2,triceps:2},strengthPreferences:{bench_press:{priority:'primary',frequency:2,secondaryExerciseId:'paused_bench'},back_squat:{priority:'primary',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}}:{})};
+ const cfg={...config,name,goal,experience,days,split,session,equipment:[...config.equipment,'inclinebench'],...([8,12].includes(i)?{focus:{biceps:2,chest:2,triceps:2},strengthPreferences:{bench_press:{priority:'primary',frequency:2,secondaryExerciseId:'paused_bench'},back_squat:{priority:'primary',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}}:{})};
  const options={templateId:'auto_coach',config:cfg,legacyExercises:EXERCISES,makeId:ids(name),seed:34410+i,adaptTrainingSplit:i===10};
  const original=JSON.stringify(cfg);let weeks=0,regional=0,initial=false;const regionalDetails=[];
  // Verify actual executable weeks throughout generation, measured activation
@@ -75,7 +76,7 @@ for(const [i,[goal,experience,days,split,session]] of profiles.entries()){
   const built=generateNextCycleForShell(options);initial=true;assert.equal(JSON.stringify(cfg),original);built.blocks.forEach(p=>audit(p,'initial-forecast'));assert.equal(cycleProgrammingReviewAvailable(built.cycle,built.blocks),false);
   // Equal inputs and rebuild permissions must not produce a different
   // prescription merely because the user entered via Auto Coach.
-  if([4,7,8].includes(i)){
+  if([4,7,8,12].includes(i)){
    const standard=generateNextCycleForShell({...options,templateId:goal==='strength'?'strength_peak':'powerbuilding',
     adaptBetweenBlocks:true,makeId:ids(name+'-standard')});
    const signature=p=>Array.from({length:p.config.weeks},(_,w)=>{

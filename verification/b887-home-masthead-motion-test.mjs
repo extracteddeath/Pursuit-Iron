@@ -24,9 +24,10 @@ assert.ok(css.includes('.wpb-page-shell[data-scrolled="1"]>.wpb-root-header'),
   'Existing scroll state changes the shared app-bar fill');
 assert.ok(css.includes('prefers-reduced-motion:reduce'),
   'Reduced-motion preference is retained');
-const programHeader=app.slice(app.indexOf('const sc = pvScroll.current, meta = pvHead.current;'),app.indexOf('const [iconSheet, setIconSheet]'));
-assert.ok(programHeader.includes('const onScroll = apply;')&&!programHeader.includes('requestAnimationFrame'),
-  'Program scroll geometry is applied before the next frame can position a pointer');
-assert.ok(programHeader.includes('ResizeObserver')&&programHeader.includes('meta.children'),
-  'Program header remeasures natural content after text or title reflow');
+const programHeader=app.slice(app.indexOf('const pvHeadRoom = useRef(0);'),app.indexOf('const [iconSheet, setIconSheet]'));
+assert.ok(programHeader.includes('pvHeadRoom.current = 0;')&&!programHeader.includes('meta.style.height')&&!programHeader.includes('sc.addEventListener("scroll"'),
+  'Program header does not remove metadata or change geometry on scroll');
+assert.ok(css.includes('.wpb-program-title-row{display:flex;flex-wrap:nowrap;align-items:center;')&&
+  css.includes('.wpb-program-name-column{flex:1 1 0;min-width:0;}'),
+  'Persistent Program title row has a bounded flexible name and metadata column');
 console.log('PASS B887 Home: natural scrolling context, stable Pursuit Iron identity and action geometry');

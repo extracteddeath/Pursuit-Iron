@@ -2922,7 +2922,7 @@ try {
         await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
         await page.keyboard.type('no program with this name');
         await page.waitForFunction(()=>!document.querySelector('.wpb-switcher-row'));
-        assert.match(await page.$eval('.wpb-switcher-sheet',sheet=>sheet.textContent),/No programs match/);
+        assert.match(await page.$eval('.wpb-switcher-sheet',sheet=>sheet.textContent),/No matching training plans/);
         await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
         await page.keyboard.press('Backspace');
         await page.waitForFunction(()=>document.querySelectorAll('.wpb-switcher-row').length===7);

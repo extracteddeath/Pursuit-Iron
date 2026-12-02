@@ -1,4 +1,5 @@
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
+import {reviewEstimatedStrength} from './strength-loading.mjs';
 
 // Independent progression authority: straight-set and positional double progression.
 // Only explicit completed, verified, compatible working-set evidence can
@@ -29,7 +30,7 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         !int(request.asOf,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(request.history)||
         request.history.length>10000||!['external_load','bodyweight'].includes(request.loadingMode))
         return refused('INVALID_PROGRESSION_REQUEST');
-    if(!['double','dynamic','linear','ladder'].includes(p.method)||p.method!==requiredMethod)
+    if(!['double','dynamic','linear','ladder','e1rm'].includes(p.method)||p.method!==requiredMethod)
         return refused('METHOD_NOT_IMPLEMENTED',p.method);
     if(request.loadingMode==='bodyweight'&&p.method!=='ladder')return refused('BODYWEIGHT_POLICY_REQUIRED');
     // Bodyweight-only ladders represent no external load, not zero total
@@ -68,6 +69,7 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         return refused('AMBIGUOUS_LATEST_RECEIPT');
     const h=matching[0];
     if(!h){
+        if(p.method==='e1rm')return refused('E1RM_VERIFIED_EXPOSURE_REQUIRED');
         const baseline=loadHundredths(bodyweight?0:request.calibrationLoad);
         if(baseline===null||!inventory.loads.includes(baseline))
             return refused('CALIBRATION_REQUIRED');
@@ -91,6 +93,7 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     const performed=[...positions.values()].filter(r=>r.status==='performed');
     if(!performed.length)return refused('NO_PERFORMED_WORK');
     if(p.method==='dynamic')return reviewPositional(request,h,positions,inventory);
+    if(p.method==='e1rm')return reviewEstimatedStrength(request,h,positions,inventory);
     const uniqueLoads=new Set(performed.map(r=>loadHundredths(r.load)));
     if(uniqueLoads.size!==1)return refused('MIXED_LOAD_POLICY_REQUIRED');
     const baseline=[...uniqueLoads][0];

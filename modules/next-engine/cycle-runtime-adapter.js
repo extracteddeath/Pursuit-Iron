@@ -1726,12 +1726,12 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
                 targetExercises:Math.max(d.targetExercises??0,original?.targetExercises??0)||undefined};
         })}};
     const spec={phase,weeks:Number(config.weeks??source.weeks)};
+    const context={source,previous,prior,snapshot,request,config,spec,savedSplit,legacyExercises,makeId,retainedExerciseKeys};
     // Fixed split is a constraint on the same phase generator and executable
     // quality evaluator used by fresh cycles. Authored-roster construction
     // remains a competing candidate until legacy parity is established.
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation')
-        return selectStrengthForecast({source,previous,prior,snapshot,request,config,spec,
-            savedSplit,legacyExercises,makeId});
+        return selectStrengthForecast(context);
     let program,effectiveRequest=request;
     {
         // For a compatible roster, a single intentional peak retarget
@@ -1755,15 +1755,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     if(program.audit.result!=='pass')
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The predecessor-aware phase could not pass the training audit.');
     checkRequestedPractice(program,spec,effectiveRequest);
-    const buildCandidate=next=>{
-        if(next.split?.family!==savedSplit)
-            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed forecast would change the saved training split.');
-        let built=nextProgramToShellProgram(next,config,legacyExercises,makeId);
-        built.nextEngine={...built.nextEngine,program:clone(next),request:clone(effectiveRequest),
-            baseRequest:clone(source.nextEngine.baseRequest??requested),cycleTemplate:clone(source.nextEngine.cycleTemplate),
-             ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})};
-        return finalizeCycleBlockVolume(built,legacyExercises,true);
-    };
+    const buildCandidate=next=>materializeForecastCandidate(context,next,effectiveRequest,makeId);
     let candidate=buildCandidate(program);
     if(phase==='peak'&&['strength_accumulation','intensification'].includes(prior.phase)){
         const weekSets=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises)?.sessions?.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0)??0;
@@ -1795,10 +1787,28 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     return {program:candidate,nextProgram:candidate.nextEngine.program,request:effectiveRequest};
 }
 
+// One forecast materializer owns phase identity, original athlete intent,
+// effective generation settings and the executable volume finalizer.
+function materializeForecastCandidate(context,next,effectiveRequest,allocateId) {
+    const {source,previous,prior,snapshot,request,config,savedSplit,legacyExercises}=context;
+    if(next.audit.result!=='pass'||next.split?.family!==savedSplit)
+        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed forecast cannot meet the saved training constraints.');
+    const shell=nextProgramToShellProgram(next,config,legacyExercises,allocateId);
+    const built={...shell,cycleId:source.cycleId,cycleIndex:source.cycleIndex,
+        nextEngine:{...shell.nextEngine,program:clone(next),request:clone(effectiveRequest),
+            baseRequest:clone(source.nextEngine.baseRequest??source.nextEngine.request??request),
+            cycleTemplate:clone(source.nextEngine.cycleTemplate),
+            ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})}};
+    return next.phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'
+        ? finalizeCycleBlockVolume(built,legacyExercises,true,previous,snapshot)
+        : finalizeCycleBlockVolume(built,legacyExercises,true);
+}
+
 // Candidate generation is separate from review/commit. Both candidates are
 // projected once with identical saved topology and predecessor constraints;
 // only the selected, already-audited prescription receives a persistent ID.
-function selectStrengthForecast({source,previous,prior,snapshot,request,config,spec,savedSplit,legacyExercises,makeId}) {
+function selectStrengthForecast(context) {
+    const {source,previous,prior,snapshot,request,config,spec,savedSplit,legacyExercises,makeId}=context;
     const builds = [
         () => buildCyclePhaseTransition(prior, request, {...spec,split:savedSplit}, config, true, {
             // Forecasts have planned continuity, not measured performance.
@@ -1821,13 +1831,7 @@ function selectStrengthForecast({source,previous,prior,snapshot,request,config,s
             if(next.audit.result!=='pass'||next.split?.family!==savedSplit)
                 throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The strength candidate cannot meet the saved training constraints.');
             checkRequestedPractice(next,spec,effectiveRequest);
-            let candidate=nextProgramToShellProgram(next,config,legacyExercises,()=>`forecast-evaluation-${index}`);
-            candidate={...candidate,cycleId:source.cycleId,cycleIndex:source.cycleIndex,
-                nextEngine:{...candidate.nextEngine,program:clone(next),request:clone(effectiveRequest),
-                    baseRequest:clone(source.nextEngine.baseRequest??request),
-                    cycleTemplate:clone(source.nextEngine.cycleTemplate),
-                    ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})}};
-            candidate=finalizeCycleBlockVolume(candidate,legacyExercises,true,previous,snapshot);
+            const candidate=materializeForecastCandidate(context,next,effectiveRequest,()=>`forecast-evaluation-${index}`);
             const normalized=normalizeRequest(candidate.nextEngine.request);
             assertForecastPredecessorContinuity(previous,candidate,legacyExercises);
             for(let week=1;week<=spec.weeks;week++){

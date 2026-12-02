@@ -1,7 +1,7 @@
 import { createExerciseMap } from './exercise-db.js';
 import { createTrainingSetEvents } from './events.js';
-import { deriveMuscleLedger } from './ledgers.js';
-import { publicMevLedger } from './public-mev.js';
+import { deriveMuscleLedger,emptyMuscleLedger } from './ledgers.js';
+import { publicMevLedger,publicRegionContribution,PUBLIC_MEV_REGIONS } from './public-mev.js';
 import { estimateSessionMinutes } from './realizer-time-budget.js';
 import { prescriptionForSimulationWeek } from './simulation.js';
 import { createProgramAuditor } from './arbiter.js';
@@ -25,9 +25,36 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
     if(!plan)return {status:'missing_predecessor',weeks:[]};
     const map=createExerciseMap(request.customExercises);
     const evaluateAudit=createProgramAuditor(request,'strength_accumulation');
+    // Trial dose is an exact ordered reduction, not rounded arithmetic
+    // on previously rounded totals. Reuse immutable exercise contributions
+    // while preserving the original per-set addition and regional row order.
+    // Materialize full training events only for independently audited weeks.
+    const credits=new Map([...map].map(([id,def])=>[id,{
+        muscles:Object.entries(def.muscles).map(([m,v])=>[m,v.credit]),
+        regions:PUBLIC_MEV_REGIONS.map(r=>[r,publicRegionContribution(def,r)]).filter(([,v])=>v>0)
+    }]));
     const snapshot=sessions=>{
-        const events=createTrainingSetEvents(sessions,request.customExercises,map);
-        return {sessions,events,muscleLedger:deriveMuscleLedger(events),regions:publicMevLedger(sessions,map),sets:count(sessions)};
+        const muscleLedger=emptyMuscleLedger(),regions=Object.fromEntries(PUBLIC_MEV_REGIONS.map(r=>[r,0]));
+        for(const session of sessions)for(const e of session.exercises){
+            const contribution=credits.get(e.exerciseId);
+            if(!contribution)continue;
+            for(let i=0;i<e.sets;i++)for(const [m,v] of contribution.muscles){
+                muscleLedger[m].fractionalSets+=v;
+                if(v>=1)muscleLedger[m].directSets++;
+            }
+            for(const [r,v] of contribution.regions)regions[r]+=e.sets*v;
+        }
+        for(const row of Object.values(muscleLedger)){
+            row.fractionalSets=Math.round(row.fractionalSets*10)/10;
+            row.directSets=Math.round(row.directSets*10)/10;
+        }
+        if(options.verifyEveryTrial===true){
+            const full=createTrainingSetEvents(sessions,request.customExercises,map);
+            if(JSON.stringify(muscleLedger)!==JSON.stringify(deriveMuscleLedger(full))||
+                JSON.stringify(regions)!==JSON.stringify(publicMevLedger(sessions,map)))
+                throw new Error('Strength construction trial ledger mismatch');
+        }
+        return {sessions,muscleLedger,regions,sets:count(sessions)};
     };
     const targets=plan.prescriptions;
     const loss=view=>targets.reduce((n,p)=>{
@@ -98,7 +125,12 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
             if(!best)break;
             current=best.next;awards++;
         }
-        const audited=evaluateAudit({...program,sessions:current.sessions,events:current.events,muscleLedger:current.muscleLedger});
+        const events=createTrainingSetEvents(current.sessions,request.customExercises,map);
+        const actualLedger=deriveMuscleLedger(events),actualRegions=publicMevLedger(current.sessions,map);
+        if(JSON.stringify(actualLedger)!==JSON.stringify(current.muscleLedger)||
+            JSON.stringify(actualRegions)!==JSON.stringify(current.regions))
+            throw new Error('Strength construction final ledger mismatch');
+        const audited=evaluateAudit({...program,sessions:current.sessions,events,muscleLedger:actualLedger});
         const recovery=assessWeeklyRecovery(current.sessions,request);
         const originalRecovery=assessWeeklyRecovery(reference.sessions,request);
         const floorGap=Math.max(0,plan.floor-current.sets);

@@ -107,9 +107,9 @@ for(let week=1;week<=current.config.weeks;week++){
 }
 assert.equal(JSON.stringify(current),immutable,'Speculative projections must preserve the source');
 const manualShell=nextProgramToShellProgram(engine,{...current.config,progression:'manual'},EXERCISES,()=> 'm317-manual-edit');
-// The low-level shell converter omits the normalized request; production
+// The low-level shell converter omits the normalized request and canonical program; production
 // generation attaches it before calling any volume projection authority.
-const manual={...manualShell,nextEngine:{...manualShell.nextEngine,request:structuredClone(current.nextEngine.request)}};
+const manual={...manualShell,nextEngine:{...manualShell.nextEngine,request:structuredClone(current.nextEngine.request),program:structuredClone(engine)}};
 const manualBefore=captureShellVolumeSnapshot(manual,1,EXERCISES);
 assert.ok(manualBefore&&!manualBefore.missing,'Manual fixture must have a complete executable snapshot');
 assert.equal(manual.overrides[`${manual.days[0].id}:0`]?.prescriptionOwners?.sets,'user');

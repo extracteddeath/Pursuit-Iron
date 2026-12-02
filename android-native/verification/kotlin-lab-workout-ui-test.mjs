@@ -1512,6 +1512,7 @@ const firstConversion=read('android-native/kotlin-engine/src/main/java/io/github
 const firstUi=read('android-native/app/src/main/java/io/github/extracteddeath/pursuitiron/NativeKotlinFirstProgramCandidateScreen.kt');
 const firstHost=read('android-native/app/src/main/java/io/github/extracteddeath/pursuitiron/NativeKotlinCandidateHost.kt');
 const firstSeed=read('android-native/native-coach-store/src/main/java/io/github/extracteddeath/pursuitiron/nativecoachstore/NativeKotlinFirstProgramSeedFileStore.kt');
+const firstRecovery=read('android-native/native-coach-store/src/main/java/io/github/extracteddeath/pursuitiron/nativecoachstore/NativeKotlinFirstProgramReview.kt');
 assert.match(myoFirst,/experience==AthleteExperience\.BEGINNER/);
 assert.match(myoFirst,/movement\.pattern!=ComposerPattern\.ISOLATION/);
 assert.match(myoFirst,/set\.targetRir/);
@@ -1549,7 +1550,7 @@ assert.match(firstUi,/auditedMinutesByDayIndex=conversion\.auditedMinutesByDayIn
 assert.match(firstUi,/val estimate=auditedMinutes \?:session\.estimatedMinutes/);
 assert.match(firstUi,/else if\(state\.includeMyoFinisher\)"base estimate"/);
 assert.match(firstUi,/includeMyoFinisher=before\.includeMyoFinisher/);
-assert.match(firstHost,/includeMyoFinisher=seed\.includeMyoFinisher/);
+assert.match(firstRecovery,/includeMyoFinisher=seed\.includeMyoFinisher/);
 assert.match(firstHost,/includeMyoFinisher=includeMyoFinisher/);
 assert.match(firstSeed,/seed\.includeMyoFinisher -> version\s+else -> originalVersion/);
 assert.match(firstSeed,/storedVersion==version \|\| order!=null\) && data\.readBoolean\(\)/);
@@ -1559,7 +1560,7 @@ assert.match(firstSeed,/private val techniqueVersion=3/);
 assert.match(firstSeed,/private val fixedOrderVersion=4/);
 assert.match(firstUi,/fiveDayOrder=initial\.fiveDayOrder/);
 assert.match(firstHost,/optionalFinisher,input\.fiveDayOrder\)/);
-assert.match(firstHost,/seed\.policyVersion,seed\.fiveDayOrder\)/);
+assert.match(firstRecovery,/seed\.policyVersion,seed\.fiveDayOrder\)/);
 assert.doesNotMatch(firstUi,/includeMyoFinisher:Boolean=true/);
 
 
@@ -2047,5 +2048,5 @@ assert.ok(basicPreviewScreen.includes('controller.previewTieredTransition(false,
   'Multi-root transitions must review each slot and explicitly confirm reset/recovery through the shared scheduled workflow');
 
 assert.match(firstUi,/controller\.chooseOptionalFinisher\(/);
-assert.match(firstHost,/optionalFinisher=seed\.optionalFinisher/);
+assert.match(firstRecovery,/optionalFinisher=seed\.optionalFinisher/);
 assert.match(firstSeed,/seed\.optionalFinisher!=null -> techniqueVersion/);

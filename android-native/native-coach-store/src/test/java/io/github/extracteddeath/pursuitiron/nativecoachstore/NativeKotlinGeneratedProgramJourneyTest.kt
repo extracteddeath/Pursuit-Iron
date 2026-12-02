@@ -131,7 +131,8 @@ class NativeKotlinGeneratedProgramJourneyTest {
         includeMyoFinisher:Boolean=false,
         optionalFinisher:CustomAmplifierKind?=null,
         allowSupersets:Boolean=false,
-        fiveDayOrder:FiveDaySplitOrder?=null
+        fiveDayOrder:FiveDaySplitOrder?=null,
+        legacyUnsignedOrder:Boolean=false
     ):Pair<CustomTrainingCycle,CustomCoachAuditInputs> {
         val baseInput=request(split,phase,includeHipMachines,includeTrapBar,includeNewTargets)
             .copy(policyVersion=policyVersion,fiveDayOrder=fiveDayOrder)
@@ -161,7 +162,13 @@ class NativeKotlinGeneratedProgramJourneyTest {
             includeMyoFinisher=includeMyoFinisher,optionalFinisher=optionalFinisher)
         assertEquals(proposed.reason,FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT,
             proposed.status)
-        val cycle=checkNotNull(proposed.cycle)
+        val generatedCycle=checkNotNull(proposed.cycle)
+        val cycle=if(legacyUnsignedOrder) {
+            checkNotNull(fiveDayOrder)
+            val block=generatedCycle.blocks.single()
+            generatedCycle.copy(blocks=listOf(block.copy(
+                split=CustomSplitIdentity.Named(ComposerSplit.ULPPL))))
+        } else generatedCycle
         val inputs=checkNotNull(CoachFirstProgramDraftConversionDomain
             .policyForInitialFullCycleReview(generated,input.setup))
         val disk=Disk()
@@ -177,6 +184,7 @@ class NativeKotlinGeneratedProgramJourneyTest {
                     phase,input.startingLoads,input.selectedBodyweightExerciseIds,emptyList(),900,
                     includeMyoFinisher=includeMyoFinisher,optionalFinisher=optionalFinisher,
                     fiveDayOrder=input.fiveDayOrder)))
+        if(legacyUnsignedOrder)return cycle to inputs
         assertTrue(disk.consent.confirm(owner,cycleId,1,1,0,inputs,true)
             is NativeCustomSignoffWrite.Committed)
         val enrollment=NativeKotlinHistoryEnrollmentCoordinator(
@@ -2462,6 +2470,58 @@ class NativeKotlinGeneratedProgramJourneyTest {
 
     @Test fun mixedPurposePplStrengthWeekCompletesAndColdRestoresSupportingDays() {
         completeGeneratedWeek(ComposerSplit.PUSH_PULL_LEGS,TrainingPhase.STRENGTH)
+    }
+
+    private fun firstProgramReviews(disk:Disk=Disk())=NativeKotlinFirstProgramReview(
+        disk.fence,identity,NativeKotlinFirstProgramSeedFileStore(disk.root,disk.fence,identity),
+        disk.sources,disk.drafts,disk.consent,disk.prepared,disk.journals)
+
+    @Test fun legacyFixedOrderUpgradePersistsOnlyTheVerifiedOrder() {
+        val order=FiveDaySplitOrder.PPLUL
+        val (legacy,inputs)=saveGenerated(split=ComposerSplit.ULPPL,
+            phase=TrainingPhase.STRENGTH,fiveDayOrder=order,legacyUnsignedOrder=true)
+        val review=firstProgramReviews().recover(owner,cycleId)
+        assertEquals(NativeRecoveredFirstProgramReview.Ready(inputs,1,order),review)
+        for((source,shown) in listOf(2L to order,1L to FiveDaySplitOrder.ULPPL)) {
+            assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.STALE_REVISION),
+                firstProgramReviews().saveRecoveredOrder(owner,cycleId,source,shown))
+        }
+        assertEquals(legacy,(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft)
+        assertEquals(NativeCustomDraftWriteResult.Committed(2),
+            firstProgramReviews().saveRecoveredOrder(owner,cycleId,1,order))
+        val upgraded=(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft
+        assertEquals(legacy.copy(revision=2,blocks=listOf(legacy.blocks.single().copy(
+            split=CustomSplitIdentity.Named(ComposerSplit.ULPPL,order)))),upgraded)
+        assertEquals(NativeRecoveredFirstProgramReview.Ready(inputs,1,null),
+            firstProgramReviews().recover(owner,cycleId))
+        assertEquals(NativeCustomSignoffRead.Missing,Disk().consent.read(owner,cycleId))
+        assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.STALE_REVISION),
+            firstProgramReviews().saveRecoveredOrder(owner,cycleId,1,order))
+        assertTrue(Disk().consent.confirm(owner,cycleId,2,1,0,inputs,true)
+            is NativeCustomSignoffWrite.Committed)
+        val block=upgraded.blocks.single()
+        val day=block.days.first()
+        val prepared=Disk().prepared.prepare(owner,"after-order-upgrade",cycleId,1,day.weekday,inputs)
+        assertTrue(prepared.toString(),prepared is NativeCustomPrepareResult.Prepared)
+        val reopened=Disk().prepared.open(owner,"after-order-upgrade") as NativeCustomPreparedRead.Found
+        assertEquals(block.split,reopened.workout.snapshot.split)
+        assertEquals(day.slots.map {it.slotId},reopened.workout.snapshot.slots.map {it.slotId})
+    }
+
+    @Test fun legacyFixedOrderUpgradeRefusesAProgramSignedAfterReview() {
+        val order=FiveDaySplitOrder.ULPPL
+        val (legacy,inputs)=saveGenerated(split=ComposerSplit.ULPPL,
+            phase=TrainingPhase.STRENGTH,fiveDayOrder=order,legacyUnsignedOrder=true)
+        assertEquals(NativeRecoveredFirstProgramReview.Ready(inputs,1,order),
+            firstProgramReviews().recover(owner,cycleId))
+        assertTrue(Disk().consent.confirm(owner,cycleId,1,1,0,inputs,true)
+            is NativeCustomSignoffWrite.Committed)
+        val approval=Disk().consent.read(owner,cycleId,inputs)
+        assertTrue((approval as NativeCustomSignoffRead.Found).isCurrent)
+        assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.STALE_REVISION),
+            firstProgramReviews().saveRecoveredOrder(owner,cycleId,1,order))
+        assertEquals(legacy,(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft)
+        assertEquals(approval,Disk().consent.read(owner,cycleId,inputs))
     }
 
     @Test fun fixedPplulCompletesInOrderAndColdReplaysTheSelectedSchedule() {

@@ -28,19 +28,6 @@ internal sealed interface NativeSavedSetupResume {
     data class Rejected(val reason:String):NativeSavedSetupResume
 }
 
-/**
- * The transient generated preview is not trusted after process death.
- * Rebuild the full candidate from durable calibration plus current verified
- * source, require exact equality to the original saved cycle, then re-audit.
- */
-internal sealed interface NativeRecoveredFirstProgramReview {
-    data class Ready(val inputs:CustomCoachAuditInputs):
-        NativeRecoveredFirstProgramReview
-    data object NotGenerated:NativeRecoveredFirstProgramReview
-    data class Rejected(val reason:String):
-        NativeRecoveredFirstProgramReview
-}
-
 internal data class NativeKotlinTimeLimitChoiceReview(
     val workoutId:String,
     val expectedApprovalRevision:Long,
@@ -174,6 +161,9 @@ internal class NativeKotlinCandidateHost(context:Context) {
         measuredParentHistoryStore,freestyleStore)
     private val outstandingCustomInventory=NativeKotlinCustomOutstandingWorkoutInventory(
         customPreparedStore,customIssuedStore)
+    private val firstProgramReviews=NativeKotlinFirstProgramReview(
+        revisionFence,localAthlete,firstProgramSeedStore,authoringSourceStore,
+        customDraftStore,customCycleSignoffs,customPreparedStore,customIssuedStore)
     private val fixedNamedDraftReview=NativeKotlinNamedPercentageDraftReview(
         revisionFence,localAthlete,customDraftStore,authoringSourceStore,
         customCycleSignoffs,customWorkoutPreflight,mixedHistoryReader,
@@ -3724,76 +3714,19 @@ internal class NativeKotlinCandidateHost(context:Context) {
         }
     }
 
-    /**
-     * Cold-recover a first-program's original generated coaching assumptions
-     * only if the CURRENT saved athlete, gym and EXACT untouched cycle
-     * reproduce the same finished draft. A missing sidecar marks a normal
-     * custom program, not a generated program. Never grants signoff.
-     */
-    fun recoverSavedFirstProgramReview(
-        cycleId:String
-    ):NativeRecoveredFirstProgramReview {
+    fun recoverSavedFirstProgramReview(cycleId:String):NativeRecoveredFirstProgramReview {
         val owner=localAthlete.signedInIdentity()
-            ?:return NativeRecoveredFirstProgramReview.Rejected(
-                "The native athlete is not active.")
-        return runCatching {
-            revisionFence.withOwnerTransaction(owner.ownerKey) {
-                val stored=firstProgramSeedStore.read(owner.ownerKey,cycleId)
-                if(stored is NativeFirstProgramSeedRead.Missing)
-                    return@withOwnerTransaction NativeRecoveredFirstProgramReview.NotGenerated
-                val seed=(stored as? NativeFirstProgramSeedRead.Found)?.seed
-                    ?:return@withOwnerTransaction NativeRecoveredFirstProgramReview.Rejected(
-                        "Saved first-program coaching inputs cannot be verified.")
-                val source=(authoringSourceStore.read(owner.ownerKey)
-                    as? NativeAuthoringSourceRead.Found)?.source
-                val draft=(customDraftStore.read(owner.ownerKey,cycleId)
-                    as? NativeCustomDraftReadResult.Found)?.draft
-                if(source==null || draft==null ||
-                    source.athleteId!=owner.athleteId ||
-                    draft.athleteId!=owner.athleteId ||
-                    source.revision!=seed.sourceRevision ||
-                    draft.revision!=1L ||
-                    !CoachFirstProgramStartDomain.supportsPolicy(seed.policyVersion))
-                    return@withOwnerTransaction NativeRecoveredFirstProgramReview.Rejected(
-                        "The saved gym, program revision or generator version changed. Review the program manually.")
-                val replay=runCatching {
-                    CoachFirstProgramStartDomain.review(
-                        FirstProgramStartRequest(
-                            source.setup,source.catalog,seed.startingLoads,
-                            seed.bodyweightExercises,seed.phase,
-                            seed.extraFocuses,seed.nonSetSeconds,seed.policyVersion,seed.fiveDayOrder))
-                }.getOrNull()
-                val candidate=replay?.let {
-                    CoachFirstProgramDraftConversionDomain.propose(
-                        it,source.setup,source.catalog,cycleId,seed.title,
-                        seed.blockWeeks,includeMyoFinisher=seed.includeMyoFinisher,optionalFinisher=seed.optionalFinisher)
-                }
-                if(candidate?.status!=FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT ||
-                    candidate.cycle?.let {
-                        CoachFirstProgramDraftConversionDomain.matchesColdReplay(draft,it)
-                    }!=true)
-                    return@withOwnerTransaction NativeRecoveredFirstProgramReview.Rejected(
-                        "Saved training draft differs from its original review. Nothing was approved.")
-                val inputs=CoachFirstProgramDraftConversionDomain
-                    .policyForInitialFullCycleReview(
-                        checkNotNull(replay),source.setup)
-                    ?:return@withOwnerTransaction NativeRecoveredFirstProgramReview.Rejected(
-                        "Original generated coaching policy is not available.")
-                val audit=CustomCycleCoachAuditDomain.review(
-                    draft,source.setup,source.catalog,inputs)
-                if(audit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW ||
-                    audit.issues.isNotEmpty())
-                    return@withOwnerTransaction NativeRecoveredFirstProgramReview.Rejected(
-                        "The saved first program did not pass a new full-cycle audit.")
-                if(localAthlete.signedInIdentity()!=owner)
-                    return@withOwnerTransaction NativeRecoveredFirstProgramReview.Rejected(
-                        "The active athlete changed.")
-                NativeRecoveredFirstProgramReview.Ready(inputs)
-            }
-        }.getOrElse {
-            NativeRecoveredFirstProgramReview.Rejected(
-                "First-program review could not be recovered. No workout was approved.")
-        }
+            ?:return NativeRecoveredFirstProgramReview.Rejected("The native athlete is not active.")
+        return firstProgramReviews.recover(owner.ownerKey,cycleId)
+    }
+
+    fun saveRecoveredFirstProgramOrder(
+        cycleId:String,sourceRevision:Long,shownOrder:FiveDaySplitOrder
+    ):NativeCustomDraftWriteResult {
+        val owner=localAthlete.signedInIdentity()
+            ?:return NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.NOT_AUTHORIZED)
+        return firstProgramReviews.saveRecoveredOrder(
+            owner.ownerKey,cycleId,sourceRevision,shownOrder)
     }
 
     fun createBlankCustomCycleDraft(

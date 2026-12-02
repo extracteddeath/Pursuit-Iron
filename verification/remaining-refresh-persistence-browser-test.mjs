@@ -925,7 +925,14 @@ try{
  await page.waitForFunction(()=>document.body.innerText.includes("1 exercise choice selected to keep")&&[...document.querySelectorAll("summary[data-retention-day]")].some(s=>/^Upper · 1\//.test(s.textContent)));
  assert.equal(await page.$eval('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]',el=>el.getAttribute("aria-pressed")),"true");
  await clickLabel('Review available upgrades');
- await page.waitForFunction(()=>document.body.innerText.includes('Kept by your choice: Upper · Seated Dumbbell Lateral Raise'),{timeout:120000});
+ // A failed or atomically blocked review must report its reason, rather
+ // than masquerading as a hung worker until the browser timeout.
+ try{
+     await page.waitForFunction(()=>document.body.innerText.includes('Kept by your choice: Upper · Seated Dumbbell Lateral Raise'),{timeout:120000});
+ }catch(error){
+     const reviewText=await page.evaluate(()=>document.querySelector('[role="dialog"][aria-label="Optimize programming"]')?.innerText??document.body.innerText);
+     throw new Error('Retained-exercise cycle review did not complete: '+reviewText.slice(0,6000),{cause:error});
+ }
  await clickLabel('Change exercises to keep');
  await page.waitForFunction(()=>document.body.innerText.includes('1 selected'));
  await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());

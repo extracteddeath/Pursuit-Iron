@@ -944,10 +944,11 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             let accepted = null;
             const priorityWeight = priority => ({primary:3,specialization:2.6,high:1.9,normal:1,maintenance:.12}[priority] ?? 1);
             const gain = (before, after, target) => Math.max(0, Math.min(after,target)-Math.min(before,target));
+            const parentDayByRow=new Map(before.sessions.flatMap(s=>s.exercises.map(e=>[e,s.shellDayId])));
             const slots = before.sessions.flatMap(s => s.exercises)
                 .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
                     && shellPrescriptionFieldOwner(current, current.overrides?.[e.shellKey] ?? {}, 'sets') !== 'user'
-                    && (directOnly || !restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(e.shellDayId))
+                    && (directOnly || !restoreCarryover || belowFloor || regionShortfall || focusedShortfall || underTime.has(parentDayByRow.get(e)))
                     && (!directOnly||directEligible(e))
                     && (!fragmentationOnly || directOnly || e.sets===1 && before.sessions.some(s=>fragmented.has(s.shellDayId)&&s.exercises.includes(e))
                         && !e.advancedTechnique && !e.supersetGroup
@@ -1066,7 +1067,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
             // problem, not as evidence that the whole muscle needs more sets.
             const directSlot=x=>x.e.role==='hypertrophy_isolation'&&!x.def.flags.barbell&&
                 x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1&&
-                (request.schedule.days.find(d=>d.day===x.s.day)?.minMinutes??0)>=60&&
+                (request.schedule.days.find(d=>d.day===x.s.day)?.minMinutes??0)>=40&&
                 prescriptions.some(p=>(p.muscle==='triceps'||focusedDirectWorkPolicyApplies(request,phase,p.muscle))&&
                     p.priority!=='maintenance'&&(x.def.muscles[p.muscle]?.credit??0)>=1&&
                     (request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1);
@@ -1083,7 +1084,10 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                 const structuralPair=strengthDirectOnly&&directSlot(r);
                 const canAdd=accumulation&&(deficit||directPair||structuralPair)&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
                     r.s.estimatedMinutes+8<=r.s.maxMinutes&&
-                    (!structuralPair||r.s.estimatedMinutes<(request.schedule.days.find(d=>d.day===r.s.day)?.minMinutes??0))&&
+                    // Shorter or capacity-relaxed strength days may trade sets,
+                    // but do not gain sets under the structural pairing policy.
+                    (!structuralPair||((request.schedule.days.find(d=>d.day===r.s.day)?.minMinutes??0)>=60&&
+                        r.s.estimatedMinutes<(request.schedule.days.find(d=>d.day===r.s.day)?.minMinutes??0)))&&
                     (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true||directPair||structuralPair);
                 // Prefer the same muscle, then compatible work in the same session.
                 const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||(!strengthDirectOnly&&d.s.shellDayId===r.s.shellDayId)),

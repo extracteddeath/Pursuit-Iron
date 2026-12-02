@@ -1,4 +1,4 @@
-## Build 1090 — One design: native screens, feature-map navigation, search and session skips
+## Build 1092 — One design: native screens, feature-map navigation, search and session skips
 
 - Every feature has one home: Today, Plan, Progress, Exercises and You. Each settings group in You opens as its own page (All settings still shows everything); Gyms & equipment opens the gyms sheet directly.
 - The tabs follow the native design. Today: week card with a Plan link and per-session segments, a session card with its size, muscles, Start, and Preview/Skip side by side, then Quick workout and Switch program. Plan: program row with Edit and Optimize, the cycle card whose block segments choose the block, compact week chips, and one card per session with the next one listing its exercises (sets × reps @RIR, rest). Progress: a new Overview (last 7 days, 4-week consistency, the most-trained lift's e1RM trend, recent records). You: avatar and name with one edit link and share, the strength score as the hero, level and achievements side by side. Exercises: Plates, 1RM and RIR loads tools.
@@ -7,7 +7,17 @@
 - Search from any tab finds exercises, programs, logged workouts and settings, and opens each in its own screen.
 - Skip the next planned session from Today. It counts as passed for the week; progression, volume, records and streaks ignore it. Undo restores it.
 - The 1RM calculator lists loads by reps and RIR. The installed app offers Start workout, Log bodyweight and Exercises shortcuts.
-- Fix clipped cycle titles at 200% text and the gap under short exercise names in a workout.
+- Fix clipped cycle titles at 200% text.
+
+## Build 1091 — Strength continuity and authored split recovery
+
+- Use the actual parent workout identity when evaluating productive strength carryover on underfilled days.
+- Recognize explicitly authored PPLUL ordering during legacy recovery and standalone cycle conversion while retaining existing history, capacity and recovery protections.
+
+## Build 1090 — Productive strength accessory distribution and duration transparency
+
+- Extend audited same-muscle strength accessory pairing to shorter and capacity-relaxed sessions without increasing their weekly workload.
+- Distinguish effective capacity from estimated base-session durations. Preserve issued work, manual prescriptions, recovery and taper protections.
 
 ## Build 1089 — Same-phase training split preservation
 

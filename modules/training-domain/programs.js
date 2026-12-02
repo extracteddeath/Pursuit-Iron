@@ -1111,10 +1111,12 @@ function cycleConfigForStandaloneProgram(program, name) {
     if (!currentSplit || currentSplit === 'custom') {
         const tags = days.map(d => `${d?.type || ''} ${d?.label || ''}`.toLowerCase());
         const has = word => tags.some(t => t.includes(word));
+        const exactLabels=days.map(d=>String(d?.label??'').trim().toLowerCase());
+        const pplul=n===5&&exactLabels.every((label,i)=>label===['push','pull','legs','upper','lower'][i]);
         const ulppl = n === 5 && ['upper','lower','push','pull','legs'].every(has);
         const upperLower = n >= 2 && tags.every(t => t.includes('upper') || t.includes('lower'));
         const ppl = n >= 3 && tags.every(t => t.includes('push') || t.includes('pull') || t.includes('legs')) && ['push','pull','legs'].every(has);
-        cfg.split = ulppl ? 'ulppl' : upperLower ? 'upper_lower' : ppl ? 'ppl' : 'full_body';
+        cfg.split = pplul ? 'pplul' : ulppl ? 'ulppl' : upperLower ? 'upper_lower' : ppl ? 'ppl' : 'full_body';
     }
     return cfg;
 }

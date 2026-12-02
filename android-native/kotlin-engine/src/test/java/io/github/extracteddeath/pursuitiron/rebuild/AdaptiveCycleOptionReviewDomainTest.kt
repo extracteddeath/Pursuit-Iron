@@ -270,6 +270,19 @@ class AdaptiveCycleOptionReviewDomainTest {
         assertEquals(listOf(4,4,4),audit.weeks.map{it.workingSets})
         assertEquals(replacements,propose())
         assertTrue(propose(candidate).isEmpty())
+        fun evaluate(src:CustomTrainingCycle=original,
+            permissions:CustomCycleCoachPermissions=rights,protected:Int=0)=
+            GeneratedWholeCycleVolumeOptimizationDomain.evaluate(src,setup(),
+                StarterExerciseTranche.movements(),inputs(),permissions,protected,false)
+        val improved=evaluate()
+        assertEquals(GeneratedWholeCycleVolumeStatus.IMPROVEMENT_FOUND,improved.status)
+        assertTrue(improved.candidatesReviewed in 1..GeneratedWholeCycleVolumeOptimizationDomain.MAX_REVIEWS)
+        assertEquals(GeneratedWholeCycleVolumeStatus.DOSE_TARGET_MET,evaluate(candidate).status)
+        assertEquals(0,evaluate(candidate).candidatesReviewed)
+        assertEquals(GeneratedWholeCycleVolumeStatus.PERMISSION_REQUIRED,
+            evaluate(permissions=CustomCycleCoachPermissions()).status)
+        assertEquals(GeneratedWholeCycleVolumeStatus.NO_ELIGIBLE_EDITS,evaluate(protected=1).status)
+        assertEquals(GeneratedWholeCycleVolumeStatus.SOURCE_UNRESOLVED,evaluate(protected=105).status)
         assertTrue(propose(permissions=CustomCycleCoachPermissions()).isEmpty())
         assertTrue(propose(protected=1).isEmpty())
         val block=original.blocks.single()

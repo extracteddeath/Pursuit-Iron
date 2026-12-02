@@ -43,6 +43,7 @@ internal data class NativeFirstProgramState(
     val phase:TrainingPhase=TrainingPhase.HYPERTROPHY,
     val extraFocuses:List<ComposerFocus> =emptyList(),
     val fiveDayOrder:FiveDaySplitOrder?=null,
+    val productiveStrengthPreview:Boolean=false,
     val setupMinutes:Int=15,
     /** No automatic advanced techniques; consent is for one exact review. */
     val includeMyoFinisher:Boolean=false,
@@ -94,6 +95,8 @@ internal class NativeKotlinFirstProgramController(
                         else emptySet(),
                     extraFocuses=if(retained)before.extraFocuses else emptyList(),
                     fiveDayOrder=if(retained)before.fiveDayOrder else null,
+                    productiveStrengthPreview=retained && before.productiveStrengthPreview &&
+                        phase!=TrainingPhase.HYPERTROPHY,
                     preview=null,reviewedInput=null,canSaveDraft=false,
                     includeMyoFinisher=false,optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),
                     savedProgramId=null,eligibleMovements=emptyList(),
@@ -130,7 +133,17 @@ internal class NativeKotlinFirstProgramController(
     fun choosePhase(value:TrainingPhase) {
         val s=current.value
         if(!s.busy)current.value=s.copy(phase=value,preview=null,
+            productiveStrengthPreview=s.productiveStrengthPreview && value!=TrainingPhase.HYPERTROPHY,
             reviewedInput=null,canSaveDraft=false,savedProgramId=null,includeMyoFinisher=false,optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),message=null)
+    }
+    fun chooseProductiveStrengthPreview(enabled:Boolean) {
+        val s=current.value
+        if(s.busy || s.source==null || s.phase==TrainingPhase.HYPERTROPHY ||
+            s.productiveStrengthPreview==enabled)return
+        current.value=s.copy(productiveStrengthPreview=enabled,preview=null,
+            reviewedInput=null,canSaveDraft=false,savedProgramId=null,
+            includeMyoFinisher=false,optionalFinisher=null,
+            auditedMinutesByDayIndex=emptyMap(),message=null)
     }
     fun chooseSetupMinutes(value:Int) {
         val s=current.value
@@ -186,6 +199,9 @@ internal class NativeKotlinFirstProgramController(
             source.setup,source.catalog,selected,
             initial.selectedBodyweightIds,initial.phase,
             initial.extraFocuses,nonSetSecondsPerDay=initial.setupMinutes*60,
+            policyVersion=if(initial.productiveStrengthPreview)
+                CoachFirstProgramStartDomain.V15_POLICY_VERSION
+            else CoachFirstProgramStartDomain.POLICY_VERSION,
             fiveDayOrder=initial.fiveDayOrder)
         val result=CoachFirstProgramStartDomain.review(input)
         val conversion=if(result.status==
@@ -525,6 +541,20 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
                             label={Text(prettyFirstProgram(phase.name))})
                     }
                 }
+                if(state.phase!=TrainingPhase.HYPERTROPHY) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),
+                        verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Productive strength programming",style=MaterialTheme.typography.titleSmall)
+                            Text("Preview fewer isolated single-set accessories where dose, recovery and time allow. Peak previews also require a reviewed progressive taper.",
+                                style=MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked=state.productiveStrengthPreview,
+                            enabled=!state.busy,onCheckedChange=controller::chooseProductiveStrengthPreview)
+                    }
+                    Text("Optional candidate policy. Review all working sets before saving; older programs keep their original rules.",
+                        style=MaterialTheme.typography.bodySmall)
+                }
                 Text("General warm-up, setup and transitions per session",
                     style=MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -610,6 +640,10 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
                     Text("First-program review",style=MaterialTheme.typography.titleLarge)
                     Text(prettyFirstProgram(review.status.name),
                         style=MaterialTheme.typography.titleMedium)
+                    review.policy?.let { policy ->
+                        Text("Programming policy: ${policy.revision}",
+                            style=MaterialTheme.typography.bodySmall)
+                    }
                     if(review.unsupportedMuscles.isNotEmpty()) {
                         Text("Direct muscle coverage not established for: "+
                             review.unsupportedMuscles.joinToString {

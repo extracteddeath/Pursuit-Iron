@@ -936,7 +936,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             const directNeeds=directOnly?prescriptions.filter(p=>
                 ['biceps','triceps','side_delts','rear_delts','calves','traps','forearms'].includes(p.muscle)
                 && focusedDirectWorkPolicyApplies(context.request,'strength_accumulation',p.muscle)
-                && before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred):[];
+                && before.muscleLedger[p.muscle].directSets+EPS<Math.max(p.directPreferred,p.directTarget)):[];
             if(directOnly&&!directNeeds.length)break;
             // Projected exercise rows own shellKey/shellSlot, but the
             // session owns shellDayId. Resolve the actual parent rather
@@ -1018,7 +1018,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 // This fallback must independently improve focused direct
                 // dose without crossing that muscle's combined upper bound.
                 if(directOnly&&!directNeeds.some(p=>
-                    gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directPreferred)>EPS
+                    gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,Math.max(p.directPreferred,p.directTarget))>EPS
                     && after.muscleLedger[p.muscle].fractionalSets<=p.upper+EPS))continue;
                 // Rank productive additions; a continuity floor is not a license for filler.
                 if (minimumGain <= EPS && preferredGain <= EPS) continue;

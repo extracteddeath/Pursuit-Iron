@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { summarizeWorkerBenchmark } from './worker-benchmark-evidence.mjs';
 import puppeteer from 'puppeteer-core';
 import { generationInput } from './m265-generation-fixture.mjs';
 
@@ -15,6 +18,10 @@ assert.ok(process.env.ENGINE_COMPARE_BASE, 'An exact predecessor checkout is req
 const baseline = path.resolve(process.env.ENGINE_COMPARE_BASE);
 const builds = [baseline, candidate].map(root => JSON.parse(fs.readFileSync(path.join(root, 'RELEASE_MANIFEST.json'), 'utf8')).build);
 assert.equal(builds[1], builds[0] + 1);
+// Build numbers/manifests can lag draft runtime edits. Record actual checkout
+// identities and runner environment, not just the advertised release build.
+const revisions=[baseline,candidate].map(cwd=>execFileSync('git',['rev-parse','HEAD'],{cwd,encoding:'utf8'}).trim());
+const inputHash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const servers = [];
 let browser;
 async function serve(root) {
@@ -74,19 +81,19 @@ async function run(origin, operation, options) {
                     let sets = 0, weeks = 0, exercises = 0;
                     const workingWeeks=[];
                     for (const p of programs) {
+                        const req=normalizeRequest(p.nextEngine.request), phase=p.nextEngine.program.phase;
+                        const focus=createMusclePrescriptions(req,phase).filter(t=>['high','primary','specialization'].includes(t.priority));
                         for (let w = 1; w <= p.config.weeks; w++) {
                             const snap = captureShellVolumeSnapshot(p, w, options.legacyExercises);
                             if (!snap || snap.missing || snap.sessions.some(s => s.estimatedMinutes > s.maxMinutes + .001))
                                 throw Error('Incomplete or over-capacity executable week');
-                            const a = auditProgram({ ...p.nextEngine.program, sessions: snap.sessions, events: snap.events, muscleLedger: snap.muscleLedger }, normalizeRequest(p.nextEngine.request));
+                            const a = auditProgram({ ...p.nextEngine.program, sessions: snap.sessions, events: snap.events, muscleLedger: snap.muscleLedger }, req);
                             if (a.result !== 'pass') throw Error('Programming audit failed: ' + JSON.stringify(a.findings));
                             weeks++;
-                            const req=normalizeRequest(p.nextEngine.request), phase=p.nextEngine.program.phase;
-                            const focus=createMusclePrescriptions(req,phase).filter(t=>['high','primary','specialization'].includes(t.priority));
                             const rows=snap.sessions.flatMap(d=>d.exercises);
                             workingWeeks.push({phase,split:p.nextEngine.program.split.family,week:w,
                                 sets:rows.reduce((n,e)=>n+e.sets,0),minutes:snap.sessions.reduce((n,d)=>n+d.estimatedMinutes,0),
-                                days:snap.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,max:d.maxMinutes,rows:d.exercises.map(e=>[e.exerciseId,e.sets,e.role])})),
+                                days:snap.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,max:d.maxMinutes,rows:d.exercises.map(e=>[e.exerciseId,e.sets,e.role,e.prescription,e.progressionStyle,e.supersetGroup??null,e.advancedTechnique??null])})),
                                 singleAccessories:rows.filter(e=>e.sets===1&&['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)).length,
                                 focus:focus.map(t=>({muscle:t.muscle,direct:snap.muscleLedger[t.muscle].directSets,
                                     directPreferred:t.directPreferred,fractional:snap.muscleLedger[t.muscle].fractionalSets,preferred:t.preferred})),
@@ -121,7 +128,11 @@ try {
             adaptBetweenBlocks:true,adaptTrainingSplit:false,config:{...fiveDays,session:'s90',focus:Object.fromEntries(focus.map(m=>[m,1])),focusList:focus,pressingPreference:'inc-bb-bench'}}});
     }
     const pairCount=consolidation?10:2;
+    const expectedNames=consolidation?['standalone-strength','fixed-cycle','auto-coach','focused-custom-10-5-3','saved-strength-refresh','saved-phase-forecast-refresh','focused-saved-strength','focused-saved-peak']:['standalone-strength','fixed-cycle','auto-coach','saved-strength-refresh','saved-phase-forecast-refresh'];
+    const scenarioInputs={};
     for (const scenario of cases) {
+        assert.ok(!Object.hasOwn(scenarioInputs,scenario.name),'Duplicate benchmark scenario');
+        scenarioInputs[scenario.name]=inputHash([scenario.operation,scenario.options]);
         for (let pair = 0; pair < pairCount; pair++) {
             for (const version of pair % 2 === 0 ? [0, 1] : [1, 0]) {
                 let measured;
@@ -132,7 +143,7 @@ try {
                     results.push(failure);console.log('WORKER_BENCHMARK_FAILURE',JSON.stringify(failure));continue;
                 }
                 const { samples, first }=measured;
-                for (const sample of samples) results.push({ name: scenario.name, build: builds[version], pair, ...sample });
+                for (const sample of samples) results.push({ name: scenario.name, build: builds[version], pair, ...sample, programmingHash:inputHash(sample.workingWeeks) });
                 if (pair === 0 && version === 0 && scenario.name === 'standalone-strength') {
                     cases.push({ name: 'saved-strength-refresh', operation: 'program', options: { ...input,
                         config: first.program.config, refreshSource: first.program, seed: first.program.seed } });
@@ -154,22 +165,17 @@ try {
             }
         }
     }
-    fs.writeFileSync(path.join(candidate, 'verification/worker-performance-comparison.json'), JSON.stringify({ builds, results }, null, 2) + '\n');
-    if(!consolidation)assert.equal(results.length, cases.length * 8);
-    else{
-        const failures=results.filter(r=>r.error&&r.build===builds[1]);
-        assert.equal(failures.length,0,'Candidate worker must complete every measured scenario: '+JSON.stringify(failures));
-        const summary=[];
-        const quantile=(sorted,p)=>sorted[Math.max(0,Math.ceil(p*sorted.length)-1)];
-        for(const scenario of cases)for(const build of builds)for(const temperature of ['cold','warm']){
-            const matched=results.filter(r=>r.name===scenario.name&&r.build===build&&r.temperature===temperature);
-            const times=matched.map(r=>r.ms).sort((a,b)=>a-b);
-            if(build===builds[1])assert.equal(times.length,pairCount,'Missing candidate measurements');
-            if(times.length)summary.push({name:scenario.name,build,temperature,n:times.length,median:(times[Math.floor((times.length-1)/2)]+times[Math.ceil((times.length-1)/2)])/2,p95:quantile(times,.95),max:times.at(-1)});
-        }
-        console.log('WORKER_BENCHMARK_SUMMARY '+JSON.stringify(summary));
-        assert.ok(results.some(r=>r.name==='focused-custom-10-5-3'&&r.build===builds[1]&&!r.error));
-    }
+    const evidence=summarizeWorkerBenchmark({builds,expectedNames,pairCount,results});
+    // Write evidence before asserting. Failed and incomplete pairs remain
+    // visible and cannot be reported as a successful comparison.
+    fs.writeFileSync(path.join(candidate, 'verification/worker-performance-comparison.json'), JSON.stringify({
+        schemaVersion:2,builds,revisions,environment:{node:process.version,browser:await browser.version(),platform:process.platform,arch:process.arch},
+        scenarioInputs,pairCount,...evidence,results
+    }, null, 2) + '\n');
+    console.log('WORKER_BENCHMARK_SUMMARY '+JSON.stringify(evidence.summary));
+    console.log('WORKER_BENCHMARK_PAIRED '+JSON.stringify(evidence.paired));
+    assert.deepEqual(evidence.issues,[],'Worker evidence is incomplete or nondeterministic; see artifact');
+
 } finally {
     if (browser) await browser.close();
     await Promise.all(servers.map(server => new Promise(resolve => server.close(resolve))));

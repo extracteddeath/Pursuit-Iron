@@ -356,7 +356,8 @@ object ReviewedWholeCycleOptimizationDomain {
         catalog:List<CatalogMovement>,
         inputs:CustomCoachAuditInputs,
         permissions:CustomCycleCoachPermissions,
-        lastProtectedAbsoluteWeek:Int
+        lastProtectedAbsoluteWeek:Int,
+        allowRemainingWeeks:Boolean=false
     ):CustomTrainingCycle? {
         if(source.revision !in 1..9_007_199_254_740_990L ||
             lastProtectedAbsoluteWeek !in 0..104 ||
@@ -366,11 +367,16 @@ object ReviewedWholeCycleOptimizationDomain {
         if(selected.keys.any{id->source.blocks.none{it.blockId==id}})return null
         val originalAudit=CustomCycleCoachAuditDomain.review(source,setup,catalog,inputs)
         if(originalAudit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW)return null
+        val templates=linkedMapOf<String,CustomTrainingBlock>()
+        val overrides=source.weekOverrides.toMutableMap()
         var firstWeek=1
         for(old in source.blocks) {
             val next=selected[old.blockId]
             if(next!=null) {
-                if(firstWeek<=lastProtectedAbsoluteWeek ||
+                val started=firstWeek<=lastProtectedAbsoluteWeek
+                if((started && (!allowRemainingWeeks ||
+                        firstWeek+old.weeks-1<=lastProtectedAbsoluteWeek ||
+                        !permissions.adaptWeekOverrides)) ||
                     old.purpose!=CustomBlockPurpose.TRAINING ||
                     next.copy(days=old.days)!=old ||
                     old.days.map{it.weekday to it.purpose}!=next.days.map{it.weekday to it.purpose} ||
@@ -387,11 +393,31 @@ object ReviewedWholeCycleOptimizationDomain {
                             return null
                     }
                 }
+                if(started) {
+                    // Retain the entire template and every protected week.
+                    // The current partial week is deliberately protected too.
+                    val added=mutableListOf<CustomWeekSlotOverride>()
+                    for((prior,updated) in old.days.zip(next.days)) {
+                        if(updated.copy(slots=prior.slots)!=prior ||
+                            prior.slots.size!=updated.slots.size)return null
+                        for((a,b) in prior.slots.zip(updated.slots)) {
+                            if(b.copy(sets=a.sets)!=a)return null
+                            if(a.sets==b.sets)continue
+                            for(week in (lastProtectedAbsoluteWeek-firstWeek+2)..old.weeks)
+                                added+=CustomWeekSlotOverride(week,prior.weekday,a.slotId,
+                                    Collections.unmodifiableList(b.sets.toList()))
+                        }
+                    }
+                    if(added.isNotEmpty())overrides[old.blockId]=Collections.unmodifiableList(
+                        added.sortedWith(compareBy<CustomWeekSlotOverride>{it.weekInBlock}
+                            .thenBy{it.weekday}.thenBy{it.slotId}))
+                } else templates[old.blockId]=next
             }
             firstWeek+=old.weeks
         }
         val candidate=source.copy(revision=source.revision+1,
-            blocks=Collections.unmodifiableList(source.blocks.map{selected[it.blockId] ?:it}))
+            blocks=Collections.unmodifiableList(source.blocks.map{templates[it.blockId] ?:it}),
+            weekOverrides=Collections.unmodifiableMap(overrides))
         val available=CustomExerciseAuthoringDomain.picker(setup,catalog).map{it.availability}
         val transition=CustomCycleTransitionDomain.review(source,candidate,available,
             CustomCycleEditOrigin.COACH_SUGGESTION,permissions)

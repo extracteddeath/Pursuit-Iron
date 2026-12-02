@@ -83,7 +83,7 @@ try{
   const queued=async(expect)=>page.waitForFunction((key,id,expect)=>!!JSON.parse(localStorage.getItem(key)).cycles.find(c=>c.id===id).nextEngineCycle.pendingPreferences===expect,{},key,cycle.id,expect);
   const prepare=async()=>{
    await openCycle();await page.click('.wpb-cycle-detail [aria-label="Cycle options"]');
-   await press('.wpb-cycle-option-actions','Complete',true);await press('.wpb-pop','Prepare proposal');
+   await press('.wpb-cycle-option-actions','Complete',true);await press('.wpb-advance-dialog','Prepare proposal');
    await page.waitForSelector(review,{visible:true,timeout:120000});
   };
   // B1091: the Auto Coach card lives on Plan (the native design), at the top as the cycle card.

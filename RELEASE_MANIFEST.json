@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "milestone": "M234",
   "appVersion": "4.0.0",
-  "build": 1092,
+  "build": 1093,
   "engineVersion": "0.65.24",
   "candidateStatus": "verification_enforced_by_ci",
   "runtimeAggregate": "075eee508a7aff216bb4bd6d06557fea39d61c378ba2e222662264d5905af545",
@@ -166,18 +166,18 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "0419441ab58b6f25da800c3701e194212eb46c5a472cd714eedc4955e1eaec77",
-    "index.html": "86a3a5a49a4c968544ea0b934effba0f2e4df4bf4f769c5845b872d4eee18ddd",
-    "sw.js": "e016be20506b64ee03103b5e7d72e6e7f307efcee0b7c21fb0c04d42c7f0a4bc",
-    "BUILD_PROFILE.json": "1e02319e45d2c0874898db23c2a5a0c09670c09cba7ea80fa7ba98a3f0de0b3d",
+    "modules/App.js": "f9ff78843c4e9a2430bfec4e6c8f205a1616a4900aef3a5b30d4252c8c047fc5",
+    "index.html": "cd86b75be5cc848c9b6579955a06207ea55836e4ffdee916629adee2f196ea8a",
+    "sw.js": "f59aa5abaf373a95fa45b8e18c45c5cf41849242f0efe2a5f8c8123cb86f69d4",
+    "BUILD_PROFILE.json": "98adc8e26e398eab11dd4f31dae91e64b8e608ba2620be4f6ee17445e226198b",
     "CHANGELOG.md": "75012b230a233047a98726c41d85d8c3c8483f0cdc10fb4ce948b4d6dd5cd181",
-    "app.css": "a91ad65d7d9ad891e77ce5f372d70a9962bec24c318aad363c3355eec059ca38",
+    "app.css": "f6226f5df1d098c976257ee7862091f517b019942489485c3a1de73c2c892723",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
     "manifest.webmanifest": "d8a41b75cbc87d6d49a03390d946fd61791cde3fc55df1e5dfb7d259eda23ccc"
   },
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1092-ra22d562da90651f3",
-  "uiMilestone": "Build 1092 · One design: native screens, feature-map navigation, search and session skips"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1093-r679f7be830560306",
+  "uiMilestone": "Build 1093 · One design: native screens, feature-map navigation, search and session skips"
 }

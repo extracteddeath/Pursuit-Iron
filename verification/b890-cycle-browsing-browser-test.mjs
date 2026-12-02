@@ -505,7 +505,7 @@ try{
      const diagnostic=await page.evaluate(()=>{
        const saved=JSON.parse(localStorage.getItem('wpb:v1')||'{}');
        return {home:!!document.querySelector('.wpb-home'),cycleDetail:!!document.querySelector('.wpb-cycle-detail'),
-         allCycles:!!document.querySelector('.wpb-cycles'),popup:!!document.querySelector('.wpb-pop'),
+         allCycles:!!document.querySelector('.wpb-cycles'),popup:!!document.querySelector('.wpb-pop,.wpb-session-dialog'),
          cycleIds:(saved.cycles||[]).map(c=>c.id),pinnedId:saved.pinnedId,
          openerCount:document.querySelectorAll('[aria-label="Open cycle Lifecycle browser"]').length,
          screenText:document.body.innerText.slice(0,850)};
@@ -516,8 +516,8 @@ try{
    await page.click('[aria-label="Cycle options"]');
    await page.waitForSelector('.wpb-cycle-option-actions');
    await page.$$eval('.wpb-cycle-option-actions button',bs=>bs.find(b=>b.textContent.startsWith('Complete')).click());
-   await page.waitForSelector('.wpb-pop');
-   await page.$$eval('.wpb-pop button',(bs,final)=>bs.find(b=>b.textContent.trim()===(final?'Roll new cycle':'Complete block')).click(),final);
+   await page.waitForSelector('.wpb-advance-dialog');
+   await page.$$eval('.wpb-advance-dialog button',(bs,final)=>bs.find(b=>b.textContent.trim()===(final?'Roll new cycle':'Complete block')).click(),final);
   };
   await complete();
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles[0].activeBlock===1,{timeout:60000});

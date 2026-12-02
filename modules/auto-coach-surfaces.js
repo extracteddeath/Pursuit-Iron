@@ -77,7 +77,7 @@ export function CycleFutureSplitChoices({cycle,current,onRefresh}) {
     const featured=preferred??fixedOptions[0];
     const other=fixedOptions.filter(split=>split!==featured);
     const splitChoice=split=>_jsx(UiChoice,{kind:"filter",selected:currentChoice===split,onClick:()=>setChoice(split),children:"Keep "+publicSplitName(split)+" for future blocks"},split);
-    return _jsxs("fieldset",{className:"wpb-wizard-step wpb-ui-stack",children:[
+    return _jsxs("fieldset",{className:"wpb-cycle-split-options wpb-ui-stack",children:[
         _jsx("legend",{children:"Future training splits"}),
         _jsx("p",{className:"wpb-type-support-muted",children:"Current and completed workouts stay unchanged."}),
         _jsx(UiChoice,{kind:"filter",selected:currentChoice==="adaptive",onClick:()=>setChoice("adaptive"),children:"Optimize each phase"}),

@@ -20,7 +20,7 @@ import { requestWithAthleteResponse } from './athlete-response.js';
 import { effectiveRefreshRequest, shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
 import { getNextShellCell, hasExplicitWeekRoster } from './shell-projection.js';
 import { shellVolumeTargets } from './volume-repair.js';
-import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, projectSingleSetCountChange, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
+import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, projectSingleSetCountChange, projectSetCountChanges, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
 import { firstPassingCapacityProgram } from './capacity-generation.js';
 import { requestedSoftMinimumForDay } from './capacity-policy.js';
 import { makePlanned } from './realizer-prescriptions.js';
@@ -1678,7 +1678,7 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
     const primary=d=>Object.entries(d.muscles).filter(([,v])=>v.credit>=1).map(([m])=>m);
     const focused=new Set(prescriptions.filter(p=>['primary','specialization','high'].includes(p.priority)).map(p=>p.muscle));
     let current=candidate;
-    const changes=[];
+    const changes=[],redistributions=[];
     for(let week=2;week<=weeks;week++){
         let before=snapshot(current,week);
         const old=snapshot(source,week);
@@ -1774,9 +1774,68 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
             if(!accepted)break;
             current=accepted.proposed;before=accepted.after;changes.push(accepted.change);
         }
+        // If a focused single cannot be retired lawfully (saved pairing,
+        // explicit retention, roster floor, or a capped receiver), first
+        // try a dose-neutral 3+1 -> 2+2 redistribution. This is not a
+        // license to reduce weekly dose, break a pair, or change a roster.
+        // Work only with exact-credit, low-fatigue isolation equivalents
+        // in the same session and preserve every original set owner.
+        for(let pass=0;pass<6;pass++){
+            let accepted=null;
+            const recoveryBefore=assessWeeklyRecovery(before.sessions,request);
+            outer:for(const session of before.sessions){
+                if(session.maxMinutes<60||!safeDay(session))continue;
+                const rows=session.exercises.map(e=>({e,def:context.exerciseMap.get(e.exerciseId)}))
+                    .filter(x=>x.def&&x.e.role==='hypertrophy_isolation'&&ordinary(x.e)&&
+                        !custom.has(x.e.exerciseId)&&!x.def.flags.barbell&&
+                        x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1);
+                for(const a of rows.filter(x=>x.e.sets===1&&primary(x.def).some(m=>focused.has(m)))){
+                    for(const b of rows.filter(x=>x.e.sets>=3&&equivalent(a.def,x.def))){
+                        if((a.e.workingSetCap??3)<2)continue;
+                        const proposal=projectSetCountChanges(current,week,legacyExercises,[
+                            {dayId:session.shellDayId,slot:a.e.shellSlot,sets:2},
+                            {dayId:session.shellDayId,slot:b.e.shellSlot,sets:b.e.sets-1}
+                        ],before,projectionContext);
+                        if(!proposal)continue;
+                        const {candidate:proposed,after}=proposal;
+                        if(!after||after.missing||count(after)!==count(before)||singles(after)>=singles(before)||
+                            anchors(after)!==anchors(before)||after.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||
+                            forecastPeakCoverageDeficit(predecessor,after.sessions,request)>0)continue;
+                        const next=after.sessions.find(d=>d.shellDayId===session.shellDayId);
+                        if(!next||next.exercises.length!==session.exercises.length||
+                            next.exercises.some((e,i)=>e.exerciseId!==session.exercises[i].exerciseId||
+                                e.shellId!==session.exercises[i].shellId||e.supersetGroup!==session.exercises[i].supersetGroup))continue;
+                        const validPair=x=>{
+                            if(!x.e.supersetGroup)return true;
+                            const pair=session.exercises.filter(e=>e.supersetGroup===x.e.supersetGroup);
+                            const shellDay=current.days.find(d=>d.id===session.shellDayId);
+                            const updated=next.exercises.filter(e=>e.supersetGroup===x.e.supersetGroup);
+                            return pair.length===2&&updated.length===2&&pair.every(e=>ordinary(e)&&
+                                getNextShellCell(current,shellDay,e.shellSlot,week)?.ownership?.sets==='engine')&&
+                                Math.abs(updated[0].sets-updated[1].sets)<=Math.max(1,Math.abs(pair[0].sets-pair[1].sets));
+                        };
+                        if(!validPair(a)||!validPair(b))continue;
+                        // Exact direct/fractional and regional equality rather
+                        // than a tolerance-based preference. No dose is lost.
+                        if(JSON.stringify(after.muscleLedger)!==JSON.stringify(before.muscleLedger)||
+                            JSON.stringify(after.regions)!==JSON.stringify(before.regions))continue;
+                        if(evaluateAudit({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},{skipRecoveryRealization:true}).result!=='pass'||
+                            assessWeeklyRecovery(after.sessions,request).hardCollisions>recoveryBefore.hardCollisions)continue;
+                        accepted={proposed,after,change:{week,day:session.shellDayId,
+                            receiver:a.e.exerciseId,donor:b.e.exerciseId,receiverBefore:1,receiverAfter:2,
+                            donorBefore:b.e.sets,donorAfter:b.e.sets-1,weeklySetsBefore:count(before),weeklySetsAfter:count(after)}};
+                        break outer;
+                    }
+                }
+            }
+            if(!accepted)break;
+            current=accepted.proposed;before=accepted.after;redistributions.push(accepted.change);
+        }
     }
-    if(!changes.length)return candidate;
-    return {...current,nextEngine:{...current.nextEngine,executablePeakAccessoryConsolidation:changes}};
+    if(!changes.length&&!redistributions.length)return candidate;
+    return {...current,nextEngine:{...current.nextEngine,
+        ...(changes.length?{executablePeakAccessoryConsolidation:changes}:{}),
+        ...(redistributions.length?{executablePeakAccessoryRedistribution:redistributions}:{})}};
 }
 export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId,retainedExerciseKeys=[],equipment=null,includeReviewDiagnostics=false}){
     const phase=source?.nextEngine?.program?.phase;

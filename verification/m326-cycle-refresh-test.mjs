@@ -54,6 +54,27 @@ const activated=advanceLegacyFirstCycleBlock(result.cycle,refreshedSaved);
 assert.deepEqual(activated.nextProgram,result.blocks[0],'Legacy bridge activates the refreshed saved strength block');
 assert.throws(()=>refreshAdaptiveCyclePreviews({...options,history:[...history,{programId:saved[1].id}]}),/recorded workouts/);
 assert.throws(()=>refreshAdaptiveCyclePreviews({...options,saved:saved.map((p,i)=>i===1?{...p,edited:true}:p)}),/manual edits/);
+ // Explicit week-cell ownership must be protected independently of the
+ // block's edited flag and legacy shared overrides.
+ for (const [field,value] of [['sets',3],['reps',[8,12]]]) {
+    const protectedSaved=structuredClone(saved);
+    const future=protectedSaved[1];
+    const key=Object.keys(future.nextWeekPrescriptions)[0];
+    const cell=future.nextWeekPrescriptions[key][1];
+    assert.ok(cell,'Fixture requires an executable future prescription');
+    const day=future.days.find(d=>key.startsWith(d.id+':'));
+    const slot=Number(key.slice(day.id.length+1));
+    cell.rosterIdentity={schemaVersion:1,legacyId:day.exercises[slot],
+        exerciseId:nextExerciseIdForShellExercise(EX_BY_ID[day.exercises[slot]])};
+    assert.ok(cell.rosterIdentity.exerciseId);
+    cell.weekOverride={[field]:value};
+    const frozen=JSON.stringify(protectedSaved);
+    for (const choice of [{preserveSavedSplits:true},{},{fixedSplit:'full_body'}])
+        assert.throws(()=>refreshAdaptiveCyclePreviews({...options,...choice,saved:protectedSaved}),/manual edits/,
+            'Future week-specific '+field+' must survive every refresh entry point');
+    assert.equal(JSON.stringify(protectedSaved),frozen,'Refused refresh leaves saved edits unchanged');
+ }
+
 const flagged=upgradeExistingCycleToAdaptive(cycle,saved,history).cycle;
 const repeated=refreshAdaptiveCyclePreviews({...options,cycle:flagged});
 assert.equal(repeated.blocks.length,2,'Already-upgraded cycles can replace stale previews');

@@ -87,7 +87,13 @@ export function refreshAdaptiveCyclePreviews(options) {
     // ordinary gym-refresh path has no review for remapping those identities.
     if (future.some(p=>p.optimizedCopyOf?.sourceCycleId))
         throw new Error('An optimized cycle copy has protected future phases. Review the copied cycle before rebuilding its forecasts.');
-    if (future.some(p => p.edited || Object.values(p.overrides || {}).some(o => ['sets','reps','rir','rest','tech'].some(field => shellPrescriptionFieldOwner(p,o,field) === 'user'))))
+    // Week-specific manual edits are durable executable prescriptions, not
+    // ordinary generation mirrors. This path replaces complete future blocks,
+    // so refuse until the user can retain or explicitly remove these edits.
+    if (future.some(p => p.edited ||
+        Object.values(p.overrides || {}).some(o => ['sets','reps','rir','rest','tech'].some(field => shellPrescriptionFieldOwner(p,o,field) === 'user')) ||
+        Object.values(p.nextWeekPrescriptions || {}).some(weeks =>
+            Object.values(weeks || {}).some(cell => cell?.weekOverride != null))))
         throw new Error('A future block has manual edits. Keep or remove those edits before rebuilding its preview.');
     const preserveSavedSplits = options.preserveSavedSplits === true;
     const specs = future.map((p, offset) => {

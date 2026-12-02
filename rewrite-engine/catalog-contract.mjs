@@ -35,7 +35,7 @@ function contribution(ex,target){
     if(kind==='direct')return credit===1000?1000:0;
     return null;
 }
-function eligible(ex,equipment,allowBodyweight,excluded){
+export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
     if(excluded.has(ex.id)||!ex.flags||typeof ex.flags.barbell!=='boolean'||
         typeof ex.flags.bodyweight!=='boolean'||!array(ex.equipment))return false;
     if((ex.flags.bodyweight||ex.equipment.includes('bodyweight'))&&!allowBodyweight)return false;
@@ -65,7 +65,7 @@ export function catalogWeekContract(input){
         if(!ex||!day)return refused('UNKNOWN_EXERCISE_OR_DAY',v.id);
         if(!Number.isSafeInteger(v.requiredSets)||v.requiredSets<0)
             return refused('INVALID_REQUIRED_SETS',v.id);
-        if(!eligible(ex,new Set(day.equipmentOverride??input.equipment),
+        if(!catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
             input.allowBodyweight,excluded)){
             if(v.requiredSets>0)return refused('REQUIRED_EXERCISE_UNAVAILABLE',v.id);
             omitted.push({id:v.id,reason:'INELIGIBLE'});
@@ -79,7 +79,7 @@ export function catalogWeekContract(input){
         }
         options.push({id:v.id,exerciseId:ex.id,dayId:day.id,barbell:ex.flags.barbell,
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
-            maximumSets:v.maximumSets,setupSeconds:v.setupSeconds,
+            maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,preference:v.preference,setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
             credits:Object.fromEntries(entries)});
     }

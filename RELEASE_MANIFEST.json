@@ -169,16 +169,16 @@
   "uiFiles": {
     "modules/App.js": "2a623be2b05aa0b98ea0d7de208f65d58ef314fc8b8fee60f810e10423482022",
     "index.html": "c4b7ed0852b076dcdd8b240456fd91c94c9883c063d36295e954eeaaa417496e",
-    "sw.js": "367ba0ff5dc91912bf5c607b72d87bbbcb2ce3102f5022f0e05f47f608e101d8",
-    "BUILD_PROFILE.json": "d124781bfa5beb67ee92a1793c8d5c67cf06f981e19f4a9afce431174aa61fa3",
+    "sw.js": "0ebbb5b23f49b8ffd8d5e9723d76e2d498d7c6c9d057032d96d6f1285944efd9",
+    "BUILD_PROFILE.json": "21f700687a186dd6f9ad52c7f4b6fcbf3b7007fa14d7ee38b9ab1352f7da959c",
     "CHANGELOG.md": "113a6d3fce743b6e1a9b2f45c9cd2670026f4016e22b99fd006e84b4c3085b5c",
-    "app.css": "154c2810dc57849189b568bdd1872824e908cd8046953d042d674acdc0a0db7c",
+    "app.css": "e4de9cfb2f23d442be256c2ba07229d155c03a179d2a395f8947d1abc02b6cda",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
     "manifest.webmanifest": "d8a41b75cbc87d6d49a03390d946fd61791cde3fc55df1e5dfb7d259eda23ccc"
   },
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1094-re844b0d67ea6090b",
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1094-r71a455e2299d8133",
   "uiMilestone": "Build 1094 · Reviewed cycle refresh and block comparison"
 }

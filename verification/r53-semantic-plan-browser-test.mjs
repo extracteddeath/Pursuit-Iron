@@ -323,7 +323,11 @@ async function verifyTaskHierarchy(browser){
       // M379: this is the actual Plan blueprint renderer, not a duplicated
       // graph fixture. Its planned sets use canonical 1-based weeks and the
       // optional deload is exactly one final additional week.
-      await page.$$eval('.wpb-plan-view .wpb-info-card-toggle',bs=>bs.find(b=>b.textContent.includes('Volume load wave')&&b.getAttribute('aria-expanded')==='false')?.click());
+      await page.click('.wpb-plan-open-program');
+      await page.waitForSelector('.wpb-program button[title="Program details"]');
+      await page.click('.wpb-program button[title="Program details"]');
+      await page.waitForSelector('.wpb-program-reference-body .wpb-info-card-toggle');
+      await page.$$eval('.wpb-program-reference-body .wpb-info-card-toggle',bs=>bs.find(b=>b.textContent.includes('Volume load wave')&&b.getAttribute('aria-expanded')==='false')?.click());
       await page.waitForSelector('[data-load-wave] [data-wave-week]');
       const loadWave = await page.$eval('[data-load-wave]', el =>
         [...el.querySelectorAll('[data-wave-week]')].map(row=>({
@@ -359,6 +363,9 @@ async function verifyTaskHierarchy(browser){
       }
       await page.evaluate(()=>document.documentElement.style.fontSize='16px');
       await resize(393,800);
+      await page.click('[aria-label="Close program details"]');
+      await page.click('.wpb-program-header-back');
+      await page.waitForSelector('.wpb-plan-selected-week');
       assert.ok(planOrder.nextFirst&&planOrder.pickerFirst&&planOrder.sessionsFirst&&
         planOrder.selectedAfterPicker&&planOrder.selectedBeforeTimeline&&planOrder.selectedCount===1&&planOrder.uniqueWeekCount===1,
         'Plan puts next session, location and sessions before aggregate metrics: '+JSON.stringify(planOrder));

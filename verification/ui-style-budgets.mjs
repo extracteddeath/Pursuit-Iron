@@ -9,9 +9,9 @@ export const uiStyleBudget=Object.freeze({
   // B1091: native Today/Plan/Progress overview/You/Exercises tools, settings pages; dead owners retired.
   // B1093: repaired search/cycle controls and stable header; condensed historical comments.
   // B1094: retired unused phase panel and metrics selectors after moving phase guidance.
-  cssCharacters:673060,
+  cssCharacters:673022,
   // Monotonic priority debt ceiling: reductions are welcome, additions are not.
-  cssPriorityDeclarations:1500,
+  cssPriorityDeclarations:1499,
   // B1091: native Today/Plan/You/Progress surfaces are CSS-owned (-74 inline objects).
   appInlineObjects:718,
   settingsInlineObjects:6,

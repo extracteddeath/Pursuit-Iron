@@ -1892,7 +1892,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 /* Current and next workouts retain a quiet tonal surface. */
 #root[data-pi-motion="expressive"] .wpb-program .wpb-day-card[data-next="true"]{
   background-image:none!important;
-  border-color:transparent!important;
   box-shadow:none!important;
 }
 

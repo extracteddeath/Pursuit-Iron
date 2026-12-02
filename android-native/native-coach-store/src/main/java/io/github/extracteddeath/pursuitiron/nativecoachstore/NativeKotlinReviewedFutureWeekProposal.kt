@@ -92,6 +92,39 @@ class NativeKotlinReviewedFutureWeekProposal(
             .maxOfOrNull{it.second} ?:0
     }
 
+    /** Re-open the same owner-bound inputs used by the individual reviews.
+     * The outer owner transaction must remain held through combined save. */
+    internal fun combineSelected(
+        selections:List<NativeFutureWeekDraftSelection>,
+        reviewed:List<NativeFutureWeekProposalResult.Reviewed>
+    ):CustomTrainingCycle? {
+        if(selections.size !in 1..ReviewedSelectedWeekOptimizationDomain.MAX_SELECTIONS ||
+            selections.size!=reviewed.size)return null
+        val first=selections.first()
+        if(selections.any{it.ownerKey!=first.ownerKey || it.cycleId!=first.cycleId ||
+                it.absoluteWeek!=first.absoluteWeek} ||
+            selections.map{it.weekday to it.slotId}.distinct().size!=selections.size)return null
+        val owner=identity.signedInIdentity()?.takeIf{it.ownerKey==first.ownerKey} ?:return null
+        val source=(drafts.read(first.ownerKey,first.cycleId) as? NativeCustomDraftReadResult.Found)?.draft ?:return null
+        val gym=(sources.read(first.ownerKey) as? NativeAuthoringSourceRead.Found)?.source ?:return null
+        val approved=signoffs.recoverReviewedInputs(first.ownerKey,first.cycleId) as? NativeCustomSavedCoachReview.Ready ?:return null
+        val baseline=reviewed.first()
+        if(source.athleteId!=owner.athleteId || gym.athleteId!=owner.athleteId ||
+            source.revision!=baseline.cycleRevision || gym.revision!=baseline.gymSourceRevision ||
+            approved.receipt.cycleRevision!=source.revision ||
+            approved.receipt.sourceRevision!=gym.revision ||
+            approved.receipt.recordRevision!=baseline.consentRevision ||
+            reviewed.any{it.cycleRevision!=baseline.cycleRevision ||
+                it.gymSourceRevision!=baseline.gymSourceRevision ||
+                it.historyManifestRevision!=baseline.historyManifestRevision ||
+                it.permissionRevision!=baseline.permissionRevision ||
+                it.consentRevision!=baseline.consentRevision ||
+                it.assistanceRevision!=baseline.assistanceRevision})return null
+        val candidate=ReviewedSelectedWeekOptimizationDomain.combine(
+            source,gym.setup,gym.catalog,approved.inputs,reviewed.map{it.proposal}) ?:return null
+        return candidate.takeIf{identity.signedInIdentity()==owner}
+    }
+
     fun review(
         ownerKey:String,cycleId:String,absoluteWeek:Int,weekday:Int,
         slotId:String,readiness:CoachReadiness,movementRestricted:Boolean,

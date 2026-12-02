@@ -312,8 +312,22 @@ class AdaptiveCycleOptionReviewDomainTest {
             adaptWeekOverrides=true,adaptProgressionMethod=true)
         for(method in listOf(SavedProgressionMethod.AUTO,SavedProgressionMethod.BODYWEIGHT_REPS)) {
             val explicit=block.days.first().copy(slots=block.days.first().slots.map{
-                it.copy(progressionMethod=method)
+                // Explicit rep progression owns a concrete target, separate
+                // from its approved rep band. Exercise the valid source;
+                // missing target evidence remains fail-closed below.
+                it.copy(progressionMethod=method,sets=it.sets.map{set->
+                    if(method==SavedProgressionMethod.BODYWEIGHT_REPS)
+                        set.copy(exactRepTarget=12) else set
+                })
             })
+            if(method==SavedProgressionMethod.BODYWEIGHT_REPS) {
+                val missing=explicit.copy(slots=explicit.slots.map{slot->
+                    slot.copy(sets=slot.sets.map{it.copy(exactRepTarget=null)})
+                })
+                val invalid=base.copy(blocks=listOf(block.copy(days=listOf(missing,day(2),day(4)))))
+                assertEquals(CustomCoachAuditStatus.INVALID_SOURCE,
+                    CustomCycleCoachAuditDomain.review(invalid,setup(),catalog,coaching).status)
+            }
             val saved=block.copy(days=listOf(explicit,day(2),day(4)))
             val original=base.copy(blocks=listOf(saved))
             val ordinary=CustomCycleCoachAuditDomain.review(original,setup(),catalog,coaching)

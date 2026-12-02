@@ -548,6 +548,8 @@ object CoachAthleteProgramGenerator {
                 "Exact primary frequencies must match the strength-skill day count and confirmed exercise visit limits.")
             return result(AthleteGenerationStatus.INPUTS_UNRESOLVED)
         }
+        val effectiveCatalog=if(policy.hasExactStrengthTargets)
+            input.catalog.map{CoachGoalProgramPolicyDomain.effectiveMovement(it,policy)} else input.catalog
         val offeredChoices=if(exactMode)input.choices.map { choice ->
             exactTargets[choice.exerciseId]?.let {count->
                 choice.copy(requiredVisits=count,maximumVisits=count)
@@ -559,7 +561,7 @@ object CoachAthleteProgramGenerator {
         val selection=if(input.selectFromOfferedCatalog)
             CoachAthleteExerciseSelectionDomain.review(
                 AthleteExerciseSelectionRequest(input.setup,policy,
-                    input.catalog,offeredChoices,counts.keys,
+                    effectiveCatalog,offeredChoices,counts.keys,
                     input.preferredPatternsPerDay,
                     input.maximumSelectedOptions,
                     input.sourceStrengthArms))
@@ -580,7 +582,7 @@ object CoachAthleteProgramGenerator {
                 "Session timing must refer to an offered exercise and remain within the review budget.")
             return result(AthleteGenerationStatus.INPUTS_UNRESOLVED,selection=selection)
         }
-        val catalog=input.catalog.associateBy {it.exerciseId}
+        val catalog=effectiveCatalog.associateBy {it.exerciseId}
         val choices=chosen.associateBy {it.exerciseId}
         val ids=policy.primaryLiftMinimumDays.keys
         if(catalog.size!=input.catalog.size ||
@@ -657,7 +659,7 @@ object CoachAthleteProgramGenerator {
                 AthleteCatalogCandidateRequest(
                     input.setup,input.phase,byDay,
                     policy.selectedBounds,input.nonSetSecondsByWeekday,plans,
-                    input.catalog,chosen,input.maximumExercisesPerDay,
+                    effectiveCatalog,chosen,input.maximumExercisesPerDay,
                     input.preferredPatternsPerDay,policy,
                     input.visitTimings.filter {t->chosen.any{it.exerciseId==t.exerciseId}},
                     preferProductiveAccessoryPairs=input.preferProductiveAccessoryPairs))

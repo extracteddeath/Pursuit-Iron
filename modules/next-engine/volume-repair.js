@@ -1314,8 +1314,11 @@ function finalizeGeneratedShellVolumeWithAudit(program, legacyExercises, options
 }
 // A new standalone program may still repair its roster before it is issued.
 // Once issued, the normal user-owned repair path remains separate.
-export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
+export function finalizeFreshGeneratedProgram(program, legacyExercises = [],diagnostics=null) {
+    let started=diagnostics?performance.now():0;
+    const mark=name=>{if(diagnostics){const end=performance.now();diagnostics[name]=Math.round(end-started);started=end;}};
     const initial = finalizeGeneratedShellVolumeWithAudit(program, legacyExercises, {restoreRoundedAnchors:true,restoreRoundedProductiveAccessories:true});
+    mark('initialVolumeFinalizeMs');
     let current = initial.program;
     const context = snapshotContext(current, legacyExercises);
     const initiallyFinalized = current;
@@ -1324,10 +1327,15 @@ export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
     const before = initial.audit??auditShellVolume(current, legacyExercises);
     const strengthFingerprint = view => JSON.stringify(view.sessions.flatMap(s=>s.exercises.filter(e=>STRENGTH.has(e.role))
         .map(e=>[s.id,e.exerciseId,e.role,e.sets,e.prescription.reps,e.prescription.rir,e.prescription.restSeconds,e.progressionStyle])));
-    const auditWeek = (candidate, view) => auditProgram({...candidate.nextEngine.program,sessions:view.sessions,
-        events:view.events,muscleLedger:view.muscleLedger},context.request,{skipRecoveryRealization:true});
+    const evaluateAudit=createProgramAuditor(context.request,phaseOf(current));
+    const auditWeek = (candidate, view) => evaluateAudit({...candidate.nextEngine.program,sessions:view.sessions,
+        events:view.events,muscleLedger:view.muscleLedger},{skipRecoveryRealization:true});
+    mark('initialReadbackMs');
+    if(diagnostics)diagnostics.initialRegionalIssues=before.issues.length;
     if (!before.missing && before.issues.length) {
         const repaired = repairShellVolume(current, legacyExercises, {freshGeneration:true});
+        mark('wholeBlockRepairMs');
+        if(diagnostics)diagnostics.wholeBlockRepairChanged=repaired.changed;
         if(repaired.changed) {
             const proposed=pruneGeneratedShellTechniques(repaired.program,legacyExercises);
             const after=auditShellVolume(proposed,legacyExercises);
@@ -1339,11 +1347,13 @@ export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
             }
         }
     }
+    mark('repairAcceptanceMs');
     const paired=consolidateGeneratedAccessoryPairs(current,legacyExercises,{strengthDirectOnly:true});
     if(paired.changes.length)current=attachRegionalDose(paired.program,legacyExercises,[...(current.nextEngine.regionalDose?.changes??[]),...paired.changes]);
     // All accepted repair/pair operations return a new candidate. If none
     // was accepted, reuse the already captured executable weeks. The full
     // engine audit below still runs independently for every saved week.
+    mark('directPairRepairMs');
     const final=current===initiallyFinalized?before:auditShellVolume(current,legacyExercises);
     if(final.missing)throw new NextShellAdapterError('NEXT_GENERATED_WEEK_MISSING','The generated program has incomplete saved work-week prescriptions.');
     for(const [i,w] of final.weeks.entries()) {
@@ -1355,6 +1365,7 @@ export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
             throw error;
         }
     }
+    mark('finalExecutableAuditMs');
     return current;
 }
 function pruneGeneratedShellTechniques(program, legacyExercises) {

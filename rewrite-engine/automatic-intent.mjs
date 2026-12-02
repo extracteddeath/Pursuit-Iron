@@ -1,0 +1,182 @@
+import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {planCycle} from './phase-policy.mjs';
+
+// First automatic request producer. These explicit versioned reference
+// bands are provisional coaching defaults, not measured individual MEV/MAV/MRV.
+// Retained/issued/manual fields require separate ownership review before
+// persistence. No calls to old generation, ranking or repair code.
+const CORE=['chest','back','side_delts','rear_delts','front_delts','biceps',
+    'triceps','quads','hamstrings','glutes','calves','core'];
+const OPTIONAL=['traps','forearms','adductors','abductors','neck','lower_back'];
+const MUSCLES=new Set([...CORE,...OPTIONAL]);
+const INTENT={
+    upper:['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','traps','forearms','neck'],
+    lower:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back'],
+    push:['chest','side_delts','front_delts','triceps'],
+    pull:['back','rear_delts','biceps','traps','forearms'],
+    legs:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back'],
+    full:[...MUSCLES]
+};
+const prior={novice:[4,6,10],intermediate:[6,9,14],advanced:[6,10,16]};
+const priorities={maintenance:[650,1],normal:[1000,2],high:[1180,3],
+    specialization:[1340,4],primary:[1450,5]};
+const order=(a,b)=>a<b?-1:a>b?1:0;
+const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
+const id=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(s);
+const fail=(reason,detail=null)=>({status:'intent_unresolved',reason,detail,proposal:null});
+const curve=(entryPermille,exitPermille=entryPermille)=>({entryPermille,exitPermille});
+const phaseCurves={
+    foundation:curve(650,800),hypertrophy_accumulation:curve(850,1000),
+    mixed_accumulation:curve(850,950),strength_accumulation:curve(750,850),
+    intensification:curve(700,650),peak:curve(600,450),
+    maintenance:curve(650),recovery:curve(450)
+};
+function band(id,min,preferred,max,weight){
+    return {id,min,preferred,max,weight};
+}
+export function referenceAthleteBounds(athlete){
+    if(!athlete||!Object.hasOwn(prior,athlete.experience)||
+        !['minimalist','balanced','high_volume'].includes(athlete.volumeApproach)||
+        !athlete.musclePriorities||typeof athlete.musclePriorities!=='object'||
+        Array.isArray(athlete.musclePriorities)||
+        Object.entries(athlete.musclePriorities).some(([m,p])=>!MUSCLES.has(m)||!Object.hasOwn(priorities,p)))
+        return fail('INVALID_ATHLETE_INTENT');
+    const volume={minimalist:750,balanced:1000,high_volume:1200}[athlete.volumeApproach];
+    const [lo,mid,hi]=prior[athlete.experience];
+    const bounds=[];
+    for(const muscle of MUSCLES){
+        const p=athlete.musclePriorities[muscle]??(CORE.includes(muscle)?'normal':'maintenance');
+        const [mult,weight]=priorities[p];
+        const optional=OPTIONAL.includes(muscle)&&p==='maintenance';
+        const min=optional?0:Math.round(lo*mult*volume/1000);
+        const preferred=optional?0:Math.round(mid*mult*volume/1000);
+        const max=Math.round(hi*mult*volume/1000);
+        bounds.push(band('fractional.'+muscle,min,preferred,max,weight));
+        // Direct work has its own floor; indirect pressing/pulling cannot
+        // satisfy it. Front delts may be supported by pressing unless focused.
+        const directRequired=muscle!=='front_delts'||weight>=3;
+        const directMin=optional||!directRequired?0:Math.round(min*(weight>=3?.75:.45));
+        const directPreferred=optional||!directRequired?0:Math.round(preferred*(weight>=3?.8:.65));
+        bounds.push(band('direct.'+muscle,directMin,directPreferred,max,weight));
+        if(muscle==='back'){
+            for(const region of ['lats','upper_back'])
+                bounds.push(band('region.'+region,Math.round(min*.4),
+                    Math.round(preferred*.55),max,weight));
+        }
+    }
+    return {status:'bounds_ready',bounds,source:'reference-athlete-v1',
+        assumptions:{experience:athlete.experience,volumeApproach:athlete.volumeApproach,
+            empiricalIndividualLimits:false}};
+}
+
+function splitMatches(split,intents){
+    const seq=intents.join(',');
+    switch(split){
+        case 'ulppl':return seq==='upper,lower,push,pull,legs';
+        case 'pplul':return seq==='push,pull,legs,upper,lower';
+        case 'full_body':return intents.every(i=>i==='full');
+        case 'upper_lower':return intents.every((i,n)=>i===(n%2?'lower':'upper'));
+        case 'ppl':return intents.every((i,n)=>i===['push','pull','legs'][n%3]);
+        default:return false;
+    }
+}
+function matching(ex,intent,lowerTriceps){
+    const direct=Object.entries(ex.muscles??{}).filter(([,v])=>v?.credit===1).map(([m])=>m);
+    const allowed=INTENT[intent];
+    return direct.some(m=>allowed.includes(m))||
+        (lowerTriceps&&['lower','legs'].includes(intent)&&!ex.flags?.compound&&direct.includes('triceps'));
+}
+function quality(ex){
+    const n=v=>Number.isFinite(v)?v:0;
+    return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
+        4*n(ex.stability)+2*n(ex.loadability)-3*n(ex.fatigue?.systemic)-2*n(ex.setupCost))));
+}
+// Keep only a bounded number of distinct choices per movement family and
+// day. Exact named anchors bypass this pruning but still pass eligibility.
+// The construction kernel independently prohibits duplicate family visits.
+export function automaticVisits(input,phase){
+    const catalog=input.catalog,days=input.days;
+    if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
+        !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
+        typeof input.allowBodyweight!=='boolean'||typeof input.allowTricepsOnLower!=='boolean'||
+        days.some(d=>!d||!id(d.id)||!Object.hasOwn(INTENT,d.intent))||
+        catalog.some(e=>!e||!id(e.id)||!e.muscles))
+        return fail('INVALID_AUTOMATIC_VISIT_INPUT');
+    const byId=new Map(catalog.map(e=>[e.id,e]));
+    const byDay=new Map(days.map(d=>[d.id,d]));
+    if(byId.size!==catalog.length||byDay.size!==days.length)return fail('DUPLICATE_IDENTITY');
+    const excluded=new Set(input.excludedExerciseIds);
+    const exact=new Map(),anchorGroups=new Set();
+    const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
+        input.allowBodyweight,excluded)&&matching(ex,day.intent,input.allowTricepsOnLower);
+    function visit(ex,day,sets,maximumSets,anchor){
+        return {id:day.id+':'+ex.id,exerciseId:ex.id,dayId:day.id,
+            requiredSets:sets,minimumVisitSets:anchor?sets:2,maximumSets,
+            exclusiveGroup:ex.movementFamily,preference:quality(ex),
+            setupSeconds:anchor?405:ex.flags.compound?165:45,
+            activeSeconds:ex.flags.unilateral?70:35,
+            restSeconds:anchor?240:ex.flags.compound?150:90};
+    }
+    for(const a of phase.anchors){
+        const ex=byId.get(a?.exerciseId),day=byDay.get(a?.dayId);
+        if(!ex||!day||!int(a.sets,1,8)||!usable(ex,day)||!id(ex.movementFamily))
+            return fail('REQUIRED_LIFT_UNAVAILABLE',a);
+        const row=visit(ex,day,a.sets,a.sets,true),group=JSON.stringify([day.id,ex.movementFamily]);
+        if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);
+        exact.set(row.id,row);anchorGroups.add(group);
+    }
+    const optional=[];
+    for(const day of days){
+        const groups=new Map();
+        for(const ex of catalog){
+            if(!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
+                !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,ex.movementFamily])))continue;
+            const row=visit(ex,day,0,phase.maximumAccessorySets??4,false);
+            const rows=groups.get(ex.movementFamily)??[];
+            rows.push(row);groups.set(ex.movementFamily,rows);
+        }
+        for(const rows of groups.values()){
+            rows.sort((a,b)=>b.preference-a.preference||order(a.id,b.id));
+            optional.push(...rows.slice(0,3));
+        }
+    }
+    const visits=[...exact.values(),...optional].sort((a,b)=>order(a.id,b.id));
+    if(visits.length>600)return fail('CANDIDATE_CAP_EXCEEDED',visits.length);
+    return {status:'visits_ready',visits};
+}
+
+export function compileAutomaticIntent(input){
+    const athlete=referenceAthleteBounds(input?.athlete);
+    if(athlete.status!=='bounds_ready')return athlete;
+    if(!Array.isArray(input.days)||!int(input.days.length,3,6)||
+        input.days.some(d=>!d||!id(d.id)||!Object.hasOwn(INTENT,d.intent))||
+        !splitMatches(input.split,input.days.map(d=>d.intent))||
+        !Array.isArray(input.phases)||!int(input.phases.length,1,8))
+        return fail('INVALID_OR_UNSUPPORTED_SPLIT');
+    const phases=[];
+    for(const p of input.phases){
+        if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
+            (p.maximumAccessorySets!==undefined&&!int(p.maximumAccessorySets,2,8)))
+            return fail('INVALID_PHASE_INTENT',p?.id);
+        const options=automaticVisits(input,p);
+        if(options.status!=='visits_ready')return options;
+        const base=phaseCurves[p.phase];
+        const phaseCurve=p.weeks===1?curve(base.entryPermille):base;
+        const recovery=p.phase==='recovery'||p.phase==='peak';
+        const doseContinuity=athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
+            .map(t=>({id:t.id,permille:recovery?500:700}));
+        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days,
+            visits:options.visits,doseCurve:phaseCurve,
+            minimumWorkingSets:0,maximumWorkingSets:3600,
+            minimumPreviousSetRatioPermille:recovery?450:650,
+            maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity});
+    }
+    return {status:'automatic_intent_compiled',assumptions:athlete.assumptions,
+        contract:{...input,policyVersion:'explicit-phase-curves-v1',
+            athleteDoseBounds:athlete.bounds,phases}};
+}
+export function planAutomaticCycle(input){
+    const compiled=compileAutomaticIntent(input);
+    if(compiled.status!=='automatic_intent_compiled')return compiled;
+    return {...planCycle(compiled.contract),assumptions:compiled.assumptions};
+}

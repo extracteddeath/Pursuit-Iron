@@ -9,6 +9,7 @@ import {normalizeRequest,createMusclePrescriptions,strengthContinuityDose} from 
 import {generateProgram} from '../modules/next-engine/generate.js';
 import {nextProgramToShellProgram} from '../modules/next-engine/app-shell-adapter.js';
 import {createProgramAuditor} from '../modules/next-engine/arbiter.js';
+import {constructStrengthWorkWeeks} from '../modules/next-engine/strength-week-construction.js';
 
 
 const base=process.env.REBALANCE_COMPARE_BASE;
@@ -88,6 +89,41 @@ if(!base){
                     weeks,ms:Math.round(performance.now()-started)};
             };
             const ordinary=runShadow(false),shadow=runShadow(true);
+            // Separate exact integer experiment uses the actual generated
+            // roster but no saved-cell correction. Compare every executable
+            // week with the existing fully finalized strength reference.
+            const shadowProgram=generateProgram(request,{phase:'strength_accumulation',blockWeeks:strength.config.weeks,
+                preservePriorExerciseVariety:true,strengthConstructionPrior:previous}).program;
+            const started=performance.now();
+            const constructed=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
+                baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience});
+            const solveMs=Math.round(performance.now()-started);
+            const referenceWeeks=Array.from({length:strength.config.weeks},(_,i)=>{
+                const v=current.captureShellVolumeSnapshot(strength,i+1,api.EXERCISES);
+                return {sets:v.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0),
+                    muscleLedger:v.muscleLedger,regions:v.regions,
+                    rows:v.sessions.map(d=>({day:d.day,minutes:d.estimatedMinutes,
+                        rows:d.exercises.map(e=>[e.exerciseId,e.sets,e.role])}))};
+            });
+            let materialized=false;
+            if(constructed.status==='pass'){
+                const shell=nextProgramToShellProgram(shadowProgram,strength.config,api.EXERCISES,()=> 'constructed-'+seed,
+                    {plannedWorkWeeks:constructed.weeks});
+                const saved={...shell,nextEngine:{...shell.nextEngine,program:shadowProgram,request}};
+                const audit=createProgramAuditor(request,'strength_accumulation');
+                for(const [i,w] of constructed.weeks.entries()){
+                    const v=current.captureShellVolumeSnapshot(saved,i+1,api.EXERCISES);
+                    assert.ok(v&&!v.missing);
+                    assert.deepEqual(v.sessions.map(d=>[d.day,d.estimatedMinutes,d.exercises.map(e=>[e.exerciseId,e.sets,e.role])]),
+                        w.sessions.map(d=>[d.day,d.estimatedMinutes,d.exercises.map(e=>[e.exerciseId,e.sets,e.role])]));
+                    assert.equal(audit({...shadowProgram,sessions:v.sessions,events:v.events,muscleLedger:v.muscleLedger}).result,'pass');
+                }
+                materialized=true;
+            }
+            assert.equal(JSON.stringify(previous),evidence);
+            console.log('INTEGER_CONSTRUCTION_SHADOW '+JSON.stringify({session,split,seed,solveMs,materialized,
+                status:constructed.status,weeks:constructed.weeks,referenceWeeks}));
+
             assert.equal(ordinary.reservationCount,0,'Default generation must not opt in');
             assert.equal(shadow.split,ordinary.split,'Locked split cannot drift');
             assert.equal(JSON.stringify(previous),evidence);

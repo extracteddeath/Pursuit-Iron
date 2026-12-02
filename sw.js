@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1095-rf47ab376cf043400";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1096-rad519771ea8e8192";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -103,6 +103,7 @@ const SHELL=[
   "./modules/next-engine/shell-equipment.js",
   "./modules/next-engine/shell-projection.js",
   "./modules/next-engine/simulation.js",
+  "./modules/next-engine/strength-construction-contract.js",
   "./modules/next-engine/techniques.js",
   "./modules/next-engine/topology.js",
   "./modules/next-engine/volume-repair.js",

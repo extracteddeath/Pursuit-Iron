@@ -4,6 +4,7 @@ import { initialPhaseForGoal, phasePolicyFor } from './phase-policy.js';
 import { createTrainingSetEvents } from './events.js';
 import { deriveMuscleLedger } from './ledgers.js';
 import { allocateTraining } from './allocator.js';
+import { createStrengthConstructionContract } from './strength-construction-contract.js';
 import { createMusclePrescriptions, createStrengthClaims, normalizeRequest } from './prescription.js';
 import { finalizePlannedSession, optimizeSetupAwareSessionSequence, progressionForExercise, repsForPhase, restForExercise, rirForPhase, realizeSessions, realizeStrengthAnchors } from './realizer.js';
 import { proposeExplicitFocusRepair } from './focus-intent.js';
@@ -91,14 +92,20 @@ function generateProgramOnce(requestInput, options) {
     const context = createEngineContext(request);
     const muscles = createMusclePrescriptions(request, phase);
     const strength = createStrengthClaims(request, phase);
-    const provisionalAllocation = allocateTraining(request, muscles, strength, phase);
+    // Experimental construction-first comparison only. Ordinary callers
+    // never pass this option; do not persist observed history or modify the
+    // normalized request. Recompute from effective request for every seed.
+    const strengthConstruction=phase==='strength_accumulation'&&options?.strengthConstructionPrior
+        ?createStrengthConstructionContract(request,options.strengthConstructionPrior):null;
+    const constructionOptions=strengthConstruction?{strengthConstruction}:{};
+    const provisionalAllocation = allocateTraining(request, muscles, strength, phase,constructionOptions);
     const provisionalTopology = solveTopology(request, provisionalAllocation.allocations);
     const hasStrengthAnchors = provisionalAllocation.allocations.some(a => a.kind === 'lift');
     const strengthBaseline = hasStrengthAnchors ? realizeStrengthAnchors(provisionalTopology.sessions, request, phase, {
         blockWeeks: policy.blockWeeks, requestedProgressionStyle: policy.requestedProgressionStyle
     }) : undefined;
     const allocation = strengthBaseline
-        ? allocateTraining(request, muscles, strength, phase, { strengthBaseline })
+        ? allocateTraining(request, muscles, strength, phase, { ...constructionOptions,strengthBaseline })
         : provisionalAllocation;
     // Muscle dose can change after actual anchor accounting, but split identity/day contracts cannot:
     // otherwise a different topology could select different strength variants and reintroduce the same

@@ -333,6 +333,11 @@ try{
   assert.equal(await page.$('.wpb-cycle-block-preview'),null,'Cycle block opens the full Plan schedule');
   await click('Compare blocks');
   await page.waitForSelector('.wpb-cycle-comparison');
+  const phaseHeaders=await page.$$eval('.wpb-cycle-comparison thead th:not(:first-child)',headers=>headers.map(h=>{
+    const range=document.createRange();range.selectNode(h.firstChild);
+    return {label:h.firstChild.textContent,lines:range.getClientRects().length,nowrap:getComputedStyle(h).whiteSpace};
+  }));
+  assert.ok(phaseHeaders.length>=3&&phaseHeaders.every(h=>h.lines===1&&h.nowrap==='nowrap'),'Full phase names must not break at phone widths: '+JSON.stringify(phaseHeaders));
   assert.deepEqual(await page.$$eval('.wpb-cycle-comparison tbody tr:first-child td',cells=>cells.map(c=>Number(c.textContent))),
     saved.map(p=>savedWorkingSets(p,1)),'Comparison reads Week 1 sets from each saved prescription');
   await page.select('.wpb-cycle-comparison select','2');
@@ -546,9 +551,9 @@ try{
    });
    assert.ok(geometry.length>=2&&geometry.every(r=>Math.abs(r.width-r.expected)<=2&&Math.abs(r.offset)<=2&&r.height>=48),
      'Cycle option controls have consistent full-width alignment: '+JSON.stringify(geometry));
-   await page.$eval('.wpb-cycle-option-actions button',bs=>bs.find(b=>b.textContent.startsWith('Complete')).click());
+   await page.$$eval('.wpb-cycle-option-actions button',bs=>bs.find(b=>b.textContent.startsWith('Complete')).click());
    await page.waitForSelector('.wpb-advance-dialog');
-   await page.$eval('.wpb-advance-dialog button',(bs,final)=>bs.find(b=>b.textContent.trim()===(final?'Roll new cycle':'Complete block')).click(),final);
+   await page.$$eval('.wpb-advance-dialog button',(bs,final)=>bs.find(b=>b.textContent.trim()===(final?'Roll new cycle':'Complete block')).click(),final);
   };
   await complete();
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles[0].activeBlock===1,{timeout:60000});
@@ -556,10 +561,15 @@ try{
   assert.equal(entered.program.id,live.blocks[1].id,'the real app activates its reserved next block');
   assert.deepEqual(entered.saved.find(p=>p.id===live.blocks[0].id),live.blocks[0],'completed blocks stay intact');
   assert.equal(entered.program.nextEngine.request.goal.liftFrequency.bench_press,2);
+  // Advancement intentionally opens the new Program detail, which does
+  // not have primary tabs. Use its real Back action before opening Plan.
+  await page.waitForSelector('.wpb-program-header [data-wpb-system-back]',{visible:true});
+  await page.click('.wpb-program-header [data-wpb-system-back]');
+  await page.waitForSelector('.wpb-tabbar [data-tab="plan"]',{visible:true});
   // Browse the completed predecessor without presenting it as the active training week.
-  await page.click('[data-tab="plan"]');
+  await page.click('.wpb-tabbar [data-tab="plan"]');
   await page.waitForSelector('.wpb-plan-block-nav');
-  await page.$eval('.wpb-plan-block-choice',buttons=>buttons[0].click());
+  await page.$eval('.wpb-plan-block-choice',button=>button.click());
   await page.waitForSelector('.wpb-plan-preview-notice');
   const historicalWeek=await page.$eval('.wpb-plan-week-card',card=>({
     status:card.dataset.weekStatus,current:card.dataset.currentWeek,

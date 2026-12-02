@@ -18,3 +18,4 @@ verification/*.png
 verification/m200-generation-quality-audit.json
 verification/m200-regional-dose-results.json
 verification/m206-working-week-dose-results.json
+node_modules

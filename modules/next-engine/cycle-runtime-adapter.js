@@ -980,7 +980,7 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
                 // Previously post-selection repair could alter the winning
                 // score, weakest week, sets and exercise distribution.
                 const reviewedNext=reviewRebuildableCycleBlock(candidate.next,candidate.request,
-                    candidate.previous??realizedContext.previousShell?.nextEngine?.program,spec.weeks,preceding);
+                    candidate.previous??realizedContext.previousShell?.nextEngine?.program,spec.weeks,preceding,!candidate.explicitRosterAlternatives);
                 if(reviewedNext.audit.result!=='pass')continue;
                 const reviewedCandidate={...candidate,next:reviewedNext,rosterReviewed:true};
                 const realized = scoreRealizedStrengthFinalist(reviewedCandidate,
@@ -1206,14 +1206,14 @@ function autoCoachPlan(config, round) {
 // A one-set accessory in the base plan can become two sets in a later
 // executable week. Sequence fresh or explicitly rebuildable cycle blocks before assigning shell
 // slot identities, then audit the actual saved weeks after all dose repairs.
-function reviewRebuildableCycleBlock(program, request, previous=null, weeks=1, snapshot=null) {
+function reviewRebuildableCycleBlock(program, request, previous=null, weeks=1, snapshot=null, compareRetarget=true) {
     const normalized = normalizeRequest(request);
     program=repairProductivePhaseCoverage(program,normalized,weeks,previous,snapshot);
     // Optimize already demonstrated that a complete, compatible predecessor
     // skeleton can outperform a freshly contracted forecast. Consider that
     // same retargeted candidate for any rebuildable cycle transition, retaining
     // the measured generator's exact strength rows and explicit avoidances.
-    if(previous&&phaseSessionUnderfill(program.sessions,normalized,program.phase)>0&&
+    if(compareRetarget&&previous&&phaseSessionUnderfill(program.sessions,normalized,program.phase)>0&&
         ['mixed_accumulation','hypertrophy_accumulation','strength_accumulation','intensification','peak'].includes(previous.phase)){
         const priorSessions=snapshot?.sessions??previous.sessions;
         const targets=createMusclePrescriptions(normalized,program.phase);
@@ -2312,7 +2312,7 @@ export function convertProgramToNextCycleForShell(options) {
                         const transition=generate();
                         const next=protectStrengthEntry(previous,transition.program,candidateSpec,transition.request,snapshot);
                         checkRequestedPractice(next,candidateSpec,transition.request);
-                        if(next.audit.result==='pass')alternatives.push({next,request:transition.request,previous});
+                        if(next.audit.result==='pass')alternatives.push({next,request:transition.request,previous,explicitRosterAlternatives:true});
                     }catch(error){
                         if(!(error instanceof NextShellAdapterError))throw error;
                         firstError??=error;
@@ -2327,7 +2327,7 @@ export function convertProgramToNextCycleForShell(options) {
                         if(matched){
                             const next=protectStrengthEntry(previous,matched,candidateSpec,request,snapshot);
                             checkRequestedPractice(next,candidateSpec,request);
-                            if(next.audit.result==='pass')alternatives.push({next,request,previous});
+                            if(next.audit.result==='pass')alternatives.push({next,request,previous,explicitRosterAlternatives:true});
                         }
                     }catch(error){
                         if(!(error instanceof NextShellAdapterError))throw error;
@@ -2347,7 +2347,7 @@ export function convertProgramToNextCycleForShell(options) {
             legacyExercises: options.legacyExercises, baseRequest } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
         const canReviewRoster=requiresExerciseRebuild(previous,selectedSpec,!!options.adaptBetweenBlocks,baseConfig);
-        if(canReviewRoster&&!chosen.rosterReviewed)next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises));
+        if(canReviewRoster&&!chosen.rosterReviewed)next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises),!chosen.explicitRosterAlternatives);
         selectedSpecs.push(selectedSpec);
         splitDecisions.push(decision);
         if (next.audit.result !== 'pass')

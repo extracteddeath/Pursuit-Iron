@@ -230,10 +230,10 @@ export function shellDayMuscleBreakdown(program, day, week, legacyExercises = []
     return Object.values(map).filter(r => r.sets >= .5).map(r => ({ ...r, from: r.from.sort((a, b) => b.contrib - a.contrib) })).sort((a, b) => b.sets - a.sets);
 }
 
-export function auditShellVolume(program, legacyExercises = [], selectedWeek = null) {
+export function auditShellVolume(program, legacyExercises = [], selectedWeek = null, sharedContext = null) {
     if (!program?.nextEngine?.program || !program.nextEngine.request)
         return { issues: [], volBias: {}, missing: true, targets: [] };
-    const context = snapshotContext(program, legacyExercises);
+    const context = sharedContext??snapshotContext(program, legacyExercises);
     const targets = shellVolumeTargets(program, context.request);
     const count = workWeeks(program);
     if (selectedWeek != null && (!Number.isInteger(selectedWeek) || selectedWeek < 1 || selectedWeek > count))
@@ -298,7 +298,13 @@ export function captureShellBaseProgram(program, legacyExercises = []) {
 
 function rebuild(program, changes, legacyExercises, addition = null, options = {}) {
     const preserveRoster = !!options.preserveRoster;
-    const request = requestOf(program), sessions = baseSessions(program, legacyExercises);
+    const request = options.request??requestOf(program);
+    // A repair step enumerates edits against one fixed base. Clone the
+    // mutable session/row containers for each trial; nested prescription
+    // data is read-only here. Do not share any trial's mutations.
+    const sessions = options.baseSessions
+        ?options.baseSessions.map(s=>({...s,exercises:s.exercises.map(e=>({...e}))}))
+        :baseSessions(program, legacyExercises);
     const next = { ...program, days: program.days.map(d => ({ ...d, exercises: [...d.exercises] })),
         overrides: { ...program.overrides }, nextWeekPrescriptions: { ...program.nextWeekPrescriptions }, nextEngine: { ...program.nextEngine } };
     const setChanges = new Map();
@@ -353,7 +359,7 @@ function rebuild(program, changes, legacyExercises, addition = null, options = {
     if (addition) {
         if (preserveRoster) return null;
         const di = next.days.findIndex(d => d.id === addition.dayId), day = next.days[di], s = sessions[di];
-        const map = createExerciseMap(request.customExercises);
+        const map = options.exerciseMap??createExerciseMap(request.customExercises);
         const firstIsolation = s.exercises.findIndex(e => !STRENGTH.has(e.role) && !map.get(e.exerciseId)?.flags.compound);
         const slot = firstIsolation < 0 ? day.exercises.length : firstIsolation, key = keyOf(day, slot);
         day.exercises.splice(slot, 0, addition.legacy.id);
@@ -419,7 +425,7 @@ function rebuild(program, changes, legacyExercises, addition = null, options = {
     }
     const events = createTrainingSetEvents(sessions, request.customExercises);
     const engine = { ...program.nextEngine.program, sessions, events, muscleLedger: deriveMuscleLedger(events) };
-    engine.audit = auditProgram(engine, request);
+    engine.audit = options.evaluateAudit?options.evaluateAudit(engine):auditProgram(engine, request);
     next.nextEngine.program = engine;
     next.nextEngine.audit = engine.audit;
     return next;
@@ -436,9 +442,9 @@ const auditCounts = audit => {
 };
 const deficit = a => a.issues.reduce((sum, i) => sum + i.need, 0);
 
-function safeImprovement(before, after, candidate, baselineEngineAudit, changedKeys) {
+function safeImprovement(before, after, candidate, baselineEngineAudit, changedKeys, request=null) {
     if (!candidate || after.missing || deficit(after) >= deficit(before) - EPS) return false;
-    const setCap = requestOf(candidate).preferences.volumeApproach === 'minimalist' ? 3 : 5;
+    const setCap = (request??requestOf(candidate)).preferences.volumeApproach === 'minimalist' ? 3 : 5;
     for (let w = 0; w < after.weeks.length; w++) {
         const b = before.weeks[w], a = after.weeks[w];
         for (const t of before.targets) {
@@ -1417,6 +1423,8 @@ export function repairShellVolume(program, legacyExercises = [], options = {}) {
     let current = weekly.program, audit = weekly.after;
     const changes = [...weekly.changes];
     const request = requestOf(program), context = createEngineContext(request), phase = phaseOf(program);
+    const projectionContext={request,exerciseMap:context.exerciseMap,legacyMap:new Map(legacyExercises.map(e=>[e.id,e]))};
+    const evaluateAudit=createProgramAuditor(request,phase);
     const initialSessions = baseSessions(program, legacyExercises);
     const initialEvents = createTrainingSetEvents(initialSessions, request.customExercises);
     const initialEngineAudit = auditProgram({ ...program.nextEngine.program, sessions: initialSessions,
@@ -1424,28 +1432,34 @@ export function repairShellVolume(program, legacyExercises = [], options = {}) {
     // Base repairs can change the shared exercise layout or doses in every
     // week. Once training starts, use the exact unissued cell repair above.
     for (let guard = 0; !issued.size && guard < 48 && audit.issues.length; guard++) {
-        const sessions = baseSessions(current, legacyExercises);
+        const sessions = baseSessions(current, legacyExercises, audit.weeks[0]);
         const slots = sessions.flatMap(s => s.exercises.map((e, slot) => ({ dayId: s.shellDayId, slot, e, def: context.exerciseById(e.exerciseId), s })));
         let best = null;
         // Multiple regional deficits can propose the identical edit. The
         // current program and all acceptance inputs are fixed for this step.
         const seenEdits=new Set();
         let baselineRecovery=null;
+        const beforeDeficit=deficit(audit);
         const consider = (ops, addition = null) => {
             const editKey=JSON.stringify([ops,addition]);
             if(seenEdits.has(editKey))return;
             seenEdits.add(editKey);
-            const candidate = rebuild(current, ops, legacyExercises, addition, { preserveRoster });
+            const candidate = rebuild(current, ops, legacyExercises, addition, {
+                preserveRoster,request,baseSessions:sessions,exerciseMap:context.exerciseMap,evaluateAudit
+            });
             if (!candidate) return;
-            const after = auditShellVolume(candidate, legacyExercises);
+            const after = auditShellVolume(candidate, legacyExercises,null,projectionContext);
+            const score=beforeDeficit-deficit(after);
+            // A worse/equal score cannot replace an accepted lawful
+            // incumbent under the original strict-EPS selection rule.
+            if(best&&score<=best.score+EPS)return;
             const keys = new Set(ops.map(op => `${op.dayId}:${op.slot}`));
             if (addition) keys.add(`${addition.dayId}:${current.days.find(d => d.id === addition.dayId).exercises.length}`);
-            if (!safeImprovement(audit, after, candidate, initialEngineAudit, keys)) return;
+            if (!safeImprovement(audit, after, candidate, initialEngineAudit, keys,request)) return;
             if(options.freshGeneration){
                 baselineRecovery??=audit.weeks.map(w=>assessWeeklyRecovery(w.sessions,request).hardCollisions);
                 if(after.weeks.some((w,i)=>assessWeeklyRecovery(w.sessions,request).hardCollisions>baselineRecovery[i]))return;
             }
-            const score = deficit(audit) - deficit(after);
             if (!best || score > best.score + EPS) best = { candidate, after, ops, addition, score };
         };
         const donors = slots.filter(x => !STRENGTH.has(x.e.role) && x.e.sets > 2)

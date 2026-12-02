@@ -253,3 +253,19 @@ Existing strength base policy applies a volumeMultiplier of .80, then simulation
 Isolated f8d4cba adds a separately named prospective solver alternative: productive_continuity (only non-minimalist with response capacity ≥.9). Work budget max(reference sets, hard floor, existing carryover preference). For an eligible stable-roster accessory with direct credit to an unreduced productive muscle, cap at max(projected count, meaningful second set, originally selected base count), bounded by the existing working-set and volume caps; no new arbitrary prescription maximum. Keep barbell accessory starting dose fixed in this alternative. Each award must still independently improve continuity or ordinary preferred dose, stay within exact session time and weekly muscle/region ceilings; focused direct second-set benefit is explicitly weighted before selection. Final audit, hard floor and recovery non-regression remain required. Original reference_bounded solver is unchanged apart from diagnostic labels/single-count readout. This is a comparison experiment, not an approved new phase curve, and cannot guarantee a feasible solution.
 
 c421f62 compares both curves on the same actual predecessor, generated roster and full finalized reference; full ordered ledger parity on every trial and real shell readback for passing constructed blocks. Assert minimalist and recovery-limited requests fall back to reference_bounded. Measure every week, including deficits, fragmentation, clock, strength anchor retention and refusal reasons. All release gates frozen. Current 87a6918 exact-head workflow 46986615209 must complete before isolated changes can advance; no results for the new integer solver yet.
+
+
+### S7.5 — verified integer feasibility is not quality acceptance
+
+87a6918 / 46986615209 adaptation passed, including every-trial exact ordered ledger, deterministic equality, invalid/manual/rest guards and actual materialization for all five blocks (25 work weeks). Solver-only elapsed 24/20/16/11/13 ms for ULPPL60/90/120, PPLUL90, UL90 respectively, single CI measurements, not whole Optimize latency.
+| scenario | constructed weekly physical sets | fully finalized reference |
+|---|---|---|
+| ULPPL60 | 58/57/55/53/49 | 63/62/61/59/60 |
+| ULPPL90 | 67/64/63/59/57 | 74/74/73/72/71 |
+| ULPPL120 | 70/68/64/63/58 | 77/76/74/74/73 |
+| PPLUL90 | 66/64/62/58/56 | 74/71/71/70/69 |
+| UL90 | 61/58/56/53/50 | 74/71/69/68/66 |
+
+Final-week single accessory rows 1/3/2/3/2. No time or dose trial refusals in these fixtures; caps and useful-target saturation—not exhausted session time—constrain the conservative solver. Final ULPPL120 days 59/40/26/32/27 minutes versus actual reference 61/47/33/39/31; even the reference is under the authored 90–120 minute band. This is a separate capacity/quality issue; never fill solely for clock, but investigate worthwhile direct dose and roster coverage. Do not equate floor compliance with user acceptance or compare solver-only timing to entire previous Optimize. The S7.4 alternative still awaits testing.
+
+B1035 preload graph now passed. M236 correctly refuses unreachable production solver, so move it intact to verification/strength-week-construction.mjs (b0e1673,c2ef788,7518162), remove from offline assets (52a7af3); do not add artificial production import or weaken reachability. Contract remains real runtime authority, solver stays experimental. 177a55b/2bbc83a extend evidence to exact per-muscle direct/fractional deficits versus finalized reference, authored-minimum underfill and spare capacity. No new production allocator behavior. Existing taper tests and release freeze retained.

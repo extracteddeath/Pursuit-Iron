@@ -752,6 +752,17 @@ function finalizeStrengthContinuity(previous, program, legacyExercises, priorSna
         `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`);
     return repaired;
 }
+// The finalizer owns executable volume realization for all ordinary cycle
+// paths. A locked roster and an issued predecessor are explicit inputs, not
+// reasons to duplicate or change the repair sequence.
+function finalizeCycleBlockVolume(program, legacyExercises, canReviewRoster, previous = null, priorSnapshot = null) {
+    let current = canReviewRoster
+        ? finalizeFreshGeneratedProgram(program, legacyExercises)
+        : finalizeGeneratedShellVolume(program, legacyExercises);
+    if (previous) current = rebalanceFocusedStrengthEntry(previous, current, legacyExercises, priorSnapshot);
+    if (previous || priorSnapshot) current = finalizeStrengthContinuity(previous, current, legacyExercises, priorSnapshot);
+    return current;
+}
 function attachWorkingWeekTransition(previousProgram, currentProgram, decision, legacyExercises) {
     if (previousProgram?.nextEngine?.program?.phase !== 'hypertrophy_accumulation'
         || currentProgram?.nextEngine?.program?.phase !== 'strength_accumulation'
@@ -1994,14 +2005,10 @@ function generateCycleCore(options, continuation = null) {
                 afterOver: []
             };
         }
-        legacy = canReviewRoster
-            ? finalizeFreshGeneratedProgram(legacy, options.legacyExercises)
-            : finalizeGeneratedShellVolume(legacy, options.legacyExercises);
         const usesAuthoredExit = i === 0 || i === 1 && options.replaceEntryWithPreviousShell;
         const precedingShell = usesAuthoredExit ? options.previousShell : blocks[i - 1];
         const precedingSnapshot = usesAuthoredExit ? options.previousVolumeSnapshot : null;
-        if (precedingShell) legacy = rebalanceFocusedStrengthEntry(precedingShell, legacy, options.legacyExercises, precedingSnapshot);
-        if (precedingShell || precedingSnapshot) legacy = finalizeStrengthContinuity(precedingShell, legacy, options.legacyExercises, precedingSnapshot);
+        legacy = finalizeCycleBlockVolume(legacy, options.legacyExercises, canReviewRoster, precedingShell, precedingSnapshot);
         if (i > 0) attachWorkingWeekTransition(blocks[i - 1], legacy, decision, options.legacyExercises);
         attachRealizedCycleQuality(legacy, decision, options.legacyExercises);
         if(canReviewRoster)assertRebuildableCycleWeeks(legacy,options.legacyExercises);
@@ -2161,11 +2168,7 @@ export function convertProgramToNextCycleForShell(options) {
             splitDecision: decision,
             convertedFromStandalone: true
         });
-        legacy = canReviewRoster
-            ? finalizeFreshGeneratedProgram(legacy, options.legacyExercises)
-            : finalizeGeneratedShellVolume(legacy, options.legacyExercises);
-        if (i > 0) legacy = rebalanceFocusedStrengthEntry(blocks[i - 1], legacy, options.legacyExercises);
-        if (i > 0) legacy = finalizeStrengthContinuity(blocks[i - 1], legacy, options.legacyExercises);
+        legacy = finalizeCycleBlockVolume(legacy, options.legacyExercises, canReviewRoster, blocks[i - 1]);
         if (i > 0) attachWorkingWeekTransition(blocks[i - 1], legacy, decision, options.legacyExercises);
         attachRealizedCycleQuality(legacy, decision, options.legacyExercises);
         if(canReviewRoster)assertRebuildableCycleWeeks(legacy,options.legacyExercises);
@@ -2274,11 +2277,7 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
     attachBlockContext(legacy, next, request, cycle.nextEngineCycle.baseRequest, { templateId: cycle.templateId, plannedIndex, blockIndex: cycle.activeBlock + 1, label, weeks, phase: target, preview: false, adaptBetweenBlocks: !!cycle.adaptExercises, splitDecision: decision, adaptedFrom: current.id });
     legacy.nextEngine.priorBlock = { programId: current.id, phase: source.phase, workouts: analysis.workoutCount, classification: analysis.classification, recovery: analysis.recovery.status };
     legacy.nextEngine.historySummary = { positive: analysis.positiveDecisionCount, negative: analysis.negativeDecisionCount, successfulExercises: analysis.successfulExerciseIds.length, ignoredLegacyExerciseIds: analysis.ignoredLegacyExerciseIds };
-    const finalizedVolume = canReviewRoster
-        ? finalizeFreshGeneratedProgram(legacy, legacyExercises)
-        : finalizeGeneratedShellVolume(legacy, legacyExercises);
-    let finalized = rebalanceFocusedStrengthEntry(current, finalizedVolume, legacyExercises);
-    finalized = finalizeStrengthContinuity(current, finalized, legacyExercises);
+    const finalized = finalizeCycleBlockVolume(legacy, legacyExercises, canReviewRoster, current);
     attachWorkingWeekTransition(current, finalized, decision, legacyExercises);
     attachRealizedCycleQuality(finalized, decision, legacyExercises);
     if(canReviewRoster)assertRebuildableCycleWeeks(finalized,legacyExercises);

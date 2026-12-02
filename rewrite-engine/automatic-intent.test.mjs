@@ -84,3 +84,19 @@ test('duplicate movement variants on one day cannot bypass the independent audit
     assert.ok(auditConstructedWeek(input,[{optionId:'a',sets:2},{optionId:'b',sets:2}])
         .issues.includes('EXCLUSIVE_GROUP:upper'));
 });
+
+test('bounded alternative search resolves a local greedy dead end with unchanged hard constraints',()=>{
+    const raw={days:['a','b'].map(id=>({id,maximumSeconds:600,overheadSeconds:0,maxVisits:1,maxBarbellVisits:0})),
+        targets:[{id:'direct.chest',min:2000,preferred:2000,max:2000,weight:3},
+            {id:'direct.triceps',min:2000,preferred:2000,max:2000,weight:1}],
+        options:[['a-chest','a','direct.chest'],['a-triceps','a','direct.triceps'],
+            ['b-chest','b','direct.chest']].map(([id,dayId,target])=>({
+            id,dayId,exerciseId:id,barbell:false,minimumVisitSets:2,maximumSets:2,
+            requiredSets:0,setupSeconds:45,activeSeconds:35,restSeconds:90,
+            credits:{[target]:1000}}))};
+    const result=constructWeek(raw);
+    assert.equal(result.status,'constructed_for_review',JSON.stringify(result));
+    assert.deepEqual(result.proposal.rows,[{optionId:'a-triceps',sets:2},{optionId:'b-chest',sets:2}]);
+    assert.ok(result.evidence.alternativeSearch.attempts>1);
+    assert.equal(auditConstructedWeek(raw,result.proposal.rows).status,'pass');
+});

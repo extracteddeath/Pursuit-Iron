@@ -1863,7 +1863,14 @@ function selectStrengthForecast(context) {
             const attempt=authoredStrengthCapacityAttempt(request,config,spec,snapshot,previous.days,prior,true);
             return {program:attempt.result.program,request:attempt.request};
         },
-        generateCanonicalForecast
+        generateCanonicalForecast,
+        () => {
+            // The same compatible-roster authority used by late forecasts
+            // is a lawful strength candidate too, not a second dose repair.
+            const program=retargetMatchedPhase(context.source.nextEngine.program,prior,snapshot.sessions,request,spec.phase,spec.weeks);
+            if(!program)throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The predecessor roster cannot be retargeted to the saved strength topology.');
+            return {program,request};
+        }
     ],(transition,index)=>{
         const effectiveRequest=transition.request;
         let next=protectStrengthEntry(prior,transition.program,spec,effectiveRequest);
@@ -2283,6 +2290,17 @@ export function convertProgramToNextCycleForShell(options) {
                     }catch(error){
                         if(!(error instanceof NextShellAdapterError))throw error;
                         firstError??=error;
+                    }
+                }
+                // Retarget the actual reviewed custom exit onto a compatible
+                // generated calendar; retain original topology/time constraints.
+                // All alternatives must pass the same executable finalist audit.
+                if(alternatives.length){
+                    const matched=retargetMatchedPhase(alternatives[0].next,previous,snapshot.sessions,request,candidateSpec.phase,candidateSpec.weeks);
+                    if(matched){
+                        const next=protectStrengthEntry(previous,matched,candidateSpec,request);
+                        checkRequestedPractice(next,candidateSpec,request);
+                        if(next.audit.result==='pass')alternatives.push({next,request,previous});
                     }
                 }
                 if(!alternatives.length)throw firstError??new NextShellAdapterError('NEXT_CYCLE_BLOCK_REJECTED','No legal strength transition for the retained cycle split.');

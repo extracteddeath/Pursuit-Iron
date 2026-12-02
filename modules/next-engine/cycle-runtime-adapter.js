@@ -124,6 +124,16 @@ function retargetStatic(previous, request, target, blockWeeks = 6, forecastPeak=
         return { ...candidate, events: checked.events, muscleLedger: checked.muscleLedger, audit: checked.audit };
     };
     let repaired = reaudited(base);
+    // This search changes only positive set counts and derived session time.
+    // A hard identity, equipment, topology, or lift-exposure conflict cannot
+    // be resolved by any of its legal moves. Refuse before the quadratic
+    // trade search, leaving roster-changing alternatives to their owner.
+    if(repaired.audit.findings.some(f=>f.severity==='critical'&&
+        ['LOCKED_SPLIT_MISMATCH','BARBELL_LIMIT','FULL_BODY_INCOMPLETE',
+            'UNKNOWN_EXERCISE','UNAVAILABLE_EQUIPMENT','BODYWEIGHT_EXCLUDED',
+            'MISSING_PROGRESSION','LIFT_EXPOSURE_MISSING','STRENGTH_VARIANT_MISSING',
+            'PRESSING_PREFERENCE_MISSING','PRESSING_REPLACEMENT_CONFLICT'].includes(f.code)))
+        throw new NextShellAdapterError('NEXT_CYCLE_STATIC_REJECTED', `The locked exercise skeleton could not safely support ${phaseLabel(target)}.`, repaired.audit);
     // Structure-locked cycles may need a small dose top-up when a low-volume Foundation skeleton
     // enters Hypertrophy. Repair dose only; never change exercise identity. Every proposed set is
     // independently re-audited, so time/recovery/volume ceilings can veto the top-up.

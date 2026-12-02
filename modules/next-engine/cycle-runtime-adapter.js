@@ -810,17 +810,15 @@ export function findStrengthVolumeCliff(previousSets, weeks, request = null) {
         ? weeks.find(week => week.weeklySets < floor) ?? null
         : null;
 }
-export function scoreRealizedStrengthFinalist(candidate, previousShell, config, legacyExercises = [], priorSnapshot = null) {
+export function scoreRealizedStrengthFinalist(candidate, previousShell, config, legacyExercises = [], priorSnapshot = null, baseRequest = candidate.request) {
     const { next, request, spec, quality } = candidate;
     const cfg = legacyBlockConfig(blockConfigForSpec(config, spec),
         next.phase, spec.weeks, 'Candidate strength block');
     const shell = nextProgramToShellProgram(next, cfg, legacyExercises, () => 'm316-evaluation-only');
-    attachBlockContext(shell, next, request, request, { phase: next.phase, weeks: spec.weeks, label: spec.label });
-    const finalized = candidate.rosterReviewed === true
-        ? finalizeFreshGeneratedProgram(shell, legacyExercises)
-        : finalizeGeneratedShellVolume(shell, legacyExercises);
-    const finished = preserveStrengthWeekContinuity(previousShell,
-        rebalanceFocusedStrengthEntry(previousShell, finalized, legacyExercises, priorSnapshot), legacyExercises, priorSnapshot);
+    // Evaluate with the same original athlete intent and volume realization
+    // as the saved winner, rather than treating relaxed capacity as intent.
+    attachBlockContext(shell, next, request, baseRequest, { phase: next.phase, weeks: spec.weeks, label: spec.label });
+    const finished = finalizeCycleBlockVolume(shell, legacyExercises, candidate.rosterReviewed === true, previousShell, priorSnapshot);
     if(candidate.rosterReviewed===true)assertRebuildableCycleWeeks(finished,legacyExercises);
     const realized = describeRealizedCycleQuality(finished, legacyExercises, quality);
     if (!realized?.weeks?.length || realized.weeks.some(w => w.overCapacityDays.length))
@@ -936,7 +934,7 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
                 if(reviewedNext.audit.result!=='pass')continue;
                 const reviewedCandidate={...candidate,next:reviewedNext,rosterReviewed:true};
                 const realized = scoreRealizedStrengthFinalist(reviewedCandidate,
-                    realizedContext.previousShell, config, realizedContext.legacyExercises, preceding);
+                    realizedContext.previousShell, config, realizedContext.legacyExercises, preceding, realizedContext.baseRequest);
                 evaluated.push({ candidate, reviewedCandidate, realized });
             } catch (error) {
                 firstFinalError ||= error;
@@ -1962,7 +1960,7 @@ function generateCycleCore(options, continuation = null) {
             return { next, request, previous };
         }, options.adaptBetweenBlocks ? { previousShell: i === 1 && options.replaceEntryWithPreviousShell ? options.previousShell : blocks[i - 1],
             previousVolumeSnapshot: i === 1 && options.replaceEntryWithPreviousShell ? options.previousVolumeSnapshot : null,
-            legacyExercises: options.legacyExercises } : null);
+            legacyExercises: options.legacyExercises, baseRequest } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
         const canReviewRoster=i===0||requiresExerciseRebuild(previous,selectedSpec,!!options.adaptBetweenBlocks,options.config);
         if(canReviewRoster && !chosen.rosterReviewed && !(i===0 && adaptedEntry))next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,i>0?captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises):null);
@@ -2145,7 +2143,7 @@ export function convertProgramToNextCycleForShell(options) {
             checkRequestedPractice(next, candidateSpec, request);
             return { next, request, previous };
         }, options.adaptBetweenBlocks ? { previousShell: blocks[i - 1],
-            legacyExercises: options.legacyExercises } : null);
+            legacyExercises: options.legacyExercises, baseRequest } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
         const canReviewRoster=requiresExerciseRebuild(previous,selectedSpec,!!options.adaptBetweenBlocks,baseConfig);
         if(canReviewRoster&&!chosen.rosterReviewed)next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises));
@@ -2263,7 +2261,7 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
         checkRequestedPractice(next, candidateSpec, request);
         return { next, request, previous: source };
     }, cycle?.nextEngineCycle?.adaptBetweenBlocks
-        ? { previousShell: current, legacyExercises } : null);
+        ? { previousShell: current, legacyExercises, baseRequest: cycle.nextEngineCycle.baseRequest } : null);
     let { request, next, spec: selectedSpec, decision } = chosen;
     const canReviewRoster=requiresExerciseRebuild(source,selectedSpec,!!cycle?.nextEngineCycle?.adaptBetweenBlocks,baseCfg);
     if(canReviewRoster&&!chosen.rosterReviewed)next=reviewRebuildableCycleBlock(next,request,source,weeks,captureShellVolumeSnapshot(current,Math.max(1,Number(current.config?.weeks??current.weeks)||1),legacyExercises));

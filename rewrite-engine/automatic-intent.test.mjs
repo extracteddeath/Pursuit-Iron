@@ -7,7 +7,7 @@ import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 function input(){
     const anchors=[{dayId:'mon',exerciseId:'barbell_bench',sets:3},
         {dayId:'tue',exerciseId:'back_squat',sets:3},
-        {dayId:'thu',exerciseId:'incline_db_press',sets:3},
+        {dayId:'thu',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'},
         {dayId:'sat',exerciseId:'back_squat',sets:3}];
     return {athlete:{experience:'advanced',volumeApproach:'high_volume',
         musclePriorities:{chest:'high',triceps:'specialization',biceps:'high',
@@ -61,16 +61,21 @@ test('automatic full-catalog cycle: report actual construction or precise refusa
         detail:result.detail,completedWeeks:result.evidence?.completedWeeks,
         weeks:result.proposal?.weeks.map(w=>({week:w.absoluteWeek,sets:w.audit.workingSets,
             maxSeconds:Math.max(...w.audit.days.map(d=>d.seconds))}))}));
-    // This initial exploratory gate deliberately does NOT certify that
-    // every profile is constructible. Strength/peak continuity and recovery
-    // require further work. A typed refusal is never a valid training plan.
-    if(result.status==='cycle_constructed_for_review'){
-        assert.equal(result.proposal.weeks.length,18);
-        assert.ok(result.proposal.weeks.every(w=>w.audit.status==='pass'));
-    }else{
-        assert.equal(result.proposal,null);
-        assert.equal(typeof result.reason,'string');
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    assert.equal(result.proposal.weeks.length,18);
+    assert.ok(result.proposal.weeks.every(w=>w.audit.status==='pass'&&
+        w.prescriptionStatus==='prescribed_for_review'));
+    for(const w of result.proposal.weeks){
+        const exercises=w.sessions.flatMap(s=>s.exercises);
+        assert.equal(exercises.reduce((n,e)=>n+e.sets,0),w.audit.workingSets);
+        assert.ok(exercises.every(e=>e.prescription.reps[0]<=e.prescription.reps[1]&&
+            e.prescription.loadStatus==='calibration_or_verified_history_required'));
+        assert.equal(exercises.filter(e=>e.prescription.role.endsWith('_strength')).length,4);
     }
+    const first=result.proposal.weeks[0],peak=result.proposal.weeks[15];
+    const bench=w=>w.sessions.flatMap(s=>s.exercises).find(e=>e.exerciseId==='barbell_bench');
+    assert.ok(bench(peak).prescription.reps[1]<bench(first).prescription.reps[1]);
+    assert.ok(result.proposal.weeks.slice(10,15).every(w=>w.audit.workingSets>=100));
 });
 test('duplicate movement variants on one day cannot bypass the independent audit',()=>{
     const input={days:[{id:'upper',maximumSeconds:3600,overheadSeconds:420,maxVisits:4,maxBarbellVisits:1}],

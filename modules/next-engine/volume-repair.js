@@ -870,8 +870,16 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
     const priorMuscleLedger = prior.muscleLedger ?? deriveMuscleLedger(createTrainingSetEvents(prior.sessions, context.request.customExercises));
     const prescriptions = createMusclePrescriptions(context.request, 'strength_accumulation').map(p => ({...p,
         ...strengthContinuityDose(p, priorMuscleLedger[p.muscle], context.request.preferences)}));
-    const continuityRegionTargets = Object.fromEntries(targets.map(t=>[t.region,
-        strengthRegionalCarryoverTarget(t.region, prior.regions[t.region], prescriptions.find(p=>p.muscle===t.muscle), t.priority)]));
+    const continuityRegionTargets = Object.fromEntries(targets.map(t=>{
+        const p=prescriptions.find(p=>p.muscle===t.muscle);
+        const ordinary=strengthRegionalCarryoverTarget(t.region,prior.regions[t.region],p,t.priority);
+        // Large established rosters need independent width/thickness targets.
+        // Keep each within its share of the existing combined muscle ceiling.
+        const established=largeCarryover&&t.muscle==='back'&&p.priority!=='maintenance'&&
+            (context.request.preferences.athleteResponse?.muscles?.back?.doseScale??1)>=1
+            ? Math.min((prior.regions[t.region]??0)*.5,p.upper*.5):0;
+        return [t.region,Math.max(ordinary,established)];
+    }));
     const regionTargets = Object.fromEntries(targets.map(t=>{
         const p=prescriptions.find(p=>p.muscle===t.muscle);
         return [t.region, Math.max(t.mav, continuityRegionTargets[t.region], Math.min((prior.regions[t.region]??0)*.65, (p?.target??0)*(t.muscle==='back'?.5:1)))];
@@ -1002,7 +1010,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 const carryoverPreference = (p, field, preferred) => belowFloor && largeCarryover &&
                     p.priority!=='maintenance' && p.preferred>0 &&
                     (context.request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1
-                    ? Math.max(preferred,Math.min(p.upper,priorMuscleLedger[p.muscle][field]*.65)) : preferred;
+                    ? Math.max(preferred,Math.min(p.upper,priorMuscleLedger[p.muscle][field]*.75)) : preferred;
                 const preferredGain = targets.reduce((n,t)=>n+priorityWeight(t.priority)*gain(before.regions[t.region],after.regions[t.region],regionTargets[t.region]),0)
                     + prescriptions.reduce((n,p)=>n+priorityWeight(p.priority)*(
                         gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,carryoverPreference(p,'fractionalSets',Math.max(p.preferred,p.target)))

@@ -526,16 +526,25 @@ class CoachAthleteProgramGeneratorTest {
     }
 
     @Test fun exactStrengthTargetsCapActualPrimaryDaysAndRetainLegacyMinimumMode() {
-        val s=setup()
+        // Use the already verified full-body fixture with its explicitly
+        // declared warm-up/setup/transition time. The smaller placement-only
+        // fixture does not establish a fully feasible 40–60 minute week.
+        val source=GeneratedAdaptiveBlockFixture.generation()
+        val basePolicy=checkNotNull(source.policy)
         for(count in 2..3) {
             val purposes=if(count==3)mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 3)
                 else mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 2,
                     ComposerSessionPurpose.GENERAL_PREPARATION to 1)
-            val p=policy(s,TrainingPhase.STRENGTH,purposes,mapOf("bench" to count))
-            val original=request(s=s,phase=TrainingPhase.STRENGTH,policy=p)
+            val p=basePolicy.copy(phase=TrainingPhase.STRENGTH,
+                minimumPurposeDays=purposes,primaryLiftMinimumDays=mapOf("bench" to count))
+            val original=source.copy(phase=TrainingPhase.STRENGTH,policy=p)
             val baseline=CoachAthleteProgramGenerator.generate(original)
             val locked=CoachAthleteProgramGenerator.generate(original.copy(exactPrimaryLiftDays=true))
-            assertEquals(locked.issues.toString(),AthleteGenerationStatus.GENERATED_FOR_REVIEW,locked.status)
+            val diagnostic=locked.candidate?.catalogReview?.draft
+            assertEquals("Exact $count: ${locked.issues}; candidate=${locked.candidate?.issues}; "+
+                "visits=${diagnostic?.visits}; sessions=${diagnostic?.audit?.sessions}; "+
+                "baseline=${baseline.status}; baseline issues=${baseline.issues}",
+                AthleteGenerationStatus.GENERATED_FOR_REVIEW,locked.status)
             val week=checkNotNull(locked.candidate?.catalogReview?.draft)
             val actualDays=week.visits.filter{it.exerciseId=="bench"}.map{it.dayIndex}.toSet()
             assertEquals(count,actualDays.size)

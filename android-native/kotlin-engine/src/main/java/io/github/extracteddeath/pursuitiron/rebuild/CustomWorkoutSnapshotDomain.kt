@@ -112,7 +112,8 @@ object CustomWorkoutSnapshotDomain {
         sourceRevision:Long,
         absoluteWeek:Int,
         weekday:Int,
-        namedReview:CustomCycleReview?
+        namedReview:CustomCycleReview?,
+        reviewedPhasePolicy:AuthoredGoalProgramPolicy?=null
     ):CustomWorkoutSnapshotResult {
         val athlete=setup.reviewed?.takeIf {
             setup.status==AthleteSetupStatus.READY_FOR_PROGRAM_REVIEW
@@ -171,7 +172,10 @@ object CustomWorkoutSnapshotDomain {
             val option=availableById[slot.exerciseId]
                 ?:return CustomWorkoutSnapshotResult.Rejected(
                     CustomWorkoutSnapshotRefusal.UNAVAILABLE_EXERCISE)
-            if(slot.role!=m.role ||
+            // Only callers that have independently re-audited the entire
+            // cycle may supply the scoped strength-priority policy.
+            val effective=CoachGoalProgramPolicyDomain.effectiveMovement(m,reviewedPhasePolicy)
+            if(slot.role!=effective.role ||
                 slot.exerciseId in athlete.excludedExerciseIds ||
                 slot.attachmentId!=m.attachmentId ||
                 option.attachmentId!=m.attachmentId ||
@@ -259,8 +263,8 @@ object CustomWorkoutSnapshotDomain {
             audit.issues.isNotEmpty())
             return CustomWorkoutSnapshotResult.Rejected(
                 CustomWorkoutSnapshotRefusal.COACHING_REVIEW_REQUIRED)
-        val day=preview(cycle,activeSetup,catalog,sourceRevision,
-            absoluteWeek,weekday)
+        val day=previewInternal(cycle,activeSetup,catalog,sourceRevision,
+            absoluteWeek,weekday,null,activatedContext.policy)
         if(day !is CustomWorkoutSnapshotResult.Preview)return day
         if(day.snapshot.blockId!=targetBlockId)
             return CustomWorkoutSnapshotResult.Rejected(
@@ -315,7 +319,9 @@ object CustomWorkoutSnapshotDomain {
             structural?.verifiedDraft!=cycle)
             return CustomWorkoutSnapshotResult.Rejected(
                 CustomWorkoutSnapshotRefusal.COACHING_REVIEW_REQUIRED)
-        val result=previewInternal(cycle,setup,catalog,sourceRevision,absoluteWeek,weekday,structural)
+        val phase=CustomTrainingCycleDomain.week(checkNotNull(structural),absoluteWeek)?.phase
+        val result=previewInternal(cycle,setup,catalog,sourceRevision,absoluteWeek,weekday,structural,
+            phase?.let{inputs.policiesByPhase[it]})
         if(result !is CustomWorkoutSnapshotResult.Preview)return result
         val overhead=inputs.nonSetSecondsByWeekday[weekday]
             ?:return CustomWorkoutSnapshotResult.Rejected(
@@ -342,8 +348,9 @@ object CustomWorkoutSnapshotDomain {
             audit.issues.isNotEmpty())
             return CustomWorkoutSnapshotResult.Rejected(
                 CustomWorkoutSnapshotRefusal.COACHING_REVIEW_REQUIRED)
-        val result=preview(cycle,setup,catalog,sourceRevision,
-            absoluteWeek,weekday)
+        val phase=audit.structuralReview?.let{CustomTrainingCycleDomain.week(it,absoluteWeek)}?.phase
+        val result=previewInternal(cycle,setup,catalog,sourceRevision,
+            absoluteWeek,weekday,null,phase?.let{inputs.policiesByPhase[it]})
         if(result !is CustomWorkoutSnapshotResult.Preview)return result
         val overhead=inputs.nonSetSecondsByWeekday[weekday]
             ?:return CustomWorkoutSnapshotResult.Rejected(

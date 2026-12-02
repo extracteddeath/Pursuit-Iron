@@ -120,9 +120,10 @@ try {
             blocks:[{phase:'hypertrophy_accumulation',weeks:10},{phase:'strength_accumulation',weeks:5},{phase:'peak',weeks:3}],
             adaptBetweenBlocks:true,adaptTrainingSplit:false,config:{...fiveDays,session:'s90',focus:Object.fromEntries(focus.map(m=>[m,1])),focusList:focus,pressingPreference:'inc-bb-bench'}}});
     }
+    const pairCount=consolidation?10:2;
     for (const scenario of cases) {
-        for (let pair = 0; pair < 2; pair++) {
-            for (const version of pair === 0 ? [0, 1] : [1, 0]) {
+        for (let pair = 0; pair < pairCount; pair++) {
+            for (const version of pair % 2 === 0 ? [0, 1] : [1, 0]) {
                 let measured;
                 try { measured=await run(origins[version],scenario.operation,scenario.options); }
                 catch(error){
@@ -149,7 +150,7 @@ try {
                     }
                 }
                 console.log('WORKER_BENCHMARK', JSON.stringify({ name: scenario.name, build: builds[version], pair,
-                    samples:samples.map(({workingWeeks,...sample})=>({...sample,workingWeeks:workingWeeks.map(({days,...week})=>week)})) }));
+                    samples:samples.map(({workingWeeks,...sample})=>({...sample,...(pair===0?{workingWeeks:workingWeeks.map(({days,...week})=>week)}:{})})) }));
             }
         }
     }
@@ -158,6 +159,15 @@ try {
     else{
         const failures=results.filter(r=>r.error&&r.build===builds[1]);
         assert.equal(failures.length,0,'Candidate worker must complete every measured scenario: '+JSON.stringify(failures));
+        const summary=[];
+        const quantile=(sorted,p)=>sorted[Math.max(0,Math.ceil(p*sorted.length)-1)];
+        for(const scenario of cases)for(const build of builds)for(const temperature of ['cold','warm']){
+            const matched=results.filter(r=>r.name===scenario.name&&r.build===build&&r.temperature===temperature);
+            const times=matched.map(r=>r.ms).sort((a,b)=>a-b);
+            if(build===builds[1])assert.equal(times.length,pairCount,'Missing candidate measurements');
+            if(times.length)summary.push({name:scenario.name,build,temperature,n:times.length,median:(times[Math.floor((times.length-1)/2)]+times[Math.ceil((times.length-1)/2)])/2,p95:quantile(times,.95),max:times.at(-1)});
+        }
+        console.log('WORKER_BENCHMARK_SUMMARY '+JSON.stringify(summary));
         assert.ok(results.some(r=>r.name==='focused-custom-10-5-3'&&r.build===builds[1]&&!r.error));
     }
 } finally {

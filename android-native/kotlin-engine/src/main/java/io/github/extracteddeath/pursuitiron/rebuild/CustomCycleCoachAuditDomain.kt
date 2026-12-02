@@ -275,7 +275,8 @@ object CustomCycleCoachAuditDomain {
                         "The athlete has explicitly excluded this movement.")
                 val catalogEntry=indices[slot.exerciseId]
                 if (catalogEntry != null) {
-                    if (catalogEntry.role != slot.role)
+                    val effective=CoachGoalProgramPolicyDomain.effectiveMovement(catalogEntry,blockPolicies[block.blockId])
+                    if (effective.role != slot.role)
                         add(CustomCoachIssueKind.EXERCISE_ROLE_CONFLICT,at,
                             "An exercise role differs from its reviewed movement definition.")
                     if (catalogEntry.equipmentId == null &&

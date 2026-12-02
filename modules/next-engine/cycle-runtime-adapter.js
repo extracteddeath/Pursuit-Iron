@@ -1,7 +1,7 @@
 import { ENGINE_VERSION } from './config.js';
 import { loadingInventoryInUnit } from './loading.js';
 import { sequenceSessionExercises } from './realizer-sequence.js';
-import { auditProgram } from './arbiter.js';
+import { auditProgram, createProgramAuditor } from './arbiter.js';
 import { SUPPORTED_SPLIT_FAMILIES, splitSupportsTrainingDays } from './topology.js';
 import { createExerciseMap } from './exercise-db.js';
 import { createInitialCycleState, startPhase } from './cycles.js';
@@ -121,13 +121,14 @@ function retargetStatic(previous, request, target, blockWeeks = 6, forecastPeak=
     const events = createTrainingSetEvents(sessions, normalized.customExercises);
     const muscleLedger = deriveMuscleLedger(events);
     const base = { ...previous, phase: target, sessions, events, muscleLedger, rationale: [...previous.rationale, `Next Cycle structure lock: preserved the exercise skeleton while applying the ${phaseLabel(target).toLowerCase()} prescription.`] };
+    const evaluateAudit=createProgramAuditor(normalized,target);
     const transaction = createTransactionalEvaluator(candidateSessions => {
         const events = createTrainingSetEvents(candidateSessions, normalized.customExercises);
         const muscleLedger = deriveMuscleLedger(events);
         const prepared = { ...base, sessions: candidateSessions, events, muscleLedger };
         const { audit: _audit, ...auditable } = prepared;
         void _audit;
-        return { ...prepared, audit: auditProgram(auditable, normalized) };
+        return { ...prepared, audit: evaluateAudit(auditable) };
     });
     const reaudited = (candidate) => {
         const checked = transaction.evaluate(candidate.sessions);
@@ -2040,15 +2041,22 @@ function preservesFocusedForecastDose(candidate,reference,request,phase){
 
 function selectForecastCandidates(context,builds,evaluate) {
     const {request,makeId}=context;
-    const evaluated=[], rejected=[];
+    const evaluated=[], rejected=[], timings=[];
     let firstError=null;
     for(const [index,build] of builds.entries()){
+        const now=()=>globalThis.performance?.now?.()??Date.now();
+        const started=context.includeReviewDiagnostics?now():0;
+        let builtAt=started;
         try{
-            evaluated.push({index,...evaluate(build(context),index)});
+            const transition=build(context);
+            builtAt=context.includeReviewDiagnostics?now():0;
+            evaluated.push({index,...evaluate(transition,index)});
         }catch(error){
             if(!(error instanceof NextShellAdapterError))throw error;
             firstError??=error;
             if(context.includeReviewDiagnostics)rejected.push({index,code:error.code,message:error.message,detail:error.recovery??null});
+        }finally{
+            if(context.includeReviewDiagnostics)timings.push({index,buildMs:Math.round(builtAt-started),reviewMs:Math.round(now()-builtAt)});
         }
     }
     const priorityLifts=Object.entries(normalizeRequest(request).goal.liftPriorities)
@@ -2059,10 +2067,11 @@ function selectForecastCandidates(context,builds,evaluate) {
     if(!best)throw firstError??new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','No executable phase candidate satisfies the saved constraints.');
     const candidate={...best.candidate,id:makeId?makeId():`next-${Math.random().toString(36).slice(2,10)}`};
     return {program:candidate,nextProgram:candidate.nextEngine.program,request:candidate.nextEngine.request,
-        ...(context.includeReviewDiagnostics?{reviewDiagnostics:{selectedIndex:best.index,rejected,
+        ...(context.includeReviewDiagnostics?{reviewDiagnostics:{selectedIndex:best.index,rejected,timings,
             candidates:evaluated.map(item=>({index:item.index,eligible:eligible.includes(item),realized:item.realized,
                 weeklySets:item.reviewedViews?.map(view=>totalSets(view)),
-                finalMuscleLedger:item.reviewedViews?.at(-1)?.muscleLedger??null}))}}:{})};
+                finalMuscleLedger:item.reviewedViews?.at(-1)?.muscleLedger??null,
+                peakRows:context.spec.phase==='peak'?item.reviewedViews?.map(v=>v.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,rows:d.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role,pair:e.supersetGroup??null}))}))):undefined}))}}:{})};
 }
 
 function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sourceDays,priorProgram=null,strictForecast=false){

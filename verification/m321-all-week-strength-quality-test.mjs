@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { summarizeStrengthWorkWeeks, findStrengthVolumeCliff, strengthEntryMinimumSets, unexplainedStrengthExerciseCollapse } from '../modules/next-engine/cycle-runtime-adapter.js';
+import { summarizeStrengthWorkWeeks, findStrengthVolumeCliff, strengthEntryMinimumSets, unexplainedStrengthExerciseCollapse, selectRealizedStrengthCandidate } from '../modules/next-engine/cycle-runtime-adapter.js';
 
 // M321: the first/final sessions alone cannot protect the actual middle of a
 // strength accumulation block. Fabricate a deliberately uneven five-week
@@ -131,3 +131,21 @@ assert.equal(JSON.stringify(hypertrophy.sessions[0]),JSON.stringify(upper(8)),
     'Exercise continuity diagnostics cannot mutate the saved previous phase');
 
 console.log('PASS M321: middle-week strength-practice and muscle-dose shortfalls cannot be hidden by successful endpoints; immutable and stable scoring.');
+
+// Shared finalist ranking is independent of the generation entry point.
+// Reject attractive aggregate improvements that sacrifice priority practice.
+{
+ const item=(name,score,bench,squat)=>({name,realized:{score,executableLiftFrequencies:{bench_press:bench,back_squat:squat}}});
+ const canonical=item('canonical',100,3,2);
+ const sparse=item('sparse',150,2,2);
+ const useful=item('useful',105,3,2);
+ const tied=item('tie',105,3,2);
+ const candidates=[canonical,sparse,useful,tied];
+ const before=JSON.stringify(candidates);
+ assert.equal(selectRealizedStrengthCandidate(candidates,canonical,['bench_press','back_squat']),useful);
+ assert.equal(selectRealizedStrengthCandidate(candidates,null,[]),sparse);
+ assert.equal(selectRealizedStrengthCandidate([canonical,tied,useful],canonical,['bench_press']),tied);
+ assert.equal(selectRealizedStrengthCandidate([],null,[]),null);
+ assert.equal(JSON.stringify(candidates),before,'Ranking cannot mutate prescriptions or candidate scores');
+}
+console.log('PASS shared realized candidate ranking: deterministic, nonmutating, priority-aware.');

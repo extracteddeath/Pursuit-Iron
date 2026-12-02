@@ -1,0 +1,170 @@
+// Independent construction kernel; not connected to the production worker.
+// All dose quantities are integer milli-sets; times are exact seconds.
+// The caller must supply reviewed phase targets and eligible options. No
+// physiological defaults, legacy repairs, persistence or UI dependencies.
+const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+const id=v=>typeof v==='string'&&/^[A-Za-z0-9_:-]{1,80}$/.test(v);
+const order=(a,b)=>a<b?-1:a>b?1:0;
+const sum=(items)=>items.reduce((a,b)=>a+b,0);
+const invalid=(reason)=>({status:'invalid_request',reason,proposal:null});
+const unresolved=(reason,evidence)=>({status:'search_unresolved',reason,proposal:null,evidence});
+const MAX_AWARDS=600;
+
+function normalize(input){
+    if(!input||!Array.isArray(input.days)||!Array.isArray(input.targets)||
+        !Array.isArray(input.options)||!integer(input.days.length,1,6)||
+        !integer(input.targets.length,1,100)||!integer(input.options.length,1,600))
+        return null;
+    const days=input.days.map(d=>d&&({
+        id:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
+        maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits
+    }));
+    const targets=input.targets.map(t=>t&&({
+        id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:t.weight
+    }));
+    if(days.some(d=>!d||!id(d.id)||!integer(d.maximumSeconds,1,14400)||
+        !integer(d.overheadSeconds,0,d.maximumSeconds)||!integer(d.maxVisits,1,30)||
+        !integer(d.maxBarbellVisits,0,d.maxVisits))||
+        targets.some(t=>!t||!id(t.id)||!integer(t.max,0,600000)||
+            !integer(t.min,0,t.max)||!integer(t.preferred,t.min,t.max)||
+            !integer(t.weight,1,100))||
+        new Set(days.map(d=>d.id)).size!==days.length||
+        new Set(targets.map(t=>t.id)).size!==targets.length)return null;
+    const dayIds=new Set(days.map(d=>d.id)),targetIds=new Set(targets.map(t=>t.id));
+    const options=[];
+    for(const o of input.options){
+        if(!o||!id(o.id)||!id(o.exerciseId)||!dayIds.has(o.dayId)||
+            typeof o.barbell!=='boolean'||!integer(o.minimumVisitSets,1,20)||
+            !integer(o.maximumSets,o.minimumVisitSets,20)||
+            !integer(o.requiredSets,0,o.maximumSets)||
+            (o.requiredSets!==0&&o.requiredSets<o.minimumVisitSets)||
+            !integer(o.setupSeconds,0,7200)||!integer(o.activeSeconds,1,600)||
+            !integer(o.restSeconds,0,900)||!o.credits||typeof o.credits!=='object'||
+            Array.isArray(o.credits))return null;
+        const entries=Object.entries(o.credits).sort(([a],[b])=>order(a,b));
+        if(entries.some(([key,v])=>!targetIds.has(key)||!integer(v,0,1000)))return null;
+        options.push({id:o.id,exerciseId:o.exerciseId,dayId:o.dayId,barbell:o.barbell,
+            minimumVisitSets:o.minimumVisitSets,maximumSets:o.maximumSets,
+            requiredSets:o.requiredSets,setupSeconds:o.setupSeconds,
+            activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries});
+    }
+    if(new Set(options.map(o=>o.id)).size!==options.length||
+        new Set(options.map(o=>o.dayId+':'+o.exerciseId)).size!==options.length)return null;
+    return {days,targets:targets.sort((a,b)=>order(a.id,b.id)),
+        options:options.sort((a,b)=>order(a.id,b.id))};
+}
+
+// The independent oracle below rederives all totals from final rows; the
+// search uses incremental quantities only. Neither reads stored summaries.
+function cost(o,n){return n===0?0:o.setupSeconds+n*o.activeSeconds+(n-1)*o.restSeconds;}
+
+export function constructWeek(input){
+    const model=normalize(input);
+    if(!model)return invalid('INVALID_WEEK_CONTRACT');
+    const {days,targets,options}=model;
+    const counts=new Map(options.map(o=>[o.id,0]));
+    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds,visits:0,barbellVisits:0}]));
+    const dose=new Map(targets.map(t=>[t.id,0]));
+    const targetById=new Map(targets.map(t=>[t.id,t]));
+    let candidatesChecked=0,awards=0;
+    function trial(o,n){
+        const before=counts.get(o.id),after=before+n,d=dayState.get(o.dayId);
+        if(after>o.maximumSets||(before===0&&after<o.minimumVisitSets))return null;
+        const extra=cost(o,after)-cost(o,before);
+        if(d.seconds+extra>d.maximumSeconds||
+            (before===0&&(d.visits>=d.maxVisits||
+                (o.barbell&&d.barbellVisits>=d.maxBarbellVisits))))return null;
+        let minimumGain=0,preferredGain=0;
+        for(const [key,credit] of o.credits){
+            const t=targetById.get(key),old=dose.get(key),next=old+n*credit;
+            if(next>t.max)return null;
+            minimumGain+=t.weight*(Math.min(next,t.min)-Math.min(old,t.min));
+            preferredGain+=t.weight*(Math.min(next,t.preferred)-Math.min(old,t.preferred));
+        }
+        return {o,n,extra,minimumGain,preferredGain};
+    }
+    function award(a){
+        const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
+        if(!old){d.visits++;if(o.barbell)d.barbellVisits++;}
+        counts.set(o.id,old+n);d.seconds+=extra;
+        for(const [key,credit] of o.credits)dose.set(key,dose.get(key)+n*credit);
+        awards++;
+    }
+    function evidence(){return {awards,candidatesChecked,
+        unmet:targets.filter(t=>dose.get(t.id)<t.min).map(t=>({
+            id:t.id,actual:dose.get(t.id),minimum:t.min
+        }))};}
+    // Reserve authored lifts/retained visits before optional work.
+    for(const o of options)if(o.requiredSets){
+        const a=trial(o,o.requiredSets);
+        if(!a)return unresolved('REQUIRED_VISIT_CONFLICT',evidence());
+        award(a);
+    }
+    // Lexicographic target deficit improvement, then useful dose per
+    // additional second, then stable option ID. No reward for filler.
+    function better(a,b){
+        if(!b)return true;
+        if(a.minimumGain!==b.minimumGain)return a.minimumGain>b.minimumGain;
+        const left=a.preferredGain*b.extra,right=b.preferredGain*a.extra;
+        if(left!==right)return left>right;
+        if(a.preferredGain!==b.preferredGain)return a.preferredGain>b.preferredGain;
+        return order(a.o.id,b.o.id)<0;
+    }
+    while(awards<MAX_AWARDS){
+        let winner=null;
+        for(const o of options){
+            const n=counts.get(o.id)?1:o.minimumVisitSets;
+            candidatesChecked++;
+            const a=trial(o,n);
+            if(a&&(a.minimumGain>0||a.preferredGain>0)&&better(a,winner))winner=a;
+        }
+        if(!winner)break;
+        award(winner);
+    }
+    const stats=evidence();
+    if(stats.unmet.length||awards>=MAX_AWARDS)
+        return unresolved(awards>=MAX_AWARDS?'SEARCH_LIMIT':'MINIMUM_DOSE_UNRESOLVED',stats);
+    const rows=options.filter(o=>counts.get(o.id)>0)
+        .map(o=>({optionId:o.id,sets:counts.get(o.id)}));
+    const audit=auditConstructedWeek(input,rows);
+    if(audit.status!=='pass')return unresolved('INDEPENDENT_AUDIT_FAILED',{...stats,audit});
+    return {status:'constructed_for_review',proposal:{rows,audit},evidence:stats};
+}
+
+/** Independent full calculation, without search or incremental state.
+ * This checks the declared construction constraints, NOT recovery, reps,
+ * progression, equipment eligibility or other yet-unimplemented policies. */
+export function auditConstructedWeek(input,rows){
+    const model=normalize(input);
+    if(!model||!Array.isArray(rows))return {status:'fail',issues:['INVALID_CONTRACT']};
+    const {days,targets,options}=model,issues=[];
+    const byId=new Map(options.map(o=>[o.id,o])),seen=new Map();
+    for(const row of rows){
+        const o=byId.get(row?.optionId);
+        if(!o||seen.has(row.optionId)||!integer(row.sets,o.minimumVisitSets,o.maximumSets)){
+            issues.push('INVALID_ROW');continue;
+        }
+        seen.set(row.optionId,row.sets);
+    }
+    for(const o of options)if((seen.get(o.id)??0)<o.requiredSets)issues.push('REQUIRED_VISIT:'+o.id);
+    const measurements=days.map(d=>{
+        const active=options.filter(o=>o.dayId===d.id&&seen.has(o.id));
+        const seconds=d.overheadSeconds+sum(active.map(o=>{
+            const n=seen.get(o.id);
+            return o.setupSeconds+n*o.activeSeconds+(n-1)*o.restSeconds;
+        }));
+        const barbellVisits=active.filter(o=>o.barbell).length;
+        if(seconds>d.maximumSeconds)issues.push('TIME:'+d.id);
+        if(active.length>d.maxVisits)issues.push('VISITS:'+d.id);
+        if(barbellVisits>d.maxBarbellVisits)issues.push('BARBELL:'+d.id);
+        return {dayId:d.id,seconds,visits:active.length,barbellVisits};
+    });
+    const ledgers=targets.map(t=>{
+        const actual=sum(options.map(o=>(seen.get(o.id)??0)*
+            (o.credits.find(([key])=>key===t.id)?.[1]??0)));
+        if(actual<t.min||actual>t.max)issues.push('DOSE:'+t.id);
+        return {id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max};
+    });
+    return {status:issues.length?'fail':'pass',issues,days:measurements,ledgers,
+        workingSets:sum([...seen.values()])};
+}

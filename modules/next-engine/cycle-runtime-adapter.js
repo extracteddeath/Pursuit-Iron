@@ -627,6 +627,12 @@ function cycleProgramScore(program, request, phase, previous, startingSplit) {
 // focus rebalancing. Keep both views, so a high base score is not presented as
 // proof that every saved workout has that same coverage or practice frequency.
 export function describeRealizedCycleQuality(program, legacyExercises = [], selected = null) {
+    return describeRealizedQuality(program,legacyExercises,selected);
+}
+
+// Internal callers may reuse the exact immutable snapshots already audited
+// in this transaction. Public callers always capture current saved cells.
+function describeRealizedQuality(program,legacyExercises,selected,reviewedViews=null) {
     if (!program?.nextEngine?.program || !program.nextEngine.request) return null;
     const request = normalizeRequest(program.nextEngine.request);
     const phase = program.nextEngine.program.phase;
@@ -637,10 +643,14 @@ export function describeRealizedCycleQuality(program, legacyExercises = [], sele
     const snapshotContext = { request, exerciseMap: catalog,
         legacyMap: new Map(legacyExercises.map(ex => [ex.id, ex])) };
     const weeks = Math.max(1, Math.round(Number(program.config?.weeks ?? program.weeks) || 1));
+    if(reviewedViews!==null&&reviewedViews.length!==weeks)
+        throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_WEEKS_MISSING','The audited candidate week count does not match the saved block.');
     const round = value => Math.round(value * 10) / 10;
     const rows = [];
     for (let week = 1; week <= weeks; week++) {
-        const snapshot = captureShellVolumeSnapshot(program, week, legacyExercises, null, snapshotContext);
+        const snapshot = reviewedViews===null
+            ? captureShellVolumeSnapshot(program, week, legacyExercises, null, snapshotContext)
+            : reviewedViews[week-1];
         if (!snapshot || snapshot.missing)
             throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_WEEK_MISSING',
                 `The saved cycle has incomplete executable prescriptions in week ${week}.`);
@@ -826,9 +836,9 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
 // Score exactly the executable candidate that is eligible for persistence.
 // Forecast review and fresh cycle selection must not invent separate scoring
 // formulas or materialize a second, potentially different set prescription.
-function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacyExercises, priorSnapshot, quality) {
+function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacyExercises, priorSnapshot, quality, reviewedViews=null) {
     const {program:next, request} = finished.nextEngine;
-    const realized = describeRealizedCycleQuality(finished, legacyExercises, quality);
+    const realized = describeRealizedQuality(finished, legacyExercises, quality, reviewedViews);
     if (!realized?.weeks?.length || realized.weeks.some(w => w.overCapacityDays.length))
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_CAPACITY',
             'The candidate has an incomplete or over-capacity executable week.');
@@ -1808,7 +1818,7 @@ function realizeLatePhaseForecast(context,transition,allocateId) {
 // taper audit; no strength-entry volume floor is applied to peak.
 function scoreLatePhaseForecast(candidate,reviewed,context) {
     const {program:next,request}=candidate.nextEngine;
-    const quality=describeRealizedCycleQuality(candidate,context.legacyExercises);
+    const quality=describeRealizedQuality(candidate,context.legacyExercises,null,reviewed.views);
     const scores=reviewed.views.map(view=>cycleProgramScore({...next,sessions:view.sessions,
         muscleLedger:view.muscleLedger},request,next.phase,context.prior,context.savedSplit).score);
     return {score:Math.min(...scores),...summarizeStrengthWorkWeeks(quality.weeks)};
@@ -1866,7 +1876,7 @@ function selectStrengthForecast(context) {
             checkRequestedPractice({sessions:actual.sessions},spec,reviewed.request);
         }
         const quality=cycleProgramScore(next,effectiveRequest,spec.phase,prior,savedSplit);
-        return {candidate,realized:scoreFinalizedStrengthCandidate(candidate,previous,config,legacyExercises,snapshot,quality),
+        return {candidate,realized:scoreFinalizedStrengthCandidate(candidate,previous,config,legacyExercises,reviewed.prior,quality,reviewed.views),
             reviewedViews:reviewed.views};
     });
 }

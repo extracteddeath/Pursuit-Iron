@@ -71,6 +71,8 @@ test('automatic full-catalog cycle: report actual construction or precise refusa
         assert.ok(exercises.every(e=>e.prescription.reps[0]<=e.prescription.reps[1]&&
             e.prescription.loadStatus==='calibration_or_verified_history_required'));
         assert.equal(exercises.filter(e=>e.prescription.role.endsWith('_strength')).length,4);
+        assert.ok(exercises.every(e=>e.prescription.progressionSelection?.status==='method_selected'&&
+            e.prescription.progressionSelection.method===e.prescription.progressionMethod));
     }
     const first=result.proposal.weeks[0],peak=result.proposal.weeks[15];
     const bench=w=>w.sessions.flatMap(s=>s.exercises).find(e=>e.exerciseId==='barbell_bench');
@@ -104,4 +106,23 @@ test('bounded alternative search resolves a local greedy dead end with unchanged
     assert.deepEqual(result.proposal.rows,[{optionId:'a-triceps',sets:2},{optionId:'b-chest',sets:2}]);
     assert.ok(result.evidence.alternativeSearch.attempts>1);
     assert.equal(auditConstructedWeek(raw,result.proposal.rows).status,'pass');
+});
+
+test('automatic cycle retains explicit slot methods and refuses unsupported advanced context',()=>{
+    const raw=input();
+    raw.progressionOverrides={'mon:barbell_bench':'linear','thu:incline_db_press':'double'};
+    const result=planAutomaticCycle(raw);
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    for(const w of result.proposal.weeks){
+        const all=w.sessions.flatMap(s=>s.exercises);
+        const bench=all.find(e=>e.slotId==='mon:barbell_bench');
+        const incline=all.find(e=>e.slotId==='thu:incline_db_press');
+        assert.equal(bench.prescription.progressionMethod,'linear');
+        assert.equal(bench.prescription.progressionSelection.source,'manual');
+        assert.equal(incline.prescription.progressionMethod,'double');
+    }
+    raw.progressionOverrides={'mon:barbell_bench':'wave'};
+    const blocked=planAutomaticCycle(raw);
+    assert.equal(blocked.reason,'PROGRESSION_SELECTION_UNRESOLVED');
+    assert.equal(blocked.proposal,null);
 });

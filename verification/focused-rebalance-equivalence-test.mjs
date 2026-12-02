@@ -16,6 +16,7 @@ if(!base){
     const scenarios=[['s60','ulppl',5,7010],['s90','ulppl',5,7010],['s120','ulppl',5,7010],
         ['s90','pplul',5,7011],['s90','upper_lower',4,7012]];
     let comparisons=0,changed=0;
+    let volumeComparisons=0;
     const failures=[];
     for(const [session,split,days,seed] of scenarios){
         const name=JSON.stringify([session,split,days,seed]);
@@ -44,6 +45,23 @@ if(!base){
                     if(cell&&Number.isFinite(cell.sets)&&cell.sets>1)cell.sets--;
                 }
             }
+            // Exercise the distinct whole-block repair authority on the
+            // exact same generated and weakened inputs. Compare all repair
+            // decisions and output metadata, not just the eventual set total.
+            if(split==='ulppl'&&session!=='s120')for(const source of [strength,weakened]){
+                const frozen=JSON.stringify(source);
+                let start=performance.now();
+                const expected=old.repairShellVolume(source,api.EXERCISES,{freshGeneration:true});
+                const oldMs=performance.now()-start;
+                start=performance.now();
+                const actual=current.repairShellVolume(source,api.EXERCISES,{freshGeneration:true});
+                const newMs=performance.now()-start;
+                assert.deepEqual(actual,expected,name+' whole-block volume repair');
+                assert.equal(JSON.stringify(source),frozen);
+                volumeComparisons++;
+                console.log('VOLUME_REPAIR_DIFFERENTIAL '+JSON.stringify({session,seed,status:actual.status,changed:actual.changed,
+                    oldMs:Math.round(oldMs),newMs:Math.round(newMs)}));
+            }
             for(const [variant,source] of [['saved',strength],['underfilled',weakened]]){
                 const frozen=JSON.stringify([prior,source,previous]);
                 let start=performance.now();
@@ -70,6 +88,7 @@ if(!base){
     }
     assert.deepEqual(failures,[],'Every search equivalence fixture must pass');
     assert.equal(comparisons,scenarios.length*2);
+    assert.equal(volumeComparisons,4,'Whole-block repair differential must cover all selected inputs');
     assert.ok(changed>0,'Equivalence must exercise actual accepted repair, not only no-op paths');
     console.log('PASS focused rebalancing differential: '+comparisons+' complete search comparisons, '+changed+' changed sources');
 }

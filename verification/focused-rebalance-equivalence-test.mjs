@@ -16,7 +16,7 @@ if(!base){
     const scenarios=[['s60','ulppl',5,7010],['s90','ulppl',5,7010],['s120','ulppl',5,7010],
         ['s90','pplul',5,7011],['s90','upper_lower',4,7012]];
     let comparisons=0,changed=0;
-    let volumeComparisons=0;
+    let volumeComparisons=0,volumeChanged=0,continuityComparisons=0,continuityChanged=0;
     const failures=[];
     for(const [session,split,days,seed] of scenarios){
         const name=JSON.stringify([session,split,days,seed]);
@@ -39,10 +39,12 @@ if(!base){
             for(const d of opening.sessions)for(const e of d.exercises){
                 if(!['hypertrophy_compound','hypertrophy_isolation'].includes(e.role))continue;
                 const def=api.EXERCISE_MAP.get(e.exerciseId);
-                if(!def||!focus.some(m=>(def.muscles[m]?.credit??0)>=1))continue;
+                if(!def)continue;
                 for(let w=1;w<=weakened.config.weeks;w++){
                     const cell=weakened.nextWeekPrescriptions[e.shellKey]?.[w];
-                    if(cell&&Number.isFinite(cell.sets)&&cell.sets>1)cell.sets--;
+                    // Deliberately create a pronounced but legal saved-cell dose gap.
+                    // Keep every strength anchor and existing exercise identity.
+                    if(cell&&Number.isFinite(cell.sets)&&cell.sets>1)cell.sets=1;
                 }
             }
             // Exercise the distinct whole-block repair authority on the
@@ -58,7 +60,7 @@ if(!base){
                 const newMs=performance.now()-start;
                 assert.deepEqual(actual,expected,name+' whole-block volume repair');
                 assert.equal(JSON.stringify(source),frozen);
-                volumeComparisons++;
+                volumeComparisons++;if(actual.changed)volumeChanged++;
                 console.log('VOLUME_REPAIR_DIFFERENTIAL '+JSON.stringify({session,seed,status:actual.status,changed:actual.changed,
                     oldMs:Math.round(oldMs),newMs:Math.round(newMs)}));
             }
@@ -81,6 +83,21 @@ if(!base){
                 }
                 const changes=actual.nextEngine.focusedStrengthDose?.changes?.length??0;
                 comparisons++;if(changes)changed++;
+                // The continuity search is distinct from entry rebalancing.
+                // Compare it on identical persisted inputs and require real
+                // accepted repairs, rather than certifying a no-op alone.
+                start=performance.now();
+                const oldContinuity=old.preserveStrengthWeekContinuity(prior,source,api.EXERCISES,previous);
+                const oldContinuityMs=performance.now()-start;
+                start=performance.now();
+                const newContinuity=current.preserveStrengthWeekContinuity(prior,source,api.EXERCISES,previous);
+                const newContinuityMs=performance.now()-start;
+                assert.deepEqual(newContinuity,oldContinuity,name+'/'+variant+' complete continuity result');
+                assert.equal(JSON.stringify([prior,source,previous]),frozen);
+                const continuityChanges=newContinuity.nextEngine.strengthWeekContinuity?.changes?.length??0;
+                continuityComparisons++;if(newContinuity!==source)continuityChanged++;
+                console.log('CONTINUITY_DIFFERENTIAL '+JSON.stringify({session,split,days,seed,variant,
+                    changes:continuityChanges,changed:newContinuity!==source,oldMs:Math.round(oldContinuityMs),newMs:Math.round(newContinuityMs)}));
                 console.log('REBALANCE_DIFFERENTIAL '+JSON.stringify({session,split,days,seed,variant,changes,
                     oldMs:Math.round(oldMs),newMs:Math.round(newMs)}));
             }
@@ -89,6 +106,9 @@ if(!base){
     assert.deepEqual(failures,[],'Every search equivalence fixture must pass');
     assert.equal(comparisons,scenarios.length*2);
     assert.equal(volumeComparisons,4,'Whole-block repair differential must cover all selected inputs');
-    assert.ok(changed>0,'Equivalence must exercise actual accepted repair, not only no-op paths');
+    assert.ok(changed>0,'Equivalence must exercise actual accepted focused-entry repair, not only no-op paths');
+    assert.ok(volumeChanged>0,'Whole-block repair must exercise actual accepted changes');
+    assert.equal(continuityComparisons,scenarios.length*2);
+    assert.ok(continuityChanged>0,'Continuity comparison must exercise actual accepted repair');
     console.log('PASS focused rebalancing differential: '+comparisons+' complete search comparisons, '+changed+' changed sources');
 }

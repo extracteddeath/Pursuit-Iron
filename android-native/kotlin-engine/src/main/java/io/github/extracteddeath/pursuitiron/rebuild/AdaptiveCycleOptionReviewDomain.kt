@@ -380,7 +380,9 @@ object ReviewedWholeCycleOptimizationDomain {
                     old.purpose!=CustomBlockPurpose.TRAINING ||
                     next.copy(days=old.days)!=old ||
                     old.days.map{it.weekday to it.purpose}!=next.days.map{it.weekday to it.purpose} ||
-                    source.weekOverrides[old.blockId].orEmpty().isNotEmpty())return null
+                    source.weekOverrides[old.blockId].orEmpty().any{
+                        !started || firstWeek+it.weekInBlock-1>lastProtectedAbsoluteWeek
+                    })return null
                 for(day in old.days) {
                     val updated=next.days.singleOrNull{it.weekday==day.weekday} ?:return null
                     for(slot in day.slots) {
@@ -409,7 +411,8 @@ object ReviewedWholeCycleOptimizationDomain {
                         }
                     }
                     if(added.isNotEmpty())overrides[old.blockId]=Collections.unmodifiableList(
-                        added.sortedWith(compareBy<CustomWeekSlotOverride>{it.weekInBlock}
+                        (source.weekOverrides[old.blockId].orEmpty()+added)
+                            .sortedWith(compareBy<CustomWeekSlotOverride>{it.weekInBlock}
                             .thenBy{it.weekday}.thenBy{it.slotId}))
                 } else templates[old.blockId]=next
             }

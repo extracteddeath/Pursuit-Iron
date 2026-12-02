@@ -1553,14 +1553,18 @@ assert.match(firstUi,/includeMyoFinisher=before\.includeMyoFinisher/);
 assert.match(firstRecovery,/includeMyoFinisher=seed\.includeMyoFinisher/);
 assert.match(firstHost,/includeMyoFinisher=includeMyoFinisher/);
 assert.match(firstSeed,/seed\.includeMyoFinisher -> version\s+else -> originalVersion/);
-assert.match(firstSeed,/storedVersion==version \|\| order!=null\) && data\.readBoolean\(\)/);
+assert.match(firstSeed,/storedVersion==version \|\| order!=null \|\| exact\) && data\.readBoolean\(\)/);
 assert.match(firstSeed,/storedVersion==techniqueVersion -> CustomAmplifierKind\.valueOf\(data\.readUTF\(\)\)/);
 assert.match(firstSeed,/private val version=2/);
 assert.match(firstSeed,/private val techniqueVersion=3/);
 assert.match(firstSeed,/private val fixedOrderVersion=4/);
+assert.match(firstSeed,/private val exactStrengthVersion=5/);
+assert.match(firstSeed,/seed\.exactPrimaryDays\.isNotEmpty\(\) -> exactStrengthVersion/);
+assert.match(firstSeed,/storedVersion==exactStrengthVersion/);
+assert.match(firstSeed,/if\(targets\.put\(data\.readUTF\(\),data\.readInt\(\)\)!=null\)/);
 assert.match(firstUi,/fiveDayOrder=initial\.fiveDayOrder/);
-assert.match(firstHost,/optionalFinisher,input\.fiveDayOrder\)/);
-assert.match(firstRecovery,/seed\.policyVersion,seed\.fiveDayOrder\)/);
+assert.match(firstHost,/optionalFinisher,input\.fiveDayOrder,\s*input\.exactPrimaryDays\)/);
+assert.match(firstRecovery,/seed\.policyVersion,seed\.fiveDayOrder,seed\.exactPrimaryDays\)/);
 assert.doesNotMatch(firstUi,/includeMyoFinisher:Boolean=true/);
 
 

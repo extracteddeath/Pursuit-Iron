@@ -283,6 +283,15 @@ console.log('PASS future forecast owner fence and stale/issued refusal');
         assert.equal(forecastOptimizationContinuityReason(phase,before,repaired),'');
     }
     assert.equal(forecastOptimizationContinuityReason('hypertrophy_accumulation',before,contracted),'');
+    const {hypertrophyOptimizationContinuityReason}=await import('../modules/next-engine/program-refresh-review.js');
+    // Reported five-day cycle preview: same phase, 132 -> 76 weekly sets.
+    const savedDose={sets:132,regions:{chest:15,lats:12.4,'upper back':12.6,'side delts':11,'rear delts':11,biceps:14.8,triceps:11.5,quads:12,hamstrings:10,glutes:8,calves:13,core:10}};
+    const collapsed={sets:76,regions:{chest:10,lats:4.2,'upper back':4.2,'side delts':5,'rear delts':5,biceps:10,triceps:10.5,quads:8,hamstrings:7,glutes:6,calves:5,core:3}};
+    assert.match(hypertrophyOptimizationContinuityReason(savedDose,collapsed),/weekly working sets/);
+    assert.match(hypertrophyOptimizationContinuityReason(savedDose,{sets:132,regions:{...savedDose.regions,lats:4.2}}),/lats regional volume/);
+    assert.equal(hypertrophyOptimizationContinuityReason(savedDose,savedDose),'');
+    assert.equal(hypertrophyOptimizationContinuityReason(savedDose,{sets:120,regions:{...savedDose.regions,lats:11}}),'');
+
     console.log('PASS same-phase strength/peak forecast contraction guard');
 }
 

@@ -24,6 +24,7 @@ export const contractGroups = Object.freeze({
         'm326-cycle-refresh-test.mjs',
         'm313-edited-cycle-boundary-test.mjs',
         'm317-weekly-projection-performance-test.mjs',
+        'worker-benchmark-evidence-test.mjs',
         'm319-catalog-performance-test.mjs',
         'm321-all-week-strength-quality-test.mjs',
         'm344-powerbuilding-strength-practice-test.mjs',

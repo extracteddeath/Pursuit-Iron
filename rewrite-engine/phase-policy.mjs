@@ -59,6 +59,7 @@ export function compileCyclePolicy(input){
             }
             weeks.push({days:structuredClone(phase.days),visits:structuredClone(phase.visits),
                 targets,recoveryBudgets:structuredClone(phase.recoveryBudgets),
+                pairs:structuredClone(phase.pairs),allowSupersets:input.allowSupersets===true,
                 retainPreviousVisits:phase.retainPreviousVisits===true,
                 minimumWorkingSets:phase.minimumWorkingSets,
                 maximumWorkingSets:phase.maximumWorkingSets,

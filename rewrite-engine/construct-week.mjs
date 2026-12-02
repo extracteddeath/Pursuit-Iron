@@ -3,7 +3,7 @@
 // The caller must supply reviewed phase targets and eligible options. No
 // physiological defaults, legacy repairs, persistence or UI dependencies.
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
-const id=v=>typeof v==='string'&&/^[A-Za-z0-9_:-]{1,80}$/.test(v);
+const id=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(v);
 const order=(a,b)=>a<b?-1:a>b?1:0;
 const sum=(items)=>items.reduce((a,b)=>a+b,0);
 const invalid=(reason)=>({status:'invalid_request',reason,proposal:null});
@@ -49,7 +49,7 @@ function normalize(input){
             activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries});
     }
     if(new Set(options.map(o=>o.id)).size!==options.length||
-        new Set(options.map(o=>o.dayId+':'+o.exerciseId)).size!==options.length)return null;
+        new Set(options.map(o=>JSON.stringify([o.dayId,o.exerciseId]))).size!==options.length)return null;
     return {days,targets:targets.sort((a,b)=>order(a.id,b.id)),
         options:options.sort((a,b)=>order(a.id,b.id))};
 }

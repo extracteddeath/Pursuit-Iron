@@ -1844,6 +1844,8 @@ function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap)
         request.preferences.volumeApproach==='minimalist'||(request.preferences.responseCapacityScale??1)<.9||
         request.schedule.days.some(d=>d.maxMinutes<60))return candidate;
     const prescriptions=createMusclePrescriptions(request,'peak'),targets=shellVolumeTargets(candidate,request);
+    const exerciseMap=createExerciseMap(request.customExercises);
+    const focused=new Set(prescriptions.filter(p=>['primary','specialization','high'].includes(p.priority)).map(p=>p.muscle));
     const count=v=>totalSets(v),snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises);
     let current=candidate;
     const changes=[];
@@ -1857,10 +1859,19 @@ function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap)
             let best=null;
             const rows=before.sessions.flatMap(day=>day.exercises.map(e=>({day,e})))
                 .filter(({day,e})=>{
-                    if(!['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)||e.sets<=2||e.advancedTechnique)return false;
+                    if(!['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)||e.sets<=1||e.advancedTechnique)return false;
                     const shellDay=current.days.find(d=>d.id===day.shellDayId);
                     const owned=row=>getNextShellCell(current,shellDay,row.shellSlot,week)?.ownership?.sets==='engine';
                     if(!owned(e))return false;
+                    // If every ordinary trim is exhausted, a genuine later
+                    // peak can intentionally taper a non-focused accessory
+                    // to one set. Do not fragment focused direct work or
+                    // an existing pair. The dose and recovery audits below
+                    // still veto a cut that loses useful minimum stimulus.
+                    if(e.sets===2){
+                        const def=exerciseMap.get(e.exerciseId);
+                        return !e.supersetGroup&&!!def&&Object.keys(def.muscles).every(m=>!focused.has(m)||(def.muscles[m]?.credit??0)<1);
+                    }
                     if(!e.supersetGroup)return true;
                     // An already generated pair remains intact when removing
                     // surplus work from its longer member (or equal rounds).
@@ -1890,10 +1901,12 @@ function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap)
                     const a=before.muscleLedger[p.muscle],b=after.muscleLedger[p.muscle],w=['primary','specialization','high'].includes(p.priority)?3:1;
                     return n+w*(Math.min(a.fractionalSets,p.preferred)-Math.min(b.fractionalSets,p.preferred)+Math.min(a.directSets,p.directPreferred)-Math.min(b.directSets,p.directPreferred));
                 },0);
-                if(!best||loss<best.loss-.001)best={proposed,after,loss,key:e.shellKey};
+                const fragmentation=e.sets===2?1:0;
+                if(!best||fragmentation<best.fragmentation||
+                    (fragmentation===best.fragmentation&&loss<best.loss-.001))best={proposed,after,loss,key:e.shellKey,fragmentation};
             }
             if(!best)break;
-            changes.push({week,key:best.key,delta:-1});
+            changes.push({week,key:best.key,delta:-1,reason:best.fragmentation?'intentional_nonfocused_peak_taper':'surplus_peak_accessory_dose'});
             current=best.proposed;before=best.after;
         }
     }

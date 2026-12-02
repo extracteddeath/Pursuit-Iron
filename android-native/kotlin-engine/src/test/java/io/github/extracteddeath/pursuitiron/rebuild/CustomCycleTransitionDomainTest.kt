@@ -67,6 +67,25 @@ class CustomCycleTransitionDomainTest {
         assertFalse(allowed.mayApplyAutomatically)
     }
 
+    @Test fun strengthIntensificationCannotChangeUnderGeneralBlockPermission() {
+        val base=cycle()
+        val block=base.blocks.single().copy(phase=TrainingPhase.STRENGTH,
+            days=base.blocks.single().days.map{it.copy(purpose=ComposerSessionPurpose.STRENGTH_SKILL)})
+        val original=base.copy(blocks=listOf(block))
+        val intensified=original.copy(revision=4,blocks=listOf(block.copy(strengthIntensification=true)))
+        val denied=transition(original,intensified,CustomCycleCoachPermissions(adaptBlocks=true))
+        assertEquals(CustomCycleTransitionStatus.PERMISSION_REQUIRED,denied.status)
+        assertEquals(setOf(CustomCycleChangeKind.PROGRESSION_METHOD),denied.blockedKinds)
+        val allowed=transition(original,intensified,CustomCycleCoachPermissions(adaptProgressionMethod=true))
+        assertEquals(CustomCycleTransitionStatus.READY_FOR_ATHLETE_REVIEW,allowed.status)
+        assertFalse(allowed.mayApplyAutomatically)
+        val appended=original.copy(revision=4,blocks=listOf(block,
+            block.copy(blockId="intensification",strengthIntensification=true)))
+        val appendedDenied=transition(original,appended,CustomCycleCoachPermissions(adaptBlocks=true))
+        assertEquals(CustomCycleTransitionStatus.PERMISSION_REQUIRED,appendedDenied.status)
+        assertEquals(setOf(CustomCycleChangeKind.PROGRESSION_METHOD),appendedDenied.blockedKinds)
+    }
+
     @Test fun exactRepTargetAndSavedMethodAreSeparateReviewedChanges() {
         val original=cycle()
         val block=original.blocks.single()

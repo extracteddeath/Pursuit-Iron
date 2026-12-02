@@ -1402,21 +1402,23 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
 
 // Read and validate each executable week once. Generation and protected
 // staging use the same evidence; no second pass can reinterpret the dose.
-function reviewForecastExecutableWeeks(previous,forecast,legacyExercises){
+function reviewForecastExecutableWeeks(previous,forecast,legacyExercises,priorSnapshot=null){
     const phase=forecast?.nextEngine?.program?.phase;
     const priorPhase=previous?.nextEngine?.program?.phase;
     if(!['strength_accumulation','intensification','peak'].includes(phase))return;
     if(!previous||previous.cycleId!==forecast.cycleId||previous.cycleIndex!==forecast.cycleIndex-1)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged forecast predecessor identity is unverified.');
-    const prior=captureShellVolumeSnapshot(previous,Math.max(1,Number(previous.config?.weeks??previous.weeks)||1),legacyExercises);
+    const prior=priorSnapshot??captureShellVolumeSnapshot(previous,Math.max(1,Number(previous.config?.weeks??previous.weeks)||1),legacyExercises);
     const request=normalizeRequest(forecast.nextEngine.request);
+    const projectionContext={request,exerciseMap:createExerciseMap(request.customExercises),
+        legacyMap:new Map(legacyExercises.map(ex=>[ex.id,ex]))};
     const weeks=Number(forecast.config?.weeks??forecast.weeks);
     if(!prior||prior.missing||!Number.isSafeInteger(weeks)||weeks<1)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The preceding work week cannot be verified.');
     const count=sessions=>sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
     const priorSets=count(prior.sessions), volumes=[], views=[];
     for(let week=1;week<=weeks;week++){
-        const view=captureShellVolumeSnapshot(forecast,week,legacyExercises);
+        const view=captureShellVolumeSnapshot(forecast,week,legacyExercises,null,projectionContext);
         if(!view||view.missing||view.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
             auditProgram({...forecast.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged '+phaseLabel(phase)+' week '+week+' cannot pass the executable training audit.');
@@ -1807,7 +1809,7 @@ function realizeLatePhaseForecast(context,transition,allocateId) {
         ({program,candidate}=consolidateForecastPeakPairs(program,candidate,source,snapshot,effectiveRequest,spec.weeks,cap,legacyExercises,buildCandidate));
         candidate=consolidateExecutablePeakAccessories(candidate,source,snapshot,legacyExercises,retainedExerciseKeys);
     }
-    const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises);
+    const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises,snapshot);
     for(const actual of reviewed.views)
         checkRequestedPractice({sessions:actual.sessions},spec,reviewed.request);
     return {candidate,reviewed};
@@ -1868,7 +1870,7 @@ function selectStrengthForecast(context) {
         next=reviewRebuildableCycleBlock(next,effectiveRequest,prior,spec.weeks,snapshot);
         checkRequestedPractice(next,spec,effectiveRequest);
         const candidate=materializeForecastCandidate(context,next,effectiveRequest,()=>`forecast-evaluation-${index}`);
-        const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises);
+        const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises,snapshot);
         for(const actual of reviewed.views){
             if(forecastStrengthCoverageDeficit(reviewed.prior,actual.sessions,reviewed.request)||
                 reviewConvertedStrengthExerciseCoverage(reviewed.prior,{sessions:actual.sessions},previous.days))

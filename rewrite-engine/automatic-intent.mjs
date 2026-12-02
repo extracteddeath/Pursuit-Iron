@@ -211,7 +211,11 @@ export function compileAutomaticIntent(input){
             minimumWorkingSets:0,maximumWorkingSets:3600,
             minimumPreviousSetRatioPermille:recovery?450:650,
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
-            recoveryBudgets:p.recoveryBudgets,retainPreviousVisits:p.retainPreviousVisits===true});
+            recoveryBudgets:p.recoveryBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
+            automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{
+                ...p.automaticTechniques,experience:input.athlete.experience,
+                musclePriorities:input.athlete.musclePriorities
+            }:p.automaticTechniques});
     }
     return {status:'automatic_intent_compiled',assumptions:athlete.assumptions,
         contract:{...input,policyVersion:'explicit-phase-curves-v1',

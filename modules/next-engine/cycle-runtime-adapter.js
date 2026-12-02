@@ -72,18 +72,19 @@ function retargetStatic(previous, request, target, blockWeeks = 6, forecastPeak=
             // NOT the separate Peak taper. Ordinary strength-only program
             // generation keeps its established audited phase policy.
             const ratio = sourceScale > 0 ? targetScale / sourceScale : 1;
-            const retainedRatio = previous.phase === 'hypertrophy_accumulation' &&
+            const ordinaryRatio = previous.phase === 'hypertrophy_accumulation' &&
                 target === 'strength_accumulation' ? Math.max(.9, ratio) :
-                // The predecessor is already an executable exit, not an
-                // untapered base. Preserve its accessory allocation here and
-                // apply the progressive peak projection once. The existing
-                // entry cap, complete audit and recovery-limited policy
-                // remain authoritative.
-                forecastPeak && target==='peak' && !strength &&
-                    normalized.preferences.volumeApproach!=='minimalist' &&
-                    (normalized.preferences.responseCapacityScale??1)>=.9 &&
-                    Object.keys(def.muscles).every(m=>(normalized.preferences.athleteResponse?.muscles?.[m]?.doseScale??1)>=1)
-                    ? 1 : forecastPeak && target==='peak' && !strength ? Math.max(.8,ratio) : ratio;
+                forecastPeak && target==='peak' && !strength ? Math.max(.8,ratio) : ratio;
+            // The predecessor is already an executable exit, not an
+            // untapered base. Preserve its accessory allocation here and
+            // apply the progressive peak projection once. The existing
+            // entry cap, complete audit and recovery-limited policy
+            // remain authoritative.
+            const retainedRatio = forecastPeak && target==='peak' && !strength &&
+                normalized.preferences.volumeApproach!=='minimalist' &&
+                (normalized.preferences.responseCapacityScale??1)>=.9 &&
+                Object.keys(def.muscles).every(m=>(normalized.preferences.athleteResponse?.muscles?.[m]?.doseScale??1)>=1)
+                ? 1 : ordinaryRatio;
             const prescription = {
                 reps: repsForPhase(def, ex.role, targetPolicy),
                 rir: rirForPhase(ex.role, targetPolicy),
@@ -1831,6 +1832,61 @@ function generateRetargetedForecast(context) {
     return {program:attempt.result.program,request:attempt.request};
 }
 
+// Opening volume already reflects the entry cap. Later weeks may have
+// rounded back above a useful taper envelope. Reduce only surplus, engine-
+// owned accessory work, with the same executable audit as forecast staging.
+// This is an upper preference, never a reason to force an unsafe cut.
+function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap){
+    const request=normalizeRequest(candidate.nextEngine.request),weeks=Number(candidate.config.weeks??candidate.weeks);
+    if(weeks<2||source.nextEngine?.cycleTemplate?.preview!==true||source.config?.deload||
+        source.config?.percentScheme||source.config?.progression==='manual'||hasExplicitWeekRoster(source)||
+        request.preferences.volumeApproach==='minimalist'||(request.preferences.responseCapacityScale??1)<.9||
+        request.schedule.days.some(d=>d.maxMinutes<60))return candidate;
+    const prescriptions=createMusclePrescriptions(request,'peak'),targets=shellVolumeTargets(candidate,request);
+    const count=v=>totalSets(v),snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises);
+    let current=candidate;
+    const changes=[];
+    for(let week=2;week<=weeks;week++){
+        let before=snapshot(current,week);
+        if(!before||before.missing)continue;
+        const ceiling=Math.floor(entryCap*(1-.18*(week-1)/(weeks-1))+.0001);
+        const limit=Math.max(0,count(before)-ceiling);
+        for(let step=0;step<limit;step++){
+            const recovery=assessWeeklyRecovery(before.sessions,request);
+            let best=null;
+            const rows=before.sessions.flatMap(day=>day.exercises.map(e=>({day,e})))
+                .filter(({day,e})=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.sets>2&&!e.advancedTechnique&&!e.supersetGroup&&
+                    getNextShellCell(current,current.days.find(d=>d.id===day.shellDayId),e.shellSlot,week)?.ownership?.sets==='engine')
+                .sort((a,b)=>b.e.sets-a.e.sets||a.e.shellKey.localeCompare(b.e.shellKey));
+            for(const {e} of rows){
+                const cell=current.nextWeekPrescriptions?.[e.shellKey]?.[week];
+                if(!cell||!Number.isFinite(cell.sets))continue;
+                const proposed={...current,nextWeekPrescriptions:{...current.nextWeekPrescriptions,
+                    [e.shellKey]:{...current.nextWeekPrescriptions[e.shellKey],[week]:{...cell,sets:cell.sets-1}}}};
+                const after=snapshot(proposed,week);
+                if(!after||after.missing||count(after)!==count(before)-1||after.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||
+                    targets.some(t=>after.regions[t.region]+.001<Math.min(before.regions[t.region],t.mev)))continue;
+                if(prescriptions.some(p=>{
+                    const x=before.muscleLedger[p.muscle],y=after.muscleLedger[p.muscle],focused=['primary','specialization','high'].includes(p.priority);
+                    return y.fractionalSets+.001<Math.min(x.fractionalSets,focused?p.preferred:p.minimum)||
+                        y.directSets+.001<Math.min(x.directSets,focused?p.directPreferred:p.directMinimum);
+                }))continue;
+                if(auditProgram({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass'||
+                    assessWeeklyRecovery(after.sessions,request).hardCollisions>recovery.hardCollisions)continue;
+                const loss=prescriptions.reduce((n,p)=>{
+                    const a=before.muscleLedger[p.muscle],b=after.muscleLedger[p.muscle],w=['primary','specialization','high'].includes(p.priority)?3:1;
+                    return n+w*(Math.min(a.fractionalSets,p.preferred)-Math.min(b.fractionalSets,p.preferred)+Math.min(a.directSets,p.directPreferred)-Math.min(b.directSets,p.directPreferred));
+                },0);
+                if(!best||loss<best.loss-.001)best={proposed,after,loss,key:e.shellKey};
+            }
+            if(!best)break;
+            changes.push({week,key:best.key,delta:-1});
+            current=best.proposed;before=best.after;
+        }
+    }
+    return changes.length?{...current,nextEngine:{...current.nextEngine,forecastPeakTaperRepair:changes}}:candidate;
+}
+
 function realizeLatePhaseForecast(context,transition,allocateId) {
     const {source,previous,prior,snapshot,spec,legacyExercises,retainedExerciseKeys}=context;
     const phase=spec.phase,effectiveRequest=transition.request;
@@ -1857,6 +1913,7 @@ function realizeLatePhaseForecast(context,transition,allocateId) {
             program=trimmed;candidate=buildCandidate(program);
         }
         ({program,candidate}=consolidateForecastPeakPairs(program,candidate,source,snapshot,effectiveRequest,spec.weeks,cap,legacyExercises,buildCandidate));
+        candidate=trimForecastPeakWeekOverhang(candidate,source,legacyExercises,cap);
         candidate=consolidateExecutablePeakAccessories(candidate,source,snapshot,legacyExercises,retainedExerciseKeys);
     }
     const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises,snapshot);

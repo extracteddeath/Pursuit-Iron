@@ -130,7 +130,13 @@ try{
    assert.ok(box.width>=44&&box.height>=44,'Search is a 44px+ action on '+tab);
   }
   const search=async q=>{await page.click('.wpb-root-search');await page.waitForSelector('.wpb-global-search input');
-   assert.equal(await page.$eval('.wpb-global-search input',i=>i.value),'','Search opens empty every time');await page.type('.wpb-global-search input',q);};
+   assert.equal(await page.$eval('.wpb-global-search input',i=>i.value),'','Search opens empty every time');
+   const field=await page.$eval('.wpb-global-search-field',n=>{
+    const i=n.querySelector('input'),icon=n.querySelector('svg'),r=n.getBoundingClientRect(),a=i.getBoundingClientRect(),b=icon.getBoundingClientRect(),css=getComputedStyle(i);
+    return {inline:Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<=3,inside:a.left>=b.right&&a.right<=r.right&&a.bottom<=r.bottom,plain:css.borderTopWidth==='0px',size:a.height};
+   });
+   assert.ok(field.inline&&field.inside&&field.plain&&field.size>=44,'Search has one correctly aligned field: '+JSON.stringify(field));
+   await page.type('.wpb-global-search input',q);};
   // An exercise opens its detail page in Exercises.
   await page.click('[data-tab="home"]');await search('bench');
   await page.waitForSelector('[data-search-result^="exercises:"]');

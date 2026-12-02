@@ -387,7 +387,9 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         const next=day.exercises[i+1];
         return e.supersetGroup&&e.supersetGroup===next?.supersetGroup?[[day.shellDayId,e.exerciseId,next.exerciseId]]:[];
     }));
-    const checkSupersets=(p,changes)=>{
+    // No retirement record is legitimate when no pair required consolidation.
+    // Still verify every original pair remains in that case.
+    const checkSupersets=(p,changes=[])=>{
         const opening=supersets(p,1);
         assert.ok(opening.length,'Exercise the enabled-superset path');
         for(let week=2;week<=3;week++){
@@ -418,7 +420,7 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
             assert.deepEqual(totals,[60,54,49],
                 'The stronger audited predecessor produces a progressive taper');
             assert.ok(totals[0]<=Math.floor(priorSets*FORECAST_PEAK_ENTRY_FRACTION));
-            for(const change of candidate.nextEngine.executablePeakAccessoryConsolidation){
+            for(const change of candidate.nextEngine.executablePeakAccessoryConsolidation??[]){
                 assert.equal(change.weeklySetsBefore,change.weeklySetsAfter,'Consolidation itself must never increase or reduce total dose');
                 assert.equal(change.weeklySetsAfter,totals[change.week-1],'Staged week retains the exact pre-consolidation taper dose');
             }

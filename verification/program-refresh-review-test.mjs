@@ -326,9 +326,12 @@ console.log('PASS future forecast owner fence and stale/issued refusal');
             issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises:EXERCISES};
         const collapsed=compareProgramRefresh({source,candidate:contracted,sourceWeek:1,legacyExercises:EXERCISES});
         assert.ok(collapsed.after.sets<collapsed.before.sets*.85,split+' injected executable contraction');
-        assert.throws(()=>reviewRemainingProgramRefresh(input),/excessively contracts established/);
+        assert.throws(()=>reviewRemainingProgramRefresh(input),error=>
+            error.code==='NEXT_REFRESH_REVIEW_UNAVAILABLE'&&error.refreshConstraint==='dose_continuity');
         const repaired=reviewCompatibleProgramOptimization(input);
         assert.equal(repaired.layoutConstrained,true);
+        assert.equal(repaired.constraint,'dose_continuity');
+        assert.equal(repaired.retainedSavedDose,true);
         assert.equal(repaired.staged.id,source.id);
         assert.equal(repaired.staged.config.split,split);
         for(const week of repaired.refresh.weeks){
@@ -356,9 +359,12 @@ console.log('PASS future forecast owner fence and stale/issued refusal');
         const input={source,candidate,firstWeek:1,history:[],legacyExercises:EXERCISES,
             issuance:{issuedWeeks:[],issuedSessions,inProgress:false,cycle:owner}};
         const before=JSON.stringify(input);
-        assert.throws(()=>reviewRemainingProgramRefresh(input),/excessively contracts established/);
+        assert.throws(()=>reviewRemainingProgramRefresh(input),error=>
+            error.code==='NEXT_REFRESH_REVIEW_UNAVAILABLE'&&error.refreshConstraint==='dose_continuity');
         const repaired=reviewCompatibleProgramOptimization(input);
         assert.equal(repaired.layoutConstrained,true);
+        assert.equal(repaired.constraint,'dose_continuity');
+        assert.equal(repaired.retainedSavedDose,true);
         assert.ok(repaired.refresh.weeks.every(week=>week.after.sets>=week.before.sets));
         if(owner)assert.deepEqual(repaired.refresh.weeks[0].after.sessions[0],
             repaired.refresh.weeks[0].before.sessions[0]);
@@ -708,9 +714,11 @@ console.log('PASS current-version no-op and explicit version-only upgrade detect
     replacement.nextEngine.request.customExercises=[customDef];
     const requestInput={source:cold,candidate:replacement,firstWeek:1,history:[],
         issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises:registeredCatalog};
-    assert.throws(()=>reviewRemainingProgramRefresh(requestInput),/removes a saved custom exercise/);
+    assert.throws(()=>reviewRemainingProgramRefresh(requestInput),error=>
+        error.code==='NEXT_REFRESH_REVIEW_UNAVAILABLE'&&error.refreshConstraint==='custom_identity');
     const protectedOptimization=reviewCompatibleProgramOptimization(requestInput);
     assert.equal(protectedOptimization.layoutConstrained,true);
+    assert.equal(protectedOptimization.constraint,'custom_identity');
     for(let week=1;week<=cold.config.weeks;week++)
         assert.equal(shellDayForWeek(protectedOptimization.staged,protectedOptimization.staged.days[0],week).exercises[slot],customId);
     assert.deepEqual(protectedOptimization.staged.nextEngine.request.customExercises,[customDef]);

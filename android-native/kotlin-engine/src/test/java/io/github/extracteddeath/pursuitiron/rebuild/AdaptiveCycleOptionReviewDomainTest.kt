@@ -204,6 +204,36 @@ class AdaptiveCycleOptionReviewDomainTest {
         assertEquals(listOf(first,second,third),original.blocks)
     }
 
+    @Test fun remainingWeekOptimizationNeverRewritesStartedWeekOrTemplate() {
+        val base=source()
+        val first=base.blocks.single()
+        val future=first.copy(blockId="next",label="Next")
+        val original=base.copy(blocks=listOf(first,future))
+        val coaching=inputs().copy(continuityPolicy=CustomCoachVolumeContinuityPolicy(
+            n("0.5"),n("0.5"),n("0.5"),n("0.5")))
+        val revised=first.copy(days=listOf(day(0,2),day(2),day(4)))
+        val next=future.copy(days=listOf(day(0,2),day(2),day(4)))
+        fun review(remaining:Boolean=true,overrideRight:Boolean=true,protected:Int=1)=
+            ReviewedWholeCycleOptimizationDomain.review(original,listOf(revised,next),
+                setup(),StarterExerciseTranche.movements(),coaching,
+                CustomCycleCoachPermissions(adaptSetCount=true,adaptWeekOverrides=overrideRight),
+                protected,remaining)
+        val candidate=checkNotNull(review())
+        assertEquals(original.revision+1,candidate.revision)
+        assertEquals(first,candidate.blocks.first())
+        assertEquals(next,candidate.blocks.last())
+        val edits=candidate.weekOverrides.getValue(first.blockId)
+        assertEquals(listOf(2,3),edits.map{it.weekInBlock})
+        assertTrue(edits.all{it.weekday==0 && it.slotId=="slot-0" && it.sets.size==2})
+        val audit=CustomCycleCoachAuditDomain.review(candidate,setup(),StarterExerciseTranche.movements(),coaching)
+        assertEquals(CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW,audit.status)
+        assertEquals(listOf(3,4,4,4,4,4),audit.weeks.map{it.workingSets})
+        assertNull(review(remaining=false))
+        assertNull(review(overrideRight=false))
+        assertNull(review(protected=3))
+        assertTrue(original.weekOverrides.isEmpty())
+    }
+
     @Test fun unresolvedOriginalAndInvalidOptionIdsFailClosed() {
         val current=request(emptyList())
         assertEquals(AdaptiveCycleComparisonStatus.SOURCE_UNRESOLVED,

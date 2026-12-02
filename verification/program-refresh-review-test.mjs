@@ -1905,9 +1905,18 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
                 legacyExercises:EXERCISES,seed:forecast.seed,makeId:ids('replay-'+forecast.id)}).program;
             assert.deepEqual(replay.nextWeekPrescriptions,generated.nextWeekPrescriptions,
                 'Equivalent forecast review inputs must produce identical actual weekly prescriptions');
-            for(let w=1;w<=generated.config.weeks;w++)
-                assert.deepEqual(captureShellVolumeSnapshot(replay,w,EXERCISES).sessions,
-                    captureShellVolumeSnapshot(generated,w,EXERCISES).sessions);
+            const reopened=JSON.parse(JSON.stringify(generated));
+            const freshVolumes=[];
+            for(let w=1;w<=generated.config.weeks;w++){
+                const view=captureShellVolumeSnapshot(generated,w,EXERCISES);
+                assert.deepEqual(captureShellVolumeSnapshot(replay,w,EXERCISES),view,
+                    'Independent replay preserves all projected work, not just set counts');
+                assert.deepEqual(captureShellVolumeSnapshot(reopened,w,EXERCISES),view,
+                    'Persisted candidate must not depend on transaction-local snapshot reuse');
+                freshVolumes.push(view.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0));
+            }
+            assert.deepEqual(assertForecastPredecessorContinuity(predecessor,reopened,EXERCISES),freshVolumes,
+                'Public continuity audit independently recaptures every persisted week');
         }
         const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle,futurePreview:true};
         const {staged}=reviewCompatibleProgramOptimization({source:forecast,candidate:generated,firstWeek:1,

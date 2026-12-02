@@ -1,0 +1,120 @@
+import {loadHundredths} from './load-inventory.mjs';
+
+// Pure runtime state machine. The UI supplies time and event IDs; no wall
+// clock, background interval, storage, or implicit progression side effects.
+// The immutable issued target and actual performance have separate ownership.
+const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
+const key=v=>typeof v==='string'&&v.trim().length>0&&v.length<=160;
+const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
+const validIdentity=v=>v&&fields.every(k=>key(v[k]));
+const refuse=(reason)=>({status:'session_unresolved',reason,state:null});
+const ok=(state,reason)=>({status:'session_ready',reason,state});
+const validActual=a=>a&&loadHundredths(a.load)!==null&&int(a.reps,1,100)&&
+    (a.rir===null||int(a.rir,0,10))&&['lb','kg'].includes(a.unit);
+const identityKey=i=>JSON.stringify(fields.map(k=>i[k]));
+export function issueWorkout(input){
+    if(!input||!key(input.workoutId)||!key(input.planRevision)||!int(input.issuedAt,1,Number.MAX_SAFE_INTEGER)||
+        !Array.isArray(input.exercises)||!int(input.exercises.length,1,30))return refuse('INVALID_ISSUANCE');
+    const slots=new Set(),rows=[];
+    for(const exercise of input.exercises){
+        if(!validIdentity(exercise?.identity)||slots.has(exercise.identity.slotId)||
+            !['lb','kg'].includes(exercise.unit)||!Array.isArray(exercise.targets)||
+            !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
+        slots.add(exercise.identity.slotId);
+        let position=0,workingSeen=false;
+        for(const [index,t] of exercise.targets.entries()){
+            if(!t||!['warmup','working'].includes(t.kind)||!validActual(t)||t.unit!==exercise.unit||
+                !int(t.restSeconds,0,900)||!['prescription','manual'].includes(t.owner)||
+                (t.kind==='warmup'&&workingSeen))return refuse('INVALID_ISSUED_TARGET');
+            if(t.kind==='working'){workingSeen=true;position++;}
+            rows.push({id:JSON.stringify([exercise.identity.slotId,index+1]),
+                identity:structuredClone(exercise.identity),kind:t.kind,
+                position:t.kind==='working'?position:null,issuedTarget:structuredClone(t),
+                target:structuredClone(t),status:'pending',actual:null,completedAt:null});
+        }
+        if(position<1||position>20)return refuse('INVALID_WORKING_SET_COUNT');
+    }
+    return ok({schemaVersion:1,workoutId:input.workoutId,planRevision:input.planRevision,
+        issuedAt:input.issuedAt,lastEventAt:input.issuedAt,revision:0,status:'active',
+        rows,timer:null,events:[],finishedAt:null},'ISSUED');
+}
+export function restRemainingSeconds(state,now){
+    if(!state?.timer||!int(now,state.lastEventAt,Number.MAX_SAFE_INTEGER))return null;
+    return Math.max(0,Math.ceil((state.timer.deadline-now)/1000));
+}
+export function reduceWorkout(state,event){
+    if(!state||state.schemaVersion!==1||!Array.isArray(state.events)||!Array.isArray(state.rows)||
+        !event||!key(event.id)||!key(event.type)||event.workoutId!==state.workoutId)
+        return refuse('INVALID_SESSION_EVENT');
+    const prior=state.events.find(e=>e.id===event.id);
+    // A retried identical event is a no-op; reusing its identity for
+    // another payload is a conflict. Revisions cannot be bypassed.
+    if(prior)return JSON.stringify(prior)===JSON.stringify(event)?ok(state,'ALREADY_APPLIED'):
+        refuse('EVENT_ID_CONFLICT');
+    if(state.status!=='active')return refuse('WORKOUT_ALREADY_FINISHED');
+    if(event.expectedRevision!==state.revision)return refuse('STALE_SESSION_REVISION');
+    if(!int(event.at,state.lastEventAt,Number.MAX_SAFE_INTEGER-900000)||state.events.length>=5000)
+        return refuse('INVALID_EVENT_TIME_OR_LIMIT');
+    const next=structuredClone(state);
+    const row=next.rows.find(r=>r.id===event.rowId);
+    switch(event.type){
+        case 'complete':{
+            if(!row||row.status!=='pending'||!validActual(event.actual)||
+                event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_COMPLETION');
+            row.status='performed';row.actual=structuredClone(event.actual);row.completedAt=event.at;
+            const seconds=row.target.restSeconds;
+            next.timer=seconds?{sourceRowId:row.id,startedAt:event.at,deadline:event.at+seconds*1000}:null;
+            break;
+        }
+        case 'skip':
+            if(!row||row.status!=='pending')return refuse('INVALID_SKIP');
+            row.status='skipped';row.completedAt=event.at;break;
+        case 'undo':
+            if(!row||row.status==='pending')return refuse('INVALID_UNDO');
+            row.status='pending';row.actual=null;row.completedAt=null;
+            if(next.timer?.sourceRowId===row.id)next.timer=null;
+            break;
+        case 'edit_actual':
+            if(!row||row.status!=='performed'||!validActual(event.actual)||
+                event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_ACTUAL_EDIT');
+            row.actual=structuredClone(event.actual);break;
+        case 'edit_pending':
+            if(!row||row.status!=='pending'||!validActual(event.target)||
+                event.target.unit!==row.issuedTarget.unit||!int(event.target.restSeconds,0,900))
+                return refuse('INVALID_PENDING_EDIT');
+            row.target={...row.target,...structuredClone(event.target),owner:'manual',kind:row.kind};break;
+        case 'dismiss_rest':
+            if(!next.timer||event.sourceRowId!==next.timer.sourceRowId)return refuse('STALE_REST_SOURCE');
+            next.timer=null;break;
+        case 'finish':
+            if(next.rows.some(r=>r.status==='pending'))return refuse('PENDING_ROWS_REQUIRE_RESOLUTION');
+            if(!next.rows.some(r=>r.kind==='working'&&r.status==='performed'))return refuse('NO_COMPLETED_WORK');
+            next.status='finished';next.finishedAt=event.at;next.timer=null;break;
+        default:return refuse('UNKNOWN_SESSION_EVENT');
+    }
+    next.revision++;next.lastEventAt=event.at;next.events.push(structuredClone(event));
+    return ok(next,'EVENT_APPLIED');
+}
+
+// This is the only receipt publication boundary. Actual work never comes
+// from a pending suggestion or a warm-up. Skips keep exact working positions.
+export function workoutReceipts(state){
+    if(!state||state.status!=='finished'||!int(state.finishedAt,1,Number.MAX_SAFE_INTEGER))
+        return refuse('FINISHED_WORKOUT_REQUIRED');
+    const grouped=new Map();
+    for(const r of state.rows)if(r.kind==='working'){
+        const id=identityKey(r.identity),group=grouped.get(id)??[];
+        group.push(r);grouped.set(id,group);
+    }
+    const receipts=[];
+    for(const group of grouped.values()){
+        if(!group.some(r=>r.status==='performed'))continue;
+        receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
+            receiptId:JSON.stringify([state.workoutId,group[0].identity.slotId]),
+            workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
+            verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
+            sets:group.map(r=>r.status==='performed'?{position:r.position,status:'performed',
+                load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir}:{position:r.position,status:'skipped'})});
+    }
+    return {status:'receipts_ready',receipts};
+}

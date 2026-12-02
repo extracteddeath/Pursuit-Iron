@@ -1,0 +1,69 @@
+// Pure provisional prescription policy. Catalog practical ranges are hard
+// limits; a preferred range is a soft choice. No load/history is invented.
+// Set count remains the construction kernel's sole responsibility.
+const roles=new Set(['primary_strength','secondary_strength','hypertrophy_compound','hypertrophy_isolation']);
+const phaseRules={
+    foundation:{primary:[5,8],secondary:[6,10],compound:[8,12],isolation:[10,20],rir:[4,3]},
+    hypertrophy_accumulation:{primary:[5,8],secondary:[6,10],compound:[6,12],isolation:[10,20],rir:[3,1]},
+    mixed_accumulation:{primary:[4,7],secondary:[5,9],compound:[6,12],isolation:[10,20],rir:[3,1]},
+    strength_accumulation:{primary:[3,6],secondary:[5,8],compound:[6,12],isolation:[10,20],rir:[3,2]},
+    intensification:{primary:[2,5],secondary:[4,7],compound:[6,10],isolation:[10,18],rir:[3,2]},
+    peak:{primary:[1,3],secondary:[3,6],compound:[6,10],isolation:[10,15],rir:[3,2]},
+    maintenance:{primary:[4,7],secondary:[5,10],compound:[6,12],isolation:[10,20],rir:[3,2]},
+    recovery:{primary:[4,7],secondary:[6,10],compound:[8,12],isolation:[10,20],rir:[5,5]}
+};
+const validBand=v=>Array.isArray(v)&&v.length===2&&v.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=100)&&v[0]<=v[1];
+const intersect=(a,b)=>[Math.max(a[0],b[0]),Math.min(a[1],b[1])];
+const order=(a,b)=>a<b?-1:a>b?1:0;
+
+export function visitPrescription(ex,role,phase,week=1,weeks=1){
+    if(!ex||!roles.has(role)||!Object.hasOwn(phaseRules,phase)||
+        !validBand(ex.practicalReps)||!Number.isSafeInteger(week)||
+        !Number.isSafeInteger(weeks)||week<1||week>weeks)return null;
+    const policy=phaseRules[phase];
+    const kind=role==='primary_strength'?'primary':role==='secondary_strength'?'secondary':
+        role==='hypertrophy_compound'?'compound':'isolation';
+    const strength=kind==='primary'||kind==='secondary';
+    const legal=intersect(policy[kind],ex.practicalReps);
+    if(!validBand(legal))return null;
+    const preferred=ex.preferredReps?.[strength?'strength':'hypertrophy'];
+    const overlap=validBand(preferred)?intersect(legal,preferred):null;
+    const reps=validBand(overlap)?overlap:legal;
+    const baseRir=weeks===1?policy.rir[0]:
+        Math.round((policy.rir[0]*(weeks-week)+policy.rir[1]*(week-1))/(weeks-1));
+    const rir=phase==='recovery'?baseRir:strength?Math.max(1,baseRir):kind==='compound'?
+        Math.max(1,baseRir):Math.max(0,baseRir-1);
+    const restSeconds=kind==='primary'?240:kind==='secondary'?180:kind==='compound'?150:90;
+    return {role,reps,rir,restSeconds,
+        progressionMethod:strength?'double':'double',
+        loadStatus:'calibration_or_verified_history_required',
+        repSource:validBand(overlap)?'phase_and_catalog_preference':'phase_and_practical_range',
+        policyVersion:'reference-prescription-v1'};
+}
+
+/** Resolve final chosen rows by stable IDs and independently verify the
+ * exact timing and prescription inputs. Does not authorize issuance.
+ * A legacy numeric fixture without prescription metadata remains a
+ * numeric-only review; mixed metadata cannot be represented as complete. */
+export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog){
+    const visits=new Map(policy.visits.map(v=>[v.id,v]));
+    const definitions=new Map(catalog.map(e=>[e.id,e]));
+    const selected=rows.map(r=>({row:r,visit:visits.get(r.optionId)}));
+    const declared=policy.visits.some(v=>v.role!==undefined);
+    if(!declared)return {status:'numeric_only',sessions:[]};
+    const sessions=policy.days.map(d=>({dayId:d.id,exercises:[]}));
+    const byDay=new Map(sessions.map(d=>[d.dayId,d]));
+    for(const {row,visit} of selected){
+        if(!visit||!byDay.has(visit.dayId)||!roles.has(visit.role))
+            return {status:'unresolved',reason:'MISSING_ROLE_OR_ID'};
+        const prescription=visitPrescription(definitions.get(visit.exerciseId),visit.role,phase,week,weeks);
+        if(!prescription||prescription.restSeconds!==visit.restSeconds)
+            return {status:'unresolved',reason:'PRESCRIPTION_OR_TIME_MISMATCH',optionId:row.optionId};
+        byDay.get(visit.dayId).exercises.push({slotId:visit.id,exerciseId:visit.exerciseId,
+            sets:row.sets,prescription,activeSeconds:visit.activeSeconds,setupSeconds:visit.setupSeconds});
+    }
+    const rank={primary_strength:0,secondary_strength:1,hypertrophy_compound:2,hypertrophy_isolation:3};
+    for(const s of sessions)s.exercises.sort((a,b)=>
+        rank[a.prescription.role]-rank[b.prescription.role]||order(a.slotId,b.slotId));
+    return {status:'prescribed_for_review',sessions};
+}

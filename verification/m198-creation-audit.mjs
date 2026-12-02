@@ -80,6 +80,8 @@ const recordQuality = (label,quality) => {
  console.log('EXACT_PROGRAM_QUALITY '+JSON.stringify({label,...quality}));
  if(quality.missing||quality.timeIssues.length)
   failures.push('EXACT EXECUTABLE QUALITY: '+label+' missing or over-time week');
+ if(label==='Powerbuilding minimalist adaptive block 2'&&quality.issues.length)
+  failures.push('MINIMALIST STRENGTH DOSE: '+JSON.stringify(quality.issues));
  if(quality.issues.some(i=>i.status==='over'))
   failures.push('EXCESS REGIONAL DOSE: '+label+' '+JSON.stringify(quality.issues.filter(i=>i.status==='over')));
 };

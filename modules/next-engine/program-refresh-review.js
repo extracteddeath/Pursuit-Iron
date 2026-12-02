@@ -804,13 +804,13 @@ export function reviewCompatibleProgramOptimization(input){
         const hybrid={...clone(source),id:candidate.id,engineSourceVersion:candidate.engineSourceVersion,
             nextEngine:{...clone(source.nextEngine),request:clone(candidate.nextEngine.request)}};
         let matched=0;
-        // An ordinary same-phase hypertrophy optimization must not turn a
-        // high-volume saved plan into a lower-volume template merely because
-        // the regenerated roster fits. In a layout-constrained review keep
-        // the established set dose and audit any compatible target updates.
-        const preserveHypertrophyDose=source.nextEngine.program.phase==='hypertrophy_accumulation' &&
-            source.nextEngine.request.preferences?.volumeApproach!=='minimalist';
-        const changedFields=[...(preserveHypertrophyDose?[]:['sets']),'reps','rir','rest','progressionStyle','tech','effortProfile'];
+        // Keep the saved set allocation when the proposed week loses
+        // established dose. Other compatible targets still need a full audit.
+        const preserveDose=/excessively contracts established/.test(error.message) ||
+            (['hypertrophy_accumulation','mixed_accumulation'].includes(source.nextEngine.program.phase) &&
+                source.nextEngine.request.preferences?.volumeApproach!=='minimalist');
+        const changedFields=[...(preserveDose?[]:['sets']),'reps','rir','rest','progressionStyle','tech','effortProfile'];
+        const restoreSets=[];
         for(let week=firstWeek;week<=lastWorkWeek(source);week++){
             const proposed=cellsByIdentity(reviewWeek(candidate,week,legacyExercises));
             for(const row of cellsByIdentity(reviewWeek(source,week,legacyExercises)).values()){
@@ -823,13 +823,25 @@ export function reviewCompatibleProgramOptimization(input){
                 for(const field of changedFields){
                     const owner=field==='effortProfile'?'rir':field;
                     if(row.userOwnedFields.includes(owner))continue;
+                    if(field==='sets')restoreSets.push({cell:to,sets:to.sets});
                     if(Object.prototype.hasOwnProperty.call(from,field))to[field]=clone(from[field]);
                     else delete to[field];
                 }
             }
         }
         if(!matched)refuse('The generated layout has no compatible prescriptions to optimize without changing protected day structure.');
-        const refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
+        let refresh;
+        try{
+            refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
+        }catch(hybridError){
+            if(preserveDose||hybridError?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
+                !/excessively contracts established/.test(hybridError.message))throw hybridError;
+            for(const {cell,sets} of restoreSets){
+                if(sets===undefined)delete cell.sets;
+                else cell.sets=sets;
+            }
+            refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
+        }
         const staged=stageRemainingRefreshRevision(refresh,input);
         return {refresh,staged,layoutConstrained:true};
     }
@@ -843,26 +855,31 @@ export function reviewCompatibleProgramOptimization(input){
 // MEV/MRV prescriptions. Explicit volume/capacity changes must use the
 // separate settings review rather than silently masquerade as Optimize.
 export function hypertrophyOptimizationContinuityReason(before,after){
-    if(before.sets>=16&&after.sets<Math.ceil(before.sets*.85))
+    return optimizationVolumeContinuityReason(before,after,.85);
+}
+
+function optimizationVolumeContinuityReason(before,after,minimumFraction,regionalFraction=.75){
+    if(before.sets>=16&&after.sets<Math.ceil(before.sets*minimumFraction))
         return 'The proposed optimization excessively contracts established weekly working sets. Keep the saved volume or review a lower-volume setting separately.';
     for(const [region,dose] of Object.entries(before.regions??{})){
-        if(dose>=6&&(after.regions?.[region]??0)+.001<dose*.75)
+        if(dose>=6&&(after.regions?.[region]??0)+.001<dose*regionalFraction)
             return 'The proposed optimization excessively contracts established '+region+' regional volume. Keep the saved dose or explicitly review a reduction.';
     }
     return '';
 }
 
 export function forecastOptimizationContinuityReason(phase,before,after){
-    if(!['strength_accumulation','peak'].includes(phase))return '';
+    if(!['strength_accumulation','intensification','peak'].includes(phase))return '';
     for(const session of before.sessions){
         const next=after.sessions.find(d=>d.day===session.day);
         if(!next)return 'The proposed forecast loses a saved training day.';
         if(session.exercises.length>=4&&next.exercises.length<Math.ceil(session.exercises.length/2))
             return 'The proposed forecast excessively contracts established exercise coverage on '+session.label+'.';
     }
-    if(before.sets>=16&&after.sets<Math.ceil(before.sets*.7))
-        return 'The proposed forecast excessively contracts established weekly working sets.';
-    return '';
+    // Intensification and peak can redistribute accessory dose as lift
+    // specificity increases. Preserve meaningful coverage and allow the
+    // separate predecessor-aware taper checks to govern weekly totals.
+    return optimizationVolumeContinuityReason(before,after,.7,phase==='strength_accumulation'?.75:.5);
 }
 
 export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
@@ -906,17 +923,17 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
         refuse('The saved copied forecast has invalid exercise retention evidence.');
     const selected=new Set([...retainedExerciseKeys,...inherited]), seen=new Set();
     const weeks = [];
+    const phase=source.nextEngine.program.phase;
+    const protectsAccumulationDose=request.preferences.volumeApproach!=='minimalist'&&
+        ['hypertrophy_accumulation','mixed_accumulation'].includes(phase);
     for (let week = firstWeek; week <= lastWorkWeek(source); week++) {
         const review = compareProgramRefresh({source, candidate:protectedCandidate, sourceWeek:week, candidateWeek:week, legacyExercises});
-        if(source.nextEngine.program.phase==='hypertrophy_accumulation'&&
-            request.preferences.volumeApproach!=='minimalist'){
-            const continuity=hypertrophyOptimizationContinuityReason(review.before,review.after);
-            if(continuity)refuse(continuity);
-        }
-        if(issuance.futurePreview===true){
-            const continuity=forecastOptimizationContinuityReason(source.nextEngine.program.phase,review.before,review.after);
-            if(continuity)refuse(continuity);
-        }
+        const continuity=protectsAccumulationDose
+            ? hypertrophyOptimizationContinuityReason(review.before,review.after)
+            : ['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase)
+                ? optimizationVolumeContinuityReason(review.before,review.after,.7)
+                : forecastOptimizationContinuityReason(phase,review.before,review.after);
+        if(continuity)refuse(continuity);
         const covered=protectedDayIds(issuance,week);
         for(const id of covered){
             const before=review.before.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
@@ -1173,6 +1190,12 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
             staged.nextWeekPrescriptions[key][week] = raw;
         }
     }
+    // Some saved blocks still carry the cycle entry's split preference.
+    // The audited, realized phase owns the topology for this revision.
+    const stagedPreferences=staged.nextEngine.request.preferences;
+    const savedSplit=staged.nextEngine.program.split.family;
+    if(stagedPreferences?.lockedSplit && stagedPreferences.lockedSplit!==savedSplit)
+        staged.nextEngine.request.preferences={...stagedPreferences,lockedSplit:savedSplit,preferredSplit:savedSplit};
     const request = normalizeRequest(staged.nextEngine.request);
     for (let week=review.firstWeek;week<=lastWorkWeek(source);week++) {
         const expected = reviewWeek(candidate,week,legacyExercises);

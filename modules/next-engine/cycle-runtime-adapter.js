@@ -2069,7 +2069,7 @@ function selectStrengthForecast(context) {
     // same effective request have exactly the same executable authority.
     // Include the entire program/request, not a lossy roster fingerprint.
     const realizedByInput=new Map();
-    return selectForecastCandidates(context,[
+    const result=selectForecastCandidates(context,[
         () => {
             const attempt=authoredStrengthCapacityAttempt(request,config,spec,snapshot,previous.days,prior,true);
             return {program:attempt.result.program,request:attempt.request};
@@ -2084,15 +2084,23 @@ function selectStrengthForecast(context) {
         }
     ],(transition,index)=>{
         const effectiveRequest=transition.request;
+        const now=()=>globalThis.performance?.now?.()??Date.now();
+        let started=context.includeReviewDiagnostics?now():0;
+        const stages={};
+        const mark=name=>{if(context.includeReviewDiagnostics){const end=now();stages[name]=Math.round(end-started);started=end;}};
         let next=protectStrengthEntry(prior,transition.program,spec,effectiveRequest,snapshot,false);
+        mark('protectEntryMs');
         // The roster-preserving retarget is an explicit peer candidate.
         // Do not silently replace the authored/canonical candidate inside
         // coverage repair before all lawful realized options can be ranked.
         next=repairProductivePhaseCoverage(next,effectiveRequest,spec.weeks,prior,snapshot);
         checkRequestedPractice(next,spec,effectiveRequest);
+        mark('productiveCoverageMs');
         const key=JSON.stringify([next,effectiveRequest]);
-        if(realizedByInput.has(key))return realizedByInput.get(key);
+        mark('fingerprintMs');
+        if(realizedByInput.has(key))return {...realizedByInput.get(key),stageTimings:{...stages,reused:true}};
         const candidate=materializeForecastCandidate(context,next,effectiveRequest,()=>`forecast-evaluation-${index}`);
+        mark('materializeMs');
         const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises,snapshot);
         for(const actual of reviewed.views){
             if(forecastStrengthCoverageDeficit(reviewed.prior,actual.sessions,reviewed.request)||
@@ -2100,12 +2108,15 @@ function selectStrengthForecast(context) {
                 throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed strength week loses too much established exercise coverage.');
             checkRequestedPractice({sessions:actual.sessions},spec,reviewed.request);
         }
+        mark('executableReviewMs');
         const quality=cycleProgramScore(next,effectiveRequest,spec.phase,prior,savedSplit);
         const evaluated={candidate,realized:scoreFinalizedStrengthCandidate(candidate,previous,config,legacyExercises,reviewed.prior,quality,reviewed.views),
             reviewedViews:reviewed.views};
+        mark('scoreMs');
         realizedByInput.set(key,evaluated);
-        return evaluated;
+        return {...evaluated,stageTimings:stages};
     });
+    return result;
 }
 
 // Compare explicit focused targets against the same original athlete
@@ -2152,6 +2163,7 @@ function selectForecastCandidates(context,builds,evaluate) {
     return {program:candidate,nextProgram:candidate.nextEngine.program,request:candidate.nextEngine.request,
         ...(context.includeReviewDiagnostics?{reviewDiagnostics:{selectedIndex:best.index,rejected,timings,
             candidates:evaluated.map(item=>({index:item.index,eligible:eligible.includes(item),realized:item.realized,
+                ...(item.stageTimings?{stageTimings:item.stageTimings}:{}),
                 weeklySets:item.reviewedViews?.map(view=>totalSets(view)),
                 finalMuscleLedger:item.reviewedViews?.at(-1)?.muscleLedger??null,
                 peakRows:context.spec.phase==='peak'?item.reviewedViews?.map(v=>v.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,rows:d.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role,pair:e.supersetGroup??null}))}))):undefined}))}}:{})};

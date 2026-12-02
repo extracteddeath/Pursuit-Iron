@@ -62,6 +62,26 @@ function cost(o,n){return n===0?0:o.setupSeconds+n*o.activeSeconds+(n-1)*o.restS
 export function constructWeek(input){
     const model=normalize(input);
     if(!model)return invalid('INVALID_WEEK_CONTRACT');
+    const first=constructCandidate(input,model,new Map());
+    if(first.status==='constructed_for_review'||first.reason!=='MINIMUM_DOSE_UNRESOLVED')
+        return first;
+    // A greedy dead end is not infeasibility. Reconstruct from the same
+    // untouched anchors with a bounded alternative priority for the missing
+    // minimums. No target, time, roster constraint or cap is weakened.
+    const missing=first.evidence.unmet.map(t=>t.id).sort(order);
+    const attempts=[first.evidence];
+    for(const boost of [4,16,64]){
+        const next=constructCandidate(input,model,new Map(missing.map(id=>[id,boost])));
+        attempts.push(next.evidence);
+        if(next.status==='constructed_for_review')
+            return {...next,evidence:{...next.evidence,alternativeSearch:{attempts:attempts.length,
+                emphasizedTargets:missing,candidatesChecked:sum(attempts.map(a=>a.candidatesChecked))}}};
+    }
+    return {...first,evidence:{...first.evidence,alternativeSearch:{attempts:attempts.length,
+        emphasizedTargets:missing,candidatesChecked:sum(attempts.map(a=>a.candidatesChecked))}}};
+}
+
+function constructCandidate(input,model,emphasis){
     const {days,targets,options}=model;
     const counts=new Map(options.map(o=>[o.id,0]));
     const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds,visits:0,barbellVisits:0,groups:new Set()}]));
@@ -79,7 +99,7 @@ export function constructWeek(input){
         for(const [key,credit] of o.credits){
             const t=targetById.get(key),old=dose.get(key),next=old+n*credit;
             if(next>t.max)return null;
-            minimumGain+=t.weight*(Math.min(next,t.min)-Math.min(old,t.min));
+            minimumGain+=t.weight*(emphasis.get(key)??1)*(Math.min(next,t.min)-Math.min(old,t.min));
             preferredGain+=t.weight*(Math.min(next,t.preferred)-Math.min(old,t.preferred));
         }
         return {o,n,extra,minimumGain,preferredGain};

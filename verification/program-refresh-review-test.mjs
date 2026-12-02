@@ -1880,8 +1880,23 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     let predecessor=migration.candidate;
     const cycle=migration.cycleCandidate;
     for(const forecast of future){
+        const allocate=ids('repair-'+forecast.id);
+        let allocatedIds=0;
         const generated=generateForecastRefreshForShell({refreshSource:forecast,forecastPredecessor:predecessor,
-            legacyExercises:EXERCISES,seed:forecast.seed,makeId:ids('repair-'+forecast.id)}).program;
+            legacyExercises:EXERCISES,seed:forecast.seed,makeId:()=>{allocatedIds++;return allocate();}}).program;
+        if(forecast.nextEngine.program.phase==='strength_accumulation'){
+            assert.equal(allocatedIds,1,'Candidate comparison must not allocate persistent identities for rejected alternatives');
+            assert.equal(generated.nextEngine.program.split.family,forecast.nextEngine.program.split.family);
+            assert.deepEqual(generated.nextEngine.baseRequest,forecast.nextEngine.baseRequest??forecast.nextEngine.request);
+            const {captureShellVolumeSnapshot}=await import('../modules/next-engine/volume-repair.js');
+            const replay=generateForecastRefreshForShell({refreshSource:forecast,forecastPredecessor:predecessor,
+                legacyExercises:EXERCISES,seed:forecast.seed,makeId:ids('replay-'+forecast.id)}).program;
+            assert.deepEqual(replay.nextWeekPrescriptions,generated.nextWeekPrescriptions,
+                'Equivalent forecast review inputs must produce identical actual weekly prescriptions');
+            for(let w=1;w<=generated.config.weeks;w++)
+                assert.deepEqual(captureShellVolumeSnapshot(replay,w,EXERCISES).sessions,
+                    captureShellVolumeSnapshot(generated,w,EXERCISES).sessions);
+        }
         const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle,futurePreview:true};
         const {staged}=reviewCompatibleProgramOptimization({source:forecast,candidate:generated,firstWeek:1,
             history,issuance,legacyExercises:EXERCISES,retainedExerciseKeys:[]});

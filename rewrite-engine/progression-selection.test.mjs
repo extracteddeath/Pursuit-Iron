@@ -17,7 +17,19 @@ test('explicit choices win and unsupported methods cannot silently fall back',()
     const r=selectProgressionMethod(context('barbell_bench',{requestedMethod:'linear',manualMethod:'ladder'}));
     assert.equal(r.method,'ladder');
     assert.equal(r.source,'manual');
-    assert.equal(selectProgressionMethod(context('barbell_bench',{manualMethod:'wave'})).reason,'METHOD_NOT_IMPLEMENTED');
+    assert.equal(selectProgressionMethod(context('barbell_bench',{manualMethod:'wave'})).reason,'WAVE_CONTEXT_REQUIRED');
     assert.equal(selectProgressionMethod(context('pullup',{loadingMode:'bodyweight',manualMethod:'linear'})).reason,'BODYWEIGHT_METHOD_UNSUPPORTED');
     assert.equal(selectProgressionMethod(context('barbell_bench',{manualMethod:'bogus'})).reason,'UNKNOWN_METHOD');
+});
+
+test('advanced selection requires reliable movement, low reps and actual context',()=>{
+    const base={experience:'advanced',phase:'peak',reps:[3,5],effortEvidenceReady:true};
+    assert.equal(selectProgressionMethod(context('barbell_bench',base)).method,'e1rm');
+    assert.equal(selectProgressionMethod(context('barbell_bench',{...base,effortEvidenceReady:false})).method,'double');
+    assert.equal(selectProgressionMethod(context('barbell_bench',{...base,phase:'intensification',
+        approvedWaveReady:true,blockWeeks:6})).method,'wave');
+    assert.equal(selectProgressionMethod(context('barbell_bench',{...base,manualMethod:'e1rm',
+        effortEvidenceReady:false})).reason,'E1RM_CONTEXT_REQUIRED');
+    assert.equal(selectProgressionMethod(context('db_curl',{...base,manualMethod:'e1rm',
+        role:'hypertrophy_isolation'})).reason,'E1RM_CONTEXT_REQUIRED');
 });

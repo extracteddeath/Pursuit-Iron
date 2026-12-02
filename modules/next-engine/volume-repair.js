@@ -115,9 +115,9 @@ export function captureShellVolumeSnapshot(program, week, legacyExercises = [], 
     return summarizeProjectedShellSessions(sessions,missing,context);
 }
 
-function summarizeProjectedShellSessions(sessions,missing,context){
+function summarizeProjectedShellSessions(sessions,missing,context,projectedEvents=null){
     const {request,exerciseMap}=context;
-    const events = createTrainingSetEvents(sessions, request.customExercises, exerciseMap);
+    const events = projectedEvents ?? createTrainingSetEvents(sessions, request.customExercises, exerciseMap);
     const muscleLedger = deriveMuscleLedger(events);
     const regions = publicMevLedger(sessions, exerciseMap);
     const volume = Object.fromEntries(Object.entries(muscleLedger).map(([m, v]) => [m === 'core' ? 'abs' : m, v.fractionalSets]));
@@ -151,7 +151,21 @@ export function projectSingleSetCountChange(current,week,legacyExercises,dayId,s
     if(changed.missing||!changed.session)
         return {candidate,after:captureShellVolumeSnapshot(candidate,week,legacyExercises,null,context)};
     const sessions=base.sessions.map((session,index)=>index===di?changed.session:session);
-    return {candidate,after:summarizeProjectedShellSessions(sessions,false,context)};
+    // createTrainingSetEvents emits one event per working-set ordinal, in
+    // session/row order. The unchanged days already have those exact events.
+    // Reuse only those immutable transaction-local events, then rederive the
+    // COMPLETE ledger, regions, arm coverage and caller's weekly audit.
+    // Do not key by exercise/session ID (legacy IDs may repeat).
+    const counts=base.sessions.map(session=>session.exercises.reduce((n,row)=>
+        n+(context.exerciseMap.has(row.exerciseId)?Math.max(0,Math.ceil(row.sets)):0),0));
+    const total=counts.reduce((n,x)=>n+x,0);
+    let events=null;
+    if(counts.every(Number.isSafeInteger)&&Array.isArray(base.events)&&base.events.length===total){
+        const offset=counts.slice(0,di).reduce((n,x)=>n+x,0);
+        const replacement=createTrainingSetEvents([changed.session],context.request.customExercises,context.exerciseMap);
+        events=[...base.events.slice(0,offset),...replacement,...base.events.slice(offset+counts[di])];
+    }
+    return {candidate,after:summarizeProjectedShellSessions(sessions,false,context,events)};
 }
 
 // Normal floors come from the same experience/phase/priority/capacity prescriptions as the

@@ -27,7 +27,7 @@ export function constructCycle(input){
         if(total>104)return fail('CYCLE_TOO_LONG',null);
     }
     const completed=[];
-    let predecessor=null;
+    let predecessor=null,previousLedger=null,previousDayOrder=null;
     for(const block of input.blocks){
         let dayOrder=null;
         for(let index=0;index<block.weeks.length;index++){
@@ -43,10 +43,36 @@ export function constructCycle(input){
                     policy.maximumPreviousSetRatioPermille<policy.minimumPreviousSetRatioPermille))
                 return fail('INVALID_WEEK_POLICY',where,completed);
             const thisOrder=JSON.stringify(policy.days.map(d=>d?.id));
+            if(index===0&&previousDayOrder!==null&&thisOrder!==previousDayOrder&&
+                block.allowSplitChangeFromPrevious!==true)
+                return fail('UNAUTHORIZED_BLOCK_SPLIT_CHANGE',where,completed);
             if(dayOrder!==null&&thisOrder!==dayOrder)
                 return fail('UNAUTHORIZED_IN_BLOCK_SPLIT_CHANGE',where,completed);
             dayOrder=thisOrder;
-            const adapted=catalogWeekContract({...policy,catalog:input.catalog,
+            const requirements=policy.minimumPreviousDoseRatios??[];
+            if(!Array.isArray(requirements)||requirements.some(v=>!v||typeof v.id!=='string'||!ratio(v.permille))||
+                new Set(requirements.map(v=>v.id)).size!==requirements.length||
+                !Array.isArray(policy.targets))
+                return fail('INVALID_DOSE_CONTINUITY_POLICY',where,completed);
+            const targetById=new Map(policy.targets.map(t=>[t?.id,t]));
+            if(requirements.some(v=>!targetById.has(v.id)))
+                return fail('UNKNOWN_DOSE_CONTINUITY_TARGET',where,completed);
+            const targets=policy.targets.map(t=>({...t}));
+            const continuity=[];
+            if(previousLedger!==null)for(const requirement of requirements){
+                const previous=previousLedger.get(requirement.id);
+                if(previous===undefined)
+                    return fail('MISSING_PREDECESSOR_DOSE', {...where,targetId:requirement.id},completed);
+                const minimum=Math.ceil(previous*requirement.permille/1000);
+                const target=targets.find(t=>t.id===requirement.id);
+                if(minimum>target.max)
+                    return fail('DOSE_CONTINUITY_CONFLICT',{...where,targetId:requirement.id,
+                        previous,minimum,maximum:target.max},completed);
+                target.min=Math.max(target.min,minimum);
+                target.preferred=Math.max(target.preferred,target.min);
+                continuity.push({id:requirement.id,previous,minimum,permille:requirement.permille});
+            }
+            const adapted=catalogWeekContract({...policy,targets,catalog:input.catalog,
                 equipment:input.equipment,excludedExerciseIds:input.excludedExerciseIds,
                 allowBodyweight:input.allowBodyweight});
             if(adapted.status!=='ready_for_construction')
@@ -65,8 +91,10 @@ export function constructCycle(input){
                     minimumRatio:policy.minimumPreviousSetRatioPermille,
                     maximumRatio:policy.maximumPreviousSetRatioPermille},completed);
             completed.push({...where,phase:block.phase,rows:result.proposal.rows,
-                audit:result.proposal.audit,evidence:result.evidence});
+                audit:result.proposal.audit,evidence:result.evidence,doseContinuity:continuity});
             predecessor=sets;
+            previousLedger=new Map(result.proposal.audit.ledgers.map(t=>[t.id,t.actual]));
+            previousDayOrder=thisOrder;
         }
     }
     return {status:'cycle_constructed_for_review',proposal:{weeks:completed},

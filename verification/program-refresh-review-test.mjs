@@ -1884,10 +1884,10 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
         let allocatedIds=0;
         const generated=generateForecastRefreshForShell({refreshSource:forecast,forecastPredecessor:predecessor,
             legacyExercises:EXERCISES,seed:forecast.seed,makeId:()=>{allocatedIds++;return allocate();}}).program;
-        if(forecast.nextEngine.program.phase==='strength_accumulation'){
-            assert.equal(allocatedIds,1,'Candidate comparison must not allocate persistent identities for rejected alternatives');
-            assert.equal(generated.nextEngine.program.split.family,forecast.nextEngine.program.split.family);
-            assert.deepEqual(generated.nextEngine.baseRequest,forecast.nextEngine.baseRequest??forecast.nextEngine.request);
+        assert.equal(allocatedIds,1,'Candidate comparison and taper refinement must not allocate persistent identities for rejected alternatives');
+        assert.equal(generated.nextEngine.program.split.family,forecast.nextEngine.program.split.family);
+        assert.deepEqual(generated.nextEngine.baseRequest,forecast.nextEngine.baseRequest??forecast.nextEngine.request);
+        if(['strength_accumulation','intensification','peak'].includes(forecast.nextEngine.program.phase)){
             const {captureShellVolumeSnapshot}=await import('../modules/next-engine/volume-repair.js');
             const replay=generateForecastRefreshForShell({refreshSource:forecast,forecastPredecessor:predecessor,
                 legacyExercises:EXERCISES,seed:forecast.seed,makeId:ids('replay-'+forecast.id)}).program;

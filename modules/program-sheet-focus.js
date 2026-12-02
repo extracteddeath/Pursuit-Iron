@@ -4,14 +4,19 @@ import { useCallback, useEffect, useRef } from 'react';
 const ACTIONS = 'button:not(:disabled),select:not(:disabled),textarea:not(:disabled),input:not(:disabled),summary,a[href]';
 export function useProgramSheetFocus(onClose, forwardedRef, { dismissible = true } = {}) {
     const panelRef = useRef(null);
+    // The opener is read during the first render, before React commits a child's autoFocus;
+    // reading it in the effect would record the autofocused field and lose the return target.
+    const openerRef = useRef(typeof document === 'undefined' ? null : document.activeElement);
     const attachPanel = useCallback(node => {
         panelRef.current = node;
         if (typeof forwardedRef === 'function') forwardedRef(node);
         else if (forwardedRef && typeof forwardedRef === 'object') forwardedRef.current = node;
     }, [forwardedRef]);
     useEffect(() => {
-        const previous = document.activeElement;
-        panelRef.current?.focus({ preventScroll: true });
+        const previous = openerRef.current;
+        const panel = panelRef.current;
+        // A field that asked for focus (autoFocus) keeps it; otherwise the panel takes focus.
+        if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
         return () => { if (previous?.isConnected) previous.focus?.({ preventScroll: true }); };
     }, []);
     const onPanelKeyDown = event => {

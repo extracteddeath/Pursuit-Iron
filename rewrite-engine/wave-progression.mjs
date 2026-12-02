@@ -1,4 +1,4 @@
-import {loadHundredths,resolveLoadInventory,nextLoadAbove,loadAtOrBelow} from './load-inventory.mjs';
+import {loadHundredths,resolveLoadInventory,nextLoadAbove} from './load-inventory.mjs';
 import {reviewPercentageLoading} from './strength-loading.mjs';
 
 // Explicit, approved wave definition. A cycle advances by actual ordered
@@ -31,6 +31,7 @@ function validate(input){
     return {status:'ready',inventory,exposures};
 }
 export function reviewWaveProgression(input){
+    if(input?.manualTargets!==undefined)return refuse('MANUAL_WAVE_TARGET_REVIEW_REQUIRED');
     const validated=validate(input);
     if(validated.status!=='ready')return validated;
     const {inventory,exposures}=validated;

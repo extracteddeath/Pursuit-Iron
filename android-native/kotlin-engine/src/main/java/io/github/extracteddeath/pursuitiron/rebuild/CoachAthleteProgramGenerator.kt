@@ -42,7 +42,10 @@ data class AthleteProgramGenerationRequest(
     /** Explicit ordered day intent in ascending confirmed weekday order.
      * Null preserves historical adaptive placement. A fixed request must
      * match the declared split counts; never substitute a different order. */
-    val fixedFocusOrder:List<ComposerFocus>?=null
+    val fixedFocusOrder:List<ComposerFocus>?=null,
+    /** Explicit review-only lock: named primary targets are exact distinct-day
+     * frequencies, not minimums. Existing callers retain minimum semantics. */
+    val exactPrimaryLiftDays:Boolean=false
 )
 enum class AthleteGenerationStatus {
     INPUTS_UNRESOLVED, PLACEMENTS_UNRESOLVED, GENERATED_FOR_REVIEW
@@ -527,13 +530,35 @@ object CoachAthleteProgramGenerator {
                 "Preserve direct arms only from a verified prior hypertrophy block when the athlete has opted into adapting the future strength exercise menu. Peak and custom-locked plans remain unchanged.")
             return result(AthleteGenerationStatus.INPUTS_UNRESOLVED)
         }
+        // Exact skill targets must be representable by the actual offered
+        // exercise visit budgets, and every named slot must be a skill day.
+        // Do not expand equipment/recovery budgets or substitute lower counts.
+        val exactTargets=if(input.exactPrimaryLiftDays)policy.primaryLiftMinimumDays
+            else emptyMap()
+        if(input.exactPrimaryLiftDays && (input.phase==TrainingPhase.HYPERTROPHY ||
+            exactTargets.isEmpty() ||
+            purposeCounts[ComposerSessionPurpose.STRENGTH_SKILL]!=exactTargets.values.sum() ||
+            exactTargets.any { (id,count) ->
+                val offered=input.choices.filter{it.exerciseId==id}
+                offered.size!=1 || offered.single().maximumVisits<count ||
+                    offered.single().requiredVisits>count
+            })) {
+            fail("exactPrimaryLiftDays",AthleteGenerationIssueKind.POLICY_UNRESOLVED,
+                "Exact primary frequencies must match the strength-skill day count and confirmed exercise visit limits.")
+            return result(AthleteGenerationStatus.INPUTS_UNRESOLVED)
+        }
+        val offeredChoices=if(input.exactPrimaryLiftDays)input.choices.map { choice ->
+            exactTargets[choice.exerciseId]?.let {count->
+                choice.copy(requiredVisits=count,maximumVisits=count)
+            } ?:choice
+        } else input.choices
         // Non-destructive choice mode is the default: custom authoring
         // remains authoritative until the athlete explicitly opts into
         // screening a larger, source-backed offer pool.
         val selection=if(input.selectFromOfferedCatalog)
             CoachAthleteExerciseSelectionDomain.review(
                 AthleteExerciseSelectionRequest(input.setup,policy,
-                    input.catalog,input.choices,counts.keys,
+                    input.catalog,offeredChoices,counts.keys,
                     input.preferredPatternsPerDay,
                     input.maximumSelectedOptions,
                     input.sourceStrengthArms))
@@ -546,7 +571,7 @@ object CoachAthleteProgramGenerator {
             return result(AthleteGenerationStatus.INPUTS_UNRESOLVED,
                 selection=selection)
         }
-        val chosen=selection?.choices ?:input.choices
+        val chosen=selection?.choices ?:offeredChoices
         if(input.visitTimings.size>128 || input.visitTimings.any {timing->
             input.choices.none{it.exerciseId==timing.exerciseId}
         }) {
@@ -638,11 +663,20 @@ object CoachAthleteProgramGenerator {
             val actual=proposal.realization
             if(proposal.status==AthleteCandidateStatus.CANDIDATE_FOR_REVIEW &&
                 actual?.status==GoalRealizationStatus.DELIVERED_FOR_REVIEW) {
+                val week=checkNotNull(proposal.catalogReview?.draft)
+                if(input.exactPrimaryLiftDays && exactTargets.any { (id,count) ->
+                    val actualDays=week.visits.filter{it.exerciseId==id}
+                        .map{it.dayIndex}.toSet()
+                    val skillDays=week.sessions.filter{
+                        it.purpose==ComposerSessionPurpose.STRENGTH_SKILL &&
+                            it.orderedVisits.any{visit->visit.exerciseId==id}
+                    }.map{it.dayIndex}.toSet()
+                    actualDays.size!=count || actualDays!=skillDays
+                })continue
                 feasibleCompared++
                 // Compare actual recovery and productive dose before
                 // preferring fewer mandatory primary exposures. The
                 // authored frequency is a minimum, not an exact cap.
-                val week=checkNotNull(proposal.catalogReview?.draft)
                 val extraPrimary=(plans.count {it.requiredPrimaryExerciseId!=null}-
                     policy.primaryLiftMinimumDays.values.sum()).coerceAtLeast(0)
                 val score=primaryPlacementQuality(

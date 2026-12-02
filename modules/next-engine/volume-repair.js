@@ -787,6 +787,7 @@ export function rebalanceFocusedStrengthEntry(previous, program, legacyExercises
     if (!prior || prior.missing) return program;
     const targets = shellVolumeTargets(program, context.request);
     const prescriptions = createMusclePrescriptions(context.request, 'strength_accumulation');
+    const evaluateAudit=createProgramAuditor(context.request,'strength_accumulation');
     const focus = PUBLIC_MEV_REGIONS.filter(region => {
         const priority = context.request.goal.musclePriorities[PUBLIC_REGION_MUSCLE[region]];
         return ['high', 'specialization', 'primary'].includes(priority)
@@ -807,10 +808,12 @@ export function rebalanceFocusedStrengthEntry(previous, program, legacyExercises
     let current = program;
     const changes = [];
     const weekCount = workWeeks(program);
-    const permitted = (before, after, baselineAudits) => {
-        if (after.missing || after.weeks.length !== weekCount) return false;
+    // Project and audit only potentially winning proposals. A rejected
+    // candidate cannot affect another candidate or the stable tie rule.
+    const permitted = (before, projectWeek, baselineAudits) => {
+        if (before.weeks.length !== weekCount) return false;
         for (let wi = 0; wi < weekCount; wi++) {
-            const bw = before.weeks[wi], aw = after.weeks[wi];
+            const bw = before.weeks[wi], aw = projectWeek(wi);
             if (!aw || aw.missing) return false;
             for (const target of targets) {
                 const region = target.region;
@@ -823,8 +826,8 @@ export function rebalanceFocusedStrengthEntry(previous, program, legacyExercises
             }
             for (const s of aw.sessions)
                 if (s.estimatedMinutes > s.maxMinutes + EPS) return false;
-            const nextAudit = auditProgram({ ...program.nextEngine.program,
-                sessions: aw.sessions, events: aw.events, muscleLedger: aw.muscleLedger }, context.request);
+            const nextAudit = evaluateAudit({ ...program.nextEngine.program,
+                sessions: aw.sessions, events: aw.events, muscleLedger: aw.muscleLedger });
             const oldCounts = baselineAudits[wi];
             if (Object.entries(auditCounts(nextAudit)).some(([key, n]) => n > (oldCounts[key] || 0)))
                 return false;
@@ -839,9 +842,9 @@ export function rebalanceFocusedStrengthEntry(previous, program, legacyExercises
             .filter(region => desired[region] > first.regions[region] + .05)
             .sort((a, b) => (desired[b] - first.regions[b]) - (desired[a] - first.regions[a]));
         if (!outstanding.length) break;
-        const baselineAudits = before.weeks.map(week => auditCounts(auditProgram({
+        const baselineAudits = before.weeks.map(week => auditCounts(evaluateAudit({
             ...current.nextEngine.program, sessions: week.sessions, events: week.events,
-            muscleLedger: week.muscleLedger }, context.request)));
+            muscleLedger: week.muscleLedger })));
         let best = null;
         for (const region of outstanding) {
             const slots = first.sessions.flatMap(session => session.exercises.map(ex => ({
@@ -880,13 +883,20 @@ export function rebalanceFocusedStrengthEntry(previous, program, legacyExercises
                             cells[op.key][w] = { ...existing[w], sets: existing[w].sets + op.delta };
                     }
                     const candidate = { ...current, nextWeekPrescriptions: cells };
-                    const after = auditShellVolume(candidate, legacyExercises);
-                    const gain = Math.min(desired[region], after.weeks[0]?.regions[region] ?? 0)
+                    // Every op is on this same day, in each work week.
+                    // The first-week regional gain is the complete ranking
+                    // objective. A non-improving score cannot win, regardless
+                    // of later audit outcomes. Audit all weeks for any winner.
+                    const project=wi=>projectChangedSetDays(current,candidate,wi+1,legacyExercises,
+                        [recipient.session.shellDayId],before.weeks[wi],context);
+                    const firstAfter=project(0);
+                    if(!firstAfter||firstAfter.missing)continue;
+                    const gain = Math.min(desired[region], firstAfter.regions[region] ?? 0)
                         - Math.min(desired[region], first.regions[region]);
-                    if (gain <= .05 || !permitted(before, after, baselineAudits)) continue;
                     const score = gain - (donor ? .025 : 0);
-                    if (!best || score > best.score + EPS)
-                        best = { candidate, region, ops, gain, score };
+                    if(gain<=.05||best&&score<=best.score+EPS)continue;
+                    if(!permitted(before,wi=>wi===0?firstAfter:project(wi),baselineAudits))continue;
+                    best = { candidate, region, ops, gain, score };
                 }
             }
         }

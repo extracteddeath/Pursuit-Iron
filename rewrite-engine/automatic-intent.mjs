@@ -178,7 +178,8 @@ export function compileAutomaticIntent(input){
             visits:options.visits,doseCurve:phaseCurve,
             minimumWorkingSets:0,maximumWorkingSets:3600,
             minimumPreviousSetRatioPermille:recovery?450:650,
-            maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity});
+            maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
+            recoveryBudgets:p.recoveryBudgets,retainPreviousVisits:p.retainPreviousVisits===true});
     }
     return {status:'automatic_intent_compiled',assumptions:athlete.assumptions,
         contract:{...input,policyVersion:'explicit-phase-curves-v1',

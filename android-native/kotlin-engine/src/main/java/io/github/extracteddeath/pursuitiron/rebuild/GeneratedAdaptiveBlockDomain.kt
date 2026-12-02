@@ -89,7 +89,8 @@ object GeneratedAdaptiveBlockDomain {
     /** Athlete-owned work cannot be silently regenerated. */
     private fun CustomExerciseSlot.isProtected():Boolean =
         pinned || attachmentId!=null || supersetGroup!=null ||
-            coachNote.isNotBlank() || sets.any {it.amplifier!=null}
+            machineInstanceId!=null || progressionMethod!=null ||
+            coachNote.isNotBlank() || sets.any {it.amplifier!=null || it.percentageIntent!=null}
 
     // A new exposure gets a deterministic, short, namespace-scoped identity.
     // Including the source revision ensures that a changed day cannot
@@ -279,7 +280,11 @@ object GeneratedAdaptiveBlockDomain {
                     Collections.unmodifiableList(exercise.sets.map {set ->
                         CustomAuthoredSet(set.type,set.load,set.targetReps,
                             set.targetRir,set.activeSeconds,set.restSeconds)
-                    }),pinned=false)
+                    }),pinned=input.program.policy?.let{policy->
+                        policy.hasExactStrengthTargets && exercise.role==ComposerRole.PRIMARY &&
+                            exercise.exerciseId in policy.primaryLiftMinimumDays &&
+                            session.purpose==ComposerSessionPurpose.STRENGTH_SKILL
+                    }==true)
             }
             CustomTrainingDay(weekday,
                 prior?.label ?: composerDay.focus.name,
@@ -344,11 +349,11 @@ object GeneratedAdaptiveBlockDomain {
                             !spec.creditReviewReference.isNullOrBlank() &&
                             !old.pinned && old.coachNote.isBlank() &&
                             old.supersetGroup==null &&
-                            old.machineInstanceId==null &&
+                            old.machineInstanceId==null && old.progressionMethod==null &&
                             old.sets.isNotEmpty() &&
                             old.sets.all{set->
                                 set.type==DraftSetType.WORKING &&
-                                    set.amplifier==null}
+                                    set.amplifier==null && set.percentageIntent==null}
                     }.distinctBy{it.exerciseId}.take(room)
                     .map{old ->
                         val seed=listOf(proposed.cycleId,

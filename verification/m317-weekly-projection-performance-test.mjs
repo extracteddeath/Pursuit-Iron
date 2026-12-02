@@ -6,6 +6,7 @@ import { EXERCISES } from '../modules/engine-api.js';
 import { generateNextProgramForShell, nextProgramToShellProgram } from '../modules/next-engine/app-shell-adapter.js';
 import { canonicalShellSetCount, range } from '../modules/next-engine/shell-projection.js';
 import { prescriptionForSimulationWeek } from '../modules/next-engine/simulation.js';
+import { captureShellVolumeSnapshot, projectSingleSetCountChange } from '../modules/next-engine/volume-repair.js';
 
 // M317: deterministic old-loop vs shared-session weekly projection coverage.
 // Device speed varies, so only call-count/parity is a hard gate; timing is a
@@ -85,3 +86,26 @@ for(const {weeks,deload,manual} of [
 }
 console.log('M317 projection benchmark, Node CI reference (NOT actual phone): '+JSON.stringify(summaries));
 console.log('PASS M317: 5-, 10- and 24-week, recovery and manual/auto projection parity with fewer simulations.');
+
+// Prove the incremental projection has identical observable results to the
+// complete projection for each day and week, including paired rows and
+// ownership. Only reuse an actual transaction-local before snapshot.
+const current=built.program,immutable=JSON.stringify(current);
+let projectionTrials=0;
+for(let week=1;week<=current.config.weeks;week++){
+ const before=captureShellVolumeSnapshot(current,week,EXERCISES);
+ assert.ok(before&&!before.missing);
+ for(const day of before.sessions)for(const row of day.exercises){
+  for(const sets of [row.sets+1,Math.max(1,row.sets-1)]){
+   const proposal=projectSingleSetCountChange(current,week,EXERCISES,day.shellDayId,row.shellSlot,sets,before);
+   assert.ok(proposal,'Generated auto row is engine owned');
+   assert.deepEqual(proposal.after,captureShellVolumeSnapshot(proposal.candidate,week,EXERCISES),
+      'Incremental projection must match every complete weekly ledger and session');
+   projectionTrials++;
+  }
+ }
+}
+assert.equal(JSON.stringify(current),immutable,'Speculative projections must preserve the source');
+const manual=nextProgramToShellProgram(engine,{...current.config,progression:'manual'},EXERCISES,()=> 'm317-manual-edit');
+assert.equal(projectSingleSetCountChange(manual,1,EXERCISES,manual.days[0].id,0,3),null,'Manual set ownership cannot be changed by the engine');
+console.log('PASS S2 incremental set projection: '+projectionTrials+' exact full-ledger comparisons and manual ownership.');

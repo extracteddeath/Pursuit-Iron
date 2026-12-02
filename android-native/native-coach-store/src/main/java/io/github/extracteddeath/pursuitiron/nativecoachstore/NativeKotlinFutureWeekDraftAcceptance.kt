@@ -210,12 +210,38 @@ class NativeKotlinSelectedWeekOptimizationAcceptance(
     private val proposals:NativeKotlinReviewedFutureWeekProposal,
     private val drafts:NativeCustomCycleDraftFileStore
 ) {
-    private fun valid(selections:List<NativeFutureWeekDraftSelection>):Boolean {
-        if(selections.size !in 1..ReviewedSelectedWeekOptimizationDomain.MAX_SELECTIONS)return false
-        val first=selections.first()
-        return selections.all{it.ownerKey==first.ownerKey && it.cycleId==first.cycleId &&
-            it.absoluteWeek==first.absoluteWeek} &&
-            selections.map{it.weekday to it.slotId}.distinct().size==selections.size
+    companion object {
+        internal fun valid(selections:List<NativeFutureWeekDraftSelection>):Boolean {
+            if(selections.size !in 1..ReviewedSelectedWeekOptimizationDomain.MAX_SELECTIONS)return false
+            val first=selections.first()
+            return selections.all{it.ownerKey==first.ownerKey && it.cycleId==first.cycleId &&
+                it.absoluteWeek==first.absoluteWeek} &&
+                selections.map{it.weekday to it.slotId}.distinct().size==selections.size
+        }
+
+        internal fun fingerprint(
+            selections:List<NativeFutureWeekDraftSelection>,
+            reviewed:List<NativeFutureWeekProposalResult.Reviewed>,
+            candidate:CustomTrainingCycle
+        ):String {
+            require(valid(selections) && selections.size==reviewed.size)
+            val paired=selections.zip(reviewed).sortedWith(
+                compareBy<Pair<NativeFutureWeekDraftSelection,NativeFutureWeekProposalResult.Reviewed>>{it.first.weekday}
+                    .thenBy{it.first.slotId})
+            val bytes=ByteArrayOutputStream()
+            DataOutputStream(bytes).use{out->
+                out.writeUTF("pursuit-native-selected-week-optimization-v1")
+                out.writeInt(paired.size)
+                paired.forEach{(selection,result)->
+                    out.writeUTF(NativeKotlinFutureWeekDraftAcceptance.fingerprint(selection,result))
+                }
+                val content=NativeCustomCycleDraftCodec.encode(candidate)
+                out.writeInt(content.size)
+                out.write(content)
+            }
+            return MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray())
+                .joinToString(""){"%02x".format(it.toInt() and 255)}
+        }
     }
 
     private fun evaluate(selections:List<NativeFutureWeekDraftSelection>):NativeSelectedWeekOptimizationPreview {
@@ -236,19 +262,7 @@ class NativeKotlinSelectedWeekOptimizationAcceptance(
         }
         val candidate=proposals.combineSelected(ordered,reviewed)
             ?:return NativeSelectedWeekOptimizationPreview.Rejected(NativeFutureWeekDraftRefusal.NO_ELIGIBLE_CHANGE)
-        val bytes=ByteArrayOutputStream()
-        DataOutputStream(bytes).use{out->
-            out.writeUTF("pursuit-native-selected-week-optimization-v1")
-            out.writeInt(ordered.size)
-            ordered.forEachIndexed{index,s->
-                out.writeUTF(NativeKotlinFutureWeekDraftAcceptance.fingerprint(s,reviewed[index]))
-            }
-            val content=NativeCustomCycleDraftCodec.encode(candidate)
-            out.writeInt(content.size)
-            out.write(content)
-        }
-        val fingerprint=MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray())
-            .joinToString(""){"%02x".format(it.toInt() and 255)}
+        val fingerprint=fingerprint(ordered,reviewed,candidate)
         return NativeSelectedWeekOptimizationPreview.Ready(fingerprint,candidate,
             ordered.first().absoluteWeek,java.util.Collections.unmodifiableList(ordered.map{it.weekday to it.slotId}))
     }

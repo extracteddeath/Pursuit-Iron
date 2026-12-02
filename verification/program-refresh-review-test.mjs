@@ -1728,7 +1728,15 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
             if(op==='convert_cycle')return convertProgramToNextCycleForShell(input);
             throw new Error('Unexpected fresh migration generation operation: '+op);
         };
-        const built=await generateFreshCycleRestartCandidate(cycle,copyContext,EXERCISES,retained,runGeneration,[],ids('migrated-restart-'+name));
+        let built;
+        try {
+            built=await generateFreshCycleRestartCandidate(cycle,copyContext,EXERCISES,retained,runGeneration,[],ids('migrated-restart-'+name));
+        } catch(error) {
+            // Synthetic fixture only: print complete structured evidence rather
+            // than Node's depth-limited nested error inspection.
+            console.error('MIGRATED_STRENGTH_RESTART_FAILURE '+JSON.stringify({fixture:name,code:error.code,message:error.message,detail:error.recovery??null}));
+            throw error;
+        }
         const review=reviewFreshCycleRestart(cycle,built,copyContext,EXERCISES,retained);
         const staged=stageFreshCycleRestart(review,cycle,copyContext,EXERCISES,retained);
         assert.equal(staged.cycle.activeBlock,0);

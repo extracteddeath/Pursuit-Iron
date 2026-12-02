@@ -44,12 +44,16 @@ internal data class NativeFirstProgramState(
     val extraFocuses:List<ComposerFocus> =emptyList(),
     val fiveDayOrder:FiveDaySplitOrder?=null,
     val productiveStrengthPreview:Boolean=false,
+    val peakBlockWeeks:Int=4,
     val setupMinutes:Int=15,
     /** No automatic advanced techniques; consent is for one exact review. */
     val includeMyoFinisher:Boolean=false,
     val optionalFinisher:CustomAmplifierKind?=null,
     val auditedMinutesByDayIndex:Map<Int,Long> = emptyMap()
-)
+) {
+    val blockWeeks:Int get()=if(phase==TrainingPhase.PEAK && productiveStrengthPreview)
+        peakBlockWeeks else 4
+}
 internal class NativeKotlinFirstProgramController(
     private val host:NativeKotlinCandidateHost
 ):AutoCloseable {
@@ -97,6 +101,7 @@ internal class NativeKotlinFirstProgramController(
                     fiveDayOrder=if(retained)before.fiveDayOrder else null,
                     productiveStrengthPreview=retained && before.productiveStrengthPreview &&
                         phase!=TrainingPhase.HYPERTROPHY,
+                    peakBlockWeeks=if(retained)before.peakBlockWeeks else 4,
                     preview=null,reviewedInput=null,canSaveDraft=false,
                     includeMyoFinisher=false,optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),
                     savedProgramId=null,eligibleMovements=emptyList(),
@@ -144,6 +149,14 @@ internal class NativeKotlinFirstProgramController(
             reviewedInput=null,canSaveDraft=false,savedProgramId=null,
             includeMyoFinisher=false,optionalFinisher=null,
             auditedMinutesByDayIndex=emptyMap(),message=null)
+    }
+    fun choosePeakBlockWeeks(weeks:Int) {
+        val s=current.value
+        if(s.busy || s.source==null || s.phase!=TrainingPhase.PEAK ||
+            !s.productiveStrengthPreview || weeks !in 2..4 || s.peakBlockWeeks==weeks)return
+        current.value=s.copy(peakBlockWeeks=weeks,preview=null,reviewedInput=null,
+            canSaveDraft=false,savedProgramId=null,includeMyoFinisher=false,
+            optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),message=null)
     }
     fun chooseSetupMinutes(value:Int) {
         val s=current.value
@@ -208,7 +221,7 @@ internal class NativeKotlinFirstProgramController(
             FirstProgramStartStatus.PRESCRIBED_DRAFT_FOR_REVIEW)
             CoachFirstProgramDraftConversionDomain.propose(
                 result,source.setup,source.catalog,
-                "first-preview","My first program",4,
+                "first-preview","My first program",initial.blockWeeks,
                 includeMyoFinisher=initial.includeMyoFinisher,optionalFinisher=initial.optionalFinisher)
         else null
         val after=(host.readCustomAuthoringSource()
@@ -257,7 +270,7 @@ internal class NativeKotlinFirstProgramController(
         }
         val conversion=CoachFirstProgramDraftConversionDomain.propose(
             preview,source.setup,source.catalog,
-            "first-preview","My first program",4,
+            "first-preview","My first program",original.blockWeeks,
             includeMyoFinisher=enabled,optionalFinisher=kind)
         current.value=original.copy(
             includeMyoFinisher=enabled,optionalFinisher=kind,
@@ -281,7 +294,7 @@ internal class NativeKotlinFirstProgramController(
         if(!before.canSaveDraft || before.savedProgramId!=null)return@run
         val id="first-"+UUID.randomUUID().toString().replace("-","")
         val result=host.saveReviewedFirstProgramDraft(
-            input,shown,source.revision,id,"My first program",4,true,
+            input,shown,source.revision,id,"My first program",before.blockWeeks,true,
             includeMyoFinisher=before.includeMyoFinisher,optionalFinisher=before.optionalFinisher)
         if(result is NativeCustomDraftWriteResult.Committed &&
             host.readCustomCycleDraft(id) is NativeCustomDraftReadResult.Found) {
@@ -555,6 +568,19 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
                     Text("Optional candidate policy. Review all working sets before saving; older programs keep their original rules.",
                         style=MaterialTheme.typography.bodySmall)
                 }
+                if(state.phase==TrainingPhase.PEAK && state.productiveStrengthPreview) {
+                    Text("Peak block length",style=MaterialTheme.typography.labelLarge)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        (2..4).forEach { weeks ->
+                            FilterChip(selected=state.peakBlockWeeks==weeks,enabled=!state.busy,
+                                onClick={controller.choosePeakBlockWeeks(weeks)},
+                                label={Text("$weeks weeks")})
+                        }
+                    }
+                    Text("Every selected week must pass the native dose, skill-frequency and time audit. An unsafe taper will be refused, not replaced with a flat plan.",
+                        style=MaterialTheme.typography.bodySmall)
+                }
                 Text("General warm-up, setup and transitions per session",
                     style=MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -641,7 +667,7 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
                     Text(prettyFirstProgram(review.status.name),
                         style=MaterialTheme.typography.titleMedium)
                     review.policy?.let { policy ->
-                        Text("Programming policy: ${policy.revision}",
+                        Text("Programming policy: ${policy.revision} · ${state.blockWeeks} weeks",
                             style=MaterialTheme.typography.bodySmall)
                     }
                     if(review.unsupportedMuscles.isNotEmpty()) {

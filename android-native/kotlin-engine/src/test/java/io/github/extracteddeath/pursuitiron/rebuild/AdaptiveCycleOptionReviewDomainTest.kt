@@ -143,6 +143,39 @@ class AdaptiveCycleOptionReviewDomainTest {
         assertNull(review.recommendedOptionId)
     }
 
+    @Test fun prospectiveAdaptationCannotSilentlyDowngradeApprovedExactStrengthTargets() {
+        val fixture=GeneratedAdaptiveBlockFixture
+        val program=fixture.generation()
+        val exact=checkNotNull(program.policy).copy(
+            policyId=CoachFirstProgramStartDomain.V15_POLICY_VERSION,
+            revision=CoachFirstProgramStartDomain.V15_EXACT_STRENGTH_REVISION,
+            phase=TrainingPhase.STRENGTH,
+            minimumPurposeDays=mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 3),
+            primaryLiftMinimumDays=mapOf("bench" to 3))
+        val original=fixture.cycle()
+        val block=original.blocks.single().copy(phase=TrainingPhase.STRENGTH,
+            days=original.blocks.single().days.map{day->
+                day.copy(purpose=ComposerSessionPurpose.STRENGTH_SKILL,
+                    slots=day.slots.map{slot->slot.copy(pinned=slot.exerciseId=="bench")})
+            })
+        val cycle=original.copy(blocks=listOf(block))
+        val coaching=CustomCoachAuditInputs(mapOf(TrainingPhase.STRENGTH to exact),
+            program.nonSetSecondsByWeekday)
+        val downgraded=exact.copy(revision="v15")
+        val unchanged=AdaptiveCycleOption("keep",cycle.copy(revision=cycle.revision+1))
+        val changed=AdaptiveCycleOption("downgrade",cycle.copy(revision=cycle.revision+1))
+        val context=ProspectiveBlockCoachingContext(program.setup,downgraded,program.nonSetSecondsByWeekday)
+        val result=AdaptiveCycleOptionReviewDomain.review(AdaptiveCycleOptionRequest(
+            cycle,block.blockId,program.setup,program.catalog,coaching,
+            alternatives=listOf(unchanged,changed),prospectiveByOptionId=mapOf("downgrade" to context)))
+        assertEquals(AdaptiveCycleOptionStatus.UNCHANGED,result.evaluated[0].status)
+        assertEquals(AdaptiveCycleOptionStatus.PERMISSION_REQUIRED,result.evaluated[1].status)
+        assertNull(result.evaluated[1].qualityScore)
+        assertTrue(result.evaluated[1].explanation.contains("exact strength priorities"))
+        assertEquals("keep",result.recommendedOptionId)
+        assertFalse(result.mayApplyAutomatically)
+    }
+
     @Test fun unresolvedOriginalAndInvalidOptionIdsFailClosed() {
         val current=request(emptyList())
         assertEquals(AdaptiveCycleComparisonStatus.SOURCE_UNRESOLVED,

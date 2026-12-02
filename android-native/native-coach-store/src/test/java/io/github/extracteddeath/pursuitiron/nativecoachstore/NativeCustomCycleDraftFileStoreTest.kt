@@ -252,6 +252,34 @@ class NativeCustomCycleDraftFileStoreTest {
             repository().read("owner-1", "cycle-1"))
     }
 
+    @Test fun optimizationPredecessorSurvivesColdReadAndCannotOverwriteLaterEdits() {
+        val prior=original()
+        val first=prior.blocks.first()
+        val changed=prior.copy(revision=2,blocks=listOf(first.copy(
+            days=first.days.map{day->day.copy(slots=day.slots.map{slot->
+                if(slot.slotId=="pull-1")slot.copy(sets=slot.sets+slot.sets.last()) else slot
+            })}),prior.blocks.last()))
+        val undo=NativeOptimizationUndoRecord("native-whole-cycle-volume-v1",prior,2,17,3)
+        assertEquals(saved(1),repository().save("owner-1","cycle-1",0,prior))
+        assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.STALE_REVISION),
+            repository().saveOptimized("owner-1","cycle-1",1,changed,
+                undo.copy(prior=prior.copy(title="Different predecessor"))))
+        assertEquals(saved(2),repository().saveOptimized("owner-1","cycle-1",1,changed,undo))
+        val cold=repository().read("owner-1","cycle-1") as NativeCustomDraftReadResult.Found
+        assertEquals(changed,cold.draft)
+        assertEquals(undo,cold.optimizationUndo)
+        assertTrue(cold.namedReceipts.isEmpty())
+        assertTrue(cold.tieredInitialReceipts.isEmpty())
+        val restored=prior.copy(revision=3)
+        assertEquals(saved(3),repository().save("owner-1","cycle-1",2,restored))
+        val after=repository().read("owner-1","cycle-1") as NativeCustomDraftReadResult.Found
+        assertEquals(restored,after.draft)
+        assertNull(after.optimizationUndo)
+        assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.STALE_REVISION),
+            repository().save("owner-1","cycle-1",2,restored))
+        assertEquals(after,repository().read("owner-1","cycle-1"))
+    }
+
     @Test fun deletionIsTombstonedAndStaleAutosaveCannotResurrect() {
         val draft = original()
         assertEquals(saved(1), repository().save("owner-1", "cycle-1", 0, draft))

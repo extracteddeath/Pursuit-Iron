@@ -6,7 +6,7 @@ import { EXERCISES } from '../modules/engine-api.js';
 import { generateNextProgramForShell, nextProgramToShellProgram } from '../modules/next-engine/app-shell-adapter.js';
 import { canonicalShellSetCount, range } from '../modules/next-engine/shell-projection.js';
 import { prescriptionForSimulationWeek } from '../modules/next-engine/simulation.js';
-import { captureShellVolumeSnapshot, projectSingleSetCountChange } from '../modules/next-engine/volume-repair.js';
+import { captureShellVolumeSnapshot, projectSingleSetCountChange, projectSetCountChanges } from '../modules/next-engine/volume-repair.js';
 
 // M317: deterministic old-loop vs shared-session weekly projection coverage.
 // Device speed varies, so only call-count/parity is a hard gate; timing is a
@@ -115,3 +115,38 @@ assert.ok(manualBefore&&!manualBefore.missing,'Manual fixture must have a comple
 assert.equal(manual.overrides[`${manual.days[0].id}:0`]?.prescriptionOwners?.sets,'user');
 assert.equal(projectSingleSetCountChange(manual,1,EXERCISES,manual.days[0].id,0,3,manualBefore),null,'Manual set ownership cannot be changed by the engine');
 console.log('PASS S2 incremental set projection: '+projectionTrials+' exact full-ledger comparisons and manual ownership.');
+
+let tradeTrials=0;
+for(let week=1;week<=current.config.weeks;week++){
+ const before=captureShellVolumeSnapshot(current,week,EXERCISES);
+ assert.ok(before&&!before.missing);
+ const positions=before.sessions.flatMap(day=>day.exercises.map(row=>({dayId:day.shellDayId,slot:row.shellSlot,sets:row.sets})));
+ for(const receiver of positions){
+  // Exercise both same-session and cross-session transfers, including
+  // paired rows, and verify complete ordered events and all ledgers.
+  const donors=[
+    positions.find(d=>d.dayId===receiver.dayId&&d.slot!==receiver.slot&&d.sets>1),
+    positions.find(d=>d.dayId!==receiver.dayId&&d.sets>1)
+  ].filter(Boolean);
+  for(const donor of donors){
+   const proposal=projectSetCountChanges(current,week,EXERCISES,[
+    {...receiver,sets:receiver.sets+1},{...donor,sets:donor.sets-1}
+   ],before);
+   assert.ok(proposal);
+   assert.deepEqual(proposal.after,captureShellVolumeSnapshot(proposal.candidate,week,EXERCISES),
+    'Multi-cell projection must match full ordered weekly evidence');
+   assert.equal(proposal.after.events.length,before.events.length);
+   const otherWeek=week===1?2:1;
+   assert.deepEqual(captureShellVolumeSnapshot(proposal.candidate,otherWeek,EXERCISES),
+    captureShellVolumeSnapshot(current,otherWeek,EXERCISES),'A set trade may not affect another week');
+   tradeTrials++;
+  }
+ }
+}
+assert.ok(tradeTrials>=current.config.weeks*2,'Exercise both trade paths');
+assert.equal(JSON.stringify(current),immutable,'Multi-cell trials cannot mutate their source');
+assert.equal(projectSetCountChanges(manual,1,EXERCISES,[{dayId:manual.days[0].id,slot:0,sets:2}],manualBefore),null);
+const duplicate={dayId:current.days[0].id,slot:0,sets:2};
+assert.equal(projectSetCountChanges(current,1,EXERCISES,[duplicate,duplicate]),null,'Duplicate cell writes must refuse');
+assert.equal(projectSetCountChanges(current,1,EXERCISES,[{...duplicate,sets:0}]),null,'Invalid set count must refuse');
+console.log('PASS S2 multi-cell dose trades: '+tradeTrials+' full-ledger comparisons, isolated weeks, source immutability and invalid-write refusal.');

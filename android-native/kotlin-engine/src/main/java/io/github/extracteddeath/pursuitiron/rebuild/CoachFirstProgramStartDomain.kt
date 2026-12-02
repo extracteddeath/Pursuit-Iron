@@ -344,7 +344,7 @@ object CoachFirstProgramStartDomain {
             exactTargets.values.any{it !in 1..3} ||
             exactTargets.values.sum()>athlete.trainingWeekdays.size ||
             exactTargets.keys.any {id->id !in input.startingLoads ||
-                input.catalog.none{it.exerciseId==id && it.role==ComposerRole.PRIMARY && it.equipmentId!=null}})) {
+                input.catalog.none{it.exerciseId==id && CoachGoalProgramPolicyDomain.eligibleExactStrengthPrimary(it,input.phase)}})) {
             issues+="Explicit strength targets require V15 strength or peak, calibrated primary exercises, and one to three distinct skill days per lift within your confirmed calendar."
             return output(FirstProgramStartStatus.INVALID_CALIBRATION)
         }
@@ -392,7 +392,10 @@ object CoachFirstProgramStartDomain {
             return output(FirstProgramStartStatus.CALIBRATION_REQUIRED)
         }
         for(id in requested.sorted()) {
-            val movement=checkNotNull(available[id])
+            val original=checkNotNull(available[id])
+            val movement=if(id in exactTargets && original.role!=ComposerRole.PRIMARY &&
+                CoachGoalProgramPolicyDomain.eligibleExactStrengthPrimary(original,input.phase))
+                original.copy(role=ComposerRole.PRIMARY) else original
             val coverageVersion=when(input.policyVersion) {
                 V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION -> 4
                 V10_POLICY_VERSION -> 3

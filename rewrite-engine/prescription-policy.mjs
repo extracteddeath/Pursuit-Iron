@@ -35,7 +35,7 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1){
         Math.max(1,baseRir):Math.max(0,baseRir-1);
     const restSeconds=kind==='primary'?240:kind==='secondary'?180:kind==='compound'?150:90;
     return {role,reps,rir,restSeconds,
-        progressionMethod:strength?'double':'double',
+        progressionMethod:'double',
         loadStatus:'calibration_or_verified_history_required',
         repSource:validBand(overlap)?'phase_and_catalog_preference':'phase_and_practical_range',
         policyVersion:'reference-prescription-v1'};
@@ -59,6 +59,18 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog){
         const prescription=visitPrescription(definitions.get(visit.exerciseId),visit.role,phase,week,weeks);
         if(!prescription||prescription.restSeconds!==visit.restSeconds)
             return {status:'unresolved',reason:'PRESCRIPTION_OR_TIME_MISMATCH',optionId:row.optionId};
+        if(visit.progressionSelection!==undefined){
+            const selection=visit.progressionSelection;
+            if(selection?.status!=='method_selected'||
+                !['double','dynamic','linear','ladder','e1rm','wave'].includes(selection.method)||
+                !['manual','auto'].includes(selection.source)||
+                !['external_load','bodyweight'].includes(visit.loadingMode)||
+                (visit.loadingMode==='bodyweight'&&selection.method!=='ladder'))
+                return {status:'unresolved',reason:'INVALID_PROGRESSION_SELECTION',optionId:row.optionId};
+            prescription.progressionMethod=selection.method;
+            prescription.progressionSelection=structuredClone(selection);
+            prescription.loadingMode=visit.loadingMode;
+        }
         byDay.get(visit.dayId).exercises.push({slotId:visit.id,exerciseId:visit.exerciseId,
             sets:row.sets,prescription,activeSeconds:visit.activeSeconds,setupSeconds:visit.setupSeconds});
     }

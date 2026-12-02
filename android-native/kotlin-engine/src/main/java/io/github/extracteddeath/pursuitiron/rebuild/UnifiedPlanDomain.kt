@@ -133,12 +133,13 @@ object UnifiedPlanDomain {
             phases.sumOf{it.second},command.performanceTargets.isNotEmpty(),
             command.continuity,command.performanceTargets,phases))
         val selected=options.candidates.singleOrNull()
-        if(selected?.status!=ReviewedWholeCycleCandidateStatus.READY_FOR_ATHLETE_REVIEW ||
-            selected.audit?.let(::ready)!=true)
+        val audit=selected?.audit
+        if(selected==null || selected.status!=ReviewedWholeCycleCandidateStatus.READY_FOR_ATHLETE_REVIEW ||
+            audit==null || !ready(audit))
             return PlanReview(PlanReviewStatus.CONSTRUCTION_UNRESOLVED,null,null,
                 selected?.audit,selected?.explanation?:options.explanation,options)
         return PlanReview(PlanReviewStatus.REVIEWABLE,null,
-            selected.audit.structuralReview?.verifiedDraft,selected.audit,
+            audit.structuralReview?.verifiedDraft,audit,
             selected.explanation,options)
     }
 

@@ -74,7 +74,16 @@ function retargetStatic(previous, request, target, blockWeeks = 6, forecastPeak=
             const ratio = sourceScale > 0 ? targetScale / sourceScale : 1;
             const retainedRatio = previous.phase === 'hypertrophy_accumulation' &&
                 target === 'strength_accumulation' ? Math.max(.9, ratio) :
-                forecastPeak && target==='peak' && !strength ? Math.max(.8,ratio) : ratio;
+                // The predecessor is already an executable exit, not an
+                // untapered base. Preserve its accessory allocation here and
+                // apply the progressive peak projection once. The existing
+                // entry cap, complete audit and recovery-limited policy
+                // remain authoritative.
+                forecastPeak && target==='peak' && !strength &&
+                    normalized.preferences.volumeApproach!=='minimalist' &&
+                    (normalized.preferences.responseCapacityScale??1)>=.9 &&
+                    Object.keys(def.muscles).every(m=>(normalized.preferences.athleteResponse?.muscles?.[m]?.doseScale??1)>=1)
+                    ? 1 : forecastPeak && target==='peak' && !strength ? Math.max(.8,ratio) : ratio;
             const prescription = {
                 reps: repsForPhase(def, ex.role, targetPolicy),
                 rir: rirForPhase(ex.role, targetPolicy),

@@ -54,6 +54,25 @@ object CoachGoalProgramPolicyDomain {
     private val zero=BigDecimal.ZERO
     private val cap=BigDecimal("200")
 
+    /** A calibrated free-weight incline press can own a skill day only under
+     * explicit exact-frequency review. The source catalog never changes. */
+    fun eligibleExactStrengthPrimary(movement:CatalogMovement,phase:TrainingPhase):Boolean {
+        if(phase==TrainingPhase.HYPERTROPHY || movement.equipmentId==null)return false
+        if(movement.role==ComposerRole.PRIMARY)return true
+        val reps=movement.sourcePracticalReps ?:return false
+        val upper=if(phase==TrainingPhase.PEAK)5 else 6
+        return movement.role==ComposerRole.SECONDARY && movement.familyId=="bench_press" &&
+            movement.pattern==ComposerPattern.HORIZONTAL_PRESS &&
+            movement.variantId.contains("incline") &&
+            movement.expectedLoadBasis in setOf(LoadBasis.BARBELL_TOTAL,LoadBasis.DUMBBELL_PER_HAND) &&
+            "incline-bench" in movement.requiredFacilityIds && reps.minimum<=upper && reps.maximum>=3
+    }
+
+    fun effectiveMovement(movement:CatalogMovement,policy:AuthoredGoalProgramPolicy?):CatalogMovement =
+        if(policy?.hasExactStrengthTargets==true && movement.exerciseId in policy.primaryLiftMinimumDays &&
+            eligibleExactStrengthPrimary(movement,policy.phase) && movement.role!=ComposerRole.PRIMARY)
+            movement.copy(role=ComposerRole.PRIMARY) else movement
+
     private fun valid(b:List<DeclaredMuscleDoseBounds>,days:Int)=
         TrainingMuscleCoverage.isComplete(b.map{it.muscle}) &&
             b.all {

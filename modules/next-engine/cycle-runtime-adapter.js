@@ -2312,10 +2312,14 @@ export function convertProgramToNextCycleForShell(options) {
                     () => buildCyclePhaseTransition(previous,request,candidateSpec,baseConfig,true)
                 ];
                 const alternatives=[];
-                let firstError;
+                let firstError, matchedCalendar=null;
                 for(const generate of generators){
                     try{
                         const transition=generate();
+                        // The matched-roster candidate needs a calendar, not a
+                        // previously accepted candidate. Keep it independently
+                        // eligible even if the preliminary guard rejects both.
+                        if(transition.program.audit.result==='pass')matchedCalendar??=transition.program;
                         const next=protectStrengthEntry(previous,transition.program,candidateSpec,transition.request,snapshot,false);
                         checkRequestedPractice(next,candidateSpec,transition.request);
                         if(next.audit.result==='pass')alternatives.push({next,request:transition.request,previous,explicitRosterAlternatives:true});
@@ -2327,9 +2331,9 @@ export function convertProgramToNextCycleForShell(options) {
                 // Retarget the actual reviewed custom exit onto a compatible
                 // generated calendar; retain original topology/time constraints.
                 // All alternatives must pass the same executable finalist audit.
-                if(alternatives.length){
+                if(matchedCalendar){
                     try{
-                        const matched=retargetMatchedPhase(alternatives[0].next,previous,snapshot.sessions,request,candidateSpec.phase,candidateSpec.weeks);
+                        const matched=retargetMatchedPhase(matchedCalendar,previous,snapshot.sessions,request,candidateSpec.phase,candidateSpec.weeks);
                         if(matched){
                             const next=protectStrengthEntry(previous,matched,candidateSpec,request,snapshot,false);
                             checkRequestedPractice(next,candidateSpec,request);

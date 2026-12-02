@@ -158,6 +158,19 @@ class CoachFirstProgramFiveDayStrengthTest {
                 assertTrue(working.all{(it.load as? DraftSetLoad.Verified)?.value?.compareTo(source.startingLoads.getValue(id))==0})
             }
         }
+        val inclineDay=cycle.blocks.single().days.single{day->day.slots.any{it.exerciseId==incline.exerciseId}}
+        val raw=CustomWorkoutSnapshotDomain.preview(cycle,source.setup,source.catalog,1,1,inclineDay.weekday)
+        assertEquals(CustomWorkoutSnapshotResult.Rejected(CustomWorkoutSnapshotRefusal.INCOMPATIBLE_VARIANT),raw)
+        for(week in 1..3) {
+            val result=CustomWorkoutSnapshotDomain.reviewForConsent(cycle,source.setup,
+                source.catalog,1,inputs,week,inclineDay.weekday)
+            assertTrue(result.toString(),result is CustomWorkoutSnapshotResult.Preview)
+            val snapshot=(result as CustomWorkoutSnapshotResult.Preview).snapshot
+            val slot=snapshot.slots.single{it.exerciseId==incline.exerciseId}
+            assertEquals(ComposerRole.PRIMARY,slot.role)
+            assertEquals(incline.variantId,slot.variantId)
+            assertFalse(snapshot.isIssued)
+        }
         assertEquals(ComposerRole.SECONDARY,incline.role)
         assertFalse(audit.mayIssueWorkout)
     }

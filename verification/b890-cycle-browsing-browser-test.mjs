@@ -228,6 +228,27 @@ try{
   await verifyCycleText(page,'.wpb-cycle-detail',width);
   if(width===393){
     const beforeSwitch=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+    const selectionModel=await page.evaluate(async()=>{
+      const {switchableTrainingRows}=await import('/modules/routine-picker.js');
+      const state=JSON.parse(localStorage.getItem('wpb:v1')),base=state.cycles[0];
+      const duplicate=(id,activeBlock,done=false)=>{
+        const blockIds=base.blockIds.map(old=>id+'-'+old);
+        const cycle={...base,id,name:id,blockIds,activeBlock,done,blockMeta:base.blockMeta.map((m,i)=>({...m,id:blockIds[i]}))};
+        return {cycle,blocks:base.blockIds.map((old,i)=>({...state.saved.find(p=>p.id===old),id:blockIds[i],cycleId:id,cycleIndex:i}))};
+      };
+      const second=duplicate('Second cycle',1),finished=duplicate('Finished cycle',2,true);
+      const standalone={...state.saved[0],id:'solo',name:'Standalone',cycleId:null,cycleIndex:null};
+      const orphan={...standalone,id:'orphan',cycleId:'missing'},routine={...standalone,id:'routine',quick:true};
+      const rows=switchableTrainingRows([...state.saved,...second.blocks,...finished.blocks,standalone,orphan,routine],
+        [...state.cycles,second.cycle,finished.cycle],state.history,state.pinnedId);
+      return rows.map(({id,name,cycleId,index,active})=>({id,name,cycleId,index,active}));
+    });
+    assert.equal(selectionModel.length,3,'Three usable training destinations despite eleven saved phase/program records');
+    assert.equal(selectionModel.filter(r=>r.active).length,1);
+    assert.equal(selectionModel.find(r=>r.cycleId==='Second cycle').index,1);
+    assert.equal(selectionModel.find(r=>r.cycleId==='Second cycle').id,'Second cycle-'+cycle.blockIds[1]);
+    assert.ok(selectionModel.some(r=>r.id==='solo'&&r.cycleId===null));
+    assert.ok(!selectionModel.some(r=>r.cycleId==='Finished cycle'||r.id==='orphan'||r.id==='routine'));
     await page.click('.wpb-cycle-detail [aria-label="Switch program"]');
     await page.waitForSelector('.wpb-switcher-sheet');
     const destinations=await page.$eval('.wpb-switcher-row',nodes=>nodes.map(n=>({

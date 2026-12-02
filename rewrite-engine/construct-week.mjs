@@ -34,7 +34,8 @@ function normalize(input){
     const options=[];
     for(const o of input.options){
         if(!o||!id(o.id)||!id(o.exerciseId)||!dayIds.has(o.dayId)||
-            typeof o.barbell!=='boolean'||!integer(o.minimumVisitSets,1,20)||
+            typeof o.barbell!=='boolean'||(o.exclusiveGroup!==undefined&&!id(o.exclusiveGroup))||
+            (o.preference!==undefined&&!integer(o.preference,0,10000))||!integer(o.minimumVisitSets,1,20)||
             !integer(o.maximumSets,o.minimumVisitSets,20)||
             !integer(o.requiredSets,0,o.maximumSets)||
             (o.requiredSets!==0&&o.requiredSets<o.minimumVisitSets)||
@@ -45,7 +46,7 @@ function normalize(input){
         if(entries.some(([key,v])=>!targetIds.has(key)||!integer(v,0,1000)))return null;
         options.push({id:o.id,exerciseId:o.exerciseId,dayId:o.dayId,barbell:o.barbell,
             minimumVisitSets:o.minimumVisitSets,maximumSets:o.maximumSets,
-            requiredSets:o.requiredSets,setupSeconds:o.setupSeconds,
+            requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,preference:o.preference??0,setupSeconds:o.setupSeconds,
             activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries});
     }
     if(new Set(options.map(o=>o.id)).size!==options.length||
@@ -63,7 +64,7 @@ export function constructWeek(input){
     if(!model)return invalid('INVALID_WEEK_CONTRACT');
     const {days,targets,options}=model;
     const counts=new Map(options.map(o=>[o.id,0]));
-    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds,visits:0,barbellVisits:0}]));
+    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds,visits:0,barbellVisits:0,groups:new Set()}]));
     const dose=new Map(targets.map(t=>[t.id,0]));
     const targetById=new Map(targets.map(t=>[t.id,t]));
     let candidatesChecked=0,awards=0;
@@ -72,7 +73,7 @@ export function constructWeek(input){
         if(after>o.maximumSets||(before===0&&after<o.minimumVisitSets))return null;
         const extra=cost(o,after)-cost(o,before);
         if(d.seconds+extra>d.maximumSeconds||
-            (before===0&&(d.visits>=d.maxVisits||
+            (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&d.groups.has(o.exclusiveGroup))||
                 (o.barbell&&d.barbellVisits>=d.maxBarbellVisits))))return null;
         let minimumGain=0,preferredGain=0;
         for(const [key,credit] of o.credits){
@@ -85,7 +86,7 @@ export function constructWeek(input){
     }
     function award(a){
         const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
-        if(!old){d.visits++;if(o.barbell)d.barbellVisits++;}
+        if(!old){d.visits++;if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(o.exclusiveGroup);}
         counts.set(o.id,old+n);d.seconds+=extra;
         for(const [key,credit] of o.credits)dose.set(key,dose.get(key)+n*credit);
         awards++;
@@ -108,6 +109,7 @@ export function constructWeek(input){
         const left=a.preferredGain*b.extra,right=b.preferredGain*a.extra;
         if(left!==right)return left>right;
         if(a.preferredGain!==b.preferredGain)return a.preferredGain>b.preferredGain;
+        if(a.o.preference!==b.o.preference)return a.o.preference>b.o.preference;
         return order(a.o.id,b.o.id)<0;
     }
     while(awards<MAX_AWARDS){
@@ -154,6 +156,8 @@ export function auditConstructedWeek(input,rows){
             return o.setupSeconds+n*o.activeSeconds+(n-1)*o.restSeconds;
         }));
         const barbellVisits=active.filter(o=>o.barbell).length;
+        const groups=active.map(o=>o.exclusiveGroup).filter(Boolean);
+        if(new Set(groups).size!==groups.length)issues.push('EXCLUSIVE_GROUP:'+d.id);
         if(seconds>d.maximumSeconds)issues.push('TIME:'+d.id);
         if(active.length>d.maxVisits)issues.push('VISITS:'+d.id);
         if(barbellVisits>d.maxBarbellVisits)issues.push('BARBELL:'+d.id);

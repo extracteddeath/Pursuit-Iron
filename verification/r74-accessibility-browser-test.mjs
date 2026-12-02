@@ -322,16 +322,17 @@ try{
             }:null;
             const orbit=document.querySelector('.wpb-home .wpb-m3-day-orbit');
             const planHeading=document.querySelector('.wpb-plan-view .wpb-plan-title');
-            // B1080: Plan is one scroll; its folded cards' toggles replace the four pane tabs.
-            const planModes=[...document.querySelectorAll('.wpb-plan-view .wpb-info-card-toggle')].map(button=>{
-              const label=button.querySelector('.wpb-info-card-title');
+            // B1095: measure the volume disclosure and actual session titles.
+            const planModes=[...document.querySelectorAll('.wpb-plan-view .wpb-info-card-toggle,.wpb-plan-view .wpb-plan-session-link')].map(button=>{
+              const label=button.querySelector('.wpb-info-card-title,.wpb-plan-session-name');
               if(!label)return null;
               const range=document.createRange();range.selectNodeContents(label);
               const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
               const box=button.getBoundingClientRect();
-              return {name:label.textContent.trim(),lines:new Set(rects.map(r=>Math.round(r.y))).size,
+              return {name:label.textContent.trim(),kind:button.matches('.wpb-plan-session-link')?'session':'volume',
+                lines:new Set(rects.map(r=>Math.round(r.y))).size,
                 fits:rects.length>0&&rects.every(r=>r.x>=box.x-1&&r.right<=box.right+1),
-                truncated:getComputedStyle(label).textOverflow==='ellipsis'&&label.scrollWidth>label.clientWidth+1};
+                truncated:label.clientWidth>0&&label.scrollWidth>label.clientWidth+1};
             }).filter(Boolean);
 
             const title=document.querySelector('.wpb-root-header .wpb-screen-title');
@@ -386,9 +387,11 @@ try{
               '200% Plan optimization routes retain complete visible title and supporting copy');
             assert.ok(enlarged.planReading?.titleFits,
               '200% Plan title wraps within the page instead of clipping: '+JSON.stringify({theme,width,enlarged}));
-            assert.ok(enlarged.planReading.modes.length>=3&&enlarged.planReading.modes.every(
+            const planModes=enlarged.planReading.modes;
+            assert.equal(planModes.filter(mode=>mode.kind==='volume').length,1,'Plan retains one weekly volume disclosure');
+            assert.ok(planModes.filter(mode=>mode.kind==='session').length>=2&&planModes.every(
               mode=>mode.name&&mode.fits&&!mode.truncated),
-              '200% Plan card titles show complete text in their toggles: '+JSON.stringify({theme,width,enlarged}));
+              '200% Plan session and volume titles show complete text in their controls: '+JSON.stringify({theme,width,enlarged}));
           }
           if(route==='plan'&&width>=1060&&height>=700){
             assert.ok(enlarged.plan.nextBottom<=enlarged.plan.overviewTop+1,

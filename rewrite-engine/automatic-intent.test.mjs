@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {referenceAthleteBounds,compileAutomaticIntent,planAutomaticCycle} from './automatic-intent.mjs';
+import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
+
+function input(){
+    const anchors=[{dayId:'mon',exerciseId:'barbell_bench',sets:3},
+        {dayId:'tue',exerciseId:'back_squat',sets:3},
+        {dayId:'thu',exerciseId:'incline_db_press',sets:3},
+        {dayId:'sat',exerciseId:'back_squat',sets:3}];
+    return {athlete:{experience:'advanced',volumeApproach:'high_volume',
+        musclePriorities:{chest:'high',triceps:'specialization',biceps:'high',
+            traps:'high',forearms:'high',front_delts:'maintenance'}},
+        split:'ulppl',days:['upper','lower','push','pull','legs'].map((intent,i)=>({
+            id:['mon','tue','thu','fri','sat'][i],intent,maximumSeconds:7200,
+            overheadSeconds:420,maxVisits:12,maxBarbellVisits:2})),
+        catalog:EXERCISES,equipment:['barbell','bench','rack','dumbbell','machine','cable',
+            'smith','inclinebench','leg_press','bands'],allowBodyweight:false,
+        allowTricepsOnLower:true,excludedExerciseIds:['conventional_deadlift','barbell_ohp'],
+        phases:[{id:'hyper',phase:'hypertrophy_accumulation',weeks:10,anchors,maximumAccessorySets:5},
+            {id:'strength',phase:'strength_accumulation',weeks:5,anchors,maximumAccessorySets:5},
+            {id:'peak',phase:'peak',weeks:3,anchors:anchors.map(a=>({...a,sets:2})),maximumAccessorySets:4}]};
+}
+test('experience, volume preference and focus change provisional dose before allocation',()=>{
+    const athlete=input().athlete;
+    const hi=referenceAthleteBounds(athlete);
+    const lo=referenceAthleteBounds({...athlete,volumeApproach:'minimalist'});
+    assert.equal(hi.status,'bounds_ready');
+    const get=(r,id)=>r.bounds.find(b=>b.id===id);
+    assert.ok(get(hi,'direct.triceps').preferred>get(lo,'direct.triceps').preferred);
+    assert.ok(get(hi,'direct.triceps').min>get(hi,'direct.biceps').min);
+    assert.equal(get(hi,'direct.front_delts').min,0);
+    assert.ok(get(hi,'direct.forearms').min>0);
+    assert.equal(get(hi,'direct.neck').min,0);
+    assert.equal(hi.assumptions.empiricalIndividualLimits,false);
+});
+test('automatically selects bounded full catalog options with exact named lift exposure and lower-day triceps toggle',()=>{
+    const raw=input(),result=compileAutomaticIntent(raw);
+    assert.equal(result.status,'automatic_intent_compiled',JSON.stringify(result.reason));
+    const options=result.contract.phases[0].visits;
+    assert.ok(options.length>30&&options.length<=600);
+    assert.deepEqual(options.filter(v=>v.requiredSets>0).map(v=>v.exerciseId).sort(),
+        ['back_squat','back_squat','barbell_bench','incline_db_press']);
+    const lookup=new Map(raw.catalog.map(e=>[e.id,e]));
+    assert.ok(options.every(v=>!raw.excludedExerciseIds.includes(v.exerciseId)&&!lookup.get(v.exerciseId).flags.bodyweight));
+    const hasTriceps=visits=>visits.some(v=>['tue','sat'].includes(v.dayId)&&
+        lookup.get(v.exerciseId).muscles.triceps?.credit===1);
+    assert.ok(hasTriceps(options));
+    const noLower=compileAutomaticIntent({...raw,allowTricepsOnLower:false});
+    assert.equal(noLower.status,'automatic_intent_compiled');
+    assert.ok(!hasTriceps(noLower.contract.phases[0].visits));
+    assert.equal(compileAutomaticIntent({...raw,split:'pplul'}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
+    const blocked=compileAutomaticIntent({...raw,excludedExerciseIds:[...raw.excludedExerciseIds,'barbell_bench']});
+    assert.equal(blocked.reason,'REQUIRED_LIFT_UNAVAILABLE');
+});
+test('automatic full-catalog cycle: report actual construction or precise refusal without partial proposal',()=>{
+    const raw=input();
+    const result=planAutomaticCycle(raw);
+    console.log('AUTOMATIC_CYCLE',JSON.stringify({status:result.status,reason:result.reason,
+        detail:result.detail,completedWeeks:result.evidence?.completedWeeks,
+        weeks:result.proposal?.weeks.map(w=>({week:w.absoluteWeek,sets:w.audit.workingSets,
+            maxSeconds:Math.max(...w.audit.days.map(d=>d.seconds))}))}));
+    // This initial exploratory gate deliberately does NOT certify that
+    // every profile is constructible. Strength/peak continuity and recovery
+    // require further work. A typed refusal is never a valid training plan.
+    if(result.status==='cycle_constructed_for_review'){
+        assert.equal(result.proposal.weeks.length,18);
+        assert.ok(result.proposal.weeks.every(w=>w.audit.status==='pass'));
+    }else{
+        assert.equal(result.proposal,null);
+        assert.equal(typeof result.reason,'string');
+    }
+});
+test('duplicate movement variants on one day cannot bypass the independent audit',()=>{
+    const input={days:[{id:'upper',maximumSeconds:3600,overheadSeconds:420,maxVisits:4,maxBarbellVisits:1}],
+        targets:[{id:'direct.chest',min:2000,preferred:4000,max:6000,weight:1}],
+        options:['a','b'].map(id=>({id,exerciseId:id,dayId:'upper',barbell:false,
+            exclusiveGroup:'horizontal_press',minimumVisitSets:2,maximumSets:4,requiredSets:0,
+            setupSeconds:45,activeSeconds:35,restSeconds:90,credits:{'direct.chest':1000}}))};
+    const result=constructWeek(input);
+    assert.equal(result.status,'constructed_for_review');
+    assert.equal(result.proposal.rows.length,1);
+    assert.ok(auditConstructedWeek(input,[{optionId:'a',sets:2},{optionId:'b',sets:2}])
+        .issues.includes('EXCLUSIVE_GROUP:upper'));
+});

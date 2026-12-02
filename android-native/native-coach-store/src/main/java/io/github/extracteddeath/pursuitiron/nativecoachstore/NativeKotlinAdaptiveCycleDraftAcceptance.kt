@@ -349,3 +349,169 @@ class NativeKotlinAdaptiveCycleDraftAcceptance(
             NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE) }
     }
 }
+
+/**
+ * First durable whole-cycle optimization scope: source-derived volume edits
+ * of entirely unstarted blocks. No new load, exercise, manual prescription,
+ * topology, recovery week or specialized numerical evidence may be invented.
+ * Broader roster regeneration needs separate authenticated provenance.
+ */
+data class NativeWholeCycleOptimizationSelection(
+    val ownerKey:String,
+    val cycleId:String,
+    val expectedRevision:Long,
+    val replacements:List<CustomTrainingBlock>
+)
+
+sealed interface NativeWholeCycleOptimizationPreview {
+    data class Ready(val fingerprint:String,val candidate:CustomTrainingCycle,
+        val protectedThroughWeek:Int,val changedBlockIds:List<String>):
+        NativeWholeCycleOptimizationPreview {
+        val mayIssueWorkout:Boolean get()=false
+        val mayApplyAutomatically:Boolean get()=false
+    }
+    data class Rejected(val reason:NativeAdaptiveCycleDraftRefusal):
+        NativeWholeCycleOptimizationPreview
+}
+
+class NativeKotlinWholeCycleOptimizationAcceptance(
+    private val fence:NativeKotlinApprovalRevisionFence,
+    private val identity:NativeKotlinCurrentIdentity,
+    private val drafts:NativeCustomCycleDraftFileStore,
+    private val sources:NativeKotlinCustomAuthoringSourceFileStore,
+    private val permissions:NativeKotlinAdaptiveCyclePermissionFileStore,
+    private val signoffs:NativeKotlinCustomCycleSignoffFileStore,
+    private val settings:NativeKotlinCoachAssistanceSettingsStore,
+    private val history:NativeKotlinMixedHistoryReadCoordinator,
+    private val outstanding:NativeKotlinCustomOutstandingWorkoutInventory,
+    private val futureContexts:NativeKotlinFutureBlockContextFileStore
+) {
+    companion object {
+        internal fun sourceDerivedVolume(old:CustomTrainingBlock,next:CustomTrainingBlock):Boolean {
+            if(next.copy(days=old.days)!=old || old.days.size!=next.days.size)return false
+            return old.days.zip(next.days).all{(a,b)->
+                b.copy(slots=a.slots)==a && a.slots.size==b.slots.size &&
+                    a.slots.zip(b.slots).all{(prior,proposed)->
+                        if(proposed.copy(sets=prior.sets)!=prior)false
+                        else if(prior.sets==proposed.sets)true
+                        else {
+                            val common=minOf(prior.sets.size,proposed.sets.size)
+                            val last=prior.sets.lastOrNull()
+                            common>0 && prior.sets.take(common)==proposed.sets.take(common) &&
+                                last?.type==DraftSetType.WORKING &&
+                                prior.sets.count{it.type==DraftSetType.WORKING}>=1 &&
+                                proposed.sets.count{it.type==DraftSetType.WORKING}>=1 &&
+                                prior.sets.filter{it.type!=DraftSetType.WORKING}==
+                                    proposed.sets.filter{it.type!=DraftSetType.WORKING} &&
+                                proposed.sets.drop(common).all{it==last}
+                        }
+                    }
+            }
+        }
+        internal fun protectedThrough(sessions:List<NativeCustomInventoryFact>,cycleId:String,
+            completedWeeks:List<Int>):Int? {
+            val relevant=sessions.filter{it.cycleId==cycleId}
+            if(relevant.any{!it.completed} || completedWeeks.any{it !in 1..104})return null
+            return (relevant.map{it.absoluteWeek}+completedWeeks).maxOrNull() ?:0
+        }
+    }
+
+    private val id=Regex("^[A-Za-z0-9][A-Za-z0-9_:-]{0,79}$")
+    private fun evaluate(s:NativeWholeCycleOptimizationSelection):NativeWholeCycleOptimizationPreview {
+        fun reject(reason:NativeAdaptiveCycleDraftRefusal)=NativeWholeCycleOptimizationPreview.Rejected(reason)
+        if(!id.matches(s.ownerKey) || !id.matches(s.cycleId) ||
+            s.expectedRevision !in 1..9_007_199_254_740_990L ||
+            s.replacements.isEmpty() || s.replacements.size>104)
+            return reject(NativeAdaptiveCycleDraftRefusal.INVALID_REQUEST)
+        val owner=identity.signedInIdentity()?.takeIf{it.ownerKey==s.ownerKey}
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.NOT_AUTHORIZED)
+        val found=drafts.read(s.ownerKey,s.cycleId) as? NativeCustomDraftReadResult.Found
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.DRAFT_MISSING)
+        val original=found.draft
+        if(original.revision!=s.expectedRevision || original.athleteId!=owner.athleteId)
+            return reject(NativeAdaptiveCycleDraftRefusal.DRAFT_CHANGED)
+        if(found.namedReceipts.isNotEmpty() || found.tieredInitialReceipts.isNotEmpty())
+            return reject(NativeAdaptiveCycleDraftRefusal.COACH_REVIEW_UNRESOLVED)
+        val gym=(sources.read(s.ownerKey) as? NativeAuthoringSourceRead.Found)?.source
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.SOURCE_MISSING)
+        val approved=signoffs.recoverReviewedInputs(s.ownerKey,s.cycleId) as? NativeCustomSavedCoachReview.Ready
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.CURRENT_CYCLE_NOT_SIGNED_OFF)
+        if(gym.athleteId!=owner.athleteId || approved.receipt.cycleRevision!=original.revision ||
+            approved.receipt.sourceRevision!=gym.revision)
+            return reject(NativeAdaptiveCycleDraftRefusal.SOURCE_CHANGED)
+        val grant=(permissions.read(s.ownerKey,s.cycleId) as? NativeAdaptivePermissionRead.Found)?.receipt
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.PERMISSIONS_NOT_APPROVED)
+        if(grant.athleteId!=owner.athleteId || grant.ownerKey!=s.ownerKey || grant.cycleId!=s.cycleId ||
+            CustomCycleChangeKind.SET_COUNT !in grant.allowedKinds)
+            return reject(NativeAdaptiveCycleDraftRefusal.PERMISSION_REQUIRED)
+        val assistance=(settings.read(s.ownerKey) as? NativeCoachSettingsRead.Current)?.settings
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.ASSISTANCE_UNAVAILABLE)
+        if(assistance.ownerKey!=s.ownerKey || assistance.athleteId!=owner.athleteId ||
+            !assistance.policy.coachingSuggestionsEnabled)
+            return reject(NativeAdaptiveCycleDraftRefusal.ASSISTANCE_DISABLED)
+        // Do not orphan any accepted future-context companion by changing
+        // the draft's revision. A dedicated context migration is required.
+        val contexts=futureContexts.inventoryOwner(s.ownerKey) as? NativeFutureContextInventory.Verified
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE)
+        if(contexts.records.any{it.cycleId==s.cycleId})
+            return reject(NativeAdaptiveCycleDraftRefusal.FUTURE_PROFILE_REQUIRES_APPROVAL)
+        val (read,completions)=history.readForCustomCoaching(s.ownerKey,owner.athleteId)
+        val timeline=(read as? NativeKotlinMixedHistoryReadResult.Review)?.timeline
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE)
+        val completedIds=timeline.completions.filterIsInstance<NativeKotlinMixedHistoryCompletion.Custom>()
+            .map{it.manifest.workoutId}.toSet()
+        val inventory=outstanding.inspect(s.ownerKey,owner.athleteId,completedIds) as? NativeCustomInventoryReview.Reviewed
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE)
+        val boundary=protectedThrough(inventory.sessions,s.cycleId,completions.filter{
+            it.snapshot.stamp.cycleId==s.cycleId
+        }.map{it.snapshot.absoluteWeek})
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.TARGET_NOT_FUTURE_BLOCK)
+        if(s.replacements.any{next->
+                val old=original.blocks.singleOrNull{it.blockId==next.blockId}
+                old==null || !sourceDerivedVolume(old,next)
+            })return reject(NativeAdaptiveCycleDraftRefusal.PERMISSION_REQUIRED)
+        val candidate=ReviewedWholeCycleOptimizationDomain.review(original,s.replacements,
+            gym.setup,gym.catalog,approved.inputs,
+            CustomCycleCoachPermissions(adaptSetCount=true),boundary)
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.COACH_REVIEW_UNRESOLVED)
+        val scope=listOf("native-whole-cycle-volume-v1",s.ownerKey,s.cycleId,
+            NativeCustomCycleSignoffFingerprint.calculate(original,gym,approved.inputs),
+            NativeCustomCycleSignoffFingerprint.calculate(candidate,gym,approved.inputs),
+            approved.receipt.recordRevision.toString(),grant.revision.toString(),
+            assistance.revision.toString(),timeline.manifestRevision.toString(),
+            boundary.toString()).joinToString("\u0000")
+        val fingerprint=MessageDigest.getInstance("SHA-256").digest(scope.toByteArray(Charsets.UTF_8))
+            .joinToString(""){"%02x".format(it.toInt() and 255)}
+        if(identity.signedInIdentity()!=owner)return reject(NativeAdaptiveCycleDraftRefusal.NOT_AUTHORIZED)
+        return NativeWholeCycleOptimizationPreview.Ready(fingerprint,candidate,boundary,
+            Collections.unmodifiableList(original.blocks.filter{old->
+                candidate.blocks.single{it.blockId==old.blockId}!=old
+            }.map{it.blockId}))
+    }
+
+    fun preview(selection:NativeWholeCycleOptimizationSelection):NativeWholeCycleOptimizationPreview =
+        runCatching{fence.withOwnerTransaction(selection.ownerKey){evaluate(selection)}}
+            .getOrElse{NativeWholeCycleOptimizationPreview.Rejected(NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE)}
+
+    fun accept(selection:NativeWholeCycleOptimizationSelection,shownFingerprint:String,
+        athleteConfirmed:Boolean):NativeAdaptiveCycleDraftDecision {
+        if(!athleteConfirmed)return NativeAdaptiveCycleDraftDecision.Rejected(
+            NativeAdaptiveCycleDraftRefusal.CONFIRMATION_REQUIRED)
+        if(!Regex("^[a-f0-9]{64}$").matches(shownFingerprint))
+            return NativeAdaptiveCycleDraftDecision.Rejected(NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)
+        return runCatching{fence.withOwnerTransaction(selection.ownerKey){
+            val reviewed=evaluate(selection)
+            val ready=reviewed as? NativeWholeCycleOptimizationPreview.Ready
+                ?:return@withOwnerTransaction NativeAdaptiveCycleDraftDecision.Rejected(
+                    (reviewed as NativeWholeCycleOptimizationPreview.Rejected).reason)
+            if(ready.fingerprint!=shownFingerprint)
+                return@withOwnerTransaction NativeAdaptiveCycleDraftDecision.Rejected(
+                    NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)
+            when(drafts.save(selection.ownerKey,selection.cycleId,selection.expectedRevision,ready.candidate)) {
+                is NativeCustomDraftWriteResult.Committed ->NativeAdaptiveCycleDraftDecision.Saved(
+                    ready.candidate.revision,"whole-cycle-volume")
+                else ->NativeAdaptiveCycleDraftDecision.Rejected(NativeAdaptiveCycleDraftRefusal.DRAFT_STORAGE_REJECTED)
+            }
+        }}.getOrElse{NativeAdaptiveCycleDraftDecision.Rejected(NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE)}
+    }
+}

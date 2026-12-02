@@ -1,0 +1,18 @@
+name: Independent web rewrite kernel
+on:
+  pull_request:
+    paths:
+      - 'rewrite-engine/**'
+      - '.github/workflows/web-rewrite-kernel.yml'
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test rewrite-engine/*.test.mjs

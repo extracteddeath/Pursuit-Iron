@@ -1,6 +1,7 @@
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
+import {selectProgressionMethod} from './progression-selection.mjs';
 
 // First automatic request producer. These explicit versioned reference
 // bands are provisional coaching defaults, not measured individual MEV/MAV/MRV.
@@ -110,12 +111,42 @@ export function automaticVisits(input,phase){
     const exact=new Map(),anchorGroups=new Set();
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&matching(ex,day.intent,input.allowTricepsOnLower);
+    const overrides=input.progressionOverrides??{};
+    if(!overrides||typeof overrides!=='object'||Array.isArray(overrides)||
+        Object.entries(overrides).some(([slot,method])=>!id(slot)||
+            !['auto','double','dynamic','linear','ladder','e1rm','wave'].includes(method)))
+        return fail('INVALID_PROGRESSION_OVERRIDES');
+    const requested=input.progressionMethod??'auto';
+    if(!['auto','double','dynamic','linear','ladder','e1rm','wave'].includes(requested))
+        return fail('INVALID_PROGRESSION_METHOD');
+    // Advanced context is explicitly supplied for the exact slot and phase;
+    // a future forecast never manufactures performance evidence or a wave.
+    const contexts=phase.progressionContexts??{};
+    if(!contexts||typeof contexts!=='object'||Array.isArray(contexts))
+        return fail('INVALID_PROGRESSION_CONTEXTS');
+    let selectionFailure=null;
     function visit(ex,day,sets,maximumSets,anchorRole){
         const role=anchorRole??(ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation');
         const prescription=visitPrescription(ex,role,phase.phase);
         if(!prescription)return null;
         const anchor=anchorRole!==undefined;
-        return {id:day.id+':'+ex.id,exerciseId:ex.id,dayId:day.id,
+        const slotId=day.id+':'+ex.id;
+        const context=Object.hasOwn(contexts,slotId)?contexts[slotId]:{};
+        const manualMethod=Object.hasOwn(overrides,slotId)?overrides[slotId]:undefined;
+        const loadingMode=ex.flags.bodyweight?'bodyweight':'external_load';
+        const quickLoadChanges=!ex.flags.barbell&&!ex.flags.bodyweight&&
+            [...ex.equipment,...(ex.equipmentAlternatives??[]).flat()].some(e=>
+                ['dumbbell','machine','cable','smith','leg_press'].includes(e));
+        const selection=selectProgressionMethod({exercise:ex,role,phase:phase.phase,
+            experience:input.athlete.experience,loadingMode,quickLoadChanges,
+            requestedMethod:requested,manualMethod,reps:prescription.reps,blockWeeks:phase.weeks,
+            effortEvidenceReady:context?.effortEvidenceReady===true,
+            approvedWaveReady:context?.approvedWaveReady===true});
+        if(selection.status!=='method_selected'){
+            if(anchor||manualMethod!==undefined)selectionFailure={slotId,selection};
+            return null;
+        }
+        return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
             requiredSets:sets,minimumVisitSets:anchor?sets:2,maximumSets,role,
             exclusiveGroup:ex.movementFamily,preference:quality(ex),
             setupSeconds:anchor?405:ex.flags.compound?165:45,
@@ -129,7 +160,7 @@ export function automaticVisits(input,phase){
         const role=a.role??'primary_strength';
         if(!['primary_strength','secondary_strength'].includes(role))return fail('INVALID_ANCHOR_ROLE',a);
         const row=visit(ex,day,a.sets,a.sets,role),group=JSON.stringify([day.id,ex.movementFamily]);
-        if(!row)return fail('ANCHOR_PRESCRIPTION_UNAVAILABLE',a);
+        if(!row)return selectionFailure?fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure):fail('ANCHOR_PRESCRIPTION_UNAVAILABLE',a);
         if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);
         exact.set(row.id,row);anchorGroups.add(group);
     }
@@ -149,6 +180,7 @@ export function automaticVisits(input,phase){
             optional.push(...rows.slice(0,3));
         }
     }
+    if(selectionFailure)return fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure);
     const visits=[...exact.values(),...optional].sort((a,b)=>order(a.id,b.id));
     if(visits.length>600)return fail('CANDIDATE_CAP_EXCEEDED',visits.length);
     return {status:'visits_ready',visits};

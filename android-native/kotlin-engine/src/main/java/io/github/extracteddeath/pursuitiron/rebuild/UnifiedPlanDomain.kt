@@ -1,0 +1,194 @@
+package io.github.extracteddeath.pursuitiron.rebuild
+
+/**
+ * New pure planning boundary. All numerical work belongs to the reviewed
+ * composer, conversion, transition and independent full-cycle audit owners.
+ * A proposal is NOT a permission to persist, issue, or rewrite history.
+ * The persistence owner must authenticate the exact current source and
+ * reviewed policy before accepting any future application.
+ */
+sealed interface PlanCommand {
+    data class GenerateProgram(
+        val seed:FirstProgramStartRequest,
+        val cycleId:String,
+        val title:String,
+        val weeks:Int
+    ):PlanCommand
+
+    /** Generate each required phase from one athlete/calibration source.
+     * Explicit phase lengths are honored; no phase is silently dropped.
+     * Predecessor-aware construction remains a subsequent implementation
+     * step; the existing cycle continuity review may refuse this draft. */
+    data class GenerateCycle(
+        val seed:FirstProgramStartRequest,
+        val cycleId:String,
+        val title:String,
+        val phases:List<Pair<TrainingPhase,Int>>,
+        val continuity:CustomCoachVolumeContinuityPolicy?,
+        val performanceTargets:Set<String> = emptySet(),
+        val primaryDaysByPhase:Map<TrainingPhase,Map<String,Int>> = emptyMap()
+    ):PlanCommand
+
+    data class Optimize(
+        val source:CustomTrainingCycle,
+        val expectedRevision:Long,
+        val setup:AthleteSetupReview,
+        val catalog:List<CatalogMovement>,
+        val coaching:CustomCoachAuditInputs,
+        val permissions:CustomCycleCoachPermissions,
+        val protectedThroughWeek:Int,
+        val includeRemainingWeeks:Boolean=false
+    ):PlanCommand
+
+    /** This slice only supports unchanged-policy verification. Refreshing
+     * into a new policy needs a separate protected reconstruction command. */
+    data class Refresh(
+        val source:CustomTrainingCycle,
+        val expectedRevision:Long,
+        val setup:AthleteSetupReview,
+        val catalog:List<CatalogMovement>,
+        val coaching:CustomCoachAuditInputs
+    ):PlanCommand
+}
+
+enum class PlanReviewStatus {
+    REVIEWABLE, UNCHANGED, INVALID_REQUEST, STALE_SOURCE,
+    CONSTRUCTION_UNRESOLVED, AUDIT_UNRESOLVED, PERMISSION_REQUIRED,
+    SEARCH_UNRESOLVED, CHANGE_NOT_PROVEN
+}
+
+data class PlanReview(
+    val status:PlanReviewStatus,
+    val sourceRevision:Long?,
+    val candidate:CustomTrainingCycle?,
+    val audit:CustomCoachAudit?,
+    val explanation:String,
+    val cycleOptions:ReviewedWholeCycleResult?=null,
+    val optimizationEvidence:GeneratedWholeCycleVolumeReview?=null
+) {
+    val mayApplyAutomatically:Boolean get()=false
+    val mayIssueWorkout:Boolean get()=false
+}
+
+object UnifiedPlanDomain {
+    fun review(command:PlanCommand):PlanReview = when(command) {
+        is PlanCommand.GenerateProgram -> generateProgram(command)
+        is PlanCommand.GenerateCycle -> generateCycle(command)
+        is PlanCommand.Optimize -> optimize(command)
+        is PlanCommand.Refresh -> refresh(command)
+    }
+
+    private fun refused(status:PlanReviewStatus,reason:String,
+        revision:Long?=null,audit:CustomCoachAudit?=null,
+        evidence:GeneratedWholeCycleVolumeReview?=null)=
+        PlanReview(status,revision,null,audit,reason,optimizationEvidence=evidence)
+
+    private fun ready(audit:CustomCoachAudit):Boolean =
+        audit.status==CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW &&
+            audit.issues.isEmpty() &&
+            audit.structuralReview?.verifiedDraft!=null &&
+            audit.weeks.size==audit.structuralReview?.totalWeeks
+
+    private fun generateProgram(command:PlanCommand.GenerateProgram):PlanReview {
+        if(command.weeks !in 1..26)
+            return refused(PlanReviewStatus.INVALID_REQUEST,"Confirm 1–26 weeks.")
+        val seed=command.seed
+        val start=CoachFirstProgramStartDomain.review(seed)
+        val coaching=CoachFirstProgramDraftConversionDomain
+            .policyForInitialFullCycleReview(start,seed.setup)
+            ?:return refused(PlanReviewStatus.CONSTRUCTION_UNRESOLVED,
+                start.issues.joinToString("; "))
+        val converted=CoachFirstProgramDraftConversionDomain.propose(
+            start,seed.setup,seed.catalog,command.cycleId,command.title,command.weeks)
+        val candidate=converted.cycle
+        if(converted.status!=FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT ||
+            candidate==null)
+            return refused(PlanReviewStatus.CONSTRUCTION_UNRESOLVED,converted.reason)
+        val audit=CustomCycleCoachAuditDomain.review(candidate,seed.setup,seed.catalog,coaching)
+        return if(ready(audit))
+            PlanReview(PlanReviewStatus.REVIEWABLE,null,
+                audit.structuralReview?.verifiedDraft,audit,converted.reason)
+        else refused(PlanReviewStatus.AUDIT_UNRESOLVED,
+            "The complete executable program did not pass independent review.",audit=audit)
+    }
+
+    private fun generateCycle(command:PlanCommand.GenerateCycle):PlanReview {
+        val phases=command.phases.toList()
+        val seed=command.seed
+        if(phases.size !in 1..3 || phases.any{it.second !in 1..26} ||
+            phases.map{it.first}.distinct().size!=phases.size ||
+            phases.sumOf{it.second} !in 1..26 ||
+            command.primaryDaysByPhase.keys.any{p->phases.none{it.first==p}} ||
+            command.primaryDaysByPhase[TrainingPhase.HYPERTROPHY].orEmpty().isNotEmpty() ||
+            seed.exactPrimaryDays.isNotEmpty())
+            return refused(PlanReviewStatus.INVALID_REQUEST,
+                "Declare unique phase lengths and explicit primary days per strength/peak phase.")
+        // Never carry one phase's exact primary declarations into another.
+        val starters=phases.associate { (phase,_) ->
+            phase to CoachFirstProgramStartDomain.review(seed.copy(
+                phase=phase,exactPrimaryDays=command.primaryDaysByPhase[phase].orEmpty()))
+        }
+        val options=CoachReviewedWholeCycleDomain.propose(ReviewedWholeCycleRequest(
+            command.cycleId,command.title,seed.setup,seed.catalog,starters,
+            phases.sumOf{it.second},command.performanceTargets.isNotEmpty(),
+            command.continuity,command.performanceTargets,phases))
+        val selected=options.candidates.singleOrNull()
+        if(selected?.status!=ReviewedWholeCycleCandidateStatus.READY_FOR_ATHLETE_REVIEW ||
+            selected.audit?.let(::ready)!=true)
+            return PlanReview(PlanReviewStatus.CONSTRUCTION_UNRESOLVED,null,null,
+                selected?.audit,selected?.explanation?:options.explanation,options)
+        return PlanReview(PlanReviewStatus.REVIEWABLE,null,
+            selected.audit.structuralReview?.verifiedDraft,selected.audit,
+            selected.explanation,options)
+    }
+
+    private fun optimize(command:PlanCommand.Optimize):PlanReview {
+        val source=command.source
+        if(command.expectedRevision!=source.revision)
+            return refused(PlanReviewStatus.STALE_SOURCE,"The source revision changed.",source.revision)
+        if(command.protectedThroughWeek !in 0..104 ||
+            command.protectedThroughWeek>source.blocks.sumOf{it.weeks})
+            return refused(PlanReviewStatus.INVALID_REQUEST,"Invalid protected week boundary.",source.revision)
+        if(!command.permissions.adaptSetCount)
+            return refused(PlanReviewStatus.PERMISSION_REQUIRED,
+                "Set-count changes require permission.",source.revision)
+        val evidence=GeneratedWholeCycleVolumeOptimizationDomain.evaluate(
+            source,command.setup,command.catalog,command.coaching,command.permissions,
+            command.protectedThroughWeek,command.includeRemainingWeeks)
+        if(evidence.status!=GeneratedWholeCycleVolumeStatus.IMPROVEMENT_FOUND)
+            return refused(when(evidence.status) {
+                GeneratedWholeCycleVolumeStatus.DOSE_TARGET_MET -> PlanReviewStatus.UNCHANGED
+                GeneratedWholeCycleVolumeStatus.SOURCE_UNRESOLVED -> PlanReviewStatus.AUDIT_UNRESOLVED
+                GeneratedWholeCycleVolumeStatus.SEARCH_LIMIT_REACHED -> PlanReviewStatus.SEARCH_UNRESOLVED
+                GeneratedWholeCycleVolumeStatus.PERMISSION_REQUIRED -> PlanReviewStatus.PERMISSION_REQUIRED
+                else -> PlanReviewStatus.CHANGE_NOT_PROVEN
+            },evidence.status.name,source.revision,evidence=evidence)
+        val candidate=ReviewedWholeCycleOptimizationDomain.review(
+            source,evidence.replacements,command.setup,command.catalog,command.coaching,
+            command.permissions,command.protectedThroughWeek,command.includeRemainingWeeks)
+            ?:return refused(PlanReviewStatus.AUDIT_UNRESOLVED,
+                "The proposed edit failed protected whole-cycle review.",source.revision,evidence=evidence)
+        val audit=CustomCycleCoachAuditDomain.review(candidate,command.setup,
+            command.catalog,command.coaching)
+        return if(ready(audit))
+            PlanReview(PlanReviewStatus.REVIEWABLE,source.revision,
+                audit.structuralReview?.verifiedDraft,audit,
+                "Audited improvement in the declared dose objective; explicit approval required.",
+                optimizationEvidence=evidence)
+        else refused(PlanReviewStatus.AUDIT_UNRESOLVED,
+            "The final executable candidate failed independent review.",source.revision,audit,evidence)
+    }
+
+    private fun refresh(command:PlanCommand.Refresh):PlanReview {
+        val source=command.source
+        if(command.expectedRevision!=source.revision)
+            return refused(PlanReviewStatus.STALE_SOURCE,"The source revision changed.",source.revision)
+        val audit=CustomCycleCoachAuditDomain.review(source,command.setup,
+            command.catalog,command.coaching)
+        return if(ready(audit))
+            PlanReview(PlanReviewStatus.UNCHANGED,source.revision,null,audit,
+                "Verification only: the supplied policy passed review; no prescriptions changed.")
+        else refused(PlanReviewStatus.AUDIT_UNRESOLVED,
+            "The supplied policy did not verify the saved program.",source.revision,audit)
+    }
+}

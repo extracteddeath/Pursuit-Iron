@@ -440,6 +440,18 @@ object ReviewedWholeCycleOptimizationDomain {
  * prescriptions. A strictly better audited dose score is required.
  * Peak and recovery templates remain unchanged.
  */
+enum class GeneratedWholeCycleVolumeStatus {
+    IMPROVEMENT_FOUND, DOSE_TARGET_MET, NO_IMPROVEMENT_FOUND,
+    NO_ELIGIBLE_EDITS, NO_FEASIBLE_EDIT, SEARCH_LIMIT_REACHED,
+    SOURCE_UNRESOLVED, PERMISSION_REQUIRED
+}
+data class GeneratedWholeCycleVolumeReview(
+    val status:GeneratedWholeCycleVolumeStatus,
+    val replacements:List<CustomTrainingBlock>,
+    val candidatesReviewed:Int,
+    val feasibleCandidates:Int
+)
+
 object GeneratedWholeCycleVolumeOptimizationDomain {
     const val MAX_REVIEWS=32
     const val MAX_EDITS=4
@@ -448,10 +460,20 @@ object GeneratedWholeCycleVolumeOptimizationDomain {
         source:CustomTrainingCycle,setup:AthleteSetupReview,catalog:List<CatalogMovement>,
         inputs:CustomCoachAuditInputs,permissions:CustomCycleCoachPermissions,
         protectedThroughWeek:Int,includeRemainingWeeks:Boolean
-    ):List<CustomTrainingBlock> {
-        if(!permissions.adaptSetCount)return emptyList()
+    ):List<CustomTrainingBlock> = evaluate(source,setup,catalog,inputs,permissions,
+        protectedThroughWeek,includeRemainingWeeks).replacements
+
+    fun evaluate(
+        source:CustomTrainingCycle,setup:AthleteSetupReview,catalog:List<CatalogMovement>,
+        inputs:CustomCoachAuditInputs,permissions:CustomCycleCoachPermissions,
+        protectedThroughWeek:Int,includeRemainingWeeks:Boolean
+    ):GeneratedWholeCycleVolumeReview {
+        if(!permissions.adaptSetCount)return GeneratedWholeCycleVolumeReview(
+            GeneratedWholeCycleVolumeStatus.PERMISSION_REQUIRED,emptyList(),0,0)
         val baseline=CustomCycleCoachAuditDomain.review(source,setup,catalog,inputs)
-        if(baseline.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW)return emptyList()
+        if(protectedThroughWeek !in 0..104 ||
+            baseline.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW)
+            return GeneratedWholeCycleVolumeReview(GeneratedWholeCycleVolumeStatus.SOURCE_UNRESOLVED,emptyList(),0,0)
         fun score(audit:CustomCoachAudit):BigDecimal=audit.weeks
             .filter{it.blockPurpose==CustomBlockPurpose.TRAINING}
             .groupBy{it.phase}.entries.fold(BigDecimal.ZERO){sum,(phase,weeks)->
@@ -461,6 +483,20 @@ object GeneratedWholeCycleVolumeOptimizationDomain {
         var bestScore=score(baseline)
         var selected=emptyMap<String,CustomTrainingBlock>()
         var reviews=0
+        var feasible=0
+        fun result():GeneratedWholeCycleVolumeReview {
+            val replacements=Collections.unmodifiableList(source.blocks.mapNotNull{selected[it.blockId]})
+            val status=when {
+                replacements.isNotEmpty()->GeneratedWholeCycleVolumeStatus.IMPROVEMENT_FOUND
+                bestScore.signum()==0->GeneratedWholeCycleVolumeStatus.DOSE_TARGET_MET
+                reviews==0->GeneratedWholeCycleVolumeStatus.NO_ELIGIBLE_EDITS
+                reviews>=MAX_REVIEWS->GeneratedWholeCycleVolumeStatus.SEARCH_LIMIT_REACHED
+                feasible==0->GeneratedWholeCycleVolumeStatus.NO_FEASIBLE_EDIT
+                else->GeneratedWholeCycleVolumeStatus.NO_IMPROVEMENT_FOUND
+            }
+            return GeneratedWholeCycleVolumeReview(status,replacements,reviews,feasible)
+        }
+        if(bestScore.signum()==0)return result()
         repeat(MAX_EDITS) {
             var winner:Map<String,CustomTrainingBlock>?=null
             var winnerScore=bestScore
@@ -504,6 +540,7 @@ object GeneratedWholeCycleVolumeOptimizationDomain {
                                 protectedThroughWeek,includeRemainingWeeks) ?:continue
                             val audit=CustomCycleCoachAuditDomain.review(candidate,setup,catalog,inputs)
                             if(audit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW)continue
+                            feasible++
                             val value=score(audit)
                             if(value<winnerScore) {
                                 winnerScore=value
@@ -513,10 +550,11 @@ object GeneratedWholeCycleVolumeOptimizationDomain {
                     }
                 }
             }
-            val found=winner ?:return Collections.unmodifiableList(source.blocks.mapNotNull{selected[it.blockId]})
+            val found=winner ?:return result()
             selected=found
             bestScore=winnerScore
+            if(bestScore.signum()==0)return result()
         }
-        return Collections.unmodifiableList(source.blocks.mapNotNull{selected[it.blockId]})
+        return result()
     }
 }

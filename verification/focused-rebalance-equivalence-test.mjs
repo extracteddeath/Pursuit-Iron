@@ -98,6 +98,14 @@ if(!base){
             const constructed=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
                 baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience});
             const solveMs=Math.round(performance.now()-started);
+            const independentlyChecked=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
+                baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience,verifyEveryTrial:true});
+            assert.deepEqual(constructed,independentlyChecked,'Every trial and final ledger must match full ordered event reduction');
+            assert.equal(constructStrengthWorkWeeks(shadowProgram,request,{...previous,missing:true},strength.config.weeks).status,'missing_predecessor');
+            assert.equal(constructStrengthWorkWeeks(shadowProgram,request,previous,0).status,'unsupported');
+            assert.throws(()=>nextProgramToShellProgram(shadowProgram,strength.config,api.EXERCISES,()=> 'invalid-'+seed,
+                {plannedWorkWeeks:[]}),/Prospective strength weeks/);
+
             const referenceWeeks=Array.from({length:strength.config.weeks},(_,i)=>{
                 const v=current.captureShellVolumeSnapshot(strength,i+1,api.EXERCISES);
                 return {sets:v.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0),
@@ -118,6 +126,12 @@ if(!base){
                         w.sessions.map(d=>[d.day,d.estimatedMinutes,d.exercises.map(e=>[e.exerciseId,e.sets,e.role])]));
                     assert.equal(audit({...shadowProgram,sessions:v.sessions,events:v.events,muscleLedger:v.muscleLedger}).result,'pass');
                 }
+                const invalid=structuredClone(constructed.weeks);
+                invalid[0].sessions[0].exercises[0].prescription.restSeconds+=30;
+                assert.throws(()=>nextProgramToShellProgram(shadowProgram,strength.config,api.EXERCISES,()=> 'invalid-'+seed,
+                    {plannedWorkWeeks:invalid}),/protected roster or non-set prescription/);
+                assert.throws(()=>nextProgramToShellProgram(shadowProgram,{...strength.config,progression:'manual'},api.EXERCISES,()=> 'manual-'+seed,
+                    {plannedWorkWeeks:constructed.weeks}),/Prospective strength weeks/);
                 materialized=true;
             }
             assert.equal(JSON.stringify(previous),evidence);

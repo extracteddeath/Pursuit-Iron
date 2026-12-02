@@ -141,6 +141,28 @@ object CustomCycleTransitionDomain {
         fun emit(kind: CustomCycleChangeKind, path: String, reason: String) {
             found[kind to path] = CustomCycleChange(kind, path, reason)
         }
+        // Removing the whole slot (or its stable identity) must not bypass
+        // the permissions that would have been required to edit its metadata.
+        fun lostSlot(slot:CustomExerciseSlot,at:String) {
+            if(slot.attachmentId!=null || slot.machineInstanceId!=null)
+                emit(CustomCycleChangeKind.ATTACHMENTS,at,
+                    "Removing the exercise also removes its verified equipment binding.")
+            if(slot.progressionMethod!=null || slot.sets.any{it.percentageIntent!=null})
+                emit(CustomCycleChangeKind.PROGRESSION_METHOD,at,
+                    "Removing the exercise also removes its reviewed progression prescription.")
+            if(slot.sets.any{it.exactRepTarget!=null})
+                emit(CustomCycleChangeKind.REPS,at,
+                    "Removing the exercise also removes its exact rep targets.")
+            if(slot.supersetGroup!=null)
+                emit(CustomCycleChangeKind.SUPERSETS,at,
+                    "Removing the exercise also removes its authored superset.")
+            if(slot.coachNote.isNotBlank())
+                emit(CustomCycleChangeKind.CUES,at,
+                    "Removing the exercise also removes its authored note.")
+            if(slot.sets.any{it.amplifier!=null})
+                emit(CustomCycleChangeKind.AMPLIFIERS,at,
+                    "Removing the exercise also removes its authored advanced sets.")
+        }
         if (old.goal != next.goal) emit(CustomCycleChangeKind.GOAL,
             "goal", "Goal changed.")
         if (old.title != next.title || old.authorNote != next.authorNote)
@@ -196,6 +218,10 @@ object CustomCycleTransitionDomain {
             // cannot quietly remove an athlete-pinned lift from its reference
             // schedule by replacing the entire day.
             for (oldDay in reference.days) {
+                val matchingDay=added.days.singleOrNull{it.weekday==oldDay.weekday}
+                for(slot in oldDay.slots)if(matchingDay?.slots?.none{
+                    it.slotId==slot.slotId && it.exerciseId==slot.exerciseId
+                }!=false)lostSlot(slot,location+".day."+oldDay.weekday+".slot."+slot.slotId)
                 if(added.days.none {it.weekday==oldDay.weekday} &&
                     oldDay.slots.any {it.pinned})
                     emit(CustomCycleChangeKind.REMOVE_PINNED,
@@ -256,6 +282,8 @@ object CustomCycleTransitionDomain {
             val proposed = nextBlocks[block.blockId]
             val path = "block." + block.blockId
             if (proposed == null) {
+                for(day in block.days)for(slot in day.slots)
+                    lostSlot(slot,path+".day."+day.weekday+".slot."+slot.slotId)
                 if (block.days.any { day -> day.slots.any { it.pinned } })
                     emit(CustomCycleChangeKind.REMOVE_PINNED, path,
                         "Removing a block removes athlete-pinned exercises.")
@@ -292,6 +320,7 @@ object CustomCycleTransitionDomain {
                 val newerDay = nextDays[day.weekday]
                 val location = path + ".day." + day.weekday
                 if (newerDay == null) {
+                    for(slot in day.slots)lostSlot(slot,location+".slot."+slot.slotId)
                     if(day.slots.isNotEmpty())
                         emit(CustomCycleChangeKind.EXERCISES, location,
                             "A removed day also removes its exercise slots.")
@@ -311,10 +340,13 @@ object CustomCycleTransitionDomain {
                     val proposedSlot = slots[slot.slotId]
                     val slotPath = location + ".slot." + slot.slotId
                     if (proposedSlot == null) {
+                        lostSlot(slot,slotPath)
                         if (slot.pinned) emit(CustomCycleChangeKind.REMOVE_PINNED,
                             slotPath, "Athlete-pinned exercise removed.")
                         continue
                     }
+                    if(slot.exerciseId!=proposedSlot.exerciseId)
+                        lostSlot(slot,slotPath)
                     if (slot.exerciseId != proposedSlot.exerciseId ||
                         slot.role != proposedSlot.role || slot.pinned != proposedSlot.pinned)
                         emit(CustomCycleChangeKind.EXERCISES, slotPath,

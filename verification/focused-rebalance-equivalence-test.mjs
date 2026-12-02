@@ -6,6 +6,10 @@ import {config,ids} from './m265-generation-fixture.mjs';
 import * as current from '../modules/next-engine/volume-repair.js';
 import {createStrengthConstructionContract,createRegionalDoseTargets,strengthEntryMinimumSets} from '../modules/next-engine/strength-construction-contract.js';
 import {normalizeRequest,createMusclePrescriptions,strengthContinuityDose} from '../modules/next-engine/prescription.js';
+import {generateProgram} from '../modules/next-engine/generate.js';
+import {nextProgramToShellProgram} from '../modules/next-engine/app-shell-adapter.js';
+import {createProgramAuditor} from '../modules/next-engine/arbiter.js';
+
 
 const base=process.env.REBALANCE_COMPARE_BASE;
 if(!base){
@@ -18,6 +22,7 @@ if(!base){
     const scenarios=[['s60','ulppl',5,7010],['s90','ulppl',5,7010],['s120','ulppl',5,7010],
         ['s90','pplul',5,7011],['s90','upper_lower',4,7012]];
     let comparisons=0,changed=0;
+    let shadowComparisons=0,shadowPassing=0;
     let volumeComparisons=0,volumeChanged=0,continuityComparisons=0,continuityChanged=0;
     const failures=[];
     for(const [session,split,days,seed] of scenarios){
@@ -52,6 +57,43 @@ if(!base){
             console.log('STRENGTH_CONSTRUCTION_CONTRACT '+JSON.stringify({session,split,previousSets:total,floor:plan.floor,
                 carryoverTarget:plan.carryoverTarget,largeCarryover:plan.largeCarryover}));
 
+            // Shadow experiment: compare ordinary and construction-first
+            // generation from identical normalized inputs. Inspect actual
+            // shell weeks BEFORE running any post-projection repair.
+            const runShadow=enabled=>{
+                const started=performance.now();
+                const built=generateProgram(request,{phase:'strength_accumulation',blockWeeks:strength.config.weeks,
+                    preservePriorExerciseVariety:true,...(enabled?{strengthConstructionPrior:previous}:{})});
+                const {program}=built;
+                const shell=nextProgramToShellProgram(program,strength.config,api.EXERCISES,()=> 'shadow-'+seed);
+                const saved={...shell,nextEngine:{...shell.nextEngine,program,request}};
+                const audit=createProgramAuditor(request,'strength_accumulation');
+                const weeks=Array.from({length:strength.config.weeks},(_,i)=>{
+                    const view=current.captureShellVolumeSnapshot(saved,i+1,api.EXERCISES);
+                    assert.ok(view&&!view.missing);
+                    const checked=audit({...program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger});
+                    const physicalSets=view.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0);
+                    const focusedGap=plan.prescriptions.filter(p=>focus.includes(p.muscle)).reduce((n,p)=>n+
+                        Math.max(0,p.target-view.muscleLedger[p.muscle].fractionalSets)+
+                        Math.max(0,p.directTarget-view.muscleLedger[p.muscle].directSets),0);
+                    return {sets:physicalSets,floorGap:Math.max(0,plan.floor-physicalSets),focusedGap,
+                        singles:view.sessions.flatMap(d=>d.exercises).filter(e=>e.sets===1&&e.role.startsWith('hypertrophy')).length,
+                        maxOverrun:Math.max(0,...view.sessions.map(d=>d.estimatedMinutes-d.maxMinutes)),
+                        audit:checked.result,rows:view.sessions.map(d=>({day:d.day,intent:d.intent,
+                            minutes:d.estimatedMinutes,rows:d.exercises.map(e=>[e.exerciseId,e.sets,e.role])})),
+                        muscleLedger:view.muscleLedger,regions:view.regions};
+                });
+                return {baseAudit:program.audit.result,split:program.split.family,
+                    reservationCount:built.diagnostics.allocationDecisionLog.filter(d=>d.reason.includes('construction-first predecessor dose')).length,
+                    weeks,ms:Math.round(performance.now()-started)};
+            };
+            const ordinary=runShadow(false),shadow=runShadow(true);
+            assert.equal(ordinary.reservationCount,0,'Default generation must not opt in');
+            assert.equal(shadow.split,ordinary.split,'Locked split cannot drift');
+            assert.equal(JSON.stringify(previous),evidence);
+            shadowComparisons++;
+            if(shadow.baseAudit==='pass'&&shadow.weeks.every(w=>w.audit==='pass'&&!w.maxOverrun&&!w.floorGap))shadowPassing++;
+            console.log('CONSTRUCTION_SHADOW '+JSON.stringify({session,split,days,seed,ordinary,shadow}));
             const weakened=structuredClone(strength);
             // Deliberately make a repairable focused gap on the saved
             // strength block. Do not fabricate predecessor dose or a roster.
@@ -126,6 +168,8 @@ if(!base){
     }
     assert.deepEqual(failures,[],'Every search equivalence fixture must pass');
     assert.equal(comparisons,scenarios.length*2);
+    assert.equal(shadowComparisons,scenarios.length);
+    console.log('CONSTRUCTION_SHADOW_SUMMARY '+JSON.stringify({scenarios:shadowComparisons,passingBeforeRepair:shadowPassing}));
     assert.equal(volumeComparisons,4,'Whole-block repair differential must cover all selected inputs');
     assert.ok(changed>0,'Equivalence must exercise actual accepted focused-entry repair, not only no-op paths');
     assert.ok(volumeChanged>0,'Whole-block repair must exercise actual accepted changes');

@@ -191,6 +191,13 @@ class CustomCycleCoachAuditDomainTest {
         val excess=audit(extra)
         assertEquals(3,excess.issues.count{it.kind==CustomCoachIssueKind.PRIMARY_SKILL_FREQUENCY})
         assertFalse(excess.mayIssueWorkout)
+        val missing=source.copy(blocks=listOf(block.copy(days=days.map{day->
+            if(day.weekday==0)day.copy(slots=day.slots.filter{it.exerciseId!=main.exerciseId})
+            else day
+        })))
+        val deficit=audit(missing)
+        assertEquals(3,deficit.issues.count{it.kind==CustomCoachIssueKind.PRIMARY_SKILL_FREQUENCY})
+        assertFalse(deficit.mayIssueWorkout)
         val legacy=exact.copy(revision="v15")
         assertFalse(legacy.hasExactStrengthTargets)
         assertTrue(audit(extra,legacy).issues.none{it.kind==CustomCoachIssueKind.PRIMARY_SKILL_FREQUENCY})

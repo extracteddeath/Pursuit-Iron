@@ -361,7 +361,9 @@ data class NativeWholeCycleOptimizationSelection(
     val cycleId:String,
     val expectedRevision:Long,
     val replacements:List<CustomTrainingBlock>,
-    val includeRemainingWeeks:Boolean=false
+    val includeRemainingWeeks:Boolean=false,
+    /** No caller prescriptions when automatic candidate generation is requested. */
+    val generateVolumeCandidate:Boolean=false
 )
 
 sealed interface NativeWholeCycleOptimizationPreview {
@@ -422,7 +424,9 @@ class NativeKotlinWholeCycleOptimizationAcceptance(
         fun reject(reason:NativeAdaptiveCycleDraftRefusal)=NativeWholeCycleOptimizationPreview.Rejected(reason)
         if(!id.matches(s.ownerKey) || !id.matches(s.cycleId) ||
             s.expectedRevision !in 1..9_007_199_254_740_990L ||
-            s.replacements.isEmpty() || s.replacements.size>104)
+            s.replacements.size>104 ||
+            (s.generateVolumeCandidate && s.replacements.isNotEmpty()) ||
+            (!s.generateVolumeCandidate && s.replacements.isEmpty()))
             return reject(NativeAdaptiveCycleDraftRefusal.INVALID_REQUEST)
         val owner=identity.signedInIdentity()?.takeIf{it.ownerKey==s.ownerKey}
             ?:return reject(NativeAdaptiveCycleDraftRefusal.NOT_AUTHORIZED)
@@ -467,22 +471,27 @@ class NativeKotlinWholeCycleOptimizationAcceptance(
             it.snapshot.stamp.cycleId==s.cycleId
         }.map{it.snapshot.absoluteWeek})
             ?:return reject(NativeAdaptiveCycleDraftRefusal.TARGET_NOT_FUTURE_BLOCK)
-        if(s.replacements.any{next->
+        val rights=CustomCycleCoachPermissions(adaptSetCount=true,
+            adaptWeekOverrides=CustomCycleChangeKind.WEEK_OVERRIDES in grant.allowedKinds)
+        val replacements=if(s.generateVolumeCandidate)
+            GeneratedWholeCycleVolumeOptimizationDomain.propose(original,gym.setup,gym.catalog,
+                approved.inputs,rights,boundary,s.includeRemainingWeeks)
+            else s.replacements
+        if(replacements.isEmpty())return reject(NativeAdaptiveCycleDraftRefusal.COACH_REVIEW_UNRESOLVED)
+        if(replacements.any{next->
                 val old=original.blocks.singleOrNull{it.blockId==next.blockId}
                 old==null || !sourceDerivedVolume(old,next)
             })return reject(NativeAdaptiveCycleDraftRefusal.PERMISSION_REQUIRED)
-        val candidate=ReviewedWholeCycleOptimizationDomain.review(original,s.replacements,
-            gym.setup,gym.catalog,approved.inputs,
-            CustomCycleCoachPermissions(adaptSetCount=true,
-                adaptWeekOverrides=CustomCycleChangeKind.WEEK_OVERRIDES in grant.allowedKinds),
-            boundary,s.includeRemainingWeeks)
+        val candidate=ReviewedWholeCycleOptimizationDomain.review(original,replacements,
+            gym.setup,gym.catalog,approved.inputs,rights,boundary,s.includeRemainingWeeks)
             ?:return reject(NativeAdaptiveCycleDraftRefusal.COACH_REVIEW_UNRESOLVED)
         val scope=listOf("native-whole-cycle-volume-v1",s.ownerKey,s.cycleId,
             NativeCustomCycleSignoffFingerprint.calculate(original,gym,approved.inputs),
             NativeCustomCycleSignoffFingerprint.calculate(candidate,gym,approved.inputs),
             approved.receipt.recordRevision.toString(),grant.revision.toString(),
             assistance.revision.toString(),timeline.manifestRevision.toString(),
-            boundary.toString(),s.includeRemainingWeeks.toString()).joinToString("\u0000")
+            boundary.toString(),s.includeRemainingWeeks.toString(),
+            s.generateVolumeCandidate.toString()).joinToString("\u0000")
         val fingerprint=MessageDigest.getInstance("SHA-256").digest(scope.toByteArray(Charsets.UTF_8))
             .joinToString(""){"%02x".format(it.toInt() and 255)}
         if(identity.signedInIdentity()!=owner)return reject(NativeAdaptiveCycleDraftRefusal.NOT_AUTHORIZED)

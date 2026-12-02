@@ -20,7 +20,7 @@ import { requestWithAthleteResponse } from './athlete-response.js';
 import { effectiveRefreshRequest, shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
 import { getNextShellCell, hasExplicitWeekRoster } from './shell-projection.js';
 import { shellVolumeTargets } from './volume-repair.js';
-import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
+import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, projectSingleSetCountChange, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
 import { firstPassingCapacityProgram } from './capacity-generation.js';
 import { requestedSoftMinimumForDay } from './capacity-policy.js';
 import { makePlanned } from './realizer-prescriptions.js';
@@ -1849,7 +1849,11 @@ function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap)
     const prescriptions=createMusclePrescriptions(request,'peak'),targets=shellVolumeTargets(candidate,request);
     const exerciseMap=createExerciseMap(request.customExercises);
     const focused=new Set(prescriptions.filter(p=>['primary','specialization','high'].includes(p.priority)).map(p=>p.muscle));
-    const count=v=>totalSets(v),snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises);
+    // Reuse request-local static inputs and unchanged day projections.
+    // Each proposal still rebuilds the full weekly ledger and audit.
+    const projectionContext={request,exerciseMap,legacyMap:new Map(legacyExercises.map(e=>[e.id,e]))};
+    const evaluateAudit=createProgramAuditor(request,'peak');
+    const count=v=>totalSets(v),snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises,null,projectionContext);
     let current=candidate;
     const changes=[];
     for(let week=2;week<=weeks;week++){
@@ -1885,12 +1889,12 @@ function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap)
                         Math.abs(e.sets-1-partner.sets)<=1;
                 })
                 .sort((a,b)=>b.e.sets-a.e.sets||a.e.shellKey.localeCompare(b.e.shellKey));
-            for(const {e} of rows){
+            for(const {day,e} of rows){
                 const cell=current.nextWeekPrescriptions?.[e.shellKey]?.[week];
                 if(!cell||!Number.isFinite(cell.sets))continue;
-                const proposed={...current,nextWeekPrescriptions:{...current.nextWeekPrescriptions,
-                    [e.shellKey]:{...current.nextWeekPrescriptions[e.shellKey],[week]:{...cell,sets:cell.sets-1}}}};
-                const after=snapshot(proposed,week);
+                const proposal=projectSingleSetCountChange(current,week,legacyExercises,day.shellDayId,e.shellSlot,cell.sets-1,before,projectionContext);
+                if(!proposal)continue;
+                const {candidate:proposed,after}=proposal;
                 if(!after||after.missing||count(after)!==count(before)-1||after.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||
                     targets.some(t=>after.regions[t.region]+.001<Math.min(before.regions[t.region],t.mev)))continue;
                 if(prescriptions.some(p=>{
@@ -1898,7 +1902,7 @@ function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap)
                     return y.fractionalSets+.001<Math.min(x.fractionalSets,focused?p.preferred:p.minimum)||
                         y.directSets+.001<Math.min(x.directSets,focused?p.directPreferred:p.directMinimum);
                 }))continue;
-                if(auditProgram({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass'||
+                if(evaluateAudit({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},{skipRecoveryRealization:true}).result!=='pass'||
                     assessWeeklyRecovery(after.sessions,request).hardCollisions>recovery.hardCollisions)continue;
                 const loss=prescriptions.reduce((n,p)=>{
                     const a=before.muscleLedger[p.muscle],b=after.muscleLedger[p.muscle],w=['primary','specialization','high'].includes(p.priority)?3:1;

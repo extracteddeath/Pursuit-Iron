@@ -3,7 +3,7 @@ import { EXERCISE_MAP } from '../modules/next-engine/exercise-db.js';
 import { generateNextProgramForShell, splitBuildability } from '../modules/next-engine/app-shell-adapter.js';
 import { generateNextCycleForShell, nextCycleTemplatesForShell } from '../modules/next-engine/cycle-runtime-adapter.js';
 import { SUPPORTED_SPLIT_FAMILIES, splitSupportsTrainingDays } from '../modules/next-engine/topology.js';
-import { auditShellVolume } from '../modules/next-engine/volume-repair.js';
+import { auditShellVolume, captureShellVolumeSnapshot } from '../modules/next-engine/volume-repair.js';
 
 const EQ = {
   full: ['barbell','rack','bench','dumbbell','cable','machine','smith','leg_press','pullup_bar','bodyweight'],
@@ -80,10 +80,8 @@ const recordQuality = (label,quality) => {
  console.log('EXACT_PROGRAM_QUALITY '+JSON.stringify({label,...quality}));
  if(quality.missing||quality.timeIssues.length)
   failures.push('EXACT EXECUTABLE QUALITY: '+label+' missing or over-time week');
- if(label==='Powerbuilding minimalist adaptive block 2'&&quality.issues.length)
-  failures.push('MINIMALIST STRENGTH DOSE: '+JSON.stringify(quality.issues));
- if(quality.issues.some(i=>i.status==='over'))
-  failures.push('EXCESS REGIONAL DOSE: '+label+' '+JSON.stringify(quality.issues.filter(i=>i.status==='over')));
+ if(quality.issues.length)
+  failures.push('REGIONAL DOSE: '+label+' '+JSON.stringify(quality.issues));
 };
 const summarizeError=err=>({code:err?.code??err?.name??'Error',message:String(err?.message??err),recovery:err?.recovery?.findings?.slice?.(0,4)?.map?.(f=>`${f.severity}:${f.code}`),details:err?.details??null});
 for(let i=0;i<programCases.length;i++){
@@ -91,6 +89,19 @@ for(let i=0;i<programCases.length;i++){
  try{built=generateNextProgramForShell({config:cfg,banned:[],legacyExercises,seed:19800+i});}catch(err){error=summarizeError(err);}
  const pass=!!built&&built.nextProgram?.audit?.result==='pass';rows.push({kind:'program',label,wizard:verdict.ok,built:pass,error});
  if(pass)recordQuality(label,exactWeekQuality(built.program));
+ if(pass&&label==='UL2 s60'){
+  const p=built.program,capacity=p.nextEngine.capacityAdjustment;
+  assert.equal(capacity.effectiveTargetExercises,capacity.requestedTargetExercises+1);
+  assert.equal(capacity.effectiveMinimumMinutes,capacity.requestedMinimumMinutes);
+  assert.equal(capacity.effectiveSeed,capacity.requestedSeed);
+  assert.equal(capacity.maxMinutes,60);
+  assert.equal(p.config.split,'upper_lower');
+  const repeat=generateNextProgramForShell({config:cfg,legacyExercises,seed:19800+i}).program;
+  const reloaded=JSON.parse(JSON.stringify(p));
+  for(let week=1;week<=cfg.weeks;week++){
+   assert.deepEqual(captureShellVolumeSnapshot(repeat,week,legacyExercises),captureShellVolumeSnapshot(reloaded,week,legacyExercises));
+  }
+ }
  if(verdict.ok&&!pass)failures.push(`PROGRAM CONTRACT MISMATCH: ${label} enabled→reject ${error?.code}: ${error?.message}`);
 }
 for(let i=0;i<cycleCases.length;i++){

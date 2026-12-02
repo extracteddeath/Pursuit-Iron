@@ -154,6 +154,8 @@ export function assertGeneratedRevisionPreservesIssuedTraining(source, candidate
         issued.set(row.weekIndex, ids);
     }
     for (const [week, ids] of issued) {
+        if (week > totalWeeks(candidate))
+            refuse('This change would remove an issued workout. Use Optimize to review the remaining workouts.');
         const before = reviewWeek(source, week, legacyExercises).sessions;
         const after = reviewWeek(candidate, week, legacyExercises).sessions;
         for (const id of ids) {

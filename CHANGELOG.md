@@ -1,5 +1,6 @@
 ## Build 1093 — Weekly programming volume and mobile navigation fixes
 
+- When a new program falls short on muscle coverage, test one broader exercise layout within the same split and time cap. Keep it only after every saved work week passes.
 - Apply the same finalized weekly volume checks to standalone programs and rebuildable cycle blocks, including Auto Coach forecasts and measured transitions.
 - Protect established set totals and regional work when optimizing the same training phase. Review compatible changes on the saved layout when a generated candidate would cut too much work.
 - Apply volume repairs to the selected exercises while preserving other saved weekly prescriptions. Check issued workouts before applying or restoring a rebuild or volume repair.

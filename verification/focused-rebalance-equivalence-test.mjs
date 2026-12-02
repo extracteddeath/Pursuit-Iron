@@ -103,6 +103,15 @@ if(!base){
                 baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience,
                 curve:'productive_continuity'});
             const productiveMs=Math.round(performance.now()-productiveStarted);
+            const capacityStarted=performance.now();
+            const capacity=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
+                baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience,curve:'productive_capacity'});
+            const capacityMs=Math.round(performance.now()-capacityStarted);
+            const capacityChecked=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
+                baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience,
+                curve:'productive_capacity',verifyEveryTrial:true});
+            assert.deepEqual(capacity,capacityChecked,'Capacity objective trial ledgers must be exact');
+
             const productiveChecked=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
                 baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience,
                 curve:'productive_continuity',verifyEveryTrial:true});
@@ -114,6 +123,9 @@ if(!base){
                 const fallback=constructStrengthWorkWeeks(shadowProgram,limited,previous,strength.config.weeks,
                     {curve:'productive_continuity'});
                 assert.equal(fallback.curve,'reference_bounded');
+                assert.equal(constructStrengthWorkWeeks(shadowProgram,limited,previous,strength.config.weeks,
+                    {curve:'productive_capacity'}).curve,'reference_bounded');
+
             }
 
             const independentlyChecked=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
@@ -186,8 +198,28 @@ if(!base){
                 }
                 productiveMaterialized=true;
             }
+            let capacityMaterialized=false;
+            if(capacity.status==='pass'){
+                const shell=nextProgramToShellProgram(shadowProgram,strength.config,api.EXERCISES,()=> 'capacity-'+seed,
+                    {plannedWorkWeeks:capacity.weeks});
+                const saved={...shell,nextEngine:{...shell.nextEngine,program:shadowProgram,request}};
+                const audit=createProgramAuditor(request,'strength_accumulation');
+                for(const [i,w] of capacity.weeks.entries()){
+                    const v=current.captureShellVolumeSnapshot(saved,i+1,api.EXERCISES);
+                    assert.ok(v&&!v.missing);
+                    assert.deepEqual(v.sessions.map(d=>[d.day,d.estimatedMinutes,d.exercises.map(e=>[e.exerciseId,e.sets,e.role])]),
+                        w.sessions.map(d=>[d.day,d.estimatedMinutes,d.exercises.map(e=>[e.exerciseId,e.sets,e.role])]));
+                    assert.deepEqual(v.muscleLedger,w.muscleLedger);
+                    assert.deepEqual(v.regions,w.regions);
+                    assert.equal(audit({...shadowProgram,sessions:v.sessions,events:v.events,muscleLedger:v.muscleLedger}).result,'pass');
+                }
+                capacityMaterialized=true;
+            }
+            console.log('CAPACITY_CONSTRUCTION_SHADOW '+JSON.stringify({session,split,seed,capacityMs,
+                status:capacity.status,materialized:capacityMaterialized,weeks:capacity.weeks}));
             console.log('CONSTRUCTION_QUALITY_DIFFERENTIAL '+JSON.stringify({session,split,seed,
-                referenceBounded:compareQuality(constructed),productiveContinuity:compareQuality(productive)}));
+                referenceBounded:compareQuality(constructed),productiveContinuity:compareQuality(productive),
+                productiveCapacity:compareQuality(capacity)}));
             console.log('PRODUCTIVE_CURVE_SHADOW '+JSON.stringify({session,split,seed,productiveMs,
                 status:productive.status,materialized:productiveMaterialized,weeks:productive.weeks}));
             assert.equal(JSON.stringify(previous),evidence);

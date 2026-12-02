@@ -56,14 +56,24 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
         }
         return {sessions,muscleLedger,regions,sets:count(sessions)};
     };
+    const capacityCurve=options.curve==='productive_capacity'&&request.preferences.volumeApproach!=='minimalist'&&
+        (request.preferences.responseCapacityScale??1)>=.9;
     const targets=plan.prescriptions;
+    // Do not make a low predecessor direct ledger a ceiling on independent
+    // priority work. Use the existing preferred landmarks, not the output
+    // of the reference program as the optimization target.
+    const directGoal=p=>capacityCurve&&['high','primary','specialization'].includes(p.priority)
+        ?Math.max(p.directTarget,p.directPreferred):p.directTarget;
+    const fractionalGoal=p=>capacityCurve&&p.priority!=='maintenance'
+        ?Math.max(p.target,p.preferred):p.target;
+    const regionGoal=t=>capacityCurve?plan.regionTargets[t.region]:plan.continuityRegionTargets[t.region];
     const loss=view=>targets.reduce((n,p)=>{
         const actual=view.muscleLedger[p.muscle];
-        return n+weight(p)*(Math.max(0,p.target-actual.fractionalSets)+2*Math.max(0,p.directTarget-actual.directSets));
-    },0)+plan.targets.reduce((n,t)=>n+weight(t)*(Math.max(0,plan.continuityRegionTargets[t.region]-view.regions[t.region])),0);
+        return n+weight(p)*(Math.max(0,fractionalGoal(p)-actual.fractionalSets)+2*Math.max(0,directGoal(p)-actual.directSets));
+    },0)+plan.targets.reduce((n,t)=>n+weight(t)*(Math.max(0,regionGoal(t)-view.regions[t.region])),0);
     const fits=sessions=>sessions.every(s=>s.estimatedMinutes<=s.maxMinutes+EPS);
-    const productiveCurve=options.curve==='productive_continuity'&&request.preferences.volumeApproach!=='minimalist'&&
-        (request.preferences.responseCapacityScale??1)>=.9;
+    const productiveCurve=capacityCurve||(options.curve==='productive_continuity'&&request.preferences.volumeApproach!=='minimalist'&&
+        (request.preferences.responseCapacityScale??1)>=.9);
     const result=[];
     for(let week=1;week<=weeks;week++){
         const projected=program.sessions.map(s=>prescriptionForSimulationWeek(s,program.phase,week,weeks,{
@@ -91,7 +101,7 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
         // base programming already applies the strength phase volume policy.
         // Permit productive awards toward the existing predecessor carryover
         // preference, never beyond actual dose/time/recovery constraints.
-        const plannedSets=Math.max(plan.floor,reference.sets,productiveCurve?plan.carryoverTarget:0);
+        let plannedSets=Math.max(plan.floor,reference.sets,productiveCurve?plan.carryoverTarget:0);
         const slots=initial.flatMap((s,di)=>s.exercises.map((e,ei)=>({di,ei,def:map.get(e.exerciseId)})))
             .filter(({di,ei,def})=>def&&accessory(initial[di].exercises[ei])&&!def.flags.barbell);
         const caps=slots.map(({di,ei})=>{
@@ -104,11 +114,17 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
             // arbitrary set limit above the roster's generated prescription.
             return Math.max(initial[di].exercises[ei].sets,
                 Math.min(request.preferences.volumeApproach==='minimalist'?3:5,e.workingSetCap??5,
-                    Math.max(e.sets,2,productive?base.sets:0)));
+                    Math.max(e.sets,2,productive?(capacityCurve&&def.fatigue.systemic<=2&&def.fatigue.axial<=1&&
+                        e.role==='hypertrophy_isolation'?Math.min(5,e.workingSetCap??5):base.sets):0)));
         });
         const maxAwards=slots.reduce((n,{di,ei},i)=>n+Math.max(0,caps[i]-initial[di].exercises[ei].sets),0);
+        // Capacity is a ceiling, not a required total. The prospective
+        // search can stop after all useful targets saturate. This finite
+        // maximum is derived exclusively from eligible row capacities.
+        if(capacityCurve)plannedSets=Math.max(plannedSets,initialSets+maxAwards);
+        const referenceRecovery=capacityCurve?assessWeeklyRecovery(reference.sessions,request).hardCollisions:null;
         let trials=0,awards=0;
-        const rejected={time:0,dose:0,noBenefit:0};
+        const rejected={time:0,dose:0,noBenefit:0,recovery:0};
         for(let step=0;step<maxAwards&&current.sets<plannedSets;step++){
             const beforeLoss=loss(current);
             let best=null;
@@ -140,7 +156,12 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
                     current.muscleLedger[p.muscle].directSets+EPS<Math.max(p.directTarget,p.directPreferred));
                 const score=benefit*100+ordinary+(e.sets===1?.1:0)+(productiveSecond?50:0)-
                     Math.max(0,changed.estimatedMinutes-s.estimatedMinutes)*.001;
-                if(!best||score>best.score+EPS)best={next,score};
+                if(!best||score>best.score+EPS){
+                    if(capacityCurve&&assessWeeklyRecovery(next.sessions,request).hardCollisions>referenceRecovery){
+                        rejected.recovery++;continue;
+                    }
+                    best={next,score};
+                }
             }
             if(!best)break;
             current=best.next;awards++;
@@ -164,5 +185,5 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
             trials,awards,rejected,valid});
     }
     return {status:result.every(w=>w.valid)?'pass':'infeasible_shadow',
-        curve:productiveCurve?'productive_continuity':'reference_bounded',weeks:result};
+        curve:capacityCurve?'productive_capacity':productiveCurve?'productive_continuity':'reference_bounded',weeks:result};
 }

@@ -574,6 +574,29 @@ class CustomCycleTransitionDomainTest {
             })
         })
 
+    @Test fun removingUnpinnedSlotCannotDiscardEquipmentAndProgressionUnderExercisePermission() {
+        val base=cycle()
+        val block=base.blocks.single()
+        val day=block.days.single()
+        val owned=day.slots.single().copy(pinned=false,
+            machineInstanceId="machine-a",progressionMethod=SavedProgressionMethod.DOUBLE,
+            sets=day.slots.single().sets.map{it.copy(exactRepTarget=9)})
+        val support=slot("press").copy(slotId="support",pinned=false)
+        val original=base.copy(blocks=listOf(block.copy(
+            days=listOf(day.copy(slots=listOf(owned,support))))))
+        val candidate=original.copy(revision=4,blocks=listOf(block.copy(
+            days=listOf(day.copy(slots=listOf(support))))))
+        val denied=transition(original,candidate,CustomCycleCoachPermissions(adaptExercises=true))
+        assertEquals(CustomCycleTransitionStatus.PERMISSION_REQUIRED,denied.status)
+        assertEquals(setOf(CustomCycleChangeKind.ATTACHMENTS,
+            CustomCycleChangeKind.PROGRESSION_METHOD,CustomCycleChangeKind.REPS),denied.blockedKinds)
+        val allowed=transition(original,candidate,CustomCycleCoachPermissions(adaptExercises=true,
+            adaptAttachments=true,adaptProgressionMethod=true,adaptReps=true))
+        assertEquals(CustomCycleTransitionStatus.READY_FOR_ATHLETE_REVIEW,allowed.status)
+        assertFalse(allowed.mayModifyHistory)
+        assertFalse(allowed.mayApplyAutomatically)
+    }
+
     @Test fun changingPhysicalMachineIsNeverMisreportedAsNoChange() {
         val old=withMachine(cycle(),"machine-a")
         val candidate=withMachine(old.copy(revision=4),"machine-b")

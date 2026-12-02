@@ -142,6 +142,30 @@ const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 const executableDay = ({label,...day}) => day;
 const executableWeek = ({sessions,...week}) => ({...week,sessions:sessions.map(executableDay)});
 
+// A generic generated replacement has no issued-week routing of its own.
+// Compare the actual saved sessions before allowing it to keep the same ID.
+export function assertGeneratedRevisionPreservesIssuedTraining(source, candidate, history, legacyExercises) {
+    if (source.engineSource !== 'pursuit-next') return;
+    const issued = new Map();
+    for (const row of history) {
+        if (row.programId !== source.id) continue;
+        const ids = issued.get(row.weekIndex) ?? new Set();
+        ids.add(row.dayId);
+        issued.set(row.weekIndex, ids);
+    }
+    for (const [week, ids] of issued) {
+        const before = reviewWeek(source, week, legacyExercises).sessions;
+        const after = reviewWeek(candidate, week, legacyExercises).sessions;
+        for (const id of ids) {
+            const prior = before.find(day => day.exercises.some(row => row.shellDayId === id));
+            const proposed = after.find(day => day.exercises.some(row => row.shellDayId === id));
+            if (!prior || !proposed || !same(executableDay(prior), executableDay(proposed)))
+                refuse('This change would rewrite an issued workout. Use Optimize to review the remaining workouts.');
+        }
+    }
+}
+
+
 // A version-only upgrade is meaningful even when all visible prescriptions match.
 // Do not equate an unavailable/failed stage or an unknown version with a no-op.
 // A whole-cycle optimization must not commit only a subset of the current

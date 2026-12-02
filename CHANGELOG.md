@@ -2,6 +2,7 @@
 
 - Apply the same finalized weekly volume checks to standalone programs and rebuildable cycle blocks, including Auto Coach forecasts and measured transitions.
 - Protect established set totals and regional work when optimizing the same training phase. Review compatible changes on the saved layout when a generated candidate would cut too much work.
+- Apply volume repairs to the selected exercises while preserving other saved weekly prescriptions. Check issued workouts before applying or restoring a rebuild or volume repair.
 - Keep split and training frequency visible while scrolling. Align search and cycle actions, and group the program switcher by cycle.
 
 ## Build 1092 — One design: native screens, feature-map navigation, search and session skips

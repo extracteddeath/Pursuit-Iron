@@ -9,6 +9,21 @@ const key = original.days[0].id + ':0';
 const source = {...original, overrides:{...original.overrides,
     [key]: markUserPrescriptionOverride(original.overrides[key], 'sets', 1)}};
 const frozen = JSON.stringify(source);
+{
+    const {assertGeneratedRevisionPreservesIssuedTraining}=await import('../modules/next-engine/program-refresh-review.js');
+    const day=source.days[0], key=day.id+':1';
+    const proposed=structuredClone(source);
+    proposed.nextWeekPrescriptions[key][2].sets++;
+    const issued={programId:source.id,weekIndex:1,dayId:day.id};
+    assert.doesNotThrow(()=>assertGeneratedRevisionPreservesIssuedTraining(source,proposed,[issued],EXERCISES));
+    assert.throws(()=>assertGeneratedRevisionPreservesIssuedTraining(source,proposed,
+        [issued,{...issued,weekIndex:2}],EXERCISES),/rewrite an issued workout/);
+    const rerolled=structuredClone(source);
+    rerolled.days[0].exercises.reverse();
+    assert.throws(()=>assertGeneratedRevisionPreservesIssuedTraining(source,rerolled,[issued],EXERCISES));
+    assert.doesNotThrow(()=>assertGeneratedRevisionPreservesIssuedTraining(source,rerolled,[],EXERCISES));
+}
+
 const {candidate,review} = previewStandaloneProgramRefresh({source,sourceWeek:1,
     legacyExercises:EXERCISES,seed:265265,makeId:ids('refresh-candidate')});
 assert.equal(JSON.stringify(source),frozen);

@@ -234,7 +234,7 @@ function rebuild(program, changes, legacyExercises, addition = null, options = {
     const request = requestOf(program), sessions = baseSessions(program, legacyExercises);
     const next = { ...program, days: program.days.map(d => ({ ...d, exercises: [...d.exercises] })),
         overrides: { ...program.overrides }, nextWeekPrescriptions: { ...program.nextWeekPrescriptions }, nextEngine: { ...program.nextEngine } };
-    const changed = new Set();
+    const setChanges = new Map();
     for (const change of changes) {
         const s = sessions.find(s => s.shellDayId === change.dayId), e = s?.exercises[change.slot];
         if (!e) return null;
@@ -266,7 +266,7 @@ function rebuild(program, changes, legacyExercises, addition = null, options = {
             }
             s.exercises.splice(change.slot, 1);
             s.exercises.forEach((ex, slot) => {
-                ex.shellSlot = slot; ex.shellKey = keyOf(day, slot); changed.add(ex.shellKey);
+                ex.shellSlot = slot; ex.shellKey = keyOf(day, slot);
                 if (ex.supersetGroup && ex.supersetGroup === e.supersetGroup) ex.supersetGroup = undefined;
             });
             continue;
@@ -278,7 +278,7 @@ function rebuild(program, changes, legacyExercises, addition = null, options = {
         e.sets += change.delta;
         if (change.delta > 0 && e.sets > repairSetCap(request, e)) return null;
         if (e.sets < (preserveRoster ? 1 : 2)) return null; // locked cycles may retain a one-set accessory instead of changing the roster
-        changed.add(key);
+        setChanges.set(e, (setChanges.get(e) ?? 0) + change.delta);
         // Do not mirror generated set counts back into overrides. nextWeekPrescriptions is the
         // executable projection; nextEngine.program is the audited engine source. Overrides are only
         // for explicit user ownership plus identity metadata.
@@ -305,11 +305,10 @@ function rebuild(program, changes, legacyExercises, addition = null, options = {
         }
         const e = { ...addition.exercise, shellKey: key, shellSlot: slot, shellId: addition.legacy.id };
         s.exercises.splice(slot, 0, e);
-        s.exercises.forEach((ex, index) => { ex.shellSlot = index; ex.shellKey = keyOf(day, index); changed.add(ex.shellKey); });
+        s.exercises.forEach((ex, index) => { ex.shellSlot = index; ex.shellKey = keyOf(day, index); });
         // Generated slot identity lives here; its prescription/role/style live only in the regenerated
         // week cells and audited engine program. Do not create a second prescription owner in overrides.
         next.overrides[key] = { nextEngine: true, nextExerciseId: e.exerciseId, legacyExerciseId: addition.legacy.id };
-        changed.add(key);
         next.nextEngine.progressionPlan = [...(next.nextEngine.progressionPlan ?? []), {
             exerciseId: e.exerciseId, exerciseName: e.name, style: e.progressionStyle, source: 'auto',
             reason: 'This movement fills a weekly volume gap. Build reps within its target range before increasing the load.'
@@ -317,24 +316,36 @@ function rebuild(program, changes, legacyExercises, addition = null, options = {
     }
     for (const session of sessions) {
         session.estimatedMinutes = estimateSessionMinutes(session.exercises);
-        if (session.exercises.some(e => changed.has(e.shellKey)))
-            session.exercises.forEach(e => changed.add(e.shellKey));
-        for (let slot = 0; slot < session.exercises.length; slot++) {
-            const e = session.exercises[slot], key = e.shellKey;
-            if (!changed.has(key)) continue;
-            const cells = { ...next.nextWeekPrescriptions[key] };
-            for (let w = 1; w <= workWeeks(next) + (next.config.deload ? 1 : 0); w++) {
-                const deload = w > workWeeks(next);
-                const generated = prescriptionForSimulationWeek(session, deload ? 'recovery' : phaseOf(next), deload ? 1 : w, deload ? 1 : workWeeks(next), {
+        for (const [slot, exercise] of session.exercises.entries()) {
+            const key = exercise.shellKey;
+            const saved = next.nextWeekPrescriptions[key];
+            if (saved) {
+                const delta = setChanges.get(exercise);
+                if (!delta) continue;
+                const cells = { ...saved };
+                // Apply the explicit change to the existing weekly curve.
+                // Reprojecting the session reallocates rounding across other
+                // exercises and overwrites prior week-specific engine repairs.
+                for (let week = 1; week <= workWeeks(next); week++) {
+                    const prior = saved[week];
+                    if (!Number.isFinite(prior?.sets)) return null;
+                    const sets = Math.max(1, prior.sets + delta);
+                    if (sets > Math.max(prior.sets, repairSetCap(request, exercise))) return null;
+                    cells[week] = { ...prior, sets };
+                }
+                next.nextWeekPrescriptions[key] = cells;
+                continue;
+            }
+            // Only an inserted movement needs a new weekly projection.
+            const cells = {};
+            for (let week = 1; week <= workWeeks(next) + (next.config.deload ? 1 : 0); week++) {
+                const deload = week > workWeeks(next);
+                const generated = prescriptionForSimulationWeek(session, deload ? 'recovery' : phaseOf(next), deload ? 1 : week, deload ? 1 : workWeeks(next), {
                     experience: request.athlete.experience, scheduledRecovery: next.nextEngine.scheduledRecoveryDose === true
                 }).exercises[slot];
-                const prior = cells[w];
-                // A roster edit can move a key without changing its issued strength prescription.
-                // Accessory repair must not silently re-round protected strength work.
-                if (prior && STRENGTH.has(e.role)) continue;
-                cells[w] = { ...prior, sets: generated.sets,
-                    ...(prior ? {} : { reps: generated.prescription.reps.join('-'), rir: generated.prescription.rir.join('-'),
-                        rest: generated.prescription.restSeconds, role: generated.role, progressionStyle: generated.progressionStyle, tech: null }) };
+                cells[week] = { sets: generated.sets, reps: generated.prescription.reps.join('-'),
+                    rir: generated.prescription.rir.join('-'), rest: generated.prescription.restSeconds,
+                    role: generated.role, progressionStyle: generated.progressionStyle, tech: null };
             }
             next.nextWeekPrescriptions[key] = cells;
         }
@@ -1258,7 +1269,14 @@ export function repairShellVolume(program, legacyExercises = [], options = {}) {
         return { program, status: 'unchanged', changed: false, before, after: before, message: 'Weekly volume is already in range for this block.' };
     // Repair a rounded week before changing the base sets for the entire block. The same exact-week
     // transaction handles fresh generation and the user's saved-plan Auto-fix action.
-    const weekly = reconcileShellWeekDose(program, legacyExercises);
+    const completed = (options.history ?? []).filter(row => row.programId === program.id);
+    const issued = new Set(completed.map(row => `${row.dayId}:${row.weekIndex}`));
+    const firstWeek = completed.reduce((latest, row) =>
+        Number.isInteger(row.weekIndex) ? Math.max(latest, row.weekIndex) : latest, 1);
+    const weekly = reconcileShellWeekDose(program, legacyExercises, {
+        firstWeek,
+        isLockedSet: (key, week) => issued.has(`${key.slice(0, key.lastIndexOf(':'))}:${week}`)
+    });
     let current = weekly.program, audit = weekly.after;
     const changes = [...weekly.changes];
     const request = requestOf(program), context = createEngineContext(request), phase = phaseOf(program);
@@ -1266,7 +1284,9 @@ export function repairShellVolume(program, legacyExercises = [], options = {}) {
     const initialEvents = createTrainingSetEvents(initialSessions, request.customExercises);
     const initialEngineAudit = auditProgram({ ...program.nextEngine.program, sessions: initialSessions,
         events: initialEvents, muscleLedger: deriveMuscleLedger(initialEvents) }, request);
-    for (let guard = 0; guard < 48 && audit.issues.length; guard++) {
+    // Base repairs can change the shared exercise layout or doses in every
+    // week. Once training starts, use the exact unissued cell repair above.
+    for (let guard = 0; !issued.size && guard < 48 && audit.issues.length; guard++) {
         const sessions = baseSessions(current, legacyExercises);
         const slots = sessions.flatMap(s => s.exercises.map((e, slot) => ({ dayId: s.shellDayId, slot, e, def: context.exerciseById(e.exerciseId), s })));
         let best = null;

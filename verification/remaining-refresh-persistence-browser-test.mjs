@@ -1289,8 +1289,7 @@ try{
  await page.waitForSelector('button[title="Program details"]',{visible:true});
  await page.locator('[aria-label="Switch program"]').click();
  await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
- const returnName=rotatedAfter.saved.find(p=>p.id===rotated.source.id).name;
- await page.locator('.wpb-switcher-sheet .wpb-switcher-row[aria-label="Switch to '+returnName+'"]').click();
+ await page.locator('.wpb-switcher-sheet .wpb-switcher-row[data-switch-program="'+rotated.source.id+'"]').click();
  await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId===id,{timeout:30000},rotated.source.id);
  const switchedBack=await store();
  assert.deepEqual(switchedBack.saved,rotatedAfter.saved);

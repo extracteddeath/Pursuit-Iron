@@ -77,7 +77,7 @@ import {
     programPrescriptionIssues, programSavePlan, projectNextTM, PV_PAD_TOP, RACK_PRESETS, rankSwapAlts,
     recommendedSplit, reconcilePendingRepTargets, REFERENCES,
     refreshPendingSetTargets, refusalFixes, RELEASE_DIAG_CAP, RELEASE_DIAG_FIELDS, RELEASE_DIAG_KEY,
-    removeNextSlotPrescription, repairShellVolume, repeatCycleOptions, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, cycleOptimizationGroupReason, reconcileOptimizedForecastTransition, reviewCompatibleProgramOptimization, endlessWaveBoundary, reviewWeekPrescriptionEdit, stageWorkoutSetReview, reviewScheduledDeloadRemoval, stageScheduledDeloadRemoval, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
+    removeNextSlotPrescription, repairShellVolume, assertGeneratedRevisionPreservesIssuedTraining, repeatCycleOptions, queueAutoCoachNextRoundSettings, reviewRemainingProgramRefresh, programmingVersionFor, isRemainingRefreshNoop, cycleOptimizationGroupReason, reconcileOptimizedForecastTransition, reviewCompatibleProgramOptimization, endlessWaveBoundary, reviewWeekPrescriptionEdit, stageWorkoutSetReview, reviewScheduledDeloadRemoval, stageScheduledDeloadRemoval, stageRemainingRefreshRevision, refreshUndoBoundary, refreshUndoAllowed, combineRefreshUndoBoundaries, repRange, repsLow, resolveStyle, rirTrend,
     rmAt, rollbackLiveAutoregulation, roundTo, sameProgramContent, sanitizeRepsInput, sanitizeWeightInput,
     SCORE_PATTERN_LABEL, scoreAttribution, scoreLevelIdx, scoreTargetFor, scoreTo100, secondaryOf,
     SELF_TEST_FRAME_BUDGET_MS, SELF_TEST_HISTORY_LIMIT, SELF_TEST_SUPPORTED_ENGINES, SESSION_BOUNDS,
@@ -7094,9 +7094,9 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
     const applyVolumeFix = (volBias) => {
         if (program.engineSource === "pursuit-next") {
             try {
-                const result = repairShellVolume(program, EXERCISES);
+                const result = repairShellVolume(program, EXERCISES, { history });
                 if (result.changed) {
-                    onReviewProgram({ before: program, after: result.program, title: "Preview weekly volume fix", label: "Before weekly volume repair",
+                    onReviewProgram({ before: program, after: result.program, title: "Preview weekly volume fix", label: "Before weekly volume repair", generatedRevision: true,
                         message: result.message, audit: { before: result.before.issues, after: result.after.issues },
                         onApplied: () => setVolumeFixFeedback({ status: result.status, message: result.message }) });
                     return;
@@ -20504,8 +20504,14 @@ function App() {
         if (p.id)
             setSaved(list => list.map(x => x.id === p.id ? withLatestSkips(p, x) : x));
     };
-    const stageProgramReview = review => setPendingProgramReview({ ...review,
-        savedKey: programReviewKey(saved.find(p => p.id === review.before.id)) });
+    const stageProgramReview = review => {
+        const stored=saved.find(p=>p.id===review.before.id);
+        if(review.generatedRevision){
+            try{assertGeneratedRevisionPreservesIssuedTraining(stored??review.before,review.after,history,EXERCISES);}
+            catch(error){setAppToast({msg:error.message});return;}
+        }
+        setPendingProgramReview({...review,savedKey:programReviewKey(stored)});
+    };
     const readRefreshIssuance = (source, allowFuturePreview=false) => {
         let live;
         try { live=JSON.parse(localStorage.getItem(LIVE_KEY)||'null'); }
@@ -20817,8 +20823,9 @@ function App() {
         const review = pendingProgramReview;
         if (!review || review.readOnly || review.saving) return;
         if(review.deloadRemoval){await applyScheduledDeloadRemoval(review);return;}
+        const stored=saved.find(p=>p.id===review.before.id);
         if (programReviewKey(program) !== programReviewKey(review.before)
-            || programReviewKey(saved.find(p => p.id === review.before.id)) !== review.savedKey) {
+            || programReviewKey(stored) !== review.savedKey) {
             setPendingProgramReview(null);
             setAppToast({ msg: "The program changed while this preview was open. Open a fresh preview to review those changes." });
             return;
@@ -20849,15 +20856,18 @@ function App() {
                 setAppToast({ msg: "Finish or discard the workout in progress before changing its program." });
                 return;
             }
+            let generatedRevision=review.generatedRevision===true;
             if(review.restoreRevisionAt!=null){
                 const index=(program.layoutHistory??[]).findIndex(r=>r.at===review.restoreRevisionAt);
                 if(index<0)throw new Error('The earlier layout is no longer available.');
                 const revisionChain=program.layoutHistory.slice(0,index+1);
+                generatedRevision ||= revisionChain.some(revision=>revision.generatedRevision===true);
                 const boundaries=revisionChain.filter(r=>r.refreshBoundary).map(r=>r.refreshBoundary);
                 const cycleRestore=stageLinkedCycleRevisionRestore(program,revisionChain,cycles);
                 if(boundaries.some(boundary=>!refreshUndoAllowed(program,boundary,history,!!live||!!liveSession)))
                     throw new Error('A refreshed workout has already been logged or issued. Keep its historical prescriptions intact.');
                 if(boundaries.length){
+                    if(generatedRevision)assertGeneratedRevisionPreservesIssuedTraining(stored??program,review.after,history,EXERCISES);
                     if(cycleAdvanceFlight.current)return;
                     cycleAdvanceFlight.current=true;
                     setPendingProgramReview(prev=>({...prev,saving:true}));
@@ -20866,6 +20876,7 @@ function App() {
                         // Restoring a protected revision creates a redo snapshot too.
                         // It must not become an unguarded route to the refreshed roster.
                         next.layoutHistory[0].refreshBoundary=combineRefreshUndoBoundaries(boundaries);
+                        if(generatedRevision)next.layoutHistory[0].generatedRevision=true;
                         if(cycleRestore){
                             next.layoutHistory[0].cycleRevision=cycleRestore.redo;
                             if(JSON.stringify(next.layoutHistory).length>1500000)throw new Error('The cycle redo snapshot is too large to restore safely.');
@@ -20879,7 +20890,9 @@ function App() {
                 }
             }
             if(hasExplicitWeekRoster(program))throw new Error('Use Refresh remaining programming or a protected refresh restore for this revised program.');
+            if(generatedRevision)assertGeneratedRevisionPreservesIssuedTraining(stored??program,review.after,history,EXERCISES);
             const next = withProgramRevision(program, review.after, review.label);
+            if(generatedRevision)next.layoutHistory[0].generatedRevision=true;
             commitProgram(next);
             setPendingProgramReview(null);
             review.onApplied?.();
@@ -20951,7 +20964,7 @@ function App() {
             p.overrides = nextOv;
         }
         p.rolls = rolls;
-        stageProgramReview({ before: program, after: p, title: "Review program rebuild", label: "Before program rebuild",
+        stageProgramReview({ before: program, after: p, title: "Review program rebuild", label: "Before program rebuild", generatedRevision: true,
             message: "This is the generated plan. Review changed exercises, weekly targets and settings, then apply it when ready." });
     };
     const handleDelete = (id) => {

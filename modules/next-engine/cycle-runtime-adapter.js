@@ -776,7 +776,7 @@ export function describeRegionalWorkingWeekChange(previousProgram, currentProgra
         weeklyPercentChange: percentChange(previousWeeklySets, currentWeeklySets), regions,
         focusedVolumeReductions };
 }
-function finalizeStrengthContinuity(previous, program, legacyExercises, priorSnapshot = null) {
+function finalizeStrengthContinuity(previous, program, legacyExercises, priorSnapshot = null, diagnostics=null) {
     if (program?.nextEngine?.program?.phase !== 'strength_accumulation'
         || (!priorSnapshot && previous?.nextEngine?.program?.phase !== 'hypertrophy_accumulation')) return program;
     const before = priorSnapshot ?? captureShellVolumeSnapshot(previous,
@@ -784,8 +784,12 @@ function finalizeStrengthContinuity(previous, program, legacyExercises, priorSna
     if (!before || before.missing) throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_PRIOR_MISSING',
         'The preceding block has incomplete executable prescriptions.');
     const previousSets = before.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
+    const started=diagnostics?performance.now():0;
     const repaired = preserveStrengthWeekContinuity(previous, program, legacyExercises, before);
+    if(diagnostics)diagnostics.weekContinuityMs=Math.round(performance.now()-started);
+    const verifyStarted=diagnostics?performance.now():0;
     const actual = describeRealizedCycleQuality(repaired, legacyExercises);
+    if(diagnostics)diagnostics.continuityReadbackMs=Math.round(performance.now()-verifyStarted);
     const cliff = findStrengthVolumeCliff(previousSets, actual.weeks, normalizeRequest(repaired.nextEngine.request));
     if (cliff) {
         const request=normalizeRequest(repaired.nextEngine.request);
@@ -804,12 +808,17 @@ function finalizeStrengthContinuity(previous, program, legacyExercises, priorSna
 // The finalizer owns executable volume realization for all ordinary cycle
 // paths. A locked roster and an issued predecessor are explicit inputs, not
 // reasons to duplicate or change the repair sequence.
-function finalizeCycleBlockVolume(program, legacyExercises, canReviewRoster, previous = null, priorSnapshot = null) {
+function finalizeCycleBlockVolume(program, legacyExercises, canReviewRoster, previous = null, priorSnapshot = null, diagnostics=null) {
+    let started=diagnostics?performance.now():0;
+    const mark=name=>{if(diagnostics){const end=performance.now();diagnostics[name]=Math.round(end-started);started=end;}};
     let current = canReviewRoster
-        ? finalizeFreshGeneratedProgram(program, legacyExercises)
+        ? finalizeFreshGeneratedProgram(program, legacyExercises, diagnostics)
         : finalizeGeneratedShellVolume(program, legacyExercises);
+    mark('freshFinalizeMs');
     if (previous) current = rebalanceFocusedStrengthEntry(previous, current, legacyExercises, priorSnapshot);
-    if (previous || priorSnapshot) current = finalizeStrengthContinuity(previous, current, legacyExercises, priorSnapshot);
+    mark('focusedRebalanceMs');
+    if (previous || priorSnapshot) current = finalizeStrengthContinuity(previous, current, legacyExercises, priorSnapshot,diagnostics);
+    mark('strengthContinuityMs');
     return current;
 }
 function attachWorkingWeekTransition(previousProgram, currentProgram, decision, legacyExercises) {
@@ -2045,19 +2054,21 @@ function selectLatePhaseForecast(context) {
 
 // One forecast materializer owns phase identity, original athlete intent,
 // effective generation settings and the executable volume finalizer.
-function materializeForecastCandidate(context,next,effectiveRequest,allocateId) {
+function materializeForecastCandidate(context,next,effectiveRequest,allocateId,diagnostics=null) {
     const {source,previous,prior,snapshot,request,config,savedSplit,legacyExercises}=context;
     if(next.audit.result!=='pass'||next.split?.family!==savedSplit)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed forecast cannot meet the saved training constraints.');
+    const started=diagnostics?performance.now():0;
     const shell=nextProgramToShellProgram(next,config,legacyExercises,allocateId);
     const built={...shell,cycleId:source.cycleId,cycleIndex:source.cycleIndex,
         nextEngine:{...shell.nextEngine,program:clone(next),request:clone(effectiveRequest),
             baseRequest:clone(source.nextEngine.baseRequest??source.nextEngine.request??request),
             cycleTemplate:clone(source.nextEngine.cycleTemplate),
             ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})}};
+    if(diagnostics)diagnostics.shellConversionMs=Math.round(performance.now()-started);
     return next.phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'
-        ? finalizeCycleBlockVolume(built,legacyExercises,true,previous,snapshot)
-        : finalizeCycleBlockVolume(built,legacyExercises,true);
+        ? finalizeCycleBlockVolume(built,legacyExercises,true,previous,snapshot,diagnostics)
+        : finalizeCycleBlockVolume(built,legacyExercises,true,null,null,diagnostics);
 }
 
 // Candidate generation is separate from review/commit. Both candidates are
@@ -2099,7 +2110,7 @@ function selectStrengthForecast(context) {
         const key=JSON.stringify([next,effectiveRequest]);
         mark('fingerprintMs');
         if(realizedByInput.has(key))return {...realizedByInput.get(key),stageTimings:{...stages,reused:true}};
-        const candidate=materializeForecastCandidate(context,next,effectiveRequest,()=>`forecast-evaluation-${index}`);
+        const candidate=materializeForecastCandidate(context,next,effectiveRequest,()=>`forecast-evaluation-${index}`,context.includeReviewDiagnostics?stages:null);
         mark('materializeMs');
         const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises,snapshot);
         for(const actual of reviewed.views){

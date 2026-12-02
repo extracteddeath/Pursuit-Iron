@@ -176,6 +176,7 @@ object CoachReviewedWholeCycleDomain {
             val blocks=mutableListOf<CustomTrainingBlock>()
             val policies=linkedMapOf<TrainingPhase,AuthoredGoalProgramPolicy>()
             var expectedTiming:Map<Int,Int>?=null
+            var expectedSplit:CustomSplitIdentity?=null
             for((phase,weeks) in layout) {
                 val starter=request.phaseStarts[phase]
                 if(starter==null) {
@@ -210,6 +211,11 @@ object CoachReviewedWholeCycleDomain {
                 }
                 policies[phase]=policy
                 val block=original.cycle.blocks.single()
+                if(expectedSplit!=null && expectedSplit!=block.split) {
+                    refusal="The phase starters disagree about the weekly split order."
+                    break
+                }
+                expectedSplit=block.split
                 blocks+=block.copy(
                     blockId="phase_"+phase.name.lowercase(),
                     label=phase.name.lowercase().replaceFirstChar {it.uppercase()},

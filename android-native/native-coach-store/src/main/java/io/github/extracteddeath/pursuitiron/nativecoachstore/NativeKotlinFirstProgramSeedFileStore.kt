@@ -2,7 +2,7 @@ package io.github.extracteddeath.pursuitiron.nativecoachstore
 
 import io.github.extracteddeath.pursuitiron.rebuild.CustomAmplifierKind
 import io.github.extracteddeath.pursuitiron.rebuild.ComposerFocus
-import io.github.extracteddeath.pursuitiron.rebuild.FirstProgramFiveDayOrder
+import io.github.extracteddeath.pursuitiron.rebuild.FiveDaySplitOrder
 import io.github.extracteddeath.pursuitiron.rebuild.TrainingPhase
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -40,7 +40,7 @@ data class NativeFirstProgramSeed(
     /** Explicit opt-in, never a silent generated training change. */
     val includeMyoFinisher:Boolean=false,
     val optionalFinisher:CustomAmplifierKind?=null,
-    val fiveDayOrder:FirstProgramFiveDayOrder?=null
+    val fiveDayOrder:FiveDaySplitOrder?=null
 )
 
 enum class NativeFirstProgramSeedRefusal {
@@ -217,7 +217,7 @@ class NativeKotlinFirstProgramSeedFileStore(
                 ComposerFocus.valueOf(data.readUTF())
             }
             val order=if(storedVersion==fixedOrderVersion)
-                FirstProgramFiveDayOrder.valueOf(data.readUTF()) else null
+                FiveDaySplitOrder.valueOf(data.readUTF()) else null
             val withMyo=(storedVersion==version || order!=null) && data.readBoolean()
             val technique=when {
                 storedVersion==techniqueVersion -> CustomAmplifierKind.valueOf(data.readUTF())

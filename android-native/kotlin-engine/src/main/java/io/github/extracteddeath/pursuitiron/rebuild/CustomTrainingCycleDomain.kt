@@ -2,6 +2,15 @@ package io.github.extracteddeath.pursuitiron.rebuild
 
 import java.util.Collections
 
+enum class FiveDaySplitOrder(focuses:List<ComposerFocus>) {
+    ULPPL(listOf(ComposerFocus.UPPER,ComposerFocus.LOWER,ComposerFocus.PUSH,
+        ComposerFocus.PULL,ComposerFocus.LEGS)),
+    PPLUL(listOf(ComposerFocus.PUSH,ComposerFocus.PULL,ComposerFocus.LEGS,
+        ComposerFocus.UPPER,ComposerFocus.LOWER));
+
+    val focuses:List<ComposerFocus> = Collections.unmodifiableList(focuses)
+}
+
 /**
  * Authoritative *draft structure* for a truly athlete-authored training cycle.
  * Unlike the general week composer, this never searches for different
@@ -13,7 +22,14 @@ import java.util.Collections
  * identity, catalog, volume, equipment and account approvals.
  */
 sealed interface CustomSplitIdentity {
-    data class Named(val split: ComposerSplit) : CustomSplitIdentity
+    data class Named(
+        val split: ComposerSplit,
+        val fiveDayOrder: FiveDaySplitOrder? = null
+    ) : CustomSplitIdentity {
+        init {
+            require(fiveDayOrder == null || split == ComposerSplit.ULPPL)
+        }
+    }
     /** e.g. Upper A / Chest + Arms / Powerbuilding; no preset restrictions. */
     data class Freeform(val label: String) : CustomSplitIdentity
 }
@@ -393,6 +409,10 @@ object CustomTrainingCycleDomain {
             if (block.days.isEmpty() || block.days.size > 7)
                 issue(CustomCycleIssueKind.INVALID_DAY, prefix,
                     "A custom block needs 1–7 authored training days.")
+            val fixedOrder = (block.split as? CustomSplitIdentity.Named)?.fiveDayOrder
+            if (fixedOrder != null && block.days.size != fixedOrder.focuses.size)
+                issue(CustomCycleIssueKind.INVALID_DAY, prefix,
+                    "A fixed five-day split needs five authored training days.")
             if (block.days.map { it.weekday }.distinct().size != block.days.size)
                 issue(CustomCycleIssueKind.DUPLICATE_DAY, prefix,
                     "A weekday cannot occur twice in one block.")

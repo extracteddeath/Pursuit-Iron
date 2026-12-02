@@ -379,6 +379,42 @@ class CoachAthleteProgramGeneratorTest {
         assertNull(original.fixedFocusOrder)
     }
 
+    @Test fun futureBlockGenerationKeepsSavedPplulAndRefusesConflictingOrders() {
+        val weekdays=setOf(0,1,2,4,5)
+        val setup=setup(ComposerSplit.ULPPL,weekdays)
+        val order=FiveDaySplitOrder.PPLUL
+        val split=CustomSplitIdentity.Named(ComposerSplit.ULPPL,order)
+        val fixture=GeneratedAdaptiveBlockFixture.cycle()
+        val original=fixture.blocks.single()
+        val cycle=fixture.copy(
+            athleteId=checkNotNull(setup.reviewed).athleteProfileId,
+            blocks=listOf(original.copy(split=split,days=weekdays.zip(order.focuses).map {
+                (weekday,focus)->original.days.first().copy(weekday=weekday,label=focus.name)
+            })))
+        val program=request(s=setup).copy(nonSetSecondsByWeekday=weekdays.associateWith {2100})
+        val policies=GeneratedAdaptiveBlockFixture.policies()
+        val input=GeneratedAdaptiveBlockRequest(cycle,original.blockId,"fixed-order",
+            program,policies)
+        val result=GeneratedAdaptiveBlockDomain.propose(input)
+        assertEquals(result.explanation,GeneratedAdaptiveBlockStatus.READY_FOR_CYCLE_REVIEW,
+            result.status)
+        assertEquals(weekdays.toList(),result.generatedWeek?.focusByWeekday?.keys?.toList())
+        assertEquals(order.focuses,result.generatedWeek?.focusByWeekday?.values?.toList())
+        val block=checkNotNull(result.proposedOption).proposedCycle.blocks.single()
+        assertEquals(split,block.split)
+        assertEquals(order.focuses.map {it.name},block.days.map {it.label})
+        assertNotNull(result.upstreamNumberTrace)
+
+        val changedWeekdays=setup(ComposerSplit.ULPPL,setOf(0,1,3,4,5))
+        for(conflict in listOf(program.copy(fixedFocusOrder=FiveDaySplitOrder.ULPPL.focuses),
+            program.copy(setup=changedWeekdays))) {
+            val refused=GeneratedAdaptiveBlockDomain.propose(input.copy(program=conflict))
+            assertEquals(GeneratedAdaptiveBlockStatus.PROTECTED_CUSTOM_WORK,refused.status)
+            assertNull(refused.proposedOption)
+            assertNull(refused.generatedWeek)
+        }
+    }
+
     @Test fun PPLFourDaysRequiresExtraFocusButSixDaysDoesNot() {
         val four=setup(ComposerSplit.PUSH_PULL_LEGS,setOf(0,1,3,5))
         val unresolved=CoachAthleteProgramGenerator.generate(request(s=four))

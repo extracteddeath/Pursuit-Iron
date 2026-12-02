@@ -110,6 +110,11 @@ object GeneratedUpstreamNumberTraceDomain {
         doseAdded:List<GeneratedStrengthDoseAddedSet>
     ):GeneratedUpstreamNumberTrace? {
         val athlete=request.program.setup.reviewed ?:return null
+        val source=request.currentCycle
+        val before=source.blocks.singleOrNull {it.blockId==request.targetBlockId}
+            ?:return null
+        val program=GeneratedAdaptiveBlockDomain.programForBlock(before,request.program)
+            ?:return null
         val candidate=reviewedCycle.verifiedDraft ?:return null
         val composed=generation.candidate?.catalogReview?.composedRequest
             ?:return null
@@ -126,7 +131,7 @@ object GeneratedUpstreamNumberTraceDomain {
             return null
         val replayedGeneration=runCatching {
             CoachAthleteProgramGenerator.generate(
-                request.program.copy(visitTimings=timings))
+                program.copy(visitTimings=timings))
         }.getOrNull() ?:return null
         if(replayedGeneration!=generation)return null
         val replayedPrescription=runCatching {
@@ -135,7 +140,6 @@ object GeneratedUpstreamNumberTraceDomain {
         }.getOrNull() ?:return null
         if(replayedPrescription!=prescribed)return null
 
-        val source=request.currentCycle
         if(reviewedCycle.status!=CustomCycleReviewStatus.READY_FOR_COACH_REVIEW ||
             prescribed.status!=PrescriptionDraftStatus.COMPLETE_FOR_REVIEW ||
             candidate.cycleId!=source.cycleId ||
@@ -148,10 +152,9 @@ object GeneratedUpstreamNumberTraceDomain {
         val block=candidate.blocks.singleOrNull{
             it.blockId==request.targetBlockId
         } ?:return null
-        val before=source.blocks.singleOrNull{
-            it.blockId==request.targetBlockId
-        } ?:return null
-        if(block.phase!=request.program.phase ||
+        val fixedOrder=(before.split as? CustomSplitIdentity.Named)?.fiveDayOrder
+        if(block.split!=CustomSplitIdentity.Named(athlete.split,fixedOrder) ||
+            block.phase!=request.program.phase ||
             before.phase!=block.phase ||
             block.purpose!=CustomBlockPurpose.TRAINING)return null
         val sessions=mutableMapOf<Int,DraftPrescribedSession>()

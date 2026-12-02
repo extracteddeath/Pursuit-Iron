@@ -67,8 +67,8 @@ class CoachFirstProgramFiveDayStrengthTest {
 
     @Test fun fixedOrderSurvivesFirstProgramReviewAndDraftConversion() {
         val orderByChoice=mapOf(
-            FirstProgramFiveDayOrder.ULPPL to listOf("Upper","Lower","Push","Pull","Legs"),
-            FirstProgramFiveDayOrder.PPLUL to listOf("Push","Pull","Legs","Upper","Lower")
+            FiveDaySplitOrder.ULPPL to listOf("Upper","Lower","Push","Pull","Legs"),
+            FiveDaySplitOrder.PPLUL to listOf("Push","Pull","Legs","Upper","Lower")
         )
         for((order,labels) in orderByChoice) {
             val request=input().copy(fiveDayOrder=order)
@@ -79,7 +79,19 @@ class CoachFirstProgramFiveDayStrengthTest {
                 review,request.setup,request.catalog,"fixed-order","Fixed order",4)
             assertEquals(converted.reason,FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT,
                 converted.status)
-            val days=checkNotNull(converted.cycle).blocks.single().days
+            val cycle=checkNotNull(converted.cycle)
+            val block=cycle.blocks.single()
+            assertEquals(CustomSplitIdentity.Named(ComposerSplit.ULPPL,order),block.split)
+            val legacy=cycle.copy(blocks=listOf(block.copy(
+                split=CustomSplitIdentity.Named(ComposerSplit.ULPPL))))
+            assertTrue(CoachFirstProgramDraftConversionDomain.matchesColdReplay(legacy,cycle))
+            assertFalse(CoachFirstProgramDraftConversionDomain.matchesColdReplay(
+                legacy.copy(revision=2),cycle))
+            assertFalse(CoachFirstProgramDraftConversionDomain.matchesColdReplay(
+                legacy.copy(blocks=listOf(legacy.blocks.single().copy(days=block.days.map {
+                    if(it.weekday==0)it.copy(label="Edited") else it
+                }))),cycle))
+            val days=block.days
             assertEquals(listOf(0,1,3,4,5),days.map{it.weekday})
             assertEquals(labels,days.map{it.label})
             assertTrue(days.all {day ->
@@ -91,7 +103,7 @@ class CoachFirstProgramFiveDayStrengthTest {
     @Test fun fixedFiveDayOrderRefusesAnExtraFocus() {
         val review=CoachFirstProgramStartDomain.review(input(
             phase=TrainingPhase.HYPERTROPHY).copy(
-            extraFocuses=listOf(ComposerFocus.UPPER),fiveDayOrder=FirstProgramFiveDayOrder.PPLUL))
+            extraFocuses=listOf(ComposerFocus.UPPER),fiveDayOrder=FiveDaySplitOrder.PPLUL))
         assertEquals(FirstProgramStartStatus.INVALID_CALIBRATION,review.status)
         assertNull(review.prescription)
     }

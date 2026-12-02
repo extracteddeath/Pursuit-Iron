@@ -164,6 +164,16 @@ object CoachFirstProgramDraftConversionDomain {
         return current
     }
 
+    /** Older first-program drafts saved the order in their calibration only. */
+    fun matchesColdReplay(saved:CustomTrainingCycle,replayed:CustomTrainingCycle):Boolean {
+        if(saved==replayed)return true
+        val block=replayed.blocks.singleOrNull() ?:return false
+        val split=block.split as? CustomSplitIdentity.Named ?:return false
+        if(split.fiveDayOrder==null)return false
+        return saved==replayed.copy(blocks=listOf(block.copy(
+            split=split.copy(fiveDayOrder=null))))
+    }
+
     fun propose(
         reviewed:FirstProgramStartReview,
         setup:AthleteSetupReview,
@@ -205,6 +215,11 @@ object CoachFirstProgramDraftConversionDomain {
                 }} })
             return reject(FirstProgramDraftStatus.UNRESOLVED_PRESCRIPTION,
                 "The original generated exercise, muscle-dose, time or set review is incomplete.")
+        val fixedOrder=reviewed.fiveDayOrder
+        if(fixedOrder!=null && (athlete.split!=ComposerSplit.ULPPL ||
+            composed.days.sortedBy {it.calendarDay}.map {it.focus}!=fixedOrder.focuses))
+            return reject(FirstProgramDraftStatus.UNRESOLVED_PRESCRIPTION,
+                "The reviewed workout days do not match the chosen split order.")
         if(includeMyoFinisher && optionalFinisher!=null)
             return reject(FirstProgramDraftStatus.UNRESOLVED_PRESCRIPTION,"Choose only one optional finisher.")
         val finisherProposal=if(includeMyoFinisher) {
@@ -268,7 +283,7 @@ object CoachFirstProgramDraftConversionDomain {
             listOf(CustomTrainingBlock(
                 "first-block","Starting block",policy.phase,
                 CustomBlockPurpose.TRAINING,firstBlockWeeks,
-                CustomSplitIdentity.Named(athlete.split),
+                CustomSplitIdentity.Named(athlete.split,fixedOrder),
                 Collections.unmodifiableList(days))),
             authorNote="Provisional ${policy.policyId} plan. Review training responses and actual fatigue before advancing."
         )

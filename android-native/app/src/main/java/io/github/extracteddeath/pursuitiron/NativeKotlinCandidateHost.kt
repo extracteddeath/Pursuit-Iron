@@ -3769,7 +3769,9 @@ internal class NativeKotlinCandidateHost(context:Context) {
                         seed.blockWeeks,includeMyoFinisher=seed.includeMyoFinisher,optionalFinisher=seed.optionalFinisher)
                 }
                 if(candidate?.status!=FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT ||
-                    candidate.cycle!=draft)
+                    candidate.cycle?.let {
+                        CoachFirstProgramDraftConversionDomain.matchesColdReplay(draft,it)
+                    }!=true)
                     return@withOwnerTransaction NativeRecoveredFirstProgramReview.Rejected(
                         "Saved training draft differs from its original review. Nothing was approved.")
                 val inputs=CoachFirstProgramDraftConversionDomain

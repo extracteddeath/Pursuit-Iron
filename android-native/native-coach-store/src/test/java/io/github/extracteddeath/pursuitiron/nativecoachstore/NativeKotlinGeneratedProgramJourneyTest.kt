@@ -131,7 +131,7 @@ class NativeKotlinGeneratedProgramJourneyTest {
         includeMyoFinisher:Boolean=false,
         optionalFinisher:CustomAmplifierKind?=null,
         allowSupersets:Boolean=false,
-        fiveDayOrder:FirstProgramFiveDayOrder?=null
+        fiveDayOrder:FiveDaySplitOrder?=null
     ):Pair<CustomTrainingCycle,CustomCoachAuditInputs> {
         val baseInput=request(split,phase,includeHipMachines,includeTrapBar,includeNewTargets)
             .copy(policyVersion=policyVersion,fiveDayOrder=fiveDayOrder)
@@ -2466,7 +2466,7 @@ class NativeKotlinGeneratedProgramJourneyTest {
 
     @Test fun fixedPplulCompletesInOrderAndColdReplaysTheSelectedSchedule() {
         completeGeneratedWeek(ComposerSplit.ULPPL,TrainingPhase.STRENGTH,
-            fiveDayOrder=FirstProgramFiveDayOrder.PPLUL)
+            fiveDayOrder=FiveDaySplitOrder.PPLUL)
     }
 
     private fun completeGeneratedWeek(split:ComposerSplit,
@@ -2474,14 +2474,18 @@ class NativeKotlinGeneratedProgramJourneyTest {
         includeHipMachines:Boolean=false,includeTrapBar:Boolean=false,
         completionClock:NativeHistoryCompletionClock=NativeHistoryCompletionClock.Undated,
         includeNewTargets:Boolean=false,
-        fiveDayOrder:FirstProgramFiveDayOrder?=null) {
+        fiveDayOrder:FiveDaySplitOrder?=null) {
         val (cycle,inputs)=saveGenerated(split=split,phase=phase,
             includeHipMachines=includeHipMachines,includeTrapBar=includeTrapBar,
             includeNewTargets=includeNewTargets,fiveDayOrder=fiveDayOrder)
         val days=cycle.blocks.single().days.sortedBy{it.weekday}
         assertEquals(weekdays(split).sorted(),days.map{it.weekday})
-        if(fiveDayOrder==FirstProgramFiveDayOrder.PPLUL)
+        if(fiveDayOrder==FiveDaySplitOrder.PPLUL) {
             assertEquals(listOf("Push","Pull","Legs","Upper","Lower"),days.map{it.label})
+            val persisted=(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft
+            assertEquals(CustomSplitIdentity.Named(ComposerSplit.ULPPL,fiveDayOrder),
+                persisted.blocks.single().split)
+        }
         assertTrue(days.all{it.slots.size>=3})
         if(phase==TrainingPhase.PEAK) {
             val main=days.flatMap{it.slots}.filter{slot->
@@ -2553,6 +2557,7 @@ class NativeKotlinGeneratedProgramJourneyTest {
             var journal=(Disk().journals.issue(owner,id,cycleId,1,day.weekday,inputs)
                 as NativeCustomJournalResult.Durable).issued.journal
             val original=journal.snapshot
+            assertEquals(cycle.blocks.single().split,original.split)
             val allSets=original.slots.flatMap{slot->slot.sets}
             assertTrue(allSets.size>6)
             for((setIndex,set) in allSets.withIndex()) {

@@ -42,7 +42,7 @@ internal data class NativeFirstProgramState(
     val selectedBodyweightIds:Set<String> =emptySet(),
     val phase:TrainingPhase=TrainingPhase.HYPERTROPHY,
     val extraFocuses:List<ComposerFocus> =emptyList(),
-    val fiveDayOrder:FirstProgramFiveDayOrder?=null,
+    val fiveDayOrder:FiveDaySplitOrder?=null,
     val setupMinutes:Int=15,
     /** No automatic advanced techniques; consent is for one exact review. */
     val includeMyoFinisher:Boolean=false,
@@ -138,7 +138,7 @@ internal class NativeKotlinFirstProgramController(
             current.value=s.copy(setupMinutes=value,preview=null,reviewedInput=null,
                 canSaveDraft=false,savedProgramId=null,includeMyoFinisher=false,optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),message=null)
     }
-    fun chooseFiveDayOrder(order:FirstProgramFiveDayOrder?) {
+    fun chooseFiveDayOrder(order:FiveDaySplitOrder?) {
         val s=current.value
         val athlete=s.source?.setup?.reviewed ?:return
         if(s.busy || athlete.split!=ComposerSplit.ULPPL ||
@@ -548,7 +548,7 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
                         FilterChip(selected=state.fiveDayOrder==null,enabled=!state.busy,
                             onClick={controller.chooseFiveDayOrder(null)},
                             label={Text("Adaptive")})
-                        FirstProgramFiveDayOrder.entries.forEach { order ->
+                        FiveDaySplitOrder.entries.forEach { order ->
                             FilterChip(selected=state.fiveDayOrder==order,enabled=!state.busy,
                                 onClick={controller.chooseFiveDayOrder(order)},
                                 label={Text(order.name)})

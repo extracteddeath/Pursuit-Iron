@@ -15,15 +15,6 @@ import java.util.Collections
  * specific lifter can complete 30 lb for 12 reps. No load is selected from
  * stock unless the athlete explicitly calibrated that exact movement.
  */
-enum class FirstProgramFiveDayOrder(focuses:List<ComposerFocus>) {
-    ULPPL(listOf(ComposerFocus.UPPER,ComposerFocus.LOWER,ComposerFocus.PUSH,
-        ComposerFocus.PULL,ComposerFocus.LEGS)),
-    PPLUL(listOf(ComposerFocus.PUSH,ComposerFocus.PULL,ComposerFocus.LEGS,
-        ComposerFocus.UPPER,ComposerFocus.LOWER));
-
-    val focuses:List<ComposerFocus> = Collections.unmodifiableList(focuses)
-}
-
 data class FirstProgramStartRequest(
     val setup:AthleteSetupReview,
     val catalog:List<CatalogMovement>,
@@ -39,7 +30,7 @@ data class FirstProgramStartRequest(
     /** Saved calibrations replay their original policy; new plans use v14. */
     val policyVersion:String = CoachFirstProgramStartDomain.POLICY_VERSION,
     /** Explicit order for the five-day Upper/Lower + Push/Pull/Legs split. */
-    val fiveDayOrder:FirstProgramFiveDayOrder? = null
+    val fiveDayOrder:FiveDaySplitOrder? = null
 )
 enum class FirstProgramStartStatus {
     SETUP_REQUIRED, CALIBRATION_REQUIRED, INVALID_CALIBRATION,
@@ -62,7 +53,8 @@ data class FirstProgramStartReview(
     val prescription:SessionPrescriptionDraft?,
     /** Bounded named-main-lift/day-role alternatives; not athlete outcomes. */
     val phasePoliciesChecked:Int=0,
-    val phaseSearchBudgetReached:Boolean=false
+    val phaseSearchBudgetReached:Boolean=false,
+    val fiveDayOrder:FiveDaySplitOrder?=null
 ) {
     /** Deliberately NOT an approval or a usable athlete-specific weight model. */
     val maySaveProgram:Boolean get()=false
@@ -318,7 +310,7 @@ object CoachFirstProgramStartDomain {
             Collections.unmodifiableList(selected.map{it.exerciseId}),
             Collections.unmodifiableSet(gaps.toSet()),
             Collections.unmodifiableList(issues.toList()),
-            policy,generated,prescription)
+            policy,generated,prescription,fiveDayOrder=input.fiveDayOrder)
         val athlete=input.setup.reviewed
         if(!input.setup.mayReviewProgramCandidate || athlete==null) {
             issues+="Confirm your profile, schedule and actual gym first."

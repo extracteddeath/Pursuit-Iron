@@ -144,12 +144,12 @@ class NativeKotlinFirstProgramSeedFileStoreTest {
     @Test fun fixedOrderAndFinisherConsentSurviveColdReopenTogether() {
         val source=seed().copy(
             startingLoads=mapOf("db_bench" to BigDecimal("25"),"db_row" to BigDecimal("30")),
-            extraFocuses=emptyList(),fiveDayOrder=FirstProgramFiveDayOrder.PPLUL)
+            extraFocuses=emptyList(),fiveDayOrder=FiveDaySplitOrder.PPLUL)
         val orderedSeeds=listOf(
             source.copy(cycleId="fixed-no-finisher"),
             source.copy(cycleId="fixed-myo",includeMyoFinisher=true),
             source.copy(cycleId="fixed-drop",optionalFinisher=CustomAmplifierKind.DROP_SET,
-                fiveDayOrder=FirstProgramFiveDayOrder.ULPPL)
+                fiveDayOrder=FiveDaySplitOrder.ULPPL)
         )
         for(expected in orderedSeeds) {
             assertEquals(NativeFirstProgramSeedWrite.Committed,store().create("owner-1",expected))

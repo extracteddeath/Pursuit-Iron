@@ -17,7 +17,7 @@ internal fun nativePlanEnumLabel(value:Enum<*>) =
 
 internal fun nativePlanSplitLabel(split:CustomSplitIdentity):String = when(split) {
     is CustomSplitIdentity.Freeform -> split.label
-    is CustomSplitIdentity.Named -> nativePlanEnumLabel(split.split)
+    is CustomSplitIdentity.Named -> split.fiveDayOrder?.name ?: nativePlanEnumLabel(split.split)
 }
 
 /** Use the available pane width, with room for enlarged text in both panes. */

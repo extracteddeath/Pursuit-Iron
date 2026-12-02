@@ -78,6 +78,42 @@ class NativeKotlinFutureWeekDraftAcceptanceTest {
             s.copy(maximumAuthorizedIncrease=BigDecimal("5.0")),v))
     }
 
+    @Test fun selectedScopeRejectsDuplicateForeignAndDifferentWeekChoices() {
+        val owner=NativeKotlinSelectedWeekOptimizationAcceptance
+        val a=selection()
+        val b=a.copy(weekday=2,slotId="slot2")
+        assertTrue(owner.valid(listOf(a,b)))
+        assertTrue(owner.valid(listOf(a,a.copy(weekday=2))))
+        assertFalse(owner.valid(emptyList()))
+        assertFalse(owner.valid(listOf(a,a)))
+        assertFalse(owner.valid(listOf(a,b.copy(ownerKey="foreign"))))
+        assertFalse(owner.valid(listOf(a,b.copy(cycleId="foreign"))))
+        assertFalse(owner.valid(listOf(a,b.copy(absoluteWeek=4))))
+        assertFalse(owner.valid(List(13){a.copy(slotId="slot"+it)}))
+    }
+
+    @Test fun selectedConfirmationBindsEveryReviewAndCombinedPrescription() {
+        val owner=NativeKotlinSelectedWeekOptimizationAcceptance
+        val a=selection()
+        val b=a.copy(weekday=2,slotId="slot2")
+        val va=result()
+        val vb=result().let{it.copy(proposal=it.proposal.copy(changedSlotId="slot2"))}
+        val combined=cycle(11)
+        fun digest(selections:List<NativeFutureWeekDraftSelection> =listOf(a,b),
+            reviews:List<NativeFutureWeekProposalResult.Reviewed> =listOf(va,vb),
+            target:CustomTrainingCycle=combined)=owner.fingerprint(selections,reviews,target)
+        val original=digest()
+        assertEquals(64,original.length)
+        assertEquals(original,digest(listOf(b,a),listOf(vb,va)))
+        assertNotEquals(original,digest(listOf(a),listOf(va)))
+        assertNotEquals(original,digest(reviews=listOf(va,vb.copy(historyManifestRevision=18))))
+        assertNotEquals(original,digest(reviews=listOf(va,vb.copy(consentRevision=4))))
+        assertNotEquals(original,digest(reviews=listOf(va,vb.copy(permissionRevision=6))))
+        assertNotEquals(original,digest(reviews=listOf(va,vb.copy(machineRosterRevision=9))))
+        assertNotEquals(original,digest(target=cycle(12)))
+        assertNotEquals(original,digest(selections=listOf(a,b.copy(readiness=CoachReadiness.LOW))))
+    }
+
     @Test fun preparedOrIssuedWeekAndAnyUnfinishedSessionBlockSaving() {
         val p=NativeFutureWeekProposalInventoryPolicy
         assertFalse(p.blocks(emptyList(),"cycle1",3))

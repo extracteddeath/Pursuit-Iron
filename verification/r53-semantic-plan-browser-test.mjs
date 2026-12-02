@@ -605,8 +605,8 @@ try{
           assert.ok(density.title.bottom-density.row.top<=118,
             'Plan header has compact hierarchy without hiding title: '+JSON.stringify(density));
         }else if(tab==='progress'){
-          assert.ok(density.header&&density.header.height<=155&&density.tabs.length===6&&density.tabs.every(x=>x.height>=48), // B1091: Overview leads
-            'Progress title and six 48px tabs fit its header: '+JSON.stringify(density));
+          assert.ok(density.header&&density.header.height<=155&&density.tabs.length===5&&density.tabs.every(x=>x.height>=48), // B1091: Overview leads
+            'Progress title and five 48px tabs fit its header: '+JSON.stringify(density));
         }else if(tab==='settings'){
           // B1080: no section picker; the header is just the title row with Back and Search.
           assert.ok(density.header&&!density.jump&&!density.picker&&density.header.height<=96,

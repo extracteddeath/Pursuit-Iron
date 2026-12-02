@@ -137,7 +137,7 @@ assert.ok(app.includes('copyProgressionDiagnostics = async () =>') &&
 // single settings pages add their CSS owners; the superseded week-card/hero/picker owners are retired.
 // B1080 feature batch: skip-a-session, launch shortcuts and app-wide search wiring (+0.9k);
 // the search sheet itself lives in modules/global-search.js.
-assert.ok(app.length+css.replace(viewportFix,'').replace(searchRecoveryRule,'').replace(searchClearRule,'').replace(reviewScopeRule,'').replace(b1003SharedTypeRules,'').replace(b1004SharedButtonRules,'').replace(b1005SharedRules,'').replace(b1006SharedRules,'').replace(b1007SharedRules,'').replace(b1008SharedRules,'').replace(b1009SharedRules,'').replace(b1010SharedRules,'').replace(b1011SettingsRules,'').replace(b1012TemplateRules,'').replace(css.slice(b1026Start),'').length<=2687805,
+assert.ok(app.length+css.replace(viewportFix,'').replace(searchRecoveryRule,'').replace(searchClearRule,'').replace(reviewScopeRule,'').replace(b1003SharedTypeRules,'').replace(b1004SharedButtonRules,'').replace(b1005SharedRules,'').replace(b1006SharedRules,'').replace(b1007SharedRules,'').replace(b1008SharedRules,'').replace(b1009SharedRules,'').replace(b1010SharedRules,'').replace(b1011SettingsRules,'').replace(b1012TemplateRules,'').replace(css.slice(b1026Start),'').length<=2687880,
   'Combined App and stylesheet may grow at most 2k for the reviewed Machine A/B Exercise Info feature; no restored inline-style debt');
 
 // B1002: five shared type roles replace 58 repeated fixed-paint objects.

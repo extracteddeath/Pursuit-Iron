@@ -116,7 +116,7 @@ try{
   await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).history),historyBefore,'Profile browsing never changes training history');
   await page.click('.wpb-profile-strength-link');
-  await page.waitForFunction(()=>document.querySelector('.wpb-premium-tabs [aria-selected="true"]')?.textContent==='Score');
+  await page.waitForFunction(()=>document.querySelector('.wpb-premium-tabs [aria-selected="true"]')?.textContent==='Overview'); // B1091: Score sits under Overview
   await page.click('[data-tab="profile"]');await page.waitForSelector('.wpb-profile-strength-link');
 
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'compact Profile has no horizontal overflow');

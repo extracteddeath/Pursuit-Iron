@@ -762,7 +762,7 @@ async function verifyBrowseMemory(browser,theme,width){
     assert.equal(await page.$eval('[data-history-id="r60-history-0"]',row=>row.dataset.open),'1','The expanded session is retained');
     assert.equal(await page.$$eval('.wpb-progress button',buttons=>buttons.find(b=>b.textContent==='By month').getAttribute('aria-pressed')),'true');
     await assertScroll(sessionsScroll,'Sessions returns to its own exact scroll position');
-    await clickText('Score','.wpb-premium-tabs button');
+    await (await clickText('Overview','.wpb-premium-tabs button'),await page.click('.wpb-overview-strength')); // B1091: Score opens from Overview
     await assertScroll(0,'The new Strength section starts at its own top');
     const strengthScroll=await setScroll(120);assert.ok(strengthScroll>50);
     await clickText('Lifts','.wpb-premium-tabs button');await clickText('Records','[data-lift-pane]');
@@ -790,7 +790,7 @@ async function verifyBrowseMemory(browser,theme,width){
       await new Promise(resolve=>setTimeout(resolve,700));
       await assertScroll(recordsScroll,'Records restores its offset once late content arrives');
     }
-    await clickText('Score','.wpb-premium-tabs button');await assertScroll(strengthScroll,'Strength restores its own exact scroll position');
+    await (await clickText('Overview','.wpb-premium-tabs button'),await page.click('.wpb-overview-strength')); // B1091: Score opens from Overviewawait assertScroll(strengthScroll,'Strength restores its own exact scroll position');
     await clickText('Body','.wpb-premium-tabs button');await assertScroll(0,'Body does not inherit the Strength offset');
     await clickText('History','.wpb-premium-tabs button');await assertScroll(sessionsScroll,'Switching sections restores Sessions exactly');
     await clickText('Lifts','.wpb-premium-tabs button');

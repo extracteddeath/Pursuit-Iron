@@ -396,7 +396,7 @@ try{
               assert.ok(progress.firstSessionY<progress.calendarY,
                 'A logged workout appears before the training calendar on narrow and medium screens');
             }
-            await page.click('.wpb-progress .wpb-premium-tabs button:nth-child(6)'); // B1091: Body is sixth after Overview
+            await page.click('.wpb-progress .wpb-premium-tabs button:nth-child(5)'); // B1091: Body is fifth (Overview, History, Lifts, Volume, Body)
             await page.waitForSelector('.wpb-progress-panel');
             const body=await page.evaluate(()=>{
               const panel=document.querySelector('.wpb-progress-panel');

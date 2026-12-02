@@ -166,10 +166,10 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "af1a59d0362f9bf4ab19b208068faf60d5986806ebe7e6eecab0c8195a5fad1a",
+    "modules/App.js": "e308a0f94024b44f76cf65d780f7bc49e114a59ec6a7fe7ece89de0a372bf0c3",
     "index.html": "86a3a5a49a4c968544ea0b934effba0f2e4df4bf4f769c5845b872d4eee18ddd",
-    "sw.js": "a92d36d9d4ccce107c7ac052d711f1d8ef9a9e37ef7221fdb676dcad4c889509",
-    "BUILD_PROFILE.json": "5a26dba833f3a36076df8b14acd229e0959b6a22a16d9b07ce532162588fad90",
+    "sw.js": "eb6d22ed9115e7368cb325564f9e5586ae737cd9001c6bc6961ab2d19a68a23d",
+    "BUILD_PROFILE.json": "62c01c3b8482c0755ab2d367b839c21d0a55dc66d1f191387696fe9b08dc43d3",
     "CHANGELOG.md": "75012b230a233047a98726c41d85d8c3c8483f0cdc10fb4ce948b4d6dd5cd181",
     "app.css": "105818b6dd7b79cc5e762cd8a7c427db44c4bef4862dc9985eca7a40111a4f35",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
@@ -178,6 +178,6 @@
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1092-r9b3a0c768f19031b",
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1092-r855ab168a291eb52",
   "uiMilestone": "Build 1092 · One design: native screens, feature-map navigation, search and session skips"
 }

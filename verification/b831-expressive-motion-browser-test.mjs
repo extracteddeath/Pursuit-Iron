@@ -1422,7 +1422,7 @@ try {
         }));
         assert.ok(beforeTrack.fill.length > 3 && beforeTrack.fill !== 'transparent',
             'M3 track borrows the active Pursuit theme surface');
-        await page.click('.wpb-progress .wpb-premium-tabs>button:nth-child(4)');
+        await page.click('.wpb-progress .wpb-premium-tabs>button:nth-child(3)'); // B1091: Lifts is third
         await page.waitForFunction(() => {
             const group = document.querySelector('.wpb-progress .wpb-premium-tabs');
             const selected = group?.querySelector('[aria-selected="true"]');
@@ -1457,7 +1457,7 @@ try {
             await page.screenshot({ path: path.join(root, 'verification/b831-m3-selected-progress-phone.png') });
         // True tablist keyboard navigation (including screen-reader-friendly selection)
         // must update the panel and follow the very same animated track.
-        await page.focus('.wpb-progress .wpb-premium-tabs>button:nth-child(4)');
+        await page.focus('.wpb-progress .wpb-premium-tabs>button:nth-child(3)'); // B1091: Lifts is third
         await page.keyboard.press('ArrowRight');
         await page.waitForFunction(() => {
             const group = document.querySelector('.wpb-progress .wpb-premium-tabs');

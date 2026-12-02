@@ -64,7 +64,7 @@ try{
     // M292: exercise the actual Progress panes and native controls after the
     // fixed presentation migrates to CSS. Only explicit body logs may change data.
     const chooseTab=async label=>{
-      const index=['Overview','History','Strength','Lifts','Volume','Body'].indexOf(label)+1; // B1091: Overview leads
+      const index=['Overview','History','Lifts','Volume','Body'].indexOf(label)+1; // B1091: Overview leads; Score opens from it
       const button=await page.$('.wpb-premium-tabs button:nth-child('+index+')');
       await button.focus();await page.keyboard.press('Enter');
       assert.equal(await button.evaluate(b=>b.getAttribute('aria-selected')),'true','native keyboard selects '+label);
@@ -95,7 +95,7 @@ try{
       assert.ok(glanceGap>=8,'summary cards retain visible spacing');
       const tabLabels=await page.$$eval('.wpb-progress .wpb-premium-tabs>button',bs=>bs.map(b=>({overflow:b.scrollWidth>b.clientWidth+1,height:b.getBoundingClientRect().height,line:parseFloat(getComputedStyle(b).lineHeight)})));
       assert.ok(tabLabels.every(b=>!b.overflow&&b.height<Math.max(64,b.line*2)),'section labels retain a readable single line '+JSON.stringify(tabLabels));
-      await chooseTab('Strength');
+      await chooseTab('Overview');await page.click('.wpb-overview-strength'); // B1091: Score opens from Overview
       await page.waitForSelector('.wpb-strength-standards .wpb-profile-score-trend');
       const strength=await page.evaluate(()=>({
         overflow:document.documentElement.scrollWidth>innerWidth+1,
@@ -148,7 +148,7 @@ try{
     await page.click('[data-tab="profile"]');
     await page.waitForSelector('.wpb-profile-strength-link');await page.click('.wpb-profile-strength-link'); // B1030: one row to the Progress record
     await page.waitForSelector('.wpb-strength-standards');
-    assert.equal(await page.$eval('.wpb-progress .wpb-premium-tabs button[aria-selected="true"]',b=>b.textContent),'Score','Profile opens the direct Strength destination');
+    assert.equal(await page.$eval('.wpb-progress .wpb-premium-tabs button[aria-selected="true"]',b=>b.textContent),'Overview','Profile opens the direct Strength destination (under Overview)');
     await page.reload({waitUntil:'networkidle0'});await open();
     assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:chart-favorites-v1'))),['bb-bench','back-squat'],'order persists after reload');
     const after=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).history);

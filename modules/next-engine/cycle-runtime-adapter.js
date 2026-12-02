@@ -782,7 +782,7 @@ function finalizeStrengthContinuity(previous, program, legacyExercises, priorSna
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
             `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`,
             {previousSets,floor:strengthEntryMinimumSets(previousSets,request),week:cliff.week,weeklySets:actual.weeks.map(w=>w.weeklySets),
-                dose,days:view?.sessions.map(day=>({intent:day.intent,minutes:day.estimatedMinutes,maxMinutes:day.maxMinutes,
+                dose,regions:shellVolumeTargets(repaired,request).map(t=>({region:t.region,prior:before.regions[t.region],actual:view?.regions[t.region],mev:t.mev,mav:t.mav,mrv:t.mrv})),days:view?.sessions.map(day=>({intent:day.intent,minutes:day.estimatedMinutes,maxMinutes:day.maxMinutes,
                     rows:day.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role,cap:e.workingSetCap??null}))}))??[]});
     }
     return repaired;
@@ -1760,7 +1760,7 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
     if(!changes.length)return candidate;
     return {...current,nextEngine:{...current.nextEngine,executablePeakAccessoryConsolidation:changes}};
 }
-export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId,retainedExerciseKeys=[],equipment=null}){
+export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId,retainedExerciseKeys=[],equipment=null,includeReviewDiagnostics=false}){
     const phase=source?.nextEngine?.program?.phase;
     if(!source?.cycleId||source.nextEngine?.cycleTemplate?.preview!==true||
         previous?.cycleId!==source.cycleId||previous.cycleIndex!==source.cycleIndex-1||
@@ -1787,7 +1787,7 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
                 targetExercises:Math.max(d.targetExercises??0,original?.targetExercises??0)||undefined};
         })}};
     const spec={phase,weeks:Number(config.weeks??source.weeks)};
-    const context={source,previous,prior,snapshot,request,config,spec,savedSplit,legacyExercises,makeId,retainedExerciseKeys};
+    const context={source,previous,prior,snapshot,request,config,spec,savedSplit,legacyExercises,makeId,retainedExerciseKeys,includeReviewDiagnostics};
     // Fixed split is a constraint on the same phase generator and executable
     // quality evaluator used by fresh cycles. Authored-roster construction
     // remains a competing candidate until legacy parity is established.
@@ -1954,7 +1954,7 @@ function preservesFocusedForecastDose(candidate,reference,request,phase){
 
 function selectForecastCandidates(context,builds,evaluate) {
     const {request,makeId}=context;
-    const evaluated=[];
+    const evaluated=[], rejected=[];
     let firstError=null;
     for(const [index,build] of builds.entries()){
         try{
@@ -1962,6 +1962,7 @@ function selectForecastCandidates(context,builds,evaluate) {
         }catch(error){
             if(!(error instanceof NextShellAdapterError))throw error;
             firstError??=error;
+            if(context.includeReviewDiagnostics)rejected.push({index,code:error.code,message:error.message,detail:error.recovery??null});
         }
     }
     const priorityLifts=Object.entries(normalizeRequest(request).goal.liftPriorities)
@@ -1971,7 +1972,11 @@ function selectForecastCandidates(context,builds,evaluate) {
     const best=selectRealizedStrengthCandidate(eligible,reference,priorityLifts);
     if(!best)throw firstError??new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','No executable phase candidate satisfies the saved constraints.');
     const candidate={...best.candidate,id:makeId?makeId():`next-${Math.random().toString(36).slice(2,10)}`};
-    return {program:candidate,nextProgram:candidate.nextEngine.program,request:candidate.nextEngine.request};
+    return {program:candidate,nextProgram:candidate.nextEngine.program,request:candidate.nextEngine.request,
+        ...(context.includeReviewDiagnostics?{reviewDiagnostics:{selectedIndex:best.index,rejected,
+            candidates:evaluated.map(item=>({index:item.index,eligible:eligible.includes(item),realized:item.realized,
+                weeklySets:item.reviewedViews?.map(view=>totalSets(view)),
+                finalMuscleLedger:item.reviewedViews?.at(-1)?.muscleLedger??null}))}}:{})};
 }
 
 function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sourceDays,priorProgram=null,strictForecast=false){

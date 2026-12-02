@@ -160,7 +160,7 @@ internal class NativeKotlinFirstProgramController(
         val source=s.source ?:return
         if(s.busy || !s.productiveStrengthPreview || s.phase==TrainingPhase.HYPERTROPHY ||
             days !in 0..3 || (days>0 && (id !in s.enteredLoads ||
-                source.catalog.none{it.exerciseId==id && it.role==ComposerRole.PRIMARY && it.equipmentId!=null})))return
+                source.catalog.none{it.exerciseId==id && CoachGoalProgramPolicyDomain.eligibleExactStrengthPrimary(it,s.phase)})))return
         val targets=if(days==0)s.exactPrimaryDays-id else s.exactPrimaryDays+(id to days)
         if(targets==s.exactPrimaryDays)return
         current.value=s.copy(exactPrimaryDays=targets,preview=null,reviewedInput=null,
@@ -410,9 +410,9 @@ internal fun NativeFirstProgramCalibrationPanel(
         if(state.productiveStrengthPreview && state.phase!=TrainingPhase.HYPERTROPHY) {
             HorizontalDivider()
             Text("Strength-skill priorities",style=MaterialTheme.typography.titleMedium)
-            Text("Choose exact practice days for calibrated primary lifts. Leave a lift unselected if you do not want it required as a strength priority. Other calibrated exercises may still appear as support. With no exact choices, the adaptive policy is used.",style=MaterialTheme.typography.bodySmall)
+            Text("Choose exact practice days for calibrated primary lifts, including eligible incline bench variants. Leave a lift unselected if you do not want it required as a strength priority. Other calibrated exercises may still appear as support. With no exact choices, the adaptive policy is used.",style=MaterialTheme.typography.bodySmall)
             val primaryIds=(state.enteredLoads.keys.filter{id->
-                movementById[id]?.let{it.role==ComposerRole.PRIMARY && it.equipmentId!=null}==true
+                movementById[id]?.let{CoachGoalProgramPolicyDomain.eligibleExactStrengthPrimary(it,state.phase)}==true
             }+state.exactPrimaryDays.keys).distinct().sorted()
             if(primaryIds.isEmpty())Text("Calibrate your preferred primary lifts below to choose practice days.",style=MaterialTheme.typography.bodySmall)
             for(id in primaryIds) {

@@ -1874,7 +1874,10 @@ function selectStrengthForecast(context) {
     ],(transition,index)=>{
         const effectiveRequest=transition.request;
         let next=protectStrengthEntry(prior,transition.program,spec,effectiveRequest);
-        next=reviewRebuildableCycleBlock(next,effectiveRequest,prior,spec.weeks,snapshot);
+        // The roster-preserving retarget is an explicit peer candidate.
+        // Do not silently replace the authored/canonical candidate inside
+        // coverage repair before all lawful realized options can be ranked.
+        next=repairProductivePhaseCoverage(next,effectiveRequest,spec.weeks,prior,snapshot);
         checkRequestedPractice(next,spec,effectiveRequest);
         const candidate=materializeForecastCandidate(context,next,effectiveRequest,()=>`forecast-evaluation-${index}`);
         const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises,snapshot);
@@ -2296,11 +2299,16 @@ export function convertProgramToNextCycleForShell(options) {
                 // generated calendar; retain original topology/time constraints.
                 // All alternatives must pass the same executable finalist audit.
                 if(alternatives.length){
-                    const matched=retargetMatchedPhase(alternatives[0].next,previous,snapshot.sessions,request,candidateSpec.phase,candidateSpec.weeks);
-                    if(matched){
-                        const next=protectStrengthEntry(previous,matched,candidateSpec,request);
-                        checkRequestedPractice(next,candidateSpec,request);
-                        if(next.audit.result==='pass')alternatives.push({next,request,previous});
+                    try{
+                        const matched=retargetMatchedPhase(alternatives[0].next,previous,snapshot.sessions,request,candidateSpec.phase,candidateSpec.weeks);
+                        if(matched){
+                            const next=protectStrengthEntry(previous,matched,candidateSpec,request);
+                            checkRequestedPractice(next,candidateSpec,request);
+                            if(next.audit.result==='pass')alternatives.push({next,request,previous});
+                        }
+                    }catch(error){
+                        if(!(error instanceof NextShellAdapterError))throw error;
+                        firstError??=error;
                     }
                 }
                 if(!alternatives.length)throw firstError??new NextShellAdapterError('NEXT_CYCLE_BLOCK_REJECTED','No legal strength transition for the retained cycle split.');

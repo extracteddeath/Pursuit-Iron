@@ -183,6 +183,15 @@ try{
   for(const index of [1,2,0]){
     await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',(ns,index)=>ns[index].click(),index);
     await page.waitForFunction(index=>document.querySelectorAll('.wpb-plan-block-nav .wpb-plan-block-choice')[index]?.getAttribute('aria-pressed')==='true',{},index);
+    assert.equal(Boolean(await page.$('.wpb-plan-open-program')),index===0,
+      'Only the active block exposes the Plan edit-program action');
+    assert.equal(Boolean(await page.$('.wpb-plan-preview-notice')),index!==0,
+      'Browsing future blocks remains explicitly read-only');
+    const browsed=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+    assert.equal(browsed.pinnedId,saved[0].id);
+    assert.equal(browsed.cycles[0].activeBlock,0);
+    assert.deepEqual(browsed.saved,saved,'Block switching does not rewrite prescriptions');
+    assert.deepEqual(browsed.history,[]);
   }
   // B1029: cycles are managed with programs in Plan.
   await page.click('.wpb-tabbar [data-tab="home"]');await page.waitForSelector('.wpb-home');

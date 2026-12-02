@@ -1335,7 +1335,7 @@ export function forecastPeakCoverageDeficit(snapshot,sessions,request){
         return n+(s.maxMinutes>=60&&old>=5?Math.max(0,4-count(s)):0);
     },0);
 }
-function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false){
+function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false,authoredRequest=request){
     const peak=spec.phase==='peak';
     const normalized=normalizeRequest(request),context=createEngineContext(normalized);
     const policy={...phasePolicyFor(spec.phase),blockWeeks:spec.weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
@@ -1345,7 +1345,7 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         const count=s=>new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
         const weekly=Math.max(0,Math.ceil(sourceSnapshot.sessions.reduce((n,s)=>n+count(s),0)/2)-p.sessions.reduce((n,s)=>n+count(s),0));
         const days=p.sessions.reduce((n,s,i)=>{
-            const before=prior.sessions[i];
+            const before=matchingForecastDay(sourceSnapshot.sessions,p.sessions,i);
             return n+(before?.intent===s.intent&&count(before)>=6?Math.max(0,Math.ceil(count(before)/2)-count(s)):0);
         },0);
         return weekly+days;
@@ -1360,8 +1360,12 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         return s.sessions.reduce((total, day, index) => {
             const previous = matchingForecastDay(sourceSnapshot.sessions, s.sessions, index);
             const limit = normalized.schedule.days.find(row => row.day === day.day);
-            if (!previous || !limit || limit.minMinutes < 60) return total;
-            const target = Math.min(previous.exercises.length, limit.targetExercises ?? 0);
+            if (!previous || !limit || requestedSoftMinimumForDay(normalized,authoredRequest,day.day) < 60) return total;
+            // A capacity fallback must not become a new exercise-coverage preference.
+            // Restore the authored soft hint only with the same hard time limit.
+            const authored=authoredRequest.schedule?.days?.find(row=>row.day===day.day);
+            const originalTarget=authored?.maxMinutes===limit.maxMinutes ? authored.targetExercises??0 : 0;
+            const target = Math.min(previous.exercises.length, Math.max(limit.targetExercises??0,originalTarget));
             return total + Math.max(0, target - day.exercises.length);
         }, 0);
     };
@@ -1372,9 +1376,9 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         const baseDeficit=scoreDeficit(current),recovery=assessWeeklyRecovery(current.sessions,normalized);
         let best=null;
         for(const [i,session] of current.sessions.entries()){
-            const sameIntent=prior.sessions.filter(s=>s.intent===session.intent);
-            const ordinal=current.sessions.slice(0,i).filter(s=>s.intent===session.intent).length;
-            const previous=(strictForecast||peak)?matchingForecastDay(sourceSnapshot.sessions,current.sessions,i):sameIntent[ordinal];
+            // All roster repair paths must use the reviewed executable exit,
+            // not the engine-base exercise list that may predate retention edits.
+            const previous=matchingForecastDay(sourceSnapshot.sessions,current.sessions,i);
             if(!previous)continue;
             for(const old of previous.exercises){
                 const def=context.exerciseMap.get(old.exerciseId);
@@ -1987,7 +1991,7 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
     // candidate must satisfy the full audit, equipment and recovery rules.
     const coveragePrior = priorProgram ?? (sourceSnapshot?.sessions.some(day=>day.intent) ? sourceSnapshot : null);
     if(coveragePrior&&attempt.result.program.audit?.result==='pass'){
-        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,coveragePrior,sourceSnapshot,sourceDays,strictForecast);
+        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,coveragePrior,sourceSnapshot,sourceDays,strictForecast,sourcedRequest);
         attempt={...attempt,result:{...attempt.result,program:repaired}};
     }
     checkRequestedPractice(attempt.result.program, spec, attempt.request);

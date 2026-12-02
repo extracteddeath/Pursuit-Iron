@@ -334,6 +334,8 @@ console.log('PASS future forecast owner fence and stale/issued refusal');
         assert.equal(repaired.retainedSavedDose,true);
         assert.equal(repaired.staged.id,source.id);
         assert.equal(repaired.staged.config.split,split);
+        assert.equal(repaired.prescriptionChanged,false,'Preserving an identical prescription is not a programming improvement');
+        assert.equal(repaired.outcome,'unchanged','Same-version dose-only rejection should remain a no-op');
         for(const week of repaired.refresh.weeks){
             assert.equal(week.after.sets,week.before.sets,split+' retained weekly dose');
             assert.deepEqual(week.after.regions,week.before.regions,split+' retained regional dose');
@@ -1838,6 +1840,8 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.deepEqual(retained.refresh.retainedExerciseKeys,[keepKey]);
     assert.ok(retained.refresh.weeks.every(w=>w.after.sessions.some(d=>d.exercises.some(e=>e.shellDayId===edit.changedDay.id&&e.legacyId===edit.newId))));
     assert.throws(()=>reviewCompatibleProgramOptimization({source:active,candidate:replacement,firstWeek:1,issuance,history:[],legacyExercises:EXERCISES,retainedExerciseKeys:['unknown']}),/selected exercise no longer belongs/);
+    assert.equal(reviewed.prescriptionChanged,true);
+    assert.equal(reviewed.outcome,'prescription_changed');
     assert.equal(reviewed.staged.id,active.id);
     assert.equal(reviewed.staged.cycleId,active.cycleId);
     assert.deepEqual(reviewed.staged.nextEngine.cycleTemplate,active.nextEngine.cycleTemplate);

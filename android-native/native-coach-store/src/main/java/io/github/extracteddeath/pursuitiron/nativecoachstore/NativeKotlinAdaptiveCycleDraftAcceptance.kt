@@ -360,7 +360,8 @@ data class NativeWholeCycleOptimizationSelection(
     val ownerKey:String,
     val cycleId:String,
     val expectedRevision:Long,
-    val replacements:List<CustomTrainingBlock>
+    val replacements:List<CustomTrainingBlock>,
+    val includeRemainingWeeks:Boolean=false
 )
 
 sealed interface NativeWholeCycleOptimizationPreview {
@@ -472,20 +473,23 @@ class NativeKotlinWholeCycleOptimizationAcceptance(
             })return reject(NativeAdaptiveCycleDraftRefusal.PERMISSION_REQUIRED)
         val candidate=ReviewedWholeCycleOptimizationDomain.review(original,s.replacements,
             gym.setup,gym.catalog,approved.inputs,
-            CustomCycleCoachPermissions(adaptSetCount=true),boundary)
+            CustomCycleCoachPermissions(adaptSetCount=true,
+                adaptWeekOverrides=CustomCycleChangeKind.WEEK_OVERRIDES in grant.allowedKinds),
+            boundary,s.includeRemainingWeeks)
             ?:return reject(NativeAdaptiveCycleDraftRefusal.COACH_REVIEW_UNRESOLVED)
         val scope=listOf("native-whole-cycle-volume-v1",s.ownerKey,s.cycleId,
             NativeCustomCycleSignoffFingerprint.calculate(original,gym,approved.inputs),
             NativeCustomCycleSignoffFingerprint.calculate(candidate,gym,approved.inputs),
             approved.receipt.recordRevision.toString(),grant.revision.toString(),
             assistance.revision.toString(),timeline.manifestRevision.toString(),
-            boundary.toString()).joinToString("\u0000")
+            boundary.toString(),s.includeRemainingWeeks.toString()).joinToString("\u0000")
         val fingerprint=MessageDigest.getInstance("SHA-256").digest(scope.toByteArray(Charsets.UTF_8))
             .joinToString(""){"%02x".format(it.toInt() and 255)}
         if(identity.signedInIdentity()!=owner)return reject(NativeAdaptiveCycleDraftRefusal.NOT_AUTHORIZED)
         return NativeWholeCycleOptimizationPreview.Ready(fingerprint,candidate,boundary,
             Collections.unmodifiableList(original.blocks.filter{old->
-                candidate.blocks.single{it.blockId==old.blockId}!=old
+                candidate.blocks.single{it.blockId==old.blockId}!=old ||
+                    candidate.weekOverrides[old.blockId]!=original.weekOverrides[old.blockId]
             }.map{it.blockId}))
     }
 

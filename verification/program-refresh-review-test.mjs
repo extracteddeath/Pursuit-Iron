@@ -292,6 +292,36 @@ console.log('PASS future forecast owner fence and stale/issued refusal');
     assert.equal(hypertrophyOptimizationContinuityReason(savedDose,savedDose),'');
     assert.equal(hypertrophyOptimizationContinuityReason(savedDose,{sets:120,regions:{...savedDose.regions,lats:11}}),'');
 
+
+    // Inject the reported contraction into actual executable five-day programs.
+    // This isolates the review regression from seed-dependent generation quality.
+    const {reviewCompatibleProgramOptimization}=await import('../modules/next-engine/program-refresh-review.js');
+    for(const split of ['pplul','ulppl']){
+        const cfg={...config,name:'Protected '+split,goal:'hypertrophy',experience:'advanced',
+            split,days:5,weeks:3,deload:false};
+        const source=generateNextProgramForShell({config:cfg,legacyExercises:EXERCISES,
+            seed:265265,makeId:ids('dose-source-'+split)}).program;
+        assert.equal(source.config.split,split);
+        assert.equal(source.days.length,5);
+        const before=JSON.stringify(source);
+        const contracted={...structuredClone(source),id:'dose-collapsed-'+split};
+        for(const weekly of Object.values(contracted.nextWeekPrescriptions))
+            for(const cell of Object.values(weekly))if(cell&&Number(cell.sets)>1)cell.sets=1;
+        const input={source,candidate:contracted,firstWeek:1,history:[],
+            issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises:EXERCISES};
+        const collapsed=compareProgramRefresh({source,candidate:contracted,sourceWeek:1,legacyExercises:EXERCISES});
+        assert.ok(collapsed.after.sets<collapsed.before.sets*.85,split+' injected executable contraction');
+        assert.throws(()=>reviewRemainingProgramRefresh(input),/excessively contracts established/);
+        const repaired=reviewCompatibleProgramOptimization(input);
+        assert.equal(repaired.layoutConstrained,true);
+        assert.equal(repaired.staged.id,source.id);
+        assert.equal(repaired.staged.config.split,split);
+        for(const week of repaired.refresh.weeks){
+            assert.equal(week.after.sets,week.before.sets,split+' retained weekly dose');
+            assert.deepEqual(week.after.regions,week.before.regions,split+' retained regional dose');
+        }
+        assert.equal(JSON.stringify(source),before);
+    }
     console.log('PASS same-phase strength/peak forecast contraction guard');
 }
 

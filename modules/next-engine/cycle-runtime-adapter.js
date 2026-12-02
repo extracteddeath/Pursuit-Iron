@@ -81,6 +81,9 @@ function retargetStatic(previous, request, target, blockWeeks = 6, forecastPeak=
             // entry cap, complete audit and recovery-limited policy
             // remain authoritative.
             const retainedRatio = forecastPeak && target==='peak' && !strength &&
+                // Long-session continuity does not replace the established
+                // compact-session peak dose. Keep its original taper ratio.
+                normalized.schedule.days.every(d=>d.maxMinutes>=90) &&
                 normalized.preferences.volumeApproach!=='minimalist' &&
                 (normalized.preferences.responseCapacityScale??1)>=.9 &&
                 Object.keys(def.muscles).every(m=>(normalized.preferences.athleteResponse?.muscles?.[m]?.doseScale??1)>=1)

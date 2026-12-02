@@ -62,6 +62,8 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
         return n+weight(p)*(Math.max(0,p.target-actual.fractionalSets)+2*Math.max(0,p.directTarget-actual.directSets));
     },0)+plan.targets.reduce((n,t)=>n+weight(t)*(Math.max(0,plan.continuityRegionTargets[t.region]-view.regions[t.region])),0);
     const fits=sessions=>sessions.every(s=>s.estimatedMinutes<=s.maxMinutes+EPS);
+    const productiveCurve=options.curve==='productive_continuity'&&request.preferences.volumeApproach!=='minimalist'&&
+        (request.preferences.responseCapacityScale??1)>=.9;
     const result=[];
     for(let week=1;week<=weeks;week++){
         const projected=program.sessions.map(s=>prescriptionForSimulationWeek(s,program.phase,week,weeks,{
@@ -73,7 +75,8 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
         // curve already supports them. One-set baseline rows remain a legal
         // seed, not a blanket requirement to inflate all accessory work.
         const initial=projected.map(s=>{
-            const exercises=s.exercises.map(e=>accessory(e)?{...e,sets:Math.min(e.sets,2)}:{...e});
+            const exercises=s.exercises.map(e=>accessory(e)&&(!productiveCurve||!map.get(e.exerciseId)?.flags.barbell)
+                ?{...e,sets:Math.min(e.sets,2)}:{...e});
             return {...s,exercises,estimatedMinutes:estimateSessionMinutes(exercises)};
         });
         let current=snapshot(initial);
@@ -84,14 +87,24 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
         // continuity floor is distinct from an optional carryover preference.
         // Never add filler to reach a number; every selected set must earn
         // useful marginal benefit under the same dose and clock constraints.
-        const plannedSets=Math.max(plan.floor,reference.sets);
+        // Experimental alternative to inheriting the accessory taper twice:
+        // base programming already applies the strength phase volume policy.
+        // Permit productive awards toward the existing predecessor carryover
+        // preference, never beyond actual dose/time/recovery constraints.
+        const plannedSets=Math.max(plan.floor,reference.sets,productiveCurve?plan.carryoverTarget:0);
         const slots=initial.flatMap((s,di)=>s.exercises.map((e,ei)=>({di,ei,def:map.get(e.exerciseId)})))
             .filter(({di,ei,def})=>def&&accessory(initial[di].exercises[ei])&&!def.flags.barbell);
         const caps=slots.map(({di,ei})=>{
-            const e=projected[di].exercises[ei];
+            const e=projected[di].exercises[ei],base=program.sessions[di].exercises[ei];
+            const def=map.get(e.exerciseId);
+            const productive=productiveCurve&&targets.some(p=>p.priority!=='maintenance'&&p.preferred>0&&
+                (def.muscles[p.muscle]?.credit??0)>=1&&
+                (request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1);
+            // Retain up to the originally selected base dose, not a new
+            // arbitrary set limit above the roster's generated prescription.
             return Math.max(initial[di].exercises[ei].sets,
                 Math.min(request.preferences.volumeApproach==='minimalist'?3:5,e.workingSetCap??5,
-                    Math.max(e.sets,2)));
+                    Math.max(e.sets,2,productive?base.sets:0)));
         });
         const maxAwards=slots.reduce((n,{di,ei},i)=>n+Math.max(0,caps[i]-initial[di].exercises[ei].sets),0);
         let trials=0,awards=0;
@@ -118,7 +131,14 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
                     Math.min(next.muscleLedger[p.muscle].fractionalSets,p.preferred)-
                     Math.min(current.muscleLedger[p.muscle].fractionalSets,p.preferred)),0);
                 if(benefit<=EPS&&ordinary<=EPS){rejected.noBenefit++;continue;}
-                const score=benefit*100+ordinary+(e.sets===1?.1:0)-
+                // Give an independently useful second direct set first
+                // consideration on a focused muscle rather than creating a
+                // collection of one-set visits while another row grows.
+                const productiveSecond=productiveCurve&&e.sets===1&&targets.some(p=>
+                    ['high','primary','specialization'].includes(p.priority)&&
+                    (def.muscles[p.muscle]?.credit??0)>=1&&
+                    current.muscleLedger[p.muscle].directSets+EPS<Math.max(p.directTarget,p.directPreferred));
+                const score=benefit*100+ordinary+(e.sets===1?.1:0)+(productiveSecond?50:0)-
                     Math.max(0,changed.estimatedMinutes-s.estimatedMinutes)*.001;
                 if(!best||score>best.score+EPS)best={next,score};
             }
@@ -139,7 +159,9 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
             floorGap,focusLoss:loss(current),referenceLoss:loss(reference),audit:audited.result,
             findings:audited.findings.filter(f=>['major','critical'].includes(f.severity)),
             recoveryCollisions:recovery.hardCollisions,originalRecoveryCollisions:originalRecovery.hardCollisions,
+            singles:current.sessions.flatMap(s=>s.exercises).filter(e=>accessory(e)&&e.sets===1).length,
             trials,awards,rejected,valid});
     }
-    return {status:result.every(w=>w.valid)?'pass':'infeasible_shadow',weeks:result};
+    return {status:result.every(w=>w.valid)?'pass':'infeasible_shadow',
+        curve:productiveCurve?'productive_continuity':'reference_bounded',weeks:result};
 }

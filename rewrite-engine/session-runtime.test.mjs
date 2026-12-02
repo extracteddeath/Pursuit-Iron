@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout} from './session-runtime.mjs';
 import {reviewProgression} from './double-progression.mjs';
 const identity=slotId=>({slotId,exerciseId:slotId==='a'?'db_curl':'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:slotId==='a'?'db-a':'cable-a',attachmentId:'none'});
@@ -60,7 +60,8 @@ test('finish publishes only actual working rows, preserves skipped positions and
     const finish=event(s,'finish');s=reduceWorkout(s,finish).state;
     const result=workoutReceipts(s);
     assert.equal(result.status,'receipts_ready');
-    assert.equal(result.receipts.length,1);
+    assert.equal(result.receipts.length,2);
+    assert.ok(result.receipts[1].sets.every(x=>x.status==='skipped'));
     const r=result.receipts[0];
     assert.equal(r.plannedWorkingSets,3);
     assert.deepEqual(r.sets.map(x=>[x.position,x.status]),[[1,'performed'],[2,'skipped'],[3,'performed']]);
@@ -72,4 +73,28 @@ test('finish publishes only actual working rows, preserves skipped positions and
         asOf:s.finishedAt,history:[r],loadingMode:'external_load',inventory:{kind:'exact',unit:'lb',loads:[30,35,40]}});
     assert.equal(review.reason,'HOLD_INCOMPLETE_EXPOSURE');
     assert.ok(review.targets.every(t=>t.load===35));
+});
+
+test('restoration replays authoritative events instead of trusting persisted derived state',()=>{
+    let s=start();
+    s=apply(s,'complete',{rowId:s.rows[1].id,actual:actual()});
+    const corrupted=structuredClone(s);
+    corrupted.rows[1].actual.load=500;
+    corrupted.timer.deadline=99999999;
+    assert.deepEqual(restoreWorkout(corrupted).state,s);
+    corrupted.events[0].expectedRevision=5;
+    assert.equal(restoreWorkout(corrupted).reason,'RESTORED_EVENT_REPLAY_FAILED');
+});
+test('fully skipped slot remains latest exposure rather than granting progression from old history',()=>{
+    let s=start();
+    s=apply(s,'complete',{rowId:s.rows[1].id,actual:actual()});
+    for(const i of [0,2,3,4,5])s=apply(s,'skip',{rowId:s.rows[i].id});
+    s=apply(s,'finish');
+    const latest=workoutReceipts(s).receipts.find(r=>r.identity.slotId==='b');
+    const old={...structuredClone(latest),completedAt:1000,receiptId:'old',
+        sets:[1,2].map(position=>({position,status:'performed',load:35,reps:12,rir:2}))};
+    const review=reviewProgression({identity:identity('b'),prescription:{sets:2,reps:[8,12],rir:2,method:'double'},
+        asOf:s.finishedAt,history:[old,latest],loadingMode:'external_load',
+        inventory:{kind:'exact',unit:'lb',loads:[30,35,40]}});
+    assert.equal(review.reason,'NO_PERFORMED_WORK');
 });

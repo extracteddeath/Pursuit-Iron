@@ -22,6 +22,7 @@ import { getNextShellCell, hasExplicitWeekRoster } from './shell-projection.js';
 import { shellVolumeTargets } from './volume-repair.js';
 import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
 import { firstPassingCapacityProgram } from './capacity-generation.js';
+import { requestedSoftMinimumForDay } from './capacity-policy.js';
 import { makePlanned } from './realizer-prescriptions.js';
 import { avoidableExerciseOverlap } from './exercise-economy.js';
 import { assessWeeklyRecovery } from './weekly-recovery.js';
@@ -1697,7 +1698,8 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         preferredExercises:[...new Set([...(requested.preferences?.preferredExercises??[]),...snapshot.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))])]},
         schedule:{...requested.schedule,days:requested.schedule.days.map(d=>{
             const original=authored.schedule.days.find(a=>a.day===d.day);
-            return {...d,targetExercises:Math.max(d.targetExercises??0,original?.targetExercises??0)||undefined};
+            return {...d,minMinutes:requestedSoftMinimumForDay(requested,authored,d.day),
+                targetExercises:Math.max(d.targetExercises??0,original?.targetExercises??0)||undefined};
         })}};
     const spec={phase,weeks:Number(config.weeks??source.weeks)};
     let program,effectiveRequest=request;

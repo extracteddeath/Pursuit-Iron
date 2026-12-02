@@ -6626,12 +6626,15 @@ background:var(--pi-color-card)!important;
 .wpb-plan-phase-guidance{display:flex;align-items:flex-start;gap:10px;margin:0 0 12px;padding:12px 14px;}
 .wpb-plan-phase-guidance p{margin:4px 0 0;line-height:1.45;color:var(--wpb-theme-muted);}
 .wpb-cycle-compare-action{margin-top:8px;}
-.wpb-cycle-comparison{margin-top:8px;}
-.wpb-cycle-comparison-scroll{overflow:auto;max-block-size:26rem;}
+.wpb-cycle-comparison{margin-top:8px;min-inline-size:0;max-inline-size:100%;}
+.wpb-cycle-comparison-scroll{overflow:auto;max-block-size:26rem;max-inline-size:100%;overscroll-behavior-inline:contain;}
 .wpb-cycle-comparison table{width:100%;border-collapse:collapse;text-align:left;font-size:.875rem;}
 .wpb-cycle-comparison thead{position:sticky;top:0;background:var(--pi-color-card);}
 .wpb-cycle-comparison th,.wpb-cycle-comparison td{padding:8px;border-bottom:1px solid var(--wpb-theme-border);overflow-wrap:anywhere;}
-.wpb-cycle-comparison th small{display:block;color:var(--wpb-theme-muted);font-weight:400;}
+/* Keep complete phase labels and week numbers on one line; the bounded comparison region scrolls horizontally on compact screens. */
+.wpb-cycle-comparison thead th:not(:first-child),.wpb-cycle-comparison td{white-space:nowrap;overflow-wrap:normal;word-break:normal;}
+.wpb-cycle-comparison th:first-child{min-inline-size:8rem;}
+.wpb-cycle-comparison th small{display:block;color:var(--wpb-theme-muted);font-weight:400;white-space:nowrap;}
 .wpb-cycle-comparison td{font-variant-numeric:tabular-nums;}
 .wpb-cycle-refresh-review-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px;}
 #root .wpb .wpb-plan .wpb-plan-week-picker .wpb-plan-week-chip{min-width:60px;min-height:56px;padding:6px 12px;border-radius:20px;justify-content:center;align-items:center;text-align:center;}

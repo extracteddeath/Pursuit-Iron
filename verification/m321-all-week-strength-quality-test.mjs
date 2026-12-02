@@ -65,8 +65,20 @@ assert.equal(strengthEntryMinimumSets(112),56,
     'A verified 112-set source may enter a capacity-limited 56-set strength week');
 const longStrength = { schedule: { days: Array.from({length:5},()=>({maxMinutes:90})) },
     preferences: { volumeApproach:'balanced' } };
-assert.equal(findStrengthVolumeCliff(152,[{week:1,weeklySets:86},{week:2,weeklySets:72}],longStrength)?.week,2);
-assert.equal(findStrengthVolumeCliff(152,[{week:1,weeklySets:86},{week:2,weeklySets:84}],longStrength),null);
+assert.equal(findStrengthVolumeCliff(152,[{week:1,weeklySets:92},{week:2,weeklySets:72}],longStrength)?.week,2);
+assert.equal(findStrengthVolumeCliff(152,[{week:1,weeklySets:92},{week:2,weeklySets:92}],longStrength),null);
+// Reported 151 -> 72 case, when 151 is the verified preceding work week.
+assert.equal(strengthEntryMinimumSets(151,longStrength),91);
+assert.equal(findStrengthVolumeCliff(151,[{week:1,weeklySets:72}],longStrength)?.week,1);
+const {requestedSoftMinimumForDay}=await import('../modules/next-engine/capacity-policy.js');
+const capacity=days=>({schedule:{days}});
+const effective=capacity([{day:'monday',minMinutes:40,maxMinutes:90}]);
+const original=capacity([{day:'monday',minMinutes:60,maxMinutes:90}]);
+assert.equal(requestedSoftMinimumForDay(effective,original,'monday'),60);
+assert.equal(requestedSoftMinimumForDay(effective,capacity([{day:'tuesday',minMinutes:60,maxMinutes:90}]),'monday'),60);
+assert.equal(requestedSoftMinimumForDay(effective,capacity([{day:'monday',minMinutes:90,maxMinutes:120}]),'monday'),40);
+assert.equal(requestedSoftMinimumForDay(effective,capacity([{day:'monday',minMinutes:120,maxMinutes:90}]),'monday'),40);
+assert.equal(requestedSoftMinimumForDay(effective,null,'monday'),40);
 assert.equal(strengthEntryMinimumSets(152,{...longStrength,preferences:{volumeApproach:'minimalist'}}),76);
 assert.equal(findStrengthVolumeCliff(82,[{week:2,weeklySets:48}]),null);
 assert.equal(strengthEntryMinimumSets(15),0,'Small sessions skip aggregate floor');

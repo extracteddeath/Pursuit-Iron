@@ -19,6 +19,7 @@ import { avoidableExerciseOverlap } from './exercise-economy.js';
 import { INTENT_MUSCLES } from './topology.js';
 import { makePlanned } from './realizer-prescriptions.js';
 import { primaryMuscle, floorSpilloverAllowed } from './realizer-ranking.js';
+import { requestedSoftMinimumForDay } from './capacity-policy.js';
 
 const EPS = .001;
 const STRENGTH = new Set(['primary_strength', 'secondary_strength', 'strength_support']);
@@ -839,7 +840,7 @@ export function strengthEntryMinimumSets(previousSets, request = null) {
         request.schedule.days.every(day => day.maxMinutes >= 60) &&
         request.preferences?.volumeApproach !== 'minimalist' &&
         (request.preferences?.responseCapacityScale ?? 1) >= .9)
-        return Math.ceil(previousSets * (request.schedule.days.every(day => day.maxMinutes >= 120) ? .60 : .55));
+        return Math.ceil(previousSets * (request.schedule.days.every(day => day.maxMinutes >= 90) ? .60 : .55));
     // Monotone envelope of the prior thresholds. This is a review floor,
     // not authority to add nonproductive sets or override recovery/time caps.
     return previousSets < 68 ? Math.ceil(previousSets * .7)
@@ -862,6 +863,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         && (context.request.preferences.responseCapacityScale ?? 1) >= .9
         ? Math.max(floor, Math.ceil(previousSets * .7)) : floor;
     const targets = shellVolumeTargets(program, context.request);
+    const wantedMinutes = day => requestedSoftMinimumForDay(context.request, program.nextEngine.baseRequest, day);
     // Legacy authored exits supply the real roster and regional ledger, but
     // may predate internal muscle snapshots. Derive missing evidence from
     // that same roster rather than treating prior productive dose as zero.
@@ -888,7 +890,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         for (let step=0; step<stepLimit; step++) {
             const belowFloor = count(before)<floor;
             const underTime = new Set(before.sessions.filter(s =>
-                s.estimatedMinutes < (context.request.schedule.days.find(d => d.day === s.day)?.minMinutes ?? 0)
+                s.estimatedMinutes < wantedMinutes(s.day)
             ).map(s => s.shellDayId));
             const restoreCarryover = count(before)<carryoverTarget && underTime.size>0;
             const regionShortfall = targets.some(t => before.regions[t.region]+EPS<continuityRegionTargets[t.region]);
@@ -936,7 +938,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 if(e.role!=='hypertrophy_isolation'||e.advancedTechnique)return false;
                 const session=before.sessions.find(s=>s.exercises.includes(e));
                 if(!session||!underTime.has(session.shellDayId))return false;
-                if((context.request.schedule.days.find(d=>d.day===session.day)?.minMinutes??0)<60)return false;
+                if(wantedMinutes(session.day)<60)return false;
                 const def=context.exerciseMap.get(e.exerciseId);
                 if(!def||def.flags.barbell||def.fatigue.systemic>2||def.fatigue.axial>1||
                     !directNeeds.some(p=>(def.muscles[p.muscle]?.credit??0)>=1))return false;
@@ -1090,12 +1092,18 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
             // A weekly direct target can be satisfied by an uneven 5+1
             // distribution. Treat the single-set slot as a separate quality
             // problem, not as evidence that the whole muscle needs more sets.
+            const wantedMinutes=day=>requestedSoftMinimumForDay(request,program.nextEngine.baseRequest,day);
+            const directTargetsFor=x=>prescriptions.filter(p=>p.priority!=='maintenance'&&p.preferred>0&&
+                (x.def.muscles[p.muscle]?.credit??0)>=1&&
+                (request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1);
             const directSlot=x=>x.e.role==='hypertrophy_isolation'&&!x.def.flags.barbell&&
                 x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1&&
-                (request.schedule.days.find(d=>d.day===x.s.day)?.minMinutes??0)>=40&&
-                prescriptions.some(p=>(p.muscle==='triceps'||focusedDirectWorkPolicyApplies(request,phase,p.muscle))&&
-                    p.priority!=='maintenance'&&(x.def.muscles[p.muscle]?.credit??0)>=1&&
-                    (request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1);
+                wantedMinutes(x.s.day)>=40&&directTargetsFor(x).length>0;
+            // Other productive direct isolation work deserves the same chance
+            // to pair, but only a real deficit or dose-neutral trade justifies
+            // an ordinary nonfocused second set.
+            const structuralDirect=x=>directSlot(x)&&directTargetsFor(x).some(p=>
+                p.muscle==='triceps'||focusedDirectWorkPolicyApplies(request,phase,p.muscle));
             const receivers=rows.filter(x=>x.e.sets===1&&repairSetCap(request,x.e)>=2&&(!strengthDirectOnly||directSlot(x)));
             const donors=rows.filter(x=>x.e.sets>=3);
             if(!receivers.length)break;
@@ -1106,14 +1114,15 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                     (before.muscleLedger[p.muscle].fractionalSets+EPS<p.preferred||before.muscleLedger[p.muscle].directSets+EPS<p.directPreferred));
                 const directNeeds=focusedDirect(r);
                 const directPair=directNeeds.length>0;
-                const structuralPair=strengthDirectOnly&&directSlot(r);
+                const structuralPair=strengthDirectOnly&&structuralDirect(r);
                 const canAdd=accumulation&&(deficit||directPair||structuralPair)&&!r.def.flags.barbell&&r.def.fatigue.systemic<=2&&r.def.fatigue.axial<=1&&
                     r.s.estimatedMinutes+8<=r.s.maxMinutes&&
                     // Shorter or capacity-relaxed strength days may trade sets,
                     // but do not gain sets under the structural pairing policy.
-                    (!structuralPair||((request.schedule.days.find(d=>d.day===r.s.day)?.minMinutes??0)>=60&&
-                        r.s.estimatedMinutes<(request.schedule.days.find(d=>d.day===r.s.day)?.minMinutes??0)))&&
-                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true||directPair||structuralPair);
+                    (!structuralPair||(wantedMinutes(r.s.day)>=60&&
+                        r.s.estimatedMinutes<wantedMinutes(r.s.day)))&&
+                    (week<workWeeks(program)||program.nextEngine.scheduledRecoveryDose===true||directPair||structuralPair||
+                        (strengthDirectOnly&&directSlot(r)&&deficit));
                 // Prefer the same muscle, then compatible work in the same session.
                 const options=[...donors.filter(d=>primaryMuscle(d.def)===primaryMuscle(r.def)||(!strengthDirectOnly&&d.s.shellDayId===r.s.shellDayId)),
                     ...(canAdd?[null]:[])];

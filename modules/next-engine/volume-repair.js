@@ -104,7 +104,6 @@ export function captureShellVolumeSnapshot(program, week, legacyExercises = [], 
     if (!program?.nextEngine?.program || !program.nextEngine.request || !Array.isArray(program.days))
         return null;
     const context = sharedContext ?? snapshotContext(program, legacyExercises);
-    const { request, exerciseMap } = context;
     const sessions = [];
     let missing = false;
     program.days.forEach((day, di) => {
@@ -113,6 +112,11 @@ export function captureShellVolumeSnapshot(program, week, legacyExercises = [], 
         if (projected.missing) missing = true;
         if (projected.session) sessions.push(projected.session);
     });
+    return summarizeProjectedShellSessions(sessions,missing,context);
+}
+
+function summarizeProjectedShellSessions(sessions,missing,context){
+    const {request,exerciseMap}=context;
     const events = createTrainingSetEvents(sessions, request.customExercises, exerciseMap);
     const muscleLedger = deriveMuscleLedger(events);
     const regions = publicMevLedger(sessions, exerciseMap);
@@ -124,6 +128,30 @@ export function captureShellVolumeSnapshot(program, week, legacyExercises = [], 
     delete volume.front_delts; delete volume.side_delts; delete volume.rear_delts;
     const subVolume = Object.fromEntries(['front_delts', 'side_delts', 'rear_delts'].map(m => [m, muscleLedger[m].fractionalSets]));
     return { sessions, events, muscleLedger, regions, volume, subVolume, armCoverage: deriveArmCoverage(sessions, exerciseMap), missing };
+}
+
+// A set-only proposal changes one week-local cell. All other sessions are
+// identical by construction; reuse their projections, not their audits.
+// Rebuild every weekly ledger and recovery/audit decision from the full roster.
+// The supplied before snapshot must belong to current and this exact week;
+// it is transaction-local and never stored across requests.
+export function projectSingleSetCountChange(current,week,legacyExercises,dayId,slot,sets,before=null,sharedContext=null){
+    const context=sharedContext??snapshotContext(current,legacyExercises);
+    const di=current.days.findIndex(d=>d.id===dayId),day=current.days[di];
+    if(!day||!Number.isSafeInteger(slot)||slot<0||!Number.isSafeInteger(sets)||sets<1)return null;
+    const key=keyOf(day,slot),cell=current.nextWeekPrescriptions?.[key]?.[week];
+    if(!cell||!Number.isFinite(cell.sets)||getNextShellCell(current,day,slot,week)?.ownership?.sets!=='engine')return null;
+    const candidate={...current,nextWeekPrescriptions:{...current.nextWeekPrescriptions,
+        [key]:{...current.nextWeekPrescriptions[key],[week]:{...cell,sets}}}};
+    const base=before??captureShellVolumeSnapshot(current,week,legacyExercises,null,context);
+    if(!base||base.missing||base.sessions.length!==current.days.length||
+        base.sessions.some((session,index)=>session.shellDayId!==current.days[index].id))
+        return {candidate,after:captureShellVolumeSnapshot(candidate,week,legacyExercises,null,context)};
+    const changed=projectShellSession(candidate,day,di,week,context);
+    if(changed.missing||!changed.session)
+        return {candidate,after:captureShellVolumeSnapshot(candidate,week,legacyExercises,null,context)};
+    const sessions=base.sessions.map((session,index)=>index===di?changed.session:session);
+    return {candidate,after:summarizeProjectedShellSessions(sessions,false,context)};
 }
 
 // Normal floors come from the same experience/phase/priority/capacity prescriptions as the
@@ -988,9 +1016,9 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             for (const exercise of slots) {
                 const key = exercise.shellKey, cell = current.nextWeekPrescriptions?.[key]?.[week];
                 if (!cell || !Number.isFinite(cell.sets)) continue;
-                const candidate = { ...current, nextWeekPrescriptions: { ...current.nextWeekPrescriptions,
-                    [key]: { ...current.nextWeekPrescriptions[key], [week]: { ...cell, sets: cell.sets + 1 } } } };
-                const after = captureShellVolumeSnapshot(candidate, week, legacyExercises, null, context);
+                const proposal=projectSingleSetCountChange(current,week,legacyExercises,parentDayByRow.get(exercise),exercise.shellSlot,cell.sets+1,before,context);
+                if(!proposal)continue;
+                const {candidate,after}=proposal;
                 if (!after || after.missing || count(after) !== count(before) + 1
                     || after.sessions.some(s => s.estimatedMinutes > s.maxMinutes + EPS)) continue;
                 if (targets.some(t => after.regions[t.region] > Math.max(t.mrv, before.regions[t.region]) + EPS)) continue;

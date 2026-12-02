@@ -1382,6 +1382,12 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
 // program must still pass all phase-specific muscle, time and lift audits.
 // A longer peak must not become an entire premature final-week taper.
 export function assertForecastPredecessorContinuity(previous,forecast,legacyExercises=[]){
+    return reviewForecastExecutableWeeks(previous,forecast,legacyExercises)?.volumes;
+}
+
+// Read and validate each executable week once. Generation and protected
+// staging use the same evidence; no second pass can reinterpret the dose.
+function reviewForecastExecutableWeeks(previous,forecast,legacyExercises){
     const phase=forecast?.nextEngine?.program?.phase;
     const priorPhase=previous?.nextEngine?.program?.phase;
     if(!['strength_accumulation','intensification','peak'].includes(phase))return;
@@ -1393,12 +1399,13 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
     if(!prior||prior.missing||!Number.isSafeInteger(weeks)||weeks<1)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The preceding work week cannot be verified.');
     const count=sessions=>sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
-    const priorSets=count(prior.sessions), volumes=[];
+    const priorSets=count(prior.sessions), volumes=[], views=[];
     for(let week=1;week<=weeks;week++){
         const view=captureShellVolumeSnapshot(forecast,week,legacyExercises);
         if(!view||view.missing||view.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
             auditProgram({...forecast.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged '+phaseLabel(phase)+' week '+week+' cannot pass the executable training audit.');
+        views.push(view);
         volumes.push(count(view.sessions));
         if(phase==='peak'&&['strength_accumulation','intensification'].includes(priorPhase)&&forecastPeakCoverageDeficit(prior,view.sessions,request)>0)
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged peak week '+week+' loses useful exercise coverage on an established longer session.');
@@ -1418,7 +1425,7 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
         if(workIncreases||volumes.at(-1)>=volumes[0])
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The peak does not reduce working sets from the preceding strength block through its final week.');
     }
-    return volumes;
+    return {volumes,views,prior,request};
 }
 
 // Forecast optimization uses the saved phase request and the actual reviewed
@@ -1773,17 +1780,9 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         ({program,candidate}=consolidateForecastPeakPairs(program,candidate,source,snapshot,effectiveRequest,spec.weeks,cap,legacyExercises,buildCandidate));
         candidate=consolidateExecutablePeakAccessories(candidate,source,snapshot,legacyExercises,retainedExerciseKeys);
     }
-    const normalized=normalizeRequest(candidate.nextEngine.request);
-    // Every projected week is independently checked after continuity repair.
-    for(let week=1;week<=spec.weeks;week++){
-        const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
-        if(!actual||actual.missing||actual.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
-            auditProgram({...candidate.nextEngine.program,sessions:actual.sessions,events:actual.events,muscleLedger:actual.muscleLedger},normalized,{skipRecoveryRealization:true}).result!=='pass')
-            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed forecast cannot pass the executable week '+week+' audit.');
-        checkRequestedPractice({sessions:actual.sessions},spec,normalized);
-    }
-    candidate={...candidate,cycleId:source.cycleId,cycleIndex:source.cycleIndex};
-    assertForecastPredecessorContinuity(previous,candidate,legacyExercises);
+    const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises);
+    for(const actual of reviewed.views)
+        checkRequestedPractice({sessions:actual.sessions},spec,reviewed.request);
     return {program:candidate,nextProgram:candidate.nextEngine.program,request:effectiveRequest};
 }
 
@@ -1832,14 +1831,12 @@ function selectStrengthForecast(context) {
                 throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The strength candidate cannot meet the saved training constraints.');
             checkRequestedPractice(next,spec,effectiveRequest);
             const candidate=materializeForecastCandidate(context,next,effectiveRequest,()=>`forecast-evaluation-${index}`);
-            const normalized=normalizeRequest(candidate.nextEngine.request);
-            assertForecastPredecessorContinuity(previous,candidate,legacyExercises);
-            for(let week=1;week<=spec.weeks;week++){
-                const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
-                if(!actual||actual.missing||forecastStrengthCoverageDeficit(snapshot,actual.sessions,normalized)||
-                    reviewConvertedStrengthExerciseCoverage(snapshot,{sessions:actual.sessions},previous.days))
+            const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises);
+            for(const actual of reviewed.views){
+                if(forecastStrengthCoverageDeficit(reviewed.prior,actual.sessions,reviewed.request)||
+                    reviewConvertedStrengthExerciseCoverage(reviewed.prior,{sessions:actual.sessions},previous.days))
                     throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed strength week loses too much established exercise coverage.');
-                checkRequestedPractice({sessions:actual.sessions},spec,normalized);
+                checkRequestedPractice({sessions:actual.sessions},spec,reviewed.request);
             }
             const quality=cycleProgramScore(next,effectiveRequest,spec.phase,prior,savedSplit);
             const realized=scoreFinalizedStrengthCandidate(candidate,previous,config,legacyExercises,snapshot,quality);

@@ -92,6 +92,7 @@ console.log('PASS M317: 5-, 10- and 24-week, recovery and manual/auto projection
 // ownership. Only reuse an actual transaction-local before snapshot.
 const current=built.program,immutable=JSON.stringify(current);
 let projectionTrials=0;
+let capacityRefusals=0,capacityPasses=0;
 for(let week=1;week<=current.config.weeks;week++){
  const before=captureShellVolumeSnapshot(current,week,EXERCISES);
  assert.ok(before&&!before.missing);
@@ -101,6 +102,14 @@ for(let week=1;week<=current.config.weeks;week++){
    assert.ok(proposal,'Generated auto row is engine owned');
    assert.deepEqual(proposal.after,captureShellVolumeSnapshot(proposal.candidate,week,EXERCISES),
       'Incremental projection must match every complete weekly ledger and session');
+   const guarded=projectSingleSetCountChange(current,week,EXERCISES,day.shellDayId,row.shellSlot,sets,before,null,true);
+   if(proposal.after.sessions.some(s=>s.estimatedMinutes>s.maxMinutes+.001)){
+    assert.equal(guarded,null,'Capacity preflight must reject exactly the original clock condition');
+    capacityRefusals++;
+   }else{
+    assert.deepEqual(guarded,proposal,'Capacity preflight cannot change a legal full projection');
+    capacityPasses++;
+   }
    projectionTrials++;
   }
  }
@@ -150,3 +159,13 @@ const duplicate={dayId:current.days[0].id,slot:0,sets:2};
 assert.equal(projectSetCountChanges(current,1,EXERCISES,[duplicate,duplicate]),null,'Duplicate cell writes must refuse');
 assert.equal(projectSetCountChanges(current,1,EXERCISES,[{...duplicate,sets:0}]),null,'Invalid set count must refuse');
 console.log('PASS S2 multi-cell dose trades: '+tradeTrials+' full-ledger comparisons, isolated weeks, source immutability and invalid-write refusal.');
+
+// Explicit over-capacity control: the clock must be enforced from the
+// real projected session, not an approximation based on set count.
+const capacityBefore=captureShellVolumeSnapshot(current,1,EXERCISES);
+const capacityDay=capacityBefore.sessions[0],capacityRow=capacityDay.exercises[0];
+const huge=projectSingleSetCountChange(current,1,EXERCISES,capacityDay.shellDayId,capacityRow.shellSlot,100,capacityBefore);
+assert.ok(huge&&huge.after.sessions.some(s=>s.estimatedMinutes>s.maxMinutes+.001));
+assert.equal(projectSingleSetCountChange(current,1,EXERCISES,capacityDay.shellDayId,capacityRow.shellSlot,100,capacityBefore,null,true),null);
+assert.ok(capacityPasses>0);
+console.log('PASS exact capacity preflight: '+capacityPasses+' legal trials, '+(capacityRefusals+1)+' refusals.');

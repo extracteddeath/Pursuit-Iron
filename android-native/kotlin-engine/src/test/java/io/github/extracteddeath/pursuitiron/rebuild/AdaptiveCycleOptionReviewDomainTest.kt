@@ -301,6 +301,40 @@ class AdaptiveCycleOptionReviewDomainTest {
             listOf(historical.copy(weekInBlock=2))))))
     }
 
+    @Test fun futureOptimizationProtectsExplicitProgressionAndSavedCalendarEvenWithBroadPermissions() {
+        val base=source()
+        val block=base.blocks.single()
+        val coaching=inputs().copy(continuityPolicy=CustomCoachVolumeContinuityPolicy(
+            n("0.5"),n("0.5"),n("0.5"),n("0.5")))
+        val catalog=StarterExerciseTranche.movements()
+        val rights=CustomCycleCoachPermissions(adaptSetCount=true,
+            adaptSchedule=true,adaptSplit=true,adaptDayCount=true,
+            adaptWeekOverrides=true,adaptProgressionMethod=true)
+        for(method in listOf(SavedProgressionMethod.AUTO,SavedProgressionMethod.BODYWEIGHT_REPS)) {
+            val explicit=block.days.first().copy(slots=block.days.first().slots.map{
+                it.copy(progressionMethod=method)
+            })
+            val saved=block.copy(days=listOf(explicit,day(2),day(4)))
+            val original=base.copy(blocks=listOf(saved))
+            val ordinary=CustomCycleCoachAuditDomain.review(original,setup(),catalog,coaching)
+            assertEquals(ordinary.issues.toString(),
+                CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW,ordinary.status)
+            fun review(replacement:CustomTrainingBlock)=ReviewedWholeCycleOptimizationDomain.review(
+                original,listOf(replacement),setup(),catalog,coaching,rights,0)
+            val accepted=checkNotNull(review(saved.copy(days=listOf(explicit,day(2,2),day(4)))))
+            assertEquals(explicit,accepted.blocks.single().days.first())
+            assertNull(review(saved.copy(days=listOf(day(0,2),day(2),day(4)))))
+            assertNull(review(saved.copy(days=listOf(
+                explicit.copy(slots=explicit.slots.map{it.copy(sets=it.sets+working())}),
+                day(2),day(4)))))
+            assertNull(review(saved.copy(days=listOf(explicit,day(2,2),day(5)))))
+            assertNull(review(saved.copy(split=CustomSplitIdentity.Freeform("Changed"),
+                days=listOf(explicit,day(2,2),day(4)))))
+            assertEquals(saved,original.blocks.single())
+            assertTrue(original.weekOverrides.isEmpty())
+        }
+    }
+
     @Test fun automaticVolumeOptimizationUsesAuditedDoseImprovementAndStopsAtNoChange() {
         val original=source()
         val rights=CustomCycleCoachPermissions(adaptSetCount=true)

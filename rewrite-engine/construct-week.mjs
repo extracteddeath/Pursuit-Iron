@@ -1,3 +1,5 @@
+import {normalizePairs} from './pair-policy.mjs';
+
 // Independent construction kernel; not connected to the production worker.
 // All dose quantities are integer milli-sets; times are exact seconds.
 // The caller must supply reviewed phase targets and eligible options. No
@@ -55,7 +57,9 @@ function normalize(input){
     }
     if(new Set(options.map(o=>o.id)).size!==options.length||
         new Set(options.map(o=>JSON.stringify([o.dayId,o.exerciseId]))).size!==options.length)return null;
-    return {days,targets:targets.sort((a,b)=>order(a.id,b.id)),
+    const pairing=normalizePairs(input.pairs,options);
+    if(pairing.status!=='pairs_ready')return null;
+    return {pairs:pairing.pairs,days,targets:targets.sort((a,b)=>order(a.id,b.id)),
         options:options.sort((a,b)=>order(a.id,b.id))};
 }
 
@@ -86,9 +90,14 @@ export function constructWeek(input){
 }
 
 function constructCandidate(input,model,emphasis){
-    const {days,targets,options}=model;
+    const {days,targets,options,pairs}=model;
+    // All paired visits are mandatory, exact and reserved before any
+    // optional awards. Their fixed time saving cannot change during search.
+    const fixedSavings=new Map(days.map(d=>[d.id,0]));
+    for(const pair of pairs)if(pair.schedule)
+        fixedSavings.set(pair.dayId,fixedSavings.get(pair.dayId)+pair.schedule.savedSeconds);
     const counts=new Map(options.map(o=>[o.id,0]));
-    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds,visits:0,barbellVisits:0,groups:new Set()}]));
+    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,groups:new Set()}]));
     const dose=new Map(targets.map(t=>[t.id,0]));
     const targetById=new Map(targets.map(t=>[t.id,t]));
     let candidatesChecked=0,awards=0;
@@ -169,7 +178,7 @@ function constructCandidate(input,model,emphasis){
 export function auditConstructedWeek(input,rows){
     const model=normalize(input);
     if(!model||!Array.isArray(rows))return {status:'fail',issues:['INVALID_CONTRACT']};
-    const {days,targets,options}=model,issues=[];
+    const {days,targets,options,pairs}=model,issues=[];
     const byId=new Map(options.map(o=>[o.id,o])),seen=new Map();
     for(const row of rows){
         const o=byId.get(row?.optionId);
@@ -181,17 +190,24 @@ export function auditConstructedWeek(input,rows){
     for(const o of options)if((seen.get(o.id)??0)<o.requiredSets)issues.push('REQUIRED_VISIT:'+o.id);
     const measurements=days.map(d=>{
         const active=options.filter(o=>o.dayId===d.id&&seen.has(o.id));
-        const seconds=d.overheadSeconds+sum(active.map(o=>{
+        const serialSeconds=d.overheadSeconds+sum(active.map(o=>{
             const n=seen.get(o.id);
             return o.setupSeconds+n*o.activeSeconds+(n-1)*o.restSeconds+o.extensionSeconds;
         }));
+        let savedSeconds=0;
+        for(const pair of pairs.filter(p=>p.dayId===d.id)){
+            const valid=pair.optionIds.every(id=>seen.get(id)===byId.get(id).requiredSets);
+            if(!valid){issues.push('PAIR:'+pair.id);continue;}
+            savedSeconds+=pair.schedule?.savedSeconds??0;
+        }
+        const seconds=serialSeconds-savedSeconds;
         const barbellVisits=active.filter(o=>o.barbell).length;
         const groups=active.map(o=>o.exclusiveGroup).filter(Boolean);
         if(new Set(groups).size!==groups.length)issues.push('EXCLUSIVE_GROUP:'+d.id);
         if(seconds>d.maximumSeconds)issues.push('TIME:'+d.id);
         if(active.length>d.maxVisits)issues.push('VISITS:'+d.id);
         if(barbellVisits>d.maxBarbellVisits)issues.push('BARBELL:'+d.id);
-        return {dayId:d.id,seconds,visits:active.length,barbellVisits};
+        return {dayId:d.id,seconds,serialSeconds,savedSeconds,visits:active.length,barbellVisits};
     });
     const ledgers=targets.map(t=>{
         const actual=sum(options.map(o=>(seen.get(o.id)??0)*

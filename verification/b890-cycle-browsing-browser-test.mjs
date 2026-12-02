@@ -515,6 +515,15 @@ try{
    }
    await page.click('[aria-label="Cycle options"]');
    await page.waitForSelector('.wpb-cycle-option-actions');
+   const geometry=await page.$eval('.wpb-cycle-option-actions',root=>{
+     const outer=root.getBoundingClientRect();
+     return [...root.querySelectorAll(':scope > button, .wpb-cycle-split-options > button')].map(button=>{
+       const r=button.getBoundingClientRect();
+       return {text:button.textContent.trim(),width:r.width,height:r.height,offset:r.left-outer.left,expected:outer.width};
+     });
+   });
+   assert.ok(geometry.length>=2&&geometry.every(r=>Math.abs(r.width-r.expected)<=2&&Math.abs(r.offset)<=2&&r.height>=48),
+     'Cycle option controls have consistent full-width alignment: '+JSON.stringify(geometry));
    await page.$$eval('.wpb-cycle-option-actions button',bs=>bs.find(b=>b.textContent.startsWith('Complete')).click());
    await page.waitForSelector('.wpb-pop');
    await page.$$eval('.wpb-pop button',(bs,final)=>bs.find(b=>b.textContent.trim()===(final?'Roll new cycle':'Complete block')).click(),final);

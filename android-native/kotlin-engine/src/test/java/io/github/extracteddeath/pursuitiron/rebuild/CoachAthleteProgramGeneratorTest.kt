@@ -525,6 +525,52 @@ class CoachAthleteProgramGeneratorTest {
         } ==true)
     }
 
+    @Test fun exactStrengthTargetsCapActualPrimaryDaysAndRetainLegacyMinimumMode() {
+        val s=setup()
+        for(count in 2..3) {
+            val purposes=if(count==3)mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 3)
+                else mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 2,
+                    ComposerSessionPurpose.GENERAL_PREPARATION to 1)
+            val p=policy(s,TrainingPhase.STRENGTH,purposes,mapOf("bench" to count))
+            val original=request(s=s,phase=TrainingPhase.STRENGTH,policy=p)
+            val baseline=CoachAthleteProgramGenerator.generate(original)
+            val locked=CoachAthleteProgramGenerator.generate(original.copy(exactPrimaryLiftDays=true))
+            assertEquals(locked.issues.toString(),AthleteGenerationStatus.GENERATED_FOR_REVIEW,locked.status)
+            val week=checkNotNull(locked.candidate?.catalogReview?.draft)
+            val actualDays=week.visits.filter{it.exerciseId=="bench"}.map{it.dayIndex}.toSet()
+            assertEquals(count,actualDays.size)
+            assertEquals(actualDays,week.sessions.filter{
+                it.purpose==ComposerSessionPurpose.STRENGTH_SKILL &&
+                    it.orderedVisits.any{visit->visit.exerciseId=="bench"}
+            }.map{it.dayIndex}.toSet())
+            assertEquals(count,locked.intents.count{it.requiredPrimaryExerciseId=="bench"})
+            assertFalse(locked.mayIssueWorkout)
+            assertFalse(locked.maySaveProgram)
+            assertEquals(baseline,CoachAthleteProgramGenerator.generate(original))
+        }
+    }
+
+    @Test fun exactStrengthTargetsRejectInsufficientVisitBudgetAndMismatchedSkillDays() {
+        val s=setup()
+        val p=policy(s,TrainingPhase.STRENGTH,
+            mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 3),mapOf("bench" to 3))
+        val original=request(s=s,phase=TrainingPhase.STRENGTH,policy=p)
+            .copy(exactPrimaryLiftDays=true)
+        val tooFew=original.copy(choices=original.choices.map{
+            if(it.exerciseId=="bench")it.copy(maximumVisits=2) else it
+        })
+        val mismatched=original.copy(policy=p.copy(minimumPurposeDays=mapOf(
+            ComposerSessionPurpose.STRENGTH_SKILL to 2,
+            ComposerSessionPurpose.GENERAL_PREPARATION to 1)))
+        for(input in listOf(tooFew,mismatched)) {
+            val result=CoachAthleteProgramGenerator.generate(input)
+            assertEquals(AthleteGenerationStatus.INPUTS_UNRESOLVED,result.status)
+            assertTrue(result.issues.any{it.field=="exactPrimaryLiftDays"})
+            assertNull(result.candidate)
+            assertFalse(result.mayIssueWorkout)
+        }
+    }
+
     @Test fun badLiftRecoveryAcrossSundayMondayIsNotSilentlyRelaxed() {
         val s=setup(weekdays=setOf(0,2,6))
         val p=policy(s,primaries=mapOf("bench" to 3))

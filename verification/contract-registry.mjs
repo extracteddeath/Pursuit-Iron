@@ -42,6 +42,7 @@ export const contractGroups = Object.freeze({
         'r19-auto-coach-chronology-test.mjs',
         'm235-engine-verification-test.mjs',
         'focused-taper-differential-test.mjs',
+        'focused-rebalance-equivalence-test.mjs',
         'm234-candidate-optimization-test.mjs',
         'm233-semantic-exercise-graph-test.mjs',
         'm232-live-autoregulation-test.mjs',

@@ -117,7 +117,7 @@ try{
  // Search across the app: one action in every root app bar; results open their own screens.
  {
   const program={id:'search-check',name:'Search Strength Block',custom:true,weeks:4,config:{unit:'lb',goal:'both',experience:'intermediate',progression:'double',split:'custom',deload:false},
-   days:[{id:'upper',label:'Upper',primaryIndex:0,exercises:['bb-bench']}]};
+   days:[{id:'upper',label:'Upper',primaryIndex:0,exercises:['bb-bench']},...['Lower','Push','Pull','Legs'].map((label,i)=>({id:'extra-'+i,label,primaryIndex:0,exercises:['bb-bench']}))]};
   const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});await page.setBypassServiceWorker(true);
   const history=[{id:'w1',programId:program.id,dayId:'upper',dayLabel:'Upper',weekIndex:1,date:Date.now()-86400000,unit:'lb',perf:{'bb-bench':{weight:185,reps:5,sets:[{w:185,r:5,done:true}]}}}];
@@ -157,6 +157,11 @@ try{
   await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.wpb-global-search'));
   await page.waitForFunction(()=>!document.querySelector('.wpb-global-search'));await search('strength block');
   await page.waitForSelector('[data-search-result="programs:search-check"]');await page.click('[data-search-result="programs:search-check"]');await page.waitForSelector('.wpb-program');
+  const before=await page.$eval('.wpb-program-meta-line',n=>({text:n.textContent,height:n.getBoundingClientRect().height}));
+  await page.$eval('.wpb-program-scroll',n=>{n.scrollTop=n.scrollHeight;});
+  await page.waitForFunction(()=>document.querySelector('.wpb-program-scroll').scrollTop>0);
+  const after=await page.$eval('.wpb-program-meta-line',n=>({text:n.textContent,height:n.getBoundingClientRect().height,opacity:getComputedStyle(n.parentElement).opacity}));
+  assert.ok(before.text.includes('5d')&&after.text===before.text&&after.opacity==='1'&&after.height>=before.height-1,'Program header retains split and days after scrolling: '+JSON.stringify({before,after}));
   assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')))).history.length,1,'Search never writes training data');
   assert.deepEqual(errors,[],'No page errors');
   await context.close();

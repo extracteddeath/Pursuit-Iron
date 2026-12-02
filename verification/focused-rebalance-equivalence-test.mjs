@@ -4,6 +4,8 @@ import {pathToFileURL} from 'node:url';
 import {performance} from 'node:perf_hooks';
 import {config,ids} from './m265-generation-fixture.mjs';
 import * as current from '../modules/next-engine/volume-repair.js';
+import {createStrengthConstructionContract,createRegionalDoseTargets,strengthEntryMinimumSets} from '../modules/next-engine/strength-construction-contract.js';
+import {normalizeRequest,createMusclePrescriptions,strengthContinuityDose} from '../modules/next-engine/prescription.js';
 
 const base=process.env.REBALANCE_COMPARE_BASE;
 if(!base){
@@ -31,6 +33,25 @@ if(!base){
             const [prior,strength]=built.blocks;
             const previous=old.captureShellVolumeSnapshot(prior,prior.config.weeks,api.EXERCISES);
             assert.ok(previous&&!previous.missing);
+            const request=normalizeRequest(strength.nextEngine.request);
+            const evidence=JSON.stringify(previous);
+            const plan=createStrengthConstructionContract(request,previous,strength.nextEngine.baseRequest);
+            const total=previous.sessions.reduce((n,d)=>n+d.exercises.reduce((m,e)=>m+e.sets,0),0);
+            assert.equal(plan.previousSets,total);
+            assert.equal(plan.floor,old.strengthEntryMinimumSets(total,request));
+            assert.equal(strengthEntryMinimumSets(total,request),plan.floor);
+            assert.deepEqual(plan.targets,old.shellVolumeTargets(strength,request));
+            assert.deepEqual(createRegionalDoseTargets(request,'strength_accumulation'),plan.targets);
+            assert.deepEqual(plan.prescriptions,createMusclePrescriptions(request,'strength_accumulation').map(p=>({
+                ...p,...strengthContinuityDose(p,previous.muscleLedger[p.muscle],request.preferences)
+            })));
+            assert.equal(JSON.stringify(previous),evidence,'Construction cannot mutate the actual preceding week');
+            assert.deepEqual(createStrengthConstructionContract(request,previous,strength.nextEngine.baseRequest),plan,
+                'Construction intent must be deterministic before realization');
+            assert.equal(createStrengthConstructionContract(request,{...previous,missing:true}),null);
+            console.log('STRENGTH_CONSTRUCTION_CONTRACT '+JSON.stringify({session,split,previousSets:total,floor:plan.floor,
+                carryoverTarget:plan.carryoverTarget,largeCarryover:plan.largeCarryover}));
+
             const weakened=structuredClone(strength);
             // Deliberately make a repairable focused gap on the saved
             // strength block. Do not fabricate predecessor dose or a roster.

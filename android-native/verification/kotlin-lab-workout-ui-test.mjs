@@ -2071,3 +2071,13 @@ assert.match(productivePreviewChange,/reviewedInput=null,canSaveDraft=false,save
 assert.match(firstUi,/policyVersion=if\(initial\.productiveStrengthPreview\)\s+CoachFirstProgramStartDomain\.V15_POLICY_VERSION\s+else CoachFirstProgramStartDomain\.POLICY_VERSION/);
 assert.match(firstUi,/onCheckedChange=controller::chooseProductiveStrengthPreview/);
 assert.match(firstUi,/productiveStrengthPreview=retained && before\.productiveStrengthPreview/);
+
+
+// Peak duration is an exact reviewed input; changing it discards the old preview.
+const peakLengthChange=firstUi.split('fun choosePeakBlockWeeks(')[1].split('fun chooseSetupMinutes(')[0];
+assert.match(peakLengthChange,/weeks !in 2\.\.4/);
+assert.match(peakLengthChange,/preview=null,reviewedInput=null/);
+assert.match(firstUi,/"first-preview","My first program",initial\.blockWeeks/);
+assert.match(firstUi,/"first-preview","My first program",original\.blockWeeks/);
+assert.match(firstUi,/source\.revision,id,"My first program",before\.blockWeeks,true/);
+assert.match(firstUi,/onClick=\{controller\.choosePeakBlockWeeks\(weeks\)\}/);

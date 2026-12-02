@@ -547,6 +547,21 @@ try{
   assert.equal(entered.program.id,live.blocks[1].id,'the real app activates its reserved next block');
   assert.deepEqual(entered.saved.find(p=>p.id===live.blocks[0].id),live.blocks[0],'completed blocks stay intact');
   assert.equal(entered.program.nextEngine.request.goal.liftFrequency.bench_press,2);
+  // Browse the completed predecessor without presenting it as the active training week.
+  await page.click('[data-tab="plan"]');
+  await page.waitForSelector('.wpb-plan-block-nav');
+  await page.$eval('.wpb-plan-block-choice',buttons=>buttons[0].click());
+  await page.waitForSelector('.wpb-plan-preview-notice');
+  const historicalWeek=await page.$eval('.wpb-plan-week-card',card=>({
+    status:card.dataset.weekStatus,current:card.dataset.currentWeek,
+    complete:card.querySelector('.wpb-plan-week-count')?.dataset.complete,
+    next:!!card.querySelector('[data-upnext="true"]')
+  }));
+  assert.deepEqual(historicalWeek,{status:'past',current:'false',complete:'true',next:false},
+    'Completed predecessor retains actual completion without claiming current or next training');
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId),entered.program.id,
+    'Historical navigation cannot reactivate completed training');
+
   const finalHistory=[...firstHistory,...completedHistory(entered.program)];
   await page.evaluate(history=>{const s=JSON.parse(localStorage.getItem('wpb:v1'));s.history=history;localStorage.setItem('wpb:v1',JSON.stringify(s));},finalHistory);
   await page.reload({waitUntil:'networkidle0'});await complete(true);

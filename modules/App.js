@@ -6633,7 +6633,7 @@ function PlanView({ programs = null, program, plan, savedBlockPhase = null, bloc
     const renderWeekCard = w => {
         const badge = BADGE[w.status];
         const phase = phaseOf(w)?.label;
-        return (_jsxs(UiCard, { className: "wpb-plan-week-card" + (w.week === featuredWeek?.week ? " wpb-plan-featured-week" : ""), "data-plan-week": w.week, "data-current-week": w.week === plan.currentWeek ? "true" : "false", children: [
+        return (_jsxs(UiCard, { className: "wpb-plan-week-card" + (w.week === featuredWeek?.week ? " wpb-plan-featured-week" : ""), "data-plan-week": w.week, "data-current-week": w.current ? "true" : "false", "data-week-status": w.status, children: [
             _jsxs("div", { className: "wpb-plan-week-head", children: [
                 _jsxs("span", { className: "mono wpb-plan-week-count", "data-complete": w.total && w.done >= w.total ? "true" : "false", children: [w.done, "/", w.total] }),
                 _jsxs("span", { className: "wpb-plan-week-copy", children: [
@@ -22244,7 +22244,7 @@ function App() {
                                                 return 1;
                                             } })();
                                             const rawPlan = planOverviewMemo(pp, wk, cyc, history, saved);
-                                            const plan = readOnly ? { ...rawPlan, upNext: null, weeks: rawPlan.weeks.map(w => ({ ...w, current: false, status: "todo" })) } : rawPlan;
+                                            const plan = readOnly ? { ...rawPlan, upNext: null, weeks: rawPlan.weeks.map(w => ({ ...w, current: false, status: w.total && w.done >= w.total ? "past" : "todo" })) } : rawPlan;
                                             return (_jsx(PlanView, { onBack: backStack.length ? goBack : null, onSwitchProgram:saved.length>1?()=>setSwitchOpen(true):null, program: pp, plan, savedBlockPhase: cyc?.blockMeta?.[cyc.blockIds.indexOf(pp.id)]?.phase, readOnly, programs: _jsx(Home, { ...homeProps, section: "programs" }),
                                                 blockNavigation: cyc && _jsx(CycleBlockNav, { cycle: cyc, saved, selectedId: pp.id, onCoach:()=>openCycleDetail(cyc.id,"plan"), onSelect: id => { setPlanBlockId(id); scrollMemory.current.plan = 0; } }),
                                                 navigationMemory: planNavigationMemory.current, onCurrentWeekAdvance: () => { scrollMemory.current.plan = 0; },

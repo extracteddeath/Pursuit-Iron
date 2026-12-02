@@ -80,6 +80,13 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           path: .baseline-generation
           persist-credentials: false
+      - name: Check out pre-pruning strength-rebalance authority
+        if: ${{ matrix.group == 'adaptation' && github.event.pull_request.number == 1279 }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 38f7c0dcb9bc751e3fca946acd7b6f1a23e6d58c
+          path: .baseline-rebalance
+          persist-credentials: false
       - name: Run existing programming audit group
         shell: bash
         env:
@@ -88,6 +95,10 @@ jobs:
           if [[ "$AUDIT_GROUP" == adaptation ]]; then
             export ENGINE_COMPARE_BASE="$RUNNER_TEMP/pursuit-base-generation"
             mv .baseline-generation "$ENGINE_COMPARE_BASE"
+            if [[ -d .baseline-rebalance ]]; then
+              export REBALANCE_COMPARE_BASE="$RUNNER_TEMP/pursuit-base-rebalance"
+              mv .baseline-rebalance "$REBALANCE_COMPARE_BASE"
+            fi
           fi
           node scripts/verify-engine-contracts.mjs "$AUDIT_GROUP"
 

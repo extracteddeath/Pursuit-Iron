@@ -380,6 +380,13 @@ sealed interface NativeWholeCycleOptimizationPreview {
         NativeWholeCycleOptimizationPreview
 }
 
+sealed interface NativeOptimizationUndoPreview {
+    data class Ready(val fingerprint:String,val candidate:CustomTrainingCycle):NativeOptimizationUndoPreview {
+        val mayIssueWorkout:Boolean get()=false
+    }
+    data class Rejected(val reason:NativeAdaptiveCycleDraftRefusal):NativeOptimizationUndoPreview
+}
+
 class NativeKotlinWholeCycleOptimizationAcceptance(
     private val fence:NativeKotlinApprovalRevisionFence,
     private val identity:NativeKotlinCurrentIdentity,
@@ -512,6 +519,91 @@ class NativeKotlinWholeCycleOptimizationAcceptance(
                     candidate.weekOverrides[old.blockId]!=original.weekOverrides[old.blockId]
             }.map{it.blockId}),NativeOptimizationUndoRecord("native-whole-cycle-volume-v1",
                 original,gym.revision,timeline.manifestRevision,approved.receipt.recordRevision))
+    }
+
+    /**
+     * Undo is a fresh unsigned revision, not rollback of a revision counter
+     * or restoration of a prior consent. Refuse any intervening history,
+     * source, consent, draft or outstanding-work change.
+     */
+    fun previewUndo(ownerKey:String,cycleId:String,expectedRevision:Long):NativeOptimizationUndoPreview =
+        runCatching{fence.withOwnerTransaction(ownerKey){
+            evaluateUndo(ownerKey,cycleId,expectedRevision)
+        }}.getOrElse{NativeOptimizationUndoPreview.Rejected(NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE)}
+
+    private fun evaluateUndo(ownerKey:String,cycleId:String,expectedRevision:Long):NativeOptimizationUndoPreview {
+        fun reject(reason:NativeAdaptiveCycleDraftRefusal)=NativeOptimizationUndoPreview.Rejected(reason)
+        if(!id.matches(ownerKey) || !id.matches(cycleId) ||
+            expectedRevision !in 2..9_007_199_254_740_990L)
+            return reject(NativeAdaptiveCycleDraftRefusal.INVALID_REQUEST)
+        val owner=identity.signedInIdentity()?.takeIf{it.ownerKey==ownerKey}
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.NOT_AUTHORIZED)
+        val current=drafts.read(ownerKey,cycleId) as? NativeCustomDraftReadResult.Found
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.DRAFT_MISSING)
+        val undo=current.optimizationUndo ?:return reject(NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)
+        if(current.draft.revision!=expectedRevision || current.draft.athleteId!=owner.athleteId)
+            return reject(NativeAdaptiveCycleDraftRefusal.DRAFT_CHANGED)
+        val source=(sources.read(ownerKey) as? NativeAuthoringSourceRead.Found)?.source
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.SOURCE_MISSING)
+        if(source.athleteId!=owner.athleteId || source.revision!=undo.sourceRevision)
+            return reject(NativeAdaptiveCycleDraftRefusal.SOURCE_CHANGED)
+        // Old consent must still be the same archived receipt. Never use it
+        // as current consent or change its record revision.
+        val consent=signoffs.read(ownerKey,cycleId) as? NativeCustomSignoffRead.Found
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)
+        if(consent.receipt.recordRevision!=undo.consentRevision ||
+            consent.receipt.cycleRevision!=undo.prior.revision ||
+            consent.receipt.sourceRevision!=undo.sourceRevision)
+            return reject(NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)
+        val contexts=futureContexts.inventoryOwner(ownerKey) as? NativeFutureContextInventory.Verified
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE)
+        if(contexts.records.any{it.cycleId==cycleId})
+            return reject(NativeAdaptiveCycleDraftRefusal.FUTURE_PROFILE_REQUIRES_APPROVAL)
+        val (read,completions)=history.readForCustomCoaching(ownerKey,owner.athleteId)
+        val timeline=(read as? NativeKotlinMixedHistoryReadResult.Review)?.timeline
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE)
+        if(timeline.manifestRevision!=undo.historyRevision)
+            return reject(NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)
+        val completedIds=timeline.completions.filterIsInstance<NativeKotlinMixedHistoryCompletion.Custom>()
+            .map{it.manifest.workoutId}.toSet()
+        val inventory=outstanding.inspect(ownerKey,owner.athleteId,completedIds) as? NativeCustomInventoryReview.Reviewed
+            ?:return reject(NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE)
+        if(protectedThrough(inventory.sessions,cycleId,completions.filter{
+                it.snapshot.stamp.cycleId==cycleId
+            }.map{it.snapshot.absoluteWeek})==null)
+            return reject(NativeAdaptiveCycleDraftRefusal.TARGET_NOT_FUTURE_BLOCK)
+        val candidate=undo.prior.copy(revision=expectedRevision+1)
+        val digest=MessageDigest.getInstance("SHA-256")
+        digest.update(listOf("native-optimization-undo-v1",ownerKey,cycleId,
+            undo.policyVersion,undo.sourceRevision.toString(),undo.historyRevision.toString(),
+            undo.consentRevision.toString(),consent.receipt.fingerprintSha256).joinToString("\u0000").toByteArray(Charsets.UTF_8))
+        digest.update(MessageDigest.getInstance("SHA-256").digest(NativeCustomCycleDraftCodec.encode(current.draft)))
+        digest.update(NativeCustomCycleDraftCodec.encode(candidate))
+        val fingerprint=digest.digest().joinToString(""){"%02x".format(it.toInt() and 255)}
+        if(identity.signedInIdentity()!=owner)return reject(NativeAdaptiveCycleDraftRefusal.NOT_AUTHORIZED)
+        return NativeOptimizationUndoPreview.Ready(fingerprint,candidate)
+    }
+
+    fun acceptUndo(ownerKey:String,cycleId:String,expectedRevision:Long,
+        shownFingerprint:String,athleteConfirmed:Boolean):NativeAdaptiveCycleDraftDecision {
+        if(!athleteConfirmed)return NativeAdaptiveCycleDraftDecision.Rejected(
+            NativeAdaptiveCycleDraftRefusal.CONFIRMATION_REQUIRED)
+        if(!Regex("^[a-f0-9]{64}$").matches(shownFingerprint))
+            return NativeAdaptiveCycleDraftDecision.Rejected(NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)
+        return runCatching{fence.withOwnerTransaction(ownerKey){
+            val review=evaluateUndo(ownerKey,cycleId,expectedRevision)
+            val ready=review as? NativeOptimizationUndoPreview.Ready
+                ?:return@withOwnerTransaction NativeAdaptiveCycleDraftDecision.Rejected(
+                    (review as NativeOptimizationUndoPreview.Rejected).reason)
+            if(ready.fingerprint!=shownFingerprint)
+                return@withOwnerTransaction NativeAdaptiveCycleDraftDecision.Rejected(NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)
+            // Normal CAS clears the consumed predecessor. Consent remains stale.
+            when(drafts.save(ownerKey,cycleId,expectedRevision,ready.candidate)) {
+                is NativeCustomDraftWriteResult.Committed ->NativeAdaptiveCycleDraftDecision.Saved(
+                    ready.candidate.revision,"undo-whole-cycle-volume")
+                else ->NativeAdaptiveCycleDraftDecision.Rejected(NativeAdaptiveCycleDraftRefusal.DRAFT_STORAGE_REJECTED)
+            }
+        }}.getOrElse{NativeAdaptiveCycleDraftDecision.Rejected(NativeAdaptiveCycleDraftRefusal.STORAGE_UNAVAILABLE)}
     }
 
     fun preview(selection:NativeWholeCycleOptimizationSelection):NativeWholeCycleOptimizationPreview =

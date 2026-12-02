@@ -1539,6 +1539,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
         normalized.preferences.volumeApproach==='minimalist'||(normalized.preferences.responseCapacityScale??1)<.9)return program;
     const sparse=p=>phaseSessionUnderfill(p.sessions,normalized,phase);
     const context=createEngineContext(normalized);
+    const evaluateAudit=createProgramAuditor(normalized,phase);
     const priorSessions=snapshot?.sessions??previous?.sessions??[];
     const hasPredecessor=priorSessions.length>0&&(snapshot!=null||previous?.phase!==phase);
     const priorLedger=hasPredecessor?(snapshot?.muscleLedger??deriveMuscleLedger(createTrainingSetEvents(priorSessions,normalized.customExercises,context.exerciseMap))):null;
@@ -1642,11 +1643,12 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                 const events=createTrainingSetEvents(sessions,normalized.customExercises,context.exerciseMap);
                 const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
                 if(!shortfalls.some(p=>useful(next.muscleLedger,p)>useful(current.muscleLedger,p)+EPS)||
-                    losesUsefulDose(current.muscleLedger,next.muscleLedger)||dose(sessions)>peakCap||
-                    deficit(next)>=baseline-EPS)continue;
-                const score=deficit(next)*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes);
+                    losesUsefulDose(current.muscleLedger,next.muscleLedger)||dose(sessions)>peakCap)continue;
+                const remaining=deficit(next);
+                if(remaining>=baseline-EPS)continue;
+                const score=remaining*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes);
                 if(best&&score>=best.score)continue;
-                next.audit=auditProgram(next,normalized);
+                next.audit=evaluateAudit(next);
                 if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};
             }
             // Carryover is a soft preference: do not expand a longer session
@@ -1657,12 +1659,13 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
             if(carryover&&crowded(session)&&session.exercises.length>=complexityTarget(session)+2)continue;
             const candidates=[...established,...intended.flatMap(p=>rankedIsolation(p.muscle).filter(eligible).slice(0,4).map(d=>({exerciseId:d.id,role:'hypertrophy_isolation'})))];
             const seen=new Set();
+            const donors=[null,...session.exercises.filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.sets>=4&&!e.advancedTechnique&&!e.supersetGroup)];
+            const crowdPenalty=crowded(session)?250:0;
             for(const old of candidates){
                 if(seen.has(old.exerciseId))continue;seen.add(old.exerciseId);
                 const def=context.exerciseMap.get(old.exerciseId);
                 if(!eligible(def)||avoidableExerciseOverlap(def,old.role,chosen))continue;
                 const addition=makePlanned(def,old.role,2,policy,normalized.athlete.experience);
-                const donors=[null,...session.exercises.filter(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.sets>=4&&!e.advancedTechnique&&!e.supersetGroup)];
                 for(const donor of donors){
                     const exercises=session.exercises.map(e=>e===donor?{...e,sets:e.sets-2}:e);
                     const updated=finalizePlannedSession({...session,exercises:[...exercises,addition]},normalized);
@@ -1671,10 +1674,12 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                     const events=createTrainingSetEvents(sessions,normalized.customExercises,context.exerciseMap);
                     const next={...current,sessions,events,muscleLedger:deriveMuscleLedger(events)};
                     const gain=intended.some(p=>(def.muscles[p.muscle]?.credit??0)>=1&&useful(next.muscleLedger,p)>useful(current.muscleLedger,p)+EPS);
-                    if(!gain||losesUsefulDose(current.muscleLedger,next.muscleLedger)||dose(sessions)>peakCap||deficit(next)>=baseline-EPS)continue;
-                    const score=deficit(next)*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0)+(crowded(session)?250:0);
+                    if(!gain||losesUsefulDose(current.muscleLedger,next.muscleLedger)||dose(sessions)>peakCap)continue;
+                    const remaining=deficit(next);
+                    if(remaining>=baseline-EPS)continue;
+                    const score=remaining*10000+Math.max(0,updated.estimatedMinutes-session.estimatedMinutes)+(donor?5:0)+crowdPenalty;
                     if(best&&score>=best.score)continue;
-                    next.audit=auditProgram(next,normalized);
+                    next.audit=evaluateAudit(next);
                     if(next.audit.result==='pass'&&assessWeeklyRecovery(sessions,normalized).hardCollisions<=recovery.hardCollisions)best={next,score};
                 }
             }
@@ -1721,7 +1726,7 @@ export function repairProductivePhaseCoverage(program, request, weeks, previous=
                     if(after.hardCollisions>recovery.hardCollisions||after.score>recovery.score+EPS)continue;
                     const score=complexity*10000+after.score+Math.abs(from.estimatedMinutes-to.estimatedMinutes)*.01;
                     if(best&&score>=best.score)continue;
-                    next.audit=auditProgram(next,normalized);
+                    next.audit=evaluateAudit(next);
                     if(next.audit.result==='pass')best={next,score};
                 }
             }

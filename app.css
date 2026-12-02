@@ -8985,7 +8985,7 @@ background:var(--pi-color-card)!important;
   #root .wpb .wpb-b977-day-hit-chip:focus-visible{outline:2px solid Highlight;}
 }
 
-/* B982: WorkoutSession owns timer/action state; CSS owns rest/set-header paint. Expressive/forced-colors rules retain priority. */
+/* B982: consolidate workout paint; WorkoutSession owns state. Expressive/forced-colors retain priority. */
 #root .wpb-workout .wpb-load-reference{
   display:flex;align-items:center;gap:10px;min-width:0;min-height:48px;
   margin-bottom:8px;padding:0 6px 0 14px;border-radius:16px;
@@ -9677,7 +9677,7 @@ background:var(--pi-color-card)!important;
   content-visibility:auto;contain-intrinsic-size:auto 118px;
 }
 #root .wpb .wpb-library .wpb-library-results>.wpb-library-row span,#root .wpb .wpb-library .wpb-library-results>.wpb-library-row strong{min-width:0;overflow-wrap:anywhere;white-space:normal;line-height:1.28;}
-/* B1052: Compose small app bar (48px action), 16px gutter, 12px rhythm. Bleeding chip rails retain gutter scroll padding. */
+/* B1052 — Exercise detail: Compose 48px action, 16px gutter, 12px rhythm; chip rails retain scroll padding. */
 #root .wpb .wpb-exercise-detail{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;overflow:hidden;padding:0;background:var(--pi-color-canvas);}
 #root .wpb .wpb-exercise-detail-header{
   display:flex;align-items:center;gap:4px;flex-shrink:0;min-height:64px;box-sizing:border-box;

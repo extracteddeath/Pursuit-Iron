@@ -106,6 +106,12 @@ for(let week=1;week<=current.config.weeks;week++){
  }
 }
 assert.equal(JSON.stringify(current),immutable,'Speculative projections must preserve the source');
-const manual=nextProgramToShellProgram(engine,{...current.config,progression:'manual'},EXERCISES,()=> 'm317-manual-edit');
-assert.equal(projectSingleSetCountChange(manual,1,EXERCISES,manual.days[0].id,0,3),null,'Manual set ownership cannot be changed by the engine');
+const manualShell=nextProgramToShellProgram(engine,{...current.config,progression:'manual'},EXERCISES,()=> 'm317-manual-edit');
+// The low-level shell converter omits the normalized request; production
+// generation attaches it before calling any volume projection authority.
+const manual={...manualShell,nextEngine:{...manualShell.nextEngine,request:structuredClone(current.nextEngine.request)}};
+const manualBefore=captureShellVolumeSnapshot(manual,1,EXERCISES);
+assert.ok(manualBefore&&!manualBefore.missing,'Manual fixture must have a complete executable snapshot');
+assert.equal(manual.overrides[`${manual.days[0].id}:0`]?.prescriptionOwners?.sets,'user');
+assert.equal(projectSingleSetCountChange(manual,1,EXERCISES,manual.days[0].id,0,3,manualBefore),null,'Manual set ownership cannot be changed by the engine');
 console.log('PASS S2 incremental set projection: '+projectionTrials+' exact full-ledger comparisons and manual ownership.');

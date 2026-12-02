@@ -1847,11 +1847,11 @@ function materializeForecastCandidate(context,next,effectiveRequest,allocateId) 
 function selectStrengthForecast(context) {
     const {previous,prior,snapshot,request,config,spec,savedSplit,legacyExercises}=context;
     return selectForecastCandidates(context,[
-        generateCanonicalForecast,
         () => {
             const attempt=authoredStrengthCapacityAttempt(request,config,spec,snapshot,previous.days,prior,true);
             return {program:attempt.result.program,request:attempt.request};
-        }
+        },
+        generateCanonicalForecast
     ],(transition,index)=>{
         const effectiveRequest=transition.request;
         let next=protectStrengthEntry(prior,transition.program,spec,effectiveRequest);
@@ -1866,8 +1866,23 @@ function selectStrengthForecast(context) {
             checkRequestedPractice({sessions:actual.sessions},spec,reviewed.request);
         }
         const quality=cycleProgramScore(next,effectiveRequest,spec.phase,prior,savedSplit);
-        return {candidate,realized:scoreFinalizedStrengthCandidate(candidate,previous,config,legacyExercises,snapshot,quality)};
+        return {candidate,realized:scoreFinalizedStrengthCandidate(candidate,previous,config,legacyExercises,snapshot,quality),
+            reviewedViews:reviewed.views};
     });
+}
+
+// Compare explicit focused targets against the same original athlete
+// request. A higher composite score must not hide loss of productive direct
+// or fractional work that another equally lawful candidate already delivers.
+function preservesFocusedForecastDose(candidate,reference,request,phase){
+    if(!reference?.reviewedViews||!candidate.reviewedViews)return true;
+    const targets=createMusclePrescriptions(normalizeRequest(request),phase)
+        .filter(p=>['primary','specialization','high'].includes(p.priority));
+    return candidate.reviewedViews.every((view,index)=>targets.every(p=>{
+        const before=reference.reviewedViews[index]?.muscleLedger[p.muscle],after=view.muscleLedger[p.muscle];
+        return !!before&&!!after&&after.directSets+.001>=Math.min(before.directSets,p.directPreferred)&&
+            after.fractionalSets+.001>=Math.min(before.fractionalSets,p.preferred);
+    }));
 }
 
 function selectForecastCandidates(context,builds,evaluate) {
@@ -1884,7 +1899,9 @@ function selectForecastCandidates(context,builds,evaluate) {
     }
     const priorityLifts=Object.entries(normalizeRequest(request).goal.liftPriorities)
         .filter(([,priority])=>['primary','specialization','high'].includes(priority)).map(([lift])=>lift);
-    const best=selectRealizedStrengthCandidate(evaluated,evaluated.find(item=>item.index===0),priorityLifts);
+    const reference=evaluated.find(item=>item.index===0);
+    const eligible=evaluated.filter(item=>preservesFocusedForecastDose(item,reference,request,context.spec.phase));
+    const best=selectRealizedStrengthCandidate(eligible,reference,priorityLifts);
     if(!best)throw firstError??new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','No executable phase candidate satisfies the saved constraints.');
     const candidate={...best.candidate,id:makeId?makeId():`next-${Math.random().toString(36).slice(2,10)}`};
     return {program:candidate,nextProgram:candidate.nextEngine.program,request:candidate.nextEngine.request};

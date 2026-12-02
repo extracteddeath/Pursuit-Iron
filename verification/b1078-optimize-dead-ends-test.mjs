@@ -459,52 +459,70 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         assert.deepEqual(rows(staged,week),rows(candidate,week),'Staging must retain the reviewed executable roster');
         assert.deepEqual(rows(restored,week),rows(staged,week),'Cold reads must retain week-local identities and sets');
     }
+    const taperFailures=[];
     for(const [session,expectedSets] of [['s60',37],['s120',50]]){
-        const {cycle,blocks:[entry,strength,peak]}=generateNextCycleForShell({...cycleOptions,seed:7010,
-            config:{...cfg,session},makeId:ids('triceps-peak-'+session)});
-        const predecessor=stage(strength,entry,cycle).staged;
-        const {candidate,staged}=stage(peak,predecessor,cycle,[],session);
-        const final=readWeek(staged,3);
-        console.log('FOCUSED_TAPER_ACTUAL '+JSON.stringify({session,expectedSets,predecessorExit:weekSets(predecessor,predecessor.config.weeks),weeklySets:[1,2,3].map(w=>weekSets(staged,w)),finalLedger:final.muscleLedger,finalRows:final.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,rows:d.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role,pair:e.supersetGroup??null}))}))}));
-        const triceps=final.sessions.flatMap(day=>day.exercises.filter(e=>
-            (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1));
-        assert.deepEqual(triceps.map(e=>e.sets),[3],'Consolidate the final-week pressdown into the existing extension');
-        assert.equal(final.muscleLedger.triceps.directSets,3);
-        assert.equal(weekSets(staged,3),expectedSets);
-        checkSupersets(staged,candidate.nextEngine.executablePeakAccessoryConsolidation);
-        const cold=JSON.parse(JSON.stringify(staged));
-        assert.deepEqual(rows(cold,3),rows(candidate,3),'Cold reload preserves the week-local exercise pairs');
-        // New predecessor programming can legitimately change the fresh
-        // peak roster. Retention must be exercised on a real saved identity,
-        // not a hard-coded exercise that the source no longer contains.
-        if(session==='s120'){
-            const retentionSource=structuredClone(peak);
-            const sourceWeek=readWeek(retentionSource,3);
-            const actualRemoval=(candidate.nextEngine.executablePeakAccessoryConsolidation??[])
-                .find(change=>change.week===3&&sourceWeek.sessions.some(day=>day.shellDayId===change.removedDay&&
-                    day.exercises.some(e=>e.exerciseId===change.removed)));
-            if(actualRemoval){
-                const day=sourceWeek.sessions.find(d=>d.shellDayId===actualRemoval.removedDay);
-                const exercise=day.exercises.find(e=>e.exerciseId===actualRemoval.removed);
-                const selected=[JSON.stringify([day.shellDayId,exercise.shellId])];
-                const retained=stage(retentionSource,predecessor,cycle,selected).staged;
-                assert.ok(readWeek(retained,3).sessions.find(d=>d.shellDayId===day.shellDayId)
-                    .exercises.some(e=>e.exerciseId===exercise.exerciseId),
-                    'An explicit retention choice disallows consolidating away a selected saved exercise');
-            }else{
-                // Test the saved triceps identity that actually exists in
-                // this revised source; do not invent a removed pressdown.
-                const day=sourceWeek.sessions.find(d=>d.exercises.some(e=>
-                    (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1));
-                assert.ok(day,'The saved peak must contain direct triceps work');
-                const exercise=day.exercises.find(e=>(EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1);
-                const selected=[JSON.stringify([day.shellDayId,exercise.shellId])];
-                const retained=stage(retentionSource,predecessor,cycle,selected).staged;
-                assert.ok(readWeek(retained,3).sessions.find(d=>d.shellDayId===day.shellDayId)
-                    .exercises.some(e=>e.exerciseId===exercise.exerciseId),
-                    'Explicit saved triceps retention must survive review');
+        const started=performance.now();
+        const check=(name,fn)=>{
+            try{fn();console.log('FOCUSED_TAPER_CHECK '+JSON.stringify({session,name,passed:true}));}
+            catch(error){
+                const failure={session,name,message:String(error),stack:error.stack};
+                taperFailures.push(failure);
+                console.error('FOCUSED_TAPER_CHECK '+JSON.stringify({...failure,passed:false}));
             }
-        }
+        };
+        check('scenario',()=>{
+            const {cycle,blocks:[entry,strength,peak]}=generateNextCycleForShell({...cycleOptions,seed:7010,
+                config:{...cfg,session},makeId:ids('triceps-peak-'+session)});
+            const predecessor=stage(strength,entry,cycle).staged;
+            const {candidate,staged}=stage(peak,predecessor,cycle,[],session);
+            const final=readWeek(staged,3);
+            console.log('FOCUSED_TAPER_ACTUAL '+JSON.stringify({session,expectedSets,predecessorExit:weekSets(predecessor,predecessor.config.weeks),weeklySets:[1,2,3].map(w=>weekSets(staged,w)),finalLedger:final.muscleLedger,finalRows:final.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,rows:d.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role,pair:e.supersetGroup??null}))}))}));
+            const triceps=final.sessions.flatMap(day=>day.exercises.filter(e=>
+                (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1));
+            check('direct-triceps',()=>{
+                assert.deepEqual(triceps.map(e=>e.sets),[3],'Consolidate the final-week pressdown into the existing extension');
+                assert.equal(final.muscleLedger.triceps.directSets,3);
+            });
+            // The exact dose assertion remains a gate, but a dose failure must
+            // not hide independent pair, cold-reload or retention evidence.
+            check('final-dose',()=>assert.equal(weekSets(staged,3),expectedSets));
+            check('supersets',()=>checkSupersets(staged,candidate.nextEngine.executablePeakAccessoryConsolidation));
+            const cold=JSON.parse(JSON.stringify(staged));
+            check('cold-reload',()=>assert.deepEqual(rows(cold,3),rows(candidate,3),'Cold reload preserves the week-local exercise pairs'));
+            // New predecessor programming can legitimately change the fresh
+            // peak roster. Retention must be exercised on a real saved identity,
+            // not a hard-coded exercise that the source no longer contains.
+            if(session==='s120')check('retention',()=>{
+                const retentionSource=structuredClone(peak);
+                const sourceWeek=readWeek(retentionSource,3);
+                const actualRemoval=(candidate.nextEngine.executablePeakAccessoryConsolidation??[])
+                    .find(change=>change.week===3&&sourceWeek.sessions.some(day=>day.shellDayId===change.removedDay&&
+                        day.exercises.some(e=>e.exerciseId===change.removed)));
+                if(actualRemoval){
+                    const day=sourceWeek.sessions.find(d=>d.shellDayId===actualRemoval.removedDay);
+                    const exercise=day.exercises.find(e=>e.exerciseId===actualRemoval.removed);
+                    const selected=[JSON.stringify([day.shellDayId,exercise.shellId])];
+                    const retained=stage(retentionSource,predecessor,cycle,selected).staged;
+                    assert.ok(readWeek(retained,3).sessions.find(d=>d.shellDayId===day.shellDayId)
+                        .exercises.some(e=>e.exerciseId===exercise.exerciseId),
+                        'An explicit retention choice disallows consolidating away a selected saved exercise');
+                }else{
+                    // Test the saved triceps identity that actually exists in
+                    // this revised source; do not invent a removed pressdown.
+                    const day=sourceWeek.sessions.find(d=>d.exercises.some(e=>
+                        (EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1));
+                    assert.ok(day,'The saved peak must contain direct triceps work');
+                    const exercise=day.exercises.find(e=>(EXERCISE_MAP.get(e.exerciseId)?.muscles.triceps?.credit??0)>=1);
+                    const selected=[JSON.stringify([day.shellDayId,exercise.shellId])];
+                    const retained=stage(retentionSource,predecessor,cycle,selected).staged;
+                    assert.ok(readWeek(retained,3).sessions.find(d=>d.shellDayId===day.shellDayId)
+                        .exercises.some(e=>e.exerciseId===exercise.exerciseId),
+                        'Explicit saved triceps retention must survive review');
+                }
+            });
+        });
+        console.log('FOCUSED_TAPER_TIMING '+JSON.stringify({session,ms:Math.round(performance.now()-started)}));
     }
+    assert.equal(taperFailures.length,0,'Focused taper checks failed: '+JSON.stringify(taperFailures));
 }
 console.log('PASS focused 10/5/3 custom cycle preserves pressing, explicit strength choices and exact executable weeks');

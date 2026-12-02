@@ -1,5 +1,6 @@
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planCycle} from './phase-policy.mjs';
+import {visitPrescription} from './prescription-policy.mjs';
 
 // First automatic request producer. These explicit versioned reference
 // bands are provisional coaching defaults, not measured individual MEV/MAV/MRV.
@@ -109,19 +110,26 @@ export function automaticVisits(input,phase){
     const exact=new Map(),anchorGroups=new Set();
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&matching(ex,day.intent,input.allowTricepsOnLower);
-    function visit(ex,day,sets,maximumSets,anchor){
+    function visit(ex,day,sets,maximumSets,anchorRole){
+        const role=anchorRole??(ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation');
+        const prescription=visitPrescription(ex,role,phase.phase);
+        if(!prescription)return null;
+        const anchor=anchorRole!==undefined;
         return {id:day.id+':'+ex.id,exerciseId:ex.id,dayId:day.id,
-            requiredSets:sets,minimumVisitSets:anchor?sets:2,maximumSets,
+            requiredSets:sets,minimumVisitSets:anchor?sets:2,maximumSets,role,
             exclusiveGroup:ex.movementFamily,preference:quality(ex),
             setupSeconds:anchor?405:ex.flags.compound?165:45,
             activeSeconds:ex.flags.unilateral?70:35,
-            restSeconds:anchor?240:ex.flags.compound?150:90};
+            restSeconds:prescription.restSeconds};
     }
     for(const a of phase.anchors){
         const ex=byId.get(a?.exerciseId),day=byDay.get(a?.dayId);
         if(!ex||!day||!int(a.sets,1,8)||!usable(ex,day)||!id(ex.movementFamily))
             return fail('REQUIRED_LIFT_UNAVAILABLE',a);
-        const row=visit(ex,day,a.sets,a.sets,true),group=JSON.stringify([day.id,ex.movementFamily]);
+        const role=a.role??'primary_strength';
+        if(!['primary_strength','secondary_strength'].includes(role))return fail('INVALID_ANCHOR_ROLE',a);
+        const row=visit(ex,day,a.sets,a.sets,role),group=JSON.stringify([day.id,ex.movementFamily]);
+        if(!row)return fail('ANCHOR_PRESCRIPTION_UNAVAILABLE',a);
         if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);
         exact.set(row.id,row);anchorGroups.add(group);
     }
@@ -131,7 +139,8 @@ export function automaticVisits(input,phase){
         for(const ex of catalog){
             if(!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
                 !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,ex.movementFamily])))continue;
-            const row=visit(ex,day,0,phase.maximumAccessorySets??4,false);
+            const row=visit(ex,day,0,phase.maximumAccessorySets??4);
+            if(!row)continue;
             const rows=groups.get(ex.movementFamily)??[];
             rows.push(row);groups.set(ex.movementFamily,rows);
         }

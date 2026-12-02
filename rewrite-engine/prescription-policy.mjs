@@ -1,3 +1,5 @@
+import {compileTechnique} from './technique-policy.mjs';
+
 // Pure provisional prescription policy. Catalog practical ranges are hard
 // limits; a preferred range is a soft choice. No load/history is invented.
 // Set count remains the construction kernel's sole responsibility.
@@ -70,6 +72,13 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog){
             prescription.progressionMethod=selection.method;
             prescription.progressionSelection=structuredClone(selection);
             prescription.loadingMode=visit.loadingMode;
+        }
+        if(visit.techniqueType!==undefined){
+            const reviewed=compileTechnique(definitions.get(visit.exerciseId),visit.role,phase,
+                visit.techniqueExperience,visit.techniqueType);
+            if(reviewed.status!=='technique_compiled'||visit.techniquePhase!==phase||prescription.rir>2)
+                return {status:'unresolved',reason:'TECHNIQUE_PRESCRIPTION_MISMATCH',optionId:row.optionId};
+            prescription.advancedTechnique=reviewed.proposal;
         }
         byDay.get(visit.dayId).exercises.push({slotId:visit.id,exerciseId:visit.exerciseId,
             sets:row.sets,prescription,activeSeconds:visit.activeSeconds,setupSeconds:visit.setupSeconds});

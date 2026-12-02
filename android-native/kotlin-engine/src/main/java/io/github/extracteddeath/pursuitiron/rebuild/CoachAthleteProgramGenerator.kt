@@ -533,9 +533,10 @@ object CoachAthleteProgramGenerator {
         // Exact skill targets must be representable by the actual offered
         // exercise visit budgets, and every named slot must be a skill day.
         // Do not expand equipment/recovery budgets or substitute lower counts.
-        val exactTargets=if(input.exactPrimaryLiftDays)policy.primaryLiftMinimumDays
+        val exactMode=input.exactPrimaryLiftDays || policy.hasExactStrengthTargets
+        val exactTargets=if(exactMode)policy.primaryLiftMinimumDays
             else emptyMap()
-        if(input.exactPrimaryLiftDays && (input.phase==TrainingPhase.HYPERTROPHY ||
+        if(exactMode && (input.phase==TrainingPhase.HYPERTROPHY ||
             exactTargets.isEmpty() ||
             purposeCounts[ComposerSessionPurpose.STRENGTH_SKILL]!=exactTargets.values.sum() ||
             exactTargets.any { (id,count) ->
@@ -547,7 +548,7 @@ object CoachAthleteProgramGenerator {
                 "Exact primary frequencies must match the strength-skill day count and confirmed exercise visit limits.")
             return result(AthleteGenerationStatus.INPUTS_UNRESOLVED)
         }
-        val offeredChoices=if(input.exactPrimaryLiftDays)input.choices.map { choice ->
+        val offeredChoices=if(exactMode)input.choices.map { choice ->
             exactTargets[choice.exerciseId]?.let {count->
                 choice.copy(requiredVisits=count,maximumVisits=count)
             } ?:choice
@@ -664,7 +665,7 @@ object CoachAthleteProgramGenerator {
             if(proposal.status==AthleteCandidateStatus.CANDIDATE_FOR_REVIEW &&
                 actual?.status==GoalRealizationStatus.DELIVERED_FOR_REVIEW) {
                 val week=checkNotNull(proposal.catalogReview?.draft)
-                if(input.exactPrimaryLiftDays && exactTargets.any { (id,count) ->
+                if(exactMode && exactTargets.any { (id,count) ->
                     val actualDays=week.visits.filter{it.exerciseId==id}
                         .map{it.dayIndex}.toSet()
                     val skillDays=week.sessions.filter{

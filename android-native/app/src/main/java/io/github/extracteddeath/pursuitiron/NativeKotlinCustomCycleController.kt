@@ -568,7 +568,8 @@ internal class NativeKotlinCustomCycleController(
     fun markPolicyInputsChanged() {
         val previous=current.value
         if(previous.busy || (previous.coachingAudit==null &&
-            previous.reviewedCoachInputs==null && previous.weekEditReview==null)) return
+            previous.reviewedCoachInputs==null && previous.weekEditReview==null &&
+            previous.recoveredFirstProgramOrder==null)) return
         auditedInputs=null
         pendingWeekEdit=null
         val staleSignoff=when(val old=previous.signoff) {
@@ -578,6 +579,7 @@ internal class NativeKotlinCustomCycleController(
         current.value=previous.copy(
             coachingAudit=null,
             reviewedCoachInputs=null,
+            recoveredFirstProgramOrder=null,
             strengthRepairReview=null,
             strengthMenuRecoveryReview=null,
             recoveryRecipeReview=null,
@@ -651,7 +653,9 @@ internal class NativeKotlinCustomCycleController(
     private fun auditReviewedSavedCycle(inputs:CustomCoachAuditInputs) {
         if(current.value.tieredDraft)return
         pendingWeekEdit=null
-        current.value=current.value.copy(weekEditReview=null)
+        // The order offer belongs to an exact recovered review, not a new audit.
+        // Recovery may publish a fresh offer only after verifying its source.
+        current.value=current.value.copy(weekEditReview=null,recoveredFirstProgramOrder=null)
         val requested = current.value.draft ?: return
         val disk = host.readCustomCycleDraft(requested.cycleId)
         if(disk !is NativeCustomDraftReadResult.Found ||
@@ -702,7 +706,11 @@ internal class NativeKotlinCustomCycleController(
         val draft=state.draft ?:return@run
         val order=state.recoveredFirstProgramOrder ?:return@run
         val sourceRevision=state.auditSourceRevision ?:return@run
-        if(draft.revision!=1L || state.signoff!=NativeCustomSignoffRead.Missing)return@run
+        val audit=state.coachingAudit ?:return@run
+        if(draft.revision!=1L || state.signoff!=NativeCustomSignoffRead.Missing ||
+            audit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW ||
+            audit.issues.isNotEmpty() || audit.auditedCycleRevision!=draft.revision ||
+            state.reviewedCoachInputs==null || state.reviewedCoachInputs!=auditedInputs)return@run
         val saved=host.saveRecoveredFirstProgramOrder(draft.cycleId,sourceRevision,order)
         applyRead(draft.cycleId,host.readCustomCycleDraft(draft.cycleId))
         recoverSavedCoachPolicy(draft.cycleId)

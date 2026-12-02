@@ -1873,7 +1873,11 @@ function selectLatePhaseForecast(context) {
     return selectForecastCandidates(context,[generateRetargetedForecast,generateCanonicalForecast],
         (transition,index)=>{
             const {candidate,reviewed}=realizeLatePhaseForecast(context,transition,()=>`forecast-evaluation-${index}`);
-            return {candidate,realized:scoreLatePhaseForecast(candidate,reviewed,context)};
+            // Late phases must compare the same audited work-week evidence
+            // as strength. A composite score cannot hide a focused dose loss
+            // against the lawful predecessor-retaining taper.
+            return {candidate,realized:scoreLatePhaseForecast(candidate,reviewed,context),
+                reviewedViews:reviewed.views};
         });
 }
 

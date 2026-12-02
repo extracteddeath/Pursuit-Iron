@@ -223,7 +223,8 @@ object GeneratedUpstreamNumberTraceDomain {
                 val protected=old!=null && (
                     old.pinned || old.attachmentId!=null ||
                     old.supersetGroup!=null || old.coachNote.isNotBlank() ||
-                    old.sets.any{it.amplifier!=null})
+                    old.machineInstanceId!=null || old.progressionMethod!=null ||
+                    old.sets.any{it.amplifier!=null || it.percentageIntent!=null})
                 val restore=restoredBySlot[key]?.singleOrNull()
                 val newSets=slot.sets
                 val prescribedExercise=prescribedDay.exercises

@@ -104,7 +104,6 @@ const SHELL=[
   "./modules/next-engine/shell-projection.js",
   "./modules/next-engine/simulation.js",
   "./modules/next-engine/strength-construction-contract.js",
-  "./modules/next-engine/strength-week-construction.js",
   "./modules/next-engine/techniques.js",
   "./modules/next-engine/topology.js",
   "./modules/next-engine/volume-repair.js",

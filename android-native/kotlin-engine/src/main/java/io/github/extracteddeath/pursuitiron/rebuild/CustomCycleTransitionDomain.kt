@@ -109,6 +109,9 @@ object CustomCycleTransitionDomain {
                 "Working load, unit or physical basis changed.")
             if (a.reps != b.reps) emit(CustomCycleChangeKind.REPS, path,
                 "Authored repetition range changed.")
+            if (a.percentageIntent != b.percentageIntent)
+                emit(CustomCycleChangeKind.PROGRESSION_METHOD,path,
+                    "The authored percentage prescription ownership changed.")
             if (a.exactRepTarget != b.exactRepTarget)
                 emit(CustomCycleChangeKind.REPS, path,
                     "The exact per-working-set rep target changed.")
@@ -173,6 +176,9 @@ object CustomCycleTransitionDomain {
                 })
             } else (old.blocks.getOrNull(index) ?: old.blocks.lastOrNull() ?:continue)
             val location="block."+added.blockId
+            if(added.strengthIntensification!=reference.strengthIntensification)
+                emit(CustomCycleChangeKind.PROGRESSION_METHOD,location,
+                    "New block changes the explicitly reviewed strength progression phase.")
             if(added.phase!=reference.phase)
                 emit(CustomCycleChangeKind.PHASE,location,
                     "New block changes the training phase.")
@@ -258,6 +264,9 @@ object CustomCycleTransitionDomain {
             if (block.weeks != proposed.weeks || block.purpose != proposed.purpose)
                 emit(CustomCycleChangeKind.BLOCKS, path,
                     "Block duration or purpose changed.")
+            if(block.strengthIntensification!=proposed.strengthIntensification)
+                emit(CustomCycleChangeKind.PROGRESSION_METHOD,path,
+                    "The explicitly reviewed strength progression phase changed.")
             if (block.phase != proposed.phase)
                 emit(CustomCycleChangeKind.PHASE, path, "Training phase changed.")
             if (block.split != proposed.split)

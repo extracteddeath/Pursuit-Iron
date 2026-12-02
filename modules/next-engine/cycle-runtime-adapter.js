@@ -899,8 +899,9 @@ function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacy
     if (cliff)
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
             `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`);
+    const prescriptions=createMusclePrescriptions(normalized,next.phase);
     const carryovers = realized.weeks.map(week=>({week:week.week,...scoreRegionalCarryover(preceding.regions, week.regionalSets,
-        normalized.goal.musclePriorities, createMusclePrescriptions(normalized, next.phase))}));
+        normalized.goal.musclePriorities, prescriptions)}));
     const carryover = carryovers.reduce((a,b)=>b.percent<a.percent?b:a);
     const weakestFocused = Math.min(...carryovers.map(c=>c.weakestFocusedPercent));
     const weakestSupporting = Math.min(...carryovers.map(c=>c.weakestSupportingPercent));
@@ -910,7 +911,6 @@ function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacy
     // real predecessor work and the phase ceiling. This is a ranking signal,
     // never a required set target. Recovery-limited and minimalist athletes
     // must not be pressured toward the ordinary high-volume preference.
-    const prescriptions=createMusclePrescriptions(normalized,next.phase);
     const preserveProductiveDose=normalized.preferences.volumeApproach!=='minimalist'&&
         (normalized.preferences.responseCapacityScale??1)>=.9;
     const continuityTargets=Object.fromEntries(PUBLIC_MEV_REGIONS.map(region=>{
@@ -1463,6 +1463,7 @@ function reviewForecastExecutableWeeks(previous,forecast,legacyExercises,priorSn
     const request=normalizeRequest(forecast.nextEngine.request);
     const projectionContext={request,exerciseMap:createExerciseMap(request.customExercises),
         legacyMap:new Map(legacyExercises.map(ex=>[ex.id,ex]))};
+    const evaluateAudit=createProgramAuditor(request,phase);
     const weeks=Number(forecast.config?.weeks??forecast.weeks);
     if(!prior||prior.missing||!Number.isSafeInteger(weeks)||weeks<1)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The preceding work week cannot be verified.');
@@ -1471,7 +1472,7 @@ function reviewForecastExecutableWeeks(previous,forecast,legacyExercises,priorSn
     for(let week=1;week<=weeks;week++){
         const view=captureShellVolumeSnapshot(forecast,week,legacyExercises,null,projectionContext);
         if(!view||view.missing||view.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
-            auditProgram({...forecast.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
+            evaluateAudit({...forecast.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},{skipRecoveryRealization:true}).result!=='pass')
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged '+phaseLabel(phase)+' week '+week+' cannot pass the executable training audit.');
         views.push(view);
         volumes.push(count(view.sessions));

@@ -122,6 +122,46 @@ class CoachFirstProgramFiveDayStrengthTest {
         assertFalse(candidate.mayIssueWorkout)
     }
 
+    @Test fun calibratedInclineOwnsExplicitStrengthDayWithoutChangingCatalog() {
+        val source=input(starts=calibrations()-"conventional_deadlift",
+            version=CoachFirstProgramStartDomain.V15_POLICY_VERSION).copy(
+            fiveDayOrder=FiveDaySplitOrder.ULPPL,
+            exactPrimaryDays=mapOf("barbell_bench" to 1,"incline_db_press" to 1,"back_squat" to 2))
+        val incline=source.catalog.single{it.exerciseId=="incline_db_press"}
+        assertEquals(ComposerRole.SECONDARY,incline.role)
+        assertTrue(CoachGoalProgramPolicyDomain.eligibleExactStrengthPrimary(incline,TrainingPhase.STRENGTH))
+        val review=CoachFirstProgramStartDomain.review(source)
+        assertEquals(source.exactPrimaryDays,review.policy?.primaryLiftMinimumDays)
+        assertEquals(review.issues.toString()+"; candidate="+review.generation?.candidate?.issues,
+            FirstProgramStartStatus.PRESCRIBED_DRAFT_FOR_REVIEW,review.status)
+        val policy=checkNotNull(review.policy)
+        assertEquals(ComposerRole.PRIMARY,CoachGoalProgramPolicyDomain.effectiveMovement(incline,policy).role)
+        assertEquals(incline,CoachGoalProgramPolicyDomain.effectiveMovement(incline,policy.copy(revision="v15")))
+        val converted=CoachFirstProgramDraftConversionDomain.propose(review,source.setup,
+            source.catalog,"explicit-incline","Flat and incline",3)
+        assertEquals(converted.reason,FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT,converted.status)
+        val cycle=checkNotNull(converted.cycle)
+        val inputs=checkNotNull(CoachFirstProgramDraftConversionDomain.policyForInitialFullCycleReview(review,source.setup))
+        val audit=CustomCycleCoachAuditDomain.review(cycle,source.setup,source.catalog,inputs)
+        assertEquals(audit.issues.toString(),CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW,audit.status)
+        assertEquals(3,audit.weeks.size)
+        for((id,count) in source.exactPrimaryDays) {
+            val days=cycle.blocks.single().days.filter{day->day.slots.any{it.exerciseId==id}}
+            assertEquals(count,days.size)
+            assertTrue(days.all{it.purpose==ComposerSessionPurpose.STRENGTH_SKILL})
+            for(day in days) {
+                val slot=day.slots.single{it.exerciseId==id}
+                assertEquals(ComposerRole.PRIMARY,slot.role)
+                assertTrue(slot.pinned)
+                val working=slot.sets.filter{it.type==DraftSetType.WORKING}
+                assertTrue(working.isNotEmpty())
+                assertTrue(working.all{(it.load as? DraftSetLoad.Verified)?.value?.compareTo(source.startingLoads.getValue(id))==0})
+            }
+        }
+        assertEquals(ComposerRole.SECONDARY,incline.role)
+        assertFalse(audit.mayIssueWorkout)
+    }
+
     @Test fun explicitStrengthTargetsRejectUnsupportedPolicyAndInvalidCalibration() {
         val valid=input(version=CoachFirstProgramStartDomain.V15_POLICY_VERSION)
             .copy(exactPrimaryDays=mapOf("barbell_bench" to 2,"back_squat" to 2))

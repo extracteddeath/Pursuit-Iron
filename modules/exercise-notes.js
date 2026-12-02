@@ -3,7 +3,7 @@ import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useState } from 'react';
 import { Pin } from 'lucide-react';
 import { setupFieldsWithStored } from './engine-api.js';
-import { UiAction } from './ui-primitives.js';
+import { UiAction, UiField } from './ui-primitives.js';
 
 function SetupFieldsGrid({ ex, source, value, onChange }) {
     // Retain saved orphan fields while editing, including after clearing their value.
@@ -14,7 +14,7 @@ function SetupFieldsGrid({ ex, source, value, onChange }) {
             _jsx('span', { className: 'wpb-setup-field-label', title: field.orphan
                 ? "Saved earlier — this exercise's equipment no longer lists this setting. Clear it to remove." : undefined,
                 children: field.label }),
-            _jsx('input', { 'aria-label': field.label, className: 'wpb-setup-field-input',
+            _jsx(UiField, { 'aria-label': field.label, className: 'wpb-setup-field-input',
                 value: value[field.key] ?? '', onChange: event => onChange(field.key, event.target.value),
                 placeholder: '—', inputMode: 'text' })
         ] }, field.key)) });
@@ -48,7 +48,7 @@ export function PinnedNoteEditor({ ex, note = '', setup = {}, onNote, onSetup, o
             ] }),
             _jsx(SetupFieldsGrid, { ex, source: setup, value: draft,
                 onChange: (key, value) => setDraft(previous => ({ ...previous, [key]: value })) }),
-            _jsx('textarea', { autoFocus: true, value: text, onChange: event => setText(event.target.value),
+            _jsx(UiField, { as: "textarea", autoFocus: true, value: text, onChange: event => setText(event.target.value),
                 'aria-label': `Pinned note for ${ex.name}`, placeholder: 'e.g. pause on chest · pinky on ring',
                 rows: context === 'program' ? 2 : 3, className: 'wpb-scroll wpb-note-editor-text' }),
             _jsx('p', { className: 'wpb-note-editor-help', children: 'Saved to this exercise wherever it appears. Save applies both the note and setup; Cancel discards your edits.' }),

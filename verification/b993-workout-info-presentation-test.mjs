@@ -24,7 +24,7 @@ for(const [names,shared] of [
 }
 assert.match(info,/role: "dialog", "aria-modal": true/,'Info is an actual named modal');
 assert.match(info,/"aria-labelledby": "wpb-exinfo-title"/);
-assert.match(info,/autoFocus: true, className: "pressable hit wpb-sheet-close wpb-exinfo-close"/);
+assert.match(info,/autoFocus: true, className: "wpb-sheet-close wpb-exinfo-close"/);
 assert.ok(info.includes("ev.key === \"Escape\"")&&info.includes("ev.key !== \"Tab\"")&&info.includes("ev.preventDefault(); ev.stopPropagation(); setInfo(false)"),
  'Info owns Escape and focus containment instead of leaking shortcuts');
 assert.ok(workout.includes('infoOpenerRef.current = event.currentTarget')&&workout.includes('opener?.isConnected'),'Closing restores keyboard focus to the Info opener');

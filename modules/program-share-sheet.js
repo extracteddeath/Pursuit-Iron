@@ -3,7 +3,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo, useRef, useState } from 'react';
 import { Check, Copy, Layers } from 'lucide-react';
-import { UiAction } from './ui-primitives.js';
+import { UiAction, UiField } from './ui-primitives.js';
 import { UiSheet } from './ui-sheet.js';
 import { shellSupersetLinked } from './next-engine/shell-projection.js';
 import { SPLITS, weeksOf, daysInWeek, sessionPrescriptionRows, effortLabel,
@@ -84,7 +84,7 @@ export function ShareProgramSheet({ program, shareCode, weekIndex = 1, loadMode,
             _jsx('p', { id: 'program-share-scope', children: `${weekIndex > weeksOf(program) ? 'Deload' : 'Week ' + weekIndex + ' of ' + weeksOf(program)} · Saved sets, reps and target effort.` }, 'scope'),
             shareCode && _jsxs('div', { className: 'wpb-program-share-code', children: [
                 _jsx('label', { htmlFor: 'program-share-code', children: 'Program code' }),
-                _jsx('textarea', { id: 'program-share-code', readOnly: true, value: shareCode, rows: 2,
+                _jsx(UiField, { as: "textarea", id: 'program-share-code', readOnly: true, value: shareCode, rows: 2,
                     className: 'mono wpb-program-share-text', onFocus: event => event.target.select() }),
                 _jsxs(UiAction, { disabled: pending, onClick: () => copy(shareCode, 'code'), 'aria-label': 'Copy program code',
                     children: [_jsx(feedback?.kind === 'code' && feedback.state === 'copied' ? Check : Copy, { size: 16 }),
@@ -94,7 +94,7 @@ export function ShareProgramSheet({ program, shareCode, weekIndex = 1, loadMode,
                 _jsx('p', { children: 'Opens a submission draft on GitHub for maintainer review.' })
             ] }, 'code'),
             _jsx('label', { htmlFor: 'program-share-text', className: 'wpb-program-share-label', children: 'Plain-text plan' }, 'label'),
-            _jsx('textarea', { id: 'program-share-text', readOnly: true, value: text,
+            _jsx(UiField, { as: "textarea", id: 'program-share-text', readOnly: true, value: text,
                 onFocus: event => event.target.select(), className: 'wpb-scroll mono wpb-program-share-text' }, 'text')
         ] });
 }

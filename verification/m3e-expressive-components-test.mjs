@@ -19,12 +19,12 @@ assert.ok(motion.includes('export const MOTION_SCHEMES = Object.freeze({') &&
 for(const name of ['--pi-m3e-effects-fast:120ms','--pi-m3e-effects-default:160ms',
  '--pi-m3e-spatial-default:380ms','--pi-m3e-ease-effects:'])
  assert.ok(css.includes(name),'Shared motion scheme is missing '+name);
-assert.ok(primitives.includes('export function UiIconAction(') &&
+assert.ok(primitives.includes('export const UiIconAction = forwardRef(function UiIconAction(') &&
  primitives.includes('"aria-label": label') &&
  primitives.includes('"data-icon-only": true') &&
  primitives.includes('return _jsx(UiIconAction, { variant, ...props,'),
  'The icon-action primitive must preserve accessible labeling and sheet close behavior');
-assert.ok(primitives.includes('export function UiCard(') &&
+assert.ok(primitives.includes('export const UiCard = forwardRef(function UiCard(') &&
  primitives.includes('"data-surface": tone') &&
  plan.includes('tone: "featured"') &&
  css.includes('.wpb .wpb-ui-card[data-surface="featured"]{'),

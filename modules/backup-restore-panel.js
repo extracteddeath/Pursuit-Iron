@@ -3,7 +3,7 @@
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from 'react/jsx-runtime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, BarChart3, RefreshCw, Save, Share2, Smartphone, Upload } from 'lucide-react';
-import { UiAction, UiChoice } from './ui-primitives.js';
+import { UiAction, UiChoice, UiField } from './ui-primitives.js';
 
 // Counts and omissions come directly from the importer. Ask about units only when
 // the source omits them; choosing a unit re-runs the existing preview callback.
@@ -267,7 +267,7 @@ export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExpor
                 : canShareFiles ? 'Send this file to your other device — Drive, Dropbox, email, anything. Review additions, updates and removals before restoring it there.'
                     : 'Copy this backup somewhere safe — or send it to your other device. Review additions, updates and removals before confirming a restore.' }),
             transfer && _jsx('div', { role: 'status', className: 'wpb-backup-status', 'data-ok': transfer.ok, children: transfer.msg }),
-            _jsx('textarea', { 'aria-label': 'Backup or CSV text to copy', readOnly: true, value: exportText, onFocus: e => e.target.select(), className: 'wpb-scroll mono wpb-backup-text' }),
+            _jsx(UiField, { as: "textarea", 'aria-label': 'Backup or CSV text to copy', readOnly: true, value: exportText, onFocus: e => e.target.select(), className: 'wpb-scroll mono wpb-backup-text' }),
             backup === 'export' && canShareFiles && _jsxs(UiAction, { onClick: shareBackupFile, disabled: transferBusy, variant: 'primary',
                 className: 'wpb-backup-wide-action', children: [_jsx(Share2, { size: 16 }), ' Share backup'] }),
             _jsxs('div', { className: 'wpb-backup-actions wpb-backup-transfer-actions', children: [
@@ -281,11 +281,11 @@ export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExpor
         backup === 'import' && _jsxs('div', { children: [
             _jsxs(UiAction, { onClick: () => fileInputRef.current?.click(), variant: 'tonal', className: 'wpb-backup-pick-file',
                 children: [_jsx(Upload, { size: 16 }), ' Choose backup or Strong/Hevy CSV…'] }),
-            _jsx('input', { 'aria-label': 'Choose a backup file or a Strong or Hevy CSV export', ref: fileInputRef, type: 'file',
+            _jsx(UiField, { bare: true, 'aria-label': 'Choose a backup file or a Strong or Hevy CSV export', ref: fileInputRef, type: 'file',
                 accept: 'application/json,.json,.txt,.csv,text/csv,text/comma-separated-values', hidden: true, onChange: onPickFile }),
             _jsx('p', { 'data-import-switch-hint': true, className: 'wpb-backup-switch-hint', children: 'Switching from Strong or Hevy? Export your workouts as CSV in that app and choose the file here. Review how it merges with your existing history before confirming.' }),
             _jsx('p', { className: 'wpb-backup-paste-hint', children: '— or paste the backup text —' }),
-            _jsx('textarea', { 'aria-label': 'Backup text to restore', value: importText,
+            _jsx(UiField, { as: "textarea", 'aria-label': 'Backup text to restore', value: importText,
                 onChange: e => { clearFileRead(); setImportMsg(null); setImportText(e.target.value); }, placeholder: 'Paste backup text from your other device…', className: 'wpb-scroll mono wpb-backup-text' }),
             readingFile && _jsx('div', { role: 'status', className: 'wpb-backup-status', children: 'Reading file…' }),
             importPreview && _jsx(RestorePreview, { preview: importPreview, unit, csvUnit, onUnit: setCsvUnit }),

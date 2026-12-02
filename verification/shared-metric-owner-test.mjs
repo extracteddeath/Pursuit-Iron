@@ -14,7 +14,7 @@ const view=(marker)=>{
 };
 const plan=view('PlanView'),progress=view('HistoryView'),profile=view('ProfileView');
 const owner=primitives.slice(primitives.indexOf('export function UiMetric('),
-  primitives.indexOf('export function UiAction('));
+  primitives.indexOf('export const UiAction = forwardRef(function UiAction('));
 assert.ok(owner.startsWith('export function UiMetric('),'One canonical metric owner');
 assert.ok(owner.includes('as: Element = "div"') &&
   owner.includes('labelFirst = false') && owner.includes('context = null'),

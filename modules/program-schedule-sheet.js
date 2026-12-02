@@ -1,7 +1,7 @@
 // M365: Program weekly-schedule presentation. The parent is the sole schedule writer.
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { Dumbbell } from 'lucide-react';
-import { UiSheetClose, UiSheetHeading } from './ui-primitives.js';
+import { UiSheetClose, UiSheetHeading, UiAction, UiClickable } from './ui-primitives.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -46,11 +46,10 @@ export function WeeklyScheduleSheet({ program, onCycle, onClear, onClose, sheetD
                 ...DAY_LABELS.map((label, i) => {
                     const { weekday, day } = rows[i];
                     const isToday = weekday === todayWd;
-                    return _jsxs('button', {
-                        type: 'button',
+                    return _jsxs(UiClickable, { type: 'button',
                         'aria-label': label + (isToday ? ', today' : '') + ': ' + (day?.label || 'Rest day') + '. Change assignment',
                         onClick: () => onCycle(weekday),
-                        className: 'pressable wpb-program-schedule-row',
+                        className: "wpb-program-schedule-row",
                         'data-assigned': day ? 'true' : 'false',
                         'data-today': isToday ? 'true' : 'false',
                         children: [
@@ -67,8 +66,7 @@ export function WeeklyScheduleSheet({ program, onCycle, onClear, onClose, sheetD
                         ]
                     }, weekday);
                 }),
-                Object.keys(schedule).length > 0 && _jsx('button', {
-                    type: 'button', 'aria-label': 'Clear all scheduled workouts',
+                Object.keys(schedule).length > 0 && _jsx(UiAction, { variant: "text", type: 'button', 'aria-label': 'Clear all scheduled workouts',
                     onClick: () => {
                         // The Clear button unmounts when the schedule becomes empty.
                         // Move focus to a stable control before changing parent state,

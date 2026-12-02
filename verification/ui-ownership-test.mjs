@@ -43,11 +43,11 @@ for(const token of ['role: "dialog"','"aria-modal": true','"aria-labelledby": "p
   assert.ok(programSettings.includes(token), 'Settings dialog accessibility/transaction contract lost: '+token);
 assert.ok(!programSettings.includes('style: iconBtn()') && !programSettings.includes('"wpb-backdrop", style:'), 'Static Settings shell styles must remain in CSS');
 
-assert.equal((primitives.match(/export function UiSheetClose\(/g) || []).length, 1,
+assert.equal((primitives.match(/export const UiSheetClose = forwardRef\(function UiSheetClose\(/g) || []).length, 1,
     'All Program sheets must share one accessible dismiss element');
-assert.ok(primitives.includes('export function UiIconAction(') &&
-    primitives.includes('return _jsx(UiAction, { variant, "aria-label": label, "data-icon-only": true, ...props })') &&
-    primitives.includes('if (variant) return _jsx(UiIconAction, { variant, ...props,') &&
+assert.ok(primitives.includes('export const UiIconAction = forwardRef(function UiIconAction(') &&
+    primitives.includes('return _jsx(UiAction, { variant, "aria-label": label, "data-icon-only": true, ...props, ref })') &&
+    primitives.includes('if (variant) return _jsx(UiIconAction, { variant, ...props, ref,') &&
     primitives.includes('"data-icon-only": true') &&
     primitives.includes('className: `hit wpb-sheet-close') &&
     primitives.includes('"aria-label": label'),
@@ -112,7 +112,7 @@ assert.ok(!app.includes('placeholder: "Add a note\\u2026"') &&
 const infoTouch=css.split('#root .wpb .wpb-exinfo-close,\n#root .wpb .wpb-exinfo-rest-step,\n#root .wpb .wpb-exinfo-rest-auto,\n#root .wpb .wpb-exinfo-weight-choice{')[1]?.split('}')[0]||'';
 for(const p of ['box-sizing:border-box','min-width:48px','min-height:48px','cursor:pointer'])
   assert.ok(infoTouch.includes(p),'Shared Info touch-size owner: '+p);
-assert.ok(app.includes('className: "pressable wpb-workout-average-action"') &&
+assert.ok(app.includes('className: "wpb-workout-average-action"') &&
     app.includes('onClick: () => levelSetsToAvg(ei)') &&
     css.includes('.wpb-workout-average-action:focus-visible,'),
     'Average load remains deliberate and keyboard accessible');
@@ -675,7 +675,7 @@ assert.ok(app.includes("from './ui-primitives.js'") && programSettings.includes(
     'Screens and Settings consume the same shared UI owner');
 for (const name of ['UiHeader','UiRootHeader','UiAction','UiChoice','UiStatus','UiSection']) {
     assert.equal((app.match(new RegExp('function ' + name + '\\(', 'g')) || []).length, 0, 'No shadow UI primitive in App: '+name);
-    assert.equal((primitives.match(new RegExp('export function ' + name + '\\(', 'g')) || []).length, 1, 'One exported UI primitive: '+name);
+    assert.equal((primitives.match(new RegExp('export (?:function|const ' + name + ' = forwardRef\\(function) ' + name + '\\(', 'g')) || []).length, 1, 'One exported UI primitive: '+name);
 }
 assert.ok(app.includes("from './release-notes.js'") && !app.includes('const CHANGELOG = ['),
     'Release content has one feature owner, outside the application coordinator');
@@ -827,7 +827,7 @@ for(const cls of b957NewOwners)assert.ok(css.includes("."+cls+","),"Missing B957
 assert.equal((app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,11,"Home shared owner adoption (B1091: the cycle card and its six utilities moved to Plan)");
 const b1012Home=app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0];
 // B1091: those two utilities belonged to the Auto Coach card, which now lives on Plan as its cycle card.
-assert.ok(!b1012Home.includes('pi-t-muted wpb-s956-overflow-hidden') && app.includes('className: "pressable wpb-plan-block-head"'),
+assert.ok(!b1012Home.includes('pi-t-muted wpb-s956-overflow-hidden') && app.includes('UiClickable, { type: "button", className: "wpb-plan-block-head'),
  'The cycle card left Today for Plan with its utilities');
 assert.equal((app.split("function SettingsView(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,14,"SettingsView shared owner regression (B1031: program import moved to Plan)");
 assert.equal((app.split("function ProgressDetail(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,10,"ProgressDetail shared owner regression");
@@ -868,7 +868,7 @@ assert.ok(app.includes('className: "wpb-settings-title", children:'), 'Settings 
 assert.ok(!app.includes('function ProfileStrengthClub('), 'Profile does not duplicate the Strength Club');
 const settingsView = app.slice(app.indexOf('function SettingsView('), app.indexOf('/* ============================== CYCLES VIEW'));
 assert.equal((settingsView.match(/className: "wpb-settings-card"/g) || []).length, 8, 'All eight Settings row groups use UiCard');
-assert.ok(primitives.includes('export function UiCard('), 'Standard cards must use one semantic owner');
+assert.ok(primitives.includes('export const UiCard = forwardRef(function UiCard('), 'Standard cards must use one semantic owner');
 assert.ok(!settingsView.includes('style: { background: C.card, borderRadius: 16, overflow: "hidden"'), 'No unnamed legacy row cards remain');
 
 // M270: shared shell roles cannot silently regain per-screen typography or aliases.

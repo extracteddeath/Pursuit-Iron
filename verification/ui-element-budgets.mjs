@@ -3,7 +3,7 @@
  * The audit spans all JSX modules, not only inline styles or the Home screen.
  */
 export const uiElementBudget=Object.freeze({
- rawInteractive:497,
- rawSurfaceCandidates:82, // B1091: native screens use shared cards; non-surface names no longer read as cards
- minSharedComponents:235
+ rawInteractive:4, // B1092: only the shared primitives (UiSummary, UiChoice, UiAssistChip, UiSheetClose) own native controls
+ rawSurfaceCandidates:29, // B1092: remaining names are parts inside shared owners (InfoCard, action tiles, share card)
+ minSharedComponents:900
 });

@@ -3,7 +3,7 @@ import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Settings2, TrendingUp, Star, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { weeksOf, sessionPrescriptionRows, EX_BY_ID, PROG_STYLES, effortLabel, computeCell, exerciseAt } from './engine-api.js';
-import { UiAction, UiChoice, UiSheetClose, UiSheetHeading } from './ui-primitives.js';
+import { UiAction, UiChoice, UiSheetClose, UiSheetHeading, UiField, UiSummary } from './ui-primitives.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 import { InfoCard } from './ui-disclosure.js';
 
@@ -99,7 +99,7 @@ export function ProgressionCard({ program, open, onToggle }) {
     const manualSelections = selectedProgressions.filter(item => item?.source === 'manual').length;
     const progressionOverview = selectedProgressions.length ? _jsxs('details', {
         className: 'wpb-progression-explanation', 'data-progression-selection': true, children: [
-            _jsx('summary', { children: 'Why these methods?' }),
+            _jsx(UiSummary, { children: 'Why these methods?' }),
             _jsx('p', { className: 'wpb-progression-origin-note', children: 'This records how the block was built. Current weekly methods appear above; your later choices take precedence.' }),
             _jsxs('div', { className: 'wpb-progression-explanation-heading', children: [
                 _jsx('strong', { children: manualSelections === selectedProgressions.length ? 'Your progression choices'
@@ -167,7 +167,7 @@ export function ProgressionCard({ program, open, onToggle }) {
         subtitle: `${rows.length} lifts · ${weeks} training week${weeks === 1 ? '' : 's'}${program.config?.deload ? ' + deload' : ''}`,
         children: _jsxs('div', { ref: tableRef, className: 'wpb-progression', 'data-columns': cols.length, children: [
             _jsxs('div', { className: 'wpb-progression-search-row', role: 'search', 'aria-label': 'Find a lift', children: [
-                _jsx('input', { type: 'search', autoComplete: 'off', spellCheck: false, value: q, onChange: event => setQ(event.target.value), placeholder: 'Search a lift…',
+                _jsx(UiField, { type: 'search', autoComplete: 'off', spellCheck: false, value: q, onChange: event => setQ(event.target.value), placeholder: 'Search a lift…',
                     'aria-label': 'Search a lift', className: 'wpb-progression-search' }),
                 _jsx(UiAction, { variant: 'tonal', 'data-icon-only': true, className: 'wpb-progression-search-clear',
                     'aria-label': 'Clear lift search', title: 'Clear lift search', disabled: !q,

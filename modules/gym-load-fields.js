@@ -1,5 +1,5 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
-import { UiAction } from './ui-primitives.js';
+import { UiAction, UiField, UiSummary } from './ui-primitives.js';
 import { GymMachineVariantFields } from './gym-machine-variants.js';
 import { BARS, ALL_PLATES, INVENTORY_KEYS, GYM_LIMIT_KEYS, RACK_PRESETS, isMachineLike, platePairsFor, prepareGymLoadDraft, gymBarDraftUpdate, gymPlatePairDraftUpdate, withGymBarUnit, withGymLoadingUnit } from './engine-api.js';
 
@@ -26,7 +26,7 @@ export function GymLoadFields({ gym, plates, onChange, onInvalid, selectNumericI
             ...barKinds.map(kind=>_jsxs('div',{className:'wpb-gym-field-block',children:[
                 _jsxs('div',{className:'wpb-gym-inline',children:[
                     _jsx('label',{htmlFor:id(`${kind}-bar-weight`),className:'wpb-gym-bar-name',children:kind==='smith'?'Smith bar':'Barbell'}),
-                    _jsx('input',{...fieldProps(`${kind}-bar-weight`),'aria-label':`${kind==='smith'?'Smith':'Barbell'} empty bar weight`,inputMode:'decimal',value:display(bars[kind]),placeholder:String(BARS[kind][barUnit]),
+                    _jsx(UiField, { ...fieldProps(`${kind}-bar-weight`),'aria-label':`${kind==='smith'?'Smith':'Barbell'} empty bar weight`,inputMode:'decimal',value:display(bars[kind]),placeholder:String(BARS[kind][barUnit]),
                         onFocus:selectNumericInput,onClick:selectNumericInput,onChange:event=>onChange(gymBarDraftUpdate(kind,event.target.value)),className:'wpb-gym-bar-field wpb-ui-control'}),
                     _jsx('span',{className:'wpb-gym-bar-measure',children:barUnit})
                 ]}),feedback(`${kind}-bar-weight`)
@@ -34,12 +34,12 @@ export function GymLoadFields({ gym, plates, onChange, onInvalid, selectNumericI
             _jsx(UiAction,{className:'wpb-gym-bar-unit','aria-label':'Change bar weight units',onClick:()=>apply(withGymBarUnit(gym,barUnit==='kg'?'lb':'kg')),children:`Use ${barUnit==='kg'?'lb':'kg'} instead`})
         ]}),
         (barKinds.length>0||gym.platePairs) && _jsxs('details',{className:'wpb-gym-bar-masses wpb-gym-plate-counts',children:[
-            _jsx('summary',{children:'Available plate pairs'}),_jsx('p',{className:'wpb-gym-bar-description',children:'One pair is one plate on each side. Use 0 for missing sizes; up to 50 pairs of each size.'}),
+            _jsx(UiSummary, { children:'Available plate pairs'}),_jsx('p',{className:'wpb-gym-bar-description',children:'One pair is one plate on each side. Use 0 for missing sizes; up to 50 pairs of each size.'}),
             ...['lb','kg'].map(unit=>_jsxs('fieldset',{children:[_jsx('legend',{children:unit}),...ALL_PLATES[unit].map(plate=>{
                 const counts=platePairsFor(gym,unit,plates[unit]), suffix=`plates-${unit}-${plate}`;
                 return _jsxs('div',{className:'wpb-gym-field-block',children:[_jsxs('div',{className:'wpb-gym-inline',children:[
                     _jsx('label',{htmlFor:id(suffix),className:'wpb-gym-bar-name',children:`${plate} ${unit}`}),
-                    _jsx('input',{...fieldProps(suffix),'aria-label':`${plate} ${unit} plate pairs`,inputMode:'numeric',value:gym.platePairs?.[unit]?.[plate]??counts[plate],onFocus:selectNumericInput,onClick:selectNumericInput,
+                    _jsx(UiField, { ...fieldProps(suffix),'aria-label':`${plate} ${unit} plate pairs`,inputMode:'numeric',value:gym.platePairs?.[unit]?.[plate]??counts[plate],onFocus:selectNumericInput,onClick:selectNumericInput,
                         onChange:event=>onChange(gymPlatePairDraftUpdate(unit,plate,event.target.value,plates)),className:'wpb-gym-bar-field wpb-ui-control'})
                 ]}),feedback(suffix)]},plate);
             })]},unit))
@@ -56,7 +56,7 @@ export function GymLoadFields({ gym, plates, onChange, onInvalid, selectNumericI
                     _jsxs('div',{className:'wpb-hscroll wpb-gym-racks',children:[...(RACK_PRESETS[key.key]||[]).filter(preset=>preset.unit===measure).map(preset=>
                         _jsx(UiAction,{onClick:()=>setRack(key.key,[...preset.v]),className:'wpb-gym-rack-preset',children:preset.name},preset.name)),
                         (values.length>0||gym.inventoryText?.[key.key]) && _jsx(UiAction,{className:'wpb-gym-clear-action',onClick:()=>setRack(key.key,[]),children:'Clear'})]}),
-                    _jsx('input',{...fieldProps(suffix),'aria-label':`${key.label} available loads`,inputMode:'text',value:gym.inventoryText?.[key.key]??(gym.inventory?.[key.key]||[]).map(display).join(', '),placeholder:'e.g. 5, 10, 15, 20, 22.5',
+                    _jsx(UiField, { ...fieldProps(suffix),'aria-label':`${key.label} available loads`,inputMode:'text',value:gym.inventoryText?.[key.key]??(gym.inventory?.[key.key]||[]).map(display).join(', '),placeholder:'e.g. 5, 10, 15, 20, 22.5',
                         onChange:event=>onChange({inventoryText:{...gym.inventoryText,[key.key]:event.target.value}}),className:'wpb-gym-inventory-field wpb-ui-control'}),feedback(suffix)
                 ]},key.key);
             }),
@@ -64,7 +64,7 @@ export function GymLoadFields({ gym, plates, onChange, onInvalid, selectNumericI
                 const suffix=`cap-${key.key}`;
                 return _jsxs('div',{className:'wpb-gym-field-block',children:[_jsxs('div',{className:'wpb-gym-inline',children:[
                     _jsxs('div',{className:'wpb-selection-copy',children:[_jsx('label',{htmlFor:id(suffix),className:'wpb-gym-limit-name',children:key.label}),_jsx('span',{className:'wpb-gym-limit-hint',children:key.sub})]}),
-                    _jsx('input',{...fieldProps(suffix),'aria-label':`${key.label} maximum load`,inputMode:'decimal',onFocus:selectNumericInput,onClick:selectNumericInput,value:display(gym.limits?.[key.key]),
+                    _jsx(UiField, { ...fieldProps(suffix),'aria-label':`${key.label} maximum load`,inputMode:'decimal',onFocus:selectNumericInput,onClick:selectNumericInput,value:display(gym.limits?.[key.key]),
                         onChange:event=>onChange({limits:{...gym.limits,[key.key]:event.target.value}}),placeholder:'—',className:'wpb-gym-limit-field wpb-ui-control'}),
                     _jsx(UiAction,{className:'wpb-gym-limit-unit','aria-label':`Change ${key.label} load units`,onClick:()=>apply(withGymLoadingUnit(gym,measure==='kg'?'lb':'kg')),children:measure})
                 ]}),feedback(suffix)]},key.key);

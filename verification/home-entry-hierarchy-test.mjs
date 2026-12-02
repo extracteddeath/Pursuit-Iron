@@ -32,7 +32,7 @@ const surfaces = fs.readFileSync('modules/plan-session-surfaces.js', 'utf8');
 assert.match(app, /from ['"]\.\/plan-session-surfaces\.js['"]/, 'App composes the canonical Plan session surfaces');
 assert.ok(!app.includes('function SessionGamePlan('), 'App must not retain the duplicate Game Plan implementation');
 const gamePlan = surfaces.slice(surfaces.indexOf('function SessionGamePlan('), surfaces.indexOf('function PlanChangesDialog('));
-assert.ok(gamePlan.includes('_jsxs("details"') && gamePlan.includes('_jsxs("summary"'),
+assert.ok(gamePlan.includes('_jsxs("details"') && (gamePlan.includes('_jsxs("summary"')||gamePlan.includes('_jsxs(UiSummary')),
   'Game Plan must expose complete coaching guidance via native keyboard-operable disclosures');
 assert.ok(gamePlan.includes('children: preview') && gamePlan.includes('children: guidance') &&
     gamePlan.includes('const uniformTargets =') && !gamePlan.includes('style: {'),

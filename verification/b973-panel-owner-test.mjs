@@ -32,5 +32,5 @@ const sharedCoach=css.split('#root .wpb-workout .wpb-b973-coach-collapsed,#root 
 for(const token of ['border:0','background:var(--wpb-theme-accent-dim)','text-align:left'])
     assert.ok(sharedCoach.includes(token),'Coach row styling must share '+token);
 assert.ok(w.includes('children: ["Based on ", f.evidence]'),'Coach evidence copy must remain syntactically complete');
-assert.ok(w.includes('className: "pressable wpb-b973-coach-collapsed"')&&w.includes('className: "pressable wpb-b973-coach-toggle"'),'Coach disclosure keeps existing pressable control semantics');
+assert.ok(w.includes('className: "wpb-b973-coach-collapsed"')&&w.includes('className: "wpb-b973-coach-toggle"'),'Coach disclosure keeps existing pressable control semantics');
 console.log('PASS B973: Program exercise and workout set-panel ownership');

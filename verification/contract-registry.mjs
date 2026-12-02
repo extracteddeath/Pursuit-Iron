@@ -143,6 +143,7 @@ export const contractGroups = Object.freeze({
         'shared-sheet-heading-owner-test.mjs',
         'shared-ui-coverage-inventory-test.mjs',
         'ui-element-coverage-test.mjs',
+        'b1092-primitive-ref-forwarding-test.mjs',
         'shared-plan-disclosure-owners-test.mjs',
         'shared-review-surface-owners-test.mjs',
         'm3e-expressive-components-test.mjs',

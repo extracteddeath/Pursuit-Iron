@@ -47,7 +47,7 @@ const families=[
  ['Sheet close','UiSheetClose','wpb-ui-sheet-close']
 ];
 const shared=Object.fromEntries(families.map(([name,symbol,cls])=>[name,{
- ownerExported:primitives.includes('export function '+symbol+'('),
+ ownerExported:primitives.includes('export function '+symbol+'(')||primitives.includes('export const '+symbol+' = forwardRef(function '+symbol+'('),
  appCalls:count(app,new RegExp('_jsx(?:s)?\\('+symbol+'\\b','g')),
  cssRoleExists:css.includes('.'+cls)}]));
 // M3 Expressive coverage must include components extracted out of App.js.

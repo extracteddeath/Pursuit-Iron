@@ -10,9 +10,9 @@ const profileView = app.slice(app.indexOf('function ProfileView('), app.indexOf(
 // B1091: level is a tile beside achievements under the score hero; the share-card preview lives in
 // Edit profile, next to the controls that change it.
 assert.ok(profileView.includes('children: [sectionContent.level]') && app.includes('cardRows && _jsx(ProfileShareCard, { rows: cardRows })'),'Level sits with the person; the card is what Share exports');
-assert.equal((profileView.match(/className: "pressable wpb-profile-edit"/g)||[]).length,1,'Profile has one Edit action');
+assert.equal((profileView.match(/_jsx\(UiClickable, \{ type: "button", className: "wpb-profile-edit"/g)||[]).length,1,'Profile has one Edit action');
 assert.ok(app.includes('function ProfileEditSheet(') && profileView.includes('_jsx(ProfileEditSheet,'),'One sheet edits body details and the share card');
-assert.ok(profileView.includes('className: "pressable wpb-profile-strength-link wpb-profile-score-hero"')&&profileView.includes('onClick: onStrength'),'Strength lives in Progress, reached from one Profile row');
+assert.ok(/_jsxs?\(UiClickable, \{ type: "button",\s*className: "wpb-profile-strength-link wpb-profile-score-hero",\s*onClick: onStrength/.test(profileView),'Strength lives in Progress, reached from one Profile row');
 for(const gone of ['wpb-profile-stat-grid','wpb-profile-strength-grid','wpb-profile-toolbar','Arrange profile','ProfileStrengthClub'])
   assert.ok(!profileView.includes(gone),'Profile does not duplicate the Progress record: '+gone);
 assert.ok(!app.includes('function ProfileCustomization('),'No reorderable Profile stack remains');
@@ -31,7 +31,7 @@ assert.ok(b912.includes('border-radius:var(--pi-shape-card)!important'),'Profile
 const shared=css.slice(css.indexOf('/* Cohesion 06 —'),css.indexOf('/* R61 — shared Home/Plan'));
 assert.ok(shared.includes('[data-action="tonal"]')&&shared.includes('[aria-pressed="true"]'),'shared editor controls own tonal and selected paint');
 // B1091: You's edit is a text link beside the name (native); the sheet's choices keep the shared filter chips.
-for(const [name,token] of [['ProfileView','className: "pressable wpb-profile-edit"'],['ProfileCardCustomization','kind: "filter"'],['ProfileEditSheet','kind: "filter"']]){
+for(const [name,token] of [['ProfileView','_jsx(UiClickable, { type: "button", className: "wpb-profile-edit"'],['ProfileCardCustomization','kind: "filter"'],['ProfileEditSheet','kind: "filter"']]){
  const start=app.indexOf('function '+name+'('),end=app.indexOf('\nfunction ',start+12);
  assert.ok(app.slice(start,end).includes(token),name+' uses the shared primitive: '+token);
 }

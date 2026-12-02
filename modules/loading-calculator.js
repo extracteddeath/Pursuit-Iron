@@ -1,7 +1,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useState, useEffect } from 'react';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
-import { UiChoice, UiAction } from './ui-primitives.js';
+import { UiChoice, UiAction, UiField } from './ui-primitives.js';
 import { BARS, BAR_LABEL, barWeightFor, plateLoadPreview, repMaxPreview } from './engine-api.js';
 
 const RIR_REPS = [3, 5, 8, 10, 12, 15], RIR_COLUMNS = [0, 1, 2, 3];
@@ -27,7 +27,7 @@ export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialW
             ] }, kind)) }),
         _jsxs('div', {className:'wpb-calculator-field',children:[
             _jsx('label', {htmlFor:'calculator-target',children:`Target weight (${unit})`}),
-            _jsx('input', {...inputProps,id:'calculator-target',placeholder:unit==='kg'?'e.g. 100':'e.g. 225',value:weight,onChange:event=>setWeight(event.target.value),
+            _jsx(UiField, { ...inputProps,id:'calculator-target',placeholder:unit==='kg'?'e.g. 100':'e.g. 225',value:weight,onChange:event=>setWeight(event.target.value),
                 'aria-invalid':load.status==='invalid','aria-describedby':'calculator-target-help'}),
             _jsx('p', {id:'calculator-target-help',className:load.status==='invalid'?'wpb-calculator-error':'wpb-calculator-help',role:load.status==='invalid'?'alert':undefined,
                 children:load.status==='invalid'?'Enter a complete, nonnegative weight within the supported loading range.':'Include the empty bar in the total. Plates reflect your selected gym.'})
@@ -56,10 +56,10 @@ export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialW
     const ormView = _jsxs('div', {className:'wpb-calculator-pane',children:[
         _jsxs('div', {className:'wpb-calculator-fields',children:[
             _jsxs('div', {className:'wpb-calculator-field',children:[_jsx('label',{htmlFor:'calculator-orm-weight',children:`Weight (${unit})`}),
-                _jsx('input',{...inputProps,id:'calculator-orm-weight',value:ormWeight,onChange:event=>setOrmWeight(event.target.value),
+                _jsx(UiField, { ...inputProps,id:'calculator-orm-weight',value:ormWeight,onChange:event=>setOrmWeight(event.target.value),
                     'aria-invalid':estimate.weightStatus==='invalid','aria-describedby':'calculator-orm-help'})]}),
             _jsxs('div', {className:'wpb-calculator-field',children:[_jsx('label',{htmlFor:'calculator-orm-reps',children:'Completed reps'}),
-                _jsx('input',{...inputProps,id:'calculator-orm-reps',inputMode:'numeric',value:ormReps,onChange:event=>setOrmReps(event.target.value),
+                _jsx(UiField, { ...inputProps,id:'calculator-orm-reps',inputMode:'numeric',value:ormReps,onChange:event=>setOrmReps(event.target.value),
                     'aria-invalid':estimate.repsStatus==='invalid','aria-describedby':'calculator-orm-help'})]})
         ]}),
         _jsx('p',{id:'calculator-orm-help',className:estimate.status==='invalid'?'wpb-calculator-error':'wpb-calculator-help',role:estimate.status==='invalid'?'alert':undefined,

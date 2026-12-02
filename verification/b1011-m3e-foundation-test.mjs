@@ -14,6 +14,6 @@ assert.ok(css.includes('@container pi-r77-profile (max-width:22em)'),'Profile mu
 assert.ok(css.includes('@media(forced-colors:active)'),'High contrast must remain supported');
 assert.ok(css.includes('prefers-reduced-motion:reduce'),'Reduced motion support lost');
 for(const name of ['UiRootHeader','UiAction','UiChoice'])
-  assert.ok(primitives.includes('export function '+name+'('),'Shared interaction owner missing: '+name);
+  assert.ok(primitives.includes('export function '+name+'(')||primitives.includes('export const '+name+' = forwardRef(function '+name+'('),'Shared interaction owner missing: '+name);
 assert.ok(report.includes('not a claim that all remaining pages'),'Foundation cannot be described as fully certified');
 console.log('B1011 shared expressive source contract passed');

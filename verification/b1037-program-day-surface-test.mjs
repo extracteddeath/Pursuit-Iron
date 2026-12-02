@@ -55,7 +55,7 @@ assert.ok(app.includes('"wpb-program-day-picker-short"') && css.includes('@conta
     'The day picker falls back to its day number on the narrowest action row');
 // B1044: day headers have two trailing controls; exercise tools are one quiet line; week chips carry day dots.
 assert.ok(!app.includes('_jsx(ChevronDown, { size: 20, color: C.muted, style: { transform: open ? "rotate(180deg)"') &&
-    app.includes('className: "pressable wpb-day-toggle", "aria-expanded": open'), 'The day header is the disclosure, without a trailing chevron');
+    app.includes('_jsxs(UiClickable, { className: "wpb-day-toggle", "aria-expanded": open'), 'The day header is the disclosure, without a trailing chevron');
 assert.ok(css.includes('.wpb-program-exercise .wpb-exercise-actions>button[aria-label^="How "]{order:-1;'), 'Progression leads the exercise tool line');
 assert.ok(app.includes('label: weekChipLabel(w)') && app.includes('className: "wpb-week-dots", "aria-hidden": true') &&
     app.includes('"aria-label": weekChipName(w)') && app.includes('days done` : ""}`'), 'Week chips show and announce how many days are logged');

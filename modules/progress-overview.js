@@ -6,7 +6,7 @@ import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo } from 'react';
 import { ChevronRight, Activity, Trophy } from 'lucide-react';
 import { weeklyRecap, PART_LABEL } from './engine-api.js';
-import { UiCard, UiListItem, UiAction } from './ui-primitives.js';
+import { UiCard, UiListItem, UiAction, UiClickable } from './ui-primitives.js';
 
 const DAY_MS = 86400000;
 const fmtVolume = v => v >= 100000 ? `${Math.round(v / 1000)}k` : v >= 10000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toLocaleString();
@@ -79,7 +79,7 @@ export function ProgressOverview({ history = [], unit = 'kg', trends = [], activ
             _jsx('ol', { className: 'wpb-overview-heat', 'aria-label': `${trainedDays} training days in the last 28`, children: activity28.map((d, i) =>
                 _jsx('li', { 'data-on': d.on ? 'true' : 'false', 'data-today': i === activity28.length - 1 ? 'true' : 'false', title: d.label, 'aria-label': `${d.label}: ${d.on ? 'trained' : 'rest'}` }, i)) })
         ] }),
-        lift && _jsxs('button', { type: 'button', className: 'pressable wpb-overview-lift', onClick: () => onOpenTab?.('progress'), 'aria-label': `${lift.name}, estimated 1RM ${round(lift.value)} ${lift.unit}. Open lifts`, children: [
+        lift && _jsxs(UiClickable, { type: 'button', className: "wpb-overview-lift", onClick: () => onOpenTab?.('progress'), 'aria-label': `${lift.name}, estimated 1RM ${round(lift.value)} ${lift.unit}. Open lifts`, children: [
             _jsxs('span', { className: 'wpb-overview-head', children: [_jsx('span', { className: 'wpb-overview-lift-name', children: `${lift.name} · est. 1RM` }), _jsx('span', { className: 'wpb-overview-link', children: 'All lifts' })] }),
             _jsxs('span', { className: 'wpb-overview-lift-value', children: [_jsx('b', { className: 'mono', children: round(lift.value) }), ` ${lift.unit}`,
                 Math.abs(lift.delta) >= 0.5 && _jsx('span', { className: 'wpb-overview-delta', 'data-up': lift.delta > 0 ? 'true' : 'false', children: ` · ${lift.delta > 0 ? '+' : '−'}${round(Math.abs(lift.delta))} ${lift.unit} in ${lift.weeks} ${lift.weeks === 1 ? 'week' : 'weeks'}` })] }),

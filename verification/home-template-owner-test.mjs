@@ -12,7 +12,7 @@ assert.ok((home.match(/style:\s*\{/g)||[]).length<=7,'Home template inline owner
 // R17: Auto Coach strength-priority choices use the same existing card owner.
 assert.ok(app.includes('lifts.map(([id,name])=>_jsxs(UiCard,{className:"wpb-ui-stack"'),'Auto Coach strength priorities retain the shared card owner');
 // Auto Coach adds one setup card call and two semantic dashboard cards.
-assert.ok(app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Coach strategy"') && app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Next coaching review"'),'Coach panels retain shared surface ownership');
+assert.ok(app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card","aria-label":"Coach strategy"') && app.includes('_jsxs(UiCard,{as:"section",className:"wpb-cycle-info-card wpb-coach-review","aria-label":"Next coaching review"'),'Coach panels retain shared surface ownership');
 // Build 1064: presentation moved to the existing review module; App still owns the route and state.
 const reviewSurfaces=fs.readFileSync('modules/program-review-surfaces.js','utf8');
 const optimizationReview=reviewSurfaces.slice(reviewSurfaces.indexOf('export function ProgrammingOptimizationReview('));
@@ -35,10 +35,10 @@ assert.ok(app.includes('ProgrammingOptimizationReview } from \'./program-review-
 assert.ok(!optimizationReview.includes('style:'),'Optimization review cannot introduce inline presentation');
 const extractedCoachCards = fs.readFileSync(new URL('../modules/auto-coach-surfaces.js', import.meta.url), 'utf8');
 assert.ok(extractedCoachCards.includes('export function SecondPressingChoice(') && extractedCoachCards.includes('export function CoachingActionEvidence('), 'New strength and coaching surfaces retain a shared owner');
-assert.equal((extractedCoachCards.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,3,'Exactly three new shared cards are audited in the extracted owner');
+assert.equal((extractedCoachCards.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,1,'One shared card in the extracted owner; coaching action and evidence are UiListItem rows inside the Auto Coach hero card');
 // B1080: You's two grouped settings lists are shared Card calls.
-assert.equal(report.shared.Card.appCalls,36,'App card inventory excludes exactly the one extracted optimization card');
-assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,38,'Previously audited card calls plus the new shared cycle explanation remain covered');
+assert.equal(report.shared.Card.appCalls,65,'B1092: progress, cycle, gym, compare, recovery, state, finish and profile surfaces adopt the shared card');
+assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,67,'Previously audited card calls plus the new shared cycle explanation remain covered');
 for(const owner of ['wpb-template-card','wpb-template-featured','wpb-template-row','wpb-template-sheet','wpb-template-search-input','wpb-template-filter','wpb-template-gym-choice','wpb-template-filter-clear','wpb-template-browse-link'])
  assert.ok(home.includes(owner)&&css.includes('.'+owner),'Missing shared template owner '+owner);
 assert.ok(home.includes('as: "button", type: "button", onClick: () => onTemplate(t)'),

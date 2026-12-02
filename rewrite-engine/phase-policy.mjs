@@ -58,7 +58,9 @@ export function compileCyclePolicy(input){
                 targets.push({...t,min,preferred});
             }
             weeks.push({days:structuredClone(phase.days),visits:structuredClone(phase.visits),
-                targets,minimumWorkingSets:phase.minimumWorkingSets,
+                targets,recoveryBudgets:structuredClone(phase.recoveryBudgets),
+                retainPreviousVisits:phase.retainPreviousVisits===true,
+                minimumWorkingSets:phase.minimumWorkingSets,
                 maximumWorkingSets:phase.maximumWorkingSets,
                 minimumPreviousSetRatioPermille:phase.minimumPreviousSetRatioPermille,
                 maximumPreviousSetRatioPermille:phase.maximumPreviousSetRatioPermille,

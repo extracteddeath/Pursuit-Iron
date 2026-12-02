@@ -403,6 +403,7 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         const {program:candidate,reviewDiagnostics}=generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:prior,
             legacyExercises:EXERCISES,seed:source.seed,makeId:ids('focused-custom-refresh'),includeReviewDiagnostics:true});
         if(source===strength)console.log('FOCUSED_STRENGTH_FINALISTS '+JSON.stringify(reviewDiagnostics));
+        if(source===peak)console.log('FOCUSED_PEAK_FINALISTS '+JSON.stringify(reviewDiagnostics));
         const issuance={firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false,cycle:built.cycle,futurePreview:true};
         const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],issuance,legacyExercises:EXERCISES});
         assertForecastPredecessorContinuity(prior,staged,EXERCISES);

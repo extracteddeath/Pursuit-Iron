@@ -1844,7 +1844,7 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
 function buildCyclePhaseTransition(previous, request, spec, config, adapt, evidence = null, phase = spec.phase, weeks = spec.weeks) {
     const normalized = normalizeRequest(request);
     if (!requiresExerciseRebuild(previous, spec, adapt, config))
-        return retargetStatic(previous, request, phase, weeks);
+        return { program: retargetStatic(previous, request, phase, weeks), request };
     const observations = evidence ?? {
         successfulExerciseIds: previous.sessions.flatMap(session => session.exercises.map(ex => ex.exerciseId)),
         protectedExerciseIds: previous.sessions.flatMap(session => session.exercises
@@ -1854,7 +1854,7 @@ function buildCyclePhaseTransition(previous, request, spec, config, adapt, evide
         ...observations,
         nextBlockWeeks: weeks,
         capacityConfig: blockConfigForSpec(config, spec)
-    }).program;
+    });
 }
 
 function generateCycleCore(options, continuation = null) {
@@ -1953,8 +1953,10 @@ function generateCycleCore(options, continuation = null) {
     for (let i = 0; i < specs.length; i++) {
         const spec = specs[i];
         const chosen = i === 0 ? entrySelection : chooseOptimizedCycleBlock(spec, options.config, !!options.adaptTrainingSplit, candidateSpec => {
-            const request = requestForBlock(baseRequest, options.config, candidateSpec, options.legacyExercises);
-            let next = buildCyclePhaseTransition(previous, request, candidateSpec, options.config, !!options.adaptBetweenBlocks);
+            const requested = requestForBlock(baseRequest, options.config, candidateSpec, options.legacyExercises);
+            const transition = buildCyclePhaseTransition(previous, requested, candidateSpec, options.config, !!options.adaptBetweenBlocks);
+            const request = transition.request;
+            let next = transition.program;
             next = protectStrengthEntry(previous, next, candidateSpec, request);
             checkRequestedPractice(next, candidateSpec, request);
             return { next, request, previous };
@@ -2138,7 +2140,9 @@ export function convertProgramToNextCycleForShell(options) {
                 checkRequestedPractice(next,candidateSpec,attempt.request);
                 return {next,request:attempt.request,previous};
             }
-            let next = buildCyclePhaseTransition(previous, request, candidateSpec, baseConfig, !!options.adaptBetweenBlocks);
+            const transition = buildCyclePhaseTransition(previous, request, candidateSpec, baseConfig, !!options.adaptBetweenBlocks);
+            request = transition.request;
+            let next = transition.program;
             next = protectStrengthEntry(previous, next, candidateSpec, request);
             checkRequestedPractice(next, candidateSpec, request);
             return { next, request, previous };
@@ -2248,7 +2252,7 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
         let request = requestForAdvance(cycle, current, target, weeks, analysis, candidateSpec);
         if(cycle?.nextEngineCycle?.convertedFromProgramId && !requiresExerciseRebuild(source,candidateSpec,!!cycle?.nextEngineCycle?.adaptBetweenBlocks,baseCfg))
             request=requestForLockedConversion(request,cycle.nextEngineCycle.baseRequest,source,candidateSpec);
-        let next = buildCyclePhaseTransition(source, request, candidateSpec, baseCfg,
+        const transition = buildCyclePhaseTransition(source, request, candidateSpec, baseCfg,
             !!cycle?.nextEngineCycle?.adaptBetweenBlocks, {
                 successfulExerciseIds: analysis.successfulExerciseIds,
                 protectedExerciseIds: analysis.protectedExerciseIds,
@@ -2257,6 +2261,8 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
                 fatigueLimitedExerciseIds: analysis.fatigueLimitedExerciseIds,
                 progressionEvidenceByExercise: analysis.progressionEvidenceByExercise
             }, target, weeks);
+        request = transition.request;
+        let next = transition.program;
         if (target !== 'recovery' && spec) next = protectStrengthEntry(source, next, candidateSpec, request);
         checkRequestedPractice(next, candidateSpec, request);
         return { next, request, previous: source };

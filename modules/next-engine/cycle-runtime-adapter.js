@@ -1663,6 +1663,8 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
         (request.preferences.responseCapacityScale??1)<.9||hasExplicitWeekRoster(source))return candidate;
     const context=createEngineContext(request),prescriptions=createMusclePrescriptions(request,'peak');
     const targets=shellVolumeTargets(candidate,request);
+    const projectionContext={request,exerciseMap:context.exerciseMap,legacyMap:new Map(legacyExercises.map(e=>[e.id,e]))};
+    const evaluateAudit=createProgramAuditor(request,'peak');
     const custom=new Set(request.customExercises.map(e=>e.id));
     const retained=new Set([...(source.optimizedCopyOf?.retainedExerciseKeys??[]),...retainedExerciseKeys]);
     const positional=['pairs','rounds','slotBias','autoBias','weekOff','progStyle'];
@@ -1670,7 +1672,7 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
     const ordinary=e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&!e.advancedTechnique;
     const count=v=>v.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
     const singles=v=>v.sessions.reduce((n,s)=>n+s.exercises.filter(e=>ordinary(e)&&e.sets===1).length,0);
-    const snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises);
+    const snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises,null,p===source?null:projectionContext);
     const anchors=v=>JSON.stringify(v.sessions.map(s=>[s.day,s.exercises.filter(e=>['primary_strength','secondary_strength','strength_support'].includes(e.role)).map(e=>[e.exerciseId,e.role,e.sets,e.prescription,e.progressionStyle])]));
     const equivalent=(a,b)=>Object.keys({...a.muscles,...b.muscles}).every(m=>(a.muscles[m]?.credit??0)===(b.muscles[m]?.credit??0));
     const primary=d=>Object.entries(d.muscles).filter(([,v])=>v.credit>=1).map(([m])=>m);
@@ -1721,6 +1723,7 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
             }
             pairs.sort((a,b)=>b.score-a.score);
             let accepted=null;
+            const recoveryBefore=assessWeeklyRecovery(before.sessions,request);
             for(const {a,b} of pairs.slice(0,24)){
                 const cells={...current.nextWeekPrescriptions};
                 const remaining=a.s.exercises.filter(e=>e!==a.e);
@@ -1763,8 +1766,8 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
                         y.directSets+.001<(focused?x.directSets:Math.min(x.directSets,p.directMinimum))||
                         y.fractionalSets>Math.max(x.fractionalSets,p.upper)+.001;
                 }))continue;
-                if(auditProgram({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass'||
-                    assessWeeklyRecovery(after.sessions,request).hardCollisions>assessWeeklyRecovery(before.sessions,request).hardCollisions)continue;
+                if(evaluateAudit({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},{skipRecoveryRealization:true}).result!=='pass'||
+                    assessWeeklyRecovery(after.sessions,request).hardCollisions>recoveryBefore.hardCollisions)continue;
                 accepted={proposed,after,change:{week,removed:a.e.exerciseId,removedDay:a.s.shellDayId,receiver:b.e.exerciseId,receiverDay:b.s.shellDayId,before:singles(before),after:singles(after),weeklySetsBefore:count(before),weeklySetsAfter:count(after)}};
                 break;
             }

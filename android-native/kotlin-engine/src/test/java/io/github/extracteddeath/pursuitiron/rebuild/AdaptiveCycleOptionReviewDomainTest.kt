@@ -234,6 +234,27 @@ class AdaptiveCycleOptionReviewDomainTest {
         assertTrue(original.weekOverrides.isEmpty())
     }
 
+    @Test fun historicalOverrideSurvivesRemainingWeekOptimization() {
+        val base=source()
+        val block=base.blocks.single()
+        val historical=CustomWeekSlotOverride(1,0,"slot-0",
+            listOf(working().copy(restSeconds=80)))
+        val original=base.copy(weekOverrides=mapOf(block.blockId to listOf(historical)))
+        val replacement=block.copy(days=listOf(day(0,2),day(2),day(4)))
+        val coaching=inputs().copy(continuityPolicy=CustomCoachVolumeContinuityPolicy(
+            n("0.5"),n("0.5"),n("0.5"),n("0.5")))
+        fun review(src:CustomTrainingCycle)=ReviewedWholeCycleOptimizationDomain.review(
+            src,listOf(replacement),setup(),StarterExerciseTranche.movements(),coaching,
+            CustomCycleCoachPermissions(adaptSetCount=true,adaptWeekOverrides=true),1,true)
+        val candidate=checkNotNull(review(original))
+        assertEquals(block,candidate.blocks.single())
+        val overrides=candidate.weekOverrides.getValue(block.blockId)
+        assertEquals(historical,overrides.first())
+        assertEquals(listOf(1,2,3),overrides.map{it.weekInBlock})
+        assertNull(review(original.copy(weekOverrides=mapOf(block.blockId to
+            listOf(historical.copy(weekInBlock=2))))))
+    }
+
     @Test fun unresolvedOriginalAndInvalidOptionIdsFailClosed() {
         val current=request(emptyList())
         assertEquals(AdaptiveCycleComparisonStatus.SOURCE_UNRESOLVED,

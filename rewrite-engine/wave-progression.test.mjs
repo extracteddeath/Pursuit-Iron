@@ -68,3 +68,10 @@ test('a coarse equipment increment does not authorize a large basis jump',()=>{
     assert.equal(end.reason,'WAVE_COMPLETED_BASIS_HOLD_REVIEW');
     assert.equal(end.proposedState.basis.load,200);
 });
+
+test('wave cannot supersede manually owned rows',()=>{
+    const r=input();r.manualTargets=[{position:1,load:145,reps:5,rir:3}];
+    const review=reviewWaveProgression(r);
+    assert.equal(review.reason,'MANUAL_WAVE_TARGET_REVIEW_REQUIRED');
+    assert.equal(review.targets,null);
+});

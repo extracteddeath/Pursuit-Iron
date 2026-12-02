@@ -255,6 +255,29 @@ class AdaptiveCycleOptionReviewDomainTest {
             listOf(historical.copy(weekInBlock=2))))))
     }
 
+    @Test fun automaticVolumeOptimizationUsesAuditedDoseImprovementAndStopsAtNoChange() {
+        val original=source()
+        val rights=CustomCycleCoachPermissions(adaptSetCount=true)
+        fun propose(src:CustomTrainingCycle=original,
+            permissions:CustomCycleCoachPermissions=rights,protected:Int=0)=
+            GeneratedWholeCycleVolumeOptimizationDomain.propose(src,setup(),
+                StarterExerciseTranche.movements(),inputs(),permissions,protected,false)
+        val replacements=propose()
+        assertEquals(1,replacements.size)
+        val candidate=checkNotNull(ReviewedWholeCycleOptimizationDomain.review(
+            original,replacements,setup(),StarterExerciseTranche.movements(),inputs(),rights,0))
+        val audit=CustomCycleCoachAuditDomain.review(candidate,setup(),StarterExerciseTranche.movements(),inputs())
+        assertEquals(listOf(4,4,4),audit.weeks.map{it.workingSets})
+        assertEquals(replacements,propose())
+        assertTrue(propose(candidate).isEmpty())
+        assertTrue(propose(permissions=CustomCycleCoachPermissions()).isEmpty())
+        assertTrue(propose(protected=1).isEmpty())
+        val block=original.blocks.single()
+        val pinned=block.copy(days=block.days.map{it.copy(slots=it.slots.map{s->s.copy(pinned=true)})})
+        assertTrue(propose(original.copy(blocks=listOf(pinned))).isEmpty())
+        assertEquals(listOf(1,1,1),original.blocks.single().days.map{it.slots.single().sets.size})
+    }
+
     @Test fun unresolvedOriginalAndInvalidOptionIdsFailClosed() {
         val current=request(emptyList())
         assertEquals(AdaptiveCycleComparisonStatus.SOURCE_UNRESOLVED,

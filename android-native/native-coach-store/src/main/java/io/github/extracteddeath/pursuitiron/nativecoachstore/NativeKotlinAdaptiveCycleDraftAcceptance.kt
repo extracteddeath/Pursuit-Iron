@@ -373,6 +373,8 @@ sealed interface NativeWholeCycleOptimizationPreview {
         val mayIssueWorkout:Boolean get()=false
         val mayApplyAutomatically:Boolean get()=false
     }
+    /** No draft write is offered, including on a bounded search result. */
+    data class NoChange(val result:GeneratedWholeCycleVolumeReview):NativeWholeCycleOptimizationPreview
     data class Rejected(val reason:NativeAdaptiveCycleDraftRefusal):
         NativeWholeCycleOptimizationPreview
 }
@@ -473,10 +475,18 @@ class NativeKotlinWholeCycleOptimizationAcceptance(
             ?:return reject(NativeAdaptiveCycleDraftRefusal.TARGET_NOT_FUTURE_BLOCK)
         val rights=CustomCycleCoachPermissions(adaptSetCount=true,
             adaptWeekOverrides=CustomCycleChangeKind.WEEK_OVERRIDES in grant.allowedKinds)
-        val replacements=if(s.generateVolumeCandidate)
-            GeneratedWholeCycleVolumeOptimizationDomain.propose(original,gym.setup,gym.catalog,
-                approved.inputs,rights,boundary,s.includeRemainingWeeks)
-            else s.replacements
+        val generated=if(s.generateVolumeCandidate)
+            GeneratedWholeCycleVolumeOptimizationDomain.evaluate(original,gym.setup,gym.catalog,
+                approved.inputs,rights,boundary,s.includeRemainingWeeks) else null
+        if(generated!=null && generated.replacements.isEmpty()) {
+            if(identity.signedInIdentity()!=owner)return reject(NativeAdaptiveCycleDraftRefusal.NOT_AUTHORIZED)
+            if(generated.status==GeneratedWholeCycleVolumeStatus.SOURCE_UNRESOLVED)
+                return reject(NativeAdaptiveCycleDraftRefusal.COACH_REVIEW_UNRESOLVED)
+            if(generated.status==GeneratedWholeCycleVolumeStatus.PERMISSION_REQUIRED)
+                return reject(NativeAdaptiveCycleDraftRefusal.PERMISSION_REQUIRED)
+            return NativeWholeCycleOptimizationPreview.NoChange(generated)
+        }
+        val replacements=generated?.replacements ?:s.replacements
         if(replacements.isEmpty())return reject(NativeAdaptiveCycleDraftRefusal.COACH_REVIEW_UNRESOLVED)
         if(replacements.any{next->
                 val old=original.blocks.singleOrNull{it.blockId==next.blockId}
@@ -516,7 +526,8 @@ class NativeKotlinWholeCycleOptimizationAcceptance(
             val reviewed=evaluate(selection)
             val ready=reviewed as? NativeWholeCycleOptimizationPreview.Ready
                 ?:return@withOwnerTransaction NativeAdaptiveCycleDraftDecision.Rejected(
-                    (reviewed as NativeWholeCycleOptimizationPreview.Rejected).reason)
+                    (reviewed as? NativeWholeCycleOptimizationPreview.Rejected)?.reason
+                        ?:NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)
             if(ready.fingerprint!=shownFingerprint)
                 return@withOwnerTransaction NativeAdaptiveCycleDraftDecision.Rejected(
                     NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)

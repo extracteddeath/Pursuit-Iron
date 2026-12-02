@@ -29,9 +29,15 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         !int(request.asOf,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(request.history)||
         request.history.length>10000||!['external_load','bodyweight'].includes(request.loadingMode))
         return refused('INVALID_PROGRESSION_REQUEST');
-    if(!['double','dynamic'].includes(p.method)||p.method!==requiredMethod)
+    if(!['double','dynamic','linear','ladder'].includes(p.method)||p.method!==requiredMethod)
         return refused('METHOD_NOT_IMPLEMENTED',p.method);
-    if(request.loadingMode!=='external_load')return refused('BODYWEIGHT_POLICY_REQUIRED');
+    if(request.loadingMode==='bodyweight'&&p.method!=='ladder')return refused('BODYWEIGHT_POLICY_REQUIRED');
+    // Bodyweight-only ladders represent no external load, not zero total
+    // resistance. Weighted/assisted variants require their own policy.
+    const bodyweight=request.loadingMode==='bodyweight';
+    if(bodyweight&&(!request.inventory||request.inventory.kind!=='exact'||
+        !Array.isArray(request.inventory.loads)||request.inventory.loads.length!==1||
+        request.inventory.loads[0]!==0))return refused('BODYWEIGHT_ONLY_INVENTORY_REQUIRED');
     const inventory=resolveLoadInventory(request.inventory);
     if(inventory.status!=='inventory_ready')return refused(inventory.reason);
     const [minReps,maxReps]=p.reps;
@@ -62,7 +68,7 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         return refused('AMBIGUOUS_LATEST_RECEIPT');
     const h=matching[0];
     if(!h){
-        const baseline=loadHundredths(request.calibrationLoad);
+        const baseline=loadHundredths(bodyweight?0:request.calibrationLoad);
         if(baseline===null||!inventory.loads.includes(baseline))
             return refused('CALIBRATION_REQUIRED');
         return review('EXPLICIT_CALIBRATION',rows(Array(p.sets).fill(baseline),Array(p.sets).fill(minReps)),null);
@@ -90,10 +96,10 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     const baseline=[...uniqueLoads][0];
     if(!inventory.loads.includes(baseline))return refused('VERIFIED_LOAD_NOT_AVAILABLE');
     const allComplete=performed.length===h.plannedWorkingSets&&h.plannedWorkingSets===p.sets;
-    const earned=allComplete&&performed.every(r=>r.reps>=maxReps&&r.rir!==null&&r.rir>=p.rir);
+    const earned=allComplete&&performed.every(r=>r.reps>=(p.method==='linear'?minReps:maxReps)&&r.rir!==null&&r.rir>=p.rir);
     if(earned){
         const next=nextLoadAbove(inventory.loads,baseline);
-        if(next!==null)return review('ALL_SETS_EARNED_NEXT_INCREMENT',
+        if(next!==null)return review(p.method==='linear'?'LINEAR_COMPLETE_EXPOSURE':'ALL_SETS_EARNED_NEXT_INCREMENT',
             rows(Array(p.sets).fill(next),Array(p.sets).fill(minReps)),h.receiptId);
     }
     // A reduction requires explicit difficult below-range performance,
@@ -101,10 +107,22 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     // step down at most; do not jump to theoretical loads or max reps.
     const hardMisses=performed.filter(r=>r.reps<minReps&&r.rir!==null&&r.rir<p.rir);
     if(hardMisses.length>=Math.ceil(p.sets/2)){
+        if(bodyweight)return refused('BODYWEIGHT_REGRESSION_REVIEW_REQUIRED',h.receiptId);
         const lower=loadAtOrBelow(inventory.loads,baseline-1);
         if(lower!==null)return review('REPEATED_VERIFIED_HARD_MISS',
             rows(Array(p.sets).fill(lower),Array(p.sets).fill(minReps)),h.receiptId);
         return refused('HARD_MISS_AT_MINIMUM_LOAD',h.receiptId);
+    }
+    if(p.method==='ladder'){
+        // A ladder advances a common rung only when every required row
+        // completes it with sufficient reserve. Incomplete or uneven work
+        // repeats the lowest verified rung. No fabricated higher rung.
+        const rung=clamp(Math.min(...performed.map(r=>r.reps)),minReps,maxReps);
+        const advance=allComplete&&performed.every(r=>r.rir!==null&&r.rir>=p.rir&&r.reps>=rung);
+        const target=advance?Math.min(maxReps,rung+1):rung;
+        const reason=earned&&bodyweight?'BODYWEIGHT_LADDER_COMPLETE':
+            earned?'EQUIPMENT_MAXIMUM_REACHED':advance?'LADDER_NEXT_RUNG':'LADDER_REPEAT_RUNG';
+        return review(reason,rows(Array(p.sets).fill(baseline),Array(p.sets).fill(target)),h.receiptId);
     }
     const repTargets=Array.from({length:p.sets},(_,i)=>{
         const observed=positions.get(i+1);

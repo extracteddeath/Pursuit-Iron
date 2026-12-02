@@ -368,7 +368,8 @@ data class NativeWholeCycleOptimizationSelection(
 
 sealed interface NativeWholeCycleOptimizationPreview {
     data class Ready(val fingerprint:String,val candidate:CustomTrainingCycle,
-        val protectedThroughWeek:Int,val changedBlockIds:List<String>):
+        val protectedThroughWeek:Int,val changedBlockIds:List<String>,
+        internal val undoRecord:NativeOptimizationUndoRecord):
         NativeWholeCycleOptimizationPreview {
         val mayIssueWorkout:Boolean get()=false
         val mayApplyAutomatically:Boolean get()=false
@@ -509,7 +510,8 @@ class NativeKotlinWholeCycleOptimizationAcceptance(
             Collections.unmodifiableList(original.blocks.filter{old->
                 candidate.blocks.single{it.blockId==old.blockId}!=old ||
                     candidate.weekOverrides[old.blockId]!=original.weekOverrides[old.blockId]
-            }.map{it.blockId}))
+            }.map{it.blockId}),NativeOptimizationUndoRecord("native-whole-cycle-volume-v1",
+                original,gym.revision,timeline.manifestRevision,approved.receipt.recordRevision))
     }
 
     fun preview(selection:NativeWholeCycleOptimizationSelection):NativeWholeCycleOptimizationPreview =
@@ -531,7 +533,8 @@ class NativeKotlinWholeCycleOptimizationAcceptance(
             if(ready.fingerprint!=shownFingerprint)
                 return@withOwnerTransaction NativeAdaptiveCycleDraftDecision.Rejected(
                     NativeAdaptiveCycleDraftRefusal.REVIEW_CHANGED)
-            when(drafts.save(selection.ownerKey,selection.cycleId,selection.expectedRevision,ready.candidate)) {
+            when(drafts.saveOptimized(selection.ownerKey,selection.cycleId,selection.expectedRevision,
+                ready.candidate,ready.undoRecord)) {
                 is NativeCustomDraftWriteResult.Committed ->NativeAdaptiveCycleDraftDecision.Saved(
                     ready.candidate.revision,"whole-cycle-volume")
                 else ->NativeAdaptiveCycleDraftDecision.Rejected(NativeAdaptiveCycleDraftRefusal.DRAFT_STORAGE_REJECTED)

@@ -12,7 +12,7 @@ import { ENGINE_COMPATIBLE_VERSIONS } from "../next-engine/config.js";
 import { ALL_EQUIP_IDS, ENGINE_V, EXERCISES, EX_BY_ID, SESSIONS, SPLITS, expandEquipment } from './catalog.js';
 import { GYM_PRESETS, LOWER_PARTS, SECONDARY, SUB_LANDMARKS, blockPhase, exerciseAt, cellRepRange, clamp, compositeMrv, computeCell, effortBounds, goalForDay, isBarLike, isMachineLike, landmarkFor, lastSetTech, loadStep, movePattern, roundTo, secondaryOf, weeksOf } from './records.js';
 import { GYM_LIMITS, INVENTORY_KEYS, PART_LABEL, anchorPerfFor, effortCalibration, feasibleDropLoad, gymRackFor, muscleRecovery, parseRIRNum, personalRecoveryHours, prescribeSets, prescribedRIRof, progressionHistoryForProgram, sessionSuggestion, setsOf, toUnit } from './prescriptions.js';
-import { E1RM_REP_CAP, EPLEY_SLOPE, PART_ORDER, decodeProgramCode, e1rm, e1rmRIR, engHas, engLacks, isAxialLoad, nextSessionCursor, sameProgramContent } from './programs.js';
+import { E1RM_REP_CAP, EPLEY_SLOPE, PART_ORDER, decodeProgramCode, e1rm, e1rmRIR, engHas, engLacks, historyWithPlanSkips, isAxialLoad, nextSessionCursor, sameProgramContent } from './programs.js';
 
 const FOCUS_CAVEAT = { neck: "Rarely fits — most sessions have no room for direct neck work" };
 
@@ -5084,8 +5084,8 @@ function planOverview(program, weekIndex = 1, cycle = null, history = [], saved 
     /* SESSIONS ALREADY LOGGED, per week. History entries carry `weekIndex`, so the plan can say how
        much of each week you actually did rather than only what it prescribes — which is the difference
        between a plan you read and a plan you are inside of. */
-    const doneDaysByWeek = {};
-    for (const h of normalizeHistoryEntries(history, program.id).entries) {
+    const doneDaysByWeek = {}, trainedDaysByWeek = {};
+    for (const h of normalizeHistoryEntries(historyWithPlanSkips(program, history), program.id).entries) {
         const dayIndex = resolveHistoryDayIndex(days, h);
         if (dayIndex < 0)
             continue;
@@ -5093,6 +5093,7 @@ function planOverview(program, weekIndex = 1, cycle = null, history = [], saved 
         if (!Number.isFinite(w) || w < 1)
             continue;
         (doneDaysByWeek[w] = doneDaysByWeek[w] || new Set()).add(days[dayIndex].id);
+        if (!h.skipped) (trainedDaysByWeek[w] = trainedDaysByWeek[w] || new Set()).add(days[dayIndex].id);
     }
     const weeks = [];
     for (let w = 1; w <= total; w++) {
@@ -5107,7 +5108,8 @@ function planOverview(program, weekIndex = 1, cycle = null, history = [], saved 
             const focus = dayMuscleVolume(program, d, w).slice(0, 3).map(([part]) => part);
             row.days.push({ dayId: d.id, label: d.label || "Day", sets: summary.sets, minutes: summary.minutes,
                 exCount: summary.exCount, lead: summary.lead, focus, lifts: summary.lifts,
-                done: !!(doneDaysByWeek[w] && doneDaysByWeek[w].has(d.id)) });
+                done: !!(doneDaysByWeek[w] && doneDaysByWeek[w].has(d.id)),
+                skipped: !!(doneDaysByWeek[w]?.has(d.id) && !trainedDaysByWeek[w]?.has(d.id)) });
             row.sets += summary.sets;
             row.minutes += summary.minutes;
         }

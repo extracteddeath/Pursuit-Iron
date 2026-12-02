@@ -5,7 +5,7 @@ import { useRef, useLayoutEffect, useState, useEffect } from 'react';
 import { Check, ChevronDown, Repeat, Plus } from 'lucide-react';
 import { createPortal } from '../vendor/react-dom.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
-import { UiAction, UiField } from './ui-primitives.js';
+import { UiAction, UiClickable, UiField } from './ui-primitives.js';
 import { latestMachineSet, machineHistory, LEGACY_MACHINE_ID, resolveMachineVariant } from './next-engine/machine-instances.js';
 import { EX_BY_ID, isMachineLike, isWorkSet } from './engine-api.js';
 import { workoutNavLabel } from './workout-nav-labels.js';
@@ -67,8 +67,8 @@ export function WorkoutExerciseNav({ data, exIdx, onSelect }) {
         const work = row.sets.filter(isWorkSet), done = work.filter(s => s.done).length;
         const complete = work.length > 0 && done === work.length, active = i === exIdx;
         const name = EX_BY_ID[row.id]?.name || "Exercise";
-        return _jsxs("button", { type: "button", onClick: () => onSelect(i),
-            className: "pressable hit wpb-ex-nav-step", "data-active": active ? "1" : "0", "data-complete": complete ? "1" : "0",
+        return _jsxs(UiClickable, { type: "button", onClick: () => onSelect(i),
+            className: "hit wpb-ex-nav-step", "data-active": active ? "1" : "0", "data-complete": complete ? "1" : "0",
             "aria-current": active ? "step" : undefined,
             "aria-label": `${name} · exercise ${i + 1} of ${data.length} · ${done} of ${work.length} working sets completed`,
             title: name, children: [complete && _jsx(Check, { size: 14, "aria-hidden": true }),
@@ -87,15 +87,15 @@ export function WorkingSetCountControl({ value, onChange, label, minimum = 1, di
     return _jsxs("div", { className: "wpb-working-set-control", children: [
         _jsx("span", { children: label }),
         _jsxs("span", { className: "wpb-working-set-stepper", children: [
-            _jsx("button", { type: "button", disabled: disabled || count <= minimum, "aria-label": "Decrease " + label, onClick: () => onChange(Math.max(minimum, count - 1)), children: "−" }),
-            _jsx("input", { type: "number", inputMode: "numeric", min: minimum, max: 20, step: 1, value, disabled, "aria-label": label, onFocus: selectNumericInput, onChange: ev => onChange(ev.target.value) }),
-            _jsx("button", { type: "button", disabled: disabled || count >= 20, "aria-label": "Increase " + label, onClick: () => onChange(Math.min(20, count + 1)), children: "+" })] })] });
+            _jsx(UiClickable, { type: "button", disabled: disabled || count <= minimum, "aria-label": "Decrease " + label, onClick: () => onChange(Math.max(minimum, count - 1)), children: "−" }),
+            _jsx(UiField, { bare: true, type: "number", inputMode: "numeric", min: minimum, max: 20, step: 1, value, disabled, "aria-label": label, onFocus: selectNumericInput, onChange: ev => onChange(ev.target.value) }),
+            _jsx(UiClickable, { type: "button", disabled: disabled || count >= 20, "aria-label": "Increase " + label, onClick: () => onChange(Math.min(20, count + 1)), children: "+" })] })] });
 }
 export function SessionNoteEditor({ label, value, repeat, onChange, onRepeat }) {
     return _jsxs("div", { className: "wpb-session-note-editor", children: [
-        _jsxs("label", { children: [_jsx("strong", { children: label }), _jsx("textarea", { value, rows: 3, maxLength: 3000,
+        _jsxs("label", { children: [_jsx("strong", { children: label }), _jsx(UiField, { as: "textarea", value, rows: 3, maxLength: 3000,
             placeholder: "What should you remember? Setup, how it felt, or what to try next time…", onChange: ev => onChange(ev.target.value) })] }),
-        _jsxs("label", { children: ["Show this note", _jsx("select", { value: repeat, "aria-label": label + " note repetition", onChange: ev => onRepeat(ev.target.value),
+        _jsxs("label", { children: ["Show this note", _jsx(UiField, { as: "select", value: repeat, "aria-label": label + " note repetition", onChange: ev => onRepeat(ev.target.value),
             children: [['none','This session only'],['once','Repeat once'],['always','Keep repeating']].map(([value, text]) => _jsx("option", { value, children: text }, value)) })] })] });
 }
 
@@ -133,7 +133,7 @@ export function WorkoutMachineInfoActions({
                 gym,exerciseId,selectedId,dayId,history,unit,
                 onSelect,onCreate,onAssignLegacy
             }),
-        _jsxs('button',{type:'button',className:'pressable wpb-exinfo-swap-action',
+        _jsxs(UiClickable, { type:'button',className: "wpb-exinfo-swap-action",
             onClick:onSwap,
             'aria-label':`Swap ${exerciseName} to another exercise`,
             children:[_jsx(Repeat,{size:17,'aria-hidden':true}),

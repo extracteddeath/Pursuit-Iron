@@ -3,7 +3,7 @@ import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useRef, useState } from 'react';
 import { Dumbbell, ChevronRight } from 'lucide-react';
 import { EX_BY_ID, PCT_SCHEMES, trainingMaxForUnit, withTrainingMax, percentagePlanFor, roundTo, loadStep } from './engine-api.js';
-import { UiAction, UiSheetClose, UiSheetHeading } from './ui-primitives.js';
+import { UiAction, UiSheetClose, UiSheetHeading, UiClickable, UiField } from './ui-primitives.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 
 const numberValue = text => {
@@ -16,7 +16,7 @@ const numberValue = text => {
 
 export function TrainingMaxSummary({ scheme, count, total, onOpen }) {
     const metadata = PCT_SCHEMES[scheme];
-    return _jsxs('button', { type: 'button', className: 'pressable wpb-training-max-summary',
+    return _jsxs(UiClickable, { type: 'button', className: "wpb-training-max-summary",
         'data-incomplete': count < total,
         'aria-label': `Training maxes, ${count} of ${total} main lifts set. Edit training maxes`, onClick: onOpen, children: [
             _jsx(Dumbbell, { size: 18, 'aria-hidden': true }),
@@ -73,7 +73,7 @@ export function ProgramTrainingMaxes({ program, mainLifts, unit, onApply, onClos
                         return _jsxs('div', { className: 'wpb-training-max-row', 'data-training-max': id, children: [
                             _jsx('label', { className: 'wpb-training-max-label', htmlFor: inputId, children: ex.name }),
                             _jsxs('div', { className: 'wpb-training-max-controls', children: [
-                                _jsx('input', { id: inputId, className: 'mono wpb-training-max-input', inputMode: 'decimal',
+                                _jsx(UiField, { id: inputId, className: 'mono wpb-training-max-input', inputMode: 'decimal',
                                     'aria-label': `Training max for ${ex.name} (${unit})`, 'aria-invalid': value == null || undefined,
                                     'aria-describedby': value == null ? `${inputId}-error` : undefined, value: draft[id],
                                     placeholder: `Training max (${unit})`, onFocus: selectNumericInput, onClick: selectNumericInput,
@@ -88,7 +88,7 @@ export function ProgramTrainingMaxes({ program, mainLifts, unit, onApply, onClos
                             conversion?.id === id && _jsxs('fieldset', { className: 'wpb-training-max-conversion', children: [
                                 _jsx('legend', { children: `Set ${ex.name} from 1RM` }),
                                 _jsx('label', { htmlFor: `${inputId}-1rm`, className: 'wpb-training-max-label', children: `Recent one-rep max (${unit})` }),
-                                _jsx('input', { id: `${inputId}-1rm`, key: id, autoFocus: true, className: 'mono wpb-training-max-input',
+                                _jsx(UiField, { id: `${inputId}-1rm`, key: id, autoFocus: true, className: 'mono wpb-training-max-input',
                                     inputMode: 'decimal', 'aria-label': `One-rep max for ${ex.name} (${unit})`,
                                     value: conversion.value, 'aria-invalid': source == null || (source > 0 && !canConvert) || undefined,
                                     'aria-describedby': `${inputId}-1rm-feedback`,

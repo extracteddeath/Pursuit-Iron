@@ -83,7 +83,7 @@ export function auditUiElements(root=process.cwd()){
   // Attribute every JSX element to its nearest named function as well as a
   // screen. This splits the large App auxiliary bucket into actionable owners.
   // Arrow functions without names remain in their enclosing source span.
-  const functions=[...source.matchAll(/(?:^|\n)(?:export\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)]
+  const functions=[...source.matchAll(/(?:^|\n)(?:export\s+)?(?:const\s+[A-Za-z_$][\w$]*\s*=\s*forwardRef\()?function\s+([A-Za-z_$][\w$]*)\s*\(/g)]
     .map(m=>({name:m[1],start:m.index})).sort((a,b)=>a.start-b.start);
   perFile[file]={elements:0,native:0,shared:0,dynamicClass:0};
   for(const hit of source.matchAll(JSX)){

@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { wizardAccessibilityHtml, verifyWizardSteps } from './r74-wizard-fixture.mjs';
+import { navTab, openSettings } from './open-settings.mjs';
 
 // Real dismissible forms and reading surfaces, using the ordinary persisted
 // store. Enlarged text is measured independently from whole-page zoom.
@@ -95,16 +96,15 @@ try{
         await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
         await page.evaluateOnNewDocument(store=>localStorage.setItem('wpb:v1',JSON.stringify(store)),state(theme));
         await page.goto('http://127.0.0.1:8800/',{waitUntil:'networkidle0'});
-        await page.click('[data-tab="settings"]');
-        await page.waitForSelector('.wpb-settings');
-        assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('.wpb-settings-jump-select optgroup'),el=>el.label)),['Training','Personal','Data & support']);
-        for(const [section,heading] of [['rest','Rest timer'],['reminders','Training reminders']]){
-          await page.select('.wpb-settings select[aria-label="Go to Settings section"]',section);
+        // B1080: You's rows open Settings at a section and move focus to its heading.
+        for(const [row,heading] of [['During a workout','During a workout'],['Training reminders','Training reminders']]){
+          await page.click('[data-tab="profile"]');await page.waitForSelector('.wpb-you-settings');
+          await page.evaluate(row=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.querySelector('.wpb-ui-list-headline')?.textContent===row).click(),row);
+          await page.waitForSelector('.wpb-settings');
           await page.waitForFunction(heading=>document.activeElement?.getAttribute('role')==='heading'&&document.activeElement.textContent===heading,{},heading);
-          assert.equal(await page.$eval('.wpb-settings select[aria-label="Go to Settings section"]',el=>el.value),'');
         }
         await page.screenshot({path:path.join(root,'verification/1223-settings-reminders-'+theme+'-'+width+'.png')});
-        await page.select('.wpb-settings select[aria-label="Go to Settings section"]','training');
+        await openSettings(page);
         // Read the browser's actual accessibility names, including filled
         // fields: visual row captions and numeric placeholders are not names.
         const fieldName=async selector=>{
@@ -160,7 +160,7 @@ try{
         await page.waitForSelector(programField,{hidden:true});
         assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).saved),[program],
           'Inspecting import fields never restores or creates a program');
-        await page.click('[data-tab="settings"]');await page.waitForSelector('.wpb-settings');
+        await openSettings(page);await page.waitForSelector('.wpb-settings');
         await page.evaluate(()=>{
           const opener=[...document.querySelectorAll('.wpb-settings button')]
             .find(el=>el.textContent.includes('Your gyms'));
@@ -282,8 +282,8 @@ try{
         // Read actual text at twice its rendered size, including px-based
         // legacy labels. This is text enlargement, not a pinch-zoom claim.
         for(const route of ['home','plan','progress','profile','settings']){
-          await page.focus('[data-tab="'+route+'"]');
-          await page.keyboard.press('Enter');
+          if(route==='settings') await openSettings(page); // B1080: Settings is inside You
+          else { await page.focus('[data-tab=\"'+route+'\"]'); await page.keyboard.press('Enter'); }
           await page.waitForSelector('[data-view-frame="'+route+'"]');
           await page.evaluate(()=>{
             window.__r74Text=[...document.querySelectorAll('.wpb *')]
@@ -322,8 +322,9 @@ try{
             }:null;
             const orbit=document.querySelector('.wpb-home .wpb-m3-day-orbit');
             const planHeading=document.querySelector('.wpb-plan-view .wpb-plan-title');
-            const planModes=[...document.querySelectorAll('.wpb-plan-panes>.wpb-plan-pane-tab')].map(button=>{
-              const label=button.querySelector('.wpb-plan-pane-label');
+            // B1080: Plan is one scroll; its folded cards' toggles replace the four pane tabs.
+            const planModes=[...document.querySelectorAll('.wpb-plan-view .wpb-info-card-toggle')].map(button=>{
+              const label=button.querySelector('.wpb-info-card-title');
               if(!label)return null;
               const range=document.createRange();range.selectNodeContents(label);
               const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
@@ -360,7 +361,7 @@ try{
               enlarged.tabIndicator.selected===1,
               'Selected navigation uses one filled indicator without a permanent gray rim: '+JSON.stringify({theme,width,route,indicator:enlarged.tabIndicator}));
           if(route==='profile'&&width===320)
-            assert.ok(enlarged.rootTitle?.text==='Profile'&&enlarged.rootTitle.lines===1&&
+            assert.ok(enlarged.rootTitle?.text==='You'&&enlarged.rootTitle.lines===1&&
               !enlarged.rootTitle.overlapsAction,
               'Profile root title stays one intact word and Edit remains separate at 200%: '+JSON.stringify({theme,width,title:enlarged.rootTitle}));
           if(route==='home')
@@ -385,9 +386,9 @@ try{
               '200% Plan optimization routes retain complete visible title and supporting copy');
             assert.ok(enlarged.planReading?.titleFits,
               '200% Plan title wraps within the page instead of clipping: '+JSON.stringify({theme,width,enlarged}));
-            assert.ok(enlarged.planReading.modes.length===4&&enlarged.planReading.modes.every(
+            assert.ok(enlarged.planReading.modes.length>=3&&enlarged.planReading.modes.every(
               mode=>mode.name&&mode.fits&&!mode.truncated),
-              '200% Plan pane labels show complete text in their buttons: '+JSON.stringify({theme,width,enlarged}));
+              '200% Plan card titles show complete text in their toggles: '+JSON.stringify({theme,width,enlarged}));
           }
           if(route==='plan'&&width>=1060&&height>=700){
             assert.ok(enlarged.plan.nextBottom<=enlarged.plan.overviewTop+1,
@@ -421,8 +422,8 @@ try{
         // creation form. Search, exercise identity and typed draft survive.
         await page.focus('[data-tab="home"]');
         await page.keyboard.press('Enter');
-        await page.waitForSelector('button[aria-label="Exercise library"]');
-        await page.click('button[aria-label="Exercise library"]');
+        await page.waitForSelector('[data-tab="library"]');
+        await page.click('[data-tab="library"]');
         await page.waitForSelector('.wpb-library-search input');
         await page.type('.wpb-library-search input','bench');
         await page.waitForFunction(()=>document.querySelectorAll('.wpb-library-row').length>1);
@@ -529,7 +530,7 @@ try{
           {timeout:5000},origin);
         assert.equal(await page.$eval('.wpb-library-search input',el=>el.value),'bench',
           'Escape preserves the filtered Library list');
-        await page.click('.wpb-library-header button[aria-label="Back"]');
+        await page.click('[data-tab="home"]'); // B1080: Exercises is a root tab; leave it by the bar
         await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-programs .wpb-home-new-program');
         await page.$eval('.wpb-home-new-program',el=>el.scrollIntoView({block:'center'}));
         await page.click('.wpb-home-new-program');

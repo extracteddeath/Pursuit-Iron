@@ -10,7 +10,7 @@ assert.ok(workout.startsWith('function WorkoutSession('), 'WorkoutSession source
 const exercise = workout.indexOf('className: "wpb-exercise-heading ');
 const toolbar = workout.indexOf('className: "wpb-hscroll wpb-workout-tools'); // Additional shared CSS owner classes must not hide or reorder the toolbar.
 const list = workout.indexOf('data-testid": `set-${ei}-${si}`');
-const add = workout.indexOf('className: "pressable wpb-add-set"');
+const add = workout.indexOf('className: "wpb-add-set"');
 // B1056: optional coaching sits with the sets it advises — after the exercise identity and tools,
 // directly above the editable set list (not below Add set and the load tools).
 const coaching = workout.indexOf('"aria-label": "Expand Coach guidance"');
@@ -85,7 +85,7 @@ assert.ok(workout.includes('aria-label": "Confirm skip exercise for today"') &&
   'Skip confirmation has its own accessible label and intrinsic text width');
 
 /* B969: toolbar buttons are icon-only; feature callbacks remain in WorkoutSession. */
-assert.ok(workout.includes('className: "pressable wpb-workout-tool", "aria-label": c.label') &&
+assert.ok(workout.includes('className: "wpb-workout-tool", "aria-label": c.label') &&
   workout.includes('"aria-pressed": c.active === undefined ? undefined : !!c.active') &&
   workout.includes('children: _jsx(c.icon, { size: 19, "aria-hidden": true })'),
   'Accessible icon actions retain their labels and toggle semantics');
@@ -112,7 +112,7 @@ assert.ok(css.includes('.wpb-session-notes-previous{') &&
   'Previous note style is a shared theme-aware CSS role');
 
 /* Design 44–46: one accessible average-load action with no duplicate inline paint. */
-assert.ok(workout.includes('className: "pressable wpb-workout-average-action"') &&
+assert.ok(workout.includes('className: "wpb-workout-average-action"') &&
     workout.includes('onClick: () => levelSetsToAvg(ei)') &&
     !workout.includes('title: "You ramped up'),
     'Average-load remains an intentional button, without a lengthy tooltip');
@@ -144,5 +144,5 @@ assert.ok(workout.includes('"aria-label": "Workout completion"') &&
   'Progress, exercise navigation and Leave actions retain their state owners');
 assert.ok(!workout.includes('className: "wpb-workout-header", style: { padding:') &&
   !workout.includes('className: "wpb-workout-summary", style:') &&
-  !workout.includes('className: "pressable hit wpb-workout-close", style:'),
+  !workout.includes('className: "hit wpb-workout-close", style:'),
   'Static workout header styles must not be duplicated inline');

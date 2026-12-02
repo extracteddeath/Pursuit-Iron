@@ -4,7 +4,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useState } from 'react';
 import { Layers } from 'lucide-react';
-import { UiAction } from './ui-primitives.js';
+import { UiAction, UiField } from './ui-primitives.js';
 import { UiSheet } from './ui-sheet.js';
 
 export function ProgramImportSheet({ onImport, onBrowse, onClose }) {
@@ -25,7 +25,7 @@ export function ProgramImportSheet({ onImport, onBrowse, onClose }) {
         children: [
             _jsxs('p', { className: 'wpb-type-section-intro', children: ['Paste a ', _jsx('b', { children: 'program code' }),
                 ' (PI2-…) to add someone’s program as an editable copy: every day, exercise, set, rep range, effort and rest.'] }),
-            _jsx('textarea', { 'aria-label': 'Program code or text', value: text, autoFocus: true,
+            _jsx(UiField, { as: "textarea", 'aria-label': 'Program code or text', value: text, autoFocus: true,
                 onChange: e => { setText(e.target.value); setResult(null); }, placeholder: 'Paste a code (PI2-…)…',
                 className: 'wpb-scroll mono wpb-ui-control wpb-settings-import-input' }),
             result && _jsx('div', { className: 'wpb-settings-import-result', role: 'status', 'data-outcome': result.ok ? 'ok' : 'error', children: result.msg }),

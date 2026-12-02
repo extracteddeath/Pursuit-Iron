@@ -111,14 +111,14 @@ assert.ok(b1005SharedRules.length<=1360,'B1005 rules must remain compact');
 assert.ok(b1004SharedButtonRules.length<=394,'B1004 shared button must not grow');
 assert.ok(css.includes('#root .wpb .wpb-dialog-primary-action{'),'Primary dialog action owner must exist');
 assert.ok(!app.includes("className: \"pressable\", style: { width: \"100%\", padding: \"13px\", borderRadius: 12, border: \"none\", background: C.accent, color: C.accentText, fontWeight: 700, cursor: \"pointer\", marginBottom: 8, display: \"flex\", alignItems: \"center\", justifyContent: \"center\", gap: 6 }"),'Six old inline primary CTA styles must not return');
-assert.equal((app.match(/className: "pressable wpb-dialog-primary-action"/g)||[]).length,6,'All six confirmation primary actions share the owner');
+assert.equal((app.match(/className: "(?:pressable )?wpb-dialog-primary-action"/g)||[]).length,6,'All six confirmation primary actions share the owner');
 assert.ok(b1003SharedTypeRules.length<=732,'B1003 type roles must stay compact');
 const b1003RoleNames=["body-muted","value","subline","strong-label","footnote","body","helper"];
 for(const role of b1003RoleNames)
   assert.ok(css.includes('#root .wpb .wpb-type-'+role+'{'),'Missing B1003 type owner '+role);
 for(const old of ["style: { fontSize: 13, color: C.muted, lineHeight: 1.5 }","style: { fontSize: 15, fontWeight: 600, color: C.text }","style: { fontSize: 12, color: C.muted, marginTop: 2 }","style: { fontSize: 13, fontWeight: 700, color: C.text }","style: { fontSize: 11, color: C.faint, marginTop: 8, lineHeight: 1.4 }","style: { fontSize: 13, color: C.text, lineHeight: 1.45 }","style: { fontSize: 13, color: C.muted, marginTop: 2, lineHeight: 1.4 }"])
   assert.ok(!app.includes(old),'Old inline type object restored: '+old);
-assert.ok(css.replace(viewportFix,'').replace(searchRecoveryRule,'').replace(searchClearRule,'').replace(reviewScopeRule,'').replace(b1003SharedTypeRules,'').replace(b1004SharedButtonRules,'').replace(b1005SharedRules,'').replace(b1006SharedRules,'').replace(b1007SharedRules,'').replace(b1008SharedRules,'').replace(b1009SharedRules,'').replace(b1010SharedRules,'').replace(b1011SettingsRules,'').replace(b1012TemplateRules,'').replace(css.slice(b1026Start),'').length<=617114,
+assert.ok(css.replace(viewportFix,'').replace(searchRecoveryRule,'').replace(searchClearRule,'').replace(reviewScopeRule,'').replace(b1003SharedTypeRules,'').replace(b1004SharedButtonRules,'').replace(b1005SharedRules,'').replace(b1006SharedRules,'').replace(b1007SharedRules,'').replace(b1008SharedRules,'').replace(b1009SharedRules,'').replace(b1010SharedRules,'').replace(b1011SettingsRules,'').replace(b1012TemplateRules,'').replace(css.slice(b1026Start),'').length<=623636,
   'Shared Program sheet chrome must not grow stylesheet debt');
 assert.ok((app.match(/style: \{/g)||[]).length<=874,
   'Do not restore inline Workout geometry to replace deleted CSS');
@@ -131,7 +131,13 @@ assert.ok(app.includes('copyProgressionDiagnostics = async () =>') &&
 // B1027 (design pass 7) adds +570 for the theme-role aliases that repaired 14 unreadable
 // accent buttons, Home tile/progress-tab variable hooks and the kicker rewrite; new geometry
 // lives in the bounded B1027 stylesheet owner.
-assert.ok(app.length+css.replace(viewportFix,'').replace(searchRecoveryRule,'').replace(searchClearRule,'').replace(reviewScopeRule,'').replace(b1003SharedTypeRules,'').replace(b1004SharedButtonRules,'').replace(b1005SharedRules,'').replace(b1006SharedRules,'').replace(b1007SharedRules,'').replace(b1008SharedRules,'').replace(b1009SharedRules,'').replace(b1010SharedRules,'').replace(b1011SettingsRules,'').replace(b1012TemplateRules,'').replace(css.slice(b1026Start),'').length<=2662000,
+// B1080 (feature map): +3.4k for You's grouped settings hub, the Settings back route and the
+// Exercises tab's calculators action; layout reuses the existing grouped-list owner.
+// B1091 (native screens): Today hero, Plan session cards, Progress overview, You tiles, Exercises tools and
+// single settings pages add their CSS owners; the superseded week-card/hero/picker owners are retired.
+// B1080 feature batch: skip-a-session, launch shortcuts and app-wide search wiring (+0.9k);
+// the search sheet itself lives in modules/global-search.js.
+assert.ok(app.length+css.replace(viewportFix,'').replace(searchRecoveryRule,'').replace(searchClearRule,'').replace(reviewScopeRule,'').replace(b1003SharedTypeRules,'').replace(b1004SharedButtonRules,'').replace(b1005SharedRules,'').replace(b1006SharedRules,'').replace(b1007SharedRules,'').replace(b1008SharedRules,'').replace(b1009SharedRules,'').replace(b1010SharedRules,'').replace(b1011SettingsRules,'').replace(b1012TemplateRules,'').replace(css.slice(b1026Start),'').length<=2676440,
   'Combined App and stylesheet may grow at most 2k for the reviewed Machine A/B Exercise Info feature; no restored inline-style debt');
 
 // B1002: five shared type roles replace 58 repeated fixed-paint objects.
@@ -252,7 +258,7 @@ assert.ok(!app.includes('className: "wpb-type-body-muted", ,'),
   'B1011 JSX merge must never emit empty comma properties');
 
 /* B1010: physical 48px controls replace overlapping pseudo-hit surfaces. */
-assert.equal((app.match(/className: "pressable wpb-round-step"/g)||[]).length,2,
+assert.equal((app.match(/_jsx\(UiClickable, \{ className: "wpb-round-step"/g)||[]).length,2,
   'Both round adjustment buttons have physical touch targets, not overlapping hit pseudo-elements');
 assert.ok(!app.includes('pressable hit wpb-round-step'),
   'Round controls cannot reinstate overlapping pseudo-hit areas');
@@ -271,12 +277,12 @@ assert.ok(!/className: "[^"]*pi-t-[^"]+",\s*,/.test(app),'B1009 JSX props must n
 const b1009Contract=[
   [
     "pi-t-muted",
-    7,
+    5, // B1091: native Today hero, Plan session cards and Plan cycle card own their text in CSS
     "style: { color: C.muted }"
   ],
   [
     "pi-t-strong",
-    8,
+    7, // B1091: native Today hero, Plan session cards and Plan cycle card own their text in CSS
     "style: { fontSize: 15, fontWeight: 700, color: C.text }"
   ],
   [
@@ -301,7 +307,7 @@ const b1009Contract=[
   ],
   [
     "pi-t-text-600",
-    7,
+    5, // B1091: native Today hero, Plan session cards and Plan cycle card own their text in CSS
     "style: { color: C.text, fontWeight: 600 }"
   ],
   [
@@ -311,7 +317,7 @@ const b1009Contract=[
   ],
   [
     "pi-t-caption-muted",
-    10,
+    7, // B1091: native Today hero, Plan session cards and Plan cycle card own their text in CSS
     "style: { fontSize: 11, color: C.muted }"
   ],
   [

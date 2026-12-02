@@ -4,7 +4,7 @@ import { History, ChevronRight, ChevronDown, TrendingUp, Trophy, Zap } from 'luc
 import { useId } from 'react';
 import { workoutTechniqueRest } from './workout-context.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
-import { UiAction, UiCard } from './ui-primitives.js';
+import { UiAction, UiCard, UiSummary } from './ui-primitives.js';
 
 export function sessionLoadText(set, unit) {
     const w = set?.weight === "" || set?.weight == null ? null : Number(set.weight), reps = Number(set?.reps);
@@ -91,7 +91,7 @@ export function SessionGamePlan({ review, restScale = 1, home = false }) {
                 _jsx("span", { className: "wpb-game-plan-highlight-icon", "aria-hidden": true,
                     children: _jsx(pr ? Trophy : hasTechnique(row) ? Zap : TrendingUp, { size: 16 }) }),
                 _jsxs("details", { className: "wpb-game-plan-highlight-copy", children: [
-                    _jsxs("summary", { children: [
+                    _jsxs(UiSummary, { children: [
                         _jsx("strong", { children: pr ? `PR chance · ${row.name}` : row.name }),
                         _jsx("span", { className: "wpb-game-plan-highlight-preview", children: preview }),
                         _jsx(ChevronDown, { size: 16, "aria-hidden": true })] }),
@@ -142,7 +142,7 @@ export function PlanChangesDialog({ review, dayLabel, busy, onChoice, onClose })
                     singleSet && _jsx("p", { className: "wpb-plan-review-basis", children: "Last → Upcoming" }),
                     singleSet && targetDetails,
                     _jsxs("details", { className: "wpb-plan-change-more", children: [
-                        _jsx("summary", { children: singleSet ? "Why this change?" : "Why and set comparison" }),
+                        _jsx(UiSummary, { children: singleSet ? "Why this change?" : "Why and set comparison" }),
                         _jsx("p", { className: "wpb-plan-change-reason", children: why }),
                         change.source && _jsx("p", { className: "wpb-plan-review-basis", children:
                             `Compared with ${new Date(change.source.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · same workout day.` }),

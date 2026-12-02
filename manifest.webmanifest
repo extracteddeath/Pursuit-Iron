@@ -40,5 +40,46 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Start workout",
+      "short_name": "Start",
+      "description": "Start or resume your next planned session",
+      "url": "./?go=start",
+      "icons": [
+        {
+          "src": "./icons/icon-192-aa9e4b77f520.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Log bodyweight",
+      "short_name": "Bodyweight",
+      "description": "Open Progress at your bodyweight log",
+      "url": "./?go=bodyweight",
+      "icons": [
+        {
+          "src": "./icons/icon-192-aa9e4b77f520.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Exercises",
+      "short_name": "Exercises",
+      "description": "Browse the exercise library",
+      "url": "./?go=library",
+      "icons": [
+        {
+          "src": "./icons/icon-192-aa9e4b77f520.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
   ]
 }

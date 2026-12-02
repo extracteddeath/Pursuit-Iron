@@ -2,7 +2,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { canonicalRepRange, parseManualTargets } from './engine-api.js';
-import { UiAction } from './ui-primitives.js';
+import { UiAction, UiField } from './ui-primitives.js';
 
 export function ProgramManualTargets({ editorKey, name, cell, rawReps, effort, variedSets, registerPending, onApply, weekOnly=false }) {
     const pair = canonicalRepRange(cell.reps);
@@ -35,11 +35,11 @@ export function ProgramManualTargets({ editorKey, name, cell, rawReps, effort, v
         'aria-label': `Targets for ${name}`, onSubmit: apply, children: [
             _jsxs('div', { className: 'wpb-manual-target-fields', children: [
                 _jsxs('label', { className: 'wpb-manual-target-field', children: [
-                    _jsx('span', { children: 'Sets' }), _jsx('input', { className: 'mono wpb-ui-control', type: 'text', inputMode: 'numeric',
+                    _jsx('span', { children: 'Sets' }), _jsx(UiField, { className: 'mono wpb-ui-control', type: 'text', inputMode: 'numeric',
                         'aria-label': `Sets for ${name}`, 'aria-invalid': !!error.sets, 'aria-describedby': error.sets ? `${errorId}-sets` : undefined,
                         value: draft.sets, onChange: event => change('sets', event.target.value) })] }),
                 _jsxs('label', { className: 'wpb-manual-target-field', children: [
-                    _jsx('span', { children: 'Reps' }), _jsx('input', { className: 'mono wpb-ui-control', type: 'text', inputMode: 'text',
+                    _jsx('span', { children: 'Reps' }), _jsx(UiField, { className: 'mono wpb-ui-control', type: 'text', inputMode: 'text',
                         'aria-label': `Reps for ${name}`, 'aria-invalid': !!error.reps, 'aria-describedby': error.reps ? `${errorId}-reps` : undefined,
                         value: draft.reps, onChange: event => change('reps', event.target.value) })] }),
                 _jsx('span', { className: 'wpb-manual-target-effort', children: `~${effort}` })] }),

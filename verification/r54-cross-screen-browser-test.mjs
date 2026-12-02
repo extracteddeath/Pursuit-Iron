@@ -5,6 +5,7 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { waitForRouteOrDiagnose, assertNavigationTapClear } from './browser-route-diagnostics.mjs';
 import { sessionPrescriptionRows, effortLabel, weeksOf, EXERCISES, generateNextProgramForShell } from '../modules/engine-api.js';
+import { openSettings, openHistory } from './open-settings.mjs';
 
 // R54: screenshot and semantic-state contract for routes R53's paired primary
 // destination test does not exercise. No writes to workout production storage.
@@ -87,7 +88,8 @@ async function verifyProgramSharing(browser){
           const rect=n=>{const r=n.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,height:r.height};};
           return {viewport:{width:innerWidth,height:innerHeight},css:{height:getComputedStyle(panel).height,min:getComputedStyle(panel).minHeight,max:getComputedStyle(panel).maxHeight,padding:getComputedStyle(panel).padding},panel:rect(panel),copy:rect(copy),close:rect(close),font:parseFloat(getComputedStyle(area).fontSize),
             named:el.getAttribute('aria-labelledby'),label:area.labels?.[0]?.textContent,overflow:el.scrollWidth>el.clientWidth+1,
-            copyClear:copy.contains(document.elementFromPoint(copy.getBoundingClientRect().x+10,copy.getBoundingClientRect().y+10))};
+            // B1079: Compose buttons are round, so probe the centre rather than a clipped corner.
+            copyClear:copy.contains(document.elementFromPoint(copy.getBoundingClientRect().x+copy.getBoundingClientRect().width/2,copy.getBoundingClientRect().y+copy.getBoundingClientRect().height/2))};
         });
         assert.ok(layout.panel.top>=-1&&layout.panel.bottom<=741&&!layout.overflow&&layout.font>=textSize*.8125-.1&&layout.named&&layout.label,
           'Share dialog stays bounded, named and text-scaled: '+JSON.stringify({theme,width,textSize,layout}));
@@ -337,7 +339,7 @@ async function verifyPinnedNoteTransactions(browser){
       assert.equal((await read()).notes['bb-bench'],'Workout cue');
       assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')).data),dataBefore,'Saving pinned data does not alter logged/entered sets');
       await page.evaluate(()=>history.back());await page.waitForSelector('.wpb-workout',{hidden:true});
-      await page.click('[data-tab="settings"]');
+      await openSettings(page);
       await page.$$eval('.wpb-settings button',buttons=>buttons.find(b=>b.textContent.includes('Exercise library')).click());
       await page.waitForSelector('.wpb-library-row');
       await page.$$eval('.wpb-library-row',rows=>rows.find(row=>row.textContent.includes('Barbell Bench Press')).click());
@@ -440,10 +442,12 @@ async function verifyNavigationFlow(browser,theme,width){
     await page.click('[data-tab="plan"]');
     await page.click('button[aria-label="Open R59 Alternate"]');await page.waitForSelector('.wpb-program');
     await back();await route('plan');await assertPlan(3);
-    await page.click('[data-plan-pane="volume"]');
-    await page.click('[data-tab="profile"]');await page.click('[data-tab="plan"]');
-    assert.equal(await page.$eval('[data-plan-pane="volume"]',node=>node.getAttribute('aria-pressed')),'true',
-      'Switching tabs retains the selected Plan section');
+    // B1080: Plan is one scroll; which folded sections are open is the browsing state it keeps.
+    const openSections=()=>page.$$eval('.wpb-plan-view .wpb-info-card-toggle[aria-expanded="true"]',bs=>bs.length);
+    await page.$$eval('.wpb-plan-view .wpb-info-card-toggle[aria-expanded="false"]',bs=>bs[0]?.click());
+    const opened=await openSections();
+    await page.click('[data-tab="profile"]');await page.click('[data-tab="plan"]');await route('plan');
+    assert.equal(await openSections(),opened,'Switching tabs retains the open Plan sections');
 
     // Each actual program switch gets its own browsing context, never another program's week.
     await page.click('[data-tab="plan"]');await page.click('button[aria-label="Switch to R59 Alternate"]');
@@ -453,8 +457,8 @@ async function verifyNavigationFlow(browser,theme,width){
     await page.click('[data-plan-week-picker] [aria-label="Week 2"]');
     await page.click('[data-tab="plan"]');await page.click('button[aria-label="Switch to R54 Manual"]');
     await page.click('[data-tab="plan"]');
-    assert.equal(await page.$eval('[data-plan-pane="volume"]',node=>node.getAttribute('aria-pressed')),'true');
-    await page.click('[data-plan-pane="schedule"]');await assertPlan(3);
+    assert.equal(await openSections(),opened,'Returning to a program restores its open Plan sections');
+    await assertPlan(3);
 
     await page.click('[data-plan-week="3"] .wpb-plan-session-link');await route('nextWorkout');
     await clickText('Start workout');await page.waitForSelector('.wpb-workout');
@@ -471,7 +475,7 @@ async function verifyNavigationFlow(browser,theme,width){
 
     // Resuming from a different tab should return to that tab, keeping the same live workout.
     await assertNavigationTapClear(page, 'progress');
-    await page.click('[data-tab="progress"]');
+    await openHistory(page);
     await assertResumeClear(page);
     await page.click('.wpb-live-dock button[aria-label="Resume workout"]');await page.waitForSelector('.wpb-workout');
     await page.evaluate(()=>history.back());await page.waitForSelector('.wpb-workout',{hidden:true});await route('progress');
@@ -610,7 +614,7 @@ async function verifyBrowseMemory(browser,theme,width){
     const assertScroll=async(expected,label)=>{await settle();const actual=await scroll();
       assert.ok(Math.abs(actual-expected)<=2,label+' '+JSON.stringify({theme,width,expected,actual}));};
 
-    await page.click('button[aria-label="Exercise library"]');await page.waitForSelector('.wpb-library');
+    await page.click('[data-tab="library"]');await page.waitForSelector('.wpb-library');
     // Design spec v1, 6: chips and flag filters are primary repeated touch
     // actions. Measure the rendered targets, including responsive overrides,
     // rather than trusting the lower-specificity base CSS declaration.
@@ -741,7 +745,7 @@ async function verifyBrowseMemory(browser,theme,width){
     await page.waitForSelector('.wpb-exercise-detail',{hidden:true});
     await page.evaluate(()=>history.back());await page.waitForSelector('[data-view-frame="home"]');
 
-    await page.click('[data-tab="progress"]');await page.waitForSelector('#history-search');
+    await openHistory(page);await page.waitForSelector('#history-search');
     await page.type('#history-search','Upper');await page.select('select[aria-label="Filter history by program"]',program.id);
     await page.select('select[aria-label="Filter history by time"]','90');await clickText('By month');
     await clickText('Show 14 more workouts');
@@ -750,7 +754,7 @@ async function verifyBrowseMemory(browser,theme,width){
     await page.click('[data-history-id="r60-history-0"] button[aria-expanded]');
     await page.waitForFunction(()=>document.querySelector('[data-history-id="r60-history-0"]')?.dataset.open==='1');
     const sessionsScroll=await setScroll(150);assert.ok(sessionsScroll>50);
-    await page.click('[data-tab="profile"]');await page.click('[data-tab="progress"]');
+    await page.click('[data-tab="profile"]');await openHistory(page);
     assert.equal(await page.$eval('#history-search',input=>input.value),'Upper','History search survives a destination change');
     assert.equal(await page.$eval('select[aria-label="Filter history by program"]',input=>input.value),program.id);
     assert.equal(await page.$eval('select[aria-label="Filter history by time"]',input=>input.value),'90');
@@ -758,7 +762,7 @@ async function verifyBrowseMemory(browser,theme,width){
     assert.equal(await page.$eval('[data-history-id="r60-history-0"]',row=>row.dataset.open),'1','The expanded session is retained');
     assert.equal(await page.$$eval('.wpb-progress button',buttons=>buttons.find(b=>b.textContent==='By month').getAttribute('aria-pressed')),'true');
     await assertScroll(sessionsScroll,'Sessions returns to its own exact scroll position');
-    await clickText('Strength','.wpb-premium-tabs button');
+    await (await clickText('Overview','.wpb-premium-tabs button'),await page.click('.wpb-overview-strength')); // B1091: Score opens from Overview
     await assertScroll(0,'The new Strength section starts at its own top');
     const strengthScroll=await setScroll(120);assert.ok(strengthScroll>50);
     await clickText('Lifts','.wpb-premium-tabs button');await clickText('Records','[data-lift-pane]');
@@ -766,7 +770,7 @@ async function verifyBrowseMemory(browser,theme,width){
     const recordsScroll=await setScroll(120);assert.ok(recordsScroll>=0); // Records can fit now that Strength has its own section.
     await clickText('Exercises','[data-lift-pane]');await assertScroll(0,'Exercises does not inherit the Records offset');
     await page.type('input[aria-label="Search your lifts"]','curl');
-    await page.click('[data-tab="settings"]');await page.click('[data-tab="progress"]');
+    await openSettings(page);await page.click('[data-tab="progress"]');
     assert.equal(await page.$eval('.wpb-premium-tabs [aria-selected="true"]',button=>button.textContent),'Lifts');
     assert.equal(await page.$eval('[data-lift-pane][aria-current="true"]',button=>button.dataset.liftPane),'exercises');
     assert.equal(await page.$eval('input[aria-label="Search your lifts"]',input=>input.value),'curl');
@@ -786,19 +790,19 @@ async function verifyBrowseMemory(browser,theme,width){
       await new Promise(resolve=>setTimeout(resolve,700));
       await assertScroll(recordsScroll,'Records restores its offset once late content arrives');
     }
-    await clickText('Strength','.wpb-premium-tabs button');await assertScroll(strengthScroll,'Strength restores its own exact scroll position');
+    await (await clickText('Overview','.wpb-premium-tabs button'),await page.click('.wpb-overview-strength')); // B1091: Score opens from Overviewawait assertScroll(strengthScroll,'Strength restores its own exact scroll position');
     await clickText('Body','.wpb-premium-tabs button');await assertScroll(0,'Body does not inherit the Strength offset');
-    await clickText('Sessions','.wpb-premium-tabs button');await assertScroll(sessionsScroll,'Switching sections restores Sessions exactly');
+    await clickText('History','.wpb-premium-tabs button');await assertScroll(sessionsScroll,'Switching sections restores Sessions exactly');
     await clickText('Lifts','.wpb-premium-tabs button');
     // B1029: Home no longer duplicates the Progress tab with a history shortcut.
     await page.click('[data-tab="home"]');assert.equal(await page.$('button[aria-label="Workout history"]'),null,'Home has no history shortcut');
-    await page.click('[data-tab="progress"]');await clickText('Sessions','.wpb-premium-tabs button');await page.waitForSelector('#history-search');
-    assert.equal(await page.$eval('.wpb-premium-tabs [aria-selected="true"]',button=>button.textContent),'Sessions');
+    await openHistory(page);await clickText('History','.wpb-premium-tabs button');await page.waitForSelector('#history-search');
+    assert.equal(await page.$eval('.wpb-premium-tabs [aria-selected="true"]',button=>button.textContent),'History');
     assert.deepEqual(await training(),before,'Browsing never changes saved programs, history, performance or drafts');
     assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:live')),null,'Browsing never starts a workout');
 
     await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-tabbar');
-    await page.click('[data-tab="progress"]');await page.waitForSelector('#history-search');
+    await openHistory(page);await page.waitForSelector('#history-search');
     assert.equal(await page.$eval('#history-search',input=>input.value),'','A new app visit starts with fresh browsing choices');
     assert.equal(await page.$eval('select[aria-label="Filter history by program"]',input=>input.value),'all');
     assert.equal(await page.$eval('select[aria-label="Filter history by time"]',input=>input.value),'all');
@@ -915,7 +919,7 @@ try{
       },selector);
     };
     // Library and exercise detail have historically been separate palettes.
-    await page.click('[data-tab="settings"]');
+    await openSettings(page);
     await page.waitForSelector('.wpb-settings');
     await page.$$eval('button',buttons=>{
       const b=buttons.find(n=>n.textContent.includes('Exercise library'));
@@ -1066,7 +1070,7 @@ try{
       await page.evaluateOnNewDocument(data=>localStorage.setItem('wpb:v1',JSON.stringify(data)),state);
       await page.goto('http://127.0.0.1:8796/',{waitUntil:'networkidle0'});
       await page.waitForSelector('.wpb-tabbar');
-      await page.click('[data-tab="progress"]');
+      await openHistory(page);
       await page.waitForSelector('.wpb-history-session');
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const sample=async()=>page.evaluate(()=>{

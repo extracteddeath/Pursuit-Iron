@@ -43,11 +43,11 @@ for(const token of ['role: "dialog"','"aria-modal": true','"aria-labelledby": "p
   assert.ok(programSettings.includes(token), 'Settings dialog accessibility/transaction contract lost: '+token);
 assert.ok(!programSettings.includes('style: iconBtn()') && !programSettings.includes('"wpb-backdrop", style:'), 'Static Settings shell styles must remain in CSS');
 
-assert.equal((primitives.match(/export function UiSheetClose\(/g) || []).length, 1,
+assert.equal((primitives.match(/export const UiSheetClose = forwardRef\(function UiSheetClose\(/g) || []).length, 1,
     'All Program sheets must share one accessible dismiss element');
-assert.ok(primitives.includes('export function UiIconAction(') &&
-    primitives.includes('return _jsx(UiAction, { variant, "aria-label": label, "data-icon-only": true, ...props })') &&
-    primitives.includes('if (variant) return _jsx(UiIconAction, { variant, ...props,') &&
+assert.ok(primitives.includes('export const UiIconAction = forwardRef(function UiIconAction(') &&
+    primitives.includes('return _jsx(UiAction, { variant, "aria-label": label, "data-icon-only": true, ...props, ref })') &&
+    primitives.includes('if (variant) return _jsx(UiIconAction, { variant, ...props, ref,') &&
     primitives.includes('"data-icon-only": true') &&
     primitives.includes('className: `hit wpb-sheet-close') &&
     primitives.includes('"aria-label": label'),
@@ -112,7 +112,7 @@ assert.ok(!app.includes('placeholder: "Add a note\\u2026"') &&
 const infoTouch=css.split('#root .wpb .wpb-exinfo-close,\n#root .wpb .wpb-exinfo-rest-step,\n#root .wpb .wpb-exinfo-rest-auto,\n#root .wpb .wpb-exinfo-weight-choice{')[1]?.split('}')[0]||'';
 for(const p of ['box-sizing:border-box','min-width:48px','min-height:48px','cursor:pointer'])
   assert.ok(infoTouch.includes(p),'Shared Info touch-size owner: '+p);
-assert.ok(app.includes('className: "pressable wpb-workout-average-action"') &&
+assert.ok(app.includes('className: "wpb-workout-average-action"') &&
     app.includes('onClick: () => levelSetsToAvg(ei)') &&
     css.includes('.wpb-workout-average-action:focus-visible,'),
     'Average load remains deliberate and keyboard accessible');
@@ -675,7 +675,7 @@ assert.ok(app.includes("from './ui-primitives.js'") && programSettings.includes(
     'Screens and Settings consume the same shared UI owner');
 for (const name of ['UiHeader','UiRootHeader','UiAction','UiChoice','UiStatus','UiSection']) {
     assert.equal((app.match(new RegExp('function ' + name + '\\(', 'g')) || []).length, 0, 'No shadow UI primitive in App: '+name);
-    assert.equal((primitives.match(new RegExp('export function ' + name + '\\(', 'g')) || []).length, 1, 'One exported UI primitive: '+name);
+    assert.equal((primitives.match(new RegExp('export (?:function|const ' + name + ' = forwardRef\\(function) ' + name + '\\(', 'g')) || []).length, 1, 'One exported UI primitive: '+name);
 }
 assert.ok(app.includes("from './release-notes.js'") && !app.includes('const CHANGELOG = ['),
     'Release content has one feature owner, outside the application coordinator');
@@ -717,7 +717,7 @@ assert.ok(!action.includes('style: {') && !action.includes('C.accent'),
   'Shared UiAction may not inject presentation overrides at render time');
 for(const str of ['className: "wpb-profile-share-card"','className: "wpb-custom-cycle"',
   'wpb-ui-control','wpb-ui-field wpb-profile-card-field','wpb-ui-stack wpb-custom-cycle-list',
-  'className: "wpb-profile-card-actions"'])
+  'className: "wpb-profile-person-copy"'])
   assert.ok(app.includes(str),'Migrated screen must continue to use shared primitive: '+str);
 // Cohesion 16: creation controls may not reinject static geometry or theme paint.
 const wizardOption=app.slice(app.indexOf('function OptionCard('),app.indexOf('/* ============================== WIZARD'));
@@ -775,8 +775,8 @@ assert.ok(!plan.includes('style: { fontSize: 26, fontWeight: 740, color: C.text'
   'Plan title static typography must not return to inline styles');
 assert.equal((plan.match(/wpb-plan-open-program/g)||[]).length,1,
   'One full-program action belongs at the top of Plan, not a duplicate footer');
-assert.ok(plan.includes('className: "wpb-plan-context-heading"') &&
-  plan.indexOf('wpb-plan-open-program')<plan.indexOf('wpb-plan-panes'),
+assert.ok(plan.includes('className: "wpb-plan-program-row"') &&
+  plan.indexOf('wpb-plan-open-program')<plan.indexOf('wpb-plan-week-picker'),
   'Full-program action stays alongside selected program context');
 assert.ok(css.includes('.wpb-plan-week-picker{\n  position:sticky;top:0;z-index:3;isolation:isolate;\n  margin:0;'),
   'Sticky week rail must not expose a transparent bottom margin');
@@ -824,11 +824,11 @@ assert.equal((b956Workout.match(/className: "wpb-s956-/g)||[]).length,56,"Workou
 const b957NewOwners=["wpb-s957-letterspacing-0-3","wpb-s957-padding-0-2px","wpb-s957-gap-2","wpb-s957-gap-16","wpb-s957-padding-3-5px-0","wpb-s957-height-100","wpb-s957-padding-14px-16px-6px","wpb-s957-margintop-4","wpb-s957-lineheight-1-5","wpb-s957-texttransform-capitalize"];
 assert.equal(b957NewOwners.length,10);
 for(const cls of b957NewOwners)assert.ok(css.includes("."+cls+","),"Missing B957 CSS owner "+cls);
-assert.equal((app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,17,"Home shared owner adoption (15 existing + 2 new cycle utilities)");
+assert.equal((app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,11,"Home shared owner adoption (B1091: the cycle card and its six utilities moved to Plan)");
 const b1012Home=app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0];
-assert.ok(b1012Home.includes('className: "pi-t-strong wpb-s956-flex-1') &&
- b1012Home.includes('className: "pi-t-muted wpb-s956-overflow-hidden'),
- 'Two additional Home utilities intentionally raise source adoption from 15 to 17');
+// B1091: those two utilities belonged to the Auto Coach card, which now lives on Plan as its cycle card.
+assert.ok(!b1012Home.includes('pi-t-muted wpb-s956-overflow-hidden') && app.includes('UiClickable, { type: "button", className: "wpb-plan-block-head'),
+ 'The cycle card left Today for Plan with its utilities');
 assert.equal((app.split("function SettingsView(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,14,"SettingsView shared owner regression (B1031: program import moved to Plan)");
 assert.equal((app.split("function ProgressDetail(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,10,"ProgressDetail shared owner regression");
 assert.equal((app.split("function StrengthSnapshotCard(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,9,"StrengthSnapshotCard shared owner regression");
@@ -845,7 +845,8 @@ assert.equal((app.split("function ChangelogSheet(")[1].split(String.fromCharCode
 // B1031: MilestonesCard removed — Progress no longer repeats Profile's achievements.
 const b958Names=["PlanView","NextWorkoutView","Home","SettingsView","ProgressDetail","CompareView","StrengthComparisonCard","RecoveryTrendCard","MuscleRecoveryCard","ProfileMiniForm","ConvertProgramToCycleSheet","VolumeCard","AddSheet","SwapSheet"];
 // B1030: PlanView dropped the phase archive and Up next card (11 → 9 utilities).
-const b958Counts=[9,6,2,2,1,1,8,7,3,4,5,3,9,13];
+// B1091: PlanView 9 -> 4: the native session cards own their layout in CSS rather than s95x utilities.
+const b958Counts=[4,6,2,2,1,1,8,7,3,4,5,3,9,13];
 for(let i=0;i<b958Names.length;i++){
   const name=b958Names[i], source=name==="VolumeCard"?programVolume:app;
   const actual=name==="VolumeCard"?"ProgramVolumeCard":name;
@@ -867,7 +868,7 @@ assert.ok(app.includes('className: "wpb-settings-title", children:'), 'Settings 
 assert.ok(!app.includes('function ProfileStrengthClub('), 'Profile does not duplicate the Strength Club');
 const settingsView = app.slice(app.indexOf('function SettingsView('), app.indexOf('/* ============================== CYCLES VIEW'));
 assert.equal((settingsView.match(/className: "wpb-settings-card"/g) || []).length, 8, 'All eight Settings row groups use UiCard');
-assert.ok(primitives.includes('export function UiCard('), 'Standard cards must use one semantic owner');
+assert.ok(primitives.includes('export const UiCard = forwardRef(function UiCard('), 'Standard cards must use one semantic owner');
 assert.ok(!settingsView.includes('style: { background: C.card, borderRadius: 16, overflow: "hidden"'), 'No unnamed legacy row cards remain');
 
 // M270: shared shell roles cannot silently regain per-screen typography or aliases.
@@ -922,13 +923,8 @@ assert.ok(!css.includes('.wpb-profile-stat-grid{gap:0!important}'),
 
 // M279: Settings has one final category rail owner and one class-owned card family.
 // The page inset handles 320px widths without parallel hardcoded media overrides.
-const jumpOwner=css.slice(css.indexOf('/* M287 — The R57 transitional spacing aliases'),css.indexOf('/* M270 — shared root typography'));
-assert.ok(jumpOwner.includes('.wpb-settings.wpb-settings>.wpb-settings-jump{') &&
-  jumpOwner.includes('padding:0 var(--pi-page-inset) var(--pi-space-2)!important;'),
-  'Settings category rail is owned by the shared page inset and does not expose sticky gaps');
-assert.ok(jumpOwner.includes('border-radius:var(--pi-shape-action)!important;') &&
-  jumpOwner.includes('.wpb-settings-jump-control select{'),
-  'Settings category choice shares the action shape and 48px touch owner');
+// B1080: the section picker is retired — You's rows and app search open each section directly.
+assert.ok(!css.includes('wpb-settings-jump')&&!app.includes('wpb-settings-jump'),'Settings has no section picker rail');
 assert.ok(css.includes('.wpb .wpb-settings-title{margin:var(--pi-space-5) 0 var(--pi-space-2);font-size:var(--pi-type-support);') &&
   css.includes('.wpb .wpb-settings-row-description{font-size:var(--pi-type-support);'),
   'Settings headings and descriptions keep a legible shared support type role');
@@ -936,8 +932,6 @@ assert.ok(!css.includes('.wpb-settings .wpb-settings-jump{\n  padding-bottom:8px
   !css.includes('.wpb-settings .wpb-settings-jump{\n  padding:8px 16px 10px!important;') &&
   !css.includes('.wpb-settings .wpb-settings-jump-control select{\n  min-height:44px!important;'),
   'Old Settings layout and undersized select rules must not return');
-assert.ok(css.includes('.wpb-settings-jump-control>span{display:none;}'),
-  'Compact Settings removes duplicate visible category text while retaining native select semantics');
 
 // M280: destination title words remain readable when root actions wrap at 200% text.
 // No separate Profile-only header override; UiRootHeader remains the sole owner.

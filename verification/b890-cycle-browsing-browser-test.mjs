@@ -66,21 +66,21 @@ try{
   await page.goto('http://127.0.0.1:8790/index.html',{waitUntil:'networkidle0'});await page.waitForSelector('.wpb-home');
   const click=async text=>{assert.ok(await page.evaluate(t=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t);b?.click();return !!b;},text),text);};
   await page.click('.wpb-tabbar [aria-label="Plan"]');await page.waitForSelector('.wpb-plan-block-nav');
-  assert.equal(await page.$$eval('.wpb-plan-block-nav button',ns=>ns.length),3);
+  assert.equal(await page.$$eval('.wpb-plan-block-choice',ns=>ns.length),3); // B1091: one segment per block
   await page.evaluate(()=>{document.documentElement.style.fontSize='32px';return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
   // Measure only after the requested text size has reached the real controls.
   // A frame count alone does not establish that style recalculation completed.
-  await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-plan-block-nav button')]
-    .every(b=>parseFloat(getComputedStyle(b.querySelector('.wpb-ui-choice-label')).fontSize)>=26),{timeout:5000});
-  const controls=await page.$$eval('.wpb-plan-block-nav button',buttons=>buttons.map(b=>{
+  await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-plan-block-nav .wpb-plan-block-choice')]
+    .every(b=>parseFloat(getComputedStyle(b.querySelector('.wpb-ui-choice-label,.wpb-plan-block-label')).fontSize)>=26),{timeout:5000});
+  const controls=await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',buttons=>buttons.map(b=>{
     const box=b.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(b);
-    return {height:b.offsetHeight,label:parseFloat(getComputedStyle(b.querySelector('.wpb-ui-choice-label')).fontSize),
+    return {height:b.offsetHeight,label:parseFloat(getComputedStyle(b.querySelector('.wpb-ui-choice-label,.wpb-plan-block-label')).fontSize),
       clipped:[...range.getClientRects()].some(r=>r.width>1&&r.height>1&&(r.left<box.left-1||r.right>box.right+1||r.top<box.top-1||r.bottom>box.bottom+1))};
   }));
   assert.ok(controls.every(b=>b.height>=51&&b.label>=26&&!b.clipped),'Cycle block labels stay whole at 200% text: '+JSON.stringify({width,controls}));
   await page.evaluate(()=>document.documentElement.style.fontSize='');
 
-  await page.$$eval('.wpb-plan-block-nav button',ns=>ns[1].click());await page.waitForSelector('.wpb-plan-preview-notice');
+  await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',ns=>ns[1].click());await page.waitForSelector('.wpb-plan-preview-notice');
   assert.equal(await page.$('.wpb-plan-up-next'),null);
   assert.equal(await page.$$eval('.wpb-plan-week-chip',ns=>ns.length),saved[1].config.weeks+(saved[1].config.deload?1:0));
   await page.click('.wpb-plan-session-link');await page.waitForSelector('.wpb-cycle-block-preview');
@@ -174,12 +174,13 @@ try{
       'Switching weeks must update the canonical executable coverage, not just the exercise list');
   }
   await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.querySelector('.wpb-cycle-block-preview'));
-  await page.$$eval('.wpb-plan-block-nav button',ns=>ns[2].click());await page.waitForFunction(()=>document.querySelector('.wpb-plan-title')?.textContent.includes('Peak'));
-  await page.$$eval('.wpb-plan-block-nav button',ns=>ns[0].click());await page.waitForFunction(()=>!document.querySelector('.wpb-plan-preview-notice'));
+  await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',ns=>ns[2].click());await page.waitForFunction(()=>document.querySelector('.wpb-plan-title')?.textContent.includes('Peak'));
+  await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',ns=>ns[0].click());await page.waitForFunction(()=>!document.querySelector('.wpb-plan-preview-notice'));
   // B1030: the current block's selected week marks the next session (Plan no longer repeats Home's Up next).
   assert.ok(await page.$('.wpb-plan-selected-week .wpb-plan-session-link[data-next="true"]'));
-  for(const pane of ['volume','progression','blueprint']){
-   await page.click(`[data-plan-pane="${pane}"]`);
+  // B1080: Plan is one scroll; the former panes are folded cards, so open them in place.
+  await page.$$eval('.wpb-plan-view .wpb-info-card-toggle[aria-expanded="false"]',bs=>bs.forEach(b=>b.click()));
+  for(const pane of ['progression']){
    if(pane==='progression'&&[320,390,1280].includes(width)){
     await page.waitForSelector('.wpb-progression-week-header');
     await page.waitForFunction(()=>document.querySelector('.wpb-progression .wpb-progression-row')&&
@@ -215,14 +216,12 @@ try{
     await page.$eval('.wpb-plan-view',n=>n.scrollTop=0);
    }
    for(const index of [1,2,0]){
-    await page.$$eval('.wpb-plan-block-nav button',(ns,index)=>ns[index].click(),index);
-    await page.waitForFunction((pane,index)=>document.querySelector(`[data-plan-pane="${pane}"]`)?.getAttribute('aria-pressed')==='true'
-     && document.querySelectorAll('.wpb-plan-block-nav button')[index]?.getAttribute('aria-pressed')==='true',{},pane,index);
+    await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',(ns,index)=>ns[index].click(),index);
+    await page.waitForFunction(index=>document.querySelectorAll('.wpb-plan-block-nav .wpb-plan-block-choice')[index]?.getAttribute('aria-pressed')==='true',{},index);
    }
   }
-  await page.click('[data-plan-pane="schedule"]');
   // B1029: cycles are managed with programs in Plan.
-  await page.click('.wpb-tabbar [aria-label="Home"]');await page.waitForSelector('.wpb-home');
+  await page.click('.wpb-tabbar [data-tab="home"]');await page.waitForSelector('.wpb-home');
   assert.equal(await page.$('[aria-label="Open cycle SekuFit Cycle"]'),null,'Home does not list cycles');
   await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-programs [aria-label="Open cycle SekuFit Cycle"]');
   await page.click('.wpb-plan-programs [aria-label="Open cycle SekuFit Cycle"]');await page.waitForSelector('.wpb-cycle-detail');
@@ -325,9 +324,9 @@ try{
   if(width===320){
     await page.evaluate(missing=>{const store=JSON.parse(localStorage.getItem('wpb:v1'));store.saved=store.saved.filter(p=>p.id!==missing);localStorage.setItem('wpb:v1',JSON.stringify(store));},saved[2].id);
     await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('[data-tab="plan"]');await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-block-nav');
-    assert.equal(await page.$eval('.wpb-plan-block-nav button:last-child',b=>b.disabled),true,'Missing planned block remains disabled');
-    await page.$eval('.wpb-plan-block-nav button:last-child',b=>b.click());
-    assert.equal(await page.$$eval('.wpb-plan-block-nav button[aria-pressed="true"]',bs=>bs.length),1,'Disabled choice cannot change selection');
+    assert.equal(await page.$eval('.wpb-plan-block-nav .wpb-plan-block-choice:last-child',b=>b.disabled),true,'Missing planned block remains disabled');
+    await page.$eval('.wpb-plan-block-nav .wpb-plan-block-choice:last-child',b=>b.click());
+    assert.equal(await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice[aria-pressed="true"]',bs=>bs.length),1,'Disabled choice cannot change selection');
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles[0].activeBlock),0,'Missing-block browsing cannot advance the cycle');
   }
   await page.close();
@@ -353,7 +352,7 @@ try{
   await page.waitForSelector('.wpb-home');
   await page.click('.wpb-tabbar [aria-label="Plan"]');
   await page.waitForSelector('.wpb-plan-block-nav');
-  await page.$$eval('.wpb-plan-block-nav button',ns=>ns[1].click());
+  await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',ns=>ns[1].click());
   await page.waitForSelector('.wpb-plan-session-link');
   await page.click('.wpb-plan-session-link');
   await page.waitForSelector('.wpb-cycle-week-outlook');
@@ -385,7 +384,7 @@ try{
   await page.waitForSelector('.wpb-home');
   await page.click('.wpb-tabbar [aria-label="Plan"]');
   await page.waitForSelector('.wpb-plan-block-nav');
-  await page.$$eval('.wpb-plan-block-nav button',ns=>ns[1].click());
+  await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',ns=>ns[1].click());
   await page.waitForSelector('.wpb-plan-session-link');
   await page.click('.wpb-plan-session-link');
   await page.waitForSelector('.wpb-cycle-preview-analysis');
@@ -448,7 +447,7 @@ try{
   await page.waitForSelector('.wpb-home');
   await page.click('.wpb-tabbar [aria-label="Plan"]');
   await page.waitForSelector('.wpb-plan-block-nav');
-  await page.$$eval('.wpb-plan-block-nav button',ns=>ns[1].click());
+  await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',ns=>ns[1].click());
   await page.waitForSelector('.wpb-plan-preview-notice');
   await page.waitForSelector('.wpb-plan-session-link');
   await page.click('.wpb-plan-session-link');

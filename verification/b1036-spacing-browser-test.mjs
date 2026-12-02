@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { goTab } from './open-settings.mjs';
 
 const root=path.resolve(new URL('../',import.meta.url).pathname);
 const program={id:'home-entry',name:'My Program',custom:true,weeks:6,schedule:{'1':'upper','3':'lower','5':'upper'},
@@ -39,7 +40,7 @@ try{
     await page.evaluateOnNewDocument(s=>{if(!sessionStorage.getItem('b1036')){sessionStorage.setItem('b1036','1');localStorage.setItem('wpb:v1',JSON.stringify(s));}},state);
     await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
     await page.waitForSelector('.wpb-home-hero',{timeout:60000});await wait(900);
-    const tab=async id=>{await page.click(`[data-tab="${id}"]`);await wait(700);};
+    const tab=async id=>{await goTab(page, id);await wait(700);};
     const ctx=JSON.stringify({width});
 
     // The older custom plan must exercise the actual new upgrade notice, not an empty Home.
@@ -66,6 +67,8 @@ try{
       return {overflow:g.scrollWidth-g.clientWidth,insets:[...g.children].map(b=>{const r=b.getBoundingClientRect();const rg=document.createRange();rg.selectNodeContents(b);const t=rg.getBoundingClientRect();return Math.min(t.left-r.left,r.right-t.right);})};});
     assert.ok(tabs.overflow<=0,'Progress section tabs fit their row '+JSON.stringify({width,tabs}));
     assert.ok(tabs.insets.every(x=>x>=3.5),'Progress tab labels keep an inset '+JSON.stringify({width,tabs}));
+    await page.$$eval('.wpb-progress-tab',t=>t.find(b=>b.textContent.trim()==='History').click()); // B1091: Overview leads
+    await page.waitForSelector('.wpb-history-session-toggle');
     const rows=await page.$$eval('.wpb-history-session-toggle',bs=>bs.map(b=>b.getBoundingClientRect().height));
     assert.ok(rows.length&&rows.every(h=>h>=48),'Workout history rows are 48px targets '+ctx);
 
@@ -96,16 +99,17 @@ try{
     // B1052: the library's chip rails bleed to the screen edge with the gutter as scroll padding, and
     // Exercise detail is a full-width top app bar over one 16px-gutter column.
     await tab('home');
-    await page.click('button[aria-label="Exercise library"]');await page.waitForSelector('.wpb-library-row');await wait(600);
+    await page.click('[data-tab="library"]');await page.waitForSelector('.wpb-library-row');await wait(600);
     const rails=await page.evaluate(()=>[...document.querySelectorAll('.wpb-library-filter-strip')].map(r=>{const b=r.getBoundingClientRect(),cs=getComputedStyle(r);
       r.scrollLeft=r.scrollWidth;const last=[...r.children].pop().getBoundingClientRect();return {left:Math.round(b.left),right:Math.round(innerWidth-b.right),pad:parseFloat(cs.paddingLeft),endGap:Math.round(b.right-last.right)};}));
     const inset=await page.evaluate(()=>parseFloat(getComputedStyle(document.querySelector('.wpb')).getPropertyValue('--pi-page-inset')));
     assert.ok(rails.length&&rails.every(r=>r.left<=1&&r.right<=1&&r.pad===inset&&r.endGap>=inset-1),'Library chip rails bleed with the page gutter at both ends '+JSON.stringify({width,rails}));
     // B1053: the Library header is a one-row small top app bar with uncontained 48px icon buttons.
     const bar=await page.evaluate(()=>{const h=document.querySelector('.wpb-library-header');const cs=x=>getComputedStyle(x);
-      return {h:h.getBoundingClientRect().height,icons:[...h.querySelectorAll('.wpb-library-back,.wpb-library-find')].map(b=>({bg:cs(b).backgroundColor,border:cs(b).borderTopWidth,w:b.getBoundingClientRect().width,ht:b.getBoundingClientRect().height})),
+      return {h:h.getBoundingClientRect().height,icons:[...h.querySelectorAll('.wpb-library-calc,.wpb-library-find')].map(b=>({bg:cs(b).backgroundColor,border:cs(b).borderTopWidth,w:b.getBoundingClientRect().width,ht:b.getBoundingClientRect().height})),
+    // B1091: Exercises is a root tab; the calculators are its Tools tiles, leaving Find and Compare.
         compare:h.querySelector('.wpb-library-compare')?.getBoundingClientRect().height};});
-    assert.ok(bar.h<=72&&bar.icons.length===2&&bar.icons.every(b=>b.bg==='rgba(0, 0, 0, 0)'&&b.border==='0px'&&b.w===48&&b.ht===48)&&bar.compare>=48,'Library header is one flat top-app-bar row '+JSON.stringify({width,bar}));
+    assert.ok(bar.h<=72&&bar.icons.length===1&&bar.icons.every(b=>b.bg==='rgba(0, 0, 0, 0)'&&b.border==='0px'&&b.w===48&&b.ht===48)&&bar.compare>=48,'Library header is one flat top-app-bar row '+JSON.stringify({width,bar}));
     await page.evaluate(()=>document.querySelector('.wpb-library-row').click());await page.waitForSelector('.wpb-exercise-detail-header');await wait(700);
     const detail=await page.evaluate(()=>{const h=document.querySelector('.wpb-exercise-detail-header').getBoundingClientRect(),hc=getComputedStyle(document.querySelector('.wpb-exercise-detail-header'));
       const back=document.querySelector('.wpb-exercise-detail-back'),bc=getComputedStyle(back),br=back.getBoundingClientRect();

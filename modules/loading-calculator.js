@@ -1,11 +1,19 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
-import { UiChoice, UiAction } from './ui-primitives.js';
+import { UiChoice, UiAction, UiField } from './ui-primitives.js';
 import { BARS, BAR_LABEL, barWeightFor, plateLoadPreview, repMaxPreview } from './engine-api.js';
 
+const RIR_REPS = [3, 5, 8, 10, 12, 15], RIR_COLUMNS = [0, 1, 2, 3];
+export function rirLoad(oneRM, reps, rir, increment) {
+    const raw = Number(oneRM) / (1 + (reps + rir) / 30);
+    const step = Number(increment) > 0 ? Number(increment) : 1;
+    return Number.isFinite(raw) && raw > 0 ? Math.round(Math.floor(raw / step + 1e-9) * step * 1000) / 1000 : 0;
+}
 export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialWeight = '', initialTab = 'plates', sheetDragRef, selectNumericInput }) {
-    const [tab, setTab] = useState(initialTab === 'orm' ? 'orm' : 'plates');
+    const [tab, setTab] = useState(initialTab === 'orm' || initialTab === 'rir' ? 'orm' : 'plates');
+    // Exercises' "RIR loads" tool opens the 1RM pane at its load-by-RIR table.
+    useEffect(() => { if (initialTab !== 'rir') return; const t = setTimeout(() => document.querySelector('.wpb-calculator-rir')?.scrollIntoView({ block: 'start' }), 120); return () => clearTimeout(t); }, [initialTab]);
     const [bar, setBar] = useState(BARS[initialBar] ? initialBar : 'barbell');
     const [weight, setWeight] = useState(initialWeight == null ? '' : String(initialWeight));
     const [ormWeight, setOrmWeight] = useState(''), [ormReps, setOrmReps] = useState('');
@@ -19,7 +27,7 @@ export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialW
             ] }, kind)) }),
         _jsxs('div', {className:'wpb-calculator-field',children:[
             _jsx('label', {htmlFor:'calculator-target',children:`Target weight (${unit})`}),
-            _jsx('input', {...inputProps,id:'calculator-target',placeholder:unit==='kg'?'e.g. 100':'e.g. 225',value:weight,onChange:event=>setWeight(event.target.value),
+            _jsx(UiField, { ...inputProps,id:'calculator-target',placeholder:unit==='kg'?'e.g. 100':'e.g. 225',value:weight,onChange:event=>setWeight(event.target.value),
                 'aria-invalid':load.status==='invalid','aria-describedby':'calculator-target-help'}),
             _jsx('p', {id:'calculator-target-help',className:load.status==='invalid'?'wpb-calculator-error':'wpb-calculator-help',role:load.status==='invalid'?'alert':undefined,
                 children:load.status==='invalid'?'Enter a complete, nonnegative weight within the supported loading range.':'Include the empty bar in the total. Plates reflect your selected gym.'})
@@ -48,10 +56,10 @@ export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialW
     const ormView = _jsxs('div', {className:'wpb-calculator-pane',children:[
         _jsxs('div', {className:'wpb-calculator-fields',children:[
             _jsxs('div', {className:'wpb-calculator-field',children:[_jsx('label',{htmlFor:'calculator-orm-weight',children:`Weight (${unit})`}),
-                _jsx('input',{...inputProps,id:'calculator-orm-weight',value:ormWeight,onChange:event=>setOrmWeight(event.target.value),
+                _jsx(UiField, { ...inputProps,id:'calculator-orm-weight',value:ormWeight,onChange:event=>setOrmWeight(event.target.value),
                     'aria-invalid':estimate.weightStatus==='invalid','aria-describedby':'calculator-orm-help'})]}),
             _jsxs('div', {className:'wpb-calculator-field',children:[_jsx('label',{htmlFor:'calculator-orm-reps',children:'Completed reps'}),
-                _jsx('input',{...inputProps,id:'calculator-orm-reps',inputMode:'numeric',value:ormReps,onChange:event=>setOrmReps(event.target.value),
+                _jsx(UiField, { ...inputProps,id:'calculator-orm-reps',inputMode:'numeric',value:ormReps,onChange:event=>setOrmReps(event.target.value),
                     'aria-invalid':estimate.repsStatus==='invalid','aria-describedby':'calculator-orm-help'})]})
         ]}),
         _jsx('p',{id:'calculator-orm-help',className:estimate.status==='invalid'?'wpb-calculator-error':'wpb-calculator-help',role:estimate.status==='invalid'?'alert':undefined,
@@ -64,7 +72,15 @@ export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialW
                 _jsxs(UiAction,{'data-calculator-percent':percent,'aria-label':`${percent}%: ${load} ${unit}. View plates`,onClick:()=>{setWeight(String(load));setTab('plates');},children:[
                     _jsx('span',{children:`${percent}%`}),_jsx('strong',{className:'mono',children:`${load} ${unit}`})
                 ]},percent))}),
-            _jsx('p',{children:`Loads round down to ${estimate.increment} ${unit} steps. Tap a load to check the plates your gym can provide.`})
+            _jsx('p',{children:`Loads round down to ${estimate.increment} ${unit} steps. Tap a load to check the plates your gym can provide.`}),
+            /* B1080: loads for a rep target at a given reps-in-reserve. The same Epley estimate, read
+               backwards with reps-to-failure = reps + RIR, rounded down to the gym's step. */
+            _jsxs('table',{className:'wpb-calculator-rir','aria-label':'Load by reps and reps in reserve',children:[
+                _jsx('caption',{children:'Load by reps and RIR'}),
+                _jsx('thead',{children:_jsxs('tr',{children:[_jsx('th',{scope:'col',children:'Reps'}),...RIR_COLUMNS.map(rir=>_jsx('th',{scope:'col',children:`RIR ${rir}`},rir))]})}),
+                _jsx('tbody',{children:RIR_REPS.map(reps=>_jsxs('tr',{children:[_jsx('th',{scope:'row',className:'mono',children:reps}),
+                    ...RIR_COLUMNS.map(rir=>_jsx('td',{className:'mono','data-rir-load':`${reps}-${rir}`,children:rirLoad(estimate.oneRM,reps,rir,estimate.increment)},rir))]},reps))})
+            ]})
         ]})
     ]});
     return _jsx(SessionChoiceDialog,{title:'Calculators',onClose,panelRef:sheetDragRef,className:'wpb-loading-calculator',children:_jsxs('div',{className:'wpb-calculator-body wpb-scroll',children:[

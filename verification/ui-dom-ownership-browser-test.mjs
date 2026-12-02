@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import puppeteer from 'puppeteer-core';
+import { goTab } from './open-settings.mjs';
 const root=path.resolve(new URL('../',import.meta.url).pathname);
 const program={
  id:'ui-audit-plan',name:'UI Audit Plan',custom:true,weeks:4,
@@ -45,7 +46,7 @@ try{
    await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'networkidle0'});
    await page.waitForSelector('.wpb-home');
    for(const [tab,selector] of routes){
-    if(tab!=='home')await page.click('[data-tab="'+tab+'"]');
+    if(tab!=='home')await goTab(page, tab);
     await page.waitForSelector(selector,{visible:true});
     const snapshot=await page.$eval(selector,container=>{
      const els=[container,...container.querySelectorAll('*')];

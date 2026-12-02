@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs'; import http from 'node:http'; import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { workoutProgressionOrigin, workoutProgramChanges } from '../modules/session-tools.js';
+import { openInjuries } from './open-settings.mjs';
 const root=path.resolve(new URL('../',import.meta.url).pathname);
 const program={id:'b888',name:'Session choices',custom:true,weeks:4,config:{unit:'lb',goal:'both',experience:'intermediate',progression:'double',deload:false},
  days:[{id:'test',label:'Push',primaryIndex:0,exercises:['bb-bench','inc-curl']}],overrides:{'test:0':{sets:3,reps:'5-8',rir:'2',rest:90},'test:1':{sets:2,reps:'8-12',rir:'2',rest:90}}};
@@ -51,7 +52,7 @@ try {
  }
  await page.setViewport({width:393,height:850,isMobile:true,hasTouch:true});
  console.log('PASS B975: minimized workout dock has aligned 44px actions and clears navigation at 320/393px.');
- await clickText('Log injury');await page.waitForSelector('[aria-label="Injury muscle"]');
+ await openInjuries(page);await page.waitForSelector('[aria-label="Injury muscle"]'); // B1080: injuries live in You
  await page.select('[aria-label="Injury muscle"]','biceps'); await page.type('[aria-label="Injury details"]','Elbow discomfort on curls');
  await clickText('Save injury'); await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')).injuryLog?.length===1);
  assert.equal((await getStore()).history.length,0,'injury logging does not advance the workout rotation');

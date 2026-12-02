@@ -1258,7 +1258,7 @@ try{
  // Opening the switcher is not proof that the new entry point can activate
  // another saved program. Exercise actual selection, persistence and return.
  await page.locator('[data-tab="plan"]').click();
- await clickLabel('Switch program');
+ await page.locator('.wpb-plan-program-switch').click(); // B1091: the program name opens the switcher
  await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
  // HomePrograms remains mounted beneath the sheet and exposes the same
  // accessible label. Scope the real pointer click to the visible modal.
@@ -1285,7 +1285,7 @@ try{
  await page.reload({waitUntil:'networkidle0'});
  assert.equal((await store()).pinnedId,standalone.id);
  await page.locator('[data-tab="plan"]').click();
- await clickLabel('Open full program');
+ await page.locator('.wpb-plan-open-program').click(); // B1091: "Edit program"
  await page.waitForSelector('button[title="Program details"]',{visible:true});
  await page.locator('[aria-label="Switch program"]').click();
  await page.waitForSelector('.wpb-switcher-sheet',{visible:true});

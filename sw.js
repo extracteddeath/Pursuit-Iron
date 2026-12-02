@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1091-re1df0f488ee3fbaf";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1092-ra22d562da90651f3";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -22,6 +22,7 @@ const SHELL=[
   "./modules/exercise-variant-browse.js",
   "./modules/generation-runtime.js",
   "./modules/generation-worker.js",
+  "./modules/global-search.js",
   "./modules/gym-load-fields.js",
   "./modules/gym-machine-variants.js",
   "./modules/history-editor.js",
@@ -126,6 +127,7 @@ const SHELL=[
   "./modules/program-sheet-focus.js",
   "./modules/program-training-maxes.js",
   "./modules/program-volume-surfaces.js",
+  "./modules/progress-overview.js",
   "./modules/release-notes.js",
   "./modules/routine-picker.js",
   "./modules/session-choice-dialog.js",

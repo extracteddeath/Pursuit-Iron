@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { goTab, openHistory } from './open-settings.mjs';
 
 // R65: exercise the real shell and route owners at compact, medium and expanded
 // windows. No simulated DOM rail or forked state; each test seeds ordinary wpb:v1.
@@ -116,8 +117,8 @@ try{
             'Bottom navigation stays below content');
         }
         let titleAnchor=null,largeTitleAnchor=null;
-        for(const route of ['plan','progress','profile','settings','home']){
-          await page.click('[data-tab="'+route+'"]');
+        for(const route of ['plan','progress','profile','home']){ // B1080: Settings is a screen inside You, not a root
+          await goTab(page, route);
           await page.waitForSelector('[data-view-frame="'+route+'"]');
           const shell=await page.evaluate(()=>({
             title:[...document.querySelectorAll('.wpb-screen-title')].map(el=>({
@@ -132,7 +133,7 @@ try{
             'M270 root titles share one relative typography role: '+JSON.stringify({route,shell}));
           assert.equal(shell.headers,1,'Exactly one shared root app bar');
           assert.equal(shell.back,0,'Root app bars never imply a parent screen');
-          assert.equal(shell.title[0].text,route[0].toUpperCase()+route.slice(1),'Title identifies the destination');
+          assert.equal(shell.title[0].text,{home:'Today',profile:'You'}[route]||route[0].toUpperCase()+route.slice(1),'Title identifies the destination');
           titleAnchor ||= shell.title[0];
           assert.ok(Math.abs(shell.title[0].x-titleAnchor.x)<1&&Math.abs(shell.title[0].y-titleAnchor.y)<1,
             'M271 root titles share an exact position: '+JSON.stringify({route,anchor:titleAnchor,title:shell.title[0]}));
@@ -177,8 +178,8 @@ try{
           }
           // R73 semantic tabs: the same motion contract applies on Plan and
           // Progress in both palettes and across all existing viewports.
-          if(route==='plan'||route==='progress'){
-            const selector=route==='plan'?'.wpb-plan-panes>button':'.wpb-premium-tabs>button';
+          if(route==='progress'){ // B1080: Plan no longer has a tab group
+            const selector='.wpb-premium-tabs>button';
             await page.waitForSelector(selector);
             const reduced=await page.evaluate(selector=>{
               const nodes=[...document.querySelectorAll(selector)];
@@ -288,7 +289,7 @@ try{
             await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
           }
           if(route==='plan'){
-            await page.waitForSelector('.wpb-plan-view .wpb-plan-panes');
+            await page.waitForSelector('.wpb-plan-view .wpb-plan-selected-week');
             await page.waitForSelector('.wpb-plan-view .wpb-plan-overview');
             const layout=await page.evaluate(()=>{
               const parent=document.querySelector('.wpb-plan-view');
@@ -296,7 +297,7 @@ try{
                 return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width};};
               return {grid:getComputedStyle(parent).display==='grid',
                 planWidth:rect(parent)?.width,
-                panes:rect(parent.querySelector('.wpb-plan-panes')),
+                panes:rect(parent.querySelector('.wpb-plan-selected-week')), // B1080: the schedule column
                 upNext:rect(parent.querySelector('.wpb-plan-up-next')),
                 overview:rect(parent.querySelector('.wpb-plan-overview')),
                 weekPicker:rect(parent.querySelector('.wpb-plan-week-picker')),
@@ -323,7 +324,7 @@ try{
             }
           }
           if(route==='progress'){
-            await page.click('.wpb-progress .wpb-premium-tabs button:first-child');
+            await page.click('.wpb-progress .wpb-premium-tabs button:nth-child(2)'); // B1091: History follows Overview
             await page.waitForSelector('.wpb-consistency-card');
             const progress=await page.evaluate(()=>{
               const main=document.querySelector('.wpb-progress [data-scroll-key="sessions"]');
@@ -395,7 +396,7 @@ try{
               assert.ok(progress.firstSessionY<progress.calendarY,
                 'A logged workout appears before the training calendar on narrow and medium screens');
             }
-            await page.click('.wpb-progress .wpb-premium-tabs button:nth-child(5)');
+            await page.click('.wpb-progress .wpb-premium-tabs button:nth-child(5)'); // B1091: Body is fifth (Overview, History, Lifts, Volume, Body)
             await page.waitForSelector('.wpb-progress-panel');
             const body=await page.evaluate(()=>{
               const panel=document.querySelector('.wpb-progress-panel');
@@ -434,7 +435,7 @@ try{
         }
         // R69: use the real Home→Library→Detail path. Wide screens reflow
         // the existing detail into a pane; compact and medium retain overlay.
-        await page.click('button[aria-label="Exercise library"]');
+        await page.click('[data-tab="library"]');
         await page.waitForSelector('.wpb-library-row');
         await page.click('.wpb-library-row');
         await page.waitForSelector('.wpb-exercise-detail');
@@ -535,7 +536,7 @@ try{
         const backFocus=await page.evaluate(()=>document.activeElement?.textContent?.trim());
         assert.equal(backFocus,originRowText,
           'Back returns focus to the same Library origin');
-        await page.click('.wpb-library-header button[aria-label="Back"]');
+        await page.click('[data-tab="home"]'); // B1080: Exercises is a root tab; leave it by the bar
         await page.waitForSelector('[data-view-frame="home"]');
         // R71: exercise the real Home→Wizard path. The right-hand overview
         // reads the ONE active form; resizing never remounts or copies the draft.
@@ -655,7 +656,7 @@ try{
                 document.querySelector('.wpb-tabbar [aria-current="page"]')?.dataset.tab
             }),{capture:true,once:true});
           },route);
-          await page.click('[data-tab="'+route+'"]');
+          await goTab(page, route);
           try{
             await page.waitForFunction(target=>{
               const frame=document.querySelector('[data-view-frame]');
@@ -681,7 +682,7 @@ try{
           // the *actual* tap geometry; do not add an arbitrary sleep.
           await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(
             ()=>requestAnimationFrame(resolve))));
-          for(const route of ['plan','progress','settings','home']){
+          for(const route of ['plan','progress','library','home']){
             await zoomNavClick(route,theme,width);
             const zoom=await page.evaluate(()=>{
               const nav=[...document.querySelectorAll('.wpb-tabbar button[data-tab]')];
@@ -745,7 +746,7 @@ try{
       await page.evaluateOnNewDocument(data=>localStorage.setItem('wpb:v1',JSON.stringify(data)),seed);
       await page.goto('http://127.0.0.1:8798/',{waitUntil:'networkidle0'});
       await page.waitForSelector('.wpb-tabbar');
-      await page.click('[data-tab="progress"]');
+      await openHistory(page);
       await page.waitForSelector('.wpb-training-calendar');
       const actual=await page.$eval('.wpb-calendar-date[data-workouts]',el=>({
         key:el.getAttribute('data-day'),label:el.getAttribute('aria-label')
@@ -794,7 +795,7 @@ try{
       await page.evaluateOnNewDocument(data=>localStorage.setItem('wpb:v1',JSON.stringify(data)),seed);
       await page.goto('http://127.0.0.1:8798/',{waitUntil:'networkidle0'});
       await page.waitForSelector('.wpb-tabbar');
-      await page.click('[data-tab="progress"]');
+      await openHistory(page);
       await page.waitForSelector('.wpb-training-calendar');
       assert.deepEqual(await page.$$eval('.wpb-calendar-month-stats>div .mono',
         els=>els.map(el=>el.textContent.trim())),['1','2'],

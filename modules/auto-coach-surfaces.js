@@ -2,16 +2,17 @@
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from 'react/jsx-runtime';
 import { useState, useRef } from 'react';
 import { SPLITS, SESSIONS, splitSupportsTrainingDays, autoCoachNextRoundSettings } from './engine-api.js';
-import { UiAction, UiChoice, UiField, UiSummary, UiCard } from './ui-primitives.js';
+import { UiAction, UiChoice, UiField, UiSummary, UiCard, UiListItem, UiClickable } from './ui-primitives.js';
+import { Play, Activity, ChevronRight } from 'lucide-react';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { futureFixedSplitOptions } from './next-engine/adaptive-cycle-upgrade.js';
 import { publicSplitName } from './next-engine/method-policy.js';
 
 // Shared athlete-owned pressing control; not a strength-priority selector.
 export function CycleAdaptExerciseChoice({enabled,onChange,Check}) {
-    return _jsxs("button", { type: "button", onClick: () => onChange(v => !v), role: "checkbox",
+    return _jsxs(UiClickable, { type: "button", onClick: () => onChange(v => !v), role: "checkbox",
                 "aria-checked": enabled, "aria-label": "Adapt exercises to each phase",
-                className: "pressable wpb-ui-card wpb-wizard-cycle-adapt", children: [
+                className: "wpb-ui-card wpb-wizard-cycle-adapt", children: [
                     _jsx("div", { className: "wpb-wizard-cycle-check", "aria-hidden": true,
                         children: enabled && _jsx(Check, { size: 13 }) }),
                     _jsxs("div", { className: "wpb-wizard-mode-copy", children: [
@@ -106,17 +107,14 @@ export function SecondPressingChoice({selected,set,days}) {
 }
 
 // Current action and measured evidence stay distinct from forecast and consent.
-export function CoachingActionEvidence({done,current,activeCursor,sessions}) {
-    return _jsxs(_Fragment,{children:[!done&&_jsxs(UiCard,{as:"section",className:"wpb-ui-stack","aria-label":"Current coaching action",children:[
-            _jsx("h2",{className:"wpb-cycle-section-title",children:"Your next action"}),
-            _jsx("div",{children:activeCursor?.dayLabel?`${activeCursor.isDeload?"Deload":`Block week ${activeCursor.weekIndex}`} · ${activeCursor.dayLabel}`:current?"Open the current block to review your training.":"Current workout not available"}),
-
-        ]}),
-        _jsxs(UiCard,{as:"section",className:"wpb-ui-stack","aria-label":"Coaching evidence",children:[
-            _jsx("h2",{className:"wpb-cycle-section-title",children:"What your coach knows"}),
-            _jsx("div",{children:sessions>0?`${sessions} sessions logged in this round`:"No sessions logged in this round yet"}),
-            _jsx("p",{className:"wpb-type-support-muted",children:"Your next phase review uses recorded performance and recovery. A forecast is not a measured result."})
-        ]})]});
+export function CoachingActionEvidence({done,current,activeCursor,sessions,onNextWorkout=null}) {
+    // B1092: two rows inside the coaching hero; the action row opens the next workout.
+    const action=activeCursor?.dayLabel?`${activeCursor.isDeload?"Deload":`Week ${activeCursor.weekIndex}`} \u00B7 ${activeCursor.dayLabel}`:current?"Open the current block to review your training.":"Current workout not available";
+    return _jsxs("div",{className:"wpb-coach-rows",children:[!done&&_jsx("section",{"aria-label":"Current coaching action",children:_jsx(UiListItem,{className:"wpb-coach-row",onClick:onNextWorkout||undefined,
+            leading:_jsx(Play,{size:18,"aria-hidden":true}),overline:"Your next action",headline:action,trailing:onNextWorkout?_jsx(ChevronRight,{size:18,"aria-hidden":true}):null})}),
+        _jsx("section",{"aria-label":"Coaching evidence",children:_jsx(UiListItem,{className:"wpb-coach-row",leading:_jsx(Activity,{size:18,"aria-hidden":true}),overline:"What your coach knows",
+            headline:sessions>0?`${sessions} sessions logged in this round`:"No sessions logged in this round yet",
+            supporting:"Your next phase review uses recorded performance and recovery. A forecast is not a measured result."})})]});
 }
 
 export function coachingStrategyRows({cfg,current,snap,queued,goal,queuedGoal}) {

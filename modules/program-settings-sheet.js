@@ -2,7 +2,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { Check } from 'lucide-react';
 import { weeksOf, editableProgramWeeks, MAX_EDITABLE_PROGRAM_WEEKS, customProgramSettingsIssues } from './engine-api.js';
-import { UiAction, UiChoice, UiSheetClose, UiSheetHeading } from './ui-primitives.js';
+import { UiAction, UiChoice, UiSheetClose, UiSheetHeading, UiClickable, UiField } from './ui-primitives.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 
 const TARGET_OPTIONS = [
@@ -72,15 +72,15 @@ export function ProgramSettingsSheet({ program, draft: cfgDraft, setDraft: setCf
             _jsx("div", { className: "wpb-program-settings-cycle-length-help", children: "Set by this phase of the training cycle." })] })
         : _jsxs("div", { className: "wpb-program-settings-length", children: [
             _jsxs("div", { "data-testid": "program-duration-control", "data-invalid": !validWeeks, className: "wpb-program-settings-length-control", children: [
-                _jsx("button", { type: "button", "aria-label": "Decrease block length", disabled: editableWeeks == null || Number(draftWeeks) <= 1, onClick: () => stepWeeks(-1), className: "pressable wpb-program-settings-length-step", children: "−" }),
+                _jsx(UiClickable, { type: "button", "aria-label": "Decrease block length", disabled: editableWeeks == null || Number(draftWeeks) <= 1, onClick: () => stepWeeks(-1), className: "wpb-program-settings-length-step", children: "−" }),
                 _jsxs("label", { className: "wpb-program-settings-length-label", children: [
-                    _jsx("input", { type: "text", inputMode: "numeric", onFocus: selectNumericInput, onClick: selectNumericInput, enterKeyHint: "done", "aria-label": "Block length in weeks", "aria-invalid": !validWeeks, "aria-describedby": !validWeeks ? "program-weeks-error" : undefined, value: draftWeeks, onChange: e => editWeeks(e.target.value), onKeyDown: e => {
+                    _jsx(UiField, { type: "text", inputMode: "numeric", onFocus: selectNumericInput, onClick: selectNumericInput, enterKeyHint: "done", "aria-label": "Block length in weeks", "aria-invalid": !validWeeks, "aria-describedby": !validWeeks ? "program-weeks-error" : undefined, value: draftWeeks, onChange: e => editWeeks(e.target.value), onKeyDown: e => {
                         if (validWeeks && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
                             e.preventDefault(); stepWeeks(e.key === "ArrowUp" ? 1 : -1);
                         }
                         if (e.key === "Enter") e.currentTarget.blur();
                     }, className: "mono wpb-num-input wpb-program-settings-length-input" }), "weeks"] }),
-                _jsx("button", { type: "button", "aria-label": "Increase block length", disabled: editableWeeks == null || Number(draftWeeks) >= MAX_EDITABLE_PROGRAM_WEEKS, onClick: () => stepWeeks(1), className: "pressable wpb-program-settings-length-step", children: "+" })] }),
+                _jsx(UiClickable, { type: "button", "aria-label": "Increase block length", disabled: editableWeeks == null || Number(draftWeeks) >= MAX_EDITABLE_PROGRAM_WEEKS, onClick: () => stepWeeks(1), className: "wpb-program-settings-length-step", children: "+" })] }),
             !validWeeks && _jsx("div", { id: "program-weeks-error", role: "alert", className: "wpb-program-settings-length-error", children: "Enter a whole number of weeks from 1 to 52." })] });
 
     return _jsx("div", {
@@ -113,10 +113,10 @@ export function ProgramSettingsSheet({ program, draft: cfgDraft, setDraft: setCf
                     ],
                     _jsxs("label", { htmlFor: "program-settings-folder", className: "wpb-program-settings-field-label", children: [
                         "Folder ", _jsx("span", { className: 'wpb-program-settings-optional', children: "· optional" })] }),
-                    _jsx("input", { id: "program-settings-folder", className: "wpb-program-settings-field", value: cfgDraft?.folder || "", onChange: e => setCfgDraft(d => ({ ...d, folder: e.target.value })), placeholder: "Group routines, e.g. Strength block" }),
+                    _jsx(UiField, { id: "program-settings-folder", className: "wpb-program-settings-field", value: cfgDraft?.folder || "", onChange: e => setCfgDraft(d => ({ ...d, folder: e.target.value })), placeholder: "Group routines, e.g. Strength block" }),
                     _jsxs("label", { htmlFor: "program-settings-description", className: "wpb-program-settings-field-label", children: [
                         "Description ", _jsx("span", { className: 'wpb-program-settings-optional', children: "· optional" })] }),
-                    _jsx("textarea", { id: "program-settings-description", className: "wpb-program-settings-field wpb-program-settings-description", value: cfgDraft?.description || "", onChange: e => setCfgDraft(d => ({ ...d, description: e.target.value })), rows: 3, placeholder: "What this routine is for, how to progress, deload notes…" }),
+                    _jsx(UiField, { as: "textarea", id: "program-settings-description", className: "wpb-program-settings-field wpb-program-settings-description", value: cfgDraft?.description || "", onChange: e => setCfgDraft(d => ({ ...d, description: e.target.value })), rows: 3, placeholder: "What this routine is for, how to progress, deload notes…" }),
                     program.config?.percentScheme && (program.engineSource === "pursuit-next"
                         ? _jsxs("section", { className: 'wpb-program-settings-guidance', children: [
                             _jsx('h3', { className: 'wpb-program-settings-field-label', children: 'Assistance work' }),

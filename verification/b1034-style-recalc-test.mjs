@@ -73,7 +73,8 @@ for (const name of motionValues.filter(n => !/corner-/.test(n)))
 // element, except the selection tracks, whose ::before inherits them explicitly.
 const trackBefore = [...css.matchAll(/\[data-pi-m3-track\]::before\{([^}]*)\}/g)].map(m => m[1])
     .filter(body => /var\(--pi-m3-track-(x|y|width|height)/.test(body));
-assert.equal(trackBefore.length, 3, 'Three selection-track indicators read the track geometry');
+// B1080: the Plan pane track is retired with the panes (Plan is one scroll).
+assert.equal(trackBefore.length, 2, 'Two selection-track indicators read the track geometry');
 for (const body of trackBefore) {
     for (const key of ['x', 'y', 'width', 'height'])
         assert.ok(body.includes('--pi-m3-track-' + key + ':inherit'), 'Track ::before inherits --pi-m3-track-' + key);

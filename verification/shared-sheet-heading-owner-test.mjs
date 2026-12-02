@@ -4,12 +4,12 @@ import fs from 'node:fs';
 // Program sheet header refactor must preserve the existing DOM tags, title IDs,
 // focus/close callbacks and feature CSS. This is anatomy ownership, not a repaint.
 const prim = fs.readFileSync('modules/ui-primitives.js','utf8');
-const owner = prim.slice(prim.indexOf('export function UiSheetHeading('),
+const owner = prim.slice(prim.indexOf('export const UiSheetHeading = forwardRef(function UiSheetHeading('),
     prim.indexOf('// Stateless close control for Program sheets'));
-assert.ok(owner.startsWith('export function UiSheetHeading(') &&
+assert.ok(owner.startsWith('export const UiSheetHeading = forwardRef(function UiSheetHeading(') &&
     owner.includes('as: Element = "div"') &&
     owner.includes('names.includes("wpb-ui-sheet-heading")') &&
-    owner.includes('return _jsx(Element, { ...props, className: classes });'),
+    owner.includes('return _jsx(Element, { ...props, ref, className: classes });'),
     'The sheet heading must retain native DOM, caller props and single shared class');
 assert.ok(!owner.includes('style:') && !owner.includes('!important'),
     'No new inline presentation or priority styling');

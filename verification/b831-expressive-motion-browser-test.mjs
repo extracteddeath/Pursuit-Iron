@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { waitForRouteOrDiagnose, assertNavigationTapClear } from './browser-route-diagnostics.mjs';
+import { goTab, navTab, openSettings } from './open-settings.mjs';
 
 const root = path.resolve(new URL('../', import.meta.url).pathname);
 // M3E 2026 design contract: colored surfaces stay tonal, never decorative
@@ -479,7 +480,7 @@ try {
             };
             return { scheme:getComputedStyle(document.documentElement).colorScheme,
                 primary:paint(document.querySelector('.wpb-home .wpb-home-hero .wpb-primary-action')),
-                secondary:paint(document.querySelector('.wpb-home .wpb-home-hero .wpb-home-freestyle')),
+                secondary:paint(document.querySelector('.wpb-home .wpb-home-freestyle')),
                 hero:paint(document.querySelector('.wpb-home-hero')) };
         });
         // Read real resting containers, not source hex colors. The 20-theme
@@ -530,8 +531,8 @@ try {
         }, selectors);
         // Root tabs keep their navigation semantics, respond immediately, and settle without layout growth.
         for (const tab of ['plan','progress','profile','settings','home']) {
-            await assertNavigationTapClear(page, tab);
-            await page.click(`[data-tab="${tab}"]`);
+            await assertNavigationTapClear(page, navTab(tab));
+            await goTab(page, tab);
             await waitForRouteOrDiagnose(page, `[data-view-frame="${tab}"]`, {label:'b831 navigation '+tab, errors});
             // Root frames are the stable render owner; data-pi-surface is reserved for actual
             // moving cards/sheets, not the entire route. Keep the entrance-count assertion below.
@@ -549,23 +550,9 @@ try {
                     .filter(el=>el.style.getPropertyValue('--pi-nav-scale')).length);
             assert.equal(bouncingIcons,0,'M377 tab icons do not bounce in addition to the indicator');
 
-            if (tab === 'plan' && width <= 360) {
-                const narrowPlan = await page.$eval('.wpb-plan-panes', rail => {
-                    const buttons=[...rail.querySelectorAll('.wpb-plan-pane-tab')];
-                    const rows=[...new Set(buttons.map(b => Math.round(b.getBoundingClientRect().top)))];
-                    const text=buttons.find(b => b.textContent.includes('Progression'))
-                        ?.querySelector('.wpb-plan-pane-label');
-                    const selection=document.createRange();
-                    if(text) selection.selectNodeContents(text);
-                    const lines=text ? [...selection.getClientRects()].filter(r => r.width>0 && r.height>0).length : 0;
-                    return { buttons:buttons.length,rows:rows.length,lines,
-                        minTouch:Math.min(...buttons.map(b => b.getBoundingClientRect().height)),
-                        overflow:rail.scrollWidth>rail.clientWidth+1 };
-                });
-                assert.ok(narrowPlan.buttons===4 && narrowPlan.rows===2 &&
-                    narrowPlan.lines===1 && narrowPlan.minTouch>=48 && !narrowPlan.overflow,
-                    'B937 Plan pane labels stay intact in a reachable 2×2 narrow grid: '+
-                    JSON.stringify(narrowPlan));
+            if (tab === 'plan') {
+                // B1080: Plan is one scroll; the former four panes are sections, not tabs.
+                assert.equal(await page.$('.wpb-plan-panes, .wpb-plan-pane-tab'), null, 'Plan has no pane tabs');
             }
 
             if (tab === 'settings') {
@@ -623,7 +610,7 @@ try {
                     JSON.stringify(motion));
             }
             await page.waitForFunction(tab => document.querySelector(`[data-view-frame="${tab}"]`)?.style.getPropertyValue('--pi-surface-opacity') === '1', {}, tab);
-            assert.equal(await page.$eval(`[data-tab="${tab}"]`, b => b.getAttribute('aria-current')), 'page');
+            assert.equal(await page.$eval(`[data-tab=\"${navTab(tab)}\"]`, b => b.getAttribute('aria-current')), 'page');
             const navDir = await page.$eval(`[data-view-frame="${tab}"]`, el => ({
                 direction:el.dataset.piNavDirection,
                 scale:Number.parseFloat(el.style.getPropertyValue('--pi-surface-scale')),
@@ -664,14 +651,14 @@ try {
             assert.ok(shellR45.pageOpaque&&shellR45.navOpaque&&
                 shellR45.pageImage==='none'&&shellR45.navImage==='none'&&
                 shellR45.indicatorImage==='none'&&
-                shellR45.selectedTab===tab&&shellR45.hitHeight>=52&&
+                shellR45.selectedTab===navTab(tab)&&shellR45.hitHeight>=52&&
                 !shellR45.overflow,
                 'R45 app destinations use opaque non-gradient chrome and a separate selected icon pill: '+
                 JSON.stringify(shellR45));
             // page.click produces a real touch ripple. Check idle icon styling only AFTER
             // animationend clears the transient layer, not while the active ::after paints.
             await page.waitForFunction(tab => !document.querySelector(`[data-tab="${tab}"]`)?.hasAttribute('data-pi-ink'),
-                { timeout: 5000 }, tab);
+                { timeout: 5000 }, navTab(tab));
             await page.waitForFunction(() => {
                 const el=document.querySelector('.wpb-tabbar[data-pi-m3-track]');
                 const b=el?.querySelector('[aria-current="page"]');
@@ -737,6 +724,9 @@ try {
                     'R11 Plan features a single flat tonal week without extra space: '+JSON.stringify(tonal));
             }
             if (tab === 'progress') {
+                // B1091: Progress opens on Overview; the lifetime tiles head History.
+                await page.$$eval('.wpb-progress-tab',tabs=>tabs.find(b=>b.textContent.trim()==='History').click());
+                await page.waitForSelector('.wpb-progress-glance-item');
                 const tonal = await tonalSurfaceReport({
                     featured:'.wpb-progress-glance-item:first-child',
                     secondary:'.wpb-progress-glance-item:nth-child(2)',
@@ -809,7 +799,8 @@ try {
                 // B1030: Profile is the identity card, one strength row and achievements; grouped
                 // lifetime metrics and the strength grid live in Progress.
                 const r39 = await page.evaluate(() => {
-                    const card=document.querySelector('.wpb-profile-share-card');
+                    // B1091: the score hero is the full-width identity surface (share card moved to Edit).
+                    const card=document.querySelector('.wpb-profile-glance');
                     const link=document.querySelector('.wpb-profile-strength-link');
                     const sections=[...document.querySelectorAll('.wpb-profile-section')];
                     const box=el=>el?.getBoundingClientRect();
@@ -854,10 +845,11 @@ try {
             }
             if (tab === 'profile') {
                 const tonal = await tonalSurfaceReport({
-                    // B1030: the share card's metric tiles are Profile's strength summary.
-                    featured:'.wpb-profile-card-metrics>div:first-child',
-                    secondary:'.wpb-profile-strength-link',
-                    identity:'.wpb-profile-share-card'
+                    // B1091: the strength-score hero is the featured tonal surface; level and
+                    // achievements are the neutral identity tiles beside each other.
+                    featured:'.wpb-profile-strength-link',
+                    secondary:null,
+                    identity:'.wpb-profile-glance-item'
                 });
                 const {featured,secondary,identity}=tonal.output;
                 // A one-lift/one-cell profile is valid, and does not display a
@@ -940,10 +932,14 @@ try {
                 assert.ok(homeAccent.primary && homeAccent.primary.height >= 44,
                     'R10 Start Workout retains its accessible 44px+ target: '+JSON.stringify(homeAccent));
                 if (homeAccent.scheme.includes('dark')) {
+                    // B1080: Today carries one primary task, so its Start takes the full primary tone
+                    // (R10's rule against two competing vivid fills still holds: there is only one).
                     assert.ok(homeAccent.primary.contrast >= 4.5 &&
-                        homeAccent.primary.background < .30 &&
+                        homeAccent.primary.background > homeAccent.hero.background &&
                         homeAccent.primary.backgroundImage === 'none',
-                        'R10 dark Start Workout is subdued, filled and legible: '+JSON.stringify(homeAccent));
+                        'R10 dark Start Workout is the one vivid, filled, legible primary: '+JSON.stringify(homeAccent));
+                    assert.equal(await page.$$eval('.wpb-home [data-action="primary"]', els => els.length), 1,
+                        'Today has exactly one primary action');
                 }
             }
             if (tab === 'home') {
@@ -1011,7 +1007,7 @@ try {
                 const state = await page.$eval('.wpb-plan-view', el => {
                     const metrics = [...el.querySelectorAll('.wpb-plan-glance .wpb-ui-stat')];
                     const first = metrics[0];
-                    const group = el.querySelector('.wpb-plan-panes[data-pi-m3-track]');
+                    const group = el.querySelector('[data-infocard]'); // B1080: folded cards replace panes
                     const title = el.closest('.wpb-plan').querySelector('.wpb-root-header h1');
                     return {
                         count:metrics.length,
@@ -1025,17 +1021,17 @@ try {
                     };
                 });
                 assert.ok(state.count===3 && state.size>=28 && state.size<=34 && state.firstFlat &&
-                    state.firstSize>=16 && state.buttons===4 && state.selected===1 &&
-                    state.trackFill?.length>3 && !state.overflow,
-                    'Plan has a real featured week and elastic four-pane navigator: '+JSON.stringify(state));
+                    state.firstSize>=16 && state.buttons>=1 && !state.overflow,
+                    'Plan has a real featured week and its sections in one scroll (B1080): '+JSON.stringify(state));
                 // R43 uses solid and distinct low/raised/hero surfaces on
                 // the real Plan dashboard, not merely declared theme tokens.
                 const r43Plan = await page.$eval('.wpb-plan-view', root => {
                     const el=selector=>root.querySelector(selector);
-                    const first=el('.wpb-plan-selected-week .wpb-plan-week-card');
+                    // B1091: each session is its own card (the native Plan); the week line sits on the page.
+                    const first=el('.wpb-plan-selected-week .wpb-plan-session');
                     const second=el('.wpb-plan-glance');
-                    const next=el('.wpb-plan-selected-week .wpb-plan-week-card');
-                    const choices=el('.wpb-plan-panes');
+                    const next=el('.wpb-plan-selected-week .wpb-plan-session');
+                    const choices=el('[data-infocard]'); // B1080: first folded section card
                     const buttons=[...(choices?.querySelectorAll('button')||[])];
                     const cs=x=>x?getComputedStyle(x):null;
                     const box=x=>x?.getBoundingClientRect();
@@ -1058,14 +1054,16 @@ try {
                         buttonHeights:buttons.map(x=>box(x).height),
                         overflow:root.scrollWidth>root.clientWidth+1};
                 });
+                // B1080: with no pane control, the week card and section cards share the card surface;
+                // the distinction that remains is card against the flat page.
                 assert.ok(r43Plan.opaque &&
-                    r43Plan.featured!==r43Plan.raised &&
+                    r43Plan.featured!==r43Plan.quiet &&
                     r43Plan.images.every(x=>x==='none') &&
                     r43Plan.featuredHeight>=80 && r43Plan.choiceHeight>=52 &&
-                    r43Plan.buttonHeights.length===4 &&
+                    r43Plan.buttonHeights.length>=1 &&
                     r43Plan.buttonHeights.every(x=>x>=44) &&
                     !r43Plan.overflow,
-                    'R43 Plan separates summary, active workout and four-way control at '+
+                    'R43 Plan separates summary, active workout and its section cards at '+
                     width+'px: '+JSON.stringify(r43Plan));
             }
             if (tab === 'progress') {
@@ -1098,10 +1096,10 @@ try {
                         pickerBackground:picker ? getComputedStyle(picker).backgroundImage : '',
                         overflow:el.scrollWidth>el.clientWidth+1 };
                 });
-                assert.ok(heading.titleSize>=28 && heading.titleSize<=34 && heading.pickerHeight>=44 &&
-                    heading.selectHeight>=44 && heading.headerHeight<115 &&
-                    heading.pickerBackground==='none' && !heading.overflow,
-                    'R18 Settings keeps a compact header and functional section jump: '+JSON.stringify(heading));
+                // B1080: no section picker — You's rows and app search open each section directly.
+                assert.ok(heading.titleSize>=28 && heading.titleSize<=34 && !heading.pickerHeight &&
+                    heading.headerHeight<115 && !heading.overflow,
+                    'R18 Settings keeps a compact header without a section picker: '+JSON.stringify(heading));
             }
             if (tab === 'settings') {
                 assert.ok(await page.$eval('.wpb-settings-card', el =>
@@ -1143,7 +1141,7 @@ try {
                     r42.listAlpha===255 && r42.railAlpha===255 &&
                     r42.listImage==='none' && r42.railImage==='none' &&
                     r42.radius>=19 && r42.rowMinimum>=48 &&
-                    r42.segmentHeight>=48 && r42.pickerHeight>=48 &&
+                    r42.segmentHeight>=48 && r42.pickerHeight===0 &&
                     r42.segmentButtonHeights.length>=2 && r42.segmentButtonHeights.every(x=>x>=48) &&
                     r42.selected && !r42.overflow,
                     'R42 Settings grouped surfaces and active choices stay usable at '+width+'px: '+
@@ -1155,14 +1153,15 @@ try {
                     const title = getComputedStyle(el);
                     const actions = el.closest('.wpb-home-header').querySelector('.wpb-root-actions');
                     return { size: parseFloat(title.fontSize), weight: Number(title.fontWeight),
-                        actionHeight: actions.getBoundingClientRect().height,
+                        actionHeight: actions ? actions.getBoundingClientRect().height : null,
                         scrolled: el.closest('.wpb-home')?.dataset.scrolled==='1' };
                 });
                 // M270: root destinations share the same responsive 1.75–2.125rem title scale.
                 const expectedSize=homeType.size>=28&&homeType.size<=34;
                 assert.ok(expectedSize && homeType.weight >= 700,
                     'Home title keeps a stable expressive type scale while clipping smoothly: '+JSON.stringify(homeType));
-                assert.ok(homeType.actionHeight >= 48, 'Home root actions retain full-size targets');
+                // B1080: Today's app bar carries only the app-wide Search action (tools live in Exercises).
+                assert.ok(homeType.actionHeight >= 44, 'Today app bar Search is a full-size target');
             }
             if (tab === 'progress') {
                 const progressType = await page.$eval('.wpb-progress', el => {
@@ -1194,7 +1193,7 @@ try {
                     return { title: parseFloat(title.fontSize),
                         flat: stat ? getComputedStyle(stat).backgroundColor === 'rgba(0, 0, 0, 0)' : null };
                 });
-                assert.ok(profileType.title >= 26 && profileType.flat,
+                assert.ok(profileType.title >= 26 && profileType.flat !== false, // B1091: card metrics now live in Edit profile
                     'Profile uses the shared title scale and consistent stat geometry');
                 // R17: actual profile dashboard geometry, not the old
                 // R5 full-width Push tile with its orphaned last row.
@@ -1203,8 +1202,9 @@ try {
                     const header=el.querySelector('.wpb-profile-head');
                     const identity=el.querySelector('.wpb-profile-card-caption');
                     const edit=el.querySelector('.wpb-profile-edit');
-                    const stats=[...el.querySelectorAll('.wpb-profile-card-metrics>div')].map(rect);
-                    const grid=el.querySelector('.wpb-profile-card-metrics');
+                    // B1091: level and achievements are the two tiles in one row (share metrics moved to Edit).
+                    const stats=[...el.querySelectorAll('.wpb-profile-glance>*')].map(rect);
+                    const grid=el.querySelector('.wpb-profile-glance');
                     const cells=[];
                     const identityPaint=identity ? getComputedStyle(identity) : null;
                     return {
@@ -1367,10 +1367,10 @@ try {
             const focus=await page.evaluate(() => document.activeElement?.getAttribute('data-tab'));
             assert.equal(focus,destination,`R33 ${key}: focus follows ${destination}`);
         };
-        await navigateKeyboardR33('home','ArrowLeft','settings');
-        await navigateKeyboardR33('settings','ArrowRight','home');
-        await navigateKeyboardR33('home','End','settings');
-        await navigateKeyboardR33('settings','Home','home');
+        await navigateKeyboardR33('home','ArrowLeft','profile');
+        await navigateKeyboardR33('profile','ArrowRight','home');
+        await navigateKeyboardR33('home','End','profile');
+        await navigateKeyboardR33('profile','Home','home');
         assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).saved),initial.saved,
             'R33 keyboard navigation preserves the saved training program');
 
@@ -1422,7 +1422,7 @@ try {
         }));
         assert.ok(beforeTrack.fill.length > 3 && beforeTrack.fill !== 'transparent',
             'M3 track borrows the active Pursuit theme surface');
-        await page.click('.wpb-progress .wpb-premium-tabs>button:nth-child(3)');
+        await page.click('.wpb-progress .wpb-premium-tabs>button:nth-child(3)'); // B1091: Lifts is third
         await page.waitForFunction(() => {
             const group = document.querySelector('.wpb-progress .wpb-premium-tabs');
             const selected = group?.querySelector('[aria-selected="true"]');
@@ -1457,7 +1457,7 @@ try {
             await page.screenshot({ path: path.join(root, 'verification/b831-m3-selected-progress-phone.png') });
         // True tablist keyboard navigation (including screen-reader-friendly selection)
         // must update the panel and follow the very same animated track.
-        await page.focus('.wpb-progress .wpb-premium-tabs>button:nth-child(3)');
+        await page.focus('.wpb-progress .wpb-premium-tabs>button:nth-child(3)'); // B1091: Lifts is third
         await page.keyboard.press('ArrowRight');
         await page.waitForFunction(() => {
             const group = document.querySelector('.wpb-progress .wpb-premium-tabs');
@@ -1468,11 +1468,13 @@ try {
         await page.keyboard.press('Home');
         await page.waitForFunction(() => {
             const group = document.querySelector('.wpb-progress .wpb-premium-tabs');
-            return group?.querySelector('[aria-selected="true"]')?.textContent?.trim() === 'Sessions';
+            return group?.querySelector('[aria-selected="true"]')?.textContent?.trim() === 'Overview'; // B1091: Overview leads
         }, { timeout: 5000 });
         assert.equal(await page.$eval('.wpb-progress .wpb-premium-tabs>button:first-child',
             b => document.activeElement === b), true,
             'M3 keyboard Home moves focus to the first Progress tab');
+        await page.keyboard.press('ArrowRight'); // History holds the grouping control
+        await page.waitForFunction(() => document.querySelector('.wpb-progress .wpb-premium-tabs [aria-selected="true"]')?.textContent?.trim() === 'History', { timeout: 5000 });
         // Training-history grouping is a real two-option control; the existing
         // React state updates a painted indicator without resizing either button.
         await page.waitForSelector('.wpb-progress .wpb-progress-grouping[data-pi-m3-track]');
@@ -1563,7 +1565,7 @@ try {
                 Math.abs(parseFloat(group.style.getPropertyValue('--pi-m3-track-x')) - chosen.offsetLeft) < .2;
         },{timeout:5000});
         await page.evaluate(() => document.querySelector('[data-pi-exercise-test]').remove());
-        await page.click('[data-tab="settings"]'); await page.waitForSelector('.wpb-settings');
+        await openSettings(page); await page.waitForSelector('.wpb-settings');
         const settingsTrack = await page.$eval('.wpb-settings .wpb-segmented[data-pi-m3-track]', el => ({
             x: Number.parseFloat(el.style.getPropertyValue('--pi-m3-track-x')),
             width: Number.parseFloat(el.style.getPropertyValue('--pi-m3-track-width')),
@@ -1579,7 +1581,7 @@ try {
 
         // Choice controls show a quiet touch-origin state layer, even for rapid repeated taps.
         // This must not add nodes or modify the actual workout logging grid.
-        const ink = await page.$eval('[data-tab="settings"]', el => {
+        const ink = await page.$eval('[data-tab="profile"]', el => {
             const r = el.getBoundingClientRect(), children = el.childElementCount;
             const x = r.left + r.width * .25, y = r.top + r.height * .35;
             el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 95, clientX: x, clientY: y }));
@@ -1595,11 +1597,11 @@ try {
         assert.ok(ink.x > 0 && ink.y > 0 && ink.childrenUnchanged, 'tap origin is tracked without DOM or layout additions');
         assert.ok(ink.animation.includes('piInkBurst') && ink.rippleVisible,
             'touch feedback is painted and transient even on the selected navigation tab');
-        await page.waitForFunction(() => !document.querySelector('[data-tab="settings"]')?.hasAttribute('data-pi-ink'));
+        await page.waitForFunction(() => !document.querySelector('[data-tab="profile"]')?.hasAttribute('data-pi-ink'));
         // R90: Android can cancel a pointer on system-gesture takeover or when
         // a finger begins scrolling. The navigation spring must settle without
         // dispatching an accidental route change or leaving an ink state behind.
-        const interruptTab='[data-tab="settings"]';
+        const interruptTab='[data-tab="profile"]';
         const pointerDownR90=async pointerId=>page.$eval(interruptTab,(el,id)=>{
             const r=el.getBoundingClientRect();
             const x=r.left+r.width/2,y=r.top+r.height/2;
@@ -1610,21 +1612,21 @@ try {
         },pointerId);
         await pointerDownR90(990);
         await page.waitForFunction(()=>Number.parseFloat(
-            document.querySelector('[data-tab="settings"]').style.getPropertyValue('--pi-control-scale'))<.999);
+            document.querySelector('[data-tab="profile"]').style.getPropertyValue('--pi-control-scale'))<.999);
         await page.evaluate(()=>document.dispatchEvent(new PointerEvent('pointercancel',{
             bubbles:true,button:0,pointerId:990
         })));
-        await page.waitForFunction(()=>document.querySelector('[data-tab="settings"]')
+        await page.waitForFunction(()=>document.querySelector('[data-tab="profile"]')
             ?.style.getPropertyValue('--pi-control-scale')==='1');
-        await page.waitForFunction(()=>!document.querySelector('[data-tab="settings"]')
+        await page.waitForFunction(()=>!document.querySelector('[data-tab="profile"]')
             ?.hasAttribute('data-pi-ink'));
         const startR90=await pointerDownR90(991);
         await page.waitForFunction(()=>Number.parseFloat(
-            document.querySelector('[data-tab="settings"]').style.getPropertyValue('--pi-control-scale'))<.999);
+            document.querySelector('[data-tab="profile"]').style.getPropertyValue('--pi-control-scale'))<.999);
         await page.evaluate(({x,y})=>document.dispatchEvent(new PointerEvent('pointermove',{
             bubbles:true,button:0,pointerId:991,clientX:x+24,clientY:y+24
         })),startR90);
-        await page.waitForFunction(()=>document.querySelector('[data-tab="settings"]')
+        await page.waitForFunction(()=>document.querySelector('[data-tab="profile"]')
             ?.style.getPropertyValue('--pi-control-scale')==='1');
         await page.evaluate(()=>document.dispatchEvent(new PointerEvent('pointerup',{
             bubbles:true,button:0,pointerId:991
@@ -1639,7 +1641,7 @@ try {
                 hit:!!current&&current.contains(document.elementFromPoint(
                     chosen.left+chosen.width/2,chosen.top+chosen.height/2))};
         });
-        assert.ok(cancelR90.selected==='settings'&&cancelR90.activeViews===1&&
+        assert.ok(cancelR90.selected==='profile'&&cancelR90.activeViews===1&&
             cancelR90.unchangedTargets&&cancelR90.hit,
             'R90 cancelled or scrolling touches preserve the original live destination and hit targets: '+
                 JSON.stringify(cancelR90));
@@ -1648,24 +1650,24 @@ try {
         await page.focus(interruptTab);
         await page.keyboard.down(' ');
         await page.waitForFunction(()=>Number.parseFloat(
-            document.querySelector('[data-tab="settings"]').style.getPropertyValue('--pi-control-scale'))<.999);
+            document.querySelector('[data-tab="profile"]').style.getPropertyValue('--pi-control-scale'))<.999);
         await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
-        await page.waitForFunction(()=>document.querySelector('[data-tab="settings"]')
+        await page.waitForFunction(()=>document.querySelector('[data-tab="profile"]')
             ?.style.getPropertyValue('--pi-control-scale')==='1');
         await page.keyboard.up(' ');
         assert.equal(await page.$eval('.wpb-tabbar [aria-current="page"]',el=>el.dataset.tab),
-            'settings','R90 interrupted keyboard press never changes route');
+            'profile','R90 interrupted keyboard press never changes route');
 
         // Losing window focus cancels a held button instead of leaving a scaled control.
-        await page.$eval('[data-tab="settings"]', el => {
+        await page.$eval('[data-tab="profile"]', el => {
             const r = el.getBoundingClientRect();
             el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 96,
                 clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
             window.dispatchEvent(new Event('blur'));
         });
-        await page.waitForFunction(() => document.querySelector('[data-tab="settings"]')?.style.getPropertyValue('--pi-control-scale') === '1');
+        await page.waitForFunction(() => document.querySelector('[data-tab="profile"]')?.style.getPropertyValue('--pi-control-scale') === '1');
         await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
-        const reducedInk = await page.$eval('[data-tab="settings"]', el => {
+        const reducedInk = await page.$eval('[data-tab="profile"]', el => {
             const r = el.getBoundingClientRect();
             el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 97,
                 clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
@@ -1674,10 +1676,11 @@ try {
         });
         assert.equal(reducedInk, false, 'reduced motion never starts the state-layer burst');
         await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
-        await page.focus('[data-tab="settings"]'); await page.keyboard.down(' ');
-        await page.waitForFunction(() => Number.parseFloat(document.querySelector('[data-tab="settings"]').style.getPropertyValue('--pi-control-scale')) < .999);
+        await page.focus('[data-tab="profile"]'); await page.keyboard.down(' ');
+        await page.waitForFunction(() => Number.parseFloat(document.querySelector('[data-tab="profile"]').style.getPropertyValue('--pi-control-scale')) < .999);
         await page.keyboard.up(' ');
-        await page.waitForFunction(() => document.querySelector('[data-tab="settings"]').style.getPropertyValue('--pi-control-scale') === '1');
+        await page.waitForFunction(() => document.querySelector('[data-tab="profile"]').style.getPropertyValue('--pi-control-scale') === '1');
+        await openSettings(page); // B1080: pressing You inside Settings returns to You
         await clickText('Your gyms'); await page.waitForSelector('[data-sheet-drag][data-pi-surface]');
         await page.waitForFunction(() => document.querySelector('[data-sheet-drag]')?.style.getPropertyValue('--pi-surface-y') === '0px');
         // Shared M3 sheets retain the existing native edge-attachment, detent and
@@ -2303,7 +2306,7 @@ try {
         if (homeWithoutDock.scheme.includes('dark')) {
             assert.ok(homeWithoutDock.primary.contrast >= 4.5 &&
                 homeWithoutDock.secondary.contrast >= 4.5 &&
-                homeWithoutDock.primary.background < .30 &&
+                // B1080: Today's single Start takes the full primary tone; the secondary stays quiet.
                 homeWithoutDock.secondary.background < .12 &&
                 homeWithoutDock.primary.background > homeWithoutDock.secondary.background * 1.3 &&
                 homeWithoutDock.primary.backgroundImage === 'none' &&
@@ -2433,7 +2436,7 @@ try {
         if (width === 430) await page.screenshot({ path: path.join(root, 'verification/b831-m3-wizard-phone.png') });
         await page.click('.wpb-wizard-header button[aria-label="Back"]');
         await page.waitForSelector('.wpb-home-new-program');
-        await page.click('[data-tab="settings"]');
+        await openSettings(page);
         await page.waitForSelector('.wpb-settings');
         await clickText('Exercise library');
         await page.waitForSelector('.wpb-library-flag-filter[data-pi-m3-track]');
@@ -2517,7 +2520,7 @@ try {
             const row=shell.querySelector('.wpb-library-row');
             const title=row?.querySelector(':scope > div:nth-child(2) > div:first-child');
             const statusButtons=[...shell.querySelectorAll('.wpb-library-flag')];
-            const headerBack=shell.querySelector('.wpb-library-header button[aria-label="Back"]');
+            const headerBack=shell.querySelector('.wpb-library-tool[data-tool="plates"]'); // B1091: the calculators are the Tools tiles
             return {searchHeight:search?.getBoundingClientRect().height,
                 inputBackground:getComputedStyle(search).backgroundColor,
                 inputBorder:getComputedStyle(search).borderTopWidth,
@@ -2526,6 +2529,8 @@ try {
                 rowHeight:row?.getBoundingClientRect().height,
                 flagHeights:statusButtons.map(x=>x.getBoundingClientRect().height),
                 backHeight:headerBack?.getBoundingClientRect().height ?? 0,
+                // Tools show on the unfiltered list; a search or filter hides them until cleared.
+                filtered:!!search?.value||!!shell.querySelector('.wpb-filter-chip[aria-pressed="true"]:not(:first-child)')||!shell.querySelector('.wpb-library-flag[aria-pressed="true"]')?.textContent.includes('All'),
                 overflow:shell.scrollWidth>shell.clientWidth+1};
         });
         assert.ok(libraryR19.searchHeight>=44 &&
@@ -2534,7 +2539,7 @@ try {
             libraryR19.rowHeight>=60 &&
             libraryR19.flagHeights.length===4 &&
             libraryR19.flagHeights.every(x=>x>=44) &&
-            libraryR19.backHeight>=44 && !libraryR19.overflow,
+            (libraryR19.backHeight>=44 || libraryR19.filtered) && !libraryR19.overflow,
             'R19 Library search, wrapped titles and four filters stay accessible: '+JSON.stringify(libraryR19));
         const libraryTone = await tonalSurfaceReport({
             header:'.wpb-library-header',
@@ -2753,7 +2758,7 @@ try {
         },initial);
         await page.reload({waitUntil:'networkidle0'});
         await page.waitForSelector('.wpb-tabbar');
-        await page.click('[data-tab="settings"]');
+        await openSettings(page);
         await page.waitForSelector('.wpb-settings');
         await clickText('Exercise library');
         await page.waitForSelector('.wpb-library-search input');
@@ -2937,7 +2942,7 @@ try {
         // touch targets to stay in physical CSS pixels while text is larger.
         await page.evaluate(()=>{document.documentElement.style.fontSize='20px';});
         for(const tab of ['home','progress','profile','plan','settings']){
-            await page.click('[data-tab="'+tab+'"]');
+            await goTab(page, tab);
             await page.waitForSelector('[data-view-frame="'+tab+'"]');
             const r40=await page.evaluate(tab=>{
                 const bar=document.querySelector('.wpb-tabbar');
@@ -2959,7 +2964,7 @@ try {
                     labelGap:label&&icon?rect(label).top-rect(icon).bottom:null,
                     truncatedLabels:labels.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.textContent),
                     profileIdentity:text('.wpb-profile-card-caption'),
-                    progressLabel:text('.wpb-progress-glance-label'),
+                    progressLabel:text('.wpb-progress-glance-label')||text('.wpb-overview-stats dt'), // B1091: Overview's recap tiles
                     planLabel:text('.wpb-plan-glance .wpb-ui-stat-label')};
             },tab);
             assert.ok(!r40.screenOverflow&&!r40.navOverflow&&
@@ -2983,7 +2988,7 @@ try {
         for(const px of [16,20]){
             await page.evaluate(value=>{document.documentElement.style.fontSize=value+'px';},px);
             for(const tab of ['home','plan','progress','profile','settings']){
-                await page.click('[data-tab="'+tab+'"]');
+                await goTab(page, tab);
                 await page.waitForSelector('[data-view-frame="'+tab+'"]');
                 const phoneR46=await page.evaluate(tab=>{
                     const root=document.querySelector('.wpb');
@@ -3006,16 +3011,15 @@ try {
                 },tab);
                 assert.ok(phoneR46.layoutHeight>=56&&phoneR46.navHeight>=44&&
                     phoneR46.hit&&phoneR46.labelGap>=7&&
-                    phoneR46.labelFits&&phoneR46.selected===tab&&
+                    phoneR46.labelFits&&phoneR46.selected===navTab(tab)&&
                     !phoneR46.overflow&&!phoneR46.clipped,
                     'R46 393px mid-phone layout stays navigable at '+px+'px text: '+JSON.stringify(phoneR46));
                 if(px===16&&tab==='home')
                     await page.screenshot({path:path.join(root,'verification/b831-r46-home-393-phone.png')});
                 if(px===16&&tab==='settings')
                     await page.screenshot({path:path.join(root,'verification/b831-r46-settings-393-phone.png')});
-                if(tab==='plan'||tab==='progress'){
-                    const selector=tab==='plan'?'.wpb-plan-panes>button:first-child':
-                        '.wpb-premium-tabs>button:first-child';
+                if(tab==='progress'){ // B1080: Plan has no segmented control to focus
+                    const selector='.wpb-premium-tabs>button:first-child';
                     await page.keyboard.press('Tab');
                     const focusR46=await page.$eval(selector,el=>{
                         el.focus();
@@ -3040,8 +3044,8 @@ try {
         // R47: larger selection-rail targets must not steal space from
         // labels in 320/393/430 phone layouts. Sample real CSS layout boxes
         // rather than transform-scaled rectangles during page entrance.
-        for(const tab of ['plan','progress','settings']){
-            await page.click('[data-tab="'+tab+'"]');
+        for(const tab of ['progress','settings']){ // B1080: Plan has no segmented track
+            await goTab(page, tab);
             await page.waitForSelector('[data-view-frame="'+tab+'"]');
             const r47=await page.evaluate(tab=>{
                 const selectors=tab==='plan'?['.wpb-plan-panes']:

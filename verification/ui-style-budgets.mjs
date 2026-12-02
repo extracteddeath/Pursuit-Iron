@@ -2,17 +2,21 @@
  * The B1011 family is isolated after original B1009/B1010 budgets. No new !important debt.
  */
 export const uiStyleBudget=Object.freeze({
-  // B1078: +1394 for the M3 assist-chip and Optimize review owner after retiring
-  // the superseded open-program, optimize-row and review-summary rules.
-  cssCharacters:661028,
+  // B1079: Compose M3E foundation (round buttons, tonal cards, pill groups) retired
+  // superseded outlines; total measured after the rewrite pass.
+  // B1080: feature-map navigation adds selectors only (+295); retiring the four Plan pane tabs
+  // (Plan is one scroll) removes their owner and priority overrides.
+  // B1091: native Today/Plan/Progress overview/You/Exercises tools, settings pages; dead owners retired.
+  cssCharacters:677299,
   // Monotonic priority debt ceiling: reductions are welcome, additions are not.
-  cssPriorityDeclarations:1575,
-  appInlineObjects:793,
+  cssPriorityDeclarations:1528,
+  // B1091: native Today/Plan/You/Progress surfaces are CSS-owned (-74 inline objects).
+  appInlineObjects:718,
   settingsInlineObjects:6,
   b1011CssCharacters:8577,
   b1012CssCharacters:4715,
   b1026CssCharacters:3836,
   b1027CssCharacters:3513,
   b1028CssCharacters:24659,
-  b1078CssCharacters:2545
+  b1078CssCharacters:2562
 });

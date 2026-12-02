@@ -1,5 +1,6 @@
 // One menu renderer. Motion owns measured placement/keyboard behavior; screens own every action.
 import { jsx as _jsx, jsxs as _jsxs, Fragment } from 'react/jsx-runtime';
+import { UiClickable } from './ui-primitives.js';
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from '../vendor/react-dom.js';
 import { Check, Play } from 'lucide-react';
@@ -16,8 +17,8 @@ export function ContextMenu({ id, anchor, label, title, items, onClose, ...props
         _jsxs('div', { ...props, ref: menu, id, role: 'menu', 'aria-label': label, tabIndex: -1,
             className: 'wpb-context-menu', children: [
                 title && _jsx('div', { className: 'wpb-context-menu-heading', role: 'presentation', children: title }),
-                items.map(item => _jsxs('button', { type: 'button', role: 'menuitem',
-                    className: 'pressable wpb-context-menu-item', 'aria-label': item.ariaLabel,
+                items.map(item => _jsxs(UiClickable, { type: 'button', role: 'menuitem',
+                    className: "wpb-context-menu-item", 'aria-label': item.ariaLabel,
                     'aria-current': item.selected ? 'true' : undefined, 'data-selected': item.selected || undefined,
                     'data-tone': item.danger ? 'danger' : undefined, 'data-icon-tone': item.iconTone,
                     onClick: event => { event.stopPropagation(); close(); item.on(); }, disabled: item.disabled,

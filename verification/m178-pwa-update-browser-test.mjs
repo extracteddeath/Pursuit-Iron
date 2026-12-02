@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { openSettings } from './open-settings.mjs';
 
 const root = new URL('../', import.meta.url).pathname;
 const swPath = new URL('../sw.js', import.meta.url);
@@ -102,7 +103,7 @@ try {
     assert.ok(await page.$('button.wpb-notice-in'),
       'foreground update rechecks must not dismiss the pending Restart choice');
   }
-  await page.click('[data-tab="settings"]');
+  await openSettings(page);
   await page.waitForFunction(() => !!document.querySelector('button.wpb-notice-in'));
   assert.equal(await page.evaluate(() => !!window.__pursuitUpdateRequested), false,
     'routing and viewport changes must never accept an update implicitly');
@@ -136,12 +137,12 @@ try {
   assert.ok(!after.caches.includes(oldCache), 'old production cache must be removed after activation');
   assert.equal(after.mounted, true, 'app must complete first render after update-driven restart');
   assert.ok(after.runtime.includes(revisionProbe), 'restart must load the repaired runtime from its new offline cache');
-  await page.click('[data-tab="settings"]');
+  await openSettings(page);
   await page.waitForFunction(b => document.body.textContent.includes('build ' + b), {}, originalBuild + 1);
   await page.setOfflineMode(true);
   await page.reload({ waitUntil: 'networkidle0' });
   await page.waitForFunction(() => window.__pursuitMounted);
-  await page.click('[data-tab="settings"]');
+  await openSettings(page);
   await page.waitForFunction(b => document.body.textContent.includes('build ' + b), {}, originalBuild + 1);
   assert.equal(await page.evaluate(() => localStorage.getItem('wpb:m178-update-sentinel')), before.sentinel);
   await page.setOfflineMode(false);

@@ -24,7 +24,7 @@ assert.ok(settings.includes('onChange: setLoadMode') && settings.includes('onCha
  settings.includes('onChange: setSex') && settings.includes('onChange: setExperience') &&
  settings.includes('onChange: setUnit'),
  'Six settings writers remain owned by real settings view');
-assert.ok(primitives.includes('export function UiSegmented(') &&
+assert.ok(primitives.includes('export const UiSegmented = forwardRef(function UiSegmented(') &&
  primitives.includes('role: "group", "aria-label": label') &&
  primitives.includes('kind: "tab", selected: Object.is(value, key)') &&
  primitives.includes('onClick: () => onChange(key)'),

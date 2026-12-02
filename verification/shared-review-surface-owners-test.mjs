@@ -7,7 +7,7 @@ import { uiElementBudget } from './ui-element-budgets.mjs';
 const plan=fs.readFileSync('modules/plan-session-surfaces.js','utf8');
 const review=fs.readFileSync('modules/program-review-surfaces.js','utf8');
 const css=fs.readFileSync('app.css','utf8');
-assert.ok(plan.includes('import { UiAction, UiCard }') &&
+assert.ok(plan.includes('import { UiAction, UiCard, UiSummary }') &&
  plan.includes('return _jsxs(UiCard, { as: "section", className: "wpb-session-game-plan"') &&
  plan.includes('_jsxs(UiCard, { as: "section", className: "wpb-plan-change-card"'),
  'Home/Plan review panels share UiCard without altering their semantic section tags');

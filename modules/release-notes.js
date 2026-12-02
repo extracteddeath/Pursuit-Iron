@@ -2,6 +2,13 @@
 import { Accessibility, Activity, AlertTriangle, Award, Ban, BarChart3, Brain, Calendar, Check, CheckCircle2, Clock, Dumbbell, Flame, GripVertical, HardDrive, HelpCircle, Home as HomeIcon, Info, Layers, Library, Maximize2, Medal, Milestone, Minus, Palette, Play, Plus, PlusCircle, RefreshCw, Repeat, Save, Search, Settings2, Share2, Shield, Smartphone, Sparkles, Target, Timer, Trash2, TrendingUp, Trophy, Undo2, Wand2, Zap } from 'lucide-react';
 
 export const CHANGELOG = [
+    { version: "4.0.0", build: "1092", items: [
+        "Five tabs, one place for everything: Today, Plan, Progress, Exercises and You. Each settings group in You opens its own page.",
+        "Today shows the week at a glance and the session's size and muscles; Plan lists each session as a card, and the next one shows its exercises.",
+        "Progress opens on an overview: your last 7 days, four weeks of consistency, your main lift's trend and your latest records.",
+        "Search from the top of any tab. Not today? Skip the next session from Today; it counts as passed for the week.",
+        "Exercises has Plates, 1RM and RIR load tools, and the workout's rest timer no longer sits on the Next button."
+    ] },
     { version: "4.0.0", build: "1027", items: [
         "Buttons filled with your theme colour (Finish workout, Add exercise, the warm-up button and dialog confirms) now use readable dark-on-accent text.",
         "Progress tabs and other segmented controls no longer split words across lines.",

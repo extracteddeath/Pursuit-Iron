@@ -3,6 +3,7 @@
 // which v661's fatigue override used to relabel the lift "e1RM autoregulation · temporary" over loads
 // that were really dynamic double progression, while Coach claimed "Today's target is already reduced".
 import assert from 'node:assert/strict';
+import { openHistory } from './open-settings.mjs';
 import fs from 'node:fs'; import http from 'node:http'; import path from 'node:path'; import puppeteer from 'puppeteer-core';
 import { generateNextProgramForShell, markUserPrescriptionOverride } from '../modules/next-engine/app-shell-adapter.js';
 import { EXERCISES, EX_BY_ID, computeCell } from '../modules/engine-api.js';
@@ -41,7 +42,7 @@ for (let ex = 0; ex < 6; ex++) {
 (await page.waitForSelector('xpath/.//div[contains(@class,"wpb-backdrop")]//button[normalize-space(.)="Save & finish"]')).click();
 await page.waitForFunction(() => JSON.parse(localStorage.getItem('wpb:v1')).history.length === 1);
 // Repeat it at once: the chest is now "unrecovered", which is exactly when v661's fatigue override fires.
-await page.click('[data-tab="progress"]');
+await openHistory(page);
 const card = await page.waitForSelector('[data-history-id]'); await card.evaluate(el => (el.querySelector('button') || el).click());
 (await page.waitForSelector('button[aria-label="Repeat this workout"]')).click();
 await page.waitForSelector('.wpb-workout');
@@ -93,7 +94,7 @@ for(const [unit,step,expected] of [['lb',10,[100,100,110,110]],['kg',5,[45,45,45
         const store={...initial,saved:[savedProgram],pinnedId:savedProgram.id,unit,history:[roundedEntry]};
         await probe.evaluateOnNewDocument(s=>{if(!localStorage.getItem('m361-seeded')){localStorage.setItem('m361-seeded','1');localStorage.setItem('wpb:v1',JSON.stringify(s));}},store);
         await probe.goto(url,{waitUntil:'networkidle0'});
-        await probe.click('[data-tab="progress"]');
+        await openHistory(probe);
         const record=await probe.waitForSelector('[data-history-id]');await record.evaluate(el=>(el.querySelector('button')||el).click());
         await probe.click('button[aria-label="Repeat this workout"]');
         await probe.waitForSelector('.wpb-workout');

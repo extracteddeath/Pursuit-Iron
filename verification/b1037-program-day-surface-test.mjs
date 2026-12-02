@@ -43,7 +43,7 @@ assert.ok(css.includes('.wpb-profile-card-metrics>div{min-width:0;padding:0;bord
 assert.ok(app.includes('_jsxs("dl", { className: "wpb-ui-stat-row wpb-plan-glance"'), 'Plan overview uses the flat stat row');
 assert.ok(app.includes('_jsx(UiCard, { className: "wpb-program-create-list", "aria-label": "Start a program"'), 'Program routes are one list card');
 assert.ok(!app.includes('textDecoration: d.done ? "line-through"'), 'Done sessions are not struck through');
-assert.ok(app.includes('const chipCaption = w => w.status === "now" ? "This week" :'), 'The week chip does not repeat the week card count');
+assert.ok(app.includes('const chipCaption = w => w.status === "now" ? "Now" :'), 'The week chip does not repeat the week card count');
 // B1041: the program editor's week chips name the phase when every week carries the same load,
 // the day picker names the day, and only the next-due day's Start is the filled primary.
 assert.ok(app.includes('caption: weekChipText(w),') && app.includes('return chipLoadsSame ? (phaseFor(program, w)?.label || weekChipCaption(w)) : weekChipCaption(w);'),
@@ -55,10 +55,12 @@ assert.ok(app.includes('"wpb-program-day-picker-short"') && css.includes('@conta
     'The day picker falls back to its day number on the narrowest action row');
 // B1044: day headers have two trailing controls; exercise tools are one quiet line; week chips carry day dots.
 assert.ok(!app.includes('_jsx(ChevronDown, { size: 20, color: C.muted, style: { transform: open ? "rotate(180deg)"') &&
-    app.includes('className: "pressable wpb-day-toggle", "aria-expanded": open'), 'The day header is the disclosure, without a trailing chevron');
+    app.includes('_jsxs(UiClickable, { className: "wpb-day-toggle", "aria-expanded": open'), 'The day header is the disclosure, without a trailing chevron');
 assert.ok(css.includes('.wpb-program-exercise .wpb-exercise-actions>button[aria-label^="How "]{order:-1;'), 'Progression leads the exercise tool line');
 assert.ok(app.includes('label: weekChipLabel(w)') && app.includes('className: "wpb-week-dots", "aria-hidden": true') &&
     app.includes('"aria-label": weekChipName(w)') && app.includes('days done` : ""}`'), 'Week chips show and announce how many days are logged');
+// B1091: Plan's chips are the native compact "W3 · Now"; the week line below them shows done/total, and the
+// chip still announces it.
 assert.ok(app.includes('"aria-description": w.total ? `${w.done} of ${w.total} sessions done` : undefined') &&
-    app.includes('k < w.done ? "true" : undefined'), 'Plan week chips carry the same session dots');
+    app.includes('className: "mono wpb-plan-week-count"'), 'Plan week chips announce sessions done; the week line shows them');
 console.log('PASS B1037 program day: one surface with divided exercise rows, compact chips, plain Day focus and shared actions.');

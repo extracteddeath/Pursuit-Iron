@@ -143,6 +143,7 @@ export const contractGroups = Object.freeze({
         'shared-sheet-heading-owner-test.mjs',
         'shared-ui-coverage-inventory-test.mjs',
         'ui-element-coverage-test.mjs',
+        'b1092-primitive-ref-forwarding-test.mjs',
         'shared-plan-disclosure-owners-test.mjs',
         'shared-review-surface-owners-test.mjs',
         'm3e-expressive-components-test.mjs',
@@ -231,6 +232,7 @@ export const contractGroups = Object.freeze({
 
 export const browserShards = Object.freeze({
     lifecycle: Object.freeze([
+        'b1080-feature-map-navigation-browser-test.mjs',
         'm178-pwa-update-browser-test.mjs',
         'm217-android-lifecycle-browser-test.mjs',
         'm218-phone-polish-browser-test.mjs'

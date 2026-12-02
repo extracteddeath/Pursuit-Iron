@@ -4,7 +4,7 @@ const app=fs.readFileSync('modules/App.js','utf8'),css=fs.readFileSync('app.css'
 const workout=app.slice(app.indexOf('function WorkoutSession('),app.indexOf('function WorkoutSession(')+375000);
 const program=app.slice(app.indexOf('function ProgramView('),app.indexOf('function ProgramView(')+220000);
 assert.ok(workout.includes('className: "wpb-workout-card wpb-warmup-card"') && workout.includes('className: "wpb-warmup-step"'));
-assert.ok(workout.includes('className: "wpb-warmup-finish"') || workout.includes('className: "pressable wpb-warmup-finish"'));
+assert.ok(workout.includes('className: "wpb-warmup-finish"') || workout.includes('className: "wpb-warmup-finish"'));
 assert.ok(workout.includes('setShowWarmup(false)') && workout.includes('onSetWarmupCard?.(false)'));
 assert.ok(workout.includes('wpb-confirm-skip') && workout.includes('removeExerciseFromSession(ei)'));
 for(const cls of ['wpb-program-retro','wpb-program-priorities','wpb-program-coverage-warning','wpb-program-continuous-note','wpb-program-upgrade-card','wpb-program-undo-action']) assert.ok(program.includes(cls) && css.includes('.'+cls+'{'),cls+' has single semantic source');

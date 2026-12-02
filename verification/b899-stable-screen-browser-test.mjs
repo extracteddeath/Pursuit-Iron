@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';import http from 'node:http';import path from 'node:path';import puppeteer from 'puppeteer-core';
+import { goTab } from './open-settings.mjs';
 const root=path.resolve(new URL('../',import.meta.url).pathname);
 const createdName='Steady creation — Strength and Hypertrophy Weekly Training';
 const equipment=['barbell','rack','bench','inclinebench','dumbbell','cable','machine','smith','pullup','dip','legpress','hacksquat','legext','legcurl','calfmachine'];
@@ -24,7 +25,7 @@ try{
   });
   const click=async label=>{await page.waitForFunction(label=>[...document.querySelectorAll('button')].some(n=>n.textContent.trim()===label||n.textContent.trim().startsWith(label)),{},label);await page.evaluate(label=>[...document.querySelectorAll('button')].find(n=>n.textContent.trim()===label||n.textContent.trim().startsWith(label)).click(),label);};
   for(const tab of ['plan','progress','profile','settings','home']){
-   await page.click(`[data-tab="${tab}"]`);await page.waitForSelector(`[data-view-frame="${tab}"]`);await page.evaluate(()=>new Promise(r=>setTimeout(r,190)));
+   await goTab(page, tab);await page.waitForSelector(`[data-view-frame="${tab}"]`);await page.evaluate(()=>new Promise(r=>setTimeout(r,190)));
    if(tab==='settings'){
     const prefs=await page.evaluate(()=>{
      const group=[...document.querySelectorAll('.wpb-settings .wpb-segmented')].find(n=>n.querySelector('button[aria-pressed]'));

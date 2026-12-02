@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { plannedWeek } from '../modules/engine-api.js';
+import { goTab, navTab, openSettings } from './open-settings.mjs';
 
 // R53: two real saved-palette contexts, same program, same phone geometry.
 // Both layouts must resolve the same semantic surface roles. Screenshot
@@ -93,7 +94,7 @@ async function verifyFoundationStates(browser){
         // Exercise the Settings theme control itself, then reopen Plan and warm reload.
         const other=theme==='rose'?'rosewater':'rose';
         for(const palette of [theme,other,theme]){
-          await page.click('[data-tab="settings"]');
+          await openSettings(page);
           await page.waitForSelector('.wpb-theme-picker');
           await page.$eval('.wpb-theme-picker',el=>el.open=true);
           await page.click('[data-theme-option="'+palette+'"]');
@@ -110,10 +111,10 @@ async function verifyFoundationStates(browser){
         // R63: a change to shared materials must survive every real theme choice.
         // Check painted Plan labels and selected week text after a live switch.
         if(theme==='rose'){
-          await page.click('[data-tab="settings"]');
+          await openSettings(page);
           const palettes=await page.$$eval('[data-theme-option]',buttons=>buttons.map(b=>b.dataset.themeOption));
           for(const palette of palettes){
-            await page.click('[data-tab="settings"]');
+            await openSettings(page);
             await page.$eval('.wpb-theme-picker',el=>el.open=true);
             await page.click('[data-theme-option="'+palette+'"]');
             await page.click('[data-tab="plan"]');
@@ -123,7 +124,7 @@ async function verifyFoundationStates(browser){
             assert.ok(name.contrast>=4.5&&week.contrast>=4.5,
               'Every theme keeps Plan names and selected weeks readable: '+JSON.stringify({palette,name,week}));
           }
-          await page.click('[data-tab="settings"]');
+          await openSettings(page);
           await page.$eval('.wpb-theme-picker',el=>el.open=true);
           await page.click('[data-theme-option="'+theme+'"]');
           console.log('PASS R63: live theme switching and actual Plan label/selected-week contrast for '+palettes.length+' presets.');
@@ -270,7 +271,7 @@ async function verifyTaskHierarchy(browser){
             gap:parseFloat(getComputedStyle(b).marginTop)}))};
       });
       const planChrome=await page.$eval('.wpb-plan-context',context=>{
-         const header=context.querySelector('.wpb-plan-context-heading');
+         const header=context.querySelector('.wpb-plan-program-row'); // B1091: icon + program name row
          const action=context.querySelector('.wpb-plan-open-program');
          const title=context.querySelector('.wpb-plan-title');
          const picker=document.querySelector('.wpb-plan-week-picker');
@@ -285,18 +286,16 @@ async function verifyTaskHierarchy(browser){
          // Build 1078: the action is an M3 assist chip in the row under the title.
          planChrome.height>=48&&planChrome.top>=planChrome.headerTop-1&&
          (Math.abs((planChrome.top+planChrome.bottom)-(planChrome.titleTop+planChrome.titleBottom))<=4
-           || planChrome.top>=planChrome.titleBottom+6&&Math.abs(planChrome.titleWidth-planChrome.headerWidth)<=1),
+           || planChrome.top>=planChrome.titleBottom+6&&planChrome.titleWidth<=planChrome.headerWidth+1),
          'Full program action sits beside or below a full-width Plan name: '+JSON.stringify(planChrome));
        assert.ok(planChrome.sticky==='sticky'&&planChrome.marginBottom==='0px'&&
          planChrome.bg!=='rgba(0, 0, 0, 0)'&&planChrome.hasBottomRule,
          'Sticky week picker fills its lower edge with an opaque themed surface: '+JSON.stringify(planChrome));
-       const choices=await page.evaluate(()=>[...document.querySelectorAll('.wpb-plan-panes>button')].map(b=>({
-        pane:b.dataset.planPane,pressed:b.getAttribute('aria-pressed'),height:b.getBoundingClientRect().height
-      })));
-      assert.deepEqual(choices.map(b=>b.pane),['schedule','volume','progression','blueprint'],'Plan keeps four panes');
-      assert.ok(choices.every(b=>b.height>=44)&&choices.filter(b=>b.pressed==='true').length===1,'One active 44px+ pane');
-      await page.click('[data-plan-pane="volume"]');
-      assert.equal(await page.$eval('[data-plan-pane="volume"]',b=>b.getAttribute('aria-pressed')),'true');
+      // B1080: Plan is one scroll. Schedule, the week's volume and the folded plan cards are
+      // sections of the same page rather than four panes.
+      assert.equal(await page.$('.wpb-plan-panes'),null,'Plan has no pane tabs');
+      const sections=await page.$$eval('.wpb-plan-view .wpb-info-card-toggle',bs=>bs.map(b=>b.getBoundingClientRect().height));
+      assert.ok(sections.length>=3&&sections.every(h=>h>=44),'Plan section cards have 44px+ toggles: '+JSON.stringify(sections));
       // M380: in a planned week the contributors' heading must be a native
       // keyboard-accessible button, not a pointer-only clickable div.
       await page.waitForSelector('.wpb-plan button[data-vol-part]');
@@ -325,7 +324,7 @@ async function verifyTaskHierarchy(browser){
       // M379: this is the actual Plan blueprint renderer, not a duplicated
       // graph fixture. Its planned sets use canonical 1-based weeks and the
       // optional deload is exactly one final additional week.
-      await page.click('[data-plan-pane="blueprint"]');
+      await page.$$eval('.wpb-plan-view .wpb-info-card-toggle',bs=>bs.find(b=>b.textContent.includes('Volume load wave')&&b.getAttribute('aria-expanded')==='false')?.click());
       await page.waitForSelector('[data-load-wave] [data-wave-week]');
       const loadWave = await page.$eval('[data-load-wave]', el =>
         [...el.querySelectorAll('[data-wave-week]')].map(row=>({
@@ -361,8 +360,6 @@ async function verifyTaskHierarchy(browser){
       }
       await page.evaluate(()=>document.documentElement.style.fontSize='16px');
       await resize(393,800);
-      await page.click('[data-plan-pane="schedule"]');
-      assert.equal(await page.$eval('[data-plan-pane="schedule"]',b=>b.getAttribute('aria-pressed')),'true');
       assert.ok(planOrder.nextFirst&&planOrder.pickerFirst&&planOrder.sessionsFirst&&
         planOrder.selectedAfterPicker&&planOrder.selectedBeforeTimeline&&planOrder.selectedCount===1&&planOrder.uniqueWeekCount===1,
         'Plan puts next session, location and sessions before aggregate metrics: '+JSON.stringify(planOrder));
@@ -425,7 +422,6 @@ async function verifyVolumeDetails(browser){
       await page.goto('http://127.0.0.1:8795/',{waitUntil:'networkidle0'});
       await page.waitForSelector('.wpb-tabbar');
       await page.click('[data-tab="plan"]');
-      await page.click('[data-plan-pane="volume"]');
       const trigger='.wpb-plan button[data-vol-part="chest"]';
       await page.waitForSelector(trigger);
       await page.focus(trigger);await page.keyboard.press('Enter');
@@ -523,7 +519,7 @@ try{
     await page.waitForSelector('.wpb-tabbar');
     const surfaces={};
     for(const tab of ['home','plan','progress','profile','settings']){
-      await page.click('[data-tab="'+tab+'"]');
+      await goTab(page, tab);
       await page.waitForSelector('[data-view-frame="'+tab+'"][data-pi-surface]');
       await page.waitForFunction(t=>document.querySelector('[data-view-frame="'+t+'"]')?.style.getPropertyValue('--pi-surface-opacity')==='1',{},tab);
       const basic=await page.evaluate(t=>{
@@ -536,7 +532,7 @@ try{
           page:getComputedStyle(document.querySelector(t==='plan'?'.wpb-plan-view':'.wpb-'+t)).backgroundColor};
       },tab);
       assert.equal(basic.theme,theme,'Selected saved theme persists across destinations');
-      assert.equal(basic.current,tab,'Correct bottom navigation destination remains selected');
+      assert.equal(basic.current,navTab(tab),'Correct bottom navigation destination remains selected');
       assert.ok(!basic.overflow,'No horizontal scrolling at 393px: '+JSON.stringify(basic));
       if(tab==='plan'){
         Object.assign(basic,await page.evaluate(()=>{
@@ -545,7 +541,7 @@ try{
           const chip=el('.wpb-plan-week-chip[aria-pressed="true"]');
           const all=[...document.querySelectorAll('.wpb-plan-week-card')];
           return {
-            weekCard:css('.wpb-plan-week-card'),
+            weekCard:css('.wpb-plan-session[data-upnext="false"]'), // B1091: each session is the card
             weekImage:el('.wpb-plan-week-card')&&getComputedStyle(el('.wpb-plan-week-card')).backgroundImage,
             nested:css('.wpb-plan-session-link'),weekCount:all.length,
             chipCount:document.querySelectorAll('.wpb-plan-week-chip').length,
@@ -609,22 +605,23 @@ try{
           assert.ok(density.title.bottom-density.row.top<=118,
             'Plan header has compact hierarchy without hiding title: '+JSON.stringify(density));
         }else if(tab==='progress'){
-          assert.ok(density.header&&density.header.height<=155&&density.tabs.length===5&&density.tabs.every(x=>x.height>=48),
+          assert.ok(density.header&&density.header.height<=155&&density.tabs.length===5&&density.tabs.every(x=>x.height>=48), // B1091: Overview leads
             'Progress title and five 48px tabs fit its header: '+JSON.stringify(density));
         }else if(tab==='settings'){
-          assert.ok(density.header&&density.jump&&density.picker&&density.picker.height>=48&&density.select&&density.select.height>=48
-            &&density.jump.bottom-density.header.top<=128,
-            'Settings title and Jump control use a compact, accessible header: '+JSON.stringify(density));
+          // B1080: no section picker; the header is just the title row with Back and Search.
+          assert.ok(density.header&&!density.jump&&!density.picker&&density.header.height<=96,
+            'Settings uses a compact header without a section picker: '+JSON.stringify(density));
         }else if(tab==='profile'){
           assert.ok(density.head&&density.edit&&density.hero&&density.topPadding<=16
             &&density.edit.width>=48&&density.edit.height>=48,
             'Profile identity/edit start promptly with full-size edit action: '+JSON.stringify(density));
           // B1055: person (name, details, level), then Edit/Share, then the share card and the strength row.
-          assert.ok(density.shareCard&&density.layoutActions&&density.identity.top>=density.head.bottom
+          // B1091 (native You): person with its edit link, the strength score hero, then level beside
+          // achievements. The share-card preview lives in Edit profile.
+          assert.ok(!density.shareCard&&density.layoutActions&&density.identity.top>=density.head.bottom
             &&density.identity.top-density.head.bottom<=72
-            &&density.hero.top>=density.identity.bottom&&density.edit.top>=density.hero.bottom
-            &&density.shareCard.top>=density.edit.bottom&&density.shareCard.top-density.edit.bottom<=24
-            &&density.layoutActions.top>=density.shareCard.bottom
+            &&density.edit.top>=density.identity.bottom-8&&density.layoutActions.top>=density.edit.bottom-8
+            &&density.hero.top>=density.layoutActions.bottom
             &&density.layoutActions.height>=48&&density.stats.length===0,
             // B1030: lifetime totals live in Progress; the strength row follows the card.
             'Profile reads person, level, actions, share card, then the strength row, with compact gaps and no overlaps: '+JSON.stringify(density));
@@ -636,11 +633,11 @@ try{
           assert.ok(!small.overflow,'320dp '+tab+' must not overflow: '+JSON.stringify(small));
           if(tab==='plan')assert.ok(!small.back&&small.title.bottom-small.row.top<=136,
             'Plan still fits at 320dp: '+JSON.stringify(small));
-          if(tab==='profile')assert.ok(small.edit.height>=48&&small.shareCard.width<=320
-            &&small.shareCard.top>=small.head.bottom&&small.stats.every(w=>w>=64),
+          if(tab==='profile')assert.ok(small.edit.height>=48&&small.layoutActions.width<=320
+            &&small.layoutActions.top>=small.head.bottom&&small.stats.every(w=>w>=64),
             'Profile edit/stats remain usable at 320dp: '+JSON.stringify(small));
-          if(tab==='settings')assert.ok(small.select.height>=48&&small.jump.bottom-small.header.top<=136,
-            'Settings Jump remains usable at 320dp: '+JSON.stringify(small));
+          if(tab==='settings')assert.ok(!small.jump&&small.header.height<=96,
+            'Settings header stays compact at 320dp without a picker (B1080): '+JSON.stringify(small));
           basic.smallDensity=small;
           await page.setViewport({width:393,height:852,deviceScaleFactor:1,isMobile:true,hasTouch:true});
         }
@@ -699,11 +696,11 @@ try{
           const tools=home.querySelector('.wpb-home-tools');
           const sc=home.querySelector('.wpb-page-scroll');
           const rect=x=>{const r=x.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right};};
-          const buttons=[...tools.querySelectorAll('button')];
+          const buttons=tools?[...tools.querySelectorAll('button')]:[]; // B1080: no Today tools
           return {compact:home.querySelector('.wpb-home-context').getBoundingClientRect().bottom<=sc.getBoundingClientRect().top+1?'1':'0',
-            header:rect(head),brand:rect(brand),tools:rect(tools),
+            header:rect(head),brand:rect(brand),tools:tools?rect(tools):null,
             buttons:buttons.map(b=>({label:b.getAttribute('aria-label'),...rect(b)})),
-            long:getComputedStyle(home.querySelector('.wpb-home-brand-long')).display,
+            long:getComputedStyle(home.querySelector('.wpb-home-date')).display, // B1080: date context
             short:home.querySelector('.wpb-home-brand-short') && getComputedStyle(home.querySelector('.wpb-home-brand-short')).display,
             maxScroll:sc.scrollHeight-sc.clientHeight,
             overflow:home.scrollWidth>home.clientWidth+1,
@@ -723,27 +720,23 @@ try{
           'Scrolled context leaves a stable compact app bar without reserved blank space: '+JSON.stringify({expanded,compact}));
         assert.notEqual(compact.long,'none','Full Pursuit Iron identity remains in DOM while its context collapses');
         assert.equal(compact.short,null,'Home no longer substitutes the incorrect Iron-only label');
-        assert.ok(compact.buttons.length===2&&compact.buttons.every(b=>b.w>=48&&b.h>=48),
-          'All Home tools remain accessible 48px touch targets: '+JSON.stringify(compact));
-        assert.ok(compact.brand.right+8<=compact.tools.x&&!compact.overflow,
-          'Collapsed Home title/tools never overlap: '+JSON.stringify(compact));
+        assert.ok(compact.tools===null&&!compact.overflow,
+          'Collapsed Today title has no tools and no overflow (B1080): '+JSON.stringify(compact));
         captures[theme].homeCompact=Buffer.from(await page.screenshot({type:'png'}));
         await page.setViewport({width:320,height:700,deviceScaleFactor:1,isMobile:true,hasTouch:true});
         await page.$eval('.wpb-home .wpb-page-scroll',sc=>{sc.scrollTop=sc.scrollHeight;});
         await page.waitForFunction(()=>(()=>{const home=document.querySelector('.wpb-home');return home&&home.querySelector('.wpb-home-context').getBoundingClientRect().bottom<=home.querySelector('.wpb-page-scroll').getBoundingClientRect().top+1;})());
         const small=await measure();
-        assert.ok(small.header.h<=70&&small.brand.right+4<=small.tools.x&&!small.overflow,
-          '320dp Home compact header has no collision or overflow: '+JSON.stringify(small));
-        assert.ok(small.buttons.every(b=>b.w>=48&&b.h>=48),
-          'Small-screen actions retain 48px targets: '+JSON.stringify(small));
+        assert.ok(small.header.h<=70&&!small.overflow,
+          '320dp Today compact header has no overflow: '+JSON.stringify(small));
         await page.setViewport({width:393,height:852,deviceScaleFactor:1,isMobile:true,hasTouch:true});
         await page.$eval('.wpb-home .wpb-page-scroll',sc=>{sc.scrollTop=0;});
         await page.waitForFunction(()=>(()=>{const home=document.querySelector('.wpb-home');return home&&home.querySelector('.wpb-home-context').getBoundingClientRect().bottom>home.querySelector('.wpb-page-scroll').getBoundingClientRect().top+1;})());
         const restored=await measure();
         assert.notEqual(restored.long,'none','Full masthead returns on scroll-to-top');
-        await page.click('.wpb-home-tools button[aria-label="Exercise library"]');
+        await page.click('[data-tab="library"]');
         await page.waitForSelector('.wpb-library');
-        await page.click('.wpb-library-header button[aria-label="Back"]');
+        await page.click('[data-tab="home"]'); // B1080: Exercises is a root tab; leave it by the bar
         await page.waitForSelector('.wpb-home');
         surfaces[tab].header={expanded:expanded.header.h,compact:compact.header.h,
           compactButtons:compact.buttons.length,smallHeader:small.header.h};

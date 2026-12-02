@@ -23,7 +23,13 @@ data class AuthoredGoalProgramPolicy(
     val minimumPurposeDays:Map<ComposerSessionPurpose,Int>,
     /** Per-lift days required by a coach; never guessed from the goal. */
     val primaryLiftMinimumDays:Map<String,Int> = emptyMap()
-)
+) {
+    /** Immutable versioned policy semantics, carried by existing persisted
+     * policy identity/revision and included in source-bound review receipts. */
+    val hasExactStrengthTargets:Boolean get()=
+        policyId==CoachFirstProgramStartDomain.V15_POLICY_VERSION &&
+            revision==CoachFirstProgramStartDomain.V15_EXACT_STRENGTH_REVISION
+}
 enum class GoalPolicyIssueKind {
     POLICY_MISSING, INVALID_PROVENANCE, CONTEXT_MISMATCH, INVALID_DOSE,
     PRIORITY_NOT_APPLIED, DAY_PURPOSE_MISSING, PRIMARY_SKILL_MISSING,
@@ -149,6 +155,13 @@ object CoachGoalProgramPolicyDomain {
             fail("goalPolicy.primaryFrequency",GoalPolicyIssueKind.INVALID_LIFT_FREQUENCY,
                 "The policy needs valid stable primary exercise IDs and attainable weekday frequencies.")
         val counted=intents.groupingBy {it.purpose}.eachCount()
+        if(policy.hasExactStrengthTargets && (phase==TrainingPhase.HYPERTROPHY ||
+            policy.primaryLiftMinimumDays.isEmpty() ||
+            policy.primaryLiftMinimumDays.values.any{it !in 1..3} ||
+            policy.primaryLiftMinimumDays.values.sum()!=policy.minimumPurposeDays[ComposerSessionPurpose.STRENGTH_SKILL] ||
+            counted[ComposerSessionPurpose.STRENGTH_SKILL]!=policy.minimumPurposeDays[ComposerSessionPurpose.STRENGTH_SKILL]))
+            fail("goalPolicy.exactPrimaryFrequency",GoalPolicyIssueKind.INVALID_LIFT_FREQUENCY,
+                "Exact strength targets require the matching number of reviewed strength-skill days.")
         if(policy.minimumPurposeDays.isEmpty() ||
             policy.minimumPurposeDays.any { (purpose,needed) ->
                 purpose==ComposerSessionPurpose.UNSPECIFIED ||

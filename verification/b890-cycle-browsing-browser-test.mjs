@@ -226,6 +226,23 @@ try{
   await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-programs [aria-label="Open cycle SekuFit Cycle"]');
   await page.click('.wpb-plan-programs [aria-label="Open cycle SekuFit Cycle"]');await page.waitForSelector('.wpb-cycle-detail');
   await verifyCycleText(page,'.wpb-cycle-detail',width);
+  if(width===393){
+    const beforeSwitch=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+    await page.click('.wpb-cycle-detail [aria-label="Switch program"]');
+    await page.waitForSelector('.wpb-switcher-sheet');
+    const destinations=await page.$eval('.wpb-switcher-row',nodes=>nodes.map(n=>({
+      name:n.querySelector('.wpb-switcher-name').textContent,cycle:n.dataset.switchCycle,program:n.dataset.switchProgram,active:n.dataset.state
+    })));
+    assert.deepEqual(destinations,[{name:cycle.name,cycle:cycle.id,program:cycle.blockIds[cycle.activeBlock??0],active:'active'}],
+      'One training cycle occupies one switcher row, never three phase rows');
+    await page.$eval('.wpb-switcher-sheet button',buttons=>buttons.find(b=>b.textContent.includes('Browse training cycles')).click());
+    await page.waitForSelector('.wpb-cycles');
+    const afterBrowse=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+    assert.equal(afterBrowse.pinnedId,beforeSwitch.pinnedId);
+    assert.deepEqual(afterBrowse.cycles,beforeSwitch.cycles);
+    await page.click('.wpb-cycles [aria-label="Back"]');await page.waitForSelector('.wpb-cycle-detail');
+    assert.equal(await page.$eval('.wpb-cycle-detail .wpb-cycle-block-row',nodes=>nodes.length),3);
+  }
   // Browse through the actual all-cycles route and return through its title action.
   await page.click('.wpb-cycle-detail .wpb-cycle-header [aria-label="Back"]');await page.waitForSelector('.wpb-plan-programs .wpb-home-cycles');
   await page.click('.wpb-home-cycles');

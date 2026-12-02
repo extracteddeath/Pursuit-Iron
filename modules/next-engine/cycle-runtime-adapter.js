@@ -957,13 +957,15 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
         const baseWinner = winner;
         const evaluated = [];
         let firstFinalError = null;
+        // The predecessor is immutable throughout this candidate search.
+        // Capture the actual exit once and give every finalist the same evidence.
+        const preceding=realizedContext.previousVolumeSnapshot??captureShellVolumeSnapshot(realizedContext.previousShell,
+            Math.max(1,Number(realizedContext.previousShell.config?.weeks??realizedContext.previousShell.weeks)||1),realizedContext.legacyExercises);
         for (const { candidate } of finalists) {
             try {
                 // Materialize the same roster the actual winner will save.
                 // Previously post-selection repair could alter the winning
                 // score, weakest week, sets and exercise distribution.
-                const preceding=realizedContext.previousVolumeSnapshot??captureShellVolumeSnapshot(realizedContext.previousShell,
-                    Math.max(1,Number(realizedContext.previousShell.config?.weeks??realizedContext.previousShell.weeks)||1),realizedContext.legacyExercises);
                 const reviewedNext=reviewRebuildableCycleBlock(candidate.next,candidate.request,
                     candidate.previous??realizedContext.previousShell?.nextEngine?.program,spec.weeks,preceding);
                 if(reviewedNext.audit.result!=='pass')continue;

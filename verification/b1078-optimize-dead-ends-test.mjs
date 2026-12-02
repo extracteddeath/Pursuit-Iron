@@ -483,6 +483,23 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
                 assert.deepEqual(triceps.map(e=>e.sets),[3],'Consolidate the final-week pressdown into the existing extension');
                 assert.equal(final.muscleLedger.triceps.directSets,3);
             });
+            check('focused-triceps-no-single',()=>assert.ok(triceps.every(e=>e.sets>=2),
+                'Focused triceps should not be fragmented when a dose-neutral multi-set alternative is lawful'));
+            check('dose-neutral-redistribution',()=>{
+                for(const change of candidate.nextEngine.executablePeakAccessoryRedistribution??[]){
+                    assert.ok(change.week>1,'Opening taper is protected');
+                    assert.equal(change.weeklySetsBefore,change.weeklySetsAfter);
+                    assert.equal(change.receiverAfter,2);
+                    assert.equal(change.donorAfter,change.donorBefore-1);
+                    assert.ok(change.donorAfter>=2);
+                    const view=readWeek(candidate,change.week);
+                    const day=view.sessions.find(d=>d.shellDayId===change.day);
+                    assert.ok(day.exercises.some(e=>e.exerciseId===change.receiver&&e.sets>=2));
+                    assert.ok(day.exercises.some(e=>e.exerciseId===change.donor&&e.sets>=2));
+                    assert.deepEqual(rows(staged,change.week),rows(candidate,change.week),
+                        'A reviewed redistribution must survive staging');
+                }
+            });
             // The exact dose assertion remains a gate, but a dose failure must
             // not hide independent pair, cold-reload or retention evidence.
             check('final-dose',()=>assert.equal(weekSets(staged,3),expectedSets));

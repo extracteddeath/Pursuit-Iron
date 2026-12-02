@@ -114,6 +114,33 @@ class GeneratedUpstreamNumberTraceDomainTest {
         assertFalse(result.mayIssueWorkout)
     }
 
+    @Test fun newlyGeneratedExactStrengthPrioritiesRemainPinnedAndFullyTraced() {
+        val source=fixture.generation()
+        val policy=checkNotNull(source.policy).copy(
+            policyId=CoachFirstProgramStartDomain.V15_POLICY_VERSION,
+            revision=CoachFirstProgramStartDomain.V15_EXACT_STRENGTH_REVISION,
+            phase=TrainingPhase.STRENGTH,
+            minimumPurposeDays=mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 3),
+            primaryLiftMinimumDays=mapOf("bench" to 3))
+        val program=source.copy(phase=TrainingPhase.STRENGTH,policy=policy)
+        val cycle=fixture.cycle()
+        val block=cycle.blocks.single().copy(phase=TrainingPhase.STRENGTH,
+            days=cycle.blocks.single().days.map{it.copy(purpose=ComposerSessionPurpose.STRENGTH_SKILL)})
+        val original=cycle.copy(blocks=listOf(block))
+        val prescriptions=fixture.policies().map{it.copy(purpose=ComposerSessionPurpose.STRENGTH_SKILL)}
+        val request=fixture.request(original=original,prescriptions=prescriptions).copy(program=program)
+        val result=GeneratedAdaptiveBlockDomain.propose(request)
+        assertEquals(result.explanation,GeneratedAdaptiveBlockStatus.READY_FOR_CYCLE_REVIEW,result.status)
+        val candidate=checkNotNull(result.proposedOption).proposedCycle
+        val days=candidate.blocks.single().days
+        assertEquals(3,days.size)
+        assertTrue(days.all{day->day.slots.single{it.exerciseId=="bench"}.pinned})
+        assertTrue(days.flatMap{it.slots}.filter{it.exerciseId!="bench"}.none{it.pinned})
+        assertTrue(checkNotNull(result.upstreamNumberTrace).sets.isNotEmpty())
+        assertFalse(result.maySaveProgram)
+        assertFalse(result.mayIssueWorkout)
+    }
+
     @Test fun auditRefusesAnUnexplainedRepOrSetChangeInReviewedFutureCandidate() {
         val request=fixture.request()
         val valid=GeneratedAdaptiveBlockDomain.propose(request)

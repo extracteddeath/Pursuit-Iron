@@ -95,13 +95,13 @@ try{
   const programHandoff=await page.evaluate(async()=>{
    const sc=document.querySelector('.wpb-program-scroll'),meta=document.querySelector('.wpb-program-meta-collapse');
    sc.scrollTop=0;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-   const full=meta.scrollHeight;sc.scrollTop=full*2;
+   const full=meta.getBoundingClientRect().height,header=meta.closest('.wpb-program-header'),height=header.getBoundingClientRect().height;sc.scrollTop=full*2;
    await new Promise(r=>requestAnimationFrame(r));const first=meta.getBoundingClientRect().height;
    await new Promise(r=>requestAnimationFrame(r));
-   return {first,following:meta.getBoundingClientRect().height,scroll:sc.scrollTop,full};
+   return {first,following:meta.getBoundingClientRect().height,scroll:sc.scrollTop,full,height,headerAfter:header.getBoundingClientRect().height,opacity:getComputedStyle(meta).opacity};
   });
-  assert.ok(programHandoff.scroll>=programHandoff.full&&programHandoff.first<=1&&programHandoff.following<=1,
-   'Program header geometry is ready before next-frame pointer positioning: '+JSON.stringify(programHandoff));
+  assert.ok(programHandoff.scroll>=programHandoff.full&&programHandoff.full>0&&Math.abs(programHandoff.first-programHandoff.full)<=1&&Math.abs(programHandoff.following-programHandoff.full)<=1&&Math.abs(programHandoff.height-programHandoff.headerAfter)<=1&&programHandoff.opacity==='1',
+   'Program metadata remains visible with stable geometry before next-frame pointer positioning: '+JSON.stringify(programHandoff));
   const frames=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   const openMenu=async(trigger,menu)=>{
    await page.$eval(trigger,el=>{el.scrollIntoView({block:'center'});el.focus();});

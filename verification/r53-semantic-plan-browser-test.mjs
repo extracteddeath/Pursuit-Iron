@@ -291,11 +291,10 @@ async function verifyTaskHierarchy(browser){
        assert.ok(planChrome.sticky==='sticky'&&planChrome.marginBottom==='0px'&&
          planChrome.bg!=='rgba(0, 0, 0, 0)'&&planChrome.hasBottomRule,
          'Sticky week picker fills its lower edge with an opaque themed surface: '+JSON.stringify(planChrome));
-      // B1080: Plan is one scroll. Schedule, the week's volume and the folded plan cards are
-      // sections of the same page rather than four panes.
+      // The schedule and week volume share one scroll. Prescription reference belongs to Program.
       assert.equal(await page.$('.wpb-plan-panes'),null,'Plan has no pane tabs');
       const sections=await page.$$eval('.wpb-plan-view .wpb-info-card-toggle',bs=>bs.map(b=>b.getBoundingClientRect().height));
-      assert.ok(sections.length>=3&&sections.every(h=>h>=44),'Plan section cards have 44px+ toggles: '+JSON.stringify(sections));
+      assert.ok(sections.length===1&&sections.every(h=>h>=44),'Plan has one accessible week-volume toggle: '+JSON.stringify(sections));
       // M380: in a planned week the contributors' heading must be a native
       // keyboard-accessible button, not a pointer-only clickable div.
       await page.waitForSelector('.wpb-plan button[data-vol-part]');
@@ -753,16 +752,14 @@ try{
     const detail=await page.evaluate(()=>{
       const root=document.querySelector('.wpb-program');
       const week=[...root.querySelectorAll('.wpb-week-rail>button')];
-      const phase=root.querySelector('.wpb-phase-block>div>div');
       return {
         overflow:root.scrollWidth>root.clientWidth+1,
         activeWeeks:week.filter(b=>b.getAttribute('aria-pressed')==='true').length,
         weekCount:week.length,
-        phase:phase&&getComputedStyle(phase).backgroundColor,
-        phaseImage:phase&&getComputedStyle(phase).backgroundImage
+        hasPhaseGuidance: !!root.querySelector('[data-week-intent]')
       };
     });
-    assert.ok(!detail.overflow&&detail.weekCount>1&&detail.activeWeeks===1,
+    assert.ok(!detail.overflow&&detail.weekCount>1&&detail.activeWeeks===1&&!detail.hasPhaseGuidance,
       'Full Program has one semantic selected week and no overflow: '+JSON.stringify(detail));
     // R54: inspect the expanded exercise view. R53 previously photographed
     // only the collapsed Program shell, hiding its legacy dark-purple rows.

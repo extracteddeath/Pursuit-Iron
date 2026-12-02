@@ -1,3 +1,4 @@
+import { CycleBlockComparison, CycleRefreshReview } from './cycle-plan-surfaces.js';
 import { GymLoadFields } from './gym-load-fields.js';
 import { publicSplitName } from './next-engine/method-policy.js';
 import { shellDayForWeek, shellSupersetLinked, weekRosterSlotCount, hasExplicitWeekRoster, weekRosterEditAllowed } from './next-engine/shell-projection.js';
@@ -6673,10 +6674,10 @@ function PlanView({ programs = null, program, plan, savedBlockPhase = null, bloc
                 if (!wi)
                     return null;
                 return _jsxs(UiStatus, { "data-week-intent": wi.label, className: "wpb-plan-phase-guidance", children: [
-                    _jsx(Activity, { size: 16, "aria-hidden": true }),
+                    _jsx(Activity, { size: 16, "aria-hidden": true, className: "wpb-b961-leading-icon" }),
                     _jsxs("div", { children: [_jsx("strong", { children: wi.label }), _jsx("p", { children: wi.detail })] })
                 ] });
-            })(), featuredWeek && _jsx("section", { className: "wpb-plan-selected-week", "aria-label": "Selected week sessions", children: renderWeekCard(featuredWeek) }), featuredWeek && (_jsx(VolumeCard, { program: program, week: featuredWeek.week, volume: weeklyVolume(program, featuredWeek.week), subVolume: weeklySubVolume(program, featuredWeek.week), title: `Week ${featuredWeek.week} volume`, open: volOpen, onToggle: () => setVolOpen(v => !v) })), _jsxs(UiSection, { className: "wpb-plan-overview", "aria-label": "Program overview", children: [_jsx("h2", { children: "Program overview" }), (() => {
+            })(), featuredWeek && _jsx("section", { className: "wpb-plan-selected-week", "aria-label": "Selected week sessions", children: renderWeekCard(featuredWeek) }), featuredWeek && (_jsx(VolumeCard, { program: program, week: featuredWeek.week, volume: weeklyVolume(program, featuredWeek.week), subVolume: weeklySubVolume(program, featuredWeek.week), title: `Week ${featuredWeek.week} volume`, open: volOpen, onToggle: () => setVolOpen(v => !v) })), _jsxs(UiSection, { className: "wpb-plan-overview", "aria-label": "Schedule overview", children: [_jsx("h2", { children: "Schedule overview" }), (() => {
                 const pw = featuredWeek;
                 const days = program.days.length;
                 return (_jsxs(_Fragment, { children: [_jsxs("dl", { className: "wpb-ui-stat-row wpb-plan-glance", children: [_jsx(UiStatTile, { label: "Length", value: `${plan.totalWeeks} wk` }), _jsx(UiStatTile, { label: "Sessions", value: `${days}/wk` }), _jsx(UiStatTile, { label: "Week sets", value: `${pw.sets}` })] }), _jsxs("div", { className: "wpb-plan-completion wpb-layout-bottom12", children: [_jsxs("div", { className: "wpb-s956-display-flex wpb-s956-justifycontent-space-between wpb-s956-marginbottom-4 wpb-type-support-muted", children: [_jsxs("span", { children: [plan.sessionsDone, " of ", plan.sessionsTotal, " sessions completed"] }), _jsxs("span", { className: "mono", style: { color: C.accentInk, fontWeight: 700 }, children: [plan.percentDone, "%"] })] }), _jsx(UiWavyProgress, { label: "Program completion", value: Math.max(0, Math.min(100, plan.percentDone)), max: 100 })] })] }));
@@ -6927,7 +6928,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
     const [addDay, setAddDay] = useState(null); // dayId for the add-exercise sheet
     const [showVol, setShowVol] = useState(false);
     const [showProg, setShowProg] = useState(false);
-    const [showWave, setShowWave] = useState(false);
+    const [loadWaveOpen, setLoadWaveOpen] = useState(false);
     const [planInfo, setPlanInfo] = useState(false); // the Plan sheet — reference material, opened on purpose
     const [showSetup, setShowSetup] = useState(false); // "How this was built" — reference, so closed by default
     const [showBlock, setShowBlock] = useState(false);
@@ -8218,7 +8219,7 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
                         { k: "dupe", icon: Copy, label: "Duplicate day", on: () => copyDay(day.id) },
                         ...(program.days.length > 1 ? [{ k: "del", icon: Trash2, label: "Delete day", danger: true, on: () => setConfirmDeleteDay(day.id) }] : [])
                     ] });
-            })(), _jsx(Exit, { when: planInfo, children: planInfo && (_jsx(ProgramReferenceSheet, { onClose: () => setPlanInfo(false), sheetDragRef: sheetDragRef, children: [onReviewDeloadRemoval && isSaved && !hasDraft && _jsx(UiAction,{onClick:()=>{setPlanInfo(false);onReviewDeloadRemoval(program.id);},children:"Review deload removal"}), onRefreshProgramming && isSaved && !hasDraft && program.engineSource === "pursuit-next" && !program.config?.endless && _jsx(UiAction,{onClick:()=>{setPlanInfo(false);onRefreshProgramming();},children:"Refresh programming"}), _jsx(LoadWaveCard, { program, open: showWave, onToggle: () => setShowWave(v => !v) }), _jsxs("details", { className: "wpb-program-edit-scope", children: [_jsx(UiSummary, { children: "Where do my edits apply?" }), _jsxs("p", { children: ["Edits here change this saved plan, not past workout logs.", program.cycleId ? " Exercise changes also carry to linked cycle blocks while retaining each block’s prescriptions." : " Future sessions use the edited plan.", " For a one-workout replacement, use Swap inside your workout and choose Just this workout."] })] }), (program.engineV || 1) < ENGINE_V && (program.engineDeclined || 0) >= ENGINE_V && !program.quick && (_jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, background: C.card, borderRadius: 12, padding: "11px 12px", marginBottom: 12 }, children: [_jsxs("div", { className: "wpb-layout-grow-min", children: [_jsxs("div", { className: "wpb-type-strong-label", children: ["Built on ", publicTrainingCopy(engineInfo(program.engineV || 1).label).toLowerCase()] }), _jsx("div", { style: { fontSize: 11, color: C.faint, lineHeight: 1.45, marginTop: 2 }, children: "You chose to keep this program as it is. You can still update it." })] }), _jsx(UiAction, { variant: "text", onClick: () => { setPlanInfo(false); setProgram(p => { const { engineDeclined, ...rest } = p; return rest; }); }, "aria-label": "Show the program update again", children: "Review" })] })), _jsx(SetupCard, { chips: programSetupChips(program), open: showSetup, onToggle: () => setShowSetup(v => !v) }), _jsx(ProgressionCard, { program: program, open: showProg, onToggle: () => setShowProg(v => !v) }), _jsx(VolumeCard, { history: history, volume: wkVol, subVolume: wkSubVol, program: program, onApplyFix: applyVolumeFix, fixFeedback: volumeFixFeedback, open: showVol, onToggle: () => setShowVol(v => !v), week: activeWeek }), _jsx(ProgramLayoutHistory, { program, onRestore: revision => { setPlanInfo(false); onReviewProgram({ before: program, after: revision.program, title: "Restore earlier layout", label: "Before restoring an earlier layout", restoreRevisionAt: revision.at, message: "Restore these saved exercises, settings and prescriptions. Your workout history stays available." }); } }), (() => {
+            })(), _jsx(Exit, { when: planInfo, children: planInfo && (_jsx(ProgramReferenceSheet, { onClose: () => setPlanInfo(false), sheetDragRef: sheetDragRef, children: [onReviewDeloadRemoval && isSaved && !hasDraft && _jsx(UiAction,{onClick:()=>{setPlanInfo(false);onReviewDeloadRemoval(program.id);},children:"Review deload removal"}), onRefreshProgramming && isSaved && !hasDraft && program.engineSource === "pursuit-next" && !program.config?.endless && _jsx(UiAction,{onClick:()=>{setPlanInfo(false);onRefreshProgramming();},children:"Refresh programming"}), _jsx(LoadWaveCard, { program, open: loadWaveOpen, onToggle: () => setLoadWaveOpen(v => !v) }), _jsxs("details", { className: "wpb-program-edit-scope", children: [_jsx(UiSummary, { children: "Where do my edits apply?" }), _jsxs("p", { children: ["Edits here change this saved plan, not past workout logs.", program.cycleId ? " Exercise changes also carry to linked cycle blocks while retaining each block’s prescriptions." : " Future sessions use the edited plan.", " For a one-workout replacement, use Swap inside your workout and choose Just this workout."] })] }), (program.engineV || 1) < ENGINE_V && (program.engineDeclined || 0) >= ENGINE_V && !program.quick && (_jsxs("div", { style: { display: "flex", alignItems: "center", gap: 8, background: C.card, borderRadius: 12, padding: "11px 12px", marginBottom: 12 }, children: [_jsxs("div", { className: "wpb-layout-grow-min", children: [_jsxs("div", { className: "wpb-type-strong-label", children: ["Built on ", publicTrainingCopy(engineInfo(program.engineV || 1).label).toLowerCase()] }), _jsx("div", { style: { fontSize: 11, color: C.faint, lineHeight: 1.45, marginTop: 2 }, children: "You chose to keep this program as it is. You can still update it." })] }), _jsx(UiAction, { variant: "text", onClick: () => { setPlanInfo(false); setProgram(p => { const { engineDeclined, ...rest } = p; return rest; }); }, "aria-label": "Show the program update again", children: "Review" })] })), _jsx(SetupCard, { chips: programSetupChips(program), open: showSetup, onToggle: () => setShowSetup(v => !v) }), _jsx(ProgressionCard, { program: program, open: showProg, onToggle: () => setShowProg(v => !v) }), _jsx(VolumeCard, { history: history, volume: wkVol, subVolume: wkSubVol, program: program, onApplyFix: applyVolumeFix, fixFeedback: volumeFixFeedback, open: showVol, onToggle: () => setShowVol(v => !v), week: activeWeek }), _jsx(ProgramLayoutHistory, { program, onRestore: revision => { setPlanInfo(false); onReviewProgram({ before: program, after: revision.program, title: "Restore earlier layout", label: "Before restoring an earlier layout", restoreRevisionAt: revision.at, message: "Restore these saved exercises, settings and prescriptions. Your workout history stays available." }); } }), (() => {
                                 const plan = blockPlan;
                                 if (!plan)
                                     return null;
@@ -17867,106 +17868,6 @@ function CycleBlockRows({ cycle, progress, saved, cycleInfo, onOpenBlock }) {
                 current && cycleInfo?.cycle?.id === cycle.id && _jsx("span", { className: "wpb-cycle-block-current", children: `${cycleInfo.isDeload ? 'Deload' : 'Week ' + cycleInfo.weekIndex}${cycleInfo.dayLabel ? ' · ' + cycleInfo.dayLabel : ''}` })] }),
             _jsx(ChevronRight, { size: 17, className: "wpb-cycle-chevron" })] }, b.id);
     }) });
-}
-function cycleWeekTotals(program, week) {
-    const exercises = new Map();
-    const workouts = [];
-    let sets = 0, minutes = 0, singles = 0;
-    const days = daysInWeek(program, week);
-    for (const day of days) {
-        const session = summarizeSession(program, day, week);
-        sets += session.sets;
-        minutes += session.minutes;
-        workouts.push({ label: day.label, exercises: session.exercises });
-        for (const row of session.exercises) {
-            const rowSets = Number(row.cell.sets);
-            if (rowSets === 1) singles++;
-            const entry = exercises.get(row.id) || { name: row.ex.name, sets: 0 };
-            entry.sets += rowSets;
-            exercises.set(row.id, entry);
-        }
-    }
-    return { sets, minutes, singles, sessions: days.length, exercises, workouts };
-}
-function CycleBlockComparison({ blocks }) {
-    const [week, setWeek] = useState(1);
-    const available = blocks.filter(block => block.program);
-    if (available.length < 2) return null;
-    const max = Math.max(...available.map(block => weeksOf(block.program)));
-    const rows = available.map(block => {
-        const actualWeek = Math.min(week, weeksOf(block.program));
-        return { ...block, week: actualWeek, ...cycleWeekTotals(block.program, actualWeek) };
-    });
-    const exercises = new Map(rows.flatMap(row => [...row.exercises].map(([id, ex]) => [id, ex.name])));
-    const measures = [["Working sets", r => r.sets], ["Sessions", r => r.sessions],
-        ["Estimated minutes", r => r.minutes], ["One-set exercise entries", r => r.singles]];
-    return _jsxs("section", { className: "wpb-cycle-comparison", "aria-label": "Block comparison", children: [
-        _jsxs("label", { className: "wpb-cycle-preview-week", children: ["Working week",
-            _jsx(UiField, { as: "select", className: "wpb-cycle-preview-select", value: week,
-                onChange: e => setWeek(Number(e.target.value)), children: Array.from({ length: max }, (_, i) =>
-                    _jsx("option", { value: i+1, children: `Week ${i+1}` }, i)) })] }),
-        _jsx("p", { className: "wpb-type-support-muted", children: "Shorter blocks show their last working week." }),
-        _jsx("div", { className: "wpb-cycle-comparison-scroll", role: "region", "aria-label": "Compare block volume and exercises", tabIndex: 0,
-            children: _jsxs("table", { children: [
-                _jsx("thead", { children: _jsxs("tr", { children: [_jsx("th", { scope: "col", children: "Weekly totals" }),
-                    rows.map(row => _jsxs("th", { scope: "col", children: [row.label, _jsx("small", { children: `Week ${row.week}` })] }, row.id))] }) }),
-                _jsxs("tbody", { children: [
-                    measures.map(([label, read]) => _jsxs("tr", { children: [_jsx("th", { scope: "row", children: label }),
-                        rows.map(row => _jsx("td", { children: read(row) }, row.id))] }, label)),
-                    _jsx("tr", { children: _jsx("th", { colSpan: rows.length+1, scope: "rowgroup", children: "Working sets by exercise" }) }),
-                    [...exercises].sort((a,b) => a[1].localeCompare(b[1])).map(([id, name]) => _jsxs("tr", { children: [
-                        _jsx("th", { scope: "row", children: name }),
-                        rows.map(row => _jsx("td", { children: row.exercises.get(id)?.sets ?? "—" }, row.id))
-                    ] }, id))
-                ] })
-            ] }) })
-    ] });
-}
-function CycleRefreshReview({ review, busy, onApply, onClose }) {
-    const blocks = useMemo(() => (review.refreshed?.blocks ?? []).map(program => {
-        const before = review.owner.saved.find(saved => saved.id === program.id);
-        return { before, program, weeks: Array.from({ length: weeksOf(program) + Number(!!program.config?.deload) }, (_, i) => {
-            const week = i + 1;
-            return { week, before: cycleWeekTotals(before, week), after: cycleWeekTotals(program, week) };
-        }) };
-    }), [review]);
-    if (review.error)
-        return _jsx(SessionChoiceDialog, { title: "Refresh needs a review", onClose, className: "wpb-cycle-refresh-blocked",
-            children: _jsx("p", { role: "alert", children: review.error }) });
-    return _jsx(SessionChoiceDialog, { title: "Review refreshed blocks", onClose, dismissible: !busy, className: "wpb-cycle-refresh-review",
-        children: _jsxs("div", { children: [
-            blocks.map(({ before, program, weeks }) => _jsxs("section", { children: [
-                _jsx("h3", { children: program.blockLabel || program.name }),
-                _jsx("p", { children: [before.config.split, program.config.split].map(split => publicSplitName(split, SPLITS[split]?.name))
-                    .filter((split, i, list) => !i || split !== list[i-1]).join(" → ") }),
-                weeks.map(row => {
-                    const prescriptions = week => new Map(week.workouts.flatMap(({ label, exercises }, day) =>
-                        exercises.map(({ id, ex, cell }, slot) => [
-                            JSON.stringify([day,slot,label,id]), { label, name: ex.name, target:
-                                `${cell.sets} sets · ${cell.reps} reps · ${cell.rir} RIR · ${cell.rest}s rest` }
-                        ])));
-                    const before = prescriptions(row.before), after = prescriptions(row.after);
-                    const changes = [...new Set([...before.keys(), ...after.keys()])]
-                        .filter(key => before.get(key)?.target !== after.get(key)?.target);
-                    return _jsxs("details", { className: "wpb-cycle-preview-day", children: [
-                        _jsx(UiSummary, { className: "wpb-cycle-preview-summary", children:
-                            `${row.week > weeksOf(program) ? "Deload" : "Week " + row.week} · ${row.before.sets} → ${row.after.sets} sets` }),
-                        _jsx("p", { children: `${row.before.singles} → ${row.after.singles} one-set exercise entries` }),
-                        changes.length ? _jsx("ul", { children: changes.map(key => {
-                            const a = before.get(key), b = after.get(key), exercise = a || b;
-                            return _jsxs("li", { children: [
-                                _jsx("strong", { children: `${exercise.label} · ${exercise.name}` }),
-                                _jsx("div", { children: `${a?.target ?? "No saved sets"} → ${b?.target ?? "Removed"}` })
-                            ] }, key);
-                        }) }) : _jsx("p", { children: "The weekly exercise prescriptions match." })
-                    ] }, row.week);
-                })
-            ] }, program.id)),
-            _jsxs("div", { className: "wpb-cycle-refresh-review-actions", children: [
-                _jsx(UiAction, { variant: "text", disabled: busy, onClick: onClose, children: "Cancel" }),
-                _jsx(UiAction, { variant: "primary", disabled: busy, onClick: onApply, children: busy ? "Saving…" : "Save refreshed blocks" })
-            ] })
-        ] }) });
 }
 function CycleBlockNav({ cycle, saved, selectedId, onSelect, onCoach }) {
     const [compare, setCompare] = useState(false);

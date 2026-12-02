@@ -9,7 +9,8 @@ const owners=[...css.matchAll(/#root \.wpb \.(wpb-s960-[a-z0-9-]+),#root \.\1\{(
 // B1052: margin-10px-2px-4px served only the exercise chart summary, now a named owner.
 // B1054: margintop-5px served only the amplifier description, now owned by its row.
 // B1091: maxwidth-180px clipped the program name in the old Today hero meta line.
-assert.equal(owners.length,67,'B960 CSS owners must remain one declaration per exact property/value');
+// B1094: retired the unused duplicate Program phase panel padding.
+assert.equal(owners.length,66,'B960 CSS owners must remain one declaration per exact property/value');
 const names=new Set(owners.map(m=>m[1]));
 assert.equal(names.size,owners.length,'no competing CSS utility owners');
 for(const name of names){

@@ -26,17 +26,10 @@ assert.ok(owner.includes('labelFirst ? [labelNode, valueNode] : [valueNode, labe
 assert.ok(!owner.includes('style:') && !owner.includes('!important'),
   'Shared metric markup cannot introduce inline presentation or priority');
 assert.ok(app.includes('UiCard, UiMetric, UiAction') &&
-  report.shared.Metric.ownerExported && report.shared.Metric.appCalls===2,
-  'Two actual cross-screen consumers use the exported component (B1030: Profile\'s lifetime strip moved to Progress)');
-for(const [name,source] of [['Plan',plan],['Progress',progress]])
-  assert.equal((source.match(/_jsx\(UiMetric,/g)||[]).length,1,name+' owns one shared metric template');
-assert.ok(plan.includes('const tile = (label, value, accent) => _jsx(UiMetric,') &&
-  plan.includes('labelFirst: true, label, value') &&
-  plan.includes('className: "wpb-plan-glance-tile"') &&
-  plan.includes('"data-featured": accent ? "true" : undefined'),
-  'Plan metrics keep label-before-value and featured state');
-for(const role of ['wpb-plan-glance-label','wpb-plan-glance-value'])
-  assert.ok(plan.includes(role)&&css.includes('.'+role),'Plan typography unchanged: '+role);
+  report.shared.Metric.ownerExported && report.shared.Metric.appCalls===1,
+  'Progress uses the canonical metrics and Plan uses its schedule stat row');
+assert.equal((progress.match(/_jsx\(UiMetric,/g)||[]).length,1);
+assert.ok(plan.includes('className: "wpb-ui-stat-row wpb-plan-glance"') && plan.includes('_jsx(UiStatTile,'));
 assert.ok(progress.includes('className: "wpb-progress-glance-item"') &&
   progress.includes('valueProps: { "data-has-value": Boolean(value) }') &&
   progress.includes('context: sub') &&
@@ -45,11 +38,11 @@ assert.ok(progress.includes('className: "wpb-progress-glance-item"') &&
 for(const role of ['wpb-progress-glance-value','wpb-progress-glance-label','wpb-progress-glance-context'])
   assert.ok(progress.includes(role)&&css.includes('.'+role),'Progress typography unchanged: '+role);
 assert.ok(!profile.includes('_jsx(UiMetric,'),'Profile does not repeat Progress lifetime metrics');
-assert.ok(report.screens.Plan.sharedMetricCalls===1 &&
+assert.ok(!report.screens.Plan.sharedMetricCalls &&
   report.screens.Progress.sharedMetricCalls===1 &&
   !report.screens.Profile?.sharedMetricCalls,'Metric calls attributable to each destination');
 assert.ok(report.appInlineStyleObjects<=uiStyleBudget.appInlineObjects,'Metric migration cannot add inline styles');
 assert.equal(css.length,uiStyleBudget.cssCharacters,'Metric uses existing CSS only');
 assert.ok((css.match(/!important/g)||[]).length<=uiStyleBudget.cssPriorityDeclarations,
   'Metric migration cannot add priority debt');
-console.log('PASS shared metric ownership: Plan, Progress and Profile reuse one DOM anatomy.');
+console.log('PASS shared metric ownership: Progress and Plan use shared metric and stat primitives.');

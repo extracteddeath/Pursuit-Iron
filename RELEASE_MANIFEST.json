@@ -5,11 +5,12 @@
   "build": 1094,
   "engineVersion": "0.65.26",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "a17af5f1de1de03ad21b55b95100ed2ec799502368d0237288722b42d447f50d",
+  "runtimeAggregate": "e519e97a27d0ee4a326cfe3196ebb5525a0b30b7ec30feb03089c7418dae656d",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "765ef4d37d4f73967fee7ef1942de229e905e112c7735b53de86a8e7106b3e39",
     "modules/auto-coach-surfaces.js": "09f7bc61ca2dfd00d42c342abf260dc61a5a9f5b5fa15d8477ce3787695a8b6b",
     "modules/backup-restore-panel.js": "767e384c90a5823b8170621b6d75ac795ec1039ac1f45bfb7b75de957872eb99",
+    "modules/cycle-plan-surfaces.js": "2d53df08d627c3cbe80a78b54f2c367cfe77ca187302fe16eb6b069302146a90",
     "modules/cycle-setup-drafts.js": "d0e73cca5742c8636f51cbc666d86d1e4c8bcd1dbe901cbea6c87dc11bfb5b43",
     "modules/engine-api.js": "fe4fe971b253c66898af92db82cdf0c772bd6cf3c8e6b4af15d0c54b6f008beb",
     "modules/engine-shell.js": "73645bf4d914423074c0e90b992b58a6c57f7fbb726621d417803e906d140675",
@@ -114,7 +115,7 @@
     "modules/program-last-performance.js": "61ffec6cde222c2731becdc4b048a7da8b53f044816cf149104b168e3fca7ee3",
     "modules/program-load-wave.js": "f775f7646983547678f807f21236b1e34c628fffa8380ebf288fb92db1f6adb6",
     "modules/program-manual-targets.js": "b3b314f5d4932f9cbbd91144c84bac02331d80d149e0e2bea563ea8cd19f27dc",
-    "modules/program-reference-surfaces.js": "17ecaed50da314a275abc38bba4008fb0de3459fe2bb90b12e875fae593fb740",
+    "modules/program-reference-surfaces.js": "68000059d51eb4d3a22c513868929b8339c7a620f3780afde638218229e40768",
     "modules/program-review-surfaces.js": "8f72743e7232c35cd14933c4e6164179ca844d3e8ccde960f1087851ca3846ca",
     "modules/program-review.js": "7d30bc9422e1025f67e26eb91ff971fdc9821b0cea9d8582873abbc6b40e026d",
     "modules/program-schedule-sheet.js": "362b180d1c3ec442195573a7e417a07492ca47d7a2a4f992aa5b8369fbbbd0cf",
@@ -166,18 +167,18 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "abae40ebca16a16dc92dae16325d3d2f9a05c9faa8745c37201740141ab4826f",
-    "index.html": "0e904b67e2a2c0ca2e6f11043e00eb8c66108db8ab842d071cafdc79b0567cdb",
-    "sw.js": "c97d6a354ecf6402d145cd5dac5645954f8bd9dd6d6336a562018440a6a997a4",
-    "BUILD_PROFILE.json": "3333666ad1bf2d7e13b078cbe186c5753eac13997a1979e1f2a75c6f14ff46f1",
+    "modules/App.js": "2a623be2b05aa0b98ea0d7de208f65d58ef314fc8b8fee60f810e10423482022",
+    "index.html": "c4b7ed0852b076dcdd8b240456fd91c94c9883c063d36295e954eeaaa417496e",
+    "sw.js": "367ba0ff5dc91912bf5c607b72d87bbbcb2ce3102f5022f0e05f47f608e101d8",
+    "BUILD_PROFILE.json": "d124781bfa5beb67ee92a1793c8d5c67cf06f981e19f4a9afce431174aa61fa3",
     "CHANGELOG.md": "113a6d3fce743b6e1a9b2f45c9cd2670026f4016e22b99fd006e84b4c3085b5c",
-    "app.css": "ad66067e376ffd7aef086d29becec8fef574fd193e87f81c164a332d241d60d5",
+    "app.css": "154c2810dc57849189b568bdd1872824e908cd8046953d042d674acdc0a0db7c",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
     "manifest.webmanifest": "d8a41b75cbc87d6d49a03390d946fd61791cde3fc55df1e5dfb7d259eda23ccc"
   },
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1094-r3fcb1c114156ade0",
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1094-re844b0d67ea6090b",
   "uiMilestone": "Build 1094 · Reviewed cycle refresh and block comparison"
 }

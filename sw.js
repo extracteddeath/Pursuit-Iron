@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1094-r3fcb1c114156ade0";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1094-re844b0d67ea6090b";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -14,6 +14,7 @@ const SHELL=[
   "./modules/app-storage-ownership.js",
   "./modules/auto-coach-surfaces.js",
   "./modules/backup-restore-panel.js",
+  "./modules/cycle-plan-surfaces.js",
   "./modules/cycle-setup-drafts.js",
   "./modules/engine-api.js",
   "./modules/engine-shell.js",

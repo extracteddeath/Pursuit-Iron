@@ -82,6 +82,7 @@ try{
 
   await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',ns=>ns[1].click());await page.waitForSelector('.wpb-plan-preview-notice');
   assert.equal(await page.$('.wpb-plan-up-next'),null);
+  assert.match(await page.$eval('.wpb-plan-phase-guidance',n=>n.textContent),/lower-rep work.*priority lifts/);
   assert.equal(await page.$$eval('.wpb-plan-week-chip',ns=>ns.length),saved[1].config.weeks+(saved[1].config.deload?1:0));
   await page.click('.wpb-plan-session-link');await page.waitForSelector('.wpb-cycle-block-preview');
   assert.match(await page.$eval('.wpb-cycle-block-preview',n=>n.innerText),/sets · .* reps · .* RIR/);

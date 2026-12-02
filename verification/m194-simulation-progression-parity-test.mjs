@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { generateProgram } from '../modules/next-engine/generate.js';
+import { strengthEntryMinimumSets } from '../modules/next-engine/volume-repair.js';
 import { blocksForCycleTemplate, prescriptionForSimulationWeek, runPowerbuildingSimulation } from '../modules/next-engine/simulation.js';
 import { EXERCISES, captureShellVolumeSnapshot, generateNextProgramForShell } from '../modules/engine-api.js';
 import { reviewCompatibleProgramOptimization } from '../modules/next-engine/program-refresh-review.js';
@@ -201,3 +202,15 @@ const seconds=420+pairView.exercises.reduce((n,e)=>n+45+35*e.sets+(e.sets-1)*90,
  -Math.round(.75*Math.min(...pairView.exercises.map(e=>(e.sets-1)*90)));
 assert.equal(pairView.estimatedMinutes,Math.round(seconds/60),'Paired time overlap is charged once');
 console.log('PASS S1 independent numeric rule fixtures: '+numericChecks+' phase/role/week projections, ownership, clock, scheduled recovery and caps.');
+
+const capacity=(days,minutes,volumeApproach='standard',responseCapacityScale=1)=>({
+ schedule:{days:Array.from({length:days},()=>({maxMinutes:minutes}))},
+ preferences:{volumeApproach,responseCapacityScale}});
+for(const [prior,request,expected] of [
+ [NaN,null,0],[15,null,0],[16,null,12],[67,null,47],[68,null,47],[94,null,47],[95,null,48],
+ [129,capacity(5,90),65],[130,capacity(5,90),78],[137,capacity(5,90),83],
+ [137,capacity(5,60),76],[137,capacity(4,90),69],[137,capacity(5,59),69],
+ [137,capacity(5,90,'minimalist'),69],[137,capacity(5,90,'standard',.899),69],
+ [137,capacity(5,90,'standard',.9),83]
+])assert.equal(strengthEntryMinimumSets(prior,request),expected,'Continuity guard boundary: '+prior+' '+JSON.stringify(request));
+console.log('PASS V01 continuity guard boundary, capacity, recovery and minimalist cases');

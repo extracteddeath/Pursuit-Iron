@@ -98,6 +98,24 @@ if(!base){
             const constructed=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
                 baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience});
             const solveMs=Math.round(performance.now()-started);
+            const productiveStarted=performance.now();
+            const productive=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
+                baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience,
+                curve:'productive_continuity'});
+            const productiveMs=Math.round(performance.now()-productiveStarted);
+            const productiveChecked=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
+                baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience,
+                curve:'productive_continuity',verifyEveryTrial:true});
+            assert.deepEqual(productive,productiveChecked,'Productive curve trial ledgers must be exact');
+            // Recovery-limited and minimalist lifters must not inherit the
+            // experimental higher-volume curve merely because it was requested.
+            for(const preferences of [{volumeApproach:'minimalist'},{responseCapacityScale:.8}]){
+                const limited={...request,preferences:{...request.preferences,...preferences}};
+                const fallback=constructStrengthWorkWeeks(shadowProgram,limited,previous,strength.config.weeks,
+                    {curve:'productive_continuity'});
+                assert.equal(fallback.curve,'reference_bounded');
+            }
+
             const independentlyChecked=constructStrengthWorkWeeks(shadowProgram,request,previous,strength.config.weeks,{
                 baseRequest:strength.nextEngine.baseRequest,experience:request.athlete.experience,verifyEveryTrial:true});
             assert.deepEqual(constructed,independentlyChecked,'Every trial and final ledger must match full ordered event reduction');
@@ -134,6 +152,23 @@ if(!base){
                     {plannedWorkWeeks:constructed.weeks}),/Prospective strength weeks/);
                 materialized=true;
             }
+            let productiveMaterialized=false;
+            if(productive.status==='pass'){
+                const shell=nextProgramToShellProgram(shadowProgram,strength.config,api.EXERCISES,()=> 'productive-'+seed,
+                    {plannedWorkWeeks:productive.weeks});
+                const saved={...shell,nextEngine:{...shell.nextEngine,program:shadowProgram,request}};
+                const audit=createProgramAuditor(request,'strength_accumulation');
+                for(const [i,w] of productive.weeks.entries()){
+                    const v=current.captureShellVolumeSnapshot(saved,i+1,api.EXERCISES);
+                    assert.ok(v&&!v.missing);
+                    assert.deepEqual(v.sessions.map(d=>[d.day,d.estimatedMinutes,d.exercises.map(e=>[e.exerciseId,e.sets,e.role])]),
+                        w.sessions.map(d=>[d.day,d.estimatedMinutes,d.exercises.map(e=>[e.exerciseId,e.sets,e.role])]));
+                    assert.equal(audit({...shadowProgram,sessions:v.sessions,events:v.events,muscleLedger:v.muscleLedger}).result,'pass');
+                }
+                productiveMaterialized=true;
+            }
+            console.log('PRODUCTIVE_CURVE_SHADOW '+JSON.stringify({session,split,seed,productiveMs,
+                status:productive.status,materialized:productiveMaterialized,weeks:productive.weeks}));
             assert.equal(JSON.stringify(previous),evidence);
             console.log('INTEGER_CONSTRUCTION_SHADOW '+JSON.stringify({session,split,seed,solveMs,materialized,
                 status:constructed.status,weeks:constructed.weeks,referenceWeeks}));

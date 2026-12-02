@@ -1,7 +1,7 @@
 import { generateNextCycleForShell, generateForecastRefreshForShell, assertForecastPredecessorContinuity, strengthEntryMinimumSets } from './cycle-runtime-adapter.js';
 import { shellConfigToNextRequest } from './app-shell-adapter.js';
 import { computeCell, exerciseAt, weeksOf, effortBounds } from '../training-domain/records.js';
-import { nextExerciseIdForShellExercise, shellPrescriptionFieldOwner } from './shell-projection.js';
+import { nextExerciseIdForShellExercise, shellPrescriptionFieldOwner, styleFor } from './shell-projection.js';
 import { createExerciseMap } from './exercise-db.js';
 import { publicMevLedger } from './public-mev.js';
 import { SUPPORTED_SPLIT_FAMILIES, splitSupportsTrainingDays } from './topology.js';
@@ -90,8 +90,15 @@ export function refreshAdaptiveCyclePreviews(options) {
     // Week-specific manual edits are durable executable prescriptions, not
     // ordinary generation mirrors. This path replaces complete future blocks,
     // so refuse until the user can retain or explicitly remove these edits.
+    const assignedDays = schedule => JSON.stringify(Object.entries(schedule || {})
+        .filter(([,id]) => id != null).sort(([a],[b]) => a.localeCompare(b)));
+    if (future.some(p => p.scheduleEdited ||
+        (p.scheduleBase != null && assignedDays(p.schedule) !== assignedDays(p.scheduleBase))))
+        throw new Error('A future block has a manually edited training schedule. Its saved weekdays must be preserved before refreshing.');
     if (future.some(p => p.edited ||
-        Object.values(p.overrides || {}).some(o => ['sets','reps','rir','rest','tech'].some(field => shellPrescriptionFieldOwner(p,o,field) === 'user')) ||
+        Object.values(p.overrides || {}).some(o => ['sets','reps','rir','rest','tech','role','progressionStyle'].some(field => shellPrescriptionFieldOwner(p,o,field) === 'user')) ||
+        Object.entries(p.progStyle || {}).some(([key,value]) =>
+            value && value !== 'auto' && styleFor(p,key) !== 'auto') ||
         Object.values(p.nextWeekPrescriptions || {}).some(weeks =>
             Object.values(weeks || {}).some(cell => cell?.weekOverride != null))))
         throw new Error('A future block has manual edits. Keep or remove those edits before rebuilding its preview.');

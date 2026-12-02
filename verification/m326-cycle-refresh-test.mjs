@@ -75,6 +75,33 @@ assert.throws(()=>refreshAdaptiveCyclePreviews({...options,saved:saved.map((p,i)
     assert.equal(JSON.stringify(protectedSaved),frozen,'Refused refresh leaves saved edits unchanged');
  }
 
+// Explicit progression and calendar ownership must not be erased by any
+// whole-future-block replacement. Engine mirrors and null rest days are
+// not treated as user edits.
+{
+ const target=saved[1], exId=target.days[0].exercises[0];
+ const key=target.days[0].id+':0';
+ const generatedStyle=target.nextWeekPrescriptions[key][1].progressionStyle;
+ const manualStyle=generatedStyle==='double'?'dynamic':'double';
+ const authoredProgression={...target,progStyle:{...target.progStyle,[exId]:manualStyle},
+     progStyleLifter:{...target.progStyleLifter,[exId]:true}};
+ const explicitSameStyle={...target,progStyle:{...target.progStyle,[exId]:generatedStyle==='auto'?'double':generatedStyle},
+     progStyleLifter:{...target.progStyleLifter,[exId]:true}};
+ const movedSchedule={...target.schedule};
+ const assigned=Object.keys(movedSchedule).filter(k=>movedSchedule[k]!=null);
+ const rest=['0','1','2','3','4','5','6'].find(k=>movedSchedule[k]==null);
+ assert.ok(assigned.length&&rest!==undefined,'Fixture requires a training and rest day');
+ movedSchedule[rest]=movedSchedule[assigned[0]];delete movedSchedule[assigned[0]];
+ for(const [protectedBlock,reason] of [[authoredProgression,/manual edits/],[explicitSameStyle,/manual edits/],
+     [{...target,schedule:movedSchedule},/manually edited training schedule/],
+     [{...target,scheduleEdited:true},/manually edited training schedule/]]){
+    const proposedSaved=[saved[0],protectedBlock,...saved.slice(2)];
+    const frozen=JSON.stringify(proposedSaved);
+    for(const choice of [{preserveSavedSplits:true},{},{fixedSplit:'full_body'}])
+        assert.throws(()=>refreshAdaptiveCyclePreviews({...options,...choice,saved:proposedSaved}),reason);
+    assert.equal(JSON.stringify(proposedSaved),frozen);
+ }
+}
 const flagged=upgradeExistingCycleToAdaptive(cycle,saved,history).cycle;
 const repeated=refreshAdaptiveCyclePreviews({...options,cycle:flagged});
 assert.equal(repeated.blocks.length,2,'Already-upgraded cycles can replace stale previews');

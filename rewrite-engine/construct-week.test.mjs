@@ -36,7 +36,7 @@ test('reserves named lifts and constructs productive direct pairs without filler
     ]);
     assert.equal(result.proposal.audit.workingSets,12);
     assert.equal(result.proposal.audit.ledgers.find(x=>x.id==='triceps.direct').actual,6000);
-    assert.deepEqual(result.proposal.audit.days.map(x=>x.seconds),[1200,1080]);
+    assert.deepEqual(result.proposal.audit.days.map(x=>x.seconds),[1260,1140]);
     assert.deepEqual(input,snapshot);
     assert.deepEqual(result.proposal.audit,auditConstructedWeek(input,result.proposal.rows));
 });

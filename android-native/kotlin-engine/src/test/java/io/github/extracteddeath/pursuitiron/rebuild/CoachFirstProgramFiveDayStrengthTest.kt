@@ -322,48 +322,51 @@ class CoachFirstProgramFiveDayStrengthTest {
         assertEquals("v15",candidate.policy?.revision)
         assertTrue(checkNotNull(candidate.generation?.candidate?.catalogReview
             ?.composedRequest).preferProductiveAccessoryPairs)
-        val draft=CoachFirstProgramDraftConversionDomain.propose(candidate,source.setup,
-            source.catalog,"v15-peak","Reviewed peak",2)
-        if(draft.status==FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT) {
-            val cycle=checkNotNull(draft.cycle)
-            val inputs=checkNotNull(CoachFirstProgramDraftConversionDomain
-                .policyForInitialFullCycleReview(candidate,source.setup))
-            val audit=CustomCycleCoachAuditDomain.review(cycle,source.setup,source.catalog,inputs)
-            assertEquals(audit.issues.toString(),CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW,audit.status)
-            assertEquals(2,audit.weeks.size)
-            assertTrue(audit.weeks[1].workingSets<audit.weeks[0].workingSets)
-            val review=checkNotNull(audit.structuralReview)
-            val weeks=(1..2).map{checkNotNull(CustomTrainingCycleDomain.week(review,it))}
-            for(week in weeks) {
-                val slots=week.days.flatMap{day->day.slots.map{day.weekday to it}}
-                for((id,frequency) in mapOf("barbell_bench" to 2,"back_squat" to 2,
-                    "conventional_deadlift" to 1))
-                    assertEquals(frequency,slots.filter{it.second.exerciseId==id}.map{it.first}.distinct().size)
-                assertTrue(slots.filter{it.second.role==ComposerRole.ACCESSORY}.all{
-                    it.second.sets.count{set->set.type==DraftSetType.WORKING}>=2
-                })
-            }
-            assertTrue(cycle.weekOverrides.values.flatten().all { it.weekInBlock==2 })
-            val replay=BasicProgramProgressionPlanDomain.review(cycle,
-                reviewedCatalog=source.catalog.associateBy{it.exerciseId},
-                experience=checkNotNull(source.setup.reviewed).experience,reviewedAuto=true)
-                as ProgramProgressionPlan.Ready
-            for((blockId,edits) in cycle.weekOverrides) for(edit in edits) {
-                val assignment=replay.assignments.single {
-                    it.key==ProgramProgressionSlotKey(blockId,edit.weekday,edit.slotId)
+        for(length in 2..4) {
+            val draft=CoachFirstProgramDraftConversionDomain.propose(candidate,source.setup,
+                source.catalog,"v15-peak-$length","Reviewed peak",length)
+            if(draft.status==FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT) {
+                val cycle=checkNotNull(draft.cycle)
+                val inputs=checkNotNull(CoachFirstProgramDraftConversionDomain
+                    .policyForInitialFullCycleReview(candidate,source.setup))
+                val audit=CustomCycleCoachAuditDomain.review(cycle,source.setup,source.catalog,inputs)
+                assertEquals(audit.issues.toString(),CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW,audit.status)
+                assertEquals(length,cycle.blocks.single().weeks)
+                assertEquals(length,audit.weeks.size)
+                assertTrue(audit.weeks.zipWithNext().all{(before,after)->after.workingSets<before.workingSets})
+                val review=checkNotNull(audit.structuralReview)
+                val weeks=(1..length).map{checkNotNull(CustomTrainingCycleDomain.week(review,it))}
+                for(week in weeks) {
+                    val slots=week.days.flatMap{day->day.slots.map{day.weekday to it}}
+                    for((id,frequency) in mapOf("barbell_bench" to 2,"back_squat" to 2,
+                        "conventional_deadlift" to 1))
+                        assertEquals(frequency,slots.filter{it.second.exerciseId==id}.map{it.first}.distinct().size)
+                    assertTrue(slots.filter{it.second.role==ComposerRole.ACCESSORY}.all{
+                        it.second.sets.count{set->set.type==DraftSetType.WORKING}>=2
+                    })
                 }
-                assertEquals(ProgramProgressionRoute.AUTHORED_WEEKLY_PERIODIZATION,assignment.route)
-                assertTrue(edit.weekInBlock in assignment.authoredWeekNumbers)
-                assertNull(assignment.basicStrategy)
+                assertTrue(cycle.weekOverrides.values.flatten().all { it.weekInBlock in 2..length })
+                val replay=BasicProgramProgressionPlanDomain.review(cycle,
+                    reviewedCatalog=source.catalog.associateBy{it.exerciseId},
+                    experience=checkNotNull(source.setup.reviewed).experience,reviewedAuto=true)
+                    as ProgramProgressionPlan.Ready
+                for((blockId,edits) in cycle.weekOverrides) for(edit in edits) {
+                    val assignment=replay.assignments.single {
+                        it.key==ProgramProgressionSlotKey(blockId,edit.weekday,edit.slotId)
+                    }
+                    assertEquals(ProgramProgressionRoute.AUTHORED_WEEKLY_PERIODIZATION,assignment.route)
+                    assertTrue(edit.weekInBlock in assignment.authoredWeekNumbers)
+                    assertNull(assignment.basicStrategy)
+                }
+            } else {
+                // No unsafe flat fallback, fabricated taper or approval.
+                assertEquals(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,draft.status)
+                assertTrue(draft.reason,draft.reason.contains("progressive 2–4 week peak"))
+                assertNull(draft.cycle)
             }
-        } else {
-            // No unsafe flat fallback, fabricated taper or approval.
-            assertEquals(FirstProgramDraftStatus.CYCLE_REVIEW_FAILED,draft.status)
-            assertTrue(draft.reason,draft.reason.contains("progressive 2–4 week peak"))
-            assertNull(draft.cycle)
+            assertFalse(draft.mayIssueWorkout)
+            assertFalse(draft.mayApproveProgram)
         }
-        assertFalse(draft.mayIssueWorkout)
-        assertFalse(draft.mayApproveProgram)
         assertEquals(old,CoachFirstProgramStartDomain.review(legacy))
     }
 

@@ -827,64 +827,77 @@ export function alignRefreshCandidateCalendar(source,candidate){
 // block. Reuse the exact generated prescriptions on matching identities,
 // and keep all unmatched/locked slots, groups and issued sessions intact.
 // Audit the resulting hybrid through the same review and staging authority.
+// Construct the constrained candidate directly from the saved plan. Every
+// attempt is independent: no failed review mutates a later candidate.
+function buildCompatiblePrescriptionCandidate(input,preserveDose){
+    const {source,candidate,firstWeek,issuance,legacyExercises}=input;
+    const hybrid={...clone(source),id:candidate.id,engineSourceVersion:candidate.engineSourceVersion,
+        nextEngine:{...clone(source.nextEngine),request:clone(candidate.nextEngine.request)}};
+    let matched=0;
+    const changedFields=[...(preserveDose?[]:['sets']),'reps','rir','rest','progressionStyle','tech','effortProfile'];
+    for(let week=firstWeek;week<=lastWorkWeek(source);week++){
+        const proposed=cellsByIdentity(reviewWeek(candidate,week,legacyExercises));
+        const protectedDays=protectedDayIds(issuance,week);
+        for(const row of cellsByIdentity(reviewWeek(source,week,legacyExercises)).values()){
+            if(protectedDays.has(row.shellDayId))continue;
+            const other=proposed.get(row.key);
+            if(!other||other.legacyId!==row.legacyId||other.role!==row.role)continue;
+            const key=row.shellDayId+':'+row.slot, from=candidate.nextWeekPrescriptions?.[other.shellDayId+':'+other.slot]?.[week],
+                to=hybrid.nextWeekPrescriptions?.[key]?.[week];
+            if(!from||!to)continue;
+            matched++;
+            for(const field of changedFields){
+                const owner=field==='effortProfile'?'rir':field;
+                if(row.userOwnedFields.includes(owner))continue;
+                if(Object.prototype.hasOwnProperty.call(from,field))to[field]=clone(from[field]);
+                else delete to[field];
+            }
+        }
+    }
+    if(!matched)refuse('The generated layout has no compatible prescriptions to optimize without changing protected day structure.');
+    return hybrid;
+}
+
+// The same-phase review can only return a staged, independently audited
+// candidate. Distinguish a programming change from a version-only update;
+// a constrained fallback must not imply programming improvement by itself.
+function compatibleOptimizationOutcome(source,refresh,staged,details){
+    const prescriptionChanged=refresh.weeks.some(week=>week.changes.length>0||!same(week.before,week.after));
+    return {refresh,staged,...details,prescriptionChanged,
+        outcome:prescriptionChanged?'prescription_changed':
+            isRemainingRefreshNoop(source,refresh,staged)?'unchanged':'metadata_only'};
+}
+
 export function reviewCompatibleProgramOptimization(input){
     input={...input,candidate:alignRefreshCandidateCalendar(input.source,input.candidate)};
+    const {source,candidate,firstWeek,issuance}=input;
     try{
         const refresh=reviewRemainingProgramRefresh(input);
         const staged=stageRemainingRefreshRevision(refresh,input);
-        return {refresh,staged,layoutConstrained:false};
+        return compatibleOptimizationOutcome(source,refresh,staged,{layoutConstrained:false});
     }catch(error){
         if(error?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
             !compatibleFallbackConstraints.has(error.refreshConstraint))throw error;
-        const {source,candidate,firstWeek,issuance,legacyExercises}=input;
         assertCompatibleRefreshRequest(source,candidate);
         assertRefreshBoundary(source,firstWeek,input.history,issuance);
         if(candidate.nextEngine?.program?.audit?.result!=='pass'||candidate.nextEngine.program.phase!==source.nextEngine?.program?.phase||totalWeeks(source)!==totalWeeks(candidate))throw error;
-        const hybrid={...clone(source),id:candidate.id,engineSourceVersion:candidate.engineSourceVersion,
-            nextEngine:{...clone(source.nextEngine),request:clone(candidate.nextEngine.request)}};
-        let matched=0;
         // Keep the saved set allocation when the proposed week loses
         // established dose. Other compatible targets still need a full audit.
-        const preserveDose=error.refreshConstraint==='dose_continuity' ||
+        let preserveDose=error.refreshConstraint==='dose_continuity' ||
             (['hypertrophy_accumulation','mixed_accumulation'].includes(source.nextEngine.program.phase) &&
                 source.nextEngine.request.preferences?.volumeApproach!=='minimalist');
-        const changedFields=[...(preserveDose?[]:['sets']),'reps','rir','rest','progressionStyle','tech','effortProfile'];
-        const restoreSets=[];
-        for(let week=firstWeek;week<=lastWorkWeek(source);week++){
-            const proposed=cellsByIdentity(reviewWeek(candidate,week,legacyExercises));
-            for(const row of cellsByIdentity(reviewWeek(source,week,legacyExercises)).values()){
-                if(protectedDayIds(issuance,week).has(row.shellDayId))continue;
-                const other=proposed.get(row.key);
-                if(!other||other.legacyId!==row.legacyId||other.role!==row.role)continue;
-                const key=row.shellDayId+':'+row.slot, from=candidate.nextWeekPrescriptions?.[other.shellDayId+':'+other.slot]?.[week], to=hybrid.nextWeekPrescriptions?.[key]?.[week];
-                if(!from||!to)continue;
-                matched++;
-                for(const field of changedFields){
-                    const owner=field==='effortProfile'?'rir':field;
-                    if(row.userOwnedFields.includes(owner))continue;
-                    if(field==='sets')restoreSets.push({cell:to,sets:to.sets});
-                    if(Object.prototype.hasOwnProperty.call(from,field))to[field]=clone(from[field]);
-                    else delete to[field];
-                }
-            }
-        }
-        if(!matched)refuse('The generated layout has no compatible prescriptions to optimize without changing protected day structure.');
-        let refresh,restoredSavedDose=false;
+        let refresh;
         try{
-            refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
+            refresh=reviewRemainingProgramRefresh({...input,candidate:buildCompatiblePrescriptionCandidate(input,preserveDose)});
         }catch(hybridError){
             if(preserveDose||hybridError?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
                 hybridError.refreshConstraint!=='dose_continuity')throw hybridError;
-            restoredSavedDose=true;
-            for(const {cell,sets} of restoreSets){
-                if(sets===undefined)delete cell.sets;
-                else cell.sets=sets;
-            }
-            refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
+            preserveDose=true;
+            refresh=reviewRemainingProgramRefresh({...input,candidate:buildCompatiblePrescriptionCandidate(input,true)});
         }
         const staged=stageRemainingRefreshRevision(refresh,input);
-        return {refresh,staged,layoutConstrained:true,constraint:error.refreshConstraint,
-            constraintMessage:error.message,retainedSavedDose:preserveDose||restoredSavedDose};
+        return compatibleOptimizationOutcome(source,refresh,staged,{layoutConstrained:true,constraint:error.refreshConstraint,
+            constraintMessage:error.message,retainedSavedDose:preserveDose});
     }
 }
 

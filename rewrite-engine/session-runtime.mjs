@@ -1,4 +1,5 @@
 import {loadHundredths} from './load-inventory.mjs';
+import {validateLivePolicy,reviewLiveAdjustment} from './live-adjustment.mjs';
 
 // Pure runtime state machine. The UI supplies time and event IDs; no wall
 // clock, background interval, storage, or implicit progression side effects.
@@ -20,6 +21,7 @@ export function issueWorkout(input){
         if(!validIdentity(exercise?.identity)||slots.has(exercise.identity.slotId)||
             !['lb','kg'].includes(exercise.unit)||!Array.isArray(exercise.targets)||
             !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
+        if(!validateLivePolicy(exercise.livePolicy,exercise.unit))return refuse('INVALID_LIVE_POLICY');
         slots.add(exercise.identity.slotId);
         let position=0,workingSeen=false;
         for(const [index,t] of exercise.targets.entries()){
@@ -83,7 +85,18 @@ export function reduceWorkout(state,event){
             if(!row||row.status!=='pending'||!validActual(event.target)||
                 event.target.unit!==row.issuedTarget.unit||!int(event.target.restSeconds,0,900))
                 return refuse('INVALID_PENDING_EDIT');
-            row.target={...row.target,...structuredClone(event.target),owner:'manual',kind:row.kind};break;
+            row.target={...row.target,...structuredClone(event.target),owner:'manual',kind:row.kind};
+            delete row.acceptedLiveAdvice;break;
+        case 'accept_live_advice':{
+            if(!row||row.status!=='pending')return refuse('INVALID_ADVICE_TARGET');
+            const reviewed=reviewLiveAdjustment(state,row.identity.slotId);
+            const advice=reviewed.advice;
+            if(!advice||advice.rowId!==row.id||event.adviceId!==advice.id)
+                return refuse('LIVE_ADVICE_STALE_OR_UNAVAILABLE');
+            row.target={...row.target,...advice.to,owner:'manual'};
+            row.acceptedLiveAdvice=structuredClone(advice);
+            break;
+        }
         case 'dismiss_rest':
             if(!next.timer||event.sourceRowId!==next.timer.sourceRowId)return refuse('STALE_REST_SOURCE');
             next.timer=null;break;

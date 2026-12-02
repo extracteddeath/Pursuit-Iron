@@ -886,3 +886,14 @@ transfer, machine sharing or invented provenance. **The remaining 46 IDs
 are still excluded** pending correct calibration for bands, assistance,
 grip tools, plate conventions, unloaded/loaded holds, carries and others.
 No Kotlin-engine web parity or beta readiness is claimed.
+
+
+## Construction-first architecture alignment — December 2, 2026
+
+User explicitly directs that the Kotlin rewrite and web consolidation use the best overall engineering approach. Shared proposed behavioral contract: [cross-platform construction specification at ddc970d](https://github.com/extracteddeath/Pursuit-Iron/blob/ddc970d5e6188437a0abe577efeb0177054068a8/docs/ENGINE_CROSS_PLATFORM_CONSTRUCTION_SPEC.md), #1281 and #557. This does not restart the native architecture or approve web shadow policy.
+
+Kotlin already has the appropriate typed weekly composer: ComposerRequest / CoachWeekComposer / ComposerDraft, exact declared dose and clock, required visits, equipment, day intent, barbell/lower-triceps constraints, explicit productive pair policy, bounded deterministic search with typed conflict/budget/local-search evidence. Retain the existing owners. Before composing, derive reviewed predecessor-aware direct/fractional/regional targets and required strength claims from one versioned policy. Generate whole prospective weeks with exact time and progression; independently audit, then reviewed transaction/issuance. Do not reproduce sequential web repair loops or add a parallel native planner. Preserve archived policy IDs and replay; new physiological policy is opt-in until independently accepted.
+
+Shared language-neutral fixtures must describe normalized intent, actual planned predecessor versus observed history, ownership/issued scope, exact expected semantics and all work weeks. Compare actual dose/coverage/strength exposures/clock/retention/recovery and performance, not identical exercise names at the expense of quality. Maintain independent Kotlin and web executors; no JS runtime. Full onboarding→logging→Finish→history→next workout, persistence, native compile/Compose and real device acceptance remain mandatory.
+
+Exact remote native 8416fd6 rules workflow 46935970402: 1712 tests, 1 failure in AdaptiveCycleOptionReviewDomainTest.futureOptimizationProtectsExplicitProgressionAndSavedCalendarEvenWithBroadPermissions; Compose 46935970424 passed. Failure evidence: explicit BODYWEIGHT_REPS fixture stored rep band but no exact target. Isolated test commits 94ccb44 and ba03c26 supply explicit target 12 within 10–15 band, assert missing-target source remains invalid, use structurally valid duplicated set in ownership rejection. Do not weaken production validation. Tests not executed on corrected revision yet; preserve concurrent native work via expected-head ancestry and verify Kotlin/Compose before any certification. No APK/AAB/submission or release.

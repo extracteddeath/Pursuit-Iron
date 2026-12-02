@@ -14,7 +14,7 @@ const day=id=>({id,maximumSeconds:5400,overheadSeconds:420,maxVisits:8,maxBarbel
 const visit=(dayId,exerciseId,n)=>({id:dayId+':'+exerciseId,dayId,exerciseId,
     requiredSets:n,minimumVisitSets:2,maximumSets:n,
     setupSeconds:90,activeSeconds:35,restSeconds:120});
-const target=(id,min,preferred,max)=>({id,min:min*1000,preferred:preferred*1000,max:max*1000,weight:1});
+const target=(id,min,preferred,max)=>({id,min:Math.round(min*1000),preferred:Math.round(preferred*1000),max:Math.round(max*1000),weight:1});
 const common={catalog,equipment:['barbell','bench','rack','dumbbell','machine','cable'],
     excludedExerciseIds:['conventional_deadlift','barbell_ohp'],allowBodyweight:false};
 // Explicit reviewed inputs for a synthetic athlete using the ACTUAL catalog.
@@ -30,6 +30,10 @@ function week(n,ratio=700){
         visit('legs','back_squat',n),visit('legs','seated_leg_curl',n),
         visit('legs','leg_extension',n)
     ];
+    // Only named strength exposures are required. Accessories are actually
+    // constructed from the policy targets, rather than preselected counts.
+    for(const v of visits)if(!['barbell_bench','incline_db_press','back_squat'].includes(v.exerciseId))
+        v.requiredSets=0;
     // The final three visits are optional but excluded by the exact
     // request constraints. Never use a forbidden movement for coverage.
     for(const [d,e] of [['lower','conventional_deadlift'],['push','barbell_ohp'],['pull','pullup']])
@@ -37,7 +41,8 @@ function week(n,ratio=700){
     return {days:['upper','lower','push','pull','legs'].map(day),visits,
         targets:[target('direct.chest',2*n,2*n,2*n),target('direct.triceps',2*n,2*n,2*n),
             target('fractional.triceps',3*n,3*n,3*n),target('direct.quads',3*n,3*n,3*n),
-            target('direct.hamstrings',2*n,2*n,2*n),target('region.lats',n,1.4*n,2*n),
+            target('direct.hamstrings',2*n,2*n,2*n),target('direct.back',2*n,2*n,2*n),
+            target('direct.biceps',n,n,n),target('direct.calves',n,n,n),target('region.lats',n,1.4*n,2*n),
             target('region.upper_back',n,1.4*n,2*n)],
         minimumWorkingSets:13*n,maximumWorkingSets:13*n,
         minimumPreviousSetRatioPermille:ratio,maximumPreviousSetRatioPermille:null};

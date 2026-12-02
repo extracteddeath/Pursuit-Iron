@@ -256,6 +256,62 @@ class CoachFirstProgramFiveDayStrengthTest {
             savedV7.status)
     }
 
+    @Test fun v15StrengthAuditsEveryExecutableWeekForBothFixedOrders() {
+        val expectedFrequencies=mapOf("barbell_bench" to 2,"back_squat" to 2,
+            "conventional_deadlift" to 1)
+        val expectedLoads=mapOf("barbell_bench" to n("135"),
+            "back_squat" to n("155"),"conventional_deadlift" to n("185"))
+        for(order in FiveDaySplitOrder.entries) {
+            val baseline=input().copy(fiveDayOrder=order)
+            val old=CoachFirstProgramStartDomain.review(baseline)
+            val source=baseline.copy(policyVersion=CoachFirstProgramStartDomain.V15_POLICY_VERSION)
+            val candidate=CoachFirstProgramStartDomain.review(source)
+            assertEquals("$order: ${candidate.issues}",
+                FirstProgramStartStatus.PRESCRIBED_DRAFT_FOR_REVIEW,candidate.status)
+            assertTrue(checkNotNull(candidate.generation?.candidate?.catalogReview
+                ?.composedRequest).preferProductiveAccessoryPairs)
+            val draft=CoachFirstProgramDraftConversionDomain.propose(candidate,source.setup,
+                source.catalog,"v15-strength","Reviewed strength",4)
+            assertEquals("$order: ${draft.reason}",
+                FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT,draft.status)
+            val cycle=checkNotNull(draft.cycle)
+            assertEquals(CustomSplitIdentity.Named(ComposerSplit.ULPPL,order),
+                cycle.blocks.single().split)
+            val inputs=checkNotNull(CoachFirstProgramDraftConversionDomain
+                .policyForInitialFullCycleReview(candidate,source.setup))
+            val audit=CustomCycleCoachAuditDomain.review(cycle,source.setup,source.catalog,inputs)
+            assertEquals("$order: ${audit.issues}",
+                CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW,audit.status)
+            assertEquals(4,audit.weeks.size)
+            val review=checkNotNull(audit.structuralReview)
+            for(number in 1..4) {
+                val week=checkNotNull(CustomTrainingCycleDomain.week(review,number))
+                assertEquals(listOf(0,1,3,4,5),week.days.map{it.weekday})
+                val slots=week.days.flatMap{day->day.slots.map{day.weekday to it}}
+                for((id,frequency) in expectedFrequencies) {
+                    val matching=slots.filter{it.second.exerciseId==id}
+                    assertEquals("$order week $number $id",frequency,
+                        matching.map{it.first}.distinct().size)
+                    assertTrue(matching.all{it.second.pinned})
+                    val sets=matching.flatMap{it.second.sets}
+                        .filter{it.type==DraftSetType.WORKING}
+                    assertTrue(sets.isNotEmpty())
+                    assertTrue("$order week $number $id: $sets",sets.all{
+                        (it.load as? DraftSetLoad.Verified)?.value==expectedLoads.getValue(id)
+                    })
+                }
+                val accessories=slots.filter{it.second.role==ComposerRole.ACCESSORY}
+                assertTrue("$order week $number has no accessory work",accessories.isNotEmpty())
+                val singles=accessories.count{it.second.sets.count{
+                    set->set.type==DraftSetType.WORKING}==1}
+                println("V15 strength $order week $number: ${audit.weeks[number-1].workingSets} working sets; $singles single-set accessory visits of ${accessories.size}")
+            }
+            assertFalse(draft.mayIssueWorkout)
+            assertFalse(draft.mayApproveProgram)
+            assertEquals(old,CoachFirstProgramStartDomain.review(baseline))
+        }
+    }
+
     @Test fun v15PeakReviewUsesRealWeekOverridesOrExplicitlyRefusesUnsafeTaper() {
         val legacy=input(phase=TrainingPhase.PEAK)
         val old=CoachFirstProgramStartDomain.review(legacy)

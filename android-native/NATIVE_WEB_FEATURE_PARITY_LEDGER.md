@@ -4,6 +4,29 @@
 
 **Status vocabulary:** **Implemented/source-tested** = exact behavior is in native source, with explicit tests/CI required before release; **Partial** = some native behavior exists but meaningful web capability is missing; **Open** = not verified in current Kotlin rebuild and must not be advertised as available; **Adapt** = web-specific mechanism not appropriate for native Android, preserve the user value by a native equivalent. No status is a release sign-off without real phone/foldable/TalkBack acceptance.
 
+## Build 1093 deployed reference
+
+Build 1093 (engine 0.65.25) is pinned at web merge
+`574527afe427e4ecc1ef8c88c66677946481e544` (#1276).
+[Hosted verification](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46891473303)
+matched 161 deployed files. The web creation matrix audited 128 routes and
+988 executable work weeks, including compact two-day Upper/Lower. These
+results certify the web reference.
+
+Kotlin whole-cycle Optimize compares each selected unissued training week
+with the corresponding saved executable week. It screens large cuts to
+weekly working sets, meaningful fractional muscle credit, and direct work
+after the existing phase and capacity audit. Review and acceptance both use
+this check. The regression fixture covers a contraction, a same-total
+redistribution away from a trained muscle, and a smaller accepted edit after
+an issued week. These comparison limits apply to Optimize reviews and do
+not change any historical generation policy.
+
+Fresh compact generation, protected split restoration and the Compose
+onboarding-to-Finish and performance gates still require native evidence
+under #1273. Existing first-program and cycle tests cover PPLUL through
+`FiveDaySplitOrder`, with native UI acceptance tracked separately.
+
 ## Build 1091 native cutover — December 1, 2026
 
 **Merged source reference:** Build 1091, engine 0.65.24, web merge

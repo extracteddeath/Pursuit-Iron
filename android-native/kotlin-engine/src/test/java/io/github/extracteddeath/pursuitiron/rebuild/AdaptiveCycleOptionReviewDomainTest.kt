@@ -234,6 +234,52 @@ class AdaptiveCycleOptionReviewDomainTest {
         assertTrue(original.weekOverrides.isEmpty())
     }
 
+    @Test fun optimizationRejectsSamePhaseDoseCutsEvenWhenOrdinaryAuditPasses() {
+        val base=source()
+        val block=base.blocks.single()
+        fun layout(coreSets:Int,pushSets:Int):CustomTrainingBlock =
+            block.copy(days=listOf(0,2,4).map{weekday->
+                val core=day(weekday,coreSets)
+                core.copy(slots=core.slots+CustomExerciseSlot(
+                    "press-"+weekday,"pushup",ComposerRole.SECONDARY,
+                    List(pushSets){working()},pinned=false))
+            })
+        val original=base.copy(blocks=listOf(layout(6,1)))
+        val bounds=policy().selectedBounds.map{it.copy(mrv=n("24"))}
+        val coaching=inputs().copy(
+            policiesByPhase=mapOf(TrainingPhase.HYPERTROPHY to
+                policy().copy(baselineBounds=bounds,selectedBounds=bounds)),
+            continuityPolicy=CustomCoachVolumeContinuityPolicy(
+                n("0.5"),n("0.5"),n("0.5"),n("0.5")))
+        val catalog=StarterExerciseTranche.movements()
+        val athlete=setup()
+        fun audit(candidate:CustomTrainingBlock)=CustomCycleCoachAuditDomain.review(
+            base.copy(blocks=listOf(candidate)),athlete,catalog,coaching)
+        fun review(candidate:CustomTrainingBlock,protectedWeek:Int=0)=
+            ReviewedWholeCycleOptimizationDomain.review(original,listOf(candidate),
+                athlete,catalog,coaching,
+                CustomCycleCoachPermissions(adaptSetCount=true,adaptWeekOverrides=true),
+                protectedWeek,allowRemainingWeeks=true)
+
+        val largeCut=layout(4,1)
+        val redistributed=layout(4,3)
+        val moderate=layout(5,1)
+        for(candidate in listOf(original.blocks.single(),largeCut,redistributed,moderate)) {
+            val ordinary=audit(candidate)
+            assertEquals(ordinary.issues.toString(),
+                CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW,ordinary.status)
+        }
+        assertEquals(21,audit(redistributed).weeks.first().workingSets)
+        assertNull(review(largeCut))
+        assertNull(review(redistributed))
+        assertNull(review(redistributed,protectedWeek=1))
+        val accepted=checkNotNull(review(moderate,protectedWeek=1))
+        assertEquals(original.blocks,accepted.blocks)
+        val after=CustomCycleCoachAuditDomain.review(accepted,athlete,catalog,coaching)
+        assertEquals(listOf(21,18,18),after.weeks.map{it.workingSets})
+        assertTrue(original.weekOverrides.isEmpty())
+    }
+
     @Test fun historicalOverrideSurvivesRemainingWeekOptimization() {
         val base=source()
         val block=base.blocks.single()

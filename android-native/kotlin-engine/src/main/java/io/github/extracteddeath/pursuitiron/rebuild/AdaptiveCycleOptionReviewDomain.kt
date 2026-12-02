@@ -352,6 +352,30 @@ object AdaptiveCycleOptionReviewDomain {
  * historical/prepared/issued week evidence or authorize a native write.
  */
 object ReviewedWholeCycleOptimizationDomain {
+    private val meaningfulMuscleDose = BigDecimal(6)
+
+    // Same-phase Optimize preserves established work. These review floors
+    // are separate from the phase audit and its athlete-specific MEV/MRV.
+    private fun retainsDose(
+        before:CustomCoachWeekMeasurement,
+        after:CustomCoachWeekMeasurement
+    ):Boolean {
+        if(before.blockId!=after.blockId || before.phase!=after.phase ||
+            after.blockPurpose!=CustomBlockPurpose.TRAINING)return false
+        val totalFloor=if(before.phase==TrainingPhase.HYPERTROPHY)85 else 70
+        if(before.workingSets>=16 && after.workingSets*100<before.workingSets*totalFloor)
+            return false
+        val muscleFloor=if(before.phase==TrainingPhase.PEAK)BigDecimal("0.50")
+            else BigDecimal("0.75")
+        return before.totalSetCredits.all{(muscle,dose)->
+            dose<meaningfulMuscleDose ||
+                (after.totalSetCredits[muscle] ?:BigDecimal.ZERO)>=dose.multiply(muscleFloor)
+        } && before.directSets.all{(muscle,dose)->
+            dose<meaningfulMuscleDose ||
+                (after.directSets[muscle] ?:BigDecimal.ZERO)>=dose.multiply(muscleFloor)
+        }
+    }
+
     fun review(
         source:CustomTrainingCycle,
         replacements:List<CustomTrainingBlock>,
@@ -429,8 +453,16 @@ object ReviewedWholeCycleOptimizationDomain {
             CustomCycleEditOrigin.COACH_SUGGESTION,permissions)
         if(transition.status!=CustomCycleTransitionStatus.READY_FOR_ATHLETE_REVIEW)return null
         val audit=CustomCycleCoachAuditDomain.review(candidate,setup,catalog,inputs)
-        return candidate.takeIf{audit.status==CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW &&
-            audit.issues.isEmpty()}
+        if(audit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW ||
+            audit.issues.isNotEmpty())return null
+        val candidateWeeks=audit.weeks.associateBy{it.absoluteWeek}
+        val preserved=originalAudit.weeks.filter{
+            it.blockId in selected && it.absoluteWeek>lastProtectedAbsoluteWeek &&
+                it.blockPurpose==CustomBlockPurpose.TRAINING
+        }.all{prior->
+            candidateWeeks[prior.absoluteWeek]?.let{retainsDose(prior,it)}==true
+        }
+        return candidate.takeIf{preserved}
     }
 }
 

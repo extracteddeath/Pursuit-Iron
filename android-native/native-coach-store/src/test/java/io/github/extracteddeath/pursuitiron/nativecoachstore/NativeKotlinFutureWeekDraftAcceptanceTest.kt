@@ -114,6 +114,36 @@ class NativeKotlinFutureWeekDraftAcceptanceTest {
         assertNotEquals(original,digest(selections=listOf(a,b.copy(readiness=CoachReadiness.LOW))))
     }
 
+    @Test fun wholeCycleVolumeReviewCannotInventLoadsTargetsOrExerciseIdentity() {
+        val old=cycle().blocks.single()
+        val day=old.days.single()
+        val slot=day.slots.single()
+        val set=slot.sets.single()
+        fun replacement(next:CustomExerciseSlot)=old.copy(days=listOf(day.copy(slots=listOf(next))))
+        fun allowed(next:CustomExerciseSlot)=NativeKotlinWholeCycleOptimizationAcceptance.sourceDerivedVolume(
+            old,replacement(next))
+        assertTrue(allowed(slot.copy(sets=listOf(set,set))))
+        assertFalse(allowed(slot.copy(sets=listOf(set,set.copy(reps=RepBand(12,15))))))
+        assertFalse(allowed(slot.copy(sets=listOf(set.copy(targetRir=1)))))
+        assertFalse(allowed(slot.copy(exerciseId="different")))
+        assertFalse(allowed(slot.copy(progressionMethod=SavedProgressionMethod.MANUAL)))
+        assertFalse(allowed(slot.copy(sets=emptyList())))
+        assertFalse(NativeKotlinWholeCycleOptimizationAcceptance.sourceDerivedVolume(
+            old,old.copy(weeks=old.weeks+1)))
+    }
+
+    @Test fun wholeCycleBoundaryUsesOlderRevisionHistoryAndProtectsEveryOutstandingSession() {
+        val owner=NativeKotlinWholeCycleOptimizationAcceptance
+        val finished=NativeCustomInventoryFact("done","cycle1",2,0,true,true)
+        val unrelated=NativeCustomInventoryFact("other","cycle2",10,0,false,false)
+        assertEquals(0,owner.protectedThrough(emptyList(),"cycle1",emptyList()))
+        assertEquals(5,owner.protectedThrough(listOf(finished,unrelated),"cycle1",listOf(5,1)))
+        assertEquals(2,owner.protectedThrough(listOf(finished),"cycle1",emptyList()))
+        assertNull(owner.protectedThrough(listOf(finished.copy(completed=false)),"cycle1",emptyList()))
+        assertNull(owner.protectedThrough(listOf(finished.copy(issued=false,completed=false)),"cycle1",emptyList()))
+        assertNull(owner.protectedThrough(emptyList(),"cycle1",listOf(105)))
+    }
+
     @Test fun preparedOrIssuedWeekAndAnyUnfinishedSessionBlockSaving() {
         val p=NativeFutureWeekProposalInventoryPolicy
         assertFalse(p.blocks(emptyList(),"cycle1",3))

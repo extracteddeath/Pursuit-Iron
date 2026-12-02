@@ -11,7 +11,7 @@ export const uiStyleBudget=Object.freeze({
   // B1094: retired unused phase panel and metrics selectors after moving phase guidance.
   // Combined polish + cycle redesign; measured merged source, no new priority debt.
   // B1096: comparison owner consolidation and concise comments; measured lower cap.
-  cssCharacters:673545,
+  cssCharacters:673507,
   // Monotonic priority debt ceiling: reductions are welcome, additions are not.
   cssPriorityDeclarations:1499,
   // B1091: native Today/Plan/You/Progress surfaces are CSS-owned (-74 inline objects).

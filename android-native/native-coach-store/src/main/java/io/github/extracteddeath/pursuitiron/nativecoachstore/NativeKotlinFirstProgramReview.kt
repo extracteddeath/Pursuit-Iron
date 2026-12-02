@@ -48,7 +48,7 @@ class NativeKotlinFirstProgramReview(
         val replay=CoachFirstProgramStartDomain.review(
             FirstProgramStartRequest(source.setup,source.catalog,seed.startingLoads,
                 seed.bodyweightExercises,seed.phase,seed.extraFocuses,
-                seed.nonSetSeconds,seed.policyVersion,seed.fiveDayOrder))
+                seed.nonSetSeconds,seed.policyVersion,seed.fiveDayOrder,seed.exactPrimaryDays))
         val conversion=CoachFirstProgramDraftConversionDomain.propose(
             replay,source.setup,source.catalog,cycleId,seed.title,seed.blockWeeks,
             includeMyoFinisher=seed.includeMyoFinisher,optionalFinisher=seed.optionalFinisher)

@@ -1,3 +1,5 @@
+import {compileRecoveryBudgets,recoveryCredits} from './recovery-policy.mjs';
+
 // Read-only bridge from the existing exercise catalog data shape. No
 // legacy generation or ranking imports. Day placement, timing and dose
 // bounds must be supplied explicitly by a reviewed policy; this adapter
@@ -59,6 +61,9 @@ export function catalogWeekContract(input){
     if(catalog.size!==input.catalog.length||days.size!==input.days.length||
         new Set(input.visits.map(v=>v.id)).size!==input.visits.length)
         return refused('DUPLICATE_IDENTITY',null);
+    const recovery=compileRecoveryBudgets(input.recoveryBudgets,input.days);
+    if(recovery.status!=='ready')return refused(recovery.reason,recovery.detail);
+    if(recovery.targets.some(t=>input.targets.some(x=>x.id===t.id)))return refused('DUPLICATE_RECOVERY_TARGET',null);
     const excluded=new Set(input.excludedExerciseIds),options=[],omitted=[];
     for(const v of input.visits){
         const ex=catalog.get(v.exerciseId),day=days.get(v.dayId);
@@ -77,17 +82,22 @@ export function catalogWeekContract(input){
             if(amount===null)return refused('INVALID_CATALOG_CREDIT',v.id+':'+t.id);
             if(amount)entries.push([t.id,amount]);
         }
+        const stress=recoveryCredits(ex,day.id,recovery.budgets);
+        if(stress.status!=='ready'){
+            if(v.requiredSets>0)return refused(stress.reason,stress.detail);
+            omitted.push({id:v.id,reason:stress.reason});continue;
+        }
         options.push({id:v.id,exerciseId:ex.id,dayId:day.id,barbell:ex.flags.barbell,
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
             maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,preference:v.preference,setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
-            credits:Object.fromEntries(entries)});
+            credits:{...Object.fromEntries(entries),...stress.credits}});
     }
     if(!options.length)return refused('NO_ELIGIBLE_OPTIONS',null);
     return {status:'ready_for_construction',omitted,contract:{
         days:input.days.map(({id,maximumSeconds,overheadSeconds,maxVisits,maxBarbellVisits})=>
             ({id,maximumSeconds,overheadSeconds,maxVisits,maxBarbellVisits})),
-        targets:input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),
+        targets:[...input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),...recovery.targets],
         options
     }};
 }

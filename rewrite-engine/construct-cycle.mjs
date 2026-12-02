@@ -1,5 +1,6 @@
 import {constructWeek} from './construct-week.mjs';
 import {catalogWeekContract} from './catalog-contract.mjs';
+import {realizePrescriptionRows} from './prescription-policy.mjs';
 
 // Candidate cycle review, not issuance. Each week gets its explicit policy
 // BEFORE construction; no post-projection multiplier or repair pass. A
@@ -90,8 +91,13 @@ export function constructCycle(input){
                 return fail('WEEK_CONTINUITY_BOUND',{...where,sets,predecessor,
                     minimumRatio:policy.minimumPreviousSetRatioPermille,
                     maximumRatio:policy.maximumPreviousSetRatioPermille},completed);
+            const realized=realizePrescriptionRows(policy,block.phase,index+1,block.weeks.length,
+                result.proposal.rows,input.catalog);
+            if(realized.status==='unresolved')
+                return fail('PRESCRIPTION_REALIZATION_REFUSED',{...where,realized},completed);
             completed.push({...where,phase:block.phase,rows:result.proposal.rows,
-                audit:result.proposal.audit,evidence:result.evidence,doseContinuity:continuity});
+                audit:result.proposal.audit,evidence:result.evidence,doseContinuity:continuity,
+                prescriptionStatus:realized.status,sessions:realized.sessions});
             predecessor=sets;
             previousLedger=new Map(result.proposal.audit.ledgers.map(t=>[t.id,t.actual]));
             previousDayOrder=thisOrder;

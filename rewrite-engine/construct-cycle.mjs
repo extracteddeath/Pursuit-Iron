@@ -30,7 +30,7 @@ export function constructCycle(input){
     const completed=[];
     let predecessor=null,previousLedger=null,previousDayOrder=null;
     for(const block of input.blocks){
-        let dayOrder=null;
+        let dayOrder=null,previousVisits=null;
         for(let index=0;index<block.weeks.length;index++){
             const policy=block.weeks[index];
             const where={blockId:block.id,weekInBlock:index+1,absoluteWeek:completed.length+1};
@@ -43,7 +43,7 @@ export function constructCycle(input){
                 (policy.maximumPreviousSetRatioPermille!==null&&
                     policy.maximumPreviousSetRatioPermille<policy.minimumPreviousSetRatioPermille))
                 return fail('INVALID_WEEK_POLICY',where,completed);
-            const thisOrder=JSON.stringify(policy.days.map(d=>d?.id));
+            const thisOrder=JSON.stringify(policy.days.map(d=>[d?.id,d?.intent??null]));
             if(index===0&&previousDayOrder!==null&&thisOrder!==previousDayOrder&&
                 block.allowSplitChangeFromPrevious!==true)
                 return fail('UNAUTHORIZED_BLOCK_SPLIT_CHANGE',where,completed);
@@ -78,7 +78,23 @@ export function constructCycle(input){
                 allowBodyweight:input.allowBodyweight});
             if(adapted.status!=='ready_for_construction')
                 return fail('CATALOG_CONTRACT_REFUSED',{...where,adapted},completed);
-            const result=constructWeek(adapted.contract);
+            const currentOptions=new Map(adapted.contract.options.map(o=>[o.id,o]));
+            const prior=previousVisits??new Map();
+            const identityMatches=o=>{
+                const before=prior.get(o.id);
+                return before&&before.exerciseId===o.exerciseId&&before.dayId===o.dayId;
+            };
+            if(policy.retainPreviousVisits===true){
+                for(const [id,before] of prior){
+                    const after=currentOptions.get(id);
+                    if(!after||!identityMatches(after))
+                        return fail('REQUIRED_ROSTER_UNAVAILABLE',{...where,optionId:id},completed);
+                    after.requiredSets=Math.max(after.requiredSets,after.minimumVisitSets);
+                }
+            }
+            const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
+            const contract={...adapted.contract,options};
+            const result=constructWeek(contract);
             if(result.status!=='constructed_for_review')
                 return fail('WEEK_CONSTRUCTION_REFUSED',{...where,result},completed);
             const sets=result.proposal.audit.workingSets;
@@ -95,12 +111,22 @@ export function constructCycle(input){
                 result.proposal.rows,input.catalog);
             if(realized.status==='unresolved')
                 return fail('PRESCRIPTION_REALIZATION_REFUSED',{...where,realized},completed);
-            completed.push({...where,phase:block.phase,rows:result.proposal.rows,
+            const selected=new Map(result.proposal.rows.map(row=>[row.optionId,currentOptions.get(row.optionId)]));
+            const rosterChanges=previousVisits===null?null:{
+                retained:[...selected.values()].filter(identityMatches).map(o=>o.id),
+                added:[...selected.values()].filter(o=>!identityMatches(o)).map(o=>o.id),
+                removed:[...prior.values()].filter(o=>{
+                    const after=selected.get(o.id);
+                    return !after||after.exerciseId!==o.exerciseId||after.dayId!==o.dayId;
+                }).map(o=>o.id)
+            };
+            completed.push({...where,phase:block.phase,rows:result.proposal.rows,rosterChanges,
                 audit:result.proposal.audit,evidence:result.evidence,doseContinuity:continuity,
                 prescriptionStatus:realized.status,sessions:realized.sessions});
             predecessor=sets;
             previousLedger=new Map(result.proposal.audit.ledgers.map(t=>[t.id,t.actual]));
             previousDayOrder=thisOrder;
+            previousVisits=selected;
         }
     }
     return {status:'cycle_constructed_for_review',proposal:{weeks:completed},

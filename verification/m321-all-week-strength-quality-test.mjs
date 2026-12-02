@@ -63,6 +63,11 @@ assert.equal(strengthEntryMinimumSets(90),47,
     'At 90 working sets the continuity floor must not decrease');
 assert.equal(strengthEntryMinimumSets(112),56,
     'A verified 112-set source may enter a capacity-limited 56-set strength week');
+const longStrength = { schedule: { days: Array.from({length:5},()=>({maxMinutes:90})) },
+    preferences: { volumeApproach:'balanced' } };
+assert.equal(findStrengthVolumeCliff(152,[{week:1,weeklySets:86},{week:2,weeklySets:72}],longStrength)?.week,2);
+assert.equal(findStrengthVolumeCliff(152,[{week:1,weeklySets:86},{week:2,weeklySets:84}],longStrength),null);
+assert.equal(strengthEntryMinimumSets(152,{...longStrength,preferences:{volumeApproach:'minimalist'}}),76);
 assert.equal(findStrengthVolumeCliff(82,[{week:2,weeklySets:48}]),null);
 assert.equal(strengthEntryMinimumSets(15),0,'Small sessions skip aggregate floor');
 for(let n=16;n<=300;n++) assert.ok(strengthEntryMinimumSets(n)>=strengthEntryMinimumSets(n-1),'A larger prior dose cannot lower the review threshold');

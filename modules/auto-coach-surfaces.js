@@ -72,14 +72,15 @@ export function CycleFutureSplitChoices({cycle,current,onRefresh}) {
     const fixedOptions=futureFixedSplitOptions(cycle);
     const stored=cycle.adaptiveUpgrade?.fixedSplit;
     const preferred=[stored,current?.config?.split,cycle.nextEngineCycle?.baseConfig?.split].find(split=>fixedOptions.includes(split));
-    const [choice,setChoice]=useState(()=>cycle.adaptTrainingSplit?"adaptive":preferred??"adaptive");
-    const currentChoice=choice==="adaptive"||fixedOptions.includes(choice)?choice:"adaptive";
+    const [choice,setChoice]=useState("saved");
+    const currentChoice=choice==="adaptive"||fixedOptions.includes(choice)?choice:"saved";
     const featured=preferred??fixedOptions[0];
     const other=fixedOptions.filter(split=>split!==featured);
     const splitChoice=split=>_jsx(UiChoice,{kind:"filter",selected:currentChoice===split,onClick:()=>setChoice(split),children:"Keep "+publicSplitName(split)+" for future blocks"},split);
     return _jsxs("fieldset",{className:"wpb-cycle-split-options wpb-ui-stack",children:[
         _jsx("legend",{children:"Future training splits"}),
-        _jsx("p",{className:"wpb-type-support-muted",children:"Current and completed workouts stay unchanged."}),
+        _jsx("p",{className:"wpb-type-support-muted",children:"Review proposed working sets and exercises before saving a refresh."}),
+        _jsx(UiChoice,{kind:"filter",selected:currentChoice==="saved",onClick:()=>setChoice("saved"),children:"Keep each block’s split"}),
         _jsx(UiChoice,{kind:"filter",selected:currentChoice==="adaptive",onClick:()=>setChoice("adaptive"),children:"Optimize each phase"}),
         featured&&splitChoice(featured),
         !fixedOptions.length&&_jsx("p",{className:"wpb-type-support-muted",children:"Your authored phase schedules do not share one compatible fixed split."}),
@@ -87,7 +88,7 @@ export function CycleFutureSplitChoices({cycle,current,onRefresh}) {
             _jsx(UiSummary,{children:other.includes(currentChoice)?"Other splits · "+publicSplitName(currentChoice)+" selected":"Other compatible splits · "+other.length}),
             _jsx("div",{className:"wpb-ui-stack",children:other.map(splitChoice)})
         ]}),
-        _jsx(UiAction,{variant:"tonal",onClick:()=>onRefresh(currentChoice==="adaptive"?null:currentChoice),children:currentChoice==="adaptive"?(cycle.adaptExercises&&cycle.adaptTrainingSplit?"Refresh future blocks for this gym":"Upgrade future blocks to adaptive"):"Apply fixed split to future previews"})
+        _jsx(UiAction,{variant:"tonal",onClick:()=>onRefresh(currentChoice==="adaptive"?null:currentChoice),children:currentChoice==="saved"?"Refresh future blocks for this gym":currentChoice==="adaptive"?"Review adaptive future blocks":"Review fixed split for future blocks"})
     ]});
 }
 

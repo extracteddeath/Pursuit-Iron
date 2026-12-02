@@ -57,6 +57,9 @@ assert.throws(()=>refreshAdaptiveCyclePreviews({...options,saved:saved.map((p,i)
 const flagged=upgradeExistingCycleToAdaptive(cycle,saved,history).cycle;
 const repeated=refreshAdaptiveCyclePreviews({...options,cycle:flagged});
 assert.equal(repeated.blocks.length,2,'Already-upgraded cycles can replace stale previews');
+const preserved=refreshAdaptiveCyclePreviews({...options,preserveSavedSplits:true});
+assert.deepEqual(preserved.blocks.map(p=>p.config.split),saved.slice(1).map(p=>p.config.split));
+assert.equal(preserved.cycle.adaptTrainingSplit,cycle.adaptTrainingSplit);
 const fixed=refreshAdaptiveCyclePreviews({...options,fixedSplit:'full_body'});
 assert.equal(fixed.cycle.adaptTrainingSplit,false);
 assert.equal(fixed.cycle.nextEngineCycle.adaptTrainingSplit,false);
@@ -133,8 +136,8 @@ const webUi=fs.readFileSync(new URL('../modules/App.js',import.meta.url),'utf8')
 const transport=fs.readFileSync(new URL('../modules/generation-worker.js',import.meta.url),'utf8');
 const splitUi=fs.readFileSync(new URL('../modules/auto-coach-surfaces.js',import.meta.url),'utf8');
 assert.match(splitUi,/Refresh future blocks for this gym/);
-assert.match(splitUi,/Upgrade future blocks to adaptive/);
-assert.match(splitUi,/Apply fixed split to future previews/);
+assert.match(splitUi,/Review adaptive future blocks/);
+assert.match(splitUi,/Review fixed split for future blocks/);
 assert.match(webUi,/onUpgradeAdaptive\(cycle\.id,split\)/,
     'The selected future split and cycle ID reach the existing guarded refresh authority');
 assert.match(transport,/refresh_cycle:\s*refreshAdaptiveCyclePreviews/,

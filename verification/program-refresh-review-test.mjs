@@ -2064,6 +2064,17 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
             assert.ok(phaseDose.slice(1).every((w,i)=>w.sets<=phaseDose[i].sets),'peak must retain its progressive taper');
         optimized.push(staged);
     }
+    const {refreshAdaptiveCyclePreviews}=await import('../modules/next-engine/adaptive-cycle-upgrade.js');
+    const refreshed=refreshAdaptiveCyclePreviews({cycle,saved:[migrated,...future],history,
+        equipment:migrated.config.equipment,legacyExercises:EXERCISES,makeId:ids('sekufit-gym-refresh'),preserveSavedSplits:true});
+    assert.deepEqual(refreshed.blocks.map(p=>[p.id,p.config.split]),future.map(p=>[p.id,p.config.split]));
+    const workingSets=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,day)=>
+        n+day.exercises.reduce((sum,ex)=>sum+ex.sets,0),0);
+    const oldStrength=workingSets(future[0],1);
+    assert.ok(workingSets(refreshed.blocks[0],1)>oldStrength*1.3,'Gym Refresh rebuilds the contracted strength forecast');
+    assertForecastPredecessorContinuity(migrated,refreshed.blocks[0],EXERCISES);
+    assertForecastPredecessorContinuity(refreshed.blocks[0],refreshed.blocks[1],EXERCISES);
+    assert.equal(JSON.stringify(context),before,'Reviewing the gym refresh leaves the input cycle and data intact');
     const {withProgramRevision}=await import('../modules/program-review.js');
     const {legacyMigrationRevisionFor}=await import('../modules/next-engine/program-refresh-review.js');
     // Actually retain the reoptimized first block rather than restart the

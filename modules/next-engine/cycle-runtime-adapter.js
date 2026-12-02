@@ -746,7 +746,7 @@ function finalizeStrengthContinuity(previous, program, legacyExercises, priorSna
     const previousSets = before.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
     const repaired = preserveStrengthWeekContinuity(previous, program, legacyExercises, before);
     const actual = describeRealizedCycleQuality(repaired, legacyExercises);
-    const cliff = findStrengthVolumeCliff(previousSets, actual.weeks);
+    const cliff = findStrengthVolumeCliff(previousSets, actual.weeks, normalizeRequest(repaired.nextEngine.request));
     if (cliff) throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
         `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`);
     return repaired;
@@ -792,9 +792,10 @@ export function summarizeStrengthWorkWeeks(weeks) {
 }
 // Preserve the same transition safety floor throughout strength accumulation,
 // not only at entry. This does not apply to deliberate peak/recovery tapers.
-export function findStrengthVolumeCliff(previousSets, weeks) {
-    return strengthEntryMinimumSets(previousSets)>0 && Array.isArray(weeks)
-        ? weeks.find(week => week.weeklySets < strengthEntryMinimumSets(previousSets)) ?? null
+export function findStrengthVolumeCliff(previousSets, weeks, request = null) {
+    const floor = strengthEntryMinimumSets(previousSets, request);
+    return floor>0 && Array.isArray(weeks)
+        ? weeks.find(week => week.weeklySets < floor) ?? null
         : null;
 }
 export function scoreRealizedStrengthFinalist(candidate, previousShell, config, legacyExercises = [], priorSnapshot = null) {
@@ -826,11 +827,11 @@ export function scoreRealizedStrengthFinalist(candidate, previousShell, config, 
     // M322: an apparent safe entry week is not sufficient when subsequent
     // strength weeks silently halve executable work. Apply the same continuity
     // floor to every saved work week; recovery/peak phases are not scored here.
-    const cliff = findStrengthVolumeCliff(previousSets, realized.weeks);
+    const normalized = normalizeRequest(request);
+    const cliff = findStrengthVolumeCliff(previousSets, realized.weeks, normalized);
     if (cliff)
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
             `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`);
-    const normalized = normalizeRequest(request);
     const carryovers = realized.weeks.map(week=>({week:week.week,...scoreRegionalCarryover(preceding.regions, week.regionalSets,
         normalized.goal.musclePriorities, createMusclePrescriptions(normalized, next.phase))}));
     const carryover = carryovers.reduce((a,b)=>b.percent<a.percent?b:a);
@@ -1378,7 +1379,7 @@ export function assertForecastPredecessorContinuity(previous,forecast,legacyExer
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged peak week '+week+' loses useful exercise coverage on an established longer session.');
         if(phase==='strength_accumulation'&&priorPhase==='hypertrophy_accumulation'&&
             request.preferences.volumeApproach!=='minimalist'&&
-            (volumes.at(-1)<strengthEntryMinimumSets(priorSets)||forecastStrengthCoverageDeficit(prior,view.sessions,request)>0))
+            (volumes.at(-1)<strengthEntryMinimumSets(priorSets,request)||forecastStrengthCoverageDeficit(prior,view.sessions,request)>0))
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged strength week '+week+' loses too much preceding productive dose or exercise coverage.');
     }
     if(phase==='peak'&&['strength_accumulation','intensification'].includes(priorPhase)&&weeks>=2&&
@@ -1673,7 +1674,7 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
     if(!changes.length)return candidate;
     return {...current,nextEngine:{...current.nextEngine,executablePeakAccessoryConsolidation:changes}};
 }
-export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId,retainedExerciseKeys=[]}){
+export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId,retainedExerciseKeys=[],equipment=null}){
     const phase=source?.nextEngine?.program?.phase;
     if(!source?.cycleId||source.nextEngine?.cycleTemplate?.preview!==true||
         previous?.cycleId!==source.cycleId||previous.cycleIndex!==source.cycleIndex-1||
@@ -1683,12 +1684,14 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     const snapshot=captureShellVolumeSnapshot(previous,Math.max(1,Number(previous.config?.weeks??previous.weeks)||1),legacyExercises);
     if(!prior||!snapshot||snapshot.missing)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The preceding phase has incomplete executable prescriptions.');
-    const config=source.config,requested=clone(effectiveRefreshRequest(source));
+    const config=equipment ? {...source.config,equipment} : source.config,requested=clone(effectiveRefreshRequest(source));
     const savedSplit=source.nextEngine.program.split?.family;
     if(!SUPPORTED_SPLIT_FAMILIES.includes(savedSplit))
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The saved forecast training split cannot be verified.');
     const authored=shellConfigToNextRequest(config,banned,legacyExercises,seed??source.seed);
-    const request={...requested,seed:seed??source.seed,preferences:{...requested.preferences,
+    const request={...requested,seed:seed??source.seed,
+        ...(equipment ? {equipment:{...requested.equipment,available:authored.equipment.available}} : {}),
+        preferences:{...requested.preferences,
         lockedSplit:savedSplit,preferredSplit:savedSplit,
         avoidedExercises:[...new Set([...(requested.preferences?.avoidedExercises??[]),...(authored.preferences?.avoidedExercises??[])])],
         preferredExercises:[...new Set([...(requested.preferences?.preferredExercises??[]),...snapshot.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))])]},
@@ -1783,11 +1786,20 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
         sourceSnapshot.sessions.flatMap(day => day.exercises.map(ex => ex.exerciseId))
     )].filter(id => exerciseMap.has(id) &&
         !(request.preferences?.avoidedExercises ?? []).includes(id)) : [];
-    const sourcedRequest = priorPreferred.length ? {
+    let sourcedRequest = priorPreferred.length ? {
         ...request, preferences: { ...request.preferences, preferredExercises: [
             ...new Set([...(request.preferences?.preferredExercises ?? []), ...priorPreferred])
         ] }
     } : request;
+    const priorSets = sourceContinuity ? totalSets({sessions:sourceSnapshot.sessions}) : 0;
+    if (strengthEntryMinimumSets(priorSets,normalizeRequest(sourcedRequest))>strengthEntryMinimumSets(priorSets)) {
+        // Consider one additional exercise per session inside the original
+        // time ceiling. The capacity generator and complete audits still
+        // decide which layout is feasible.
+        sourcedRequest = { ...sourcedRequest, schedule:{...sourcedRequest.schedule,
+            days:sourcedRequest.schedule.days.map(day=>day.targetExercises
+                ? {...day,targetExercises:day.targetExercises+1} : day) } };
+    }
     const generationOptions={
         phase: spec.phase, blockWeeks: spec.weeks,
         progressionStyle: sourcedRequest.preferences?.progressionStyle,
@@ -1797,8 +1809,9 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
     // Retain useful source accessories on their corresponding days rather
     // than repeatedly generating the same narrow strength skeleton. Each
     // candidate must satisfy the full audit, equipment and recovery rules.
-    if(priorProgram&&attempt.result.program.audit?.result==='pass'){
-        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,priorProgram,sourceSnapshot,sourceDays,strictForecast);
+    const coveragePrior = priorProgram ?? (sourceSnapshot?.sessions.some(day=>day.intent) ? sourceSnapshot : null);
+    if(coveragePrior&&attempt.result.program.audit?.result==='pass'){
+        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,coveragePrior,sourceSnapshot,sourceDays,strictForecast);
         attempt={...attempt,result:{...attempt.result,program:repaired}};
     }
     checkRequestedPractice(attempt.result.program, spec, attempt.request);

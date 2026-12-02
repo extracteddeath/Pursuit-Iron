@@ -42,7 +42,7 @@ export function cycleRoadmapForReview(cycle, saved) {
         hasPendingPreferences: auto && !!snap.pendingPreferences };
 }
 
-function reviewWeek(program, week, legacyExercises) {
+export function reviewWeek(program, week, legacyExercises) {
     const max = Number(program?.config?.weeks ?? program?.weeks) + (program?.config?.deload ? 1 : 0);
     if (!Number.isInteger(week) || week < 1 || week > max)
         refuse('Choose an existing training week to compare.');
@@ -894,18 +894,27 @@ function optimizationVolumeContinuityReason(before,after,minimumFraction,regiona
     return '';
 }
 
-export function forecastOptimizationContinuityReason(phase,before,after){
+export function forecastOptimizationContinuityReason(phase,before,after,{matchTrainingDays=true,checkRegions=true}={}){
     if(!['strength_accumulation','intensification','peak'].includes(phase))return '';
-    for(const session of before.sessions){
+    for(const session of matchTrainingDays?before.sessions:[]){
         const next=after.sessions.find(d=>d.day===session.day);
         if(!next)return 'The proposed forecast loses a saved training day.';
         if(session.exercises.length>=4&&next.exercises.length<Math.ceil(session.exercises.length/2))
             return 'The proposed forecast excessively contracts established exercise coverage on '+session.label+'.';
     }
-    // Intensification and peak can redistribute accessory dose as lift
-    // specificity increases. Preserve meaningful coverage and allow the
-    // separate predecessor-aware taper checks to govern weekly totals.
-    return optimizationVolumeContinuityReason(before,after,.7,phase==='strength_accumulation'?.75:.5);
+    const exercises = week => week.sessions.reduce((sum, day) => sum + day.exercises.length, 0);
+    if(exercises(after)<Math.ceil(exercises(before)*.65))
+        return 'The proposed forecast excessively contracts established weekly exercise coverage.';
+    const volumeReason = optimizationVolumeContinuityReason(before,after,.7,checkRegions ? (phase==='strength_accumulation'?.75:.5) : 0);
+    if (volumeReason) return volumeReason;
+    if (phase === 'strength_accumulation') {
+        const accessorySingles = week => week.sessions.flatMap(day => day.exercises)
+            .filter(ex => ex.sets === 1 && !['primary_strength','secondary_strength','strength_support'].includes(ex.role)).length;
+        const beforeSingles = accessorySingles(before), afterSingles = accessorySingles(after);
+        if (afterSingles > beforeSingles + 2 && afterSingles > exercises(after)/3)
+            return 'The proposed strength forecast adds too many one-set accessory entries.';
+    }
+    return '';
 }
 
 export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,

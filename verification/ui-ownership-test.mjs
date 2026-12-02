@@ -816,8 +816,8 @@ assert.equal(b956Classes.length,45,"Shared CSS owner count regressed"); // M3 ty
 for(const cls of b956Classes)assert.ok(css.includes("."+cls+","),"Missing B956 CSS owner "+cls);
 const b956Program=app.split("function ProgramView(")[1].split(String.fromCharCode(10)+"function ")[0];
 const b956Workout=app.split("function WorkoutSession(")[1].split(String.fromCharCode(10)+"function ")[0];
-// B1037: Day focus moved from a utility-styled row to the shared UiSegmented.
-assert.equal((b956Program.match(/className: "wpb-s956-/g)||[]).length,40,"Program CSS ownership regression");
+// Dedicated phase guidance now lives on Plan.
+assert.equal((b956Program.match(/className: "wpb-s956-/g)||[]).length,37,"Program CSS ownership regression");
 // B1056: the Coach body owns its own grid instead of three utility classes.
 assert.equal((b956Workout.match(/className: "wpb-s956-/g)||[]).length,56,"Workout CSS ownership regression");
 // B957/B960: keep these shared classes and all migrated destinations; B960 adds reuse without removing B957 ownership.
@@ -846,7 +846,7 @@ assert.equal((app.split("function ChangelogSheet(")[1].split(String.fromCharCode
 const b958Names=["PlanView","NextWorkoutView","Home","SettingsView","ProgressDetail","CompareView","StrengthComparisonCard","RecoveryTrendCard","MuscleRecoveryCard","ProfileMiniForm","ConvertProgramToCycleSheet","VolumeCard","AddSheet","SwapSheet"];
 // B1030: PlanView dropped the phase archive and Up next card (11 → 9 utilities).
 // B1091: PlanView 9 -> 4: the native session cards own their layout in CSS rather than s95x utilities.
-const b958Counts=[4,6,2,2,1,1,8,7,3,4,5,3,9,13];
+const b958Counts=[1,6,2,2,1,1,8,7,3,4,5,3,9,13];
 for(let i=0;i<b958Names.length;i++){
   const name=b958Names[i], source=name==="VolumeCard"?programVolume:app;
   const actual=name==="VolumeCard"?"ProgramVolumeCard":name;

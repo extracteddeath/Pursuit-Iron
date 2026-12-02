@@ -6692,13 +6692,23 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-plan .wpb-plan-block-nav .wpb-plan-block-title{margin:0;font-size:1rem;line-height:1.375rem;font-weight:650;}
 #root .wpb .wpb-plan .wpb-plan-block-sub{font-size:0.8125rem;line-height:1.125rem;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-plan .wpb-plan-block-nav .wpb-plan-block-choices{display:flex;flex-wrap:wrap;row-gap:12px;gap:4px;margin:0;padding:0;overflow:visible;}
-#root .wpb .wpb-plan .wpb-plan-block-choice{flex:1 1 6em;min-width:0;min-height:44px;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px;margin:0;padding:6px 0 0;border:0;background:none;color:var(--wpb-theme-muted);font:inherit;text-align:left;cursor:pointer;}
-#root .wpb .wpb-plan .wpb-plan-block-bar{display:block;height:8px;border-radius:999px;background:color-mix(in srgb,var(--wpb-theme-text) 12%,transparent);}
-#root .wpb .wpb-plan .wpb-plan-block-choice[data-state="done"] .wpb-plan-block-bar{background:color-mix(in srgb,var(--wpb-theme-accent) 55%,transparent);}
-#root .wpb .wpb-plan .wpb-plan-block-choice[data-state="current"] .wpb-plan-block-bar{background:var(--wpb-theme-accent);}
+#root .wpb .wpb-plan .wpb-plan-block-choice{flex:1 1 6em;min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;margin:0;padding:8px;border:1px solid var(--wpb-theme-border);border-radius:12px;background:var(--wpb-theme-bg2);color:var(--wpb-theme-muted);font:inherit;text-align:left;cursor:pointer;}
+#root .wpb .wpb-plan .wpb-plan-block-choice[aria-pressed="true"]{background:var(--wpb-theme-accent-dim);border-color:var(--wpb-theme-accent);}
 #root .wpb .wpb-plan .wpb-plan-block-label{overflow-wrap:anywhere;font-size:0.8125rem;font-weight:600;}
 #root .wpb .wpb-plan .wpb-plan-block-choice[aria-pressed="true"] .wpb-plan-block-label{color:var(--wpb-theme-accent-ink);font-weight:800;}
 #root .wpb .wpb-plan .wpb-plan-block-choice:focus-visible{outline:2px solid var(--wpb-theme-accent);outline-offset:2px;border-radius:8px;}
+.wpb-plan-phase-guidance{display:flex;align-items:flex-start;gap:10px;margin:0 0 12px;padding:12px 14px;}
+.wpb-plan-phase-guidance svg{flex:none;margin-top:2px;}
+.wpb-plan-phase-guidance p{margin:4px 0 0;line-height:1.45;color:var(--wpb-theme-muted);}
+.wpb-cycle-compare-action{margin-top:8px;}
+.wpb-cycle-comparison{margin-top:8px;}
+.wpb-cycle-comparison-scroll{overflow:auto;max-block-size:26rem;}
+.wpb-cycle-comparison table{width:100%;border-collapse:collapse;text-align:left;font-size:.875rem;}
+.wpb-cycle-comparison thead{position:sticky;top:0;background:var(--pi-color-card);}
+.wpb-cycle-comparison th,.wpb-cycle-comparison td{padding:8px;border-bottom:1px solid var(--wpb-theme-border);overflow-wrap:anywhere;}
+.wpb-cycle-comparison th small{display:block;color:var(--wpb-theme-muted);font-weight:400;}
+.wpb-cycle-comparison td{font-variant-numeric:tabular-nums;}
+.wpb-cycle-refresh-review-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px;}
 #root .wpb .wpb-plan .wpb-plan-week-picker .wpb-plan-week-chip{min-width:60px;min-height:56px;padding:6px 12px;border-radius:20px;justify-content:center;align-items:center;text-align:center;}
 #root .wpb .wpb-plan .wpb-plan-week-card{margin:0 0 16px;padding:0;border:0;background:none;scroll-margin-top:64px;}
 #root .wpb .wpb-plan .wpb-plan-week-head{display:flex;align-items:center;gap:12px;padding:4px 4px 12px;}
@@ -7526,8 +7536,8 @@ background:var(--pi-color-card)!important;
 /* B908 / UI polish pass 03 — Cycle reading order and contained motion.
    Cohesion 14: one presentation owner for Cycle list/detail, rows and previews.
    Canonical cycle projections and callbacks remain in their existing components. */
-#root .wpb-cycle-header{display:flex;align-items:center;gap:8px;padding:12px;min-width:0;flex-wrap:wrap}
-#root .wpb-cycle-heading{flex:1;min-width:min(7rem,100%);margin:0;font-size:1.25rem;line-height:1.25;overflow-wrap:anywhere;text-wrap:balance}
+#root .wpb-cycle-header{display:flex;flex:0 0 auto;align-items:center;gap:8px;padding:12px;min-width:0;flex-wrap:wrap}
+#root .wpb-cycle-heading{flex:1;min-width:0;margin:0;font-size:1.25rem;line-height:1.4;overflow-wrap:anywhere}
 #root .wpb-cycle-header>.wpb-ui-action{font-size:.875rem;white-space:normal}
 #root .wpb-cycle-title-icon{display:grid;place-items:center;width:44px;height:44px;flex-shrink:0;border-radius:16px;background:var(--wpb-theme-accent-dim)}
 #root .wpb-cycle-scroll{flex:1;overflow-y:auto;min-width:0;padding:8px 16px 28px}

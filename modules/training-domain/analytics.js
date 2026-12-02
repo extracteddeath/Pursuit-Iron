@@ -1602,11 +1602,15 @@ function weeklyVolume(program, weekIndex) {
 
 const fmtSets = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
 
-function weekIntent(program, weekIndex) {
+function weekIntent(program, weekIndex, savedBlockPhase = null) {
     if (!program?.days?.length)
         return null;
     const weeks = weeksOf(program);
     const isDeload = !!program.config?.deload && weekIndex > weeks;
+    if (!isDeload && SUPPORTED_PHASES.includes(program.nextEngine?.program?.phase ?? savedBlockPhase)) {
+        const phase = phaseFor(program, weekIndex, savedBlockPhase);
+        return { label: phase.label, detail: phase.why, deload: false };
+    }
     const p = blockPhase(program, Math.min(weekIndex, weeks), 0.5);
     /* Sample the program's actual roster: the day's primary compound and, if it has one, an isolation.
        Both come back through the same calls the session screen makes. */
@@ -1641,12 +1645,6 @@ function weekIntent(program, weekIndex) {
     const primRir = String(primCell.rir);
     const isoRir = isoCell ? String(isoCell.rir) : null;
     const primRange = String(primCell.range || "").split("-");
-    const savedPhase = program.nextEngine?.program?.phase;
-    if (!isDeload && SUPPORTED_PHASES.includes(savedPhase)) {
-        const detail = `${primary.name}: ${primCell.sets} sets of ${primCell.reps} at ${primRir} RIR`
-            + (isoEx ? ` · ${isoEx.name}: ${isoCell.sets} sets of ${isoCell.reps} at ${isoRir} RIR` : '');
-        return { label: phaseLabel(savedPhase), detail, deload: false };
-    }
     /* The intensity technique is asked for, not assumed — `lastSetTech` owns when it appears, and it
        declines for strength work, for blocks under three weeks, and in the intro and deload weeks. */
     const focusSet = new Set(program.config?.focusList || []);
@@ -2474,19 +2472,29 @@ const PHASES = {
     deload: { label: "Deload", tagline: "Recover & adapt", why: "Volume and load drop so your body catches up to the training — you return fresher and stronger.", color: "#5DB4D4" }
 };
 
-function phaseFor(program, weekIndex) {
+const PHASE_GUIDANCE = {
+    foundation: ["Practice the lifts", "Build repeatable technique and a training rhythm. Leave the prescribed reps in reserve as you establish starting loads."],
+    hypertrophy_accumulation: ["Build muscle", "Accumulate challenging sets to build muscle. Use the full rep range and leave the prescribed reps in reserve as you add reps or load."],
+    mixed_accumulation: ["Build strength and muscle", "Practice your priority lifts while accumulating muscle-building work. Give heavy sets their full rest and progress accessories within their rep ranges."],
+    strength_accumulation: ["Build strength", "Use lower-rep work to get stronger at your priority lifts. Take the prescribed rest and keep accessory work to support those lifts and maintain muscle."],
+    intensification: ["Practice heavier lifts", "Practice heavier, more specific work on the priority lifts. Keep reps clean and use the prescribed effort so the next heavy session stays productive."],
+    peak: ["Reduce fatigue for heavy lifts", "Working sets taper so you can express strength with less fatigue. Keep heavy practice within the prescribed effort and take the full rest."],
+    maintenance: ["Maintain strength and muscle", "Keep the lifts familiar and retain muscle with fewer hard sets. Match the prescribed effort and prioritize consistent training."],
+    recovery: ["Recover from hard training", "Use the easier loads and effort targets to reduce fatigue. Finish sessions with more reps in reserve than during hard training."]
+};
+
+function phaseFor(program, weekIndex, savedBlockPhase = null) {
     const weeks = weeksOf(program);
     if (program.config?.deload && weekIndex > weeks)
         return PHASES.deload;
-    const phase = program.nextEngine?.program?.phase;
+    const phase = program.nextEngine?.program?.phase ?? savedBlockPhase;
     if (SUPPORTED_PHASES.includes(phase)) {
         const kind = phase === 'recovery' ? 'deload' : phase === 'peak' ? 'peak'
             : ['strength_accumulation', 'intensification'].includes(phase) ? 'intensification' : 'accumulation';
-        return { ...PHASES[kind], phase, kind, label: phaseLabel(phase),
-            tagline: 'Follow the phase targets',
-            why: 'Use the prescribed sets, reps and effort for this training phase. Its final week does not automatically become a different phase.' };
+        const [tagline, why] = PHASE_GUIDANCE[phase];
+        return { ...PHASES[kind], phase, kind, label: phaseLabel(phase), tagline, why };
     }
-    const p = blockPhase(program, weekIndex, 1); // honors cycle-block phaseWindow
+    const p = blockPhase(program, weekIndex, 1);
     if (p >= 0.8)
         return PHASES.peak;
     if (p >= 0.4)

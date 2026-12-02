@@ -233,6 +233,16 @@ object AdaptiveCycleOptionReviewDomain {
             request.athleteSetup,request.catalog).map {it.availability}
         val assessed=request.alternatives.map {option ->
             val prospective=request.prospectiveByOptionId[option.optionId]
+            val retainedContext=request.sourceProspectiveByBlockId[request.targetBlockId]
+            val effectiveContext=prospective ?:retainedContext
+            val approvedPolicy=retainedContext?.policy ?:request.coaching.policiesByPhase[sourceBlock.phase]
+            val candidatePolicy=effectiveContext?.policy ?:request.coaching.policiesByPhase[sourceBlock.phase]
+            // A schedule or dosage review is not permission to remove a
+            // named strength preference or downgrade exact days to minima.
+            // Preference changes need their own explicit reviewed workflow.
+            val strengthPreferenceConflict=approvedPolicy?.hasExactStrengthTargets==true &&
+                (candidatePolicy?.hasExactStrengthTargets!=true ||
+                    candidatePolicy.primaryLiftMinimumDays!=approvedPolicy.primaryLiftMinimumDays)
             val change=CustomCycleTransitionDomain.review(
                 source,option.proposedCycle,available,
                 CustomCycleEditOrigin.COACH_SUGGESTION,request.permissions)
@@ -241,8 +251,8 @@ object AdaptiveCycleOptionReviewDomain {
             val audit=CustomCycleCoachAuditDomain.review(
                 option.proposedCycle,request.athleteSetup,
                 request.catalog,request.coaching,
-                if(prospective==null)emptyMap()
-                else mapOf(request.targetBlockId to prospective))
+                if(effectiveContext==null)emptyMap()
+                else mapOf(request.targetBlockId to effectiveContext))
             val block=option.proposedCycle.blocks.singleOrNull {
                 it.blockId==request.targetBlockId
             }
@@ -255,6 +265,7 @@ object AdaptiveCycleOptionReviewDomain {
                     CustomCycleTransitionStatus.STALE_REVISION) ||
                     audit.status==CustomCoachAuditStatus.INVALID_SOURCE ->
                     AdaptiveCycleOptionStatus.INVALID_CYCLE
+                strengthPreferenceConflict ->AdaptiveCycleOptionStatus.PERMISSION_REQUIRED
                 audit.status==CustomCoachAuditStatus.COACHING_POLICY_REQUIRED ->
                     AdaptiveCycleOptionStatus.COACH_POLICY_REQUIRED
                 audit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW ->
@@ -270,7 +281,7 @@ object AdaptiveCycleOptionReviewDomain {
             val eligible=status==AdaptiveCycleOptionStatus.READY_FOR_REVIEW ||
                 status==AdaptiveCycleOptionStatus.UNCHANGED ||
                 status==AdaptiveCycleOptionStatus.PROSPECTIVE_REVIEW_REQUIRED
-            val policy=prospective?.policy ?:
+            val policy=effectiveContext?.policy ?:
                 block?.let {request.coaching.policiesByPhase[it.phase]}
             val quality=if(eligible && policy!=null)
                 score(source,option.proposedCycle,request.targetBlockId,
@@ -283,8 +294,10 @@ object AdaptiveCycleOptionReviewDomain {
                 AdaptiveCycleOptionStatus.PROSPECTIVE_REVIEW_REQUIRED ->
                     "Audited future schedule, but changing the approved split or training days still requires explicit athlete acceptance."
                 AdaptiveCycleOptionStatus.PERMISSION_REQUIRED ->
-                    "Missing adaptive permissions: "+
-                    change.blockedKinds.joinToString(",") {it.name}
+                    if(strengthPreferenceConflict)
+                        "The candidate changes reviewed exact strength priorities. Review and confirm those preferences separately before adapting the block."
+                    else "Missing adaptive permissions: "+
+                        change.blockedKinds.joinToString(",") {it.name}
                 AdaptiveCycleOptionStatus.INVALID_CYCLE ->
                     if(repairScopeInvalid)
                         "A continuity repair may only modify the target block and its own overrides, never another block, phase, or cycle identity."

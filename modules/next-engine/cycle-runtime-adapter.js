@@ -1860,6 +1860,10 @@ function materializeForecastCandidate(context,next,effectiveRequest,allocateId) 
 // only the selected, already-audited prescription receives a persistent ID.
 function selectStrengthForecast(context) {
     const {previous,prior,snapshot,request,config,spec,savedSplit,legacyExercises}=context;
+    // Transaction-local only: equivalent post-repair programs with the
+    // same effective request have exactly the same executable authority.
+    // Include the entire program/request, not a lossy roster fingerprint.
+    const realizedByInput=new Map();
     return selectForecastCandidates(context,[
         () => {
             const attempt=authoredStrengthCapacityAttempt(request,config,spec,snapshot,previous.days,prior,true);
@@ -1881,6 +1885,8 @@ function selectStrengthForecast(context) {
         // coverage repair before all lawful realized options can be ranked.
         next=repairProductivePhaseCoverage(next,effectiveRequest,spec.weeks,prior,snapshot);
         checkRequestedPractice(next,spec,effectiveRequest);
+        const key=JSON.stringify([next,effectiveRequest]);
+        if(realizedByInput.has(key))return realizedByInput.get(key);
         const candidate=materializeForecastCandidate(context,next,effectiveRequest,()=>`forecast-evaluation-${index}`);
         const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises,snapshot);
         for(const actual of reviewed.views){
@@ -1890,8 +1896,10 @@ function selectStrengthForecast(context) {
             checkRequestedPractice({sessions:actual.sessions},spec,reviewed.request);
         }
         const quality=cycleProgramScore(next,effectiveRequest,spec.phase,prior,savedSplit);
-        return {candidate,realized:scoreFinalizedStrengthCandidate(candidate,previous,config,legacyExercises,reviewed.prior,quality,reviewed.views),
+        const evaluated={candidate,realized:scoreFinalizedStrengthCandidate(candidate,previous,config,legacyExercises,reviewed.prior,quality,reviewed.views),
             reviewedViews:reviewed.views};
+        realizedByInput.set(key,evaluated);
+        return evaluated;
     });
 }
 

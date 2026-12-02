@@ -422,7 +422,7 @@ export function reviewConvertedStrengthExerciseCoverage(sourceSnapshot, generate
     }
     return null;
 }
-function protectStrengthEntry(previous, next, spec, request, priorSnapshot=null) {
+function protectStrengthEntry(previous, next, spec, request, priorSnapshot=null, compareRetarget=true) {
     if (previous?.phase !== 'hypertrophy_accumulation' || spec.phase !== 'strength_accumulation')
         return next;
     // Base metadata can differ from the last executable accumulation week.
@@ -439,13 +439,13 @@ function protectStrengthEntry(previous, next, spec, request, priorSnapshot=null)
         const source=evidence??{sessions:previous.sessions,muscleLedger:deriveMuscleLedger(events),
             regions:publicMevLedger(previous.sessions,createExerciseMap(normalized.customExercises))};
         const restored=repairAuthoredStrengthCoverage(next,normalized,spec,previous,source,[],true);
-        if(restored.audit.result==='pass'&&totalSets(restored)>=floor&&
+        if(restored.audit.result==='pass'&&(!compareRetarget||totalSets(restored)>=floor)&&
             !unexplainedStrengthExerciseCollapse(previous,restored,spec,normalized))
             return restored;
         // Prefer a source-preserving, fully-audited retarget when athlete
         // constraints can fit it. Do not silently force eight lifts in a
         // shorter or heavier session: when this fails, give a typed refusal.
-        if (canRetargetStrengthEntryRoster(previous, request, spec)) {
+        if (compareRetarget && canRetargetStrengthEntryRoster(previous, request, spec)) {
             try {
                 const preserved = retargetStatic(previous, request, spec.phase, spec.weeks);
                 if (preserved.audit.result === 'pass'
@@ -457,10 +457,12 @@ function protectStrengthEntry(previous, next, spec, request, priorSnapshot=null)
         throw new NextShellAdapterError('NEXT_CYCLE_STRENGTH_EXERCISE_COLLAPSE',
             `Strength ${lostVariety.day} would drop from ${lostVariety.previousExercises} distinct exercises to ${lostVariety.strengthExercises}, despite the same weekly split. Working-set totals alone cannot justify abandoning that much movement coverage. Keep more useful accessory work, increase allowed session time, or choose another split; deliberate volume tapering belongs in Peak.`);
     }
-    if (before < 16 || totalSets(next) >= floor) return next;
+    // Explicit alternatives must retain their own roster until executable-week
+    // repair and scoring. The final volume gate remains mandatory.
+    if (!compareRetarget || before < 16 || totalSets(next) >= floor) return next;
     // A converted custom roster can be more faithful than a newly generated strength skeleton.
     // Try the audited same-roster prescription before refusing an extreme volume cliff.
-    if (canRetargetStrengthEntryRoster(previous, request, spec)) {
+    if (compareRetarget && canRetargetStrengthEntryRoster(previous, request, spec)) {
         try {
             const locked = retargetStatic(previous, request, spec.phase, spec.weeks);
             if (locked.audit.result === 'pass' && totalSets(locked) >= floor)
@@ -1896,7 +1898,7 @@ function selectStrengthForecast(context) {
         }
     ],(transition,index)=>{
         const effectiveRequest=transition.request;
-        let next=protectStrengthEntry(prior,transition.program,spec,effectiveRequest,snapshot);
+        let next=protectStrengthEntry(prior,transition.program,spec,effectiveRequest,snapshot,false);
         // The roster-preserving retarget is an explicit peer candidate.
         // Do not silently replace the authored/canonical candidate inside
         // coverage repair before all lawful realized options can be ranked.
@@ -2314,7 +2316,7 @@ export function convertProgramToNextCycleForShell(options) {
                 for(const generate of generators){
                     try{
                         const transition=generate();
-                        const next=protectStrengthEntry(previous,transition.program,candidateSpec,transition.request,snapshot);
+                        const next=protectStrengthEntry(previous,transition.program,candidateSpec,transition.request,snapshot,false);
                         checkRequestedPractice(next,candidateSpec,transition.request);
                         if(next.audit.result==='pass')alternatives.push({next,request:transition.request,previous,explicitRosterAlternatives:true});
                     }catch(error){
@@ -2329,7 +2331,7 @@ export function convertProgramToNextCycleForShell(options) {
                     try{
                         const matched=retargetMatchedPhase(alternatives[0].next,previous,snapshot.sessions,request,candidateSpec.phase,candidateSpec.weeks);
                         if(matched){
-                            const next=protectStrengthEntry(previous,matched,candidateSpec,request,snapshot);
+                            const next=protectStrengthEntry(previous,matched,candidateSpec,request,snapshot,false);
                             checkRequestedPractice(next,candidateSpec,request);
                             if(next.audit.result==='pass')alternatives.push({next,request,previous,explicitRosterAlternatives:true});
                         }

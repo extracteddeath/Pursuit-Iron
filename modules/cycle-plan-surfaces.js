@@ -1,6 +1,6 @@
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo, useState } from 'react';
-import { daysInWeek, SPLITS, summarizeSession, weeksOf } from './engine-api.js';
+import { daysInWeek, SPLITS, summarizeSession, weeksOf, EXERCISES, reviewWeek, compareExecutableWeekPrescriptions } from './engine-api.js';
 import { publicSplitName } from './next-engine/method-policy.js';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { UiAction, UiField, UiSummary } from './ui-primitives.js';
@@ -60,16 +60,24 @@ export function CycleBlockComparison({ blocks }) {
     ] });
 }
 export function CycleRefreshReview({ review, busy, onApply, onClose }) {
-    const blocks = useMemo(() => (review.refreshed?.blocks ?? []).map(program => {
-        const before = review.owner.saved.find(saved => saved.id === program.id);
-        return { before, program, weeks: Array.from({ length: weeksOf(program) + Number(!!program.config?.deload) }, (_, i) => {
-            const week = i + 1;
-            return { week, before: cycleWeekTotals(before, week), after: cycleWeekTotals(program, week) };
-        }) };
-    }), [review]);
-    if (review.error)
+    const { blocks, error } = useMemo(() => {
+        if (review.error) return { blocks: [], error: review.error };
+        try {
+            return { blocks: (review.refreshed?.blocks ?? []).map(program => {
+                const before = review.owner.saved.find(saved => saved.id === program.id);
+                return { before, program, weeks: Array.from({ length: weeksOf(program) + Number(!!program.config?.deload) }, (_, i) => {
+                    const week = i + 1;
+                    const prior = reviewWeek(before, week, EXERCISES), next = reviewWeek(program, week, EXERCISES);
+                    return { week, before: prior, after: next, changes: compareExecutableWeekPrescriptions(prior, next) };
+                }) };
+            }) };
+        } catch (err) {
+            return { blocks: [], error: String(err?.message || "The saved prescriptions could not be compared.") };
+        }
+    }, [review]);
+    if (error)
         return _jsx(SessionChoiceDialog, { title: "Refresh needs a review", onClose, className: "wpb-cycle-refresh-blocked",
-            children: _jsx("p", { role: "alert", children: review.error }) });
+            children: _jsx("p", { role: "alert", children: error }) });
     return _jsx(SessionChoiceDialog, { title: "Review refreshed blocks", onClose, dismissible: !busy, className: "wpb-cycle-refresh-review",
         children: _jsxs("div", { children: [
             blocks.map(({ before, program, weeks }) => _jsxs("section", { children: [
@@ -77,24 +85,32 @@ export function CycleRefreshReview({ review, busy, onApply, onClose }) {
                 _jsx("p", { children: [before.config.split, program.config.split].map(split => publicSplitName(split, SPLITS[split]?.name))
                     .filter((split, i, list) => !i || split !== list[i-1]).join(" → ") }),
                 weeks.map(row => {
-                    const prescriptions = week => new Map(week.workouts.flatMap(({ label, exercises }, day) =>
-                        exercises.map(({ id, ex, cell }, slot) => [
-                            JSON.stringify([day,slot,label,id]), { label, name: ex.name, target:
-                                `${cell.sets} sets · ${cell.reps} reps · ${cell.rir} RIR · ${cell.rest}s rest` }
-                        ])));
-                    const before = prescriptions(row.before), after = prescriptions(row.after);
-                    const changes = [...new Set([...before.keys(), ...after.keys()])]
-                        .filter(key => before.get(key)?.target !== after.get(key)?.target);
+                    const singles = view => view.sessions.flatMap(day => day.exercises).filter(ex => ex.sets === 1).length;
+                    const labels = { slot: "Exercise order", legacyId: "Exercise variant", sets: "Sets", reps: "Reps", rir: "RIR",
+                        restSeconds: "Rest (seconds)", progressionStyle: "Progression", technique: "Technique", rawTechnique: "Technique details",
+                        role: "Training role", effortProfile: "Effort profile", linked: "Superset link" };
+                    const format = (field, value) => {
+                        if (value == null || value === "") return "None";
+                        if (typeof value === "boolean") return value ? "Yes" : "No";
+                        if (field === "slot") return String(value + 1);
+                        if (Array.isArray(value)) return value.join("–");
+                        return typeof value === "object" ? JSON.stringify(value) : String(value).replaceAll("_", " ");
+                    };
+                    const target = ex => ex ? [ex.sets + " sets", format("reps", ex.reps) + " reps", format("rir", ex.rir) + " RIR",
+                        format("restSeconds", ex.restSeconds) + "s rest"].join(" · ") : "No saved sets";
                     return _jsxs("details", { className: "wpb-cycle-preview-day", children: [
                         _jsx(UiSummary, { className: "wpb-cycle-preview-summary", children:
                             `${row.week > weeksOf(program) ? "Deload" : "Week " + row.week} · ${row.before.sets} → ${row.after.sets} sets` }),
-                        _jsx("p", { children: `${row.before.singles} → ${row.after.singles} one-set exercise entries` }),
-                        changes.length ? _jsx("ul", { children: changes.map(key => {
-                            const a = before.get(key), b = after.get(key), exercise = a || b;
+                        _jsx("p", { children: `${singles(row.before)} → ${singles(row.after)} one-set exercise entries` }),
+                        row.changes.length ? _jsx("ul", { children: row.changes.map(change => {
+                            const a = change.before, b = change.after, exercise = a || b;
+                            const day = (a ? row.before : row.after).sessions.find(s => s.exercises.some(e => e.key === exercise.key));
                             return _jsxs("li", { children: [
-                                _jsx("strong", { children: `${exercise.label} · ${exercise.name}` }),
-                                _jsx("div", { children: `${a?.target ?? "No saved sets"} → ${b?.target ?? "Removed"}` })
-                            ] }, key);
+                                _jsx("strong", { children: `${day?.label || "Session"} · ${exercise.name}` }),
+                                _jsx("div", { children: `${target(a)} → ${b ? target(b) : "Removed"}` }),
+                                (change.changedFields || []).filter(field => !["sets","reps","rir","restSeconds"].includes(field)).map(field =>
+                                    _jsx("div", { children: `${labels[field] || field}: ${format(field, a[field])} → ${format(field, b[field])}` }, field))
+                            ] }, exercise.key);
                         }) }) : _jsx("p", { children: "The weekly exercise prescriptions match." })
                     ] }, row.week);
                 })

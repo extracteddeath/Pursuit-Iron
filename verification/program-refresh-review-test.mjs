@@ -2126,3 +2126,17 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(JSON.stringify(copyContext),optimizedBefore);
     console.log('PASS SekuFit-shaped 10/5/3 mixed-split cycle: protected Optimize followed by separate audited Week 1 restart');
 }
+
+// Same-ID future-cycle previews share the standalone executable prescription diff.
+{
+    const { compareExecutableWeekPrescriptions } = await import('../modules/next-engine/program-refresh-review.js');
+    const row = { key:'day/curl/1', slot:0, legacyId:'curl', sets:3, reps:[8,12], rir:[1,2], restSeconds:90,
+        progressionStyle:'double', technique:null, rawTechnique:null, role:'hypertrophy_isolation', effortProfile:null, linked:false, userOwnedFields:[] };
+    const view = ex => ({ sessions:[{ exercises:[ex] }] });
+    assert.deepEqual(compareExecutableWeekPrescriptions(view(row),view({...row})),[]);
+    for (const [field,value] of [['technique','myoreps'],['rawTechnique',{type:'myoreps'}],['linked',true],['progressionStyle','dynamic'],['effortProfile',{mode:'percentage'}]]) {
+        const changes=compareExecutableWeekPrescriptions(view(row),view({...row,[field]:value}));
+        assert.equal(changes.length,1);
+        assert.deepEqual(changes[0].changedFields,[field]);
+    }
+}

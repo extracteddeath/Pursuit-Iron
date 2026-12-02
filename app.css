@@ -4619,8 +4619,8 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-choice-rail{display:flex;align-items:center;gap:6px;padding:5px 4px 9px;scroll-padding:4px;}
 #root[data-pi-motion="expressive"] .wpb .wpb-ui-action.wpb-ui-action[data-action="primary"]{
   min-height:var(--pi-primary-min,52px)!important;
-  background:light-dark(var(--pi-ui-primary-fill),var(--pi-m3e-dark-action))!important;
-  color:light-dark(var(--pi-ui-primary-ink),var(--wpb-theme-text))!important;
+  background:light-dark(var(--pi-ui-primary-fill),var(--pi-dark-primary-fill,var(--pi-m3e-dark-action)))!important;
+  color:light-dark(var(--pi-ui-primary-ink),var(--pi-dark-primary-ink,var(--wpb-theme-text)))!important;
   border:1px solid transparent!important;
 }
 #root[data-pi-motion="expressive"] .wpb .wpb-ui-action[data-action="primary"] svg[fill]:not([fill="none"]){
@@ -6720,7 +6720,7 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-plan .wpb-plan-session-title{display:flex;align-items:center;gap:8px;min-width:0;}
 #root .wpb .wpb-plan .wpb-plan-session-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1.0625rem;line-height:1.5rem;font-weight:650;}
 #root .wpb .wpb-plan .wpb-plan-session[data-done="true"] .wpb-plan-session-name{color:var(--wpb-theme-muted);}
-#root .wpb .wpb-plan .wpb-plan-session-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.8125rem;line-height:1.125rem;color:var(--wpb-theme-muted);}
+#root .wpb .wpb-plan .wpb-plan-session-meta{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;font-size:0.8125rem;line-height:1.125rem;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-plan .wpb-plan-session-state{flex:none;min-height:24px;display:inline-flex;align-items:center;padding:0 10px;border-radius:999px;background:color-mix(in srgb,var(--wpb-theme-text) 9%,transparent);font-size:0.75rem;font-weight:700;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-plan .wpb-plan-session-trains{margin:-4px 16px 10px 74px;font-size:0.8125rem;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-plan .wpb-plan-session-exercises{margin:0 8px;padding:0;list-style:none;border-radius:18px;background:color-mix(in srgb,var(--wpb-theme-bg) 55%,transparent);}
@@ -6830,6 +6830,14 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-progress .wpb-progress-filter-row>.wpb-progress-filter-program{flex-grow:1.6;}
 /* B1092: the welcome pair shares one 52px height (M3E paired actions). */
 #root .wpb .wpb-onboarding-primary.wpb-ui-action,#root .wpb .wpb-onboarding-secondary.wpb-ui-action{--pi-control-min:52px;width:100%}
+/* B1093: a dialog or sheet's confirm, the wizard step action and the welcome CTA are the one primary
+   task on their surface, so they take the full primary instead of the muted dark-mode secondary fill. */
+#root .wpb [role="dialog"],#root .wpb .wpb-dialog-primary-action,#root .wpb .wpb-wizard-next-action,#root .wpb .wpb-onboarding-primary{--pi-dark-primary-fill:var(--wpb-theme-accent);--pi-dark-primary-ink:var(--wpb-theme-accent-text)}
+#root .wpb .wpb-advance-review-row{border-radius:16px;overflow:hidden}
+#root .wpb .wpb-cycle-manage{padding-block:4px}
+#root .wpb .wpb-session-dialog .wpb-dialog-tip{padding:10px 12px;border-radius:12px;background:var(--wpb-theme-card);color:var(--wpb-theme-faint,var(--wpb-theme-muted))}
+#root .wpb .wpb-progress .wpb-progress-filter-row>.wpb-progress-filter-program{flex:1.6 1 0;width:auto}
+#root .wpb .wpb-progress .wpb-progress-filter-row>.wpb-progress-filter-period{flex:1 1 0;width:auto}
 #root .wpb .wpb-calculator-percentages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:var(--pi-space-2)}
 /* B1080: calculators — load by reps and RIR. */
 .wpb-calculator-rir{width:100%;margin-top:var(--pi-space-3);border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -8472,12 +8480,10 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-backdrop.wpb-b961-overlay-08{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:flex-end;z-index:65;animation:fadeIn .2s both}
 #root .wpb .wpb-backdrop.wpb-b961-overlay-09{position:fixed;inset:0;bottom:auto;height:min(100dvh,var(--visual-h,var(--app-h,100dvh)));background:rgba(0,0,0,.6);display:flex;align-items:flex-end;z-index:55;animation:fadeIn .2s both}
 #root .wpb .wpb-backdrop.wpb-b961-overlay-10{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;z-index:65;animation:fadeIn .2s both}
-#root .wpb .wpb-backdrop.wpb-b961-overlay-11{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:60;padding:24px;animation:fadeIn .2s both}
 #root .wpb .wpb-backdrop.wpb-b961-overlay-12{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:90;padding:24px;animation:fadeIn .2s both}
 #root .wpb .wpb-backdrop.wpb-b961-overlay-13{position:fixed;inset:0;z-index:115;background:rgba(0,0,0,.68);display:flex;align-items:flex-end;justify-content:center}
 #root .wpb .wpb-backdrop.wpb-b961-overlay-14{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:90;display:flex;flex-direction:column;justify-content:flex-end;animation:fadeIn .2s both}
 #root .wpb .wpb-backdrop.wpb-b961-overlay-15{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:80;padding:20px;animation:fadeIn .2s both}
-#root .wpb .wpb-backdrop.wpb-b961-overlay-16{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:95;padding:24px;animation:fadeIn .2s both}
 /* Shared visual offset for 11 informational Lucide icons (no color/state ownership). */
 #root .wpb svg.wpb-b961-leading-icon{flex-shrink:0;margin-top:1px}
 

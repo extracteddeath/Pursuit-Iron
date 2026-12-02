@@ -131,6 +131,25 @@ if(!base){
                     rows:v.sessions.map(d=>({day:d.day,minutes:d.estimatedMinutes,
                         rows:d.exercises.map(e=>[e.exerciseId,e.sets,e.role])}))};
             });
+            // Separate quality comparison, not a hard gate on experimental
+            // output: show actual direct/fractional deficits versus the
+            // fully finalized reference and expose unused authored time.
+            const compareQuality=result=>result.weeks.map((w,i)=>{
+                const full=referenceWeeks[i];
+                // Build the actual ledger from the same exact event authority
+                // rather than inferring focused work from physical set totals.
+                const actual=w.muscleLedger;
+                const dose=actual?Object.fromEntries(focus.map(m=>[m,{
+                    actual:actual[m],reference:full.muscleLedger[m],
+                    directGap:Math.max(0,full.muscleLedger[m].directSets-actual[m].directSets),
+                    fractionalGap:Math.max(0,full.muscleLedger[m].fractionalSets-actual[m].fractionalSets)
+                }])):null;
+                return {week:w.week,sets:w.sets,referenceSets:full.sets,physicalGap:full.sets-w.sets,
+                    dose,sessions:w.sessions.map(d=>({day:d.day,minutes:d.estimatedMinutes,
+                        minMinutes:plan.softMinutes[d.day]??0,maxMinutes:d.maxMinutes,
+                        underfill:Math.max(0,(plan.softMinutes[d.day]??0)-d.estimatedMinutes),
+                        spare:Math.max(0,d.maxMinutes-d.estimatedMinutes)}))};
+            });
             let materialized=false;
             if(constructed.status==='pass'){
                 const shell=nextProgramToShellProgram(shadowProgram,strength.config,api.EXERCISES,()=> 'constructed-'+seed,
@@ -167,6 +186,8 @@ if(!base){
                 }
                 productiveMaterialized=true;
             }
+            console.log('CONSTRUCTION_QUALITY_DIFFERENTIAL '+JSON.stringify({session,split,seed,
+                referenceBounded:compareQuality(constructed),productiveContinuity:compareQuality(productive)}));
             console.log('PRODUCTIVE_CURVE_SHADOW '+JSON.stringify({session,split,seed,productiveMs,
                 status:productive.status,materialized:productiveMaterialized,weeks:productive.weeks}));
             assert.equal(JSON.stringify(previous),evidence);

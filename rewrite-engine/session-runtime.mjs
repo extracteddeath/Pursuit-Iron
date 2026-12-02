@@ -1,5 +1,6 @@
 import {loadHundredths} from './load-inventory.mjs';
 import {validateLivePolicy,reviewLiveAdjustment} from './live-adjustment.mjs';
+import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension} from './technique-runtime.mjs';
 
 // Pure runtime state machine. The UI supplies time and event IDs; no wall
 // clock, background interval, storage, or implicit progression side effects.
@@ -22,6 +23,7 @@ export function issueWorkout(input){
             !['lb','kg'].includes(exercise.unit)||!Array.isArray(exercise.targets)||
             !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
         if(!validateLivePolicy(exercise.livePolicy,exercise.unit))return refuse('INVALID_LIVE_POLICY');
+        if(!validateIssuedTechnique(exercise.technique,exercise.unit))return refuse('INVALID_ISSUED_TECHNIQUE');
         slots.add(exercise.identity.slotId);
         let position=0,workingSeen=false;
         for(const [index,t] of exercise.targets.entries()){
@@ -64,25 +66,51 @@ export function reduceWorkout(state,event){
         case 'complete':{
             if(!row||row.status!=='pending'||!validActual(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_COMPLETION');
+            if(row.kind==='extension'&&!extensionCanComplete(next,row,event.actual))
+                return refuse('EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
+            if(row.kind!=='extension'&&next.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
+                return refuse('PENDING_EXTENSIONS_REQUIRE_RESOLUTION');
             row.status='performed';row.actual=structuredClone(event.actual);row.completedAt=event.at;
-            const seconds=row.target.restSeconds;
+            let seconds=row.target.restSeconds;
+            if(row.kind==='working'){
+                const extension=extensionRows(next,row);
+                if(extension.rows.length){
+                    const index=next.rows.indexOf(row);
+                    next.rows.splice(index+1,0,...extension.rows);
+                    seconds=extension.rows[0].restBeforeSeconds;
+                }
+                if(extension.reason!=='NOT_PLANNED'&&extension.reason!=='NOT_FINAL_SET')
+                    row.extensionResolution=extension.reason;
+            }else if(row.kind==='extension'&&mustStopExtension(row)){
+                for(const tail of next.rows.filter(r=>r.baseRowId===row.baseRowId&&r.stage>row.stage&&r.status==='pending')){
+                    tail.status='skipped';tail.completedAt=event.at;tail.stopReason='TECHNIQUE_STOP';
+                }
+                seconds=next.rows.find(r=>r.id===row.baseRowId).target.restSeconds;
+            }
             next.timer=seconds?{sourceRowId:row.id,startedAt:event.at,deadline:event.at+seconds*1000}:null;
             break;
         }
         case 'skip':
             if(!row||row.status!=='pending')return refuse('INVALID_SKIP');
+            if(row.kind==='extension')return refuse('USE_STOP_EXTENSIONS');
             row.status='skipped';row.completedAt=event.at;break;
         case 'undo':
             if(!row||row.status==='pending')return refuse('INVALID_UNDO');
+            if(row.kind==='extension')return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
+            if(next.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'))return refuse('RESOLVED_EXTENSION_PROTECTS_BASE');
+            if(row.kind==='working'&&next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id))return refuse('EXTENSION_EXPOSURE_PROTECTS_WORK');
+            next.rows=next.rows.filter(r=>r.baseRowId!==row.id);
+            delete row.extensionResolution;
             row.status='pending';row.actual=null;row.completedAt=null;
             if(next.timer?.sourceRowId===row.id)next.timer=null;
             break;
         case 'edit_actual':
             if(!row||row.status!=='performed'||!validActual(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_ACTUAL_EDIT');
+            if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             row.actual=structuredClone(event.actual);break;
         case 'edit_pending':
-            if(!row||row.status!=='pending'||!validActual(event.target)||
+            if(!row||row.kind==='extension'||row.status!=='pending'||!validActual(event.target)||
                 event.target.unit!==row.issuedTarget.unit||!int(event.target.restSeconds,0,900))
                 return refuse('INVALID_PENDING_EDIT');
             row.target={...row.target,...structuredClone(event.target),owner:'manual',kind:row.kind};
@@ -95,6 +123,18 @@ export function reduceWorkout(state,event){
                 return refuse('LIVE_ADVICE_STALE_OR_UNAVAILABLE');
             row.target={...row.target,...advice.to,owner:'manual'};
             row.acceptedLiveAdvice=structuredClone(advice);
+            break;
+        }
+        case 'stop_extensions':{
+            if(!row||row.kind!=='extension'||row.status!=='pending')return refuse('INVALID_EXTENSION_STOP');
+            const pending=next.rows.filter(r=>r.baseRowId===row.baseRowId&&r.status==='pending');
+            if(pending[0]?.id!==row.id)return refuse('INVALID_EXTENSION_STOP_ORDER');
+            for(const tail of pending){tail.status='skipped';tail.completedAt=event.at;tail.stopReason='ATHLETE_STOP';}
+            const base=next.rows.find(r=>r.id===row.baseRowId);
+            const source=next.rows.filter(r=>r.baseRowId===row.baseRowId&&r.status==='performed').at(-1)??base;
+            if(!next.timer||next.timer.sourceRowId===source.id)
+                next.timer=base.target.restSeconds?{sourceRowId:source.id,startedAt:source.completedAt,
+                    deadline:source.completedAt+base.target.restSeconds*1000}:null;
             break;
         }
         case 'dismiss_rest':
@@ -129,7 +169,14 @@ export function workoutReceipts(state){
             sets:group.map(r=>r.status==='performed'?{position:r.position,status:'performed',
                 load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir}:{position:r.position,status:'skipped'})});
     }
-    return {status:'receipts_ready',receipts};
+    const extensionReceipts=state.rows.filter(r=>r.kind==='extension').map(r=>({
+        workoutId:state.workoutId,slotId:r.identity.slotId,identity:structuredClone(r.identity),
+        stage:r.stage,techniqueType:r.techniqueType,baseReceiptId:r.baseReceiptId,
+        baseRowId:r.baseRowId,status:r.status,actual:structuredClone(r.actual),
+        target:structuredClone(r.issuedTarget),completedAt:r.completedAt,
+        ...(r.stopReason?{stopReason:r.stopReason}:{})
+    }));
+    return {status:'receipts_ready',receipts,extensionReceipts};
 }
 
 // Rebuild from issuance and ordered events, rather than trusting saved

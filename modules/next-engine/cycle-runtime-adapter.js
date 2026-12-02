@@ -415,7 +415,7 @@ export function reviewConvertedStrengthExerciseCoverage(sourceSnapshot, generate
 function protectStrengthEntry(previous, next, spec, request) {
     if (previous?.phase !== 'hypertrophy_accumulation' || spec.phase !== 'strength_accumulation')
         return next;
-    const before = totalSets(previous), floor = strengthEntryMinimumSets(before);
+    const before = totalSets(previous), floor = strengthEntryMinimumSets(before, normalizeRequest(request));
     const lostVariety = unexplainedStrengthExerciseCollapse(previous, next, spec, request);
     if (lostVariety) {
         // Restore compatible predecessor work before falling back to a

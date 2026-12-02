@@ -2050,3 +2050,14 @@ assert.ok(basicPreviewScreen.includes('controller.previewTieredTransition(false,
 assert.match(firstUi,/controller\.chooseOptionalFinisher\(/);
 assert.match(firstRecovery,/optionalFinisher=seed\.optionalFinisher/);
 assert.match(firstSeed,/seed\.optionalFinisher!=null -> techniqueVersion/);
+
+
+// A restored split-order offer is tied to the exact recovered coaching review.
+const recoveredOrderPolicyEdit=basicPreviewController.split('fun markPolicyInputsChanged()')[1].split('fun ')[0];
+const recoveredOrderAudit=basicPreviewController.split('private fun auditReviewedSavedCycle(')[1].split('fun applyRecoveredFirstProgramOrder()')[0];
+const recoveredOrderApply=basicPreviewController.split('fun applyRecoveredFirstProgramOrder()')[1].split('fun auditFullCycle(')[0];
+assert.match(recoveredOrderPolicyEdit,/recoveredFirstProgramOrder=null/);
+assert.match(recoveredOrderAudit,/weekEditReview=null,recoveredFirstProgramOrder=null/);
+assert.match(recoveredOrderApply,/audit\.status!=CustomCoachAuditStatus\.READY_FOR_ATHLETE_REVIEW/);
+assert.match(recoveredOrderApply,/audit\.auditedCycleRevision!=draft\.revision/);
+assert.match(recoveredOrderApply,/state\.reviewedCoachInputs!=auditedInputs/);

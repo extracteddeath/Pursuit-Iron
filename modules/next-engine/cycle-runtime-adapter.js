@@ -1855,8 +1855,20 @@ function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap)
             const recovery=assessWeeklyRecovery(before.sessions,request);
             let best=null;
             const rows=before.sessions.flatMap(day=>day.exercises.map(e=>({day,e})))
-                .filter(({day,e})=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.sets>2&&!e.advancedTechnique&&!e.supersetGroup&&
-                    getNextShellCell(current,current.days.find(d=>d.id===day.shellDayId),e.shellSlot,week)?.ownership?.sets==='engine')
+                .filter(({day,e})=>{
+                    if(!['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)||e.sets<=2||e.advancedTechnique)return false;
+                    const shellDay=current.days.find(d=>d.id===day.shellDayId);
+                    const owned=row=>getNextShellCell(current,shellDay,row.shellSlot,week)?.ownership?.sets==='engine';
+                    if(!owned(e))return false;
+                    if(!e.supersetGroup)return true;
+                    // An already generated pair remains intact when removing
+                    // surplus work from its longer member (or equal rounds).
+                    // Never alter a manual partner or create an unbalanced pair.
+                    const pair=day.exercises.filter(row=>row.supersetGroup===e.supersetGroup);
+                    const partner=pair.find(row=>row!==e);
+                    return pair.length===2&&partner&&!partner.advancedTechnique&&owned(partner)&&
+                        Math.abs(e.sets-1-partner.sets)<=1;
+                })
                 .sort((a,b)=>b.e.sets-a.e.sets||a.e.shellKey.localeCompare(b.e.shellKey));
             for(const {e} of rows){
                 const cell=current.nextWeekPrescriptions?.[e.shellKey]?.[week];

@@ -1197,7 +1197,12 @@ export function finalizeGeneratedShellVolume(program, legacyExercises = [], opti
     const capacity = enforceShellWeekCapacity(result.program, legacyExercises);
     // This second pass is explicitly limited to unissued/rebuildable entry.
     // Recover only previously audited accessory sets lost in integer projection.
-    const rounded=options.restoreRoundedProductiveAccessories?reconcileShellWeekDose(capacity.program,legacyExercises,{...options,restoreRoundedProductiveAccessories:true}):{program:capacity.program,changes:[]};
+    // The rounded-entry objective is nonzero only in strength accumulation
+    // or peak: all other phases have no restore targets and no entry slots.
+    // Skip that provably empty transaction (including its full-week audit).
+    const rounded=options.restoreRoundedProductiveAccessories&&['strength_accumulation','peak'].includes(phaseOf(program))
+        ?reconcileShellWeekDose(capacity.program,legacyExercises,{...options,restoreRoundedProductiveAccessories:true})
+        :{program:capacity.program,changes:[]};
     const paired=options.restoreRoundedProductiveAccessories&&program.nextEngine.cycleTemplate&&['strength_accumulation','intensification','peak'].includes(phaseOf(program))
         ?consolidateGeneratedAccessoryPairs(rounded.program,legacyExercises):{program:rounded.program,changes:[]};
     const changes = [...result.changes, ...capacity.changes,...rounded.changes,...paired.changes];

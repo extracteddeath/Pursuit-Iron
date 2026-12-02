@@ -133,8 +133,12 @@ function summarizeProjectedShellSessions(sessions,missing,context,projectedEvent
 // Only week-local set changes may use this projection. Callers construct
 // candidate by changing those cells alone, retaining the exact request,
 // roster, ownership and all other weeks. Base belongs to current and week.
-function projectChangedSetDays(current,candidate,week,legacyExercises,changedDayIds,base,context){
-    const full=()=>captureShellVolumeSnapshot(candidate,week,legacyExercises,null,context);
+function projectChangedSetDays(current,candidate,week,legacyExercises,changedDayIds,base,context,requireCapacity=false){
+    const overTime=s=>s.estimatedMinutes>s.maxMinutes+EPS;
+    const full=()=>{
+        const view=captureShellVolumeSnapshot(candidate,week,legacyExercises,null,context);
+        return requireCapacity&&view?.sessions.some(overTime)?null:view;
+    };
     if(!base||base.missing||base.sessions.length!==current.days.length||
         base.sessions.some((session,index)=>session.shellDayId!==current.days[index].id))
         return full();
@@ -147,6 +151,10 @@ function projectChangedSetDays(current,candidate,week,legacyExercises,changedDay
         if(projection.missing||!projection.session)return full();
         sessions.push(projection.session);
     }
+    // The caller already refuses over-capacity proposals. When explicitly
+    // requested, reject from the exact same projected clock before rebuilding
+    // any events or weekly ledgers. The ordinary public projection is unchanged.
+    if(requireCapacity&&sessions.some(overTime))return null;
     // Reuse unchanged event segments by ordinal, not potentially repeated IDs.
     // Recompute all aggregate ledgers from the complete ordered event stream.
     const counts=base.sessions.map(session=>session.exercises.reduce((n,row)=>
@@ -169,7 +177,7 @@ function projectChangedSetDays(current,candidate,week,legacyExercises,changedDay
 
 // Construct only an engine-owned, positive-integer set-cell transaction.
 // No roster, history, or manual prescription can be changed by this API.
-export function projectSetCountChanges(current,week,legacyExercises,operations,before=null,sharedContext=null){
+export function projectSetCountChanges(current,week,legacyExercises,operations,before=null,sharedContext=null,requireCapacity=false){
     if(!current?.nextEngine?.program||!current.nextEngine.request||!Array.isArray(current.days)||
         !Number.isSafeInteger(week)||week<1||!Array.isArray(operations)||!operations.length)return null;
     const context=sharedContext??snapshotContext(current,legacyExercises);
@@ -185,11 +193,12 @@ export function projectSetCountChanges(current,week,legacyExercises,operations,b
     }
     const candidate={...current,nextWeekPrescriptions:cells};
     const base=before??captureShellVolumeSnapshot(current,week,legacyExercises,null,context);
-    return {candidate,after:projectChangedSetDays(current,candidate,week,legacyExercises,changedDayIds,base,context)};
+    const after=projectChangedSetDays(current,candidate,week,legacyExercises,changedDayIds,base,context,requireCapacity);
+    return requireCapacity&&!after?null:{candidate,after};
 }
 
-export function projectSingleSetCountChange(current,week,legacyExercises,dayId,slot,sets,before=null,sharedContext=null){
-    return projectSetCountChanges(current,week,legacyExercises,[{dayId,slot,sets}],before,sharedContext);
+export function projectSingleSetCountChange(current,week,legacyExercises,dayId,slot,sets,before=null,sharedContext=null,requireCapacity=false){
+    return projectSetCountChanges(current,week,legacyExercises,[{dayId,slot,sets}],before,sharedContext,requireCapacity);
 }
 
 // Normal floors come from the same experience/phase/priority/capacity prescriptions as the
@@ -974,6 +983,10 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         return [t.region, Math.max(t.mav, continuityRegionTargets[t.region], Math.min((prior.regions[t.region]??0)*.65, (p?.target??0)*(t.muscle==='back'?.5:1)))];
     }));
     const evaluateAudit=createProgramAuditor(context.request,'strength_accumulation');
+    const focusedPrescriptions=prescriptions.filter(p=>['high','specialization','primary'].includes(p.priority));
+    const internalCeilings=Object.fromEntries(prescriptions.map(p=>[p.muscle,publicMevInternalSafetyCeiling(context.request,'strength_accumulation',p.muscle,p.upper)*1.2]));
+    const priorityWeight = priority => ({primary:3,specialization:2.6,high:1.9,normal:1,maintenance:.12}[priority] ?? 1);
+    const gain = (before, after, target) => Math.max(0, Math.min(after,target)-Math.min(before,target));
     const audit = view => auditCounts(evaluateAudit({ ...program.nextEngine.program,
         sessions: view.sessions, events: view.events, muscleLedger: view.muscleLedger }));
     let current = program;
@@ -985,6 +998,9 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         // independently productive work may fill a set-count shortfall.
         const stepLimit=Math.max(0,carryoverTarget-count(before))+targets.length*3+before.sessions.reduce((n,s)=>n+s.exercises.length,0);
         let directFallback=false;
+        // Cache only the actual current snapshot's evidence, within this
+        // week. An accepted candidate has already calculated both values.
+        let baselineCounts=null,baselineRecovery=null;
         for (let step=0; step<stepLimit; step++) {
             const belowFloor = count(before)<floor;
             const underTime = new Set(before.sessions.filter(s =>
@@ -1056,11 +1072,7 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 }
                 return true;
             };
-            const baseline = audit(before);
-            const recoveryBefore=assessWeeklyRecovery(before.sessions,context.request);
             let accepted = null;
-            const priorityWeight = priority => ({primary:3,specialization:2.6,high:1.9,normal:1,maintenance:.12}[priority] ?? 1);
-            const gain = (before, after, target) => Math.max(0, Math.min(after,target)-Math.min(before,target));
             const parentDayByRow=new Map(before.sessions.flatMap(s=>s.exercises.map(e=>[e,s.shellDayId])));
             const slots = before.sessions.flatMap(s => s.exercises)
                 .filter(e => !STRENGTH.has(e.role) && e.sets < repairSetCap(context.request, e)
@@ -1077,17 +1089,17 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             for (const exercise of slots) {
                 const key = exercise.shellKey, cell = current.nextWeekPrescriptions?.[key]?.[week];
                 if (!cell || !Number.isFinite(cell.sets)) continue;
-                const proposal=projectSingleSetCountChange(current,week,legacyExercises,parentDayByRow.get(exercise),exercise.shellSlot,cell.sets+1,before,context);
+                const proposal=projectSingleSetCountChange(current,week,legacyExercises,parentDayByRow.get(exercise),exercise.shellSlot,cell.sets+1,before,context,true);
                 if(!proposal)continue;
                 const {candidate,after}=proposal;
                 if (!after || after.missing || count(after) !== count(before) + 1
                     || after.sessions.some(s => s.estimatedMinutes > s.maxMinutes + EPS)) continue;
                 if (targets.some(t => after.regions[t.region] > Math.max(t.mrv, before.regions[t.region]) + EPS)) continue;
                 if (prescriptions.some(p => after.muscleLedger[p.muscle].fractionalSets > Math.max(
-                    publicMevInternalSafetyCeiling(context.request, 'strength_accumulation', p.muscle, p.upper) * 1.2,
+                    internalCeilings[p.muscle],
                     before.muscleLedger[p.muscle].fractionalSets) + EPS)) continue;
                 const regionalGain = targets.reduce((n,t)=>n+priorityWeight(t.priority)*gain(before.regions[t.region],after.regions[t.region],continuityRegionTargets[t.region]),0);
-                const focusedGain=prescriptions.filter(p=>['high','specialization','primary'].includes(p.priority)).reduce((n,p)=>n+
+                const focusedGain=focusedPrescriptions.reduce((n,p)=>n+
                     gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.target)
                     +gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directTarget),0);
                 if(!directOnly&&!fragmentationOnly && !belowFloor && !restoreCarryover && regionalGain<=EPS && focusedGain<=EPS)continue;
@@ -1114,9 +1126,13 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 if (minimumGain <= EPS && preferredGain <= EPS) continue;
                 if (!accepted || minimumGain > accepted.minimumGain + EPS
                     || (Math.abs(minimumGain-accepted.minimumGain)<=EPS && preferredGain>accepted.preferredGain+EPS)) {
-                    if (assessWeeklyRecovery(after.sessions,context.request).hardCollisions>recoveryBefore.hardCollisions) continue;
-                    if (Object.entries(audit(after)).some(([key, n]) => n > (baseline[key] || 0))) continue;
-                    accepted = { candidate, after, key, minimumGain, preferredGain };
+                    baselineRecovery??=assessWeeklyRecovery(before.sessions,context.request).hardCollisions;
+                    const afterRecovery=assessWeeklyRecovery(after.sessions,context.request).hardCollisions;
+                    if(afterRecovery>baselineRecovery)continue;
+                    baselineCounts??=audit(before);
+                    const afterCounts=audit(after);
+                    if(Object.entries(afterCounts).some(([key,n])=>n>(baselineCounts[key]||0)))continue;
+                    accepted = { candidate, after, key, minimumGain, preferredGain, afterRecovery, afterCounts };
                 }
             }
             if (!accepted) {
@@ -1127,6 +1143,8 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
             }
             current = accepted.candidate;
             before = accepted.after;
+            baselineRecovery=accepted.afterRecovery;
+            baselineCounts=accepted.afterCounts;
             changes.push({ week, key: accepted.key, delta: 1 });
             if(directOnly)directFallback=true;
         }
@@ -1237,7 +1255,7 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
                     if(!valid)continue;
                     const candidate={...current,nextWeekPrescriptions:cells};
                     const after=projectChangedSetDays(current,candidate,week,legacyExercises,
-                        d?[r.s.shellDayId,d.s.shellDayId]:[r.s.shellDayId],before,context);
+                        d?[r.s.shellDayId,d.s.shellDayId]:[r.s.shellDayId],before,context,true);
                     if(!after||after.missing||count(after)!==count(before)+(d?0:1)||
                         after.sessions.some(s=>s.estimatedMinutes>s.maxMinutes+EPS))continue;
                     if(phase==='peak'&&(count(after)>originalCount||previous&&count(after)>count(previous)))continue;

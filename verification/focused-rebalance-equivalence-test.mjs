@@ -9,7 +9,7 @@ import {normalizeRequest,createMusclePrescriptions,strengthContinuityDose} from 
 import {generateProgram} from '../modules/next-engine/generate.js';
 import {nextProgramToShellProgram} from '../modules/next-engine/app-shell-adapter.js';
 import {createProgramAuditor} from '../modules/next-engine/arbiter.js';
-import {constructStrengthWorkWeeks} from '../modules/next-engine/strength-week-construction.js';
+import {constructStrengthWorkWeeks} from './strength-week-construction.mjs';
 
 
 const base=process.env.REBALANCE_COMPARE_BASE;

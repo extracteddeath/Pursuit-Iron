@@ -195,6 +195,8 @@ try{
  assert.deepEqual((await state()).saved,removed.saved);
  await openCycle();
  await app.locator('.wpb-cycle-block-row[data-state="active"]').click();
+ await app.waitForSelector('.wpb-plan-view',{visible:true});
+ await app.locator('.wpb-plan-open-program').click();
  await app.locator('button[title="Program details"]').click();
  await app.locator('[data-restore-program-layout="0"]').click();
  await app.locator('[data-apply-program-review]').click();

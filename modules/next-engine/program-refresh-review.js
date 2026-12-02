@@ -42,7 +42,7 @@ export function cycleRoadmapForReview(cycle, saved) {
         hasPendingPreferences: auto && !!snap.pendingPreferences };
 }
 
-function reviewWeek(program, week, legacyExercises) {
+export function reviewWeek(program, week, legacyExercises) {
     const max = Number(program?.config?.weeks ?? program?.weeks) + (program?.config?.deload ? 1 : 0);
     if (!Number.isInteger(week) || week < 1 || week > max)
         refuse('Choose an existing training week to compare.');
@@ -71,14 +71,8 @@ function reviewWeek(program, week, legacyExercises) {
     return { week, sessions, sets: sessions.reduce((sum, day) => sum + day.sets, 0), regions: snap.regions };
 }
 
-// Compare exact executable weeks, not base snapshots or a guessed per-muscle
-// set count. Identity is weekday + canonical exercise + occurrence; moved
-// exercises are explicitly shown as removal/addition rather than false matches.
-export function compareProgramRefresh({ source, candidate, sourceWeek, candidateWeek = 1, legacyExercises }) {
-    if (!source?.id || !candidate?.id || candidate.id === source.id || candidate.nextEngine?.program?.audit?.result !== 'pass')
-        refuse('Review needs a separate, passing generation candidate.');
-    const before = reviewWeek(source, sourceWeek, legacyExercises);
-    const after = reviewWeek(candidate, candidateWeek, legacyExercises);
+// Shared by standalone and same-ID future-cycle review; no writes or issuance.
+export function compareExecutableWeekPrescriptions(before, after) {
     const old = new Map(before.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
     const next = new Map(after.sessions.flatMap(d => d.exercises.map(e => [e.key, e])));
     const fields = ['slot','legacyId','sets','reps','rir','restSeconds','progressionStyle','technique','rawTechnique','role','effortProfile','linked'];
@@ -93,6 +87,18 @@ export function compareProgramRefresh({ source, candidate, sourceWeek, candidate
         }
     }
     for (const [key, ex] of next) if (!old.has(key)) changes.push({ kind: 'added', before: null, after: ex, affectsUserOwned: false });
+    return changes;
+}
+
+// Compare exact executable weeks, not base snapshots or a guessed per-muscle
+// set count. Identity is weekday + canonical exercise + occurrence; moved
+// exercises are explicitly shown as removal/addition rather than false matches.
+export function compareProgramRefresh({ source, candidate, sourceWeek, candidateWeek = 1, legacyExercises }) {
+    if (!source?.id || !candidate?.id || candidate.id === source.id || candidate.nextEngine?.program?.audit?.result !== 'pass')
+        refuse('Review needs a separate, passing generation candidate.');
+    const before = reviewWeek(source, sourceWeek, legacyExercises);
+    const after = reviewWeek(candidate, candidateWeek, legacyExercises);
+    const changes = compareExecutableWeekPrescriptions(before, after);
     const regionChanges = [...new Set([...Object.keys(before.regions), ...Object.keys(after.regions)])]
         .map(region => ({region, before:before.regions[region] ?? 0, after:after.regions[region] ?? 0}))
         .filter(row => Math.abs(row.before-row.after)>1e-6);
@@ -894,18 +900,27 @@ function optimizationVolumeContinuityReason(before,after,minimumFraction,regiona
     return '';
 }
 
-export function forecastOptimizationContinuityReason(phase,before,after){
+export function forecastOptimizationContinuityReason(phase,before,after,{matchTrainingDays=true,checkRegions=true}={}){
     if(!['strength_accumulation','intensification','peak'].includes(phase))return '';
-    for(const session of before.sessions){
+    for(const session of matchTrainingDays?before.sessions:[]){
         const next=after.sessions.find(d=>d.day===session.day);
         if(!next)return 'The proposed forecast loses a saved training day.';
         if(session.exercises.length>=4&&next.exercises.length<Math.ceil(session.exercises.length/2))
             return 'The proposed forecast excessively contracts established exercise coverage on '+session.label+'.';
     }
-    // Intensification and peak can redistribute accessory dose as lift
-    // specificity increases. Preserve meaningful coverage and allow the
-    // separate predecessor-aware taper checks to govern weekly totals.
-    return optimizationVolumeContinuityReason(before,after,.7,phase==='strength_accumulation'?.75:.5);
+    const exercises = week => week.sessions.reduce((sum, day) => sum + day.exercises.length, 0);
+    if(exercises(after)<Math.ceil(exercises(before)*.65))
+        return 'The proposed forecast excessively contracts established weekly exercise coverage.';
+    const volumeReason = optimizationVolumeContinuityReason(before,after,.7,checkRegions ? (phase==='strength_accumulation'?.75:.5) : 0);
+    if (volumeReason) return volumeReason;
+    if (phase === 'strength_accumulation') {
+        const accessorySingles = week => week.sessions.flatMap(day => day.exercises)
+            .filter(ex => ex.sets === 1 && !['primary_strength','secondary_strength','strength_support'].includes(ex.role)).length;
+        const beforeSingles = accessorySingles(before), afterSingles = accessorySingles(after);
+        if (afterSingles > beforeSingles + 2 && afterSingles > exercises(after)/3)
+            return 'The proposed strength forecast adds too many one-set accessory entries.';
+    }
+    return '';
 }
 
 export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,

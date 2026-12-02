@@ -82,6 +82,7 @@ try{
 
   await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',ns=>ns[1].click());await page.waitForSelector('.wpb-plan-preview-notice');
   assert.equal(await page.$('.wpb-plan-up-next'),null);
+  assert.match(await page.$eval('.wpb-plan-phase-guidance',n=>n.textContent),/lower-rep work.*priority lifts/);
   assert.equal(await page.$$eval('.wpb-plan-week-chip',ns=>ns.length),saved[1].config.weeks+(saved[1].config.deload?1:0));
   await page.click('.wpb-plan-session-link');await page.waitForSelector('.wpb-cycle-block-preview');
   assert.match(await page.$eval('.wpb-cycle-block-preview',n=>n.innerText),/sets · .* reps · .* RIR/);
@@ -178,47 +179,19 @@ try{
   await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',ns=>ns[0].click());await page.waitForFunction(()=>!document.querySelector('.wpb-plan-preview-notice'));
   // B1030: the current block's selected week marks the next session (Plan no longer repeats Home's Up next).
   assert.ok(await page.$('.wpb-plan-selected-week .wpb-plan-session-link[data-next="true"]'));
-  // B1080: Plan is one scroll; the former panes are folded cards, so open them in place.
-  await page.$$eval('.wpb-plan-view .wpb-info-card-toggle[aria-expanded="false"]',bs=>bs.forEach(b=>b.click()));
-  for(const pane of ['progression']){
-   if(pane==='progression'&&[320,390,1280].includes(width)){
-    await page.waitForSelector('.wpb-progression-week-header');
-    await page.waitForFunction(()=>document.querySelector('.wpb-progression .wpb-progression-row')&&
-      document.querySelector('.wpb-progression-page[aria-label="Later weeks"]')?.disabled===false);
-    const before=await page.evaluate(()=>{
-      const root=document.querySelector('.wpb-plan-view'),header=root.querySelector('.wpb-progression-week-header');
-      const rows=[...root.querySelectorAll('[data-progression-row]')],row=rows[Math.floor(rows.length/2)];
-      root.scrollTop+=row.getBoundingClientRect().top-root.getBoundingClientRect().top-header.offsetHeight-12;
-      return row.dataset.progressionRow;
-    });
-    const geometry=()=>page.evaluate(id=>{
-      const root=document.querySelector('.wpb-plan-view'),header=root.querySelector('.wpb-progression-week-header');
-      const row=[...root.querySelectorAll('[data-progression-row]')].find(n=>n.dataset.progressionRow===id);
-      const b=header.querySelector('[aria-label="Later weeks"]'),r=b.getBoundingClientRect(),v=root.getBoundingClientRect();
-      const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-      return {rowTop:row.getBoundingClientRect().top,scroll:root.scrollTop,headerTop:header.getBoundingClientRect().top,
-        viewportTop:v.top,topInset:root.clientTop+parseFloat(getComputedStyle(root).paddingTop),visible:r.top>=v.top-2&&r.bottom<=v.bottom+2,hit:b.contains(hit),
-        week:row.querySelector('[data-progression-week]').dataset.progressionWeek,
-        x:r.left+r.width/2,y:r.top+r.height/2};
-    },before);
-    const a=await geometry();
-    assert.ok(a.scroll>0&&a.visible&&a.hit&&a.headerTop>=a.viewportTop-2&&a.headerTop<=a.viewportTop+a.topInset+2,
-      'Progression controls remain usable at a deeply scrolled exercise: '+JSON.stringify(a));
-    await page.mouse.click(a.x,a.y);
-    await page.waitForFunction((id,w)=>[...document.querySelectorAll('[data-progression-row]')].find(n=>n.dataset.progressionRow===id)
-      ?.querySelector('[data-progression-week]')?.dataset.progressionWeek===String(Number(w)+1),{},before,a.week);
-    const next=await geometry();
-    assert.ok(Math.abs(next.rowTop-a.rowTop)<=4&&next.scroll>0,'Week change retains the same exercise and reading position');
-    await page.click('.wpb-progression-page[aria-label="Earlier weeks"]');
-    await page.waitForFunction((id,w)=>[...document.querySelectorAll('[data-progression-row]')].find(n=>n.dataset.progressionRow===id)
-      ?.querySelector('[data-progression-week]')?.dataset.progressionWeek===w,{},before,a.week);
-    assert.ok(Math.abs((await geometry()).rowTop-a.rowTop)<=4,'Earlier week retains the same exercise');
-    await page.$eval('.wpb-plan-view',n=>n.scrollTop=0);
-   }
-   for(const index of [1,2,0]){
+  assert.equal(await page.$('.wpb-plan-view .wpb-progression'),null,'Detailed progression belongs to Program');
+  for(const index of [1,2,0]){
     await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice',(ns,index)=>ns[index].click(),index);
     await page.waitForFunction(index=>document.querySelectorAll('.wpb-plan-block-nav .wpb-plan-block-choice')[index]?.getAttribute('aria-pressed')==='true',{},index);
-   }
+    assert.equal(Boolean(await page.$('.wpb-plan-open-program')),index===0,
+      'Only the active block exposes the Plan edit-program action');
+    assert.equal(Boolean(await page.$('.wpb-plan-preview-notice')),index!==0,
+      'Browsing future blocks remains explicitly read-only');
+    const browsed=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+    assert.equal(browsed.pinnedId,saved[0].id);
+    assert.equal(browsed.cycles[0].activeBlock,0);
+    assert.deepEqual(browsed.saved,saved,'Block switching does not rewrite prescriptions');
+    assert.deepEqual(browsed.history,[]);
   }
   // B1029: cycles are managed with programs in Plan.
   await page.click('.wpb-tabbar [data-tab="home"]');await page.waitForSelector('.wpb-home');
@@ -354,8 +327,19 @@ try{
     assert.ok(forced[0].outline>=2,'Forced colors retain keyboard focus');
     await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   }
-  await page.$$eval('.wpb-cycle-detail .wpb-cycle-block-row',ns=>ns[2].focus());await page.keyboard.press('Enter');await page.waitForSelector('.wpb-cycle-block-preview');
-  await click('View in Plan');await page.waitForSelector('.wpb-plan-preview-notice');assert.match(await page.$eval('.wpb-plan-title',n=>n.textContent),/Peak/);
+  await page.$$eval('.wpb-cycle-detail .wpb-cycle-block-row',ns=>ns[2].focus());await page.keyboard.press('Enter');
+  await page.waitForSelector('.wpb-plan-preview-notice');
+  assert.match(await page.$eval('.wpb-plan-title',n=>n.textContent),/Peak/);
+  assert.equal(await page.$('.wpb-cycle-block-preview'),null,'Cycle block opens the full Plan schedule');
+  await click('Compare blocks');
+  await page.waitForSelector('.wpb-cycle-comparison');
+  assert.deepEqual(await page.$$eval('.wpb-cycle-comparison tbody tr:first-child td',cells=>cells.map(c=>Number(c.textContent))),
+    saved.map(p=>savedWorkingSets(p,1)),'Comparison reads Week 1 sets from each saved prescription');
+  await page.select('.wpb-cycle-comparison select','2');
+  await page.waitForFunction(()=>document.querySelector('.wpb-cycle-comparison thead small').textContent==='Week 2');
+  assert.deepEqual(await page.$$eval('.wpb-cycle-comparison tbody tr:first-child td',cells=>cells.map(c=>Number(c.textContent))),
+    saved.map(p=>savedWorkingSets(p,Math.min(2,p.config.weeks))),'Matched comparison week updates each block');
+  assert.ok(await page.$eval('.wpb-cycle-comparison',n=>n.scrollWidth<=n.clientWidth+1),'Comparison stays inside the phone viewport');
   const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
   assert.equal(stored.pinnedId,saved[0].id);assert.equal(stored.cycles[0].activeBlock,0);assert.deepEqual(stored.history,[]);
   assert.deepEqual(stored.saved,saved,'browsing never edits saved blocks');
@@ -562,9 +546,9 @@ try{
    });
    assert.ok(geometry.length>=2&&geometry.every(r=>Math.abs(r.width-r.expected)<=2&&Math.abs(r.offset)<=2&&r.height>=48),
      'Cycle option controls have consistent full-width alignment: '+JSON.stringify(geometry));
-   await page.$$eval('.wpb-cycle-option-actions button',bs=>bs.find(b=>b.textContent.startsWith('Complete')).click());
+   await page.$eval('.wpb-cycle-option-actions button',bs=>bs.find(b=>b.textContent.startsWith('Complete')).click());
    await page.waitForSelector('.wpb-advance-dialog');
-   await page.$$eval('.wpb-advance-dialog button',(bs,final)=>bs.find(b=>b.textContent.trim()===(final?'Roll new cycle':'Complete block')).click(),final);
+   await page.$eval('.wpb-advance-dialog button',(bs,final)=>bs.find(b=>b.textContent.trim()===(final?'Roll new cycle':'Complete block')).click(),final);
   };
   await complete();
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles[0].activeBlock===1,{timeout:60000});
@@ -572,6 +556,21 @@ try{
   assert.equal(entered.program.id,live.blocks[1].id,'the real app activates its reserved next block');
   assert.deepEqual(entered.saved.find(p=>p.id===live.blocks[0].id),live.blocks[0],'completed blocks stay intact');
   assert.equal(entered.program.nextEngine.request.goal.liftFrequency.bench_press,2);
+  // Browse the completed predecessor without presenting it as the active training week.
+  await page.click('[data-tab="plan"]');
+  await page.waitForSelector('.wpb-plan-block-nav');
+  await page.$eval('.wpb-plan-block-choice',buttons=>buttons[0].click());
+  await page.waitForSelector('.wpb-plan-preview-notice');
+  const historicalWeek=await page.$eval('.wpb-plan-week-card',card=>({
+    status:card.dataset.weekStatus,current:card.dataset.currentWeek,
+    complete:card.querySelector('.wpb-plan-week-count')?.dataset.complete,
+    next:!!card.querySelector('[data-upnext="true"]')
+  }));
+  assert.deepEqual(historicalWeek,{status:'past',current:'false',complete:'true',next:false},
+    'Completed predecessor retains actual completion without claiming current or next training');
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId),entered.program.id,
+    'Historical navigation cannot reactivate completed training');
+
   const finalHistory=[...firstHistory,...completedHistory(entered.program)];
   await page.evaluate(history=>{const s=JSON.parse(localStorage.getItem('wpb:v1'));s.history=history;localStorage.setItem('wpb:v1',JSON.stringify(s));},finalHistory);
   await page.reload({waitUntil:'networkidle0'});await complete(true);

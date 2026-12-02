@@ -1,3 +1,14 @@
+## Build 1095 — Reviewed cycle refresh and block comparison
+
+- Open each cycle block directly in Plan and compare its working weeks by sets, time, and exercise. Plan explains each phase and shows when you train. Program owns prescriptions, progression, and edits.
+- Gym Refresh starts with each block’s saved split and opens a week-by-week review before saving. The same executable forecast checks protect working sets, exercise coverage, and taper.
+- Test broader strength layouts for higher-volume five-day transitions within the selected time and recovery limits. Leave saved forecasts in place when the candidate fails review.
+
+## Build 1094 — Shared UI polish
+
+- Standardize confirmation dialogs, keyboard focus and Escape handling. Restore the focus opener after dismissal.
+- Improve dark-mode primary actions, Auto Coach entry and management grouping, block outcome navigation, and redundant labels.
+
 ## Build 1093 — Weekly programming volume and mobile navigation fixes
 
 - When a new program falls short on muscle coverage, test one broader exercise layout within the same split and time cap. Keep it only after every saved work week passes.

@@ -2064,6 +2064,17 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
             assert.ok(phaseDose.slice(1).every((w,i)=>w.sets<=phaseDose[i].sets),'peak must retain its progressive taper');
         optimized.push(staged);
     }
+    const {refreshAdaptiveCyclePreviews}=await import('../modules/next-engine/adaptive-cycle-upgrade.js');
+    const refreshed=refreshAdaptiveCyclePreviews({cycle,saved:[migrated,...future],history,
+        equipment:migrated.config.equipment,legacyExercises:EXERCISES,makeId:ids('sekufit-gym-refresh'),preserveSavedSplits:true});
+    assert.deepEqual(refreshed.blocks.map(p=>[p.id,p.config.split]),future.map(p=>[p.id,p.config.split]));
+    const workingSets=(p,w)=>captureShellVolumeSnapshot(p,w,EXERCISES).sessions.reduce((n,day)=>
+        n+day.exercises.reduce((sum,ex)=>sum+ex.sets,0),0);
+    const oldStrength=workingSets(future[0],1);
+    assert.ok(workingSets(refreshed.blocks[0],1)>oldStrength*1.3,'Gym Refresh rebuilds the contracted strength forecast');
+    assertForecastPredecessorContinuity(migrated,refreshed.blocks[0],EXERCISES);
+    assertForecastPredecessorContinuity(refreshed.blocks[0],refreshed.blocks[1],EXERCISES);
+    assert.equal(JSON.stringify(context),before,'Reviewing the gym refresh leaves the input cycle and data intact');
     const {withProgramRevision}=await import('../modules/program-review.js');
     const {legacyMigrationRevisionFor}=await import('../modules/next-engine/program-refresh-review.js');
     // Actually retain the reoptimized first block rather than restart the
@@ -2114,4 +2125,18 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
     assert.equal(JSON.stringify(context),before);
     assert.equal(JSON.stringify(copyContext),optimizedBefore);
     console.log('PASS SekuFit-shaped 10/5/3 mixed-split cycle: protected Optimize followed by separate audited Week 1 restart');
+}
+
+// Same-ID future-cycle previews share the standalone executable prescription diff.
+{
+    const { compareExecutableWeekPrescriptions } = await import('../modules/next-engine/program-refresh-review.js');
+    const row = { key:'day/curl/1', slot:0, legacyId:'curl', sets:3, reps:[8,12], rir:[1,2], restSeconds:90,
+        progressionStyle:'double', technique:null, rawTechnique:null, role:'hypertrophy_isolation', effortProfile:null, linked:false, userOwnedFields:[] };
+    const view = ex => ({ sessions:[{ exercises:[ex] }] });
+    assert.deepEqual(compareExecutableWeekPrescriptions(view(row),view({...row})),[]);
+    for (const [field,value] of [['technique','myoreps'],['rawTechnique',{type:'myoreps'}],['linked',true],['progressionStyle','dynamic'],['effortProfile',{mode:'percentage'}]]) {
+        const changes=compareExecutableWeekPrescriptions(view(row),view({...row,[field]:value}));
+        assert.equal(changes.length,1);
+        assert.deepEqual(changes[0].changedFields,[field]);
+    }
 }

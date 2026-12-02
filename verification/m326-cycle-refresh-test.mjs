@@ -54,9 +54,60 @@ const activated=advanceLegacyFirstCycleBlock(result.cycle,refreshedSaved);
 assert.deepEqual(activated.nextProgram,result.blocks[0],'Legacy bridge activates the refreshed saved strength block');
 assert.throws(()=>refreshAdaptiveCyclePreviews({...options,history:[...history,{programId:saved[1].id}]}),/recorded workouts/);
 assert.throws(()=>refreshAdaptiveCyclePreviews({...options,saved:saved.map((p,i)=>i===1?{...p,edited:true}:p)}),/manual edits/);
+ // Explicit week-cell ownership must be protected independently of the
+ // block's edited flag and legacy shared overrides.
+ for (const [field,value] of [['sets',3],['reps',[8,12]]]) {
+    const protectedSaved=structuredClone(saved);
+    const future=protectedSaved[1];
+    const key=Object.keys(future.nextWeekPrescriptions)[0];
+    const cell=future.nextWeekPrescriptions[key][1];
+    assert.ok(cell,'Fixture requires an executable future prescription');
+    const day=future.days.find(d=>key.startsWith(d.id+':'));
+    const slot=Number(key.slice(day.id.length+1));
+    cell.rosterIdentity={schemaVersion:1,legacyId:day.exercises[slot],
+        exerciseId:nextExerciseIdForShellExercise(EX_BY_ID[day.exercises[slot]])};
+    assert.ok(cell.rosterIdentity.exerciseId);
+    cell.weekOverride={[field]:value};
+    const frozen=JSON.stringify(protectedSaved);
+    for (const choice of [{preserveSavedSplits:true},{},{fixedSplit:'full_body'}])
+        assert.throws(()=>refreshAdaptiveCyclePreviews({...options,...choice,saved:protectedSaved}),/manual edits/,
+            'Future week-specific '+field+' must survive every refresh entry point');
+    assert.equal(JSON.stringify(protectedSaved),frozen,'Refused refresh leaves saved edits unchanged');
+ }
+
+// Explicit progression and calendar ownership must not be erased by any
+// whole-future-block replacement. Engine mirrors and null rest days are
+// not treated as user edits.
+{
+ const target=saved[1], exId=target.days[0].exercises[0];
+ const key=target.days[0].id+':0';
+ const generatedStyle=target.nextWeekPrescriptions[key][1].progressionStyle;
+ const manualStyle=generatedStyle==='double'?'dynamic':'double';
+ const authoredProgression={...target,progStyle:{...target.progStyle,[exId]:manualStyle},
+     progStyleLifter:{...target.progStyleLifter,[exId]:true}};
+ const explicitSameStyle={...target,progStyle:{...target.progStyle,[exId]:generatedStyle==='auto'?'double':generatedStyle},
+     progStyleLifter:{...target.progStyleLifter,[exId]:true}};
+ const movedSchedule={...target.schedule};
+ const assigned=Object.keys(movedSchedule).filter(k=>movedSchedule[k]!=null);
+ const rest=['0','1','2','3','4','5','6'].find(k=>movedSchedule[k]==null);
+ assert.ok(assigned.length&&rest!==undefined,'Fixture requires a training and rest day');
+ movedSchedule[rest]=movedSchedule[assigned[0]];delete movedSchedule[assigned[0]];
+ for(const [protectedBlock,reason] of [[authoredProgression,/manual edits/],[explicitSameStyle,/manual edits/],
+     [{...target,schedule:movedSchedule},/manually edited training schedule/],
+     [{...target,scheduleEdited:true},/manually edited training schedule/]]){
+    const proposedSaved=[saved[0],protectedBlock,...saved.slice(2)];
+    const frozen=JSON.stringify(proposedSaved);
+    for(const choice of [{preserveSavedSplits:true},{},{fixedSplit:'full_body'}])
+        assert.throws(()=>refreshAdaptiveCyclePreviews({...options,...choice,saved:proposedSaved}),reason);
+    assert.equal(JSON.stringify(proposedSaved),frozen);
+ }
+}
 const flagged=upgradeExistingCycleToAdaptive(cycle,saved,history).cycle;
 const repeated=refreshAdaptiveCyclePreviews({...options,cycle:flagged});
 assert.equal(repeated.blocks.length,2,'Already-upgraded cycles can replace stale previews');
+const preserved=refreshAdaptiveCyclePreviews({...options,preserveSavedSplits:true});
+assert.deepEqual(preserved.blocks.map(p=>p.config.split),saved.slice(1).map(p=>p.config.split));
+assert.equal(preserved.cycle.adaptTrainingSplit,cycle.adaptTrainingSplit);
 const fixed=refreshAdaptiveCyclePreviews({...options,fixedSplit:'full_body'});
 assert.equal(fixed.cycle.adaptTrainingSplit,false);
 assert.equal(fixed.cycle.nextEngineCycle.adaptTrainingSplit,false);
@@ -133,8 +184,8 @@ const webUi=fs.readFileSync(new URL('../modules/App.js',import.meta.url),'utf8')
 const transport=fs.readFileSync(new URL('../modules/generation-worker.js',import.meta.url),'utf8');
 const splitUi=fs.readFileSync(new URL('../modules/auto-coach-surfaces.js',import.meta.url),'utf8');
 assert.match(splitUi,/Refresh future blocks for this gym/);
-assert.match(splitUi,/Upgrade future blocks to adaptive/);
-assert.match(splitUi,/Apply fixed split to future previews/);
+assert.match(splitUi,/Review adaptive future blocks/);
+assert.match(splitUi,/Review fixed split for future blocks/);
 assert.match(webUi,/onUpgradeAdaptive\(cycle\.id,split\)/,
     'The selected future split and cycle ID reach the existing guarded refresh authority');
 assert.match(transport,/refresh_cycle:\s*refreshAdaptiveCyclePreviews/,

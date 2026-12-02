@@ -206,7 +206,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 #root .wpb .wpb-s960-minwidth-96px,#root .wpb-s960-minwidth-96px{min-width:96px}
 #root .wpb .wpb-s960-overflowwrap-anywhere,#root .wpb-s960-overflowwrap-anywhere{overflow-wrap:anywhere}
 #root .wpb .wpb-s960-padding-0-11px-10px-32px,#root .wpb-s960-padding-0-11px-10px-32px{padding:0 11px 10px 32px}
-#root .wpb .wpb-s960-padding-0-12px-11px-29px,#root .wpb-s960-padding-0-12px-11px-29px{padding:0 12px 11px 29px}
+
 #root .wpb .wpb-s960-padding-0-12px-12px,#root .wpb-s960-padding-0-12px-12px{padding:0 12px 12px}
 #root .wpb .wpb-s960-padding-0-18px,#root .wpb-s960-padding-0-18px{padding:0 18px}
 #root .wpb .wpb-s960-padding-0-32px,#root .wpb-s960-padding-0-32px{padding:0 32px}
@@ -1664,34 +1664,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   margin-bottom:9px!important;
   align-items:stretch!important;
 }
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile{
-  flex:initial!important;
-  padding:12px 10px!important;
-  display:flex;
-  flex-direction:column;
-  justify-content:space-between;
-  gap:4px;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile[data-featured="true"]{
-  border-color:transparent;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile>div:first-child{
-  font-size:11px!important;
-  line-height:1.16;
-  min-height:23px;
-  overflow-wrap:anywhere;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile>div:last-child{
-  font-size:20px!important;
-  font-weight:760!important;
-  letter-spacing:-.035em;
-  white-space:nowrap;
-  font-variant-numeric:tabular-nums;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile[data-featured="true"]>div:last-child{
-  font-size:clamp(24px,6vw,30px)!important;
-  letter-spacing:-.048em;
-}
 #root[data-pi-motion="expressive"] .wpb .wpb-plan-completion{
   margin:7px 2px 14px!important;
   padding:0!important;
@@ -1705,10 +1677,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 
 @media(max-width:350px){
   #root[data-pi-motion="expressive"] .wpb .wpb-plan-glance{gap:5px!important}
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile{
-    padding:10px 7px!important;min-height:76px;
-  }
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile>div:last-child{font-size:18px!important}
 }
 
 
@@ -1785,7 +1753,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 }
 @media (forced-colors:active){
   #root[data-pi-motion="expressive"] .wpb .wpb-home-hero,
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile,
 #root[data-pi-motion="expressive"] .wpb .wpb-wizard-option,
 #root[data-pi-motion="expressive"] .wpb .wpb-library-row{
     background-color:Canvas!important;
@@ -1922,12 +1889,9 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 
 /* R11: secondary screens share M3 tonal hierarchy in dark and light modes. */
 
-/* PLAN. A current week and next session are distinct, but the background
-   doesn't shout in pink. The existing 4-way animated view selector and
-   upcoming-day accordion retain exactly their measured hit geometry. */
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile[data-featured="true"],#root[data-pi-motion="expressive"] .wpb-program .wpb-day-card[data-next="true"]{
+/* Current and next workouts retain a quiet tonal surface. */
+#root[data-pi-motion="expressive"] .wpb-program .wpb-day-card[data-next="true"]{
   background-image:none!important;
-  border-color:transparent!important;
   box-shadow:none!important;
 }
 
@@ -1957,8 +1921,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   border-color:transparent!important;
 }
 @media(forced-colors:active){
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile,
-#root[data-pi-motion="expressive"] .wpb .wpb-history-session,
+  #root[data-pi-motion="expressive"] .wpb .wpb-history-session,
 #root[data-pi-motion="expressive"] .wpb .wpb-library-search,
 #root[data-pi-motion="expressive"] .wpb .wpb-library-row,
 #root[data-pi-motion="expressive"] .wpb .wpb-library-flag-filter{
@@ -2795,7 +2758,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 
 #root[data-pi-motion="expressive"] .wpb .wpb-home-hero,
 #root[data-pi-motion="expressive"] .wpb .wpb-action-tile,
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile,
 #root[data-pi-motion="expressive"] .wpb .wpb-profile-hero,
 #root[data-pi-motion="expressive"] .wpb .wpb-settings-card,
 #root[data-pi-motion="expressive"] .wpb .wpb-settings-row{
@@ -2857,11 +2819,9 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 #root[data-pi-motion="expressive"] .wpb-home .wpb-home-hero>button:first-child>div:first-child{
   color:var(--pi-r36-accent-label)!important;
 }
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile>div:first-child{
-  color:var(--pi-r36-secondary-label)!important;
-}
+
 @media(forced-colors:active){
-  #root[data-pi-motion="expressive"] .wpb :is(.wpb-home-hero>button:first-child>div:first-child),#root[data-pi-motion="expressive"] .wpb :where(.wpb-plan-glance-tile>div:first-child):not(pi-pad):not(pi-pad.pi-pad.pi-pad.pi-pad){
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-home-hero>button:first-child>div:first-child){
     color:CanvasText!important;
   }
 }
@@ -3051,15 +3011,8 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   font-size:var(--pi-type-label)!important;
   line-height:1.47!important;
 }
-#root[data-pi-motion="expressive"] .wpb-plan-view .wpb-plan-glance-tile>div:first-child{
-  font-size:var(--pi-type-label)!important;
-  line-height:1.3!important;
-  min-height:0;
-}
-#root[data-pi-motion="expressive"] .wpb-plan-view .wpb-plan-glance-tile{
-  height:auto!important;
-  min-height:max(79px,4.95rem)!important;
-}
+
+
 /* Readable empty/low-history states share the same non-decorative tonal
    family as meaningful content. Do not fake sessions or hide actual metrics. */
 #root[data-pi-motion="expressive"] .wpb .wpb-onboarding-feature{
@@ -3284,21 +3237,8 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   gap:8px!important;
   margin-bottom:12px!important;
 }
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile{
-  box-sizing:border-box;
-  min-width:0;
-  min-height:80px!important;
-  border:1px solid transparent!important;
-  border-radius:20px!important;
-  background-color:var(--pi-r11-quiet)!important;
-  background-image:none!important;
-  box-shadow:none!important;
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile[data-featured="true"]{
-  border:1px solid transparent!important;
-  border-radius:28px!important;
-  background-color:var(--pi-r11-hero)!important;
-}
+
+
 #root[data-pi-motion="expressive"] .wpb-program{
   background-color:light-dark(var(--pi-m3e-base),var(--pi-r41-page))!important;
   background-image:none!important;
@@ -3340,13 +3280,10 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   #root[data-pi-motion="expressive"] .wpb .wpb-plan-glance{
     gap:5px!important;
   }
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile{
-    padding-inline:7px!important;
-  }
+
 }
 @media(forced-colors:active){
-  #root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile.wpb-plan-glance-tile,
-#root[data-pi-motion="expressive"] .wpb :where(.wpb-week-rail>button):not(.pi-pad.pi-pad),
+  #root[data-pi-motion="expressive"] .wpb :where(.wpb-week-rail>button):not(.pi-pad.pi-pad),
 #root[data-pi-motion="expressive"] .wpb .wpb-day-card.wpb-day-card,
 #root[data-pi-motion="expressive"] .wpb :is(.wpb-day-card>.wpb-expand){
     color:CanvasText!important;
@@ -3543,9 +3480,8 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   min-height:48px!important;
   touch-action:manipulation;
 }
-/* Use numeric rhythm for dashboard measures so digit changes don't visually
-   shift adjoining units, labels or real values; no font size coercion. */
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-glance-tile,#root[data-pi-motion="expressive"] .wpb .wpb-exercise-records{
+/* Keep numeric record values aligned when digits change. */
+#root[data-pi-motion="expressive"] .wpb .wpb-exercise-records{
   font-variant-numeric:tabular-nums;
 }
 @media(forced-colors:active){
@@ -3987,20 +3923,10 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 #root[data-pi-motion="expressive"] .wpb .wpb-plan-session-list .wpb-plan-session-link:focus-visible{
   outline-offset:-3px!important;
 }
-/* The program's block-explanation panel was painted from ph.color + '14'.
-   Its phase-colored dot and title still communicate purpose, but the
-   repeated panel uses the same neutral material role as Plan/Settings. */
-#root[data-pi-motion="expressive"] .wpb .wpb-program .wpb-phase-block>div>div{
-  background:var(--pi-color-card)!important;
-  background-image:none!important;
-  border:1px solid var(--pi-color-divider)!important;
-  border-radius:20px!important;
-  box-shadow:none!important;
-}
+
 @media(forced-colors:active){
   #root[data-pi-motion="expressive"] .wpb .wpb-plan-view .wpb-plan-week-card,
-#root[data-pi-motion="expressive"] .wpb .wpb-plan-view .wpb-plan-session-link,
-#root[data-pi-motion="expressive"] .wpb .wpb-program .wpb-phase-block>div>div{
+#root[data-pi-motion="expressive"] .wpb .wpb-plan-view .wpb-plan-session-link{
     background:Canvas!important;
     color:CanvasText!important;
     border-color:CanvasText!important;
@@ -6692,13 +6618,22 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-plan .wpb-plan-block-nav .wpb-plan-block-title{margin:0;font-size:1rem;line-height:1.375rem;font-weight:650;}
 #root .wpb .wpb-plan .wpb-plan-block-sub{font-size:0.8125rem;line-height:1.125rem;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-plan .wpb-plan-block-nav .wpb-plan-block-choices{display:flex;flex-wrap:wrap;row-gap:12px;gap:4px;margin:0;padding:0;overflow:visible;}
-#root .wpb .wpb-plan .wpb-plan-block-choice{flex:1 1 6em;min-width:0;min-height:44px;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px;margin:0;padding:6px 0 0;border:0;background:none;color:var(--wpb-theme-muted);font:inherit;text-align:left;cursor:pointer;}
-#root .wpb .wpb-plan .wpb-plan-block-bar{display:block;height:8px;border-radius:999px;background:color-mix(in srgb,var(--wpb-theme-text) 12%,transparent);}
-#root .wpb .wpb-plan .wpb-plan-block-choice[data-state="done"] .wpb-plan-block-bar{background:color-mix(in srgb,var(--wpb-theme-accent) 55%,transparent);}
-#root .wpb .wpb-plan .wpb-plan-block-choice[data-state="current"] .wpb-plan-block-bar{background:var(--wpb-theme-accent);}
+#root .wpb .wpb-plan .wpb-plan-block-choice{flex:1 1 6em;min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;margin:0;padding:8px;border:1px solid var(--wpb-theme-border);border-radius:12px;background:var(--wpb-theme-bg2);color:var(--wpb-theme-muted);font:inherit;text-align:left;cursor:pointer;}
+#root .wpb .wpb-plan .wpb-plan-block-choice[aria-pressed="true"]{background:var(--wpb-theme-accent-dim);border-color:var(--wpb-theme-accent);}
 #root .wpb .wpb-plan .wpb-plan-block-label{overflow-wrap:anywhere;font-size:0.8125rem;font-weight:600;}
 #root .wpb .wpb-plan .wpb-plan-block-choice[aria-pressed="true"] .wpb-plan-block-label{color:var(--wpb-theme-accent-ink);font-weight:800;}
 #root .wpb .wpb-plan .wpb-plan-block-choice:focus-visible{outline:2px solid var(--wpb-theme-accent);outline-offset:2px;border-radius:8px;}
+.wpb-plan-phase-guidance{display:flex;align-items:flex-start;gap:10px;margin:0 0 12px;padding:12px 14px;}
+.wpb-plan-phase-guidance p{margin:4px 0 0;line-height:1.45;color:var(--wpb-theme-muted);}
+.wpb-cycle-compare-action{margin-top:8px;}
+.wpb-cycle-comparison{margin-top:8px;}
+.wpb-cycle-comparison-scroll{overflow:auto;max-block-size:26rem;}
+.wpb-cycle-comparison table{width:100%;border-collapse:collapse;text-align:left;font-size:.875rem;}
+.wpb-cycle-comparison thead{position:sticky;top:0;background:var(--pi-color-card);}
+.wpb-cycle-comparison th,.wpb-cycle-comparison td{padding:8px;border-bottom:1px solid var(--wpb-theme-border);overflow-wrap:anywhere;}
+.wpb-cycle-comparison th small{display:block;color:var(--wpb-theme-muted);font-weight:400;}
+.wpb-cycle-comparison td{font-variant-numeric:tabular-nums;}
+.wpb-cycle-refresh-review-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px;}
 #root .wpb .wpb-plan .wpb-plan-week-picker .wpb-plan-week-chip{min-width:60px;min-height:56px;padding:6px 12px;border-radius:20px;justify-content:center;align-items:center;text-align:center;}
 #root .wpb .wpb-plan .wpb-plan-week-card{margin:0 0 16px;padding:0;border:0;background:none;scroll-margin-top:64px;}
 #root .wpb .wpb-plan .wpb-plan-week-head{display:flex;align-items:center;gap:12px;padding:4px 4px 12px;}
@@ -7534,8 +7469,8 @@ background:var(--pi-color-card)!important;
 /* B908 / UI polish pass 03 — Cycle reading order and contained motion.
    Cohesion 14: one presentation owner for Cycle list/detail, rows and previews.
    Canonical cycle projections and callbacks remain in their existing components. */
-#root .wpb-cycle-header{display:flex;align-items:center;gap:8px;padding:12px;min-width:0;flex-wrap:wrap}
-#root .wpb-cycle-heading{flex:1;min-width:min(7rem,100%);margin:0;font-size:1.25rem;line-height:1.25;overflow-wrap:anywhere;text-wrap:balance}
+#root .wpb-cycle-header{display:flex;flex:0 0 auto;align-items:center;gap:8px;padding:12px;min-width:0;flex-wrap:wrap}
+#root .wpb-cycle-heading{flex:1;min-width:0;margin:0;font-size:1.25rem;line-height:1.4;overflow-wrap:anywhere}
 #root .wpb-cycle-header>.wpb-ui-action{font-size:.875rem;white-space:normal}
 #root .wpb-cycle-title-icon{display:grid;place-items:center;width:44px;height:44px;flex-shrink:0;border-radius:16px;background:var(--wpb-theme-accent-dim)}
 #root .wpb-cycle-scroll{flex:1;overflow-y:auto;min-width:0;padding:8px 16px 28px}
@@ -8311,10 +8246,10 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-plan-view>.wpb-plan-week-picker{top:calc(-1*var(--pi-space-3));margin-inline:calc(-1*var(--pi-page-inset));padding-inline:calc(var(--pi-page-inset) + 4px);scroll-padding-inline:calc(var(--pi-page-inset) + 4px)}
 /* Plan's selected week appears once beneath its picker; all other weeks stay in their phase timeline. */
 .wpb-plan-selected-week{min-width:0;margin-block:var(--pi-space-3) var(--pi-space-4);}
-.wpb-plan-glance-tile{flex:1;min-width:0;padding-block:var(--pi-space-2);}
-.wpb-plan-glance-label{font-size:var(--pi-type-label);color:var(--pi-color-on-muted);}
-.wpb-plan-glance-value{margin-top:3px;line-height:1.2;font-size:1.125rem;font-weight:650;color:var(--pi-color-on-control);}
-.wpb-plan-glance-tile[data-featured="true"] .wpb-plan-glance-value{color:var(--pi-m3e-primary,var(--wpb-theme-accent));}
+
+
+
+
 /* M274 — Program detail title, animated metadata and save status share the design roles. */
 .wpb-program-title-row{display:flex;flex-wrap:nowrap;align-items:center;gap:var(--pi-space-2);min-width:0;}
 .wpb-program-name-column{flex:1 1 0;min-width:0;}

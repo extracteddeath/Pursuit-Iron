@@ -22,9 +22,9 @@ assert.ok(css.includes('.wpb-plan-view .wpb-plan-glance{'),
 assert.ok(report.appInlineStyleObjects<=uiStyleBudget.appInlineObjects,'App style debt ceiling must reflect five retired values');
 assert.equal(uiStyleBudget.appInlineObjects,718,'Budget ratchet must track actual app');
 assert.equal(css.length,uiStyleBudget.cssCharacters,'Plan migration cannot add CSS');
-// B1091: the session rows' truncation/alignment utilities moved into the native session-card owner.
-for(const cl of ['wpb-s956-margintop-2','wpb-type-body'])
- assert.ok(plan.includes(cl)&&css.includes('.'+cl),'Plan must reuse existing owner '+cl);
+// Phase guidance owns the copy once and reuses the shared leading glyph.
+for(const cl of ['wpb-plan-phase-guidance','wpb-b961-leading-icon'])
+ assert.ok(plan.includes(cl)&&css.includes('.'+cl),'Plan must use its shared phase guidance presentation '+cl);
 assert.ok(plan.includes('onClick: () => onOpenDay && onOpenDay(d.dayId, w.week)')&&
  plan.includes('onClick: () => pickWeek(w.week)')&&
  plan.includes('onClick: () => onOpenProgram(openWeek || plan.currentWeek)'),

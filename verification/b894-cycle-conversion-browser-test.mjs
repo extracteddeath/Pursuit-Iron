@@ -83,10 +83,15 @@ try{
   await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-cycle-option-actions button')].some(b=>b.textContent.trim()==='Optimize each phase'&&b.getAttribute('aria-pressed')==='true'));
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1'))),immediatelyBeforeUpgrade,'Choosing a split does not commit before Apply');
   await page.$eval('.wpb-cycle-option-actions',el=>{
-    const b=[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Upgrade future blocks to adaptive');
+    const b=[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Review adaptive future blocks');
     if(!b)throw new Error('In-place cycle upgrade is missing from Cycle options');
     b.click();
   });
+  await page.waitForSelector('.wpb-cycle-refresh-review,.wpb-cycle-refresh-blocked',{timeout:45000});
+  assert.equal(await page.evaluate(()=>document.querySelector('.wpb-cycle-refresh-blocked [role=alert]')?.textContent ?? ''),'');
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1'))),immediatelyBeforeUpgrade,
+    'A generated proposal leaves the stored cycle intact until confirmation');
+  await page.$eval('.wpb-cycle-refresh-review',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Save refreshed blocks').click());
   await page.waitForFunction(()=>{
     const c=JSON.parse(localStorage.getItem('wpb:v1')||'{}').cycles?.[0];
     return c?.adaptExercises&&c?.adaptTrainingSplit&&c?.nextEngineCycle?.adaptBetweenBlocks&&c?.nextEngineCycle?.adaptTrainingSplit&&c?.nextEngineCycle?.previewRevision===1;
@@ -122,7 +127,31 @@ try{
   const baseline=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
   await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-block-nav');
   await page.$$eval('.wpb-plan-block-choice',ns=>ns[1].click()); // B1091: block segments
+  await page.waitForSelector('.wpb-plan-preview-notice');
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1'))),baseline,
+    'Browsing a stale block must not refresh or save it');
+  await page.click('[aria-label="Open this cycle"]');
+  await page.click('[aria-label="Cycle options"]');
+  await page.waitForSelector('.wpb-cycle-option-actions');
+  const reviewGymRefresh=async()=>{
+    await page.$eval('.wpb-cycle-option-actions',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Refresh future blocks for this gym').click());
+    await page.waitForSelector('.wpb-cycle-refresh-review,.wpb-cycle-refresh-blocked',{timeout:45000});
+    assert.equal(await page.evaluate(()=>document.querySelector('.wpb-cycle-refresh-blocked [role=alert]')?.textContent ?? ''),'');
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1'))),baseline);
+    assert.match(await page.$eval('.wpb-cycle-refresh-review summary',row=>row.textContent),/Week 1 · [0-9]+ → [0-9]+ sets/);
+  };
+  await reviewGymRefresh();
+  if(width===320){
+    await page.$eval('.wpb-cycle-refresh-review',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Cancel').click());
+    await page.waitForFunction(()=>!document.querySelector('.wpb-cycle-refresh-review'));
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1'))),baseline,'Cancel preserves all saved programming');
+    await page.click('[aria-label="Cycle options"]');
+    await page.waitForSelector('.wpb-cycle-option-actions');
+    await reviewGymRefresh();
+  }
+  await page.$eval('.wpb-cycle-refresh-review',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Save refreshed blocks').click());
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')||'{}').cycles?.[0]?.nextEngineCycle?.previewRevision===1,{timeout:120000});
+  await page.click('.wpb-cycle-detail [aria-label="Back"]');
   await page.waitForSelector('.wpb-plan-preview-notice');
   assert.ok(await page.$('.wpb-plan-view .wpb-plan-selected-week'),'B1080: the block preview keeps Plan as one scroll');
   const after=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
@@ -131,6 +160,7 @@ try{
   const allowed=shellExercisePerformableFor({equipment:refreshEquipment});
   assert.ok(after.saved.filter(p=>p.id!==c.blockIds[0]).flatMap(p=>p.days.flatMap(d=>d.exercises)).every(id=>allowed(EXERCISES.find(ex=>ex.id===id))));
   assert.deepEqual(after.cycles[0].blockIds,c.blockIds);
+  assert.deepEqual(after.saved.map(p=>p.config.split),baseline.saved.map(p=>p.config.split),'The default Refresh preserves every split');
   await page.screenshot({path:path.join(root,`verification/m326-volume-${width}-phone.png`)});
   await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-home');
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles[0].nextEngineCycle.previewRevision),1);
@@ -155,7 +185,10 @@ try{
   await chooseFixed();
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1'))),fixedBefore,'Fixed choice is only a preview before Apply');
   if(width===320)await page.screenshot({path:path.join(root,'verification/m326-fixed-split-review-phone.png')});
-  await page.$eval('.wpb-cycle-option-actions',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply fixed split to future previews').click());
+  await page.$eval('.wpb-cycle-option-actions',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Review fixed split for future blocks').click());
+  await page.waitForSelector('.wpb-cycle-refresh-review,.wpb-cycle-refresh-blocked',{timeout:45000});
+  assert.equal(await page.evaluate(()=>document.querySelector('.wpb-cycle-refresh-blocked [role=alert]')?.textContent ?? ''),'');
+  await page.$eval('.wpb-cycle-refresh-review',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Save refreshed blocks').click());
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')||'{}').cycles?.[0]?.adaptiveUpgrade?.fixedSplit==='full_body',{timeout:120000});
   const fixedAfter=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
   assert.equal(fixedAfter.cycles[0].adaptTrainingSplit,false);
@@ -166,7 +199,7 @@ try{
   assert.ok(fixedAfter.saved.filter(p=>p.id!==c.blockIds[0]).every(p=>p.config.split==='full_body'));
   await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-home');
   await openOptions();
-  assert.equal(await page.$eval('.wpb-cycle-option-actions',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Keep Full Body for future blocks')?.getAttribute('aria-pressed')),'true','Fixed choice survives cold reload');
+  assert.equal(await page.$eval('.wpb-cycle-option-actions',el=>[...el.querySelectorAll('button')].find(b=>b.textContent.trim()==='Keep each block’s split')?.getAttribute('aria-pressed')),'true','Refresh defaults to the saved split per block after reload');
   await context.close();
  }
  assert.deepEqual(errors,[]);

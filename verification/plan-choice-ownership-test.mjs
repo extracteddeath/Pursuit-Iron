@@ -4,8 +4,11 @@ const app=fs.readFileSync('modules/App.js','utf8'),css=fs.readFileSync('app.css'
 const plan=app.slice(app.indexOf('function PlanView('),app.indexOf('function NextWorkoutView('));
 // B1080: Plan is one scroll; the four panes became sections, so no pane tabs remain.
 assert.ok(!plan.includes('wpb-plan-pane')&&!plan.includes('setPane('),'Plan has no pane tabs');
-for(const section of ['wpb-plan-selected-week','_jsx(VolumeCard,','_jsx(ProgressionCard,','_jsx(LoadWaveCard,'])
-  assert.ok(plan.includes(section),'Plan shows every section in one scroll: '+section);
+for(const section of ['wpb-plan-selected-week','_jsx(VolumeCard,','wpb-plan-phase-guidance'])
+  assert.ok(plan.includes(section),'Plan shows schedule and phase context in one scroll: '+section);
+const program = app.slice(app.indexOf('function ProgramView('), app.indexOf('function ContinuousWave('));
+for(const section of ['_jsx(ProgressionCard,','_jsx(LoadWaveCard,'])
+  assert.ok(program.includes(section) && !plan.includes(section),'Prescription reference belongs to Program: '+section);
 assert.ok(plan.includes('className: "wpb-plan-week-chip"')&&plan.includes('onClick: () => pickWeek(w.week)'),'week behavior');
 assert.ok(plan.includes('"aria-label": `Week ${w.week}`'),'accessible week label');
 const choices=plan.slice(plan.indexOf('className: "wpb-hscroll wpb-choice-rail wpb-plan-week-picker"'),plan.indexOf('const wi = weekIntent('));

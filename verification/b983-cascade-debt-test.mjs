@@ -177,7 +177,7 @@ assert.ok(css.includes('.wpb-review-inset{margin-bottom:12px;background:var(--wp
   'B1006 inset surface must use the exact mapped theme token');
 
 /* B1007: semantically labelled round adjustment and shared meter/footnote roles. */
-const b1007Roles=[["wpb-round-step",2,"style: { width: 28, height: 28, borderRadius: 8, border: \"none\", background: \"none\", color: C.muted, cursor: \"pointer\", fontSize: 15, fontWeight: 700, lineHeight: 1 }"],["wpb-meter",1 /* B1031: the Progress milestones copy used one */,"style: { height: 6, borderRadius: 999, background: C.bg2, overflow: \"hidden\" }"],["wpb-meter-grow",2,"style: { flex: 1, height: 6, borderRadius: 999, background: C.bg2, overflow: \"hidden\" }"],["wpb-compare-note",2,"style: { fontSize: 11, color: C.faint, marginTop: 16, lineHeight: 1.5, padding: \"0 2px\" }"],["wpb-quiet-note",2,"style: { fontSize: 11, color: C.faint, marginTop: 12, lineHeight: 1.45, fontStyle: \"italic\" }"]];
+const b1007Roles=[["wpb-round-step",2,"style: { width: 28, height: 28, borderRadius: 8, border: \"none\", background: \"none\", color: C.muted, cursor: \"pointer\", fontSize: 15, fontWeight: 700, lineHeight: 1 }"],["wpb-meter",1 /* B1031: the Progress milestones copy used one */,"style: { height: 6, borderRadius: 999, background: C.bg2, overflow: \"hidden\" }"],["wpb-meter-grow",2,"style: { flex: 1, height: 6, borderRadius: 999, background: C.bg2, overflow: \"hidden\" }"],["wpb-compare-note",2,"style: { fontSize: 11, color: C.faint, marginTop: 16, lineHeight: 1.5, padding: \"0 2px\" }"],["wpb-quiet-note",1,"style: { fontSize: 11, color: C.faint, marginTop: 12, lineHeight: 1.45, fontStyle: \"italic\" }"]];
 for(const [role,n,old] of b1007Roles){
   assert.ok(css.includes('.'+role),'Missing B1007 palette owner '+role);
   assert.equal((app.match(new RegExp('className: "(?:[^"]* )?'+role+'(?= |")','g'))||[]).length,n,'B1007 complete class use count '+role);
@@ -277,7 +277,7 @@ assert.ok(!/className: "[^"]*pi-t-[^"]+",\s*,/.test(app),'B1009 JSX props must n
 const b1009Contract=[
   [
     "pi-t-muted",
-    5, // B1091: native Today hero, Plan session cards and Plan cycle card own their text in CSS
+    3, // B1094: duplicate phase notes were retired. // B1091: native Today hero, Plan session cards and Plan cycle card own their text in CSS
     "style: { color: C.muted }"
   ],
   [

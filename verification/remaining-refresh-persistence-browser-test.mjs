@@ -894,6 +894,8 @@ try{
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()==='Review available upgrades'));
  await clickLabel('Keep current programming');
  await page.locator('.wpb-cycle-block-row[data-state="active"]').click();
+ await page.waitForSelector('.wpb-plan-view',{visible:true});
+ await page.locator('.wpb-plan-open-program').click();
  await page.waitForSelector('button[title="Program details"]',{visible:true});
  await page.locator('[data-testid="optimize-programming"]').click();
  await page.waitForFunction(()=>document.body.innerText.includes('linked cycle')&&[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()==='Review available upgrades'));
@@ -1019,6 +1021,8 @@ try{
  await page.locator('[data-tab="plan"]').click();
  await page.locator('.hp-open').click();
  await page.locator('.wpb-cycle-block-row[data-state="active"]').click();
+ await page.waitForSelector('.wpb-plan-view',{visible:true});
+ await page.locator('.wpb-plan-open-program').click();
  await page.waitForSelector('button[title="Program details"]',{visible:true});
  await page.locator('button[title="Program details"]').click();
  await page.locator('[data-restore-program-layout="0"]').click();

@@ -833,8 +833,13 @@ export function rebalanceFocusedStrengthEntry(previous, program, legacyExercises
 // already-large hypertrophy week may reduce fatigue, but never silently lose
 // half its working sets. Return a typed refusal when the approved session
 // duration/equipment constraints cannot safely support this continuity.
-export function strengthEntryMinimumSets(previousSets) {
+export function strengthEntryMinimumSets(previousSets, request = null) {
     if (!Number.isFinite(previousSets) || previousSets < 16) return 0;
+    if (previousSets >= 130 && request?.schedule?.days?.length >= 5 &&
+        request.schedule.days.every(day => day.maxMinutes >= 60) &&
+        request.preferences?.volumeApproach !== 'minimalist' &&
+        (request.preferences?.responseCapacityScale ?? 1) >= .9)
+        return Math.ceil(previousSets * (request.schedule.days.every(day => day.maxMinutes >= 120) ? .60 : .55));
     // Monotone envelope of the prior thresholds. This is a review floor,
     // not authority to add nonproductive sets or override recovery/time caps.
     return previousSets < 68 ? Math.ceil(previousSets * .7)
@@ -849,9 +854,10 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
     const prior = priorSnapshot ?? captureShellVolumeSnapshot(previous, workWeeks(previous), legacyExercises);
     if (!prior || prior.missing) return program;
     const count = view => view.sessions.reduce((n, s) => n + s.exercises.reduce((m, e) => m + e.sets, 0), 0);
-    const previousSets = count(prior), floor = strengthEntryMinimumSets(previousSets);
-    if (!floor) return program;
     const context = snapshotContext(program, legacyExercises);
+    const previousSets = count(prior), floor = strengthEntryMinimumSets(previousSets, context.request);
+    const largeCarryover = floor > strengthEntryMinimumSets(previousSets);
+    if (!floor) return program;
     const carryoverTarget = context.request.preferences.volumeApproach !== 'minimalist'
         && (context.request.preferences.responseCapacityScale ?? 1) >= .9
         ? Math.max(floor, Math.ceil(previousSets * .7)) : floor;
@@ -988,9 +994,17 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
                 const minimumGain = targets.reduce((n,t)=>n+gain(before.regions[t.region],after.regions[t.region],t.mev),0)
                     + prescriptions.reduce((n,p)=>n+gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,p.minimum)
                         + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,p.directMinimum),0);
+                // Large established blocks may need more than the generic
+                // strength preference to clear the continuity review. Credit
+                // only established muscle work within the phase ceiling.
+                const carryoverPreference = (p, field, preferred) => belowFloor && largeCarryover &&
+                    p.priority!=='maintenance' && p.preferred>0 &&
+                    (context.request.preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale??1)>=1
+                    ? Math.max(preferred,Math.min(p.upper,priorMuscleLedger[p.muscle][field]*.65)) : preferred;
                 const preferredGain = targets.reduce((n,t)=>n+priorityWeight(t.priority)*gain(before.regions[t.region],after.regions[t.region],regionTargets[t.region]),0)
-                    + prescriptions.reduce((n,p)=>n+priorityWeight(p.priority)*(gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,Math.max(p.preferred,p.target))
-                        + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,Math.max(p.directPreferred,p.directTarget))),0);
+                    + prescriptions.reduce((n,p)=>n+priorityWeight(p.priority)*(
+                        gain(before.muscleLedger[p.muscle].fractionalSets,after.muscleLedger[p.muscle].fractionalSets,carryoverPreference(p,'fractionalSets',Math.max(p.preferred,p.target)))
+                        + gain(before.muscleLedger[p.muscle].directSets,after.muscleLedger[p.muscle].directSets,carryoverPreference(p,'directSets',Math.max(p.directPreferred,p.directTarget)))),0);
                 // This fallback must independently improve focused direct
                 // dose without crossing that muscle's combined upper bound.
                 if(directOnly&&!directNeeds.some(p=>

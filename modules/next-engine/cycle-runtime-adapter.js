@@ -915,14 +915,19 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
     const ranked = [];
     for (const candidateSpec of candidates) {
         try {
-            const output = buildCandidate(candidateSpec);
-            if (output.next?.audit?.result !== 'pass') continue;
-            passing++;
-            const score = cycleProgramScore(output.next, output.request, spec.phase, output.previous, config.split);
-            const value = { ...output, spec: candidateSpec, quality: score };
-            ranked.push(value);
-            if (!winner || value.quality.score > winner.quality.score + .0001)
-                winner = value;
+            // A fixed topology may still have more than one lawful roster.
+            // Treat each generated alternative as a candidate under the same
+            // selection authority, without widening the permitted split.
+            const outputs = [buildCandidate(candidateSpec)].flat();
+            for(const output of outputs){
+                if (output.next?.audit?.result !== 'pass') continue;
+                passing++;
+                const score = cycleProgramScore(output.next, output.request, spec.phase, output.previous, config.split);
+                const value = { ...output, spec: candidateSpec, quality: score };
+                ranked.push(value);
+                if (!winner || value.quality.score > winner.quality.score + .0001)
+                    winner = value;
+            }
         } catch (error) {
             firstError ||= error;
         }
@@ -932,13 +937,13 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
             'No safe weekly structure was found for this block. Try more time, fewer lift exposures or another split.');
     const automatic = enabled && !spec.split;
     let realizedSelection = null;
-    if (automatic && spec.phase === 'strength_accumulation'
+    if ((automatic || ranked.length>1) && spec.phase === 'strength_accumulation'
         && (realizedContext?.previousVolumeSnapshot || realizedContext?.previousShell?.nextEngine?.program?.phase === 'hypertrophy_accumulation')) {
         // Stable tie ordering follows the original candidate order. Bounded to
         // two finalists to avoid multiplying already-expensive phase generation.
         const finalists = ranked.map((candidate, index) => ({ candidate, index }))
             .sort((a, b) => b.candidate.quality.score - a.candidate.quality.score || a.index - b.index)
-            .slice(0, 2);
+            .slice(0, automatic ? 2 : ranked.length);
         const baseWinner = winner;
         const evaluated = [];
         let firstFinalError = null;
@@ -991,7 +996,7 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
         ...(realizedSelection ? { realizedSelection } : {}),
         reason: automatic
             ? realizedSelection
-                ? `Compared ${candidates.length} compatible weekly structures for ${phaseLabel(spec.phase).toLowerCase()}, retained ${passing} audited plans, then compared ${realizedSelection.evaluatedFinalists} finalists using the weakest executable work week. Prioritized strength-lift practice, muscle coverage, regional continuity, training time and the strength-entry 70% weekly set-volume floor were protected.`
+                ? `Compared ${candidates.length} compatible weekly structures for ${phaseLabel(spec.phase).toLowerCase()}, retained ${passing} audited plans, then compared ${realizedSelection.evaluatedFinalists} finalists using the weakest executable work week. Prioritized strength-lift practice, muscle coverage, regional continuity, training time and the applicable strength-entry weekly set-volume floor were protected.`
                 : `Compared ${candidates.length} compatible weekly structures for ${phaseLabel(spec.phase).toLowerCase()}, retained ${passing} audited plans, and ranked their initial muscle coverage, relevant lift practice and training capacity. Planned prescriptions can still change at the block transition.`
             : 'Kept the selected weekly structure and verified it against the training constraints.'
     };
@@ -2233,10 +2238,26 @@ export function convertProgramToNextCycleForShell(options) {
                 requiresExerciseRebuild(previous,candidateSpec,!!options.adaptBetweenBlocks,baseConfig)){
                 const snapshot=captureShellVolumeSnapshot(current,currentWeeks,options.legacyExercises);
                 if(!snapshot||snapshot.missing)throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_PRIOR_MISSING','The freshly reviewed custom entry is missing executable prescriptions.');
-                const attempt=authoredStrengthCapacityAttempt(request,baseConfig,candidateSpec,snapshot,current.days,previous);
-                const next=protectStrengthEntry(previous,attempt.result.program,candidateSpec,attempt.request);
-                checkRequestedPractice(next,candidateSpec,attempt.request);
-                return {next,request:attempt.request,previous};
+                const generators=[
+                    () => {const attempt=authoredStrengthCapacityAttempt(request,baseConfig,candidateSpec,snapshot,current.days,previous);
+                        return {program:attempt.result.program,request:attempt.request};},
+                    () => buildCyclePhaseTransition(previous,request,candidateSpec,baseConfig,true)
+                ];
+                const alternatives=[];
+                let firstError;
+                for(const generate of generators){
+                    try{
+                        const transition=generate();
+                        const next=protectStrengthEntry(previous,transition.program,candidateSpec,transition.request);
+                        checkRequestedPractice(next,candidateSpec,transition.request);
+                        if(next.audit.result==='pass')alternatives.push({next,request:transition.request,previous});
+                    }catch(error){
+                        if(!(error instanceof NextShellAdapterError))throw error;
+                        firstError??=error;
+                    }
+                }
+                if(!alternatives.length)throw firstError??new NextShellAdapterError('NEXT_CYCLE_BLOCK_REJECTED','No legal strength transition for the retained cycle split.');
+                return alternatives;
             }
             const transition = buildCyclePhaseTransition(previous, request, candidateSpec, baseConfig, !!options.adaptBetweenBlocks);
             request = transition.request;

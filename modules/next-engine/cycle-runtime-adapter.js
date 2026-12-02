@@ -20,6 +20,7 @@ import { requestWithAthleteResponse } from './athlete-response.js';
 import { effectiveRefreshRequest, shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
 import { getNextShellCell, hasExplicitWeekRoster } from './shell-projection.js';
 import { shellVolumeTargets } from './volume-repair.js';
+import { createStrengthConstructionContract } from './strength-construction-contract.js';
 import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, projectSingleSetCountChange, projectSetCountChanges, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
 import { firstPassingCapacityProgram } from './capacity-generation.js';
 import { requestedSoftMinimumForDay } from './capacity-policy.js';
@@ -2196,7 +2197,12 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
         ] }
     } : request;
     const priorSets = sourceContinuity ? totalSets({sessions:sourceSnapshot.sessions}) : 0;
-    if (strengthEntryMinimumSets(priorSets,normalizeRequest(sourcedRequest))>strengthEntryMinimumSets(priorSets)) {
+    const normalizedSourceRequest=normalizeRequest(sourcedRequest);
+    // Establish dose intent before creating any candidate. Capacity layout
+    // uses the same floor classification as the final executable review.
+    const construction=spec.phase==='strength_accumulation'&&sourceContinuity
+        ?createStrengthConstructionContract(normalizedSourceRequest,sourceSnapshot):null;
+    if (construction?.largeCarryover??(strengthEntryMinimumSets(priorSets,normalizedSourceRequest)>strengthEntryMinimumSets(priorSets))) {
         // Consider one additional exercise per session inside the original
         // time ceiling. The capacity generator and complete audits still
         // decide which layout is feasible.

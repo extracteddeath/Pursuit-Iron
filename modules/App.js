@@ -7028,55 +7028,10 @@ function ProgramView({ program, setProgram, gymEquipment = null, banned, addBan,
     }, [history, program.id, program.days?.length, program.config?.endless, program.config?.deload, retroWeeks]);
     const retro = retroState.retro;
     const hasRetro = !!(retroState.ready && retro.ok && retro.recs && retro.recs.length);
-    // A LAYOUT effect, for two reasons. It measures and writes geometry, so doing it before paint avoids
-    // a frame of un-collapsed header when the view is re-entered scrolled; and it publishes pvHeadRoom,
-    // which the spacer's own layout effect reads. Passive effects run after every layout effect, so as a
-    // useEffect this would have handed the spacer a stale zero on mount and sized it short by the whole
-    // collapse budget — the last day would then stop just shy of the top the first time you opened it.
-    useLayoutEffect(() => {
-        const sc = pvScroll.current, meta = pvHead.current;
-        if (!sc || !meta)
-            return;
-        let full = 1;
-        const measure = () => {
-            meta.style.height = "auto";
-            full = Math.max(1, meta.offsetHeight || 0);
-        };
-        const apply = () => {
-            // Only the tiny title-meta line is persistent chrome now. All Program controls live inside
-            // the scroller and leave the viewport naturally, so a day can rise directly beneath the
-            // compact title bar instead of fighting a permanently tall control stack.
-            const p = Math.min(1, Math.max(0, sc.scrollTop / full));
-            meta.style.height = (full * (1 - p)) + "px";
-            meta.style.opacity = String(1 - p);
-            meta.style.transform = p > 0 ? `translateY(${-5 * p}px)` : "";
-            // A wrapped title may reach the header's height cap, and the icon row
-            // can be taller than a short title. Reserve only the space the header
-            // can actually release when its metadata closes.
-            const title = pvTitle.current, name = pvNameCol.current, header = title?.parentElement;
-            if (title && name && header) {
-                const row = [...title.children].filter(el => Math.abs(el.offsetTop - name.offsetTop) <= 1);
-                const rowHeight = Math.max(...row.map(el => el.offsetHeight));
-                const collapsedRow = Math.max(...row.map(el => el.offsetHeight - (el === name ? meta.offsetHeight : 0)));
-                const collapsed = title.offsetHeight - rowHeight + collapsedRow;
-                const style = getComputedStyle(header);
-                const inset = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
-                    .reduce((sum, key) => sum + (parseFloat(style[key]) || 0), 0);
-                pvHeadRoom.current = Math.max(0, header.offsetHeight - collapsed - inset);
-            } else pvHeadRoom.current = 0;
-        };
-        measure();
-        apply();
-        // Scroll events precede pointer-position measurements. Deferring this layout write
-        // by another frame moved day controls after the browser had located their targets.
-        const onScroll = apply;
-        const onResize = () => { measure(); apply(); };
-        const contentResize = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
-        for (const child of [...meta.children, pvNameCol.current?.firstElementChild].filter(Boolean)) contentResize?.observe(child);
-        sc.addEventListener("scroll", onScroll, { passive: true });
-        window.addEventListener("resize", onResize);
-        return () => { sc.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onResize); contentResize?.disconnect(); };
-    }, [program.id, program.name, program.days.length, program.config.split, program.config.goal, program.config.endless, renamingProg]);
+    // Keep split, training-day count and goal visible in the persistent title.
+    // Program controls scroll naturally; collapsing only the metadata cannot
+    // reclaim the icon row's minimum height and hides useful context.
+    pvHeadRoom.current = 0;
     const [iconSheet, setIconSheet] = useState(false); // program icon picker
     const [progName, setProgName] = useState("");
     const [confirmRegen, setConfirmRegen] = useState(false);

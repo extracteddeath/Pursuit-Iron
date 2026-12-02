@@ -1333,14 +1333,24 @@ export function repairShellVolume(program, legacyExercises = [], options = {}) {
         const sessions = baseSessions(current, legacyExercises);
         const slots = sessions.flatMap(s => s.exercises.map((e, slot) => ({ dayId: s.shellDayId, slot, e, def: context.exerciseById(e.exerciseId), s })));
         let best = null;
+        // Multiple regional deficits can propose the identical edit. The
+        // current program and all acceptance inputs are fixed for this step.
+        const seenEdits=new Set();
+        let baselineRecovery=null;
         const consider = (ops, addition = null) => {
+            const editKey=JSON.stringify([ops,addition]);
+            if(seenEdits.has(editKey))return;
+            seenEdits.add(editKey);
             const candidate = rebuild(current, ops, legacyExercises, addition, { preserveRoster });
             if (!candidate) return;
             const after = auditShellVolume(candidate, legacyExercises);
             const keys = new Set(ops.map(op => `${op.dayId}:${op.slot}`));
             if (addition) keys.add(`${addition.dayId}:${current.days.find(d => d.id === addition.dayId).exercises.length}`);
             if (!safeImprovement(audit, after, candidate, initialEngineAudit, keys)) return;
-            if(options.freshGeneration && after.weeks.some((w,i)=>assessWeeklyRecovery(w.sessions,request).hardCollisions>assessWeeklyRecovery(audit.weeks[i].sessions,request).hardCollisions))return;
+            if(options.freshGeneration){
+                baselineRecovery??=audit.weeks.map(w=>assessWeeklyRecovery(w.sessions,request).hardCollisions);
+                if(after.weeks.some((w,i)=>assessWeeklyRecovery(w.sessions,request).hardCollisions>baselineRecovery[i]))return;
+            }
             const score = deficit(audit) - deficit(after);
             if (!best || score > best.score + EPS) best = { candidate, after, ops, addition, score };
         };

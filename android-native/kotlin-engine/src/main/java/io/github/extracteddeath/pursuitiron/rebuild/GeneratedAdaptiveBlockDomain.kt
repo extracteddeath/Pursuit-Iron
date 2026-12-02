@@ -89,7 +89,8 @@ object GeneratedAdaptiveBlockDomain {
     /** Athlete-owned work cannot be silently regenerated. */
     private fun CustomExerciseSlot.isProtected():Boolean =
         pinned || attachmentId!=null || supersetGroup!=null ||
-            coachNote.isNotBlank() || sets.any {it.amplifier!=null}
+            machineInstanceId!=null || progressionMethod!=null ||
+            coachNote.isNotBlank() || sets.any {it.amplifier!=null || it.percentageIntent!=null}
 
     // A new exposure gets a deterministic, short, namespace-scoped identity.
     // Including the source revision ensures that a changed day cannot
@@ -108,6 +109,21 @@ object GeneratedAdaptiveBlockDomain {
                 (it.toInt() and 255).toString(16).padStart(2,'0')
             }
         return "coach_d"+weekday+"_"+suffix
+    }
+
+    internal fun programForBlock(
+        source:CustomTrainingBlock, program:AthleteProgramGenerationRequest
+    ):AthleteProgramGenerationRequest? {
+        val order=(source.split as? CustomSplitIdentity.Named)?.fiveDayOrder
+            ?:return program
+        val athlete=program.setup.reviewed ?:return null
+        if(athlete.split!=ComposerSplit.ULPPL ||
+            athlete.trainingWeekdays.size!=order.focuses.size ||
+            source.days.size!=order.focuses.size ||
+            athlete.trainingWeekdays!=source.days.map {it.weekday}.toSet() ||
+            (program.fixedFocusOrder!=null && program.fixedFocusOrder!=order.focuses))
+            return null
+        return program.copy(fixedFocusOrder=order.focuses)
     }
 
     fun propose(input:GeneratedAdaptiveBlockRequest):GeneratedAdaptiveBlockResult {
@@ -131,6 +147,10 @@ object GeneratedAdaptiveBlockDomain {
             input.program.phase!=source.phase)
             return refuse(GeneratedAdaptiveBlockStatus.INVALID_SOURCE,
                 "The target training block, athlete, goal, phase or source revision is incompatible.")
+
+        val lockedProgram=programForBlock(source,input.program)
+            ?:return refuse(GeneratedAdaptiveBlockStatus.PROTECTED_CUSTOM_WORK,
+                "The fixed split order and weekdays must match the saved block.")
 
         // Week-specific edits need a separately verified slot-key migration.
         // Until that exists, do not erase effective authored prescriptions.
@@ -156,7 +176,7 @@ object GeneratedAdaptiveBlockDomain {
                 input.program.visitTimings.toSet()!=authoredTimings.toSet()))
             return refuse(GeneratedAdaptiveBlockStatus.PRESCRIPTION_UNRESOLVED,
                 "The selected program timing and the exact authored purpose-specific prescriptions disagree or duplicate an exercise visit.")
-        val timedProgram=input.program.copy(visitTimings=authoredTimings)
+        val timedProgram=lockedProgram.copy(visitTimings=authoredTimings)
         val generation=CoachAthleteProgramGenerator.generate(timedProgram)
         val selected=generation.candidate?.catalogReview
         val original=selected?.draft
@@ -260,7 +280,11 @@ object GeneratedAdaptiveBlockDomain {
                     Collections.unmodifiableList(exercise.sets.map {set ->
                         CustomAuthoredSet(set.type,set.load,set.targetReps,
                             set.targetRir,set.activeSeconds,set.restSeconds)
-                    }),pinned=false)
+                    }),pinned=input.program.policy?.let{policy->
+                        policy.hasExactStrengthTargets && exercise.role==ComposerRole.PRIMARY &&
+                            exercise.exerciseId in policy.primaryLiftMinimumDays &&
+                            session.purpose==ComposerSessionPurpose.STRENGTH_SKILL
+                    }==true)
             }
             CustomTrainingDay(weekday,
                 prior?.label ?: composerDay.focus.name,
@@ -270,8 +294,8 @@ object GeneratedAdaptiveBlockDomain {
             revision=cycle.revision+1,
             blocks=Collections.unmodifiableList(cycle.blocks.map {block ->
                 if(block.blockId!=input.targetBlockId)block
-                else block.copy(split=CustomSplitIdentity.Named(
-                    input.program.setup.reviewed!!.split),
+                else block.copy(split=CustomSplitIdentity.Named(athlete.split,
+                    (block.split as? CustomSplitIdentity.Named)?.fiveDayOrder),
                     days=Collections.unmodifiableList(days))
             }))
         val catalog=CustomExerciseAuthoringDomain.picker(
@@ -325,11 +349,11 @@ object GeneratedAdaptiveBlockDomain {
                             !spec.creditReviewReference.isNullOrBlank() &&
                             !old.pinned && old.coachNote.isBlank() &&
                             old.supersetGroup==null &&
-                            old.machineInstanceId==null &&
+                            old.machineInstanceId==null && old.progressionMethod==null &&
                             old.sets.isNotEmpty() &&
                             old.sets.all{set->
                                 set.type==DraftSetType.WORKING &&
-                                    set.amplifier==null}
+                                    set.amplifier==null && set.percentageIntent==null}
                     }.distinctBy{it.exerciseId}.take(room)
                     .map{old ->
                         val seed=listOf(proposed.cycleId,

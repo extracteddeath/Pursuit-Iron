@@ -2,6 +2,8 @@ package io.github.extracteddeath.pursuitiron.nativecoachstore
 
 import io.github.extracteddeath.pursuitiron.rebuild.CustomAmplifierKind
 import io.github.extracteddeath.pursuitiron.rebuild.ComposerFocus
+import io.github.extracteddeath.pursuitiron.rebuild.CoachFirstProgramStartDomain
+import io.github.extracteddeath.pursuitiron.rebuild.FiveDaySplitOrder
 import io.github.extracteddeath.pursuitiron.rebuild.TrainingPhase
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -38,7 +40,9 @@ data class NativeFirstProgramSeed(
     val nonSetSeconds:Int,
     /** Explicit opt-in, never a silent generated training change. */
     val includeMyoFinisher:Boolean=false,
-    val optionalFinisher:CustomAmplifierKind?=null
+    val optionalFinisher:CustomAmplifierKind?=null,
+    val fiveDayOrder:FiveDaySplitOrder?=null,
+    val exactPrimaryDays:Map<String,Int> = emptyMap()
 )
 
 enum class NativeFirstProgramSeedRefusal {
@@ -83,6 +87,8 @@ class NativeKotlinFirstProgramSeedFileStore(
     private val magic=0x50494653 // PIFS
     private val version=2
     private val techniqueVersion=3
+    private val fixedOrderVersion=4
+    private val exactStrengthVersion=5
     private val originalVersion=1
     private val maxBytes=8192
 
@@ -99,6 +105,10 @@ class NativeKotlinFirstProgramSeedFileStore(
         }+".bin")
     }
     private fun valid(s:NativeFirstProgramSeed):Boolean {
+        if(s.exactPrimaryDays.isNotEmpty() && (s.policyVersion!=CoachFirstProgramStartDomain.V15_POLICY_VERSION ||
+            s.phase==TrainingPhase.HYPERTROPHY || s.exactPrimaryDays.size>6 ||
+            s.exactPrimaryDays.values.any{it !in 1..3} || s.exactPrimaryDays.values.sum()>6 ||
+            !s.startingLoads.keys.containsAll(s.exactPrimaryDays.keys)))return false
         if(s.optionalFinisher!=null && (s.includeMyoFinisher ||
             s.optionalFinisher !in setOf(CustomAmplifierKind.DROP_SET,CustomAmplifierKind.LENGTHENED_PARTIALS)))return false
         if(!id.matches(s.cycleId) || s.title.isBlank() ||
@@ -108,6 +118,7 @@ class NativeKotlinFirstProgramSeedFileStore(
             s.nonSetSeconds !in 0..21600 ||
             s.startingLoads.size>32 || s.bodyweightExercises.size>32 ||
             s.extraFocuses.size>2 ||
+            (s.fiveDayOrder!=null && s.extraFocuses.isNotEmpty()) ||
             s.startingLoads.keys.intersect(s.bodyweightExercises).isNotEmpty() ||
             !s.startingLoads.keys.all(id::matches) ||
             !s.bodyweightExercises.all(id::matches))
@@ -124,7 +135,14 @@ class NativeKotlinFirstProgramSeedFileStore(
         DataOutputStream(body).use {out->
             // Keep every unmodified legacy seed byte-identical.
             out.writeInt(magic)
-            out.writeInt(if(seed.optionalFinisher!=null)techniqueVersion else if(seed.includeMyoFinisher)version else originalVersion)
+            val order=seed.fiveDayOrder
+            out.writeInt(when {
+                seed.exactPrimaryDays.isNotEmpty() -> exactStrengthVersion
+                order!=null -> fixedOrderVersion
+                seed.optionalFinisher!=null -> techniqueVersion
+                seed.includeMyoFinisher -> version
+                else -> originalVersion
+            })
             out.writeUTF(ownerKey);out.writeUTF(athleteId)
             out.writeUTF(seed.cycleId);out.writeUTF(seed.title)
             out.writeInt(seed.blockWeeks);out.writeLong(seed.sourceRevision)
@@ -141,7 +159,19 @@ class NativeKotlinFirstProgramSeedFileStore(
             bodyweight.forEach(out::writeUTF)
             out.writeInt(seed.extraFocuses.size)
             seed.extraFocuses.forEach{out.writeUTF(it.name)}
-            if(seed.optionalFinisher!=null)out.writeUTF(seed.optionalFinisher.name)
+            if(seed.exactPrimaryDays.isNotEmpty()) {
+                out.writeUTF(order?.name.orEmpty())
+                out.writeBoolean(seed.includeMyoFinisher)
+                out.writeUTF(seed.optionalFinisher?.name.orEmpty())
+                out.writeInt(seed.exactPrimaryDays.size)
+                for((exercise,days) in seed.exactPrimaryDays.toSortedMap()) {
+                    out.writeUTF(exercise);out.writeInt(days)
+                }
+            } else if(order!=null) {
+                out.writeUTF(order.name)
+                out.writeBoolean(seed.includeMyoFinisher)
+                out.writeUTF(seed.optionalFinisher?.name.orEmpty())
+            } else if(seed.optionalFinisher!=null)out.writeUTF(seed.optionalFinisher.name)
             else if(seed.includeMyoFinisher)out.writeBoolean(true)
         }
         val payload=body.toByteArray()
@@ -172,7 +202,7 @@ class NativeKotlinFirstProgramSeedFileStore(
         return DataInputStream(ByteArrayInputStream(content)).use {data->
             if(data.readInt()!=magic)throw IOException("First-program magic changed")
             val storedVersion=data.readInt()
-            if(storedVersion !in originalVersion..techniqueVersion ||
+            if(storedVersion !in originalVersion..exactStrengthVersion ||
                 data.readUTF()!=ownerKey || data.readUTF()!=athleteId)
                 throw IOException("First-program owner, version or format changed")
             val cycleId=data.readUTF()
@@ -202,10 +232,30 @@ class NativeKotlinFirstProgramSeedFileStore(
             val focuses=(0 until focusesCount).map {
                 ComposerFocus.valueOf(data.readUTF())
             }
-            val withMyo=if(storedVersion==version)data.readBoolean() else false
-            val technique=if(storedVersion==techniqueVersion)CustomAmplifierKind.valueOf(data.readUTF()) else null
+            val exact=storedVersion==exactStrengthVersion
+            val order=when {
+                exact -> data.readUTF().takeIf(String::isNotEmpty)?.let(FiveDaySplitOrder::valueOf)
+                storedVersion==fixedOrderVersion -> FiveDaySplitOrder.valueOf(data.readUTF())
+                else -> null
+            }
+            val withMyo=(storedVersion==version || order!=null || exact) && data.readBoolean()
+            val technique=when {
+                storedVersion==techniqueVersion -> CustomAmplifierKind.valueOf(data.readUTF())
+                order!=null || exact -> data.readUTF().takeIf(String::isNotEmpty)
+                    ?.let(CustomAmplifierKind::valueOf)
+                else -> null
+            }
+            val targets=linkedMapOf<String,Int>()
+            if(exact) {
+                val count=data.readInt()
+                if(count !in 1..6)throw IOException("Invalid exact strength targets")
+                repeat(count) {
+                    if(targets.put(data.readUTF(),data.readInt())!=null)
+                        throw IOException("Duplicate exact strength target")
+                }
+            }
             val seed=NativeFirstProgramSeed(cycleId,title,weeks,
-                revision,policy,phase,loads,bodyweight,focuses,overhead,withMyo,technique)
+                revision,policy,phase,loads,bodyweight,focuses,overhead,withMyo,technique,order,targets)
             if(data.available()!=0 ||
                 requestedCycleId!=null && cycleId!=requestedCycleId ||
                 !valid(seed))throw IOException("Invalid first-program seed")

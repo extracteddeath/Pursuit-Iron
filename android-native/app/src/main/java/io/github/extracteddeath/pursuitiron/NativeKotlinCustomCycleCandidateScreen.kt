@@ -533,6 +533,19 @@ internal fun NativeKotlinCustomCycleCandidateScreen(
                     else MaterialTheme.colorScheme.error)
         }
 
+        val recoveredOrder=state.recoveredFirstProgramOrder
+        if(recoveredOrder!=null && draft?.revision==1L &&
+            state.signoff==NativeCustomSignoffRead.Missing) {
+            PursuitCard {
+                Text("Keep your saved split order",style=MaterialTheme.typography.titleMedium)
+                Text("Lock ${recoveredOrder.name} to the current weekdays for future reviews.",
+                    style=MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick=controller::applyRecoveredFirstProgramOrder,enabled=!busy) {
+                    Text("Apply ${recoveredOrder.name} order")
+                }
+            }
+        }
+
         if (draft == null) {
             PursuitCard(highlighted = true) {
                 Text("Your saved programs",

@@ -42,12 +42,19 @@ internal data class NativeFirstProgramState(
     val selectedBodyweightIds:Set<String> =emptySet(),
     val phase:TrainingPhase=TrainingPhase.HYPERTROPHY,
     val extraFocuses:List<ComposerFocus> =emptyList(),
+    val fiveDayOrder:FiveDaySplitOrder?=null,
+    val productiveStrengthPreview:Boolean=false,
+    val exactPrimaryDays:Map<String,Int> = emptyMap(),
+    val peakBlockWeeks:Int=4,
     val setupMinutes:Int=15,
     /** No automatic advanced techniques; consent is for one exact review. */
     val includeMyoFinisher:Boolean=false,
     val optionalFinisher:CustomAmplifierKind?=null,
     val auditedMinutesByDayIndex:Map<Int,Long> = emptyMap()
-)
+) {
+    val blockWeeks:Int get()=if(phase==TrainingPhase.PEAK && productiveStrengthPreview)
+        peakBlockWeeks else 4
+}
 internal class NativeKotlinFirstProgramController(
     private val host:NativeKotlinCandidateHost
 ):AutoCloseable {
@@ -92,6 +99,12 @@ internal class NativeKotlinFirstProgramController(
                     selectedBodyweightIds=if(retained)before.selectedBodyweightIds
                         else emptySet(),
                     extraFocuses=if(retained)before.extraFocuses else emptyList(),
+                    fiveDayOrder=if(retained)before.fiveDayOrder else null,
+                    productiveStrengthPreview=retained && before.productiveStrengthPreview &&
+                        phase!=TrainingPhase.HYPERTROPHY,
+                    exactPrimaryDays=if(retained && phase!=TrainingPhase.HYPERTROPHY)
+                        before.exactPrimaryDays else emptyMap(),
+                    peakBlockWeeks=if(retained)before.peakBlockWeeks else 4,
                     preview=null,reviewedInput=null,canSaveDraft=false,
                     includeMyoFinisher=false,optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),
                     savedProgramId=null,eligibleMovements=emptyList(),
@@ -128,7 +141,39 @@ internal class NativeKotlinFirstProgramController(
     fun choosePhase(value:TrainingPhase) {
         val s=current.value
         if(!s.busy)current.value=s.copy(phase=value,preview=null,
+            productiveStrengthPreview=s.productiveStrengthPreview && value!=TrainingPhase.HYPERTROPHY,
+            exactPrimaryDays=if(value==TrainingPhase.HYPERTROPHY)emptyMap() else s.exactPrimaryDays,
             reviewedInput=null,canSaveDraft=false,savedProgramId=null,includeMyoFinisher=false,optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),message=null)
+    }
+    fun chooseProductiveStrengthPreview(enabled:Boolean) {
+        val s=current.value
+        if(s.busy || s.source==null || s.phase==TrainingPhase.HYPERTROPHY ||
+            s.productiveStrengthPreview==enabled)return
+        current.value=s.copy(productiveStrengthPreview=enabled,preview=null,
+            exactPrimaryDays=if(enabled)s.exactPrimaryDays else emptyMap(),
+            reviewedInput=null,canSaveDraft=false,savedProgramId=null,
+            includeMyoFinisher=false,optionalFinisher=null,
+            auditedMinutesByDayIndex=emptyMap(),message=null)
+    }
+    fun chooseExactPrimaryDays(id:String,days:Int) {
+        val s=current.value
+        val source=s.source ?:return
+        if(s.busy || !s.productiveStrengthPreview || s.phase==TrainingPhase.HYPERTROPHY ||
+            days !in 0..3 || (days>0 && (id !in s.enteredLoads ||
+                source.catalog.none{it.exerciseId==id && CoachGoalProgramPolicyDomain.eligibleExactStrengthPrimary(it,s.phase)})))return
+        val targets=if(days==0)s.exactPrimaryDays-id else s.exactPrimaryDays+(id to days)
+        if(targets==s.exactPrimaryDays)return
+        current.value=s.copy(exactPrimaryDays=targets,preview=null,reviewedInput=null,
+            canSaveDraft=false,savedProgramId=null,includeMyoFinisher=false,
+            optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),message=null)
+    }
+    fun choosePeakBlockWeeks(weeks:Int) {
+        val s=current.value
+        if(s.busy || s.source==null || s.phase!=TrainingPhase.PEAK ||
+            !s.productiveStrengthPreview || weeks !in 2..4 || s.peakBlockWeeks==weeks)return
+        current.value=s.copy(peakBlockWeeks=weeks,preview=null,reviewedInput=null,
+            canSaveDraft=false,savedProgramId=null,includeMyoFinisher=false,
+            optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),message=null)
     }
     fun chooseSetupMinutes(value:Int) {
         val s=current.value
@@ -136,6 +181,16 @@ internal class NativeKotlinFirstProgramController(
             current.value=s.copy(setupMinutes=value,preview=null,reviewedInput=null,
                 canSaveDraft=false,savedProgramId=null,includeMyoFinisher=false,optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),message=null)
     }
+    fun chooseFiveDayOrder(order:FiveDaySplitOrder?) {
+        val s=current.value
+        val athlete=s.source?.setup?.reviewed ?:return
+        if(s.busy || athlete.split!=ComposerSplit.ULPPL ||
+            athlete.trainingWeekdays.size!=5 || s.fiveDayOrder==order)return
+        current.value=s.copy(fiveDayOrder=order,preview=null,reviewedInput=null,
+            canSaveDraft=false,savedProgramId=null,includeMyoFinisher=false,
+            optionalFinisher=null,auditedMinutesByDayIndex=emptyMap(),message=null)
+    }
+
     fun addFocus(value:ComposerFocus) {
         val s=current.value
         if(!s.busy && s.extraFocuses.size<2)
@@ -173,13 +228,17 @@ internal class NativeKotlinFirstProgramController(
         val input=FirstProgramStartRequest(
             source.setup,source.catalog,selected,
             initial.selectedBodyweightIds,initial.phase,
-            initial.extraFocuses,nonSetSecondsPerDay=initial.setupMinutes*60)
+            initial.extraFocuses,nonSetSecondsPerDay=initial.setupMinutes*60,
+            policyVersion=if(initial.productiveStrengthPreview)
+                CoachFirstProgramStartDomain.V15_POLICY_VERSION
+            else CoachFirstProgramStartDomain.POLICY_VERSION,
+            fiveDayOrder=initial.fiveDayOrder,exactPrimaryDays=initial.exactPrimaryDays)
         val result=CoachFirstProgramStartDomain.review(input)
         val conversion=if(result.status==
             FirstProgramStartStatus.PRESCRIBED_DRAFT_FOR_REVIEW)
             CoachFirstProgramDraftConversionDomain.propose(
                 result,source.setup,source.catalog,
-                "first-preview","My first program",4,
+                "first-preview","My first program",initial.blockWeeks,
                 includeMyoFinisher=initial.includeMyoFinisher,optionalFinisher=initial.optionalFinisher)
         else null
         val after=(host.readCustomAuthoringSource()
@@ -228,7 +287,7 @@ internal class NativeKotlinFirstProgramController(
         }
         val conversion=CoachFirstProgramDraftConversionDomain.propose(
             preview,source.setup,source.catalog,
-            "first-preview","My first program",4,
+            "first-preview","My first program",original.blockWeeks,
             includeMyoFinisher=enabled,optionalFinisher=kind)
         current.value=original.copy(
             includeMyoFinisher=enabled,optionalFinisher=kind,
@@ -252,7 +311,7 @@ internal class NativeKotlinFirstProgramController(
         if(!before.canSaveDraft || before.savedProgramId!=null)return@run
         val id="first-"+UUID.randomUUID().toString().replace("-","")
         val result=host.saveReviewedFirstProgramDraft(
-            input,shown,source.revision,id,"My first program",4,true,
+            input,shown,source.revision,id,"My first program",before.blockWeeks,true,
             includeMyoFinisher=before.includeMyoFinisher,optionalFinisher=before.optionalFinisher)
         if(result is NativeCustomDraftWriteResult.Committed &&
             host.readCustomCycleDraft(id) is NativeCustomDraftReadResult.Found) {
@@ -280,7 +339,8 @@ internal fun NativeFirstProgramCalibrationPanel(
     state:NativeFirstProgramState,
     onLoadChanged:(String,String)->Unit,
     onBodyweightChanged:(String)->Unit,
-    onReview:()->Unit
+    onReview:()->Unit,
+    onExactPrimaryDaysChanged:(String,Int)->Unit={_,_->}
 ) {
     val source=state.source
     val reviewed=source?.setup?.reviewed
@@ -309,8 +369,10 @@ internal fun NativeFirstProgramCalibrationPanel(
         mutableStateOf<String?>(null)
     }
     val canChooseMore=selectedIds.size<32
+    val exactTargetsValid=state.exactPrimaryDays.keys.all{it in state.enteredLoads && it !in invalidIds} &&
+        state.exactPrimaryDays.values.sum()<=(reviewed?.trainingWeekdays?.size ?: 0)
     val canReview=!state.busy && source!=null &&
-        selectedIds.size in 1..32 && invalidIds.isEmpty()
+        selectedIds.size in 1..32 && invalidIds.isEmpty() && exactTargetsValid
     val options=state.eligibleMovements.filter{option->
         (!selectedOnly || option.exerciseId in selectedIds) &&
             (query.isBlank() ||
@@ -344,6 +406,30 @@ internal fun NativeFirstProgramCalibrationPanel(
                 label={Text("All available")})
             FilterChip(selected=selectedOnly,onClick={selectedOnly=true},
                 label={Text("My selected (${selectedIds.size})")})
+        }
+        if(state.productiveStrengthPreview && state.phase!=TrainingPhase.HYPERTROPHY) {
+            HorizontalDivider()
+            Text("Strength-skill priorities",style=MaterialTheme.typography.titleMedium)
+            Text("Choose exact practice days for calibrated primary lifts, including eligible incline bench variants. Leave a lift unselected if you do not want it required as a strength priority. Other calibrated exercises may still appear as support. With no exact choices, the adaptive policy is used.",style=MaterialTheme.typography.bodySmall)
+            val primaryIds=(state.enteredLoads.keys.filter{id->
+                movementById[id]?.let{CoachGoalProgramPolicyDomain.eligibleExactStrengthPrimary(it,state.phase)}==true
+            }+state.exactPrimaryDays.keys).distinct().sorted()
+            if(primaryIds.isEmpty())Text("Calibrate your preferred primary lifts below to choose practice days.",style=MaterialTheme.typography.bodySmall)
+            for(id in primaryIds) {
+                Text(kotlinExerciseLabel(id),style=MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    (0..3).forEach { days ->
+                        FilterChip(selected=(state.exactPrimaryDays[id] ?: 0)==days,
+                            enabled=!state.busy && (days==0 || (id in state.enteredLoads && id !in invalidIds)),
+                            onClick={onExactPrimaryDaysChanged(id,days)},
+                            label={Text(if(days==0)"Not required" else "$days days")})
+                    }
+                }
+            }
+            if(!exactTargetsValid)Text("Restore the missing calibration or adjust the required practice days to fit your schedule.",
+                color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)
+            if(state.exactPrimaryDays.isNotEmpty())Text("${state.exactPrimaryDays.values.sum()} required skill days / ${reviewed?.trainingWeekdays?.size ?: 0} training days. A conflicting split or recovery window will be refused, not silently changed.",style=MaterialTheme.typography.bodySmall)
         }
         Button(onClick=onReview,
             enabled=canReview,
@@ -494,7 +580,11 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
             PursuitCard(highlighted=true) {
                 Text("Your training",style=MaterialTheme.typography.titleLarge)
                 if(athlete!=null) {
-                    Text("${prettyFirstProgram(athlete.goal.name)} · ${prettyFirstProgram(athlete.experience.name)} · ${prettyFirstProgram(athlete.split.name)} · ${athlete.trainingWeekdays.size} days/week",
+                    val splitLabel=state.fiveDayOrder?.name ?: when(athlete.split) {
+                        ComposerSplit.ULPPL -> athlete.split.name
+                        else -> prettyFirstProgram(athlete.split.name)
+                    }
+                    Text("${prettyFirstProgram(athlete.goal.name)} · ${prettyFirstProgram(athlete.experience.name)} · $splitLabel · ${athlete.trainingWeekdays.size} days/week",
                         style=MaterialTheme.typography.bodyMedium)
                     Text("Time preference: ${athlete.sessionTimeBucket.minimumMinutes}–${athlete.sessionTimeBucket.preferredMaximumMinutes?.toString() ?: "open"} minutes. The session window is a preference, not an automatic hard cap.",
                         style=MaterialTheme.typography.bodySmall)
@@ -507,6 +597,33 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
                             onClick={controller.choosePhase(phase)},
                             label={Text(prettyFirstProgram(phase.name))})
                     }
+                }
+                if(state.phase!=TrainingPhase.HYPERTROPHY) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),
+                        verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Productive strength programming",style=MaterialTheme.typography.titleSmall)
+                            Text("Preview fewer isolated single-set accessories where dose, recovery and time allow. Peak previews also require a reviewed progressive taper.",
+                                style=MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked=state.productiveStrengthPreview,
+                            enabled=!state.busy,onCheckedChange=controller::chooseProductiveStrengthPreview)
+                    }
+                    Text("Optional candidate policy. Review all working sets before saving; older programs keep their original rules.",
+                        style=MaterialTheme.typography.bodySmall)
+                }
+                if(state.phase==TrainingPhase.PEAK && state.productiveStrengthPreview) {
+                    Text("Peak block length",style=MaterialTheme.typography.labelLarge)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        (2..4).forEach { weeks ->
+                            FilterChip(selected=state.peakBlockWeeks==weeks,enabled=!state.busy,
+                                onClick={controller.choosePeakBlockWeeks(weeks)},
+                                label={Text("$weeks weeks")})
+                        }
+                    }
+                    Text("Every selected week must pass the native dose, skill-frequency and time audit. An unsafe taper will be refused, not replaced with a flat plan.",
+                        style=MaterialTheme.typography.bodySmall)
                 }
                 Text("General warm-up, setup and transitions per session",
                     style=MaterialTheme.typography.labelLarge)
@@ -522,6 +639,26 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
                     style=MaterialTheme.typography.bodySmall)
                 Text("Specific lighter sets appear separately in the workout and its time estimate when your gym has a suitable weight.",
                     style=MaterialTheme.typography.bodySmall)
+            }
+            if(athlete?.split==ComposerSplit.ULPPL && athlete.trainingWeekdays.size==5) {
+                PursuitCard {
+                    Text("Weekly split order",style=MaterialTheme.typography.titleMedium)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected=state.fiveDayOrder==null,enabled=!state.busy,
+                            onClick={controller.chooseFiveDayOrder(null)},
+                            label={Text("Adaptive")})
+                        FiveDaySplitOrder.entries.forEach { order ->
+                            FilterChip(selected=state.fiveDayOrder==order,enabled=!state.busy,
+                                onClick={controller.chooseFiveDayOrder(order)},
+                                label={Text(order.name)})
+                        }
+                    }
+                    state.fiveDayOrder?.let { order ->
+                        Text(order.focuses.joinToString(" · ") { prettyFirstProgram(it.name) },
+                            style=MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
             if(athlete!=null) {
                 val extraChoices=when(athlete.split) {
@@ -566,13 +703,18 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
                 state=state,
                 onLoadChanged=controller::enterLoad,
                 onBodyweightChanged=controller::toggleBodyweight,
-                onReview=controller::preview
+                onReview=controller::preview,
+                onExactPrimaryDaysChanged=controller::chooseExactPrimaryDays
             )
             state.preview?.let {review ->
                 PursuitCard(highlighted=true) {
                     Text("First-program review",style=MaterialTheme.typography.titleLarge)
                     Text(prettyFirstProgram(review.status.name),
                         style=MaterialTheme.typography.titleMedium)
+                    review.policy?.let { policy ->
+                        Text("Programming policy: ${policy.revision} · ${state.blockWeeks} weeks",
+                            style=MaterialTheme.typography.bodySmall)
+                    }
                     if(review.unsupportedMuscles.isNotEmpty()) {
                         Text("Direct muscle coverage not established for: "+
                             review.unsupportedMuscles.joinToString {
@@ -617,7 +759,13 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
                             }
                         }
                     }
+                    val reviewedDays=review.generation?.candidate?.catalogReview
+                        ?.composedRequest?.days.orEmpty()
                     review.prescription?.sessions?.forEach {session ->
+                        val focus=reviewedDays.getOrNull(session.dayIndex)?.focus
+                        val dayName=focus?.let { prettyFirstProgram(it.name) }
+                        val dayHeading=listOfNotNull("Day ${session.dayIndex+1}",dayName)
+                            .joinToString(" · ")
                         val auditedMinutes=state.auditedMinutesByDayIndex[session.dayIndex]
                             .takeIf{(state.includeMyoFinisher || state.optionalFinisher!=null) &&
                                 (state.canSaveDraft || state.savedProgramId!=null)}
@@ -625,7 +773,7 @@ internal fun NativeKotlinFirstProgramCandidateScreen(
                         val qualifier=if(auditedMinutes!=null)"reviewed estimate"
                             else if(state.includeMyoFinisher)"base estimate"
                             else if(state.optionalFinisher!=null)"base estimate" else "estimated"
-                        Text("Day ${session.dayIndex+1} · $qualifier ${estimate ?: "?"} min",
+                        Text("$dayHeading · $qualifier ${estimate ?: "?"} min",
                             style=MaterialTheme.typography.titleSmall)
                         session.exercises.forEachIndexed {exerciseIndex,exercise ->
                             val working=exercise.sets.filter {

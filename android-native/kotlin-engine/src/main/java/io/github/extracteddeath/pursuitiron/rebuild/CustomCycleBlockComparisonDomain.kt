@@ -179,7 +179,60 @@ data class CustomCycleBlockComparison(
     val mayIssueWorkout:Boolean get()=false
 }
 
+/**
+ * Read-only facts for the SAME requested week in each saved block. Shorter
+ * blocks report their actual last week, never a fabricated extra week.
+ * Counts resolve exact week overrides and exclude warmups and amplifier
+ * follow-ups from ordinary working sets. No approval or issuance authority.
+ */
+data class CustomBlockWeekComparisonFacts(
+    val blockId:String,
+    val label:String,
+    val phase:TrainingPhase,
+    val purpose:CustomBlockPurpose,
+    val split:CustomSplitIdentity,
+    val weekInBlock:Int,
+    val absoluteWeek:Int,
+    val sessionCount:Int,
+    val workingSets:Int,
+    val oneSetExerciseVisits:Int,
+    val workingSetsByExercise:Map<String,Int>
+)
+
 object CustomCycleBlockComparisonDomain {
+    fun compareSavedWeeks(
+        cycle:CustomTrainingCycle,
+        review:CustomCycleReview?,
+        requestedWeek:Int
+    ):List<CustomBlockWeekComparisonFacts>? {
+        if(review==null || review.status!=CustomCycleReviewStatus.READY_FOR_COACH_REVIEW ||
+            review.verifiedDraft!=cycle || review.issues.isNotEmpty() ||
+            cycle.blocks.size<2 || cycle.blocks.any{it.weeks !in 1..52} ||
+            cycle.blocks.map{it.blockId}.distinct().size!=cycle.blocks.size ||
+            review.totalWeeks!=cycle.blocks.sumOf{it.weeks} ||
+            requestedWeek !in 1..cycle.blocks.maxOf{it.weeks})return null
+        var offset=0
+        val result=cycle.blocks.map {block->
+            val actualWeek=requestedWeek.coerceAtMost(block.weeks)
+            val resolved=CustomTrainingCycleDomain.week(review,offset+actualWeek)
+                ?:return null
+            offset+=block.weeks
+            if(resolved.blockId!=block.blockId || resolved.weekInBlock!=actualWeek ||
+                resolved.cycleRevision!=cycle.revision || resolved.cycleId!=cycle.cycleId)
+                return null
+            val visits=resolved.days.flatMap{it.slots}.map{slot->
+                slot.exerciseId to slot.sets.count{it.type==DraftSetType.WORKING}
+            }.filter{it.second>0}
+            val byExercise=visits.groupBy({it.first},{it.second})
+                .mapValues{(_,sets)->sets.sum()}.toSortedMap()
+            CustomBlockWeekComparisonFacts(block.blockId,block.label,block.phase,
+                block.purpose,block.split,actualWeek,resolved.absoluteWeek,
+                resolved.days.size,visits.sumOf{it.second},visits.count{it.second==1},
+                java.util.Collections.unmodifiableMap(byExercise))
+        }
+        return java.util.Collections.unmodifiableList(result)
+    }
+
     private fun facts(
         cycle:CustomTrainingCycle,
         block:CustomTrainingBlock,

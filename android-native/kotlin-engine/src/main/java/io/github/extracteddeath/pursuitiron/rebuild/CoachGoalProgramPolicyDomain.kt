@@ -23,7 +23,13 @@ data class AuthoredGoalProgramPolicy(
     val minimumPurposeDays:Map<ComposerSessionPurpose,Int>,
     /** Per-lift days required by a coach; never guessed from the goal. */
     val primaryLiftMinimumDays:Map<String,Int> = emptyMap()
-)
+) {
+    /** Immutable versioned policy semantics, carried by existing persisted
+     * policy identity/revision and included in source-bound review receipts. */
+    val hasExactStrengthTargets:Boolean get()=
+        policyId==CoachFirstProgramStartDomain.V15_POLICY_VERSION &&
+            revision==CoachFirstProgramStartDomain.V15_EXACT_STRENGTH_REVISION
+}
 enum class GoalPolicyIssueKind {
     POLICY_MISSING, INVALID_PROVENANCE, CONTEXT_MISMATCH, INVALID_DOSE,
     PRIORITY_NOT_APPLIED, DAY_PURPOSE_MISSING, PRIMARY_SKILL_MISSING,
@@ -47,6 +53,25 @@ object CoachGoalProgramPolicyDomain {
     private val id=Regex("^[A-Za-z0-9][A-Za-z0-9_:-]{0,63}$")
     private val zero=BigDecimal.ZERO
     private val cap=BigDecimal("200")
+
+    /** A calibrated free-weight incline press can own a skill day only under
+     * explicit exact-frequency review. The source catalog never changes. */
+    fun eligibleExactStrengthPrimary(movement:CatalogMovement,phase:TrainingPhase):Boolean {
+        if(phase==TrainingPhase.HYPERTROPHY || movement.equipmentId==null)return false
+        if(movement.role==ComposerRole.PRIMARY)return true
+        val reps=movement.sourcePracticalReps ?:return false
+        val upper=if(phase==TrainingPhase.PEAK)5 else 6
+        return movement.role==ComposerRole.SECONDARY && movement.familyId=="bench_press" &&
+            movement.pattern==ComposerPattern.HORIZONTAL_PRESS &&
+            movement.variantId.contains("incline") &&
+            movement.expectedLoadBasis in setOf(LoadBasis.BARBELL_TOTAL,LoadBasis.DUMBBELL_PER_HAND) &&
+            "incline-bench" in movement.requiredFacilityIds && reps.minimum<=upper && reps.maximum>=3
+    }
+
+    fun effectiveMovement(movement:CatalogMovement,policy:AuthoredGoalProgramPolicy?):CatalogMovement =
+        if(policy?.hasExactStrengthTargets==true && movement.exerciseId in policy.primaryLiftMinimumDays &&
+            eligibleExactStrengthPrimary(movement,policy.phase) && movement.role!=ComposerRole.PRIMARY)
+            movement.copy(role=ComposerRole.PRIMARY) else movement
 
     private fun valid(b:List<DeclaredMuscleDoseBounds>,days:Int)=
         TrainingMuscleCoverage.isComplete(b.map{it.muscle}) &&
@@ -149,6 +174,13 @@ object CoachGoalProgramPolicyDomain {
             fail("goalPolicy.primaryFrequency",GoalPolicyIssueKind.INVALID_LIFT_FREQUENCY,
                 "The policy needs valid stable primary exercise IDs and attainable weekday frequencies.")
         val counted=intents.groupingBy {it.purpose}.eachCount()
+        if(policy.hasExactStrengthTargets && (phase==TrainingPhase.HYPERTROPHY ||
+            policy.primaryLiftMinimumDays.isEmpty() ||
+            policy.primaryLiftMinimumDays.values.any{it !in 1..3} ||
+            policy.primaryLiftMinimumDays.values.sum()!=policy.minimumPurposeDays[ComposerSessionPurpose.STRENGTH_SKILL] ||
+            counted[ComposerSessionPurpose.STRENGTH_SKILL]!=policy.minimumPurposeDays[ComposerSessionPurpose.STRENGTH_SKILL]))
+            fail("goalPolicy.exactPrimaryFrequency",GoalPolicyIssueKind.INVALID_LIFT_FREQUENCY,
+                "Exact strength targets require the matching number of reviewed strength-skill days.")
         if(policy.minimumPurposeDays.isEmpty() ||
             policy.minimumPurposeDays.any { (purpose,needed) ->
                 purpose==ComposerSessionPurpose.UNSPECIFIED ||

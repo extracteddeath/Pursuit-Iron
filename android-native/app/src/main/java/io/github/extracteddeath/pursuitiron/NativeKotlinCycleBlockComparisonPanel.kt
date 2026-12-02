@@ -18,7 +18,7 @@ private val compareWeekdays=listOf(
 )
 private fun compareWeekday(day:Int)=compareWeekdays.getOrElse(day){"Day"}
 private fun compareSplit(split:CustomSplitIdentity):String=when(split) {
-    is CustomSplitIdentity.Named->split.split.name
+    is CustomSplitIdentity.Named->split.fiveDayOrder?.name ?:split.split.name
         .lowercase().replace('_',' ').replaceFirstChar{it.uppercase()}
     is CustomSplitIdentity.Freeform->split.label
 }

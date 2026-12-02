@@ -72,6 +72,7 @@ internal data class NativeKotlinCustomCycleState(
     /** Latest full-cycle audit inputs, freshly rechecked after cold recovery.
      * Never fabricated or reused after an authored draft edit. */
     val reviewedCoachInputs: CustomCoachAuditInputs? = null,
+    val recoveredFirstProgramOrder:FiveDaySplitOrder?=null,
     /** Read-only owner-verified next session; never an issuance grant. */
     val nextCycleSlot:NativeCustomNextCycleSlot?=null,
     val nextSlotCycleRevision:Long?=null,
@@ -275,6 +276,9 @@ internal class NativeKotlinCustomCycleController(
                 if(current.value.coachingAudit?.status==
                     CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW)
                     current.value=current.value.copy(
+                        recoveredFirstProgramOrder=recovered.legacyFixedOrder.takeIf {
+                            recovered.sourceRevision==current.value.auditSourceRevision
+                        },
                         message="Generated first-program coaching policy restored from verified saved calibration. Review and sign this exact cycle before preparing a workout.")
             }
             is NativeRecoveredFirstProgramReview.Rejected ->
@@ -564,7 +568,8 @@ internal class NativeKotlinCustomCycleController(
     fun markPolicyInputsChanged() {
         val previous=current.value
         if(previous.busy || (previous.coachingAudit==null &&
-            previous.reviewedCoachInputs==null && previous.weekEditReview==null)) return
+            previous.reviewedCoachInputs==null && previous.weekEditReview==null &&
+            previous.recoveredFirstProgramOrder==null)) return
         auditedInputs=null
         pendingWeekEdit=null
         val staleSignoff=when(val old=previous.signoff) {
@@ -574,6 +579,7 @@ internal class NativeKotlinCustomCycleController(
         current.value=previous.copy(
             coachingAudit=null,
             reviewedCoachInputs=null,
+            recoveredFirstProgramOrder=null,
             strengthRepairReview=null,
             strengthMenuRecoveryReview=null,
             recoveryRecipeReview=null,
@@ -647,7 +653,9 @@ internal class NativeKotlinCustomCycleController(
     private fun auditReviewedSavedCycle(inputs:CustomCoachAuditInputs) {
         if(current.value.tieredDraft)return
         pendingWeekEdit=null
-        current.value=current.value.copy(weekEditReview=null)
+        // The order offer belongs to an exact recovered review, not a new audit.
+        // Recovery may publish a fresh offer only after verifying its source.
+        current.value=current.value.copy(weekEditReview=null,recoveredFirstProgramOrder=null)
         val requested = current.value.draft ?: return
         val disk = host.readCustomCycleDraft(requested.cycleId)
         if(disk !is NativeCustomDraftReadResult.Found ||
@@ -691,6 +699,27 @@ internal class NativeKotlinCustomCycleController(
             signoff=host.readCustomCycleConsent(disk.draft.cycleId,inputs),
             signoffRefusal=null,
             message="Whole-cycle coach audit: ${result.issues.size} actionable issues across ${result.weeks.size} evaluated weeks. No workout approved.")
+    }
+
+    fun applyRecoveredFirstProgramOrder() = run {
+        val state=current.value
+        val draft=state.draft ?:return@run
+        val order=state.recoveredFirstProgramOrder ?:return@run
+        val sourceRevision=state.auditSourceRevision ?:return@run
+        val audit=state.coachingAudit ?:return@run
+        if(draft.revision!=1L || state.signoff!=NativeCustomSignoffRead.Missing ||
+            audit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW ||
+            audit.issues.isNotEmpty() || audit.auditedCycleRevision!=draft.revision ||
+            state.reviewedCoachInputs==null || state.reviewedCoachInputs!=auditedInputs)return@run
+        val saved=host.saveRecoveredFirstProgramOrder(draft.cycleId,sourceRevision,order)
+        applyRead(draft.cycleId,host.readCustomCycleDraft(draft.cycleId))
+        recoverSavedCoachPolicy(draft.cycleId)
+        current.value=current.value.copy(programSelectionNotice=when(saved) {
+            is NativeCustomDraftWriteResult.Committed ->
+                "Saved ${order.name} as this draft’s fixed weekly order."
+            is NativeCustomDraftWriteResult.Rejected ->
+                "The saved order could not be applied. Review the current program and gym."
+        })
     }
 
     /** Normal manual/custom audit path. The same checks apply to generated plans. */

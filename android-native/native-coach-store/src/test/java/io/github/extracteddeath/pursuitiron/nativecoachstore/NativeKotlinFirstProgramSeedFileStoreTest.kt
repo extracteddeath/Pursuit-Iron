@@ -141,6 +141,66 @@ class NativeKotlinFirstProgramSeedFileStoreTest {
             (store().inventoryOwner("owner-1") as NativeFirstProgramSeedInventory.Verified).seeds.mapNotNull{it.optionalFinisher}.toSet())
     }
 
+    @Test fun fixedOrderAndFinisherConsentSurviveColdReopenTogether() {
+        val source=seed().copy(
+            startingLoads=mapOf("db_bench" to BigDecimal("25"),"db_row" to BigDecimal("30")),
+            extraFocuses=emptyList(),fiveDayOrder=FiveDaySplitOrder.PPLUL)
+        val orderedSeeds=listOf(
+            source.copy(cycleId="fixed-no-finisher"),
+            source.copy(cycleId="fixed-myo",includeMyoFinisher=true),
+            source.copy(cycleId="fixed-drop",optionalFinisher=CustomAmplifierKind.DROP_SET,
+                fiveDayOrder=FiveDaySplitOrder.ULPPL)
+        )
+        for(expected in orderedSeeds) {
+            assertEquals(NativeFirstProgramSeedWrite.Committed,store().create("owner-1",expected))
+            assertEquals(NativeFirstProgramSeedRead.Found(expected),
+                store().read("owner-1",expected.cycleId))
+        }
+        assertEquals(NativeFirstProgramSeedWrite.Rejected(NativeFirstProgramSeedRefusal.INVALID_SEED),
+            store().create("owner-1",source.copy(extraFocuses=listOf(ComposerFocus.PUSH))))
+    }
+
+    @Test fun exactStrengthTargetsRoundTripWithoutChangingLegacySeeds() {
+        val legacy=seed()
+        assertEquals(NativeFirstProgramSeedWrite.Committed,store().create("owner-1",legacy))
+        val legacyPath=physicalSeeds().single()
+        val legacyBytes=Files.readAllBytes(legacyPath)
+        val targets=mapOf("db_bench" to 3,"db_row" to 2)
+        val explicit=legacy.copy(cycleId="exact-strength",phase=TrainingPhase.STRENGTH,
+            policyVersion=CoachFirstProgramStartDomain.V15_POLICY_VERSION,
+            startingLoads=mapOf("db_bench" to BigDecimal("25"),"db_row" to BigDecimal("30")),
+            extraFocuses=emptyList(),fiveDayOrder=FiveDaySplitOrder.PPLUL,
+            exactPrimaryDays=targets)
+        for(expected in listOf(explicit,explicit.copy(cycleId="exact-peak",
+            phase=TrainingPhase.PEAK,fiveDayOrder=null,includeMyoFinisher=true))) {
+            assertEquals(NativeFirstProgramSeedWrite.Committed,store().create("owner-1",expected))
+            assertEquals(NativeFirstProgramSeedRead.Found(expected),
+                store().read("owner-1",expected.cycleId))
+        }
+        assertArrayEquals(legacyBytes,Files.readAllBytes(legacyPath))
+        assertTrue((store().read("owner-1",legacy.cycleId) as NativeFirstProgramSeedRead.Found)
+            .seed.exactPrimaryDays.isEmpty())
+        assertEquals(3,(store().inventoryOwner("owner-1") as NativeFirstProgramSeedInventory.Verified).seeds.size)
+        assertEquals(NativeFirstProgramSeedWrite.Rejected(NativeFirstProgramSeedRefusal.ALREADY_EXISTS),
+            store().create("owner-1",explicit.copy(exactPrimaryDays=mapOf("db_bench" to 2))))
+    }
+
+    @Test fun exactStrengthSeedsRejectInvalidPolicyAndUncalibratedTargets() {
+        val valid=seed().copy(phase=TrainingPhase.STRENGTH,
+            policyVersion=CoachFirstProgramStartDomain.V15_POLICY_VERSION,
+            exactPrimaryDays=mapOf("db_bench" to 3))
+        for(invalid in listOf(
+            valid.copy(phase=TrainingPhase.HYPERTROPHY),
+            valid.copy(policyVersion=CoachFirstProgramStartDomain.POLICY_VERSION),
+            valid.copy(exactPrimaryDays=mapOf("db_bench" to 0)),
+            valid.copy(exactPrimaryDays=mapOf("db_bench" to 4)),
+            valid.copy(exactPrimaryDays=mapOf("missing" to 2)))) {
+            assertEquals(NativeFirstProgramSeedWrite.Rejected(NativeFirstProgramSeedRefusal.INVALID_SEED),
+                store().create("owner-1",invalid))
+        }
+        assertTrue(physicalSeeds().isEmpty())
+    }
+
     @Test fun changingOnlyOptInFlagDoesNotOverwritePriorSeed() {
         assertEquals(NativeFirstProgramSeedWrite.Committed,
             store().create("owner-1",seed()))

@@ -130,6 +130,14 @@ object AdaptiveCycleOptionReviewDomain {
             old.title==new.title
     }
 
+    internal fun doseDeviation(
+        weeks:List<CustomCoachWeekMeasurement>,policy:AuthoredGoalProgramPolicy
+    ):BigDecimal=weeks.fold(zero){total,week->
+        total.add(policy.selectedBounds.fold(zero){subtotal,bound->
+            subtotal.add((week.totalSetCredits[bound.muscle] ?:zero).subtract(bound.mav).abs())
+        })
+    }
+
     private fun better(a:List<BigDecimal>,b:List<BigDecimal>):Boolean {
         for (i in a.indices) {
             val comparison=a[i].compareTo(b[i])
@@ -161,12 +169,7 @@ object AdaptiveCycleOptionReviewDomain {
         val weeks=audit.weeks.filter {
             it.blockId==blockId && it.blockPurpose==CustomBlockPurpose.TRAINING
         }
-        val deviation=weeks.fold(zero) {total,week ->
-            total.add(policy.selectedBounds.fold(zero) {subtotal,bound ->
-                subtotal.add((week.totalSetCredits[bound.muscle] ?: zero)
-                    .subtract(bound.mav).abs())
-            })
-        }
+        val deviation=doseDeviation(weeks,policy)
         val newer=proposed.blocks.single {it.blockId==blockId}
         val older=source.blocks.single {it.blockId==blockId}
         var recovery=0
@@ -233,6 +236,16 @@ object AdaptiveCycleOptionReviewDomain {
             request.athleteSetup,request.catalog).map {it.availability}
         val assessed=request.alternatives.map {option ->
             val prospective=request.prospectiveByOptionId[option.optionId]
+            val retainedContext=request.sourceProspectiveByBlockId[request.targetBlockId]
+            val effectiveContext=prospective ?:retainedContext
+            val approvedPolicy=retainedContext?.policy ?:request.coaching.policiesByPhase[sourceBlock.phase]
+            val candidatePolicy=effectiveContext?.policy ?:request.coaching.policiesByPhase[sourceBlock.phase]
+            // A schedule or dosage review is not permission to remove a
+            // named strength preference or downgrade exact days to minima.
+            // Preference changes need their own explicit reviewed workflow.
+            val strengthPreferenceConflict=approvedPolicy?.hasExactStrengthTargets==true &&
+                (candidatePolicy?.hasExactStrengthTargets!=true ||
+                    candidatePolicy.primaryLiftMinimumDays!=approvedPolicy.primaryLiftMinimumDays)
             val change=CustomCycleTransitionDomain.review(
                 source,option.proposedCycle,available,
                 CustomCycleEditOrigin.COACH_SUGGESTION,request.permissions)
@@ -241,8 +254,8 @@ object AdaptiveCycleOptionReviewDomain {
             val audit=CustomCycleCoachAuditDomain.review(
                 option.proposedCycle,request.athleteSetup,
                 request.catalog,request.coaching,
-                if(prospective==null)emptyMap()
-                else mapOf(request.targetBlockId to prospective))
+                if(effectiveContext==null)emptyMap()
+                else mapOf(request.targetBlockId to effectiveContext))
             val block=option.proposedCycle.blocks.singleOrNull {
                 it.blockId==request.targetBlockId
             }
@@ -255,6 +268,7 @@ object AdaptiveCycleOptionReviewDomain {
                     CustomCycleTransitionStatus.STALE_REVISION) ||
                     audit.status==CustomCoachAuditStatus.INVALID_SOURCE ->
                     AdaptiveCycleOptionStatus.INVALID_CYCLE
+                strengthPreferenceConflict ->AdaptiveCycleOptionStatus.PERMISSION_REQUIRED
                 audit.status==CustomCoachAuditStatus.COACHING_POLICY_REQUIRED ->
                     AdaptiveCycleOptionStatus.COACH_POLICY_REQUIRED
                 audit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW ->
@@ -270,7 +284,7 @@ object AdaptiveCycleOptionReviewDomain {
             val eligible=status==AdaptiveCycleOptionStatus.READY_FOR_REVIEW ||
                 status==AdaptiveCycleOptionStatus.UNCHANGED ||
                 status==AdaptiveCycleOptionStatus.PROSPECTIVE_REVIEW_REQUIRED
-            val policy=prospective?.policy ?:
+            val policy=effectiveContext?.policy ?:
                 block?.let {request.coaching.policiesByPhase[it.phase]}
             val quality=if(eligible && policy!=null)
                 score(source,option.proposedCycle,request.targetBlockId,
@@ -283,8 +297,10 @@ object AdaptiveCycleOptionReviewDomain {
                 AdaptiveCycleOptionStatus.PROSPECTIVE_REVIEW_REQUIRED ->
                     "Audited future schedule, but changing the approved split or training days still requires explicit athlete acceptance."
                 AdaptiveCycleOptionStatus.PERMISSION_REQUIRED ->
-                    "Missing adaptive permissions: "+
-                    change.blockedKinds.joinToString(",") {it.name}
+                    if(strengthPreferenceConflict)
+                        "The candidate changes reviewed exact strength priorities. Review and confirm those preferences separately before adapting the block."
+                    else "Missing adaptive permissions: "+
+                        change.blockedKinds.joinToString(",") {it.name}
                 AdaptiveCycleOptionStatus.INVALID_CYCLE ->
                     if(repairScopeInvalid)
                         "A continuity repair may only modify the target block and its own overrides, never another block, phase, or cycle identity."
@@ -326,5 +342,251 @@ object AdaptiveCycleOptionReviewDomain {
             sourceAudit,Collections.unmodifiableList(assessed),
             best?.optionId,assessed.size,futureBest?.optionId,
             sourceRepairRequired=needsRepair)
+    }
+}
+
+/**
+ * Whole-cycle optimization review, confined to explicitly selected,
+ * entirely unstarted training blocks. Candidate blocks come from the
+ * existing generator, not a second planner. This does not authenticate
+ * historical/prepared/issued week evidence or authorize a native write.
+ */
+object ReviewedWholeCycleOptimizationDomain {
+    private val meaningfulMuscleDose = BigDecimal(6)
+
+    // Same-phase Optimize preserves established work. These review floors
+    // are separate from the phase audit and its athlete-specific MEV/MRV.
+    private fun retainsDose(
+        before:CustomCoachWeekMeasurement,
+        after:CustomCoachWeekMeasurement
+    ):Boolean {
+        if(before.blockId!=after.blockId || before.phase!=after.phase ||
+            after.blockPurpose!=CustomBlockPurpose.TRAINING)return false
+        val totalFloor=if(before.phase==TrainingPhase.HYPERTROPHY)85 else 70
+        if(before.workingSets>=16 && after.workingSets*100<before.workingSets*totalFloor)
+            return false
+        val muscleFloor=if(before.phase==TrainingPhase.PEAK)BigDecimal("0.50")
+            else BigDecimal("0.75")
+        return before.totalSetCredits.all{(muscle,dose)->
+            dose<meaningfulMuscleDose ||
+                (after.totalSetCredits[muscle] ?:BigDecimal.ZERO)>=dose.multiply(muscleFloor)
+        } && before.directSets.all{(muscle,dose)->
+            dose<meaningfulMuscleDose ||
+                (after.directSets[muscle] ?:BigDecimal.ZERO)>=dose.multiply(muscleFloor)
+        }
+    }
+
+    fun review(
+        source:CustomTrainingCycle,
+        replacements:List<CustomTrainingBlock>,
+        setup:AthleteSetupReview,
+        catalog:List<CatalogMovement>,
+        inputs:CustomCoachAuditInputs,
+        permissions:CustomCycleCoachPermissions,
+        lastProtectedAbsoluteWeek:Int,
+        allowRemainingWeeks:Boolean=false
+    ):CustomTrainingCycle? {
+        if(source.revision !in 1..9_007_199_254_740_990L ||
+            lastProtectedAbsoluteWeek !in 0..104 ||
+            replacements.isEmpty() || replacements.size>source.blocks.size ||
+            replacements.map{it.blockId}.distinct().size!=replacements.size)return null
+        val selected=replacements.associateBy{it.blockId}
+        if(selected.keys.any{id->source.blocks.none{it.blockId==id}})return null
+        val originalAudit=CustomCycleCoachAuditDomain.review(source,setup,catalog,inputs)
+        if(originalAudit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW)return null
+        val templates=linkedMapOf<String,CustomTrainingBlock>()
+        val overrides=source.weekOverrides.toMutableMap()
+        var firstWeek=1
+        for(old in source.blocks) {
+            val next=selected[old.blockId]
+            if(next!=null) {
+                val started=firstWeek<=lastProtectedAbsoluteWeek
+                if((started && (!allowRemainingWeeks ||
+                        firstWeek+old.weeks-1<=lastProtectedAbsoluteWeek ||
+                        !permissions.adaptWeekOverrides)) ||
+                    old.purpose!=CustomBlockPurpose.TRAINING ||
+                    next.copy(days=old.days)!=old ||
+                    old.days.map{it.weekday to it.purpose}!=next.days.map{it.weekday to it.purpose} ||
+                    source.weekOverrides[old.blockId].orEmpty().any{
+                        !started || firstWeek+it.weekInBlock-1>lastProtectedAbsoluteWeek
+                    })return null
+                for(day in old.days) {
+                    val updated=next.days.singleOrNull{it.weekday==day.weekday} ?:return null
+                    for(slot in day.slots) {
+                        val protected=slot.pinned || slot.attachmentId!=null ||
+                            slot.machineInstanceId!=null || slot.progressionMethod!=null ||
+                            slot.supersetGroup!=null || slot.coachNote.isNotBlank() ||
+                            slot.sets.any{it.amplifier!=null || it.exactRepTarget!=null ||
+                                it.percentageIntent!=null}
+                        if(protected && updated.slots.singleOrNull{it.slotId==slot.slotId}!=slot)
+                            return null
+                    }
+                }
+                if(started) {
+                    // Retain the entire template and every protected week.
+                    // The current partial week is deliberately protected too.
+                    val added=mutableListOf<CustomWeekSlotOverride>()
+                    for((prior,updated) in old.days.zip(next.days)) {
+                        if(updated.copy(slots=prior.slots)!=prior ||
+                            prior.slots.size!=updated.slots.size)return null
+                        for((a,b) in prior.slots.zip(updated.slots)) {
+                            if(b.copy(sets=a.sets)!=a)return null
+                            if(a.sets==b.sets)continue
+                            for(week in (lastProtectedAbsoluteWeek-firstWeek+2)..old.weeks)
+                                added+=CustomWeekSlotOverride(week,prior.weekday,a.slotId,
+                                    Collections.unmodifiableList(b.sets.toList()))
+                        }
+                    }
+                    if(added.isNotEmpty())overrides[old.blockId]=Collections.unmodifiableList(
+                        (source.weekOverrides[old.blockId].orEmpty()+added)
+                            .sortedWith(compareBy<CustomWeekSlotOverride>{it.weekInBlock}
+                            .thenBy{it.weekday}.thenBy{it.slotId}))
+                } else templates[old.blockId]=next
+            }
+            firstWeek+=old.weeks
+        }
+        val candidate=source.copy(revision=source.revision+1,
+            blocks=Collections.unmodifiableList(source.blocks.map{templates[it.blockId] ?:it}),
+            weekOverrides=Collections.unmodifiableMap(overrides))
+        val available=CustomExerciseAuthoringDomain.picker(setup,catalog).map{it.availability}
+        val transition=CustomCycleTransitionDomain.review(source,candidate,available,
+            CustomCycleEditOrigin.COACH_SUGGESTION,permissions)
+        if(transition.status!=CustomCycleTransitionStatus.READY_FOR_ATHLETE_REVIEW)return null
+        val audit=CustomCycleCoachAuditDomain.review(candidate,setup,catalog,inputs)
+        if(audit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW ||
+            audit.issues.isNotEmpty())return null
+        val candidateWeeks=audit.weeks.associateBy{it.absoluteWeek}
+        val preserved=originalAudit.weeks.filter{
+            it.blockId in selected && it.absoluteWeek>lastProtectedAbsoluteWeek &&
+                it.blockPurpose==CustomBlockPurpose.TRAINING
+        }.all{prior->
+            candidateWeeks[prior.absoluteWeek]?.let{retainsDose(prior,it)}==true
+        }
+        return candidate.takeIf{preserved}
+    }
+}
+
+/**
+ * Bounded deterministic volume candidate producer. Reuses the adaptive
+ * dose objective and whole-cycle review; never creates load or roster
+ * prescriptions. A strictly better audited dose score is required.
+ * Peak and recovery templates remain unchanged.
+ */
+enum class GeneratedWholeCycleVolumeStatus {
+    IMPROVEMENT_FOUND, DOSE_TARGET_MET, NO_IMPROVEMENT_FOUND,
+    NO_ELIGIBLE_EDITS, NO_FEASIBLE_EDIT, SEARCH_LIMIT_REACHED,
+    SOURCE_UNRESOLVED, PERMISSION_REQUIRED
+}
+data class GeneratedWholeCycleVolumeReview(
+    val status:GeneratedWholeCycleVolumeStatus,
+    val replacements:List<CustomTrainingBlock>,
+    val candidatesReviewed:Int,
+    val feasibleCandidates:Int
+)
+
+object GeneratedWholeCycleVolumeOptimizationDomain {
+    const val MAX_REVIEWS=32
+    const val MAX_EDITS=4
+
+    fun propose(
+        source:CustomTrainingCycle,setup:AthleteSetupReview,catalog:List<CatalogMovement>,
+        inputs:CustomCoachAuditInputs,permissions:CustomCycleCoachPermissions,
+        protectedThroughWeek:Int,includeRemainingWeeks:Boolean
+    ):List<CustomTrainingBlock> = evaluate(source,setup,catalog,inputs,permissions,
+        protectedThroughWeek,includeRemainingWeeks).replacements
+
+    fun evaluate(
+        source:CustomTrainingCycle,setup:AthleteSetupReview,catalog:List<CatalogMovement>,
+        inputs:CustomCoachAuditInputs,permissions:CustomCycleCoachPermissions,
+        protectedThroughWeek:Int,includeRemainingWeeks:Boolean
+    ):GeneratedWholeCycleVolumeReview {
+        if(!permissions.adaptSetCount)return GeneratedWholeCycleVolumeReview(
+            GeneratedWholeCycleVolumeStatus.PERMISSION_REQUIRED,emptyList(),0,0)
+        val baseline=CustomCycleCoachAuditDomain.review(source,setup,catalog,inputs)
+        if(protectedThroughWeek !in 0..104 ||
+            baseline.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW)
+            return GeneratedWholeCycleVolumeReview(GeneratedWholeCycleVolumeStatus.SOURCE_UNRESOLVED,emptyList(),0,0)
+        fun score(audit:CustomCoachAudit):BigDecimal=audit.weeks
+            .filter{it.blockPurpose==CustomBlockPurpose.TRAINING}
+            .groupBy{it.phase}.entries.fold(BigDecimal.ZERO){sum,(phase,weeks)->
+                sum.add(AdaptiveCycleOptionReviewDomain.doseDeviation(weeks,
+                    checkNotNull(inputs.policiesByPhase[phase])))
+            }
+        var bestScore=score(baseline)
+        var selected=emptyMap<String,CustomTrainingBlock>()
+        var reviews=0
+        var feasible=0
+        fun result():GeneratedWholeCycleVolumeReview {
+            val replacements=Collections.unmodifiableList(source.blocks.mapNotNull{selected[it.blockId]})
+            val status=when {
+                replacements.isNotEmpty()->GeneratedWholeCycleVolumeStatus.IMPROVEMENT_FOUND
+                bestScore.signum()==0->GeneratedWholeCycleVolumeStatus.DOSE_TARGET_MET
+                reviews==0->GeneratedWholeCycleVolumeStatus.NO_ELIGIBLE_EDITS
+                reviews>=MAX_REVIEWS->GeneratedWholeCycleVolumeStatus.SEARCH_LIMIT_REACHED
+                feasible==0->GeneratedWholeCycleVolumeStatus.NO_FEASIBLE_EDIT
+                else->GeneratedWholeCycleVolumeStatus.NO_IMPROVEMENT_FOUND
+            }
+            return GeneratedWholeCycleVolumeReview(status,replacements,reviews,feasible)
+        }
+        if(bestScore.signum()==0)return result()
+        repeat(MAX_EDITS) {
+            var winner:Map<String,CustomTrainingBlock>?=null
+            var winnerScore=bestScore
+            for(original in source.blocks) {
+                if(reviews>=MAX_REVIEWS)break
+                if(original.purpose!=CustomBlockPurpose.TRAINING ||
+                    original.phase==TrainingPhase.PEAK)continue
+                val firstWeek=source.blocks.takeWhile{it.blockId!=original.blockId}.sumOf{it.weeks}+1
+                if(firstWeek+original.weeks-1<=protectedThroughWeek ||
+                    firstWeek<=protectedThroughWeek && (!includeRemainingWeeks || !permissions.adaptWeekOverrides) ||
+                    source.weekOverrides[original.blockId].orEmpty().any{
+                        firstWeek+it.weekInBlock-1>protectedThroughWeek
+                    })continue
+                val current=selected[original.blockId] ?:original
+                for((dayIndex,day) in current.days.withIndex()) {
+                    if(reviews>=MAX_REVIEWS)break
+                    for((slotIndex,slot) in day.slots.withIndex()) {
+                        if(reviews>=MAX_REVIEWS)break
+                        if(slot.role!=ComposerRole.ACCESSORY || slot.pinned ||
+                            slot.attachmentId!=null || slot.machineInstanceId!=null ||
+                            slot.progressionMethod!=null || slot.supersetGroup!=null ||
+                            slot.coachNote.isNotBlank() || slot.sets.any{
+                                it.amplifier!=null || it.exactRepTarget!=null || it.percentageIntent!=null
+                            })continue
+                        val last=slot.sets.lastOrNull()?.takeIf{it.type==DraftSetType.WORKING} ?:continue
+                        val working=slot.sets.count{it.type==DraftSetType.WORKING}
+                        val variants=buildList {
+                            if(slot.sets.size<20)add(slot.sets+last)
+                            if(working>2)add(slot.sets.dropLast(1))
+                        }
+                        for(sets in variants) {
+                            if(reviews>=MAX_REVIEWS)break
+                            val updatedDay=day.copy(slots=day.slots.mapIndexed{i,s->
+                                if(i==slotIndex)s.copy(sets=sets) else s})
+                            val updated=current.copy(days=current.days.mapIndexed{i,d->
+                                if(i==dayIndex)updatedDay else d})
+                            val choices=selected+(original.blockId to updated)
+                            reviews++
+                            val candidate=ReviewedWholeCycleOptimizationDomain.review(
+                                source,choices.values.toList(),setup,catalog,inputs,permissions,
+                                protectedThroughWeek,includeRemainingWeeks) ?:continue
+                            val audit=CustomCycleCoachAuditDomain.review(candidate,setup,catalog,inputs)
+                            if(audit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW)continue
+                            feasible++
+                            val value=score(audit)
+                            if(value<winnerScore) {
+                                winnerScore=value
+                                winner=choices
+                            }
+                        }
+                    }
+                }
+            }
+            val found=winner ?:return result()
+            selected=found
+            bestScore=winnerScore
+            if(bestScore.signum()==0)return result()
+        }
+        return result()
     }
 }

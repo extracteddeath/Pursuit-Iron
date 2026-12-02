@@ -114,7 +114,12 @@ internal object NativeKotlinCustomWorkoutSnapshotCodec {
     private fun DataOutputStream.split(split:CustomSplitIdentity) {
         when(split) {
             is CustomSplitIdentity.Named -> {
-                writeByte(0);kind(split.split)
+                val order=split.fiveDayOrder
+                if(order==null) {
+                    writeByte(0);kind(split.split)
+                } else {
+                    writeByte(2);kind(order)
+                }
             }
             is CustomSplitIdentity.Freeform -> {
                 writeByte(1);writeUTF(split.label)
@@ -124,6 +129,7 @@ internal object NativeKotlinCustomWorkoutSnapshotCodec {
     private fun DataInputStream.split():CustomSplitIdentity=when(readUnsignedByte()) {
         0->CustomSplitIdentity.Named(kind<ComposerSplit>())
         1->CustomSplitIdentity.Freeform(readUTF())
+        2->CustomSplitIdentity.Named(ComposerSplit.ULPPL,kind<FiveDaySplitOrder>())
         else->throw IOException("unknown custom split")
     }
 

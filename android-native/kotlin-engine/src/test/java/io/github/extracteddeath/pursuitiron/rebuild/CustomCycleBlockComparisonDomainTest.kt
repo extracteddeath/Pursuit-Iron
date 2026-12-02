@@ -306,6 +306,49 @@ class CustomCycleBlockComparisonDomainTest {
         assertFalse(result.strengthHalfVolumeReviewRequired)
     }
 
+    @Test fun savedWeekComparisonUsesExactOverridesAndLabelsShorterBlocks() {
+        val base=cycle()
+        val first=base.blocks.first()
+        val next=base.blocks.last().copy(weeks=1)
+        val bench=first.days.first().slots.single()
+        val working=bench.sets.first()
+        val warmup=working.copy(type=DraftSetType.WARMUP)
+        val modified=first.copy(days=first.days.map{day->
+            if(day.weekday!=0)day else day.copy(slots=day.slots+
+                slot("bench-extra","bench",2,false))
+        })
+        val source=base.copy(blocks=listOf(modified,next),weekOverrides=mapOf(
+            modified.blockId to listOf(CustomWeekSlotOverride(2,0,bench.slotId,
+                listOf(warmup,working)))))
+        val availability=listOf("bench","squat","deadlift").map{
+            CustomExerciseAvailability(it,null,true)
+        }
+        val verified=CustomTrainingCycleDomain.review(source,availability)
+        assertEquals(verified.issues.toString(),
+            CustomCycleReviewStatus.READY_FOR_COACH_REVIEW,verified.status)
+        fun compare(week:Int)=checkNotNull(CustomCycleBlockComparisonDomain.compareSavedWeeks(
+            source,verified,week))
+        val opening=compare(1)
+        val later=compare(2)
+        assertEquals(listOf(32,11),opening.map{it.workingSets})
+        assertEquals(listOf(23,11),later.map{it.workingSets})
+        assertEquals(listOf(2,1),later.map{it.weekInBlock})
+        assertEquals(listOf(2,3),later.map{it.absoluteWeek})
+        assertEquals(listOf(2,2),later.map{it.sessionCount})
+        assertEquals(mapOf("bench" to 3,"squat" to 20),later.first().workingSetsByExercise)
+        assertEquals(1,later.first().oneSetExerciseVisits)
+        assertEquals(0,opening.first().oneSetExerciseVisits)
+        assertEquals(source,verified.verifiedDraft)
+        assertEquals(opening,compare(1))
+        assertNull(CustomCycleBlockComparisonDomain.compareSavedWeeks(source,verified,0))
+        assertNull(CustomCycleBlockComparisonDomain.compareSavedWeeks(source,verified,3))
+        assertNull(CustomCycleBlockComparisonDomain.compareSavedWeeks(
+            source.copy(revision=source.revision+1),verified,1))
+        assertNull(CustomCycleBlockComparisonDomain.compareSavedWeeks(
+            source,verified.copy(totalWeeks=2),1))
+        assertNull(CustomCycleBlockComparisonDomain.compareSavedWeeks(source,null,1))
+    }
+
     @Test fun sameMovementExposureChangesAreCountedByVisits() {
         val c=cycle()
         val original=c.blocks[1]

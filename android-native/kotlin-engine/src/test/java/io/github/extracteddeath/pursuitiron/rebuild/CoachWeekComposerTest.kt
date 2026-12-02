@@ -946,6 +946,45 @@ class CoachWeekComposerTest {
     }
 
 
+    @Test fun strengthAndPeakPairSingleSetAccessoriesWithoutChangingDoseOrAnchors() {
+        val curl=option("curl",TrainingMuscle.BICEPS,ComposerPattern.ISOLATION,
+            required=1,visits=1,gap=1).copy(role=ComposerRole.ACCESSORY,
+                minimumSetsPerVisit=1,maximumSetsPerVisit=3)
+        val cable= curl.copy(exerciseId="cable-curl")
+        val anchors=listOf(chestOption,backOption,legOption).map {
+            it.copy(role=ComposerRole.PRIMARY,requiredVisits=1,
+                maximumVisits=1,maximumSetsPerVisit=2)
+        }
+        val request=base(exerciseOptions=anchors+listOf(curl,cable),
+            bands=bounds(dose(chest,"2","2","2",1),dose(lats,"2","2","2",1),
+                dose(quads,"2","2","2",1),dose(TrainingMuscle.BICEPS,"4","4","4",1)),
+            schedule=days(listOf(0,2,4),min=1,max=90),patterns=1,maxPerDay=4)
+        val seed=anchors.mapIndexed {index,option ->
+            ComposerVisit(index,option.exerciseId,option.pattern,2)
+        }+listOf(ComposerVisit(0,curl.exerciseId,curl.pattern,1),
+            ComposerVisit(0,cable.exerciseId,cable.pattern,3))
+        val permissions=ComposerRepairPermissions(mayAdjustSets=true)
+        for(phase in listOf(TrainingPhase.STRENGTH,TrainingPhase.PEAK)) {
+            val opted=request.copy(phase=phase,preferProductiveAccessoryPairs=true)
+            val repaired=CoachWeekComposer.rebalanceForReview(opted,seed,permissions)
+            assertEquals(seed.take(3),repaired.take(3))
+            assertEquals(seed.map{it.dayIndex to it.exerciseId},
+                repaired.map{it.dayIndex to it.exerciseId})
+            assertEquals(listOf(2,2),repaired.drop(3).map{it.sets})
+            assertEquals(seed.sumOf{it.sets},repaired.sumOf{it.sets})
+            assertEquals(seed,CoachWeekComposer.rebalanceForReview(opted,seed))
+            assertEquals(seed,CoachWeekComposer.rebalanceForReview(
+                opted.copy(preferProductiveAccessoryPairs=false),seed,permissions))
+            val protected=opted.copy(exercises=opted.exercises.map {
+                if(it.exerciseId==cable.exerciseId)it.copy(minimumSetsPerVisit=3)
+                else it
+            })
+            assertEquals(seed,CoachWeekComposer.rebalanceForReview(protected,seed,permissions))
+        }
+        assertEquals(seed,CoachWeekComposer.rebalanceForReview(
+            request.copy(preferProductiveAccessoryPairs=true),seed,permissions))
+    }
+
     @Test fun consolidateShortCurlVisitsWithoutMergingMuscleIdentities() {
         val curl=option("curl",TrainingMuscle.BICEPS,ComposerPattern.ISOLATION,
             gap=1).copy(role=ComposerRole.ACCESSORY)

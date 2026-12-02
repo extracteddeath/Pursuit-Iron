@@ -130,9 +130,13 @@ class NativeKotlinGeneratedProgramJourneyTest {
         includeNewTargets:Boolean=false,blockWeeks:Int=4,
         includeMyoFinisher:Boolean=false,
         optionalFinisher:CustomAmplifierKind?=null,
-        allowSupersets:Boolean=false
+        allowSupersets:Boolean=false,
+        fiveDayOrder:FiveDaySplitOrder?=null,
+        legacyUnsignedOrder:Boolean=false,
+        exactPrimaryDays:Map<String,Int> = emptyMap()
     ):Pair<CustomTrainingCycle,CustomCoachAuditInputs> {
-        val baseInput=request(split,phase,includeHipMachines,includeTrapBar,includeNewTargets).copy(policyVersion=policyVersion)
+        val baseInput=request(split,phase,includeHipMachines,includeTrapBar,includeNewTargets)
+            .copy(policyVersion=policyVersion,fiveDayOrder=fiveDayOrder,exactPrimaryDays=exactPrimaryDays)
             .let{requested->if(!allowSupersets)requested else requested.copy(
                 setup=requested.setup.copy(reviewed=checkNotNull(requested.setup.reviewed).copy(allowSupersets=true)))}
         // Explicitly calibrate a stable, stretch-position calf machine for
@@ -159,7 +163,13 @@ class NativeKotlinGeneratedProgramJourneyTest {
             includeMyoFinisher=includeMyoFinisher,optionalFinisher=optionalFinisher)
         assertEquals(proposed.reason,FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT,
             proposed.status)
-        val cycle=checkNotNull(proposed.cycle)
+        val generatedCycle=checkNotNull(proposed.cycle)
+        val cycle=if(legacyUnsignedOrder) {
+            checkNotNull(fiveDayOrder)
+            val block=generatedCycle.blocks.single()
+            generatedCycle.copy(blocks=listOf(block.copy(
+                split=CustomSplitIdentity.Named(ComposerSplit.ULPPL))))
+        } else generatedCycle
         val inputs=checkNotNull(CoachFirstProgramDraftConversionDomain
             .policyForInitialFullCycleReview(generated,input.setup))
         val disk=Disk()
@@ -173,7 +183,9 @@ class NativeKotlinGeneratedProgramJourneyTest {
                 .create(owner,NativeFirstProgramSeed(
                     cycleId,cycle.title,blockWeeks,1,input.policyVersion,
                     phase,input.startingLoads,input.selectedBodyweightExerciseIds,emptyList(),900,
-                    includeMyoFinisher=includeMyoFinisher,optionalFinisher=optionalFinisher)))
+                    includeMyoFinisher=includeMyoFinisher,optionalFinisher=optionalFinisher,
+                    fiveDayOrder=input.fiveDayOrder,exactPrimaryDays=input.exactPrimaryDays)))
+        if(legacyUnsignedOrder)return cycle to inputs
         assertTrue(disk.consent.confirm(owner,cycleId,1,1,0,inputs,true)
             is NativeCustomSignoffWrite.Committed)
         val enrollment=NativeKotlinHistoryEnrollmentCoordinator(
@@ -2461,15 +2473,172 @@ class NativeKotlinGeneratedProgramJourneyTest {
         completeGeneratedWeek(ComposerSplit.PUSH_PULL_LEGS,TrainingPhase.STRENGTH)
     }
 
+    private fun firstProgramReviews(disk:Disk=Disk())=NativeKotlinFirstProgramReview(
+        disk.fence,identity,NativeKotlinFirstProgramSeedFileStore(disk.root,disk.fence,identity),
+        disk.sources,disk.drafts,disk.consent,disk.prepared,disk.journals)
+
+    @Test fun explicitStrengthTargetsSurviveSavedCycleColdRecoveryAndPreparation() {
+        val targets=mapOf("barbell_bench" to 2,"back_squat" to 2)
+        val (cycle,inputs)=saveGenerated(
+            policyVersion=CoachFirstProgramStartDomain.V15_POLICY_VERSION,
+            split=ComposerSplit.UPPER_LOWER,phase=TrainingPhase.STRENGTH,
+            exactPrimaryDays=targets)
+        val disk=Disk()
+        val seed=(NativeKotlinFirstProgramSeedFileStore(disk.root,disk.fence,identity)
+            .read(owner,cycleId) as NativeFirstProgramSeedRead.Found).seed
+        assertEquals(targets,seed.exactPrimaryDays)
+        assertEquals(NativeRecoveredFirstProgramReview.Ready(inputs,1,null),
+            firstProgramReviews(disk).recover(owner,cycleId))
+        assertEquals(cycle,(disk.drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft)
+        val block=cycle.blocks.single()
+        for((id,count) in targets) {
+            val days=block.days.filter{day->day.slots.any{it.exerciseId==id}}
+            assertEquals(count,days.size)
+            assertTrue(days.all{it.purpose==ComposerSessionPurpose.STRENGTH_SKILL})
+            assertTrue(days.all{day->day.slots.single{it.exerciseId==id}.pinned})
+        }
+        val day=block.days.first()
+        val prepared=disk.prepared.prepare(owner,"exact-strength-day",cycleId,1,day.weekday,inputs)
+        assertTrue(prepared.toString(),prepared is NativeCustomPrepareResult.Prepared)
+        val reopened=Disk().prepared.open(owner,"exact-strength-day") as NativeCustomPreparedRead.Found
+        assertEquals(day.slots.map{it.slotId},reopened.workout.snapshot.slots.map{it.slotId})
+    }
+
+    @Test fun legacyFixedOrderUpgradePersistsOnlyTheVerifiedOrder() {
+        val order=FiveDaySplitOrder.PPLUL
+        val (legacy,inputs)=saveGenerated(split=ComposerSplit.ULPPL,
+            phase=TrainingPhase.STRENGTH,fiveDayOrder=order,legacyUnsignedOrder=true)
+        val review=firstProgramReviews().recover(owner,cycleId)
+        assertEquals(NativeRecoveredFirstProgramReview.Ready(inputs,1,order),review)
+        for((source,shown) in listOf(2L to order,1L to FiveDaySplitOrder.ULPPL)) {
+            assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.STALE_REVISION),
+                firstProgramReviews().saveRecoveredOrder(owner,cycleId,source,shown))
+        }
+        assertEquals(legacy,(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft)
+        assertEquals(NativeCustomDraftWriteResult.Committed(2),
+            firstProgramReviews().saveRecoveredOrder(owner,cycleId,1,order))
+        val upgraded=(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft
+        assertEquals(legacy.copy(revision=2,blocks=listOf(legacy.blocks.single().copy(
+            split=CustomSplitIdentity.Named(ComposerSplit.ULPPL,order)))),upgraded)
+        assertEquals(NativeRecoveredFirstProgramReview.Ready(inputs,1,null),
+            firstProgramReviews().recover(owner,cycleId))
+        assertEquals(NativeCustomSignoffRead.Missing,Disk().consent.read(owner,cycleId))
+        assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.STALE_REVISION),
+            firstProgramReviews().saveRecoveredOrder(owner,cycleId,1,order))
+        assertTrue(Disk().consent.confirm(owner,cycleId,2,1,0,inputs,true)
+            is NativeCustomSignoffWrite.Committed)
+        val block=upgraded.blocks.single()
+        val day=block.days.first()
+        val prepared=Disk().prepared.prepare(owner,"after-order-upgrade",cycleId,1,day.weekday,inputs)
+        assertTrue(prepared.toString(),prepared is NativeCustomPrepareResult.Prepared)
+        val reopened=Disk().prepared.open(owner,"after-order-upgrade") as NativeCustomPreparedRead.Found
+        assertEquals(block.split,reopened.workout.snapshot.split)
+        assertEquals(day.slots.map {it.slotId},reopened.workout.snapshot.slots.map {it.slotId})
+    }
+
+    @Test fun legacyFixedOrderUpgradeRefusesAProgramSignedAfterReview() {
+        val order=FiveDaySplitOrder.ULPPL
+        val (legacy,inputs)=saveGenerated(split=ComposerSplit.ULPPL,
+            phase=TrainingPhase.STRENGTH,fiveDayOrder=order,legacyUnsignedOrder=true)
+        assertEquals(NativeRecoveredFirstProgramReview.Ready(inputs,1,order),
+            firstProgramReviews().recover(owner,cycleId))
+        assertTrue(Disk().consent.confirm(owner,cycleId,1,1,0,inputs,true)
+            is NativeCustomSignoffWrite.Committed)
+        val approval=Disk().consent.read(owner,cycleId,inputs)
+        assertTrue((approval as NativeCustomSignoffRead.Found).isCurrent)
+        assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.STALE_REVISION),
+            firstProgramReviews().saveRecoveredOrder(owner,cycleId,1,order))
+        assertEquals(legacy,(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft)
+        assertEquals(approval,Disk().consent.read(owner,cycleId,inputs))
+    }
+
+    @Test fun legacyFixedOrderUpgradeRejectsChangedGymCalibration() {
+        val order=FiveDaySplitOrder.PPLUL
+        val (legacy,inputs)=saveGenerated(split=ComposerSplit.ULPPL,
+            phase=TrainingPhase.STRENGTH,fiveDayOrder=order,legacyUnsignedOrder=true)
+        assertEquals(NativeRecoveredFirstProgramReview.Ready(inputs,1,order),
+            firstProgramReviews().recover(owner,cycleId))
+        val source=(Disk().sources.read(owner) as NativeAuthoringSourceRead.Found).source
+        assertEquals(NativeAuthoringSourceWrite.Committed(2),
+            Disk().sources.publish(owner,1,source.copy(revision=2)))
+        assertTrue(firstProgramReviews().recover(owner,cycleId)
+            is NativeRecoveredFirstProgramReview.Rejected)
+        assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.STALE_REVISION),
+            firstProgramReviews().saveRecoveredOrder(owner,cycleId,1,order))
+        assertEquals(legacy,(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft)
+        assertEquals(NativeCustomSignoffRead.Missing,Disk().consent.read(owner,cycleId))
+    }
+
+    @Test fun legacyFixedOrderUpgradeRejectsRevokedConsentAndPreservesPreparation() {
+        val order=FiveDaySplitOrder.ULPPL
+        val (legacy,inputs)=saveGenerated(split=ComposerSplit.ULPPL,
+            phase=TrainingPhase.STRENGTH,fiveDayOrder=order,legacyUnsignedOrder=true)
+        assertEquals(NativeRecoveredFirstProgramReview.Ready(inputs,1,order),
+            firstProgramReviews().recover(owner,cycleId))
+        assertTrue(Disk().consent.confirm(owner,cycleId,1,1,0,inputs,true)
+            is NativeCustomSignoffWrite.Committed)
+        val id="before-order-upgrade"
+        val day=legacy.blocks.single().days.first()
+        assertTrue(Disk().prepared.prepare(owner,id,cycleId,1,day.weekday,inputs)
+            is NativeCustomPrepareResult.Prepared)
+        val before=Disk().prepared.inventory(owner) as NativePreparedInventoryResult.Found
+        assertEquals(1,before.workouts.size)
+        val approved=Disk().consent.read(owner,cycleId,inputs) as NativeCustomSignoffRead.Found
+        assertTrue(Disk().consent.revoke(owner,cycleId,approved.receipt.recordRevision)
+            is NativeCustomSignoffWrite.Committed)
+        val revoked=Disk().consent.read(owner,cycleId)
+        assertTrue(revoked is NativeCustomSignoffRead.Revoked)
+        assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.STALE_REVISION),
+            firstProgramReviews().saveRecoveredOrder(owner,cycleId,1,order))
+        assertEquals(legacy,(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft)
+        assertEquals(revoked,Disk().consent.read(owner,cycleId))
+        assertEquals(before.workouts,(Disk().prepared.inventory(owner)
+            as NativePreparedInventoryResult.Found).workouts)
+    }
+
+    @Test fun legacyFixedOrderUpgradeFailsClosedOnCorruptWorkoutInventory() {
+        val order=FiveDaySplitOrder.PPLUL
+        val (legacy,inputs)=saveGenerated(split=ComposerSplit.ULPPL,
+            phase=TrainingPhase.STRENGTH,fiveDayOrder=order,legacyUnsignedOrder=true)
+        assertEquals(NativeRecoveredFirstProgramReview.Ready(inputs,1,order),
+            firstProgramReviews().recover(owner,cycleId))
+        for(prefix in listOf("prepared-custom-","issued-custom-")) {
+            val file=Disk().root.resolve(prefix+"a".repeat(64)+".bin")
+            val damaged=byteArrayOf(1,2,3)
+            java.nio.file.Files.write(file,damaged)
+            assertEquals(NativeCustomDraftWriteResult.Rejected(NativeCustomDraftRefusal.CORRUPT_RECORD),
+                firstProgramReviews().saveRecoveredOrder(owner,cycleId,1,order))
+            assertEquals(legacy,(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft)
+            assertEquals(NativeCustomSignoffRead.Missing,Disk().consent.read(owner,cycleId))
+            assertArrayEquals(damaged,java.nio.file.Files.readAllBytes(file))
+            java.nio.file.Files.delete(file)
+        }
+        assertEquals(NativeCustomDraftWriteResult.Committed(2),
+            firstProgramReviews().saveRecoveredOrder(owner,cycleId,1,order))
+    }
+
+    @Test fun fixedPplulCompletesInOrderAndColdReplaysTheSelectedSchedule() {
+        completeGeneratedWeek(ComposerSplit.ULPPL,TrainingPhase.STRENGTH,
+            fiveDayOrder=FiveDaySplitOrder.PPLUL)
+    }
+
     private fun completeGeneratedWeek(split:ComposerSplit,
         phase:TrainingPhase=TrainingPhase.HYPERTROPHY,
         includeHipMachines:Boolean=false,includeTrapBar:Boolean=false,
         completionClock:NativeHistoryCompletionClock=NativeHistoryCompletionClock.Undated,
-        includeNewTargets:Boolean=false) {
+        includeNewTargets:Boolean=false,
+        fiveDayOrder:FiveDaySplitOrder?=null) {
         val (cycle,inputs)=saveGenerated(split=split,phase=phase,
-            includeHipMachines=includeHipMachines,includeTrapBar=includeTrapBar,includeNewTargets=includeNewTargets)
+            includeHipMachines=includeHipMachines,includeTrapBar=includeTrapBar,
+            includeNewTargets=includeNewTargets,fiveDayOrder=fiveDayOrder)
         val days=cycle.blocks.single().days.sortedBy{it.weekday}
         assertEquals(weekdays(split).sorted(),days.map{it.weekday})
+        if(fiveDayOrder==FiveDaySplitOrder.PPLUL) {
+            assertEquals(listOf("Push","Pull","Legs","Upper","Lower"),days.map{it.label})
+            val persisted=(Disk().drafts.read(owner,cycleId) as NativeCustomDraftReadResult.Found).draft
+            assertEquals(CustomSplitIdentity.Named(ComposerSplit.ULPPL,fiveDayOrder),
+                persisted.blocks.single().split)
+        }
         assertTrue(days.all{it.slots.size>=3})
         if(phase==TrainingPhase.PEAK) {
             val main=days.flatMap{it.slots}.filter{slot->
@@ -2541,6 +2710,7 @@ class NativeKotlinGeneratedProgramJourneyTest {
             var journal=(Disk().journals.issue(owner,id,cycleId,1,day.weekday,inputs)
                 as NativeCustomJournalResult.Durable).issued.journal
             val original=journal.snapshot
+            assertEquals(cycle.blocks.single().split,original.split)
             val allSets=original.slots.flatMap{slot->slot.sets}
             assertTrue(allSets.size>6)
             for((setIndex,set) in allSets.withIndex()) {
@@ -2637,7 +2807,8 @@ class NativeKotlinGeneratedProgramJourneyTest {
         val savedSource=(Disk().sources.read(owner) as NativeAuthoringSourceRead.Found).source
         val replayInput=FirstProgramStartRequest(savedSource.setup,savedSource.catalog,
             seed.startingLoads,seed.bodyweightExercises,seed.phase,seed.extraFocuses,
-            seed.nonSetSeconds,seed.policyVersion)
+            seed.nonSetSeconds,seed.policyVersion,seed.fiveDayOrder)
+        assertEquals(fiveDayOrder,seed.fiveDayOrder)
         val regenerated=CoachFirstProgramStartDomain.review(replayInput)
         assertEquals(cycle,CoachFirstProgramDraftConversionDomain.propose(
             regenerated,replayInput.setup,catalog,cycleId,seed.title,seed.blockWeeks).cycle)

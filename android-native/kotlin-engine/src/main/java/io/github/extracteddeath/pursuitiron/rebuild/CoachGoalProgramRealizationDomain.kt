@@ -243,6 +243,10 @@ object CoachGoalProgramRealizationDomain {
                 add(GoalRealizationIssueKind.LIFT_FREQUENCY_UNMET,
                     "primary."+id,
                     "The produced week misses the coach's primary-lift days.")
+            if(policy.hasExactStrengthTargets && (actualDays.size!=minimum ||
+                draft.sessions.filter{it.dayIndex in actualDays}.any{it.purpose!=ComposerSessionPurpose.STRENGTH_SKILL}))
+                add(GoalRealizationIssueKind.LIFT_FREQUENCY_UNMET,"primary."+id,
+                    "The exact strength target differs from actual distinct skill days.")
         }
         if(phase in setOf(TrainingPhase.STRENGTH,TrainingPhase.PEAK))
             for(intent in intents.filter {

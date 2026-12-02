@@ -91,6 +91,56 @@ class GeneratedUpstreamNumberTraceDomainTest {
             traced.single().origin)
     }
 
+    @Test fun unpinnedExplicitProgressionPreservesEntireAuthoredSlotAndNumericOrigin() {
+        val source=fixture.cycle()
+        val block=source.blocks.single()
+        val day=block.days.first()
+        val old=day.slots.first().copy(
+            pinned=false,
+            progressionMethod=SavedProgressionMethod.DOUBLE,
+            sets=listOf(day.slots.first().sets.single().copy(restSeconds=140)))
+        val edited=source.copy(blocks=listOf(block.copy(
+            days=listOf(day.copy(slots=listOf(old)+day.slots.drop(1)))+block.days.drop(1))))
+        val result=GeneratedAdaptiveBlockDomain.propose(fixture.request(original=edited))
+        assertEquals(result.explanation,GeneratedAdaptiveBlockStatus.READY_FOR_CYCLE_REVIEW,result.status)
+        val retained=checkNotNull(result.proposedOption).proposedCycle.blocks.single()
+            .days.first().slots.first()
+        assertEquals(old,retained)
+        val trace=checkNotNull(result.upstreamNumberTrace).sets.single {
+            it.weekday==day.weekday && it.slotId==old.slotId
+        }
+        assertEquals(GeneratedSetNumberOrigin.PROTECTED_ATHLETE_PRESCRIPTION,trace.origin)
+        assertEquals(140,trace.restSeconds)
+        assertFalse(result.mayIssueWorkout)
+    }
+
+    @Test fun newlyGeneratedExactStrengthPrioritiesRemainPinnedAndFullyTraced() {
+        val source=fixture.generation()
+        val policy=checkNotNull(source.policy).copy(
+            policyId=CoachFirstProgramStartDomain.V15_POLICY_VERSION,
+            revision=CoachFirstProgramStartDomain.V15_EXACT_STRENGTH_REVISION,
+            phase=TrainingPhase.STRENGTH,
+            minimumPurposeDays=mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 3),
+            primaryLiftMinimumDays=mapOf("bench" to 3))
+        val program=source.copy(phase=TrainingPhase.STRENGTH,policy=policy)
+        val cycle=fixture.cycle()
+        val block=cycle.blocks.single().copy(phase=TrainingPhase.STRENGTH,
+            days=cycle.blocks.single().days.map{it.copy(purpose=ComposerSessionPurpose.STRENGTH_SKILL)})
+        val original=cycle.copy(blocks=listOf(block))
+        val prescriptions=fixture.policies().map{it.copy(purpose=ComposerSessionPurpose.STRENGTH_SKILL)}
+        val request=fixture.request(original=original,prescriptions=prescriptions).copy(program=program)
+        val result=GeneratedAdaptiveBlockDomain.propose(request)
+        assertEquals(result.explanation,GeneratedAdaptiveBlockStatus.READY_FOR_CYCLE_REVIEW,result.status)
+        val candidate=checkNotNull(result.proposedOption).proposedCycle
+        val days=candidate.blocks.single().days
+        assertEquals(3,days.size)
+        assertTrue(days.all{day->day.slots.single{it.exerciseId=="bench"}.pinned})
+        assertTrue(days.flatMap{it.slots}.filter{it.exerciseId!="bench"}.none{it.pinned})
+        assertTrue(checkNotNull(result.upstreamNumberTrace).sets.isNotEmpty())
+        assertFalse(result.maySaveProgram)
+        assertFalse(result.mayIssueWorkout)
+    }
+
     @Test fun auditRefusesAnUnexplainedRepOrSetChangeInReviewedFutureCandidate() {
         val request=fixture.request()
         val valid=GeneratedAdaptiveBlockDomain.propose(request)

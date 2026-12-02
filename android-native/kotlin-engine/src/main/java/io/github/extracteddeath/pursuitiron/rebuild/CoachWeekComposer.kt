@@ -95,7 +95,9 @@ data class ComposerRequest(
      * their actual per-visit warmups and working-set/rest durations. */
     val visitTimings:List<ComposerVisitTiming> = emptyList(),
     /** Opt-in for new generation policies; archived policy replay stays unchanged. */
-    val preferConsolidatedAccessories:Boolean=false
+    val preferConsolidatedAccessories:Boolean=false,
+    /** New reviewed strength/peak requests only; archived policy defaults stay unchanged. */
+    val preferProductiveAccessoryPairs:Boolean=false
 )
 data class ComposerVisit(val dayIndex:Int,val exerciseId:String,
     val pattern:ComposerPattern,val sets:Int)
@@ -403,6 +405,7 @@ object CoachWeekComposer {
         /** Tie-break only: never compete with dose, time or training priority. */
         val sameStationCrowding:Int,
         val cableSmithVisits:Int,
+        val singleSetAccessories:Int,
         val accessoryVisits:Int,
         val accessorySetClustering:Int
     ):Comparable<Cost> {
@@ -413,7 +416,7 @@ object CoachWeekComposer {
             {it.missingPrimaryDays},{it.missingRequiredVisits},
             {it.emptyScheduledDays},{it.missingDirectMuscleDays},
             {it.mevDeficitThousandths},{it.soft},
-            {it.accessoryVisits},{it.accessorySetClustering},{it.sameStationCrowding},{it.cableSmithVisits})
+            {it.singleSetAccessories},{it.accessoryVisits},{it.accessorySetClustering},{it.sameStationCrowding},{it.cableSmithVisits})
     }
     private fun unmetPrimaryDays(request:ComposerRequest,
         visits:List<ComposerVisit>):Set<Int> =
@@ -446,6 +449,10 @@ object CoachWeekComposer {
                 Collections.unmodifiableList(ordered),primary,
                 primary==null || ordered.any {it.exerciseId==primary})
         }
+
+    private fun productivePairsEnabled(request:ComposerRequest):Boolean =
+        request.preferProductiveAccessoryPairs && request.phase in
+            setOf(TrainingPhase.STRENGTH,TrainingPhase.PEAK)
 
     private fun cost(request:ComposerRequest,visits:List<ComposerVisit>,
         audit:WeeklyDoseFeasibilityReport,
@@ -499,6 +506,9 @@ object CoachWeekComposer {
             mevGap,mavGap*2L+short*180L+long*250L+
                 patternGap*400L+visits.sumOf {it.sets}*100L-priority*6L,
             crowding,stationVisits.size,
+            if(productivePairsEnabled(request))visits.count {
+                it.sets==1 && options.getValue(it.exerciseId).role==ComposerRole.ACCESSORY
+            } else 0,
             if(request.preferConsolidatedAccessories)visits.count {
                 options.getValue(it.exerciseId).role==ComposerRole.ACCESSORY
             } else 0,
@@ -648,7 +658,7 @@ object CoachWeekComposer {
             var bestVisits:List<ComposerVisit>?=null
             var bestAudit:WeeklyDoseFeasibilityReport?=null
             var evaluated=0
-            fun consider(trial:List<ComposerVisit>) {
+            fun consider(trial:List<ComposerVisit>, preserveProductiveDose:Boolean=false) {
                 if(evaluated>=MAX_REPAIR_EVALUATIONS_PER_PASS)return
                 evaluated++
                 if(!supplementalDaysHaveLegWork(request,trial,options))return
@@ -684,6 +694,12 @@ object CoachWeekComposer {
                         check.sessions[before.dayIndex].finding!=
                             TimeWindowFinding.WITHIN_PREFERENCE
                 })return
+                if(preserveProductiveDose && audit.muscles.values.any {before ->
+                    val after=check.muscles.getValue(before.muscle)
+                    after.gapToMav>before.gapToMav ||
+                        after.gapToMev>before.gapToMev ||
+                        after.missingDirectDays>before.missingDirectDays
+                })return
                 if(!withinCandidateLimits(request,current,audit,check,
                     chosen.sumOf{it.sets},trial.sumOf{it.sets}))return
                 val trialCost=cost(request,trial,check,options)
@@ -713,6 +729,33 @@ object CoachWeekComposer {
                         this[index]=visit.copy(sets=visit.sets-1)
                     })
             }
+            }
+            // Pair an isolated one-set accessory using an existing third or
+            // later set of another accessory on the same day. Both visits
+            // remain present; no change to working-set totals, strength
+            // anchors, calendar, required appearances, or exercise identity.
+            // A trade must not worsen ANY muscle's preferred-dose deficit.
+            // Existing full audit still owns hard time, MRV, dose and pins.
+            if(productivePairsEnabled(request) && permissions.mayAdjustSets) {
+                for(receiver in chosen.indices) {
+                    if(evaluated>=MAX_REPAIR_EVALUATIONS_PER_PASS)break
+                    val to=chosen[receiver]
+                    val toOption=options.getValue(to.exerciseId)
+                    if(to.sets!=1 || toOption.role!=ComposerRole.ACCESSORY ||
+                        toOption.maximumSetsPerVisit<2)continue
+                    for(donor in chosen.indices) {
+                        if(evaluated>=MAX_REPAIR_EVALUATIONS_PER_PASS)break
+                        val from=chosen[donor]
+                        val fromOption=options.getValue(from.exerciseId)
+                        if(donor==receiver || from.dayIndex!=to.dayIndex ||
+                            fromOption.role!=ComposerRole.ACCESSORY ||
+                            from.sets<3 || from.sets<=fromOption.minimumSetsPerVisit)continue
+                        consider(chosen.toMutableList().apply {
+                            this[receiver]=to.copy(sets=2)
+                            this[donor]=from.copy(sets=from.sets-1)
+                        },preserveProductiveDose=true)
+                    }
+                }
             }
             // Atomic consolidation: two short visits of the SAME accessory can
             // become one fuller visit, without changing any working-set credits.

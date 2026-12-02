@@ -76,7 +76,12 @@ internal object NativeCustomCycleDraftCodec {
     private fun DataOutputStream.split(value: CustomSplitIdentity) {
         when (value) {
             is CustomSplitIdentity.Named -> {
-                writeByte(0); enum(value.split)
+                val order=value.fiveDayOrder
+                if(order==null) {
+                    writeByte(0); enum(value.split)
+                } else {
+                    writeByte(2); enum(order)
+                }
             }
             is CustomSplitIdentity.Freeform -> {
                 writeByte(1); writeUTF(value.label)
@@ -87,6 +92,7 @@ internal object NativeCustomCycleDraftCodec {
         when (readUnsignedByte()) {
             0 -> CustomSplitIdentity.Named(enum<ComposerSplit>())
             1 -> CustomSplitIdentity.Freeform(readUTF())
+            2 -> CustomSplitIdentity.Named(ComposerSplit.ULPPL,enum<FiveDaySplitOrder>())
             else -> throw IOException("Unknown custom split")
         }
 

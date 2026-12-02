@@ -96,6 +96,64 @@ class CoachReviewedWholeCycleDomainTest {
         assertFalse(result.mayApplyAutomatically)
     }
 
+    @Test fun wholeCycleRequiresOneConfirmedFixedOrderAcrossPhases() {
+        val input=request(goal=AthleteTrainingGoal.POWERBUILDING,totalWeeks=9,
+            continuity=CustomCoachVolumeContinuityPolicy(
+                BigDecimal.ONE,BigDecimal.ONE,BigDecimal.ONE,BigDecimal.ONE))
+        val order=FiveDaySplitOrder.PPLUL
+        val fixedStarts=listOf(TrainingPhase.HYPERTROPHY,TrainingPhase.STRENGTH)
+            .associateWith { phase ->
+                CoachFirstProgramStartDomain.review(powerSeed.copy(
+                    phase=phase,fiveDayOrder=order))
+            }
+        val fixed=CoachReviewedWholeCycleDomain.propose(input.copy(phaseStarts=fixedStarts))
+        assertTrue(fixed.candidates.isNotEmpty())
+        for(candidate in fixed.candidates) {
+            val blocks=checkNotNull(candidate.proposedCycle).blocks
+            assertEquals(2,blocks.size)
+            assertTrue(blocks.all {it.split==CustomSplitIdentity.Named(ComposerSplit.ULPPL,order)})
+            assertTrue(blocks.all {block ->
+                block.days.map {it.label}==listOf("Push","Pull","Legs","Upper","Lower")
+            })
+        }
+        val mixed=CoachReviewedWholeCycleDomain.propose(input.copy(phaseStarts=fixedStarts+
+            (TrainingPhase.STRENGTH to input.phaseStarts.getValue(TrainingPhase.STRENGTH))))
+        assertEquals(ReviewedWholeCycleStatus.NO_REVIEWABLE_CYCLE,mixed.status)
+        assertTrue(mixed.candidates.isNotEmpty())
+        assertTrue(mixed.candidates.all {
+            it.proposedCycle==null && it.explanation.contains("weekly split order")
+        })
+    }
+
+    @Test fun wholeCycleRetainsReviewedV15PeakWeekOverridesOrRefusesUnavailableTaper() {
+        val source=request(goal=AthleteTrainingGoal.POWERBUILDING,totalWeeks=9,event=true,
+            continuity=CustomCoachVolumeContinuityPolicy(BigDecimal.ONE,BigDecimal.ONE,
+                BigDecimal.ONE,BigDecimal.ONE))
+        val peak=CoachFirstProgramStartDomain.review(powerSeed.copy(
+            phase=TrainingPhase.PEAK,policyVersion=CoachFirstProgramStartDomain.V15_POLICY_VERSION))
+        val converted=CoachFirstProgramDraftConversionDomain.propose(
+            peak,source.setup,source.catalog,"peak-reference","Peak reference",2)
+        val result=CoachReviewedWholeCycleDomain.propose(source.copy(
+            phaseStarts=source.phaseStarts+(TrainingPhase.PEAK to peak)))
+        val twoWeek=result.candidates.single{candidate->
+            candidate.allocations.any{it.first==TrainingPhase.PEAK && it.second==2}}
+        if(converted.status==FirstProgramDraftStatus.READY_FOR_SAVING_DRAFT) {
+            val original=checkNotNull(converted.cycle)
+            val overrides=checkNotNull(original.weekOverrides[original.blocks.single().blockId])
+            assertTrue(overrides.isNotEmpty())
+            val proposed=checkNotNull(twoWeek.proposedCycle)
+            assertEquals(overrides,proposed.weekOverrides["phase_peak"])
+            val measured=checkNotNull(twoWeek.audit).weeks.filter{it.phase==TrainingPhase.PEAK}
+            assertEquals(2,measured.size)
+            assertTrue(measured[1].workingSets<measured[0].workingSets)
+        } else {
+            assertNull(twoWeek.proposedCycle)
+            assertEquals(ReviewedWholeCycleCandidateStatus.MISSING_VERIFIED_PHASE,twoWeek.status)
+        }
+        assertFalse(twoWeek.mayIssueWorkout)
+        assertFalse(twoWeek.mayApplyAutomatically)
+    }
+
     @Test fun wholeCycleReadyNeverOverridesSevereStrengthBoundaryEvidence() {
         val input=request(goal=AthleteTrainingGoal.POWERBUILDING,
             totalWeeks=9,continuity=CustomCoachVolumeContinuityPolicy(

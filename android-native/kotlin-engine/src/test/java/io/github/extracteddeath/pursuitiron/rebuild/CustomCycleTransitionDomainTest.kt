@@ -67,6 +67,25 @@ class CustomCycleTransitionDomainTest {
         assertFalse(allowed.mayApplyAutomatically)
     }
 
+    @Test fun strengthIntensificationCannotChangeUnderGeneralBlockPermission() {
+        val base=cycle()
+        val block=base.blocks.single().copy(phase=TrainingPhase.STRENGTH,
+            days=base.blocks.single().days.map{it.copy(purpose=ComposerSessionPurpose.STRENGTH_SKILL)})
+        val original=base.copy(blocks=listOf(block))
+        val intensified=original.copy(revision=4,blocks=listOf(block.copy(strengthIntensification=true)))
+        val denied=transition(original,intensified,CustomCycleCoachPermissions(adaptBlocks=true))
+        assertEquals(CustomCycleTransitionStatus.PERMISSION_REQUIRED,denied.status)
+        assertEquals(setOf(CustomCycleChangeKind.PROGRESSION_METHOD),denied.blockedKinds)
+        val allowed=transition(original,intensified,CustomCycleCoachPermissions(adaptProgressionMethod=true))
+        assertEquals(CustomCycleTransitionStatus.READY_FOR_ATHLETE_REVIEW,allowed.status)
+        assertFalse(allowed.mayApplyAutomatically)
+        val appended=original.copy(revision=4,blocks=listOf(block,
+            block.copy(blockId="intensification",strengthIntensification=true)))
+        val appendedDenied=transition(original,appended,CustomCycleCoachPermissions(adaptBlocks=true))
+        assertEquals(CustomCycleTransitionStatus.PERMISSION_REQUIRED,appendedDenied.status)
+        assertEquals(setOf(CustomCycleChangeKind.PROGRESSION_METHOD),appendedDenied.blockedKinds)
+    }
+
     @Test fun exactRepTargetAndSavedMethodAreSeparateReviewedChanges() {
         val original=cycle()
         val block=original.blocks.single()
@@ -554,6 +573,29 @@ class CustomCycleTransitionDomainTest {
                 })
             })
         })
+
+    @Test fun removingUnpinnedSlotCannotDiscardEquipmentAndProgressionUnderExercisePermission() {
+        val base=cycle()
+        val block=base.blocks.single()
+        val day=block.days.single()
+        val owned=day.slots.single().copy(pinned=false,
+            machineInstanceId="machine-a",progressionMethod=SavedProgressionMethod.DOUBLE,
+            sets=day.slots.single().sets.map{it.copy(exactRepTarget=9)})
+        val support=slot("press").copy(slotId="support",pinned=false)
+        val original=base.copy(blocks=listOf(block.copy(
+            days=listOf(day.copy(slots=listOf(owned,support))))))
+        val candidate=original.copy(revision=4,blocks=listOf(block.copy(
+            days=listOf(day.copy(slots=listOf(support))))))
+        val denied=transition(original,candidate,CustomCycleCoachPermissions(adaptExercises=true))
+        assertEquals(CustomCycleTransitionStatus.PERMISSION_REQUIRED,denied.status)
+        assertEquals(setOf(CustomCycleChangeKind.ATTACHMENTS,
+            CustomCycleChangeKind.PROGRESSION_METHOD,CustomCycleChangeKind.REPS),denied.blockedKinds)
+        val allowed=transition(original,candidate,CustomCycleCoachPermissions(adaptExercises=true,
+            adaptAttachments=true,adaptProgressionMethod=true,adaptReps=true))
+        assertEquals(CustomCycleTransitionStatus.READY_FOR_ATHLETE_REVIEW,allowed.status)
+        assertFalse(allowed.mayModifyHistory)
+        assertFalse(allowed.mayApplyAutomatically)
+    }
 
     @Test fun changingPhysicalMachineIsNeverMisreportedAsNoChange() {
         val old=withMachine(cycle(),"machine-a")

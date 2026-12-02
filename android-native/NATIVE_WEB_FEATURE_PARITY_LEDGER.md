@@ -4,6 +4,204 @@
 
 **Status vocabulary:** **Implemented/source-tested** = exact behavior is in native source, with explicit tests/CI required before release; **Partial** = some native behavior exists but meaningful web capability is missing; **Open** = not verified in current Kotlin rebuild and must not be advertised as available; **Adapt** = web-specific mechanism not appropriate for native Android, preserve the user value by a native equivalent. No status is a release sign-off without real phone/foldable/TalkBack acceptance.
 
+## Build 1093 deployed reference
+
+Build 1093 (engine 0.65.25) is pinned at web merge
+`574527afe427e4ecc1ef8c88c66677946481e544` (#1276).
+[Hosted verification](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46891473303)
+matched 161 deployed files. The web creation matrix audited 128 routes and
+988 executable work weeks, including compact two-day Upper/Lower. These
+results certify the web reference.
+
+Kotlin whole-cycle Optimize compares each selected unissued training week
+with the corresponding saved executable week. It screens large cuts to
+weekly working sets, meaningful fractional muscle credit, and direct work
+after the existing phase and capacity audit. Review and acceptance both use
+this check. The regression fixture covers a contraction, a same-total
+redistribution away from a trained muscle, and a smaller accepted edit after
+an issued week. These comparison limits apply to Optimize reviews and do
+not change any historical generation policy.
+
+Fresh compact generation, protected split restoration and the Compose
+onboarding-to-Finish and performance gates still require native evidence
+under #1273. Existing first-program and cycle tests cover PPLUL through
+`FiveDaySplitOrder`, with native UI acceptance tracked separately.
+
+## Build 1091 native cutover — December 1, 2026
+
+**Merged source reference:** Build 1091, engine 0.65.24, web merge
+`8a811a31e20c063434b6e39a6376aeabecf592f6` (#1272). All 12 candidate jobs
+[46766529883](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46766529883)
+and all five exact-head production workflows passed (release 46767870500,
+core 46767870408, independent 46767870359, phone 46767870439, hosted
+premerge integrity 46767870435). Actual hosted postmerge deployment is not
+yet independently confirmed. Native development resumes as requested;
+separate web feature development is paused. Release qualification is
+tracked by #1273 under #557, including protected explicit split restoration
+which is not yet implemented on web.
+
+**Existing native baseline:** #1226 head
+`98c68c0c6bc4ddb53b30c19dca2ff2e741fe346b`, rules 46479089543 and
+Compose 46479089512 passed. These results only certify that revision.
+`CoachWeekComposer` currently has no PPLUL enum; `CoachFirstProgramStartDomain`
+defaults to V14 with V15 opt-in. Do not change historical policies or import
+the web runtime. Extend existing Kotlin owners through explicit versioned
+requests and replay-safe contracts.
+
+| Acceptance delta since 1077 | Required native proof |
+| --- | --- |
+| Strength accessory quality and capacity | Test actual executable work weeks, including focused triceps, traps, forearms and lower-body balance. Correct session-parent ownership, useful direct pairs and recoverable productive work; preserve manual sets, minimalist/reduced recovery settings, exercise diversity and time limits. Distinguish effective requested range, base estimate, and actual executable duration. Do not pad workouts. |
+| Optimize / Refresh | Compare identical policy outcomes for fresh generation and reviewed remaining work, including actual preceding phase exit, partial issued weeks and whole-cycle atomic review; protect history, retained exercises and manual targets; no stale prompts or fabricated loads. |
+| Split continuity | Lock actual realized phase topology during ordinary refresh. Recognize exact ULPPL vs PPLUL ordered intent, preserve weekday IDs and issued sessions. Explicit, reviewed topology changes only on safe unissued scope or new independent copy; do not claim restoration of an already changed phase from a lock alone. |
+| Full release | Regression ledger maps every reported defect to executable native tests. Matched quality matrix, deterministic replay and persistence fault injection; reference-device cold/warm p50/p95 benchmarks, physical-device and Compose acceptance. Proposed performance budgets and test protocol in #1273 are targets, not measurements. |
+
+No APK/AAB or submission; no native release claim until actual complete
+onboarding-to-Finish journeys and full release qualification. Prior
+deployed references below remain archival evidence, not current parity
+certification.
+
+## Build 1077 deployed reference — November 30, 2026
+
+**Verified immutable reference:** web PR #1242 merged at
+`da889f774166607b46b80dab26fc26a490158fa0`, Engine 0.65.14.
+[Hosted integrity 46478685799](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46478685799)
+verified 159/159 public files, build 1077 and cache
+`pursuit-iron-production-v4-0-0-m234-candidate-selection-b1077-rc67c917a8e0d5664`
+at 17:56 UTC. All five pre-merge production workflows passed.
+[Draft evidence 46466842750](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46466842750)
+includes real browser journeys and same-input Build 1076/1077 production
+worker comparisons. These replace older web references for new parity
+acceptance, not for historical replay. Native source stays on its independent
+Kotlin history; never merge web runtime into native.
+
+**Current native baseline:** PR #1226 head
+`d3a771156b468d7381526c3f174bfa5fd4682feb` passed
+[Independent Kotlin rules 46342577136](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46342577136)
+and [Compose foundation 46342577144](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46342577144).
+These certify that revision's tests only. V14 remains the default in
+`CoachFirstProgramStartDomain`; V15 is explicitly selectable for
+productive accessory pairs and reviewed progressive peak week overrides.
+The five-day first-program source still has a specialized 2 bench / 2 squat /
+1 deadlift offer, and the real-source V15 peak test permits a clearly
+explained refusal when no safe taper is realizable. Neither is proof of
+user-selectable bench-only/squat priorities, guaranteed taper, or whole-cycle
+optimization. Do not flip the default or reinterpret saved v1–v14 policies
+until versioned end-to-end acceptance.
+
+| Build 1077 delta | Native existing owner and next acceptance (open) |
+| --- | --- |
+| Fixed ULPPL/PPLUL and independent split adaptation permission | `CoachAthleteSetupDomain`, `CoachAthleteProgramGenerator`, `AdaptiveCycleOptionReviewDomain`. Verify topology ordering, append-only identity persistence and exact weekday ownership before exposing PPLUL; no implicit split change when adaptation is off. Audit old archives and all consumers, not just the split selector. |
+| Bench frequency 1–3, flat/incline secondary, excluded OHP/deadlift strength priority | Extend the versioned first-program request, goal policy, catalog and composer owners. Distinguish absence of a strength priority from complete exercise exclusion. Require actual calibrated variant and exact frequency; preserve preference through custom/Auto Coach creation, phase transition, remaining optimization, copy and cold restart. Existing 2/2/1 test remains frozen. |
+| Effective saved calendar repair | Reuse calendar and issuance owners; reconstruct only from verified current day identities and effective weekdays. Test explicitly represented rest days, stale request vs saved schedule, malformed/duplicate mappings, and legitimate weekday conflict refusal. No moving completed or issued sessions. |
+| Productive predecessor-aware strength and peak, same-phase refresh preservation | Extend existing V15 composer/transition/audit owners; separate true predecessor phase evidence from same-phase and Endless refresh. Preserve exact identities/groups on continuous wave, historical policy replay, manual/issued slots, capacity and load context. Audit actual per-week sets, direct/fractional dose, exposures and taper; no blanket minimum or fabricated receipts. |
+| Upgrade vs separate copy | Use existing future-week review and transactional persistence owners; individual, whole-cycle and selected-only bulk, idempotence and version receipts only after successful durable apply. Explicit copy is secondary, never a pending-upgrade banner; protect failed-save retry, undo and cold reopen. |
+| Creation/Optimize responsiveness | Measure native real generation and review latency on identical seeds, equipment and preferences with cold/warm execution; preserve cancellation and no duplicate or stale persistence. Compose acceptance includes review disclosure, retention choices, action placement, narrow/large-text and light/dark. |
+
+**Observed web benchmark, not native target certification:** the paired
+Chromium worker benchmark (`verification/b1077-worker-performance-comparison.mjs`)
+used the actual worker without injected startup delay, two cold/warm pairs
+per operation. Average warm execution, Build 1076 -> 1077: standalone
+strength 154 -> 57.5 ms; fixed cycle 406 -> 285 ms; Auto Coach 399 -> 261 ms;
+saved strength refresh 160.5 -> 59 ms; future phase forecast refresh
+315 -> 184.5 ms. The same saved forecast produced 247 -> 298 audited working
+sets across five executable weeks (100 -> 135 exercise visits). Fixed cycle
+and Auto Coach matched each other within each version (914 -> 926 working
+sets over 14 weeks). These are limited fixtures, not universal quotas,
+physical-device timings or proof of Kotlin superiority. Recreate matched
+native requests with explicit physical stock/calibration and inspect
+executable weeks; document any unsupported request rather than inventing
+equivalence. Real SekuFit data/device acceptance remains unverified.
+
+**Release boundary:** web feature work closed for this release; continue
+Kotlin-only #557 on the existing owners. No native APK/AAB, submission or
+beta-ready claim. This ledger checkpoint is not new native functional
+certification.
+
+## Build 1071 merged-reference reconciliation — November 29, 2026
+
+**Source acceptance, not hosted certification:** PR #1232 merged at
+`b4d3544bbf5b73cf6ed92862c1d11ed5ade6850a`, Engine 0.65.11, after
+candidate run [46334465525](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46334465525)
+and production core, independent, release and browser runs
+[46335734640](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46335734640),
+[46335734733](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46335734733),
+[46335734692](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46335734692),
+[46335734648](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46335734648).
+Actual hosted bytes have not been independently confirmed in this session.
+Keep Build 1067's previously certified deployment evidence distinct from
+the newer merged-source reference. Web main and the Kotlin branch are
+divergent histories; do not merge the web runtime into the native branch.
+
+| Updated reference capability | Kotlin implementation / acceptance delta (open) |
+| --- | --- |
+| Productive strength dose and progressive peak | Extend `CoachGoalProgramPolicyDomain` and `CoachAthleteProgramGenerator` using existing allocation/recovery owners. Audit every executable week: direct/fractional muscle dose, per-day exercise sets, one-set accessory fragmentation, actual duration, lift-family and variant exposures. Only add second sets when productive within ceilings and recovery; preserve authored one-set work, explicit minimalism, strength anchors and historical policy replay. |
+| Predecessor-aware cycle optimization | Extend existing future-week revision and adaptive block owners; derive each unissued forecast from the actual preceding executable exit, preserve weekday/owner identity, manual targets, retained movement, actual loads, receipts and atomic undo. Refuse incompatible changes rather than silently contract a phase. |
+| Fresh restart and selected optimization | Separate independent Week 1 copy from in-place remaining-work review. Reuse ownership/consent and persistence boundaries; exclude unselected cycle groups and protect originals. Expose version-aware discovery and meaningful no-op handling without equating an old policy version with a native replay migration. |
+| M3 Expressive review | Outcome-led, compact Compose review of changes and protected exercise choices, explicit cancel/apply and confirmation, accessible persistent footer, independent Auto Coach control center. Verify actual Compose journeys rather than copying browser selectors. |
+
+**Matched reference cases:** `verification/m303-cycle-volume-test.mjs` now
+covers every executable strength and peak week for ordinary four-day UL,
+five-day ULPPL and prioritized chest/forearms, including a three-week taper.
+The prioritized fixture reports strength weekly sets 71/70/69/69/67,
+peak 45/42/38, and two bench/squat/deadlift and one overhead press exposure
+each week. These are reference observations, not universal target doses.
+`verification/program-refresh-review-test.mjs` and
+`verification/remaining-refresh-persistence-browser-test.mjs` confirm the
+protected synthetic cycle's 59/58/57/55 strength and 42/34 peak sets;
+peak multi-set accessories 10/6 of 16. Remaining fragmentation is a
+quality-review signal, not an automatic failure or license to exceed
+muscle/time/recovery limits. Preserve the native test matrix and add
+matched Kotlin cases before claiming parity. APK and submission remain frozen.
+
+## Build 1067 cutover reconciliation — November 29, 2026
+
+**Immutable references:** deployed web Build 1067, Engine 0.65.10,
+`a82631cbb21121a19d1f53b49176937662a90fa3` (PR #1225); hosted integrity
+run [46308763890](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/46308763890)
+verified 159/159 files. Native integration baseline
+`018c70838f609cf7b8815dfbb632fd8c8cc5613c` (merged #1211, incorporating
+#1208–#1211) on `architecture/kotlin-engine-rebuild`, not web main.
+Build 1063 remains an archival comparison; new acceptance must also cover
+Build 1067. Web remains a CI comparison only, never a native runtime dependency.
+
+**Source inventory (not acceptance):** 372 distinct `entry` declarations
+in `StarterExerciseTranche.kt` and 14 typed measurement definitions in
+`MeasuredExerciseDomain.kt`. These are not an additive exact web match count.
+Both live web catalog blobs differ from the frozen native branch:
+`exercise-db.js` live `a190890819eb60836ede443d081a70851a5d5e1f`
+vs frozen `4d61f68939e2917a71f640f287be302202a50a6a`;
+`extended-exercise-catalog.js` live `cc2a6bb472df03d99001cb452df003d60c7920b9`
+vs frozen `f49b3bada71d5d167b17e9f367637debddbaa65a`.
+Do not reuse the historical 369/383 count as current parity. Run a matched
+effective-ID inventory on the immutable live reference, then separately
+verify typed measurement, issuance, physical stock, progression and history.
+
+| #557 gate | Existing native source owners / test anchors | Remaining acceptance |
+| --- | --- | --- |
+| 3A integration | #1211 integrated on native branch; no merge from web main required | Re-run native Kotlin and Compose gates on the new candidate; reconcile advanced parity work only from actual available source, not prior pass labels. |
+| 3B lifecycle and Leveling | `DoubleProgressionLevelingDomain`, `NativeKotlinGeneratedProgramJourneyTest`, `NativeKotlinFourSetLoadStabilityTest` | Current draft-only Leveling must preserve completed and issued targets, no future mutation; end-to-end workout, corrections, Finish, cold recovery and display acceptance across all progression/measurement modes. |
+| 3C–3D catalog/history | `StarterExerciseTranche`, `MeasuredExerciseDomain`, `NativeKotlinHistoryTransactionCoordinator` | Exact Build 1067 catalog inventory; verify attachments, physical load identity, custom and typed history, machine A/B and migration; no synthetic receipt or rep approximation. |
+| 3E Auto Coach | `AdaptiveCycleOptionReviewDomain`, `AdaptiveBlockOptionGenerationDomain`, `NativeKotlinAdaptiveCycleDraftAcceptance`, `NativeKotlinAdaptiveCyclePermissionFileStore` | Existing review options explicitly cannot auto-apply or issue. Complete independent preference ownership, exact/minimum exposure controls, consented successor issuance, measured recovery, date/event/taper handling and dedicated Compose dashboard. |
+| 3E calendar | `AdaptiveScheduleCalendarSearchDomain`, `KotlinObservedScheduleWeekDomain`, `NativeKotlinActivatedBlockCalendarFileStore`, `NativeKotlinRecoveryScheduleFence` | Dated observations explicitly do not prove adherence or authorize progression. Add owner-fenced issuance, rescheduling, missed workouts and overlap protection; verify immutable completed history and cold restart. |
+| 3E Optimize and Endless | `ReviewedFutureWeekProgressionDomain`, `NativeKotlinFutureWeekDraftAcceptance`, `NativeKotlinReviewedFutureWeekProposal` | Existing bounded future-week proposal is not whole-program optimization. Reuse revision/consent/history owners for unissued individual, whole-cycle and selected-only atomic bulk preview/commit/undo, started custom and legacy, completed reuse, chronological Endless and Auto Coach; protect exact manual prescriptions and issued/history records. No fabricated measured loads. |
+| 3F science | `CoachAthleteProgramGenerator`, `CoachGoalProgramPolicyDomain`, `GeneratedProgramQualityMatrixTest` | Matched Build 1067 vs Kotlin actual emitted prescriptions, all split/goal/time/equipment cases, MEV/MAV/MRV, exposures, continuity, accessory consolidation and realistic duration; no superiority claim without evidence. |
+| 4 Compose | `NativeKotlinAdaptiveCyclePermissionsPanel`, `NativeKotlinFutureWeekCoachScreen`, `NativeKotlinFirstBlockCalendarPanel` | Native-specific outcome-led Optimize review and Auto Coach control center, settings discoverability, full workout lifecycle, accessibility and full UI completion before any APK. |
+
+Web acceptance references: `verification/m234-candidate-optimization-test.mjs`,
+`verification/m326-cycle-refresh-test.mjs`,
+`verification/program-refresh-review-test.mjs`,
+`verification/remaining-refresh-persistence-browser-test.mjs`,
+`verification/r16-auto-coach-matrix-test.mjs`,
+`verification/r18-auto-coach-preference-rollover-test.mjs`,
+`verification/r19-auto-coach-chronology-test.mjs`,
+`verification/r19-auto-coach-consent-browser-test.mjs`. Port behavior and
+protected invariants rather than JS implementation or cosmetic components.
+
+**Status:** source reconciliation only. No new engine/UI acceptance, full
+Stage 3 completion, native APK/AAB, physical-device proof or submission.
+Next implementation must extend existing Kotlin owners, not introduce a
+parallel planner or copy web runtime into native.
+
 ## Neck physical-loading and muscle-scope checkpoint — November 18, 2026
 
 The Kotlin catalog now contains **369 of 383** exact source-matched web
@@ -688,3 +886,14 @@ transfer, machine sharing or invented provenance. **The remaining 46 IDs
 are still excluded** pending correct calibration for bands, assistance,
 grip tools, plate conventions, unloaded/loaded holds, carries and others.
 No Kotlin-engine web parity or beta readiness is claimed.
+
+
+## Construction-first architecture alignment — December 2, 2026
+
+User explicitly directs that the Kotlin rewrite and web consolidation use the best overall engineering approach. Shared proposed behavioral contract: [cross-platform construction specification at ddc970d](https://github.com/extracteddeath/Pursuit-Iron/blob/ddc970d5e6188437a0abe577efeb0177054068a8/docs/ENGINE_CROSS_PLATFORM_CONSTRUCTION_SPEC.md), #1281 and #557. This does not restart the native architecture or approve web shadow policy.
+
+Kotlin already has the appropriate typed weekly composer: ComposerRequest / CoachWeekComposer / ComposerDraft, exact declared dose and clock, required visits, equipment, day intent, barbell/lower-triceps constraints, explicit productive pair policy, bounded deterministic search with typed conflict/budget/local-search evidence. Retain the existing owners. Before composing, derive reviewed predecessor-aware direct/fractional/regional targets and required strength claims from one versioned policy. Generate whole prospective weeks with exact time and progression; independently audit, then reviewed transaction/issuance. Do not reproduce sequential web repair loops or add a parallel native planner. Preserve archived policy IDs and replay; new physiological policy is opt-in until independently accepted.
+
+Shared language-neutral fixtures must describe normalized intent, actual planned predecessor versus observed history, ownership/issued scope, exact expected semantics and all work weeks. Compare actual dose/coverage/strength exposures/clock/retention/recovery and performance, not identical exercise names at the expense of quality. Maintain independent Kotlin and web executors; no JS runtime. Full onboarding→logging→Finish→history→next workout, persistence, native compile/Compose and real device acceptance remain mandatory.
+
+Exact remote native 8416fd6 rules workflow 46935970402: 1712 tests, 1 failure in AdaptiveCycleOptionReviewDomainTest.futureOptimizationProtectsExplicitProgressionAndSavedCalendarEvenWithBroadPermissions; Compose 46935970424 passed. Failure evidence: explicit BODYWEIGHT_REPS fixture stored rep band but no exact target. Isolated test commits 94ccb44 and ba03c26 supply explicit target 12 within 10–15 band, assert missing-target source remains invalid, use structurally valid duplicated set in ownership rejection. Do not weaken production validation. Tests not executed on corrected revision yet; preserve concurrent native work via expected-head ancestry and verify Kotlin/Compose before any certification. No APK/AAB/submission or release.

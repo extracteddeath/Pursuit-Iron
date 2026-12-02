@@ -1512,6 +1512,7 @@ const firstConversion=read('android-native/kotlin-engine/src/main/java/io/github
 const firstUi=read('android-native/app/src/main/java/io/github/extracteddeath/pursuitiron/NativeKotlinFirstProgramCandidateScreen.kt');
 const firstHost=read('android-native/app/src/main/java/io/github/extracteddeath/pursuitiron/NativeKotlinCandidateHost.kt');
 const firstSeed=read('android-native/native-coach-store/src/main/java/io/github/extracteddeath/pursuitiron/nativecoachstore/NativeKotlinFirstProgramSeedFileStore.kt');
+const firstRecovery=read('android-native/native-coach-store/src/main/java/io/github/extracteddeath/pursuitiron/nativecoachstore/NativeKotlinFirstProgramReview.kt');
 assert.match(myoFirst,/experience==AthleteExperience\.BEGINNER/);
 assert.match(myoFirst,/movement\.pattern!=ComposerPattern\.ISOLATION/);
 assert.match(myoFirst,/set\.targetRir/);
@@ -1549,13 +1550,21 @@ assert.match(firstUi,/auditedMinutesByDayIndex=conversion\.auditedMinutesByDayIn
 assert.match(firstUi,/val estimate=auditedMinutes \?:session\.estimatedMinutes/);
 assert.match(firstUi,/else if\(state\.includeMyoFinisher\)"base estimate"/);
 assert.match(firstUi,/includeMyoFinisher=before\.includeMyoFinisher/);
-assert.match(firstHost,/includeMyoFinisher=seed\.includeMyoFinisher/);
+assert.match(firstRecovery,/includeMyoFinisher=seed\.includeMyoFinisher/);
 assert.match(firstHost,/includeMyoFinisher=includeMyoFinisher/);
-assert.match(firstSeed,/if\(seed\.includeMyoFinisher\)version else originalVersion/);
-assert.match(firstSeed,/if\(storedVersion==version\)data\.readBoolean\(\) else false/);
-assert.match(firstSeed,/val technique=if\(storedVersion==techniqueVersion\)CustomAmplifierKind\.valueOf\(data\.readUTF\(\)\) else null/);
+assert.match(firstSeed,/seed\.includeMyoFinisher -> version\s+else -> originalVersion/);
+assert.match(firstSeed,/storedVersion==version \|\| order!=null \|\| exact\) && data\.readBoolean\(\)/);
+assert.match(firstSeed,/storedVersion==techniqueVersion -> CustomAmplifierKind\.valueOf\(data\.readUTF\(\)\)/);
 assert.match(firstSeed,/private val version=2/);
 assert.match(firstSeed,/private val techniqueVersion=3/);
+assert.match(firstSeed,/private val fixedOrderVersion=4/);
+assert.match(firstSeed,/private val exactStrengthVersion=5/);
+assert.match(firstSeed,/seed\.exactPrimaryDays\.isNotEmpty\(\) -> exactStrengthVersion/);
+assert.match(firstSeed,/storedVersion==exactStrengthVersion/);
+assert.match(firstSeed,/if\(targets\.put\(data\.readUTF\(\),data\.readInt\(\)\)!=null\)/);
+assert.match(firstUi,/fiveDayOrder=initial\.fiveDayOrder/);
+assert.match(firstHost,/optionalFinisher,input\.fiveDayOrder,\s*input\.exactPrimaryDays\)/);
+assert.match(firstRecovery,/seed\.policyVersion,seed\.fiveDayOrder,seed\.exactPrimaryDays\)/);
 assert.doesNotMatch(firstUi,/includeMyoFinisher:Boolean=true/);
 
 
@@ -2043,5 +2052,47 @@ assert.ok(basicPreviewScreen.includes('controller.previewTieredTransition(false,
   'Multi-root transitions must review each slot and explicitly confirm reset/recovery through the shared scheduled workflow');
 
 assert.match(firstUi,/controller\.chooseOptionalFinisher\(/);
-assert.match(firstHost,/optionalFinisher=seed\.optionalFinisher/);
-assert.match(firstSeed,/if\(seed\.optionalFinisher!=null\)techniqueVersion/);
+assert.match(firstRecovery,/optionalFinisher=seed\.optionalFinisher/);
+assert.match(firstSeed,/seed\.optionalFinisher!=null -> techniqueVersion/);
+
+
+// A restored split-order offer is tied to the exact recovered coaching review.
+const recoveredOrderPolicyEdit=basicPreviewController.split('fun markPolicyInputsChanged()')[1].split('fun ')[0];
+const recoveredOrderAudit=basicPreviewController.split('private fun auditReviewedSavedCycle(')[1].split('fun applyRecoveredFirstProgramOrder()')[0];
+const recoveredOrderApply=basicPreviewController.split('fun applyRecoveredFirstProgramOrder()')[1].split('fun auditFullCycle(')[0];
+assert.match(recoveredOrderPolicyEdit,/recoveredFirstProgramOrder=null/);
+assert.match(recoveredOrderAudit,/weekEditReview=null,recoveredFirstProgramOrder=null/);
+assert.match(recoveredOrderApply,/audit\.status!=CustomCoachAuditStatus\.READY_FOR_ATHLETE_REVIEW/);
+assert.match(recoveredOrderApply,/audit\.auditedCycleRevision!=draft\.revision/);
+assert.match(recoveredOrderApply,/state\.reviewedCoachInputs!=auditedInputs/);
+
+
+// V15 is an explicit draft-scoped opt-in, never a silent upgrade of old policies.
+const productivePreviewChange=firstUi.split('fun chooseProductiveStrengthPreview(')[1].split('fun chooseSetupMinutes(')[0];
+assert.match(firstUi,/productiveStrengthPreview:Boolean=false/);
+assert.match(productivePreviewChange,/s.phase==TrainingPhase.HYPERTROPHY/);
+assert.match(productivePreviewChange,/reviewedInput=null,canSaveDraft=false,savedProgramId=null/);
+assert.match(firstUi,/policyVersion=if\(initial\.productiveStrengthPreview\)\s+CoachFirstProgramStartDomain\.V15_POLICY_VERSION\s+else CoachFirstProgramStartDomain\.POLICY_VERSION/);
+assert.match(firstUi,/onCheckedChange=controller::chooseProductiveStrengthPreview/);
+assert.match(firstUi,/productiveStrengthPreview=retained && before\.productiveStrengthPreview/);
+
+
+// Peak duration is an exact reviewed input; changing it discards the old preview.
+const peakLengthChange=firstUi.split('fun choosePeakBlockWeeks(')[1].split('fun chooseSetupMinutes(')[0];
+assert.match(peakLengthChange,/weeks !in 2\.\.4/);
+assert.match(peakLengthChange,/preview=null,reviewedInput=null/);
+assert.match(firstUi,/"first-preview","My first program",initial\.blockWeeks/);
+assert.match(firstUi,/"first-preview","My first program",original\.blockWeeks/);
+assert.match(firstUi,/source\.revision,id,"My first program",before\.blockWeeks,true/);
+assert.match(firstUi,/onClick=\{controller\.choosePeakBlockWeeks\(weeks\)\}/);
+
+
+// Exact strength target selection is reviewed with the original calibration.
+const exactSkillChange=firstUi.split('fun chooseExactPrimaryDays(')[1].split('fun choosePeakBlockWeeks(')[0];
+assert.match(exactSkillChange,/days !in 0\.\.3/);
+assert.match(exactSkillChange,/id !in s\.enteredLoads/);
+assert.match(exactSkillChange,/preview=null,reviewedInput=null/);
+assert.match(firstUi,/fiveDayOrder=initial\.fiveDayOrder,exactPrimaryDays=initial\.exactPrimaryDays/);
+assert.match(firstUi,/onExactPrimaryDaysChanged=controller::chooseExactPrimaryDays/);
+assert.match(firstUi,/invalidIds\.isEmpty\(\) && exactTargetsValid/);
+assert.match(firstUi,/exactPrimaryDays=if\(enabled\)s\.exactPrimaryDays else emptyMap\(\)/);

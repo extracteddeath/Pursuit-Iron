@@ -336,6 +336,85 @@ class CoachAthleteProgramGeneratorTest {
         assertNotNull(generated.candidate)
     }
 
+    @Test fun fixedHybridOrderCannotBeSilentlyRearranged() {
+        val s=setup(ComposerSplit.ULPPL,setOf(0,1,2,4,5))
+        val original=request(s=s)
+        val orders=listOf(
+            listOf(ComposerFocus.UPPER,ComposerFocus.LOWER,ComposerFocus.PUSH,
+                ComposerFocus.PULL,ComposerFocus.LEGS),
+            listOf(ComposerFocus.PUSH,ComposerFocus.PULL,ComposerFocus.LEGS,
+                ComposerFocus.UPPER,ComposerFocus.LOWER))
+        for(order in orders) {
+            val reviewed=CoachAthleteProgramGenerator.generate(
+                original.copy(fixedFocusOrder=order))
+            assertNotEquals(AthleteGenerationStatus.INPUTS_UNRESOLVED,reviewed.status)
+            // An infeasible fixed calendar is a refusal, not authority to
+            // return another layout. Every emitted review must preserve it.
+            if(reviewed.focusByWeekday.isNotEmpty()) {
+                assertEquals(listOf(0,1,2,4,5),reviewed.focusByWeekday.keys.toList())
+                assertEquals(order,reviewed.focusByWeekday.values.toList())
+                assertNotNull(reviewed.candidate)
+            } else {
+                assertEquals(AthleteGenerationStatus.PLACEMENTS_UNRESOLVED,reviewed.status)
+                assertNull(reviewed.candidate)
+                assertTrue(reviewed.issues.any {
+                    it.kind==AthleteGenerationIssueKind.SCHEDULE_CONFLICT
+                })
+            }
+            assertFalse(reviewed.mayIssueWorkout)
+        }
+        val wrong=listOf(
+            emptyList(),orders.first().dropLast(1),
+            orders.first().dropLast(1)+ComposerFocus.UPPER)
+        for(order in wrong) {
+            val refused=CoachAthleteProgramGenerator.generate(
+                original.copy(fixedFocusOrder=order))
+            assertEquals(AthleteGenerationStatus.INPUTS_UNRESOLVED,refused.status)
+            assertTrue(refused.issues.any {it.field=="fixedFocusOrder"})
+            assertNull(refused.candidate)
+            assertEquals(0,refused.search.draftsAudited)
+        }
+        val adaptive=CoachAthleteProgramGenerator.generate(original)
+        assertEquals(5,adaptive.focusByWeekday.size)
+        assertNull(original.fixedFocusOrder)
+    }
+
+    @Test fun futureBlockGenerationKeepsSavedPplulAndRefusesConflictingOrders() {
+        val weekdays=setOf(0,1,2,4,5)
+        val setup=setup(ComposerSplit.ULPPL,weekdays)
+        val order=FiveDaySplitOrder.PPLUL
+        val split=CustomSplitIdentity.Named(ComposerSplit.ULPPL,order)
+        val fixture=GeneratedAdaptiveBlockFixture.cycle()
+        val original=fixture.blocks.single()
+        val cycle=fixture.copy(
+            athleteId=checkNotNull(setup.reviewed).athleteProfileId,
+            blocks=listOf(original.copy(split=split,days=weekdays.zip(order.focuses).map {
+                (weekday,focus)->original.days.first().copy(weekday=weekday,label=focus.name)
+            })))
+        val program=request(s=setup).copy(nonSetSecondsByWeekday=weekdays.associateWith {2100})
+        val policies=GeneratedAdaptiveBlockFixture.policies()
+        val input=GeneratedAdaptiveBlockRequest(cycle,original.blockId,"fixed-order",
+            program,policies)
+        val result=GeneratedAdaptiveBlockDomain.propose(input)
+        assertEquals(result.explanation,GeneratedAdaptiveBlockStatus.READY_FOR_CYCLE_REVIEW,
+            result.status)
+        assertEquals(weekdays.toList(),result.generatedWeek?.focusByWeekday?.keys?.toList())
+        assertEquals(order.focuses,result.generatedWeek?.focusByWeekday?.values?.toList())
+        val block=checkNotNull(result.proposedOption).proposedCycle.blocks.single()
+        assertEquals(split,block.split)
+        assertEquals(order.focuses.map {it.name},block.days.map {it.label})
+        assertNotNull(result.upstreamNumberTrace)
+
+        val changedWeekdays=setup(ComposerSplit.ULPPL,setOf(0,1,3,4,5))
+        for(conflict in listOf(program.copy(fixedFocusOrder=FiveDaySplitOrder.ULPPL.focuses),
+            program.copy(setup=changedWeekdays))) {
+            val refused=GeneratedAdaptiveBlockDomain.propose(input.copy(program=conflict))
+            assertEquals(GeneratedAdaptiveBlockStatus.PROTECTED_CUSTOM_WORK,refused.status)
+            assertNull(refused.proposedOption)
+            assertNull(refused.generatedWeek)
+        }
+    }
+
     @Test fun PPLFourDaysRequiresExtraFocusButSixDaysDoesNot() {
         val four=setup(ComposerSplit.PUSH_PULL_LEGS,setOf(0,1,3,5))
         val unresolved=CoachAthleteProgramGenerator.generate(request(s=four))
@@ -444,6 +523,61 @@ class CoachAthleteProgramGeneratorTest {
         assertTrue(generated.candidate?.issues?.none {
             it.kind==AthleteCandidateIssueKind.GOAL_POLICY_UNRESOLVED
         } ==true)
+    }
+
+    @Test fun exactStrengthTargetsCapActualPrimaryDaysAndRetainLegacyMinimumMode() {
+        // Use the already verified full-body fixture with its explicitly
+        // declared warm-up/setup/transition time. The smaller placement-only
+        // fixture does not establish a fully feasible 40–60 minute week.
+        val source=GeneratedAdaptiveBlockFixture.generation()
+        val basePolicy=checkNotNull(source.policy)
+        for(count in 2..3) {
+            val purposes=if(count==3)mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 3)
+                else mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 2,
+                    ComposerSessionPurpose.GENERAL_PREPARATION to 1)
+            val p=basePolicy.copy(phase=TrainingPhase.STRENGTH,
+                minimumPurposeDays=purposes,primaryLiftMinimumDays=mapOf("bench" to count))
+            val original=source.copy(phase=TrainingPhase.STRENGTH,policy=p)
+            val baseline=CoachAthleteProgramGenerator.generate(original)
+            val locked=CoachAthleteProgramGenerator.generate(original.copy(exactPrimaryLiftDays=true))
+            val diagnostic=locked.candidate?.catalogReview?.draft
+            assertEquals("Exact $count: ${locked.issues}; candidate=${locked.candidate?.issues}; "+
+                "visits=${diagnostic?.visits}; sessions=${diagnostic?.audit?.sessions}; "+
+                "baseline=${baseline.status}; baseline issues=${baseline.issues}",
+                AthleteGenerationStatus.GENERATED_FOR_REVIEW,locked.status)
+            val week=checkNotNull(locked.candidate?.catalogReview?.draft)
+            val actualDays=week.visits.filter{it.exerciseId=="bench"}.map{it.dayIndex}.toSet()
+            assertEquals(count,actualDays.size)
+            assertEquals(actualDays,week.sessions.filter{
+                it.purpose==ComposerSessionPurpose.STRENGTH_SKILL &&
+                    it.orderedVisits.any{visit->visit.exerciseId=="bench"}
+            }.map{it.dayIndex}.toSet())
+            assertEquals(count,locked.intents.count{it.requiredPrimaryExerciseId=="bench"})
+            assertFalse(locked.mayIssueWorkout)
+            assertFalse(locked.maySaveProgram)
+            assertEquals(baseline,CoachAthleteProgramGenerator.generate(original))
+        }
+    }
+
+    @Test fun exactStrengthTargetsRejectInsufficientVisitBudgetAndMismatchedSkillDays() {
+        val s=setup()
+        val p=policy(s,TrainingPhase.STRENGTH,
+            mapOf(ComposerSessionPurpose.STRENGTH_SKILL to 3),mapOf("bench" to 3))
+        val original=request(s=s,phase=TrainingPhase.STRENGTH,policy=p)
+            .copy(exactPrimaryLiftDays=true)
+        val tooFew=original.copy(choices=original.choices.map{
+            if(it.exerciseId=="bench")it.copy(maximumVisits=2) else it
+        })
+        val mismatched=original.copy(policy=p.copy(minimumPurposeDays=mapOf(
+            ComposerSessionPurpose.STRENGTH_SKILL to 2,
+            ComposerSessionPurpose.GENERAL_PREPARATION to 1)))
+        for(input in listOf(tooFew,mismatched)) {
+            val result=CoachAthleteProgramGenerator.generate(input)
+            assertEquals(AthleteGenerationStatus.INPUTS_UNRESOLVED,result.status)
+            assertTrue(result.issues.any{it.field=="exactPrimaryLiftDays"})
+            assertNull(result.candidate)
+            assertFalse(result.mayIssueWorkout)
+        }
     }
 
     @Test fun badLiftRecoveryAcrossSundayMondayIsNotSilentlyRelaxed() {

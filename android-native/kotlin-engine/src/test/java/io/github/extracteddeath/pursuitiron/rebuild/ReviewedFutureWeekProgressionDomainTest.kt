@@ -219,6 +219,36 @@ class ReviewedFutureWeekProgressionDomainTest {
         assertFalse(result.mayChangeWorkoutHistory)
     }
 
+    @Test fun selectedSlotOptimizationCombinesRealIndependentProposalsInOneRevision() {
+        val source=cycle()
+        val first=request(source=source)
+        val second=first.copy(coachingRequest=first.coachingRequest.copy(
+            next=preview(source,3,2),slotId="slot-2",
+            completed=listOf(completed(source,1,1,weekday=2),
+                completed(source,2,2,weekday=2))))
+        val a=ReviewedFutureWeekProgressionDomain.propose(first)
+        val b=ReviewedFutureWeekProgressionDomain.propose(second)
+        assertEquals(a.explanation,ReviewedFutureWeekProgressionStatus.CANDIDATE_FOR_ATHLETE_REVIEW,a.status)
+        assertEquals(b.explanation,ReviewedFutureWeekProgressionStatus.CANDIDATE_FOR_ATHLETE_REVIEW,b.status)
+        fun combine(options:List<ReviewedFutureWeekProgression>)=
+            ReviewedSelectedWeekOptimizationDomain.combine(source,setup(),
+                StarterExerciseTranche.movements(),inputs(),options)
+        val combined=checkNotNull(combine(listOf(a,b)))
+        assertEquals(source.revision+1,combined.revision)
+        assertEquals(source.blocks,combined.blocks)
+        assertEquals(2,combined.weekOverrides.getValue("base").size)
+        for(day in listOf(0,2,4))for(week in 1..4) {
+            val expected=if(week==3 && day in listOf(0,2))11 else 10
+            assertEquals(listOf(expected,expected),preview(combined,week,day).slots.single().sets.map{
+                it.prescription.reps.minimum})
+        }
+        assertEquals(combined,combine(listOf(b,a)))
+        assertNull(combine(listOf(a,a)))
+        assertNull(combine(listOf(a,b.copy(changedAbsoluteWeek=4))))
+        assertNull(combine(listOf(a,b.copy(candidate=b.candidate!!.copy(title="Unreviewed replacement")))))
+        assertTrue(source.weekOverrides.isEmpty())
+    }
+
     @Test fun earnedFloorPreservesExactTargetsAcrossTheReviewedWeekEdit() {
         val source=cycle()
         val oldBlock=source.blocks.single()

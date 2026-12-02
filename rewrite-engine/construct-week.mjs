@@ -41,14 +41,17 @@ function normalize(input){
             !integer(o.requiredSets,0,o.maximumSets)||
             (o.requiredSets!==0&&o.requiredSets<o.minimumVisitSets)||
             !integer(o.setupSeconds,0,7200)||!integer(o.activeSeconds,1,600)||
-            !integer(o.restSeconds,0,900)||!o.credits||typeof o.credits!=='object'||
+            !integer(o.restSeconds,0,900)||!integer(o.extensionSeconds??0,0,900)||!o.credits||typeof o.credits!=='object'||
             Array.isArray(o.credits))return null;
         const entries=Object.entries(o.credits).sort(([a],[b])=>order(a,b));
         if(entries.some(([key,v])=>!targetIds.has(key)||!integer(v,0,1000)))return null;
+        const extensionCredits=Object.entries(o.extensionCredits??{});
+        if(extensionCredits.some(([key,v])=>!targetIds.has(key)||!key.startsWith('fatigue.')||!integer(v,0,10000)))return null;
         options.push({id:o.id,exerciseId:o.exerciseId,dayId:o.dayId,barbell:o.barbell,
             minimumVisitSets:o.minimumVisitSets,maximumSets:o.maximumSets,
             requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,preference:o.preference??0,retained:o.retained===true,setupSeconds:o.setupSeconds,
-            activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries});
+            activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries,
+            extensionSeconds:o.extensionSeconds??0,extensionCredits});
     }
     if(new Set(options.map(o=>o.id)).size!==options.length||
         new Set(options.map(o=>JSON.stringify([o.dayId,o.exerciseId]))).size!==options.length)return null;
@@ -58,7 +61,7 @@ function normalize(input){
 
 // The independent oracle below rederives all totals from final rows; the
 // search uses incremental quantities only. Neither reads stored summaries.
-function cost(o,n){return n===0?0:o.setupSeconds+n*o.activeSeconds+(n-1)*o.restSeconds;}
+function cost(o,n){return n===0?0:o.setupSeconds+n*o.activeSeconds+(n-1)*o.restSeconds+o.extensionSeconds;}
 
 export function constructWeek(input){
     const model=normalize(input);
@@ -103,6 +106,10 @@ function constructCandidate(input,model,emphasis){
             minimumGain+=t.weight*(emphasis.get(key)??1)*(Math.min(next,t.min)-Math.min(old,t.min));
             preferredGain+=t.weight*(Math.min(next,t.preferred)-Math.min(old,t.preferred));
         }
+        if(before===0)for(const [key,credit] of o.extensionCredits){
+            const regular=o.credits.find(([k])=>k===key)?.[1]??0;
+            if(dose.get(key)+n*regular+credit>targetById.get(key).max)return null;
+        }
         return {o,n,extra,minimumGain,preferredGain};
     }
     function award(a){
@@ -110,6 +117,7 @@ function constructCandidate(input,model,emphasis){
         if(!old){d.visits++;if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(o.exclusiveGroup);}
         counts.set(o.id,old+n);d.seconds+=extra;
         for(const [key,credit] of o.credits)dose.set(key,dose.get(key)+n*credit);
+        if(!old)for(const [key,credit] of o.extensionCredits)dose.set(key,dose.get(key)+credit);
         awards++;
     }
     function evidence(){return {awards,candidatesChecked,
@@ -175,7 +183,7 @@ export function auditConstructedWeek(input,rows){
         const active=options.filter(o=>o.dayId===d.id&&seen.has(o.id));
         const seconds=d.overheadSeconds+sum(active.map(o=>{
             const n=seen.get(o.id);
-            return o.setupSeconds+n*o.activeSeconds+(n-1)*o.restSeconds;
+            return o.setupSeconds+n*o.activeSeconds+(n-1)*o.restSeconds+o.extensionSeconds;
         }));
         const barbellVisits=active.filter(o=>o.barbell).length;
         const groups=active.map(o=>o.exclusiveGroup).filter(Boolean);
@@ -187,7 +195,8 @@ export function auditConstructedWeek(input,rows){
     });
     const ledgers=targets.map(t=>{
         const actual=sum(options.map(o=>(seen.get(o.id)??0)*
-            (o.credits.find(([key])=>key===t.id)?.[1]??0)));
+            (o.credits.find(([key])=>key===t.id)?.[1]??0)+
+            (seen.has(o.id)?(o.extensionCredits.find(([key])=>key===t.id)?.[1]??0):0)));
         if(actual<t.min||actual>t.max)issues.push('DOSE:'+t.id);
         return {id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max};
     });

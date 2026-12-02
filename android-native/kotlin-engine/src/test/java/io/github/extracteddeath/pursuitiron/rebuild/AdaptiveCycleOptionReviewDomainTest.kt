@@ -176,6 +176,34 @@ class AdaptiveCycleOptionReviewDomainTest {
         assertFalse(result.mayApplyAutomatically)
     }
 
+    @Test fun wholeCycleOptimizationPreservesStartedBlocksAndAuditsSelectedFutureBlocks() {
+        val base=source()
+        val first=base.blocks.single()
+        val second=first.copy(blockId="second",label="Second")
+        val third=first.copy(blockId="third",label="Third")
+        val original=base.copy(blocks=listOf(first,second,third))
+        val coaching=inputs().copy(continuityPolicy=CustomCoachVolumeContinuityPolicy(
+            n("0.5"),n("0.5"),n("0.5"),n("0.5")))
+        val changeSecond=second.copy(days=listOf(day(0,2),day(2),day(4)))
+        val changeThird=third.copy(days=listOf(day(0),day(2,2),day(4)))
+        fun review(blocks:List<CustomTrainingBlock>, protected:Int=3,
+            rights:CustomCycleCoachPermissions=CustomCycleCoachPermissions(adaptSetCount=true),
+            src:CustomTrainingCycle=original)=ReviewedWholeCycleOptimizationDomain.review(
+            src,blocks,setup(),StarterExerciseTranche.movements(),coaching,rights,protected)
+        val result=checkNotNull(review(listOf(changeSecond,changeThird)))
+        assertEquals(original.revision+1,result.revision)
+        assertEquals(listOf(first,changeSecond,changeThird),result.blocks)
+        assertEquals(result,review(listOf(changeThird,changeSecond)))
+        assertNull(review(listOf(changeSecond,changeThird),protected=4))
+        assertNull(review(listOf(changeSecond,changeThird),rights=CustomCycleCoachPermissions()))
+        assertNull(review(listOf(changeSecond,changeSecond)))
+        assertNull(review(listOf(changeSecond.copy(weeks=2))))
+        assertNull(review(listOf(second)))
+        val saved=second.copy(days=second.days.map{it.copy(slots=it.slots.map{s->s.copy(pinned=true)})})
+        assertNull(review(listOf(changeSecond),src=original.copy(blocks=listOf(first,saved,third))))
+        assertEquals(listOf(first,second,third),original.blocks)
+    }
+
     @Test fun unresolvedOriginalAndInvalidOptionIdsFailClosed() {
         val current=request(emptyList())
         assertEquals(AdaptiveCycleComparisonStatus.SOURCE_UNRESOLVED,

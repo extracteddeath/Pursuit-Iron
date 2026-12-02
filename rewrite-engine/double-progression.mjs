@@ -118,7 +118,7 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         // completes it with sufficient reserve. Incomplete or uneven work
         // repeats the lowest verified rung. No fabricated higher rung.
         const rung=clamp(Math.min(...performed.map(r=>r.reps)),minReps,maxReps);
-        const advance=allComplete&&performed.every(r=>r.rir!==null&&r.rir>=p.rir&&r.reps>=rung);
+        const advance=allComplete&&performed.every(r=>r.rir!==null&&r.rir>p.rir&&r.reps>=rung);
         const target=advance?Math.min(maxReps,rung+1):rung;
         const reason=earned&&bodyweight?'BODYWEIGHT_LADDER_COMPLETE':
             earned?'EQUIPMENT_MAXIMUM_REACHED':advance?'LADDER_NEXT_RUNG':'LADDER_REPEAT_RUNG';

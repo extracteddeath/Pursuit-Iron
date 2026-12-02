@@ -2081,3 +2081,14 @@ assert.match(firstUi,/"first-preview","My first program",initial\.blockWeeks/);
 assert.match(firstUi,/"first-preview","My first program",original\.blockWeeks/);
 assert.match(firstUi,/source\.revision,id,"My first program",before\.blockWeeks,true/);
 assert.match(firstUi,/onClick=\{controller\.choosePeakBlockWeeks\(weeks\)\}/);
+
+
+// Exact strength target selection is reviewed with the original calibration.
+const exactSkillChange=firstUi.split('fun chooseExactPrimaryDays(')[1].split('fun choosePeakBlockWeeks(')[0];
+assert.match(exactSkillChange,/days !in 0\.\.3/);
+assert.match(exactSkillChange,/id !in s\.enteredLoads/);
+assert.match(exactSkillChange,/preview=null,reviewedInput=null/);
+assert.match(firstUi,/fiveDayOrder=initial\.fiveDayOrder,exactPrimaryDays=initial\.exactPrimaryDays/);
+assert.match(firstUi,/onExactPrimaryDaysChanged=controller::chooseExactPrimaryDays/);
+assert.match(firstUi,/invalidIds\.isEmpty\(\) && exactTargetsValid/);
+assert.match(firstUi,/exactPrimaryDays=if\(enabled\)s\.exactPrimaryDays else emptyMap\(\)/);

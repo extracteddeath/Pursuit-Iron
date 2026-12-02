@@ -1799,10 +1799,14 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
 // The phase generator receives only planned continuity, not invented
 // completed workouts or measured athlete-response observations.
 function generateCanonicalForecast(context) {
-    const {prior,request,spec,savedSplit,config}=context;
-    return buildCyclePhaseTransition(prior,request,{...spec,split:savedSplit},config,true,{
+    const {prior,snapshot,request,spec,savedSplit,config}=context;
+    // Use the reviewed executable exit for planned continuity. Keep measured
+    // success empty: a forecast is not a completed training block.
+    const plannedPrior={...prior,sessions:snapshot.sessions,events:snapshot.events,muscleLedger:snapshot.muscleLedger};
+    return buildCyclePhaseTransition(plannedPrior,request,{...spec,split:savedSplit},config,true,{
         successfulExerciseIds:[],
-        protectedExerciseIds:prior.sessions.flatMap(day=>day.exercises
+        plannedContinuityExerciseIds:plannedPrior.sessions.flatMap(day=>day.exercises.map(ex=>ex.exerciseId)),
+        protectedExerciseIds:plannedPrior.sessions.flatMap(day=>day.exercises
             .filter(ex=>['primary_strength','secondary_strength'].includes(ex.role)).map(ex=>ex.exerciseId))
     });
 }

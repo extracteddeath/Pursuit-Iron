@@ -2061,3 +2061,13 @@ assert.match(recoveredOrderAudit,/weekEditReview=null,recoveredFirstProgramOrder
 assert.match(recoveredOrderApply,/audit\.status!=CustomCoachAuditStatus\.READY_FOR_ATHLETE_REVIEW/);
 assert.match(recoveredOrderApply,/audit\.auditedCycleRevision!=draft\.revision/);
 assert.match(recoveredOrderApply,/state\.reviewedCoachInputs!=auditedInputs/);
+
+
+// V15 is an explicit draft-scoped opt-in, never a silent upgrade of old policies.
+const productivePreviewChange=firstUi.split('fun chooseProductiveStrengthPreview(')[1].split('fun chooseSetupMinutes(')[0];
+assert.match(firstUi,/productiveStrengthPreview:Boolean=false/);
+assert.match(productivePreviewChange,/s.phase==TrainingPhase.HYPERTROPHY/);
+assert.match(productivePreviewChange,/reviewedInput=null,canSaveDraft=false,savedProgramId=null/);
+assert.match(firstUi,/policyVersion=if\(initial\.productiveStrengthPreview\)\s+CoachFirstProgramStartDomain\.V15_POLICY_VERSION\s+else CoachFirstProgramStartDomain\.POLICY_VERSION/);
+assert.match(firstUi,/onCheckedChange=controller::chooseProductiveStrengthPreview/);
+assert.match(firstUi,/productiveStrengthPreview=retained && before\.productiveStrengthPreview/);

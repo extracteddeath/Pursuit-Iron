@@ -1,4 +1,5 @@
 import {compileRecoveryBudgets,recoveryCredits} from './recovery-policy.mjs';
+import {compileTechnique} from './technique-policy.mjs';
 
 // Read-only bridge from the existing exercise catalog data shape. No
 // legacy generation or ranking imports. Day placement, timing and dose
@@ -87,10 +88,20 @@ export function catalogWeekContract(input){
             if(v.requiredSets>0)return refused(stress.reason,stress.detail);
             omitted.push({id:v.id,reason:stress.reason});continue;
         }
+        let technique=null;
+        if(v.techniqueType!==undefined){
+            const reviewed=compileTechnique(ex,v.role,v.techniquePhase,v.techniqueExperience,v.techniqueType);
+            if(reviewed.status!=='technique_compiled')return refused(reviewed.reason,v.id);
+            if(v.requiredSets<2)return refused('EXPLICIT_TECHNIQUE_REQUIRES_WORKING_VISIT',v.id);
+            technique=reviewed.proposal;
+        }
+        const extensionCredits=technique?Object.fromEntries(Object.entries(stress.credits)
+            .map(([key,credit])=>[key,credit*technique.extraFatigueSetUnits])):{};
         options.push({id:v.id,exerciseId:ex.id,dayId:day.id,barbell:ex.flags.barbell,
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
             maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,preference:v.preference,setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
+            extensionSeconds:technique?.extraSeconds??0,extensionCredits,
             credits:{...Object.fromEntries(entries),...stress.credits}});
     }
     if(!options.length)return refused('NO_ELIGIBLE_OPTIONS',null);

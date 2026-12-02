@@ -30,7 +30,9 @@ data class FirstProgramStartRequest(
     /** Saved calibrations replay their original policy; new plans use v14. */
     val policyVersion:String = CoachFirstProgramStartDomain.POLICY_VERSION,
     /** Explicit order for the five-day Upper/Lower + Push/Pull/Legs split. */
-    val fiveDayOrder:FiveDaySplitOrder? = null
+    val fiveDayOrder:FiveDaySplitOrder? = null,
+    /** Explicit V15 candidate strength-skill targets by independently calibrated primary ID. */
+    val exactPrimaryDays:Map<String,Int> = emptyMap()
 )
 enum class FirstProgramStartStatus {
     SETUP_REQUIRED, CALIBRATION_REQUIRED, INVALID_CALIBRATION,
@@ -163,6 +165,13 @@ object CoachFirstProgramStartDomain {
      * A checked candidate is not a global optimum or a calibrated peak/taper.
      */
     fun review(input:FirstProgramStartRequest):FirstProgramStartReview {
+        if(input.exactPrimaryDays.isNotEmpty()) {
+            // Bypass the historical minimum-frequency / companion-lift search.
+            // Invalid requests are reviewed once and refused, never relaxed.
+            val targets=input.exactPrimaryDays.toSortedMap()
+            return reviewOnce(input,namedPrimaries=targets.keys.toList(),
+                skillDays=targets.values.sum()).copy(phasePoliciesChecked=1)
+        }
         if(input.policyVersion !in setOf(
                 PREVIOUS_PHASE_POLICY_VERSION,V6_POLICY_VERSION,V7_POLICY_VERSION,V8_POLICY_VERSION,V9_POLICY_VERSION,V10_POLICY_VERSION,V11_POLICY_VERSION,V12_POLICY_VERSION,V13_POLICY_VERSION,POLICY_VERSION,V15_POLICY_VERSION) ||
             input.phase==TrainingPhase.HYPERTROPHY)
@@ -328,6 +337,16 @@ object CoachFirstProgramStartDomain {
             return output(FirstProgramStartStatus.INVALID_CALIBRATION)
         }
 
+        val exactTargets=input.exactPrimaryDays
+        if(exactTargets.isNotEmpty() && (input.policyVersion!=V15_POLICY_VERSION ||
+            input.phase==TrainingPhase.HYPERTROPHY || exactTargets.size>6 ||
+            exactTargets.values.any{it !in 1..3} ||
+            exactTargets.values.sum()>athlete.trainingWeekdays.size ||
+            exactTargets.keys.any {id->id !in input.startingLoads ||
+                input.catalog.none{it.exerciseId==id && it.role==ComposerRole.PRIMARY && it.equipmentId!=null}})) {
+            issues+="Explicit strength targets require V15 strength or peak, calibrated primary exercises, and one to three distinct skill days per lift within your confirmed calendar."
+            return output(FirstProgramStartStatus.INVALID_CALIBRATION)
+        }
         if(input.fiveDayOrder!=null &&
             (athlete.split!=ComposerSplit.ULPPL || athlete.trainingWeekdays.size!=5 ||
                 input.extraFocuses.isNotEmpty())) {
@@ -419,7 +438,7 @@ object CoachFirstProgramStartDomain {
                 exerciseId=id,selectedLoad=chosenLoad?.let(::stable),
                 activeSecondsPerSet=55,restSecondsPerSet=rest,
                 minimumSetsPerVisit=2,maximumSetsPerVisit=4,
-                maximumVisits=if(athlete.split==ComposerSplit.FULL_BODY)
+                maximumVisits=exactTargets[id] ?:if(athlete.split==ComposerSplit.FULL_BODY)
                     athlete.trainingWeekdays.size else 2,
                 requiredVisits=0,minimumCalendarDayGap=1,
                 priority=if(primary)8 else if(movement.role==ComposerRole.SECONDARY)6 else 4,
@@ -535,7 +554,9 @@ object CoachFirstProgramStartDomain {
             trainingDays=athlete.trainingWeekdays.size,
             baselineBounds=baseline,selectedBounds=bounds,
             minimumPurposeDays=purposes,
-            primaryLiftMinimumDays=if(primary!=null &&
+            primaryLiftMinimumDays=if(exactTargets.isNotEmpty())
+                Collections.unmodifiableMap(exactTargets.toSortedMap())
+            else if(primary!=null &&
                 input.phase!=TrainingPhase.HYPERTROPHY)
                 if(input.policyVersion in setOf(
                     PREVIOUS_PHASE_POLICY_VERSION,
@@ -624,7 +645,8 @@ object CoachFirstProgramStartDomain {
                     extraFocuses=input.extraFocuses,
                     visitTimings=CoachSessionPrescriptionDomain.timingsForPolicies(sharedPolicies),
                     preferProductiveAccessoryPairs=input.policyVersion==V15_POLICY_VERSION,
-                    fixedFocusOrder=input.fiveDayOrder?.focuses))
+                    fixedFocusOrder=input.fiveDayOrder?.focuses,
+                    exactPrimaryLiftDays=exactTargets.isNotEmpty()))
         var generated=runCatching {
             generate(choices)
         }.getOrElse {
@@ -662,6 +684,7 @@ object CoachFirstProgramStartDomain {
         }
         if(generated.status!=AthleteGenerationStatus.GENERATED_FOR_REVIEW) {
             issues+=generated.issues.map{it.explanation}
+            if(exactTargets.isNotEmpty())issues+="The requested exact strength-skill frequencies could not be safely composed; no alternative count or named lift was accepted."
             return output(FirstProgramStartStatus.DRAFT_NEEDS_REVIEW,policy,
                 generated,gaps=gaps)
         }

@@ -1761,6 +1761,21 @@ console.log('PASS independent legacy Endless copies, recovery and immutable wave
                 assert.equal(cell.ownership.sets,'user');assert.equal(cell.sets,3);
             }
         }
+        // Independently verify the staged saved weeks, not just the generator's
+        // preliminary safety review. Log actual dose for the synthetic fixture.
+        const {strengthEntryMinimumSets}=await import('../modules/next-engine/volume-repair.js');
+        const predecessor=staged.blocks[0],strengthBlock=staged.blocks[1];
+        const exit=captureShellVolumeSnapshot(predecessor,predecessor.config.weeks,EXERCISES);
+        assert.ok(exit&&!exit.missing);
+        const count=view=>view.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
+        const exitSets=count(exit),floor=strengthEntryMinimumSets(exitSets,strengthBlock.nextEngine.request);
+        const workingWeeks=Array.from({length:strengthBlock.config.weeks},(_,i)=>{
+            const view=captureShellVolumeSnapshot(strengthBlock,i+1,EXERCISES);
+            assert.ok(view&&!view.missing&&view.sessions.every(s=>s.estimatedMinutes<=s.maxMinutes));
+            assert.ok(count(view)>=floor,'Staged strength week '+(i+1)+' must retain its continuity floor');
+            return {week:i+1,sets:count(view),regions:view.regions,minutes:view.sessions.map(s=>s.estimatedMinutes)};
+        });
+        console.log('MIGRATED_STRENGTH_RESTART_DOSE '+JSON.stringify({fixture:name,exitSets,floor,workingWeeks}));
         console.log('PASS verified migrated custom cycle restart from Week 1, original measured history unchanged: '+name);
     }
 }

@@ -1745,7 +1745,12 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         built.nextEngine={...built.nextEngine,program:clone(next),request:clone(effectiveRequest),
             baseRequest:clone(source.nextEngine.baseRequest??requested),cycleTemplate:clone(source.nextEngine.cycleTemplate),
              ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})};
-        return finalizeFreshGeneratedProgram(built,legacyExercises);
+        // Strength forecasts use the same finalized volume path as fresh
+        // cycle blocks and finalist evaluation. Peak-specific candidate
+        // comparisons below remain subject to the existing taper checks.
+        return phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'
+            ? finalizeCycleBlockVolume(built,legacyExercises,true,previous,snapshot)
+            : finalizeCycleBlockVolume(built,legacyExercises,true);
     };
     let candidate=buildCandidate(program);
     if(phase==='peak'&&['strength_accumulation','intensification'].includes(prior.phase)){
@@ -1766,8 +1771,6 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
     }
     const normalized=normalizeRequest(candidate.nextEngine.request);
     if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
-        candidate=rebalanceFocusedStrengthEntry(previous,candidate,legacyExercises,snapshot);
-        candidate=finalizeStrengthContinuity(previous,candidate,legacyExercises,snapshot);
         for(let week=1;week<=spec.weeks;week++){
             const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
             if(!actual||actual.missing||forecastStrengthCoverageDeficit(snapshot,actual.sessions,normalized)||reviewConvertedStrengthExerciseCoverage(snapshot,{sessions:actual.sessions},previous.days))

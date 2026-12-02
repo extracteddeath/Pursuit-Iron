@@ -83,6 +83,7 @@ object CoachFirstProgramStartDomain {
     const val POLICY_VERSION="first-program-reference-v14"
     /** New source-reviewed candidate; v14 stays the default until replay and UI gates pass. */
     const val V15_POLICY_VERSION="first-program-reference-v15"
+    const val V15_EXACT_STRENGTH_REVISION="v15-exact-strength"
     fun supportsPolicy(version:String)=version in setOf(
         LEGACY_POLICY_VERSION,PREVIOUS_POLICY_VERSION,TIMED_POLICY_VERSION,
         ALLOCATION_POLICY_VERSION,PREVIOUS_PHASE_POLICY_VERSION,
@@ -543,7 +544,7 @@ object CoachFirstProgramStartDomain {
                 V11_POLICY_VERSION->"v11"
                 V12_POLICY_VERSION->"v12"
                 V13_POLICY_VERSION->"v13"
-                V15_POLICY_VERSION->"v15"
+                V15_POLICY_VERSION->if(exactTargets.isEmpty())"v15" else V15_EXACT_STRENGTH_REVISION
                 else->"v14"
             },
             rationale="Versioned provisional volume and effort starting plan; personal responses, fatigue and recoverable dose require calibration.",

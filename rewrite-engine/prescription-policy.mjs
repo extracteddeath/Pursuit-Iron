@@ -1,3 +1,4 @@
+import {normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 
 // Pure provisional prescription policy. Catalog practical ranges are hard
@@ -52,7 +53,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog){
     const definitions=new Map(catalog.map(e=>[e.id,e]));
     const selected=rows.map(r=>({row:r,visit:visits.get(r.optionId)}));
     const declared=policy.visits.some(v=>v.role!==undefined);
-    if(!declared)return {status:'numeric_only',sessions:[]};
+    if(!declared)return policy.pairs?.length?{status:'unresolved',reason:'PAIR_REQUIRES_PRESCRIPTIONS'}:{status:'numeric_only',sessions:[]};
     const sessions=policy.days.map(d=>({dayId:d.id,exercises:[]}));
     const byDay=new Map(sessions.map(d=>[d.dayId,d]));
     for(const {row,visit} of selected){
@@ -86,5 +87,29 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog){
     const rank={primary_strength:0,secondary_strength:1,hypertrophy_compound:2,hypertrophy_isolation:3};
     for(const s of sessions)s.exercises.sort((a,b)=>
         rank[a.prescription.role]-rank[b.prescription.role]||order(a.slotId,b.slotId));
+    const checked=validateCatalogPairs(policy,policy.visits,definitions);
+    if(checked.status!=='pairs_ready')return {status:'unresolved',reason:checked.reason};
+    const pairing=normalizePairs(policy.pairs,selected.map(({row,visit})=>({
+        ...visit,barbell:definitions.get(visit.exerciseId).flags.barbell,
+        extensionSeconds:visit.techniqueType===undefined?0:1
+    })));
+    if(pairing.status!=='pairs_ready')return {status:'unresolved',reason:pairing.reason};
+    for(const s of sessions){
+        const groups=pairing.pairs.filter(p=>p.dayId===s.dayId);
+        if(!groups.length)continue;
+        const bySlot=new Map(s.exercises.map(e=>[e.slotId,e]));
+        const used=new Set(groups.flatMap(p=>p.optionIds));
+        // Keep unpaired work first. Authored pairs are contiguous and in
+        // the declared order, never alphabetically reordered.
+        s.exercises=s.exercises.filter(e=>!used.has(e.slotId));
+        s.executionGroups=[];
+        for(const group of groups){
+            const pair=group.optionIds.map(id=>bySlot.get(id));
+            if(pair.some((e,i)=>!e||e.sets!==visits.get(group.optionIds[i]).requiredSets))
+                return {status:'unresolved',reason:'PAIR_REQUIRED_SETS_MISMATCH'};
+            s.exercises.push(...pair);
+            s.executionGroups.push(structuredClone(group));
+        }
+    }
     return {status:'prescribed_for_review',sessions};
 }

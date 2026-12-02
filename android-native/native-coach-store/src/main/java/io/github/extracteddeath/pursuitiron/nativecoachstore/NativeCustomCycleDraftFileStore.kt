@@ -24,10 +24,21 @@ enum class NativeCustomDraftRefusal {
     NOT_AUTHORIZED, INVALID_DRAFT, STALE_REVISION, CORRUPT_RECORD,
     STORAGE_UNAVAILABLE
 }
+/** Exact predecessor of one approved optimization, stored in the same
+ * atomic envelope as the new draft. Never a consent or issuance grant. */
+data class NativeOptimizationUndoRecord(
+    val policyVersion:String,
+    val prior:CustomTrainingCycle,
+    val sourceRevision:Long,
+    val historyRevision:Long,
+    val consentRevision:Long
+)
+
 sealed interface NativeCustomDraftReadResult {
     data class Found(val draft: CustomTrainingCycle,
         val namedReceipts:List<NativeNamedPercentageDraftReceipt> = emptyList(),
-        val tieredInitialReceipts:List<NativeTieredInitialDraftReceipt> = emptyList()) : NativeCustomDraftReadResult {
+        val tieredInitialReceipts:List<NativeTieredInitialDraftReceipt> = emptyList(),
+        val optimizationUndo:NativeOptimizationUndoRecord?=null) : NativeCustomDraftReadResult {
         constructor(draft:CustomTrainingCycle,namedReceipts:List<NativeNamedPercentageDraftReceipt>,
             tieredInitialReceipt:NativeTieredInitialDraftReceipt?):this(draft,namedReceipts,listOfNotNull(tieredInitialReceipt))
         val tieredInitialReceipt:NativeTieredInitialDraftReceipt? get()=tieredInitialReceipts.singleOrNull()
@@ -65,7 +76,8 @@ private data class CustomDraftRecord(
     val revision: Long,
     val draft: CustomTrainingCycle?,
     val namedReceipts:List<NativeNamedPercentageDraftReceipt> = emptyList(),
-    val tieredInitialReceipts:List<NativeTieredInitialDraftReceipt> = emptyList()
+    val tieredInitialReceipts:List<NativeTieredInitialDraftReceipt> = emptyList(),
+    val optimizationUndo:NativeOptimizationUndoRecord?=null
 )
 
 /**
@@ -112,7 +124,9 @@ class NativeCustomCycleDraftFileStore(
         DataOutputStream(payload).use { output ->
             output.writeInt(magic)
             require(record.tieredInitialReceipts.isEmpty() || record.namedReceipts.isEmpty())
-            output.writeInt(when(record.tieredInitialReceipts.size) {
+            require(record.optimizationUndo==null || (record.draft!=null &&
+                record.namedReceipts.isEmpty() && record.tieredInitialReceipts.isEmpty()))
+            output.writeInt(if(record.optimizationUndo!=null)6 else when(record.tieredInitialReceipts.size) {
                 0->when(record.namedReceipts.size){0->version;1->2;else->3}
                 1->4
                 else->5
@@ -139,9 +153,18 @@ class NativeCustomCycleDraftFileStore(
                 if(record.tieredInitialReceipts.size>1)output.writeInt(record.tieredInitialReceipts.size)
                 record.tieredInitialReceipts.forEach{NativeTieredInitialDraftReceiptCodec.write(output,it)}
             }
+            record.optimizationUndo?.let{undo->
+                require(validOptimizationUndo(undo,checkNotNull(record.draft)))
+                output.writeUTF(undo.policyVersion)
+                output.writeLong(undo.sourceRevision)
+                output.writeLong(undo.historyRevision)
+                output.writeLong(undo.consentRevision)
+                val prior=NativeCustomCycleDraftCodec.encode(undo.prior)
+                output.writeInt(prior.size);output.write(prior)
+            }
         }
         val bytes = payload.toByteArray()
-        require(bytes.size + 36 <= if(record.namedReceipts.size>1 || record.tieredInitialReceipts.size>1)maxFileBytes else oldMaxFileBytes)
+        require(bytes.size + 36 <= if(record.optimizationUndo!=null || record.namedReceipts.size>1 || record.tieredInitialReceipts.size>1)maxFileBytes else oldMaxFileBytes)
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes)
         return ByteArrayOutputStream().also { buffer ->
             DataOutputStream(buffer).use { out ->
@@ -175,7 +198,7 @@ class NativeCustomCycleDraftFileStore(
             DataInputStream(ByteArrayInputStream(payload)).use { input ->
                 if(input.readInt()!=magic)throw IOException("Unknown custom draft file format")
                 val storedVersion=input.readInt()
-                if(storedVersion !in 1..5 || (storedVersion !in listOf(3,5) && bytes.size>oldMaxFileBytes))
+                if(storedVersion !in 1..6 || (storedVersion !in listOf(3,5,6) && bytes.size>oldMaxFileBytes))
                     throw IOException("Unknown or oversized custom draft file version")
                 val owner = input.readUTF()
                 val athlete = input.readUTF()
@@ -195,7 +218,7 @@ class NativeCustomCycleDraftFileStore(
                     NativeCustomCycleDraftCodec.decode(data)
                 } else null
                 val receipts=when(storedVersion) {
-                    1,4,5->emptyList()
+                    1,4,5,6->emptyList()
                     2->listOf(NativeNamedPercentageDraftReceiptCodec.read(input))
                     else->{
                         val count=input.readInt()
@@ -221,11 +244,24 @@ class NativeCustomCycleDraftFileStore(
                 if(receipts.isNotEmpty() && (draft==null ||
                     !NativeNamedPercentageDraftReceiptCodec.validBatch(receipts,owner,draft)))
                     throw IOException("Invalid named draft confirmation evidence")
+                val undo=if(storedVersion==6) {
+                    val policy=input.readUTF()
+                    val source=input.readLong();val history=input.readLong();val consent=input.readLong()
+                    val count=input.readInt()
+                    if(count !in 16..NativeCustomCycleDraftCodec.MAX_BYTES || count>input.available())
+                        throw IOException("Invalid optimization predecessor length")
+                    val prior=ByteArray(count);input.readFully(prior)
+                    NativeOptimizationUndoRecord(policy,NativeCustomCycleDraftCodec.decode(prior),
+                        source,history,consent).also{
+                        if(draft==null || !validOptimizationUndo(it,draft))
+                            throw IOException("Invalid optimization predecessor")
+                    }
+                } else null
                 if (input.available() != 0 || (draft != null &&
                     (draft.athleteId != athlete || draft.cycleId != cycleId ||
                         draft.revision != revision)))
                     throw IOException("Conflicting custom draft metadata")
-                CustomDraftRecord(owner, athlete, cycleId, revision, draft,receipts,tiered)
+                CustomDraftRecord(owner, athlete, cycleId, revision, draft,receipts,tiered,undo)
             }
         } catch (error: Exception) {
             throw IOException("Invalid persisted custom draft", error)
@@ -281,7 +317,7 @@ class NativeCustomCycleDraftFileStore(
                         NativeCustomDraftRefusal.NOT_AUTHORIZED)
                 else if (record.draft == null)
                     NativeCustomDraftReadResult.Deleted(record.revision)
-                else NativeCustomDraftReadResult.Found(record.draft,record.namedReceipts,record.tieredInitialReceipts)
+                else NativeCustomDraftReadResult.Found(record.draft,record.namedReceipts,record.tieredInitialReceipts,record.optimizationUndo)
             }
         } catch (_: Exception) {
             NativeCustomDraftReadResult.Rejected(
@@ -386,6 +422,19 @@ class NativeCustomCycleDraftFileStore(
         commit(ownerKey,cycleId,expectedRevision,draft,deleting=false,
             tieredInitialReceipts=java.util.Collections.unmodifiableList(receipts.toList()))
 
+    private fun validOptimizationUndo(undo:NativeOptimizationUndoRecord,draft:CustomTrainingCycle):Boolean =
+        undo.policyVersion=="native-whole-cycle-volume-v1" &&
+            undo.sourceRevision in 1..9_007_199_254_740_991L &&
+            undo.historyRevision in 0..9_007_199_254_740_991L &&
+            undo.consentRevision in 1..9_007_199_254_740_991L &&
+            undo.prior.cycleId==draft.cycleId && undo.prior.athleteId==draft.athleteId &&
+            undo.prior.revision==draft.revision-1 &&
+            undo.prior.copy(revision=draft.revision)!=draft
+
+    internal fun saveOptimized(ownerKey:String,cycleId:String,expectedRevision:Long,
+        draft:CustomTrainingCycle,undo:NativeOptimizationUndoRecord):NativeCustomDraftWriteResult =
+        commit(ownerKey,cycleId,expectedRevision,draft,deleting=false,optimizationUndo=undo)
+
     /** Versioned tombstone prevents queued offline autosaves restoring a delete. */
     fun delete(
         ownerKey: String, cycleId: String, expectedRevision: Long
@@ -396,7 +445,8 @@ class NativeCustomCycleDraftFileStore(
         ownerKey: String, cycleId: String, expectedRevision: Long,
         draft: CustomTrainingCycle?, deleting: Boolean,
         namedReceipts:List<NativeNamedPercentageDraftReceipt> = emptyList(),
-        tieredInitialReceipts:List<NativeTieredInitialDraftReceipt> = emptyList()
+        tieredInitialReceipts:List<NativeTieredInitialDraftReceipt> = emptyList(),
+        optimizationUndo:NativeOptimizationUndoRecord?=null
     ): NativeCustomDraftWriteResult {
         if (!id.matches(cycleId) || expectedRevision !in 0..9_007_199_254_740_990L ||
             (!deleting && (draft == null || draft.cycleId != cycleId ||
@@ -429,8 +479,13 @@ class NativeCustomCycleDraftFileStore(
                     (deleting && previous == null))
                     return@withOwnerTransaction NativeCustomDraftWriteResult.Rejected(
                         NativeCustomDraftRefusal.STALE_REVISION)
+                if(optimizationUndo!=null &&
+                    (previous==null || previous.draft!=optimizationUndo.prior ||
+                        previous.namedReceipts.isNotEmpty() || previous.tieredInitialReceipts.isNotEmpty()))
+                    return@withOwnerTransaction NativeCustomDraftWriteResult.Rejected(
+                        NativeCustomDraftRefusal.STALE_REVISION)
                 val next = CustomDraftRecord(ownerKey, owner.athleteId,
-                    cycleId, expectedRevision + 1, draft,namedReceipts,tieredInitialReceipts)
+                    cycleId, expectedRevision + 1, draft,namedReceipts,tieredInitialReceipts,optimizationUndo)
                 val bytes = try { encode(next) } catch (_: Exception) {
                     return@withOwnerTransaction NativeCustomDraftWriteResult.Rejected(
                         NativeCustomDraftRefusal.INVALID_DRAFT)

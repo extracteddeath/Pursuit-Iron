@@ -339,7 +339,7 @@ class AdaptiveCycleOptionReviewDomainTest {
             assertEquals(explicit,accepted.blocks.single().days.first())
             assertNull(review(saved.copy(days=listOf(day(0,2),day(2),day(4)))))
             assertNull(review(saved.copy(days=listOf(
-                explicit.copy(slots=explicit.slots.map{it.copy(sets=it.sets+working())}),
+                explicit.copy(slots=explicit.slots.map{it.copy(sets=it.sets+it.sets.first())}),
                 day(2),day(4)))))
             assertNull(review(saved.copy(days=listOf(explicit,day(2,2),day(5)))))
             assertNull(review(saved.copy(split=CustomSplitIdentity.Freeform("Changed"),

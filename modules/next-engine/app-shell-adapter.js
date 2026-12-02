@@ -636,7 +636,30 @@ export function generateNextProgramForShell(options) {
     };
     let originalError;
     const finish = result => ({...result, program: {...result.program, id: (options.makeId ?? (() => `next-${Math.random().toString(36).slice(2,10)}`))()}});
-    try { return finish(materialize(first)); } catch(error) {
+    try {
+        const initial = materialize(first);
+        const dose = initial.program.nextEngine.regionalDose;
+        if (!source && options.migrationPhase == null && first.effectiveTarget >= 2 && first.effectiveTarget < 12 &&
+            dose.remaining.some(issue => issue.status === 'under')) {
+            // The exercise-count hint can squeeze out distinct muscle work
+            // even when the same time budget fits a better distribution.
+            // Try one wider layout with the same seed and hard constraints.
+            const effectiveTarget = first.effectiveTarget + 1;
+            const schedule = first.request.schedule;
+            const request = { ...first.request, schedule: { ...schedule, days: schedule.days.map(day =>
+                day.targetExercises == null ? day : { ...day, targetExercises: day.targetExercises + 1 }) } };
+            const result = generateProgram(request, genOptions);
+            if (result.program.audit.result === 'pass' && result.program.split.family === initial.nextProgram.split.family) {
+                try {
+                    const wider = materialize({ ...first, request, result, effectiveTarget, adjusted: true });
+                    if (wider.program.nextEngine.regionalDose.status !== 'partial') return finish(wider);
+                } catch (error) {
+                    if (!['NEXT_GENERATED_WEEK_REJECTED','NEXT_WEEK_CAPACITY_EXCEEDED'].includes(error.code)) throw error;
+                }
+            }
+        }
+        return finish(initial);
+    } catch(error) {
         if (!['NEXT_GENERATED_WEEK_REJECTED','NEXT_WEEK_CAPACITY_EXCEEDED'].includes(error.code)) throw error;
         originalError=error;
     }

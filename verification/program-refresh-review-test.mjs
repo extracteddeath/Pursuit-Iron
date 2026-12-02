@@ -9,6 +9,21 @@ const key = original.days[0].id + ':0';
 const source = {...original, overrides:{...original.overrides,
     [key]: markUserPrescriptionOverride(original.overrides[key], 'sets', 1)}};
 const frozen = JSON.stringify(source);
+{
+    const {assertGeneratedRevisionPreservesIssuedTraining}=await import('../modules/next-engine/program-refresh-review.js');
+    const day=source.days[0], key=day.id+':1';
+    const proposed=structuredClone(source);
+    proposed.nextWeekPrescriptions[key][2].sets++;
+    const issued={programId:source.id,weekIndex:1,dayId:day.id};
+    assert.doesNotThrow(()=>assertGeneratedRevisionPreservesIssuedTraining(source,proposed,[issued],EXERCISES));
+    assert.throws(()=>assertGeneratedRevisionPreservesIssuedTraining(source,proposed,
+        [issued,{...issued,weekIndex:2}],EXERCISES),/rewrite an issued workout/);
+    const rerolled=structuredClone(source);
+    rerolled.days[0].exercises.reverse();
+    assert.throws(()=>assertGeneratedRevisionPreservesIssuedTraining(source,rerolled,[issued],EXERCISES));
+    assert.doesNotThrow(()=>assertGeneratedRevisionPreservesIssuedTraining(source,rerolled,[],EXERCISES));
+}
+
 const {candidate,review} = previewStandaloneProgramRefresh({source,sourceWeek:1,
     legacyExercises:EXERCISES,seed:265265,makeId:ids('refresh-candidate')});
 assert.equal(JSON.stringify(source),frozen);
@@ -274,7 +289,7 @@ console.log('PASS future forecast owner fence and stale/issued refusal');
     const week=sessions=>({sessions,sets:sessions.reduce((n,d)=>n+d.sets,0)});
     const before=week([day('monday','Push — Bench Volume',[3,3,4,3,3]),day('tuesday','Pull',[4,4,3,3])]);
     const contracted=week([day('monday','Push — Bench Volume',[3,4]),day('tuesday','Pull',[4,4,3,3])]);
-    for(const phase of ['strength_accumulation','peak']){
+    for(const phase of ['strength_accumulation','intensification','peak']){
         assert.match(forecastOptimizationContinuityReason(phase,before,contracted),/exercise coverage.*Push/);
         assert.equal(forecastOptimizationContinuityReason(phase,before,before),'');
         const doseOnly=week([day('monday','Push — Bench Volume',[1,1,1,1,1]),day('tuesday','Pull',[1,1,1,1])]);
@@ -283,7 +298,73 @@ console.log('PASS future forecast owner fence and stale/issued refusal');
         assert.equal(forecastOptimizationContinuityReason(phase,before,repaired),'');
     }
     assert.equal(forecastOptimizationContinuityReason('hypertrophy_accumulation',before,contracted),'');
-    console.log('PASS same-phase strength/peak forecast contraction guard');
+    const {hypertrophyOptimizationContinuityReason}=await import('../modules/next-engine/program-refresh-review.js');
+    // Reported five-day cycle preview: same phase, 132 -> 76 weekly sets.
+    const savedDose={sets:132,regions:{chest:15,lats:12.4,'upper back':12.6,'side delts':11,'rear delts':11,biceps:14.8,triceps:11.5,quads:12,hamstrings:10,glutes:8,calves:13,core:10}};
+    const collapsed={sets:76,regions:{chest:10,lats:4.2,'upper back':4.2,'side delts':5,'rear delts':5,biceps:10,triceps:10.5,quads:8,hamstrings:7,glutes:6,calves:5,core:3}};
+    assert.match(hypertrophyOptimizationContinuityReason(savedDose,collapsed),/weekly working sets/);
+    assert.match(hypertrophyOptimizationContinuityReason(savedDose,{sets:132,regions:{...savedDose.regions,lats:4.2}}),/lats regional volume/);
+    assert.equal(hypertrophyOptimizationContinuityReason(savedDose,savedDose),'');
+    assert.equal(hypertrophyOptimizationContinuityReason(savedDose,{sets:120,regions:{...savedDose.regions,lats:11}}),'');
+
+
+    // Inject the reported contraction into actual executable five-day programs.
+    // This isolates the review regression from seed-dependent generation quality.
+    const {reviewCompatibleProgramOptimization}=await import('../modules/next-engine/program-refresh-review.js');
+    for(const split of ['pplul','ulppl']){
+        const cfg={...config,name:'Protected '+split,goal:'hypertrophy',experience:'advanced',
+            split,days:5,weeks:3,deload:false};
+        const source=generateNextProgramForShell({config:cfg,legacyExercises:EXERCISES,
+            seed:265265,makeId:ids('dose-source-'+split)}).program;
+        assert.equal(source.config.split,split);
+        assert.equal(source.days.length,5);
+        const before=JSON.stringify(source);
+        const contracted={...structuredClone(source),id:'dose-collapsed-'+split};
+        for(const weekly of Object.values(contracted.nextWeekPrescriptions))
+            for(const cell of Object.values(weekly))if(cell&&Number(cell.sets)>1)cell.sets=1;
+        const input={source,candidate:contracted,firstWeek:1,history:[],
+            issuance:{firstWeek:1,issuedWeeks:[],issuedSessions:[],inProgress:false},legacyExercises:EXERCISES};
+        const collapsed=compareProgramRefresh({source,candidate:contracted,sourceWeek:1,legacyExercises:EXERCISES});
+        assert.ok(collapsed.after.sets<collapsed.before.sets*.85,split+' injected executable contraction');
+        assert.throws(()=>reviewRemainingProgramRefresh(input),/excessively contracts established/);
+        const repaired=reviewCompatibleProgramOptimization(input);
+        assert.equal(repaired.layoutConstrained,true);
+        assert.equal(repaired.staged.id,source.id);
+        assert.equal(repaired.staged.config.split,split);
+        for(const week of repaired.refresh.weeks){
+            assert.equal(week.after.sets,week.before.sets,split+' retained weekly dose');
+            assert.deepEqual(week.after.regions,week.before.regions,split+' retained regional dose');
+        }
+        assert.equal(JSON.stringify(source),before);
+    }
+    const standaloneMixed=generateNextProgramForShell({...options,config:{...config,weeks:3,deload:false},
+        makeId:ids('mixed-dose-source')}).program;
+    assert.equal(standaloneMixed.nextEngine.program.phase,'mixed_accumulation');
+    const active=structuredClone(futureSource);
+    assert.equal(active.nextEngine.program.phase,'strength_accumulation');
+    active.nextEngine.cycleTemplate.preview=false;
+    const activeOwner={...built.cycle,activeBlock:1,
+        blockMeta:built.cycle.blockMeta.map((meta,index)=>index===1?{...meta,preview:false}:meta)};
+    const protectedDay=active.days[0];
+    for(const [source,owner,issuedSessions] of [
+        [standaloneMixed,undefined,[]],
+        [active,activeOwner,[{dayId:protectedDay.id,weekIndex:1}]]
+    ]){
+        const candidate={...structuredClone(source),id:source.id+'-collapsed'};
+        // A healthy opening week must not hide a collapse deeper in the block.
+        for(const weekly of Object.values(candidate.nextWeekPrescriptions))weekly[2].sets=1;
+        const input={source,candidate,firstWeek:1,history:[],legacyExercises:EXERCISES,
+            issuance:{issuedWeeks:[],issuedSessions,inProgress:false,cycle:owner}};
+        const before=JSON.stringify(input);
+        assert.throws(()=>reviewRemainingProgramRefresh(input),/excessively contracts established/);
+        const repaired=reviewCompatibleProgramOptimization(input);
+        assert.equal(repaired.layoutConstrained,true);
+        assert.ok(repaired.refresh.weeks.every(week=>week.after.sets>=week.before.sets));
+        if(owner)assert.deepEqual(repaired.refresh.weeks[0].after.sessions[0],
+            repaired.refresh.weeks[0].before.sessions[0]);
+        assert.equal(JSON.stringify(input),before);
+    }
+    console.log('PASS same-phase dose protection in PPLUL, ULPPL, mixed standalone and active strength weeks');
 }
 
 

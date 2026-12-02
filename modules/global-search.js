@@ -38,9 +38,9 @@ export function GlobalSearchSheet({ sources, onPick, onClose, sheetDragRef }) {
     const count = GROUPS.reduce((n, [key]) => n + results[key].length, 0);
     return _jsx(SessionChoiceDialog, { title: 'Search', onClose, panelRef: sheetDragRef, className: 'wpb-global-search', children: _jsxs('div', {
         className: 'wpb-global-search-body', children: [
-            _jsxs('label', { className: 'wpb-global-search-field', children: [
+            _jsxs('div', { role: 'search', className: 'wpb-global-search-field', children: [
                 _jsx(Search, { size: 18, 'aria-hidden': true }),
-                _jsx(UiField, { type: 'search', autoFocus: true, value: query, onChange: e => setQuery(e.target.value),
+                _jsx(UiField, { bare: true, type: 'search', autoFocus: true, value: query, onChange: e => setQuery(e.target.value),
                     'aria-label': 'Search exercises, programs, workouts and settings', placeholder: 'Exercises, programs, workouts, settings',
                     enterKeyHint: 'search', autoComplete: 'off', spellCheck: false })
             ] }),

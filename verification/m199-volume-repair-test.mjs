@@ -5,14 +5,15 @@ import { performance } from 'node:perf_hooks';
 import { EXERCISES, computeCell, weeklyVolume, weeklySubVolume, volumeAudit, dayMuscleBreakdown, plannedWeek, distributeVolBias } from '../modules/engine-api.js';
 
 import { generateNextProgramForShell } from '../modules/next-engine/app-shell-adapter.js';
-import { nextProgramToShellProgram } from '../modules/next-engine/app-shell-adapter.js';
+import { nextProgramToShellProgram, shellConfigToNextRequest } from '../modules/next-engine/app-shell-adapter.js';
+import { firstPassingCapacityProgram } from '../modules/next-engine/capacity-generation.js';
 import { createExerciseMap } from '../modules/next-engine/exercise-db.js';
 import { createTrainingSetEvents } from '../modules/next-engine/events.js';
 import { deriveMuscleLedger } from '../modules/next-engine/ledgers.js';
 import { estimateSessionMinutes } from '../modules/next-engine/realizer.js';
 import { auditProgram } from '../modules/next-engine/arbiter.js';
 import { publicRegionContribution, directlyTargetsPublicRegion } from '../modules/next-engine/public-mev.js';
-import { captureShellVolumeSnapshot, auditShellVolume, repairShellVolume } from '../modules/next-engine/volume-repair.js';
+import { captureShellVolumeSnapshot, auditShellVolume, finalizeGeneratedShellVolume, repairShellVolume } from '../modules/next-engine/volume-repair.js';
 
 const clone = x => JSON.parse(JSON.stringify(x));
 const map = createExerciseMap([]);
@@ -86,6 +87,19 @@ assert.equal(count(repaired.program), count(two), 'existing rows must absorb the
 assert.equal(JSON.stringify(two), frozen, 'repair may not mutate its input or generation snapshot');
 assert.ok(performance.now() - start < 3000, 'ordinary repair must stay responsive');
 
+// Older issued weeks must survive a repair; exact changes may still help
+// the remaining workouts in the same plan.
+const issuedHistory = two.days.map(day => ({ programId: two.id, weekIndex: 2, dayId: day.id }));
+const remaining = repairShellVolume(two, EXERCISES, { history: issuedHistory });
+assert.equal(remaining.program.id, two.id);
+assert.deepEqual(remaining.program.days, two.days);
+assert.ok(remaining.changed, 'A started plan still permits an unissued dose repair');
+for (const week of [1, 2]) {
+    assert.deepEqual(captureShellVolumeSnapshot(remaining.program, week, EXERCISES),
+        captureShellVolumeSnapshot(two, week, EXERCISES), 'Earlier and issued work stays exactly as saved');
+}
+assert.equal(JSON.stringify(two), frozen);
+
 // Full sessions have high-dose chest accessory work that can donate useful clock time.
 const tightEngine = clone(twoEngine);
 for (const s of tightEngine.sessions) for (const e of s.exercises)
@@ -114,6 +128,45 @@ assert.equal(constrained.status, 'success', constrained.message);
 assert.ok(count(constrained.program) <= count(tight) + 1, 'capacity repair may add at most one movement after exhausting valid set transfers');
 assert.ok(constrained.program.nextEngine.volumeRepair.changes.some(c => c.sets.some(s => s.delta < 0 || s.remove)), 'capacity fixture must actually reallocate work');
 assert.ok(constrained.after.weeks.every(w => w.sessions.every(s => s.estimatedMinutes <= s.maxMinutes)), 'every repaired week must remain inside its clock cap');
+
+// In the compact Upper/Lower profile the only way to fill the thickness
+// gap is to trade two pull sets for a row. Giving the untouched accessories
+// fresh rounding was enough to reject this otherwise valid proposal.
+const compactConfig = { ...config, split: 'upper_lower', days: 2, session: 's60',
+    equipment: ['barbell','rack','bench','dumbbell','cable','machine','smith','leg_press','pullup_bar','bodyweight'] };
+const compactOptions = { config: compactConfig, legacyExercises: EXERCISES, seed: 19807 };
+const compactRequest = shellConfigToNextRequest(compactConfig, [], EXERCISES, compactOptions.seed);
+const attempt = firstPassingCapacityProgram(compactRequest, compactConfig, { blockWeeks: compactConfig.weeks });
+const rawCompact = nextProgramToShellProgram(attempt.result.program, compactConfig, EXERCISES, () => 'compact-raw');
+rawCompact.nextEngine = { ...rawCompact.nextEngine, program: attempt.result.program, request: attempt.request };
+const roundedCompact = finalizeGeneratedShellVolume(rawCompact, EXERCISES, {
+    restoreRoundedAnchors: true, restoreRoundedProductiveAccessories: true
+});
+assert.ok(auditShellVolume(roundedCompact, EXERCISES).issues.some(issue => issue.region === 'upper_back'));
+const compact = generateNextProgramForShell(compactOptions).program;
+const coldCompact = clone(compact);
+assert.deepEqual(auditShellVolume(coldCompact, EXERCISES).issues, []);
+assert.deepEqual(auditShellVolume(coldCompact, EXERCISES).timeIssues, []);
+assert.ok(compact.nextEngine.volumeRepair.changes.some(change => change.addedExercise),
+    'The regression must use a roster insertion, not just an exact-week set change');
+const freshCompact = generateNextProgramForShell(compactOptions).program;
+assert.deepEqual(freshCompact.days, compact.days);
+assert.deepEqual(freshCompact.nextWeekPrescriptions, coldCompact.nextWeekPrescriptions);
+for (const day of roundedCompact.days) {
+    const after = coldCompact.days.find(d => d.id === day.id);
+    for (const [slot, id] of day.exercises.entries()) {
+        const nextSlot = after.exercises.indexOf(id);
+        assert.ok(nextSlot >= 0, 'Repair keeps the existing movement');
+        const beforeCells = roundedCompact.nextWeekPrescriptions[day.id + ':' + slot];
+        const afterCells = coldCompact.nextWeekPrescriptions[day.id + ':' + nextSlot];
+        for (const [week, cell] of Object.entries(beforeCells)) {
+            const expected = id === 'neutral-pulldown' && Number(week) <= compactConfig.weeks
+                ? { ...cell, sets: cell.sets - 2 } : cell;
+            assert.deepEqual(afterCells[week], expected, id + ' retains its exact non-targeted prescription in week ' + week);
+        }
+    }
+}
+assert.equal(repairShellVolume(coldCompact, EXERCISES).changed, false);
 
 const impossible = clone(two);
 impossible.nextEngine.program.sessions.forEach(s => { s.maxMinutes = 1; });

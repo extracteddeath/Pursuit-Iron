@@ -7,7 +7,8 @@ export const uiStyleBudget=Object.freeze({
   // B1080: feature-map navigation adds selectors only (+295); retiring the four Plan pane tabs
   // (Plan is one scroll) removes their owner and priority overrides.
   // B1091: native Today/Plan/Progress overview/You/Exercises tools, settings pages; dead owners retired.
-  cssCharacters:677299,
+  // B1093: repaired search/cycle controls and stable header; condensed historical comments.
+  cssCharacters:676458,
   // Monotonic priority debt ceiling: reductions are welcome, additions are not.
   cssPriorityDeclarations:1528,
   // B1091: native Today/Plan/You/Progress surfaces are CSS-owned (-74 inline objects).

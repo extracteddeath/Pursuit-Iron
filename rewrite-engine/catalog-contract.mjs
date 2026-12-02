@@ -1,3 +1,4 @@
+import {validateCatalogPairs,normalizePairs} from './pair-policy.mjs';
 import {compileRecoveryBudgets,recoveryCredits} from './recovery-policy.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 
@@ -105,10 +106,14 @@ export function catalogWeekContract(input){
             credits:{...Object.fromEntries(entries),...stress.credits}});
     }
     if(!options.length)return refused('NO_ELIGIBLE_OPTIONS',null);
+    const catalogPairing=validateCatalogPairs(input,input.visits,catalog);
+    if(catalogPairing.status!=='pairs_ready')return refused(catalogPairing.reason,catalogPairing.detail);
+    const pairing=normalizePairs(input.pairs,options);
+    if(pairing.status!=='pairs_ready')return refused(pairing.reason,pairing.detail);
     return {status:'ready_for_construction',omitted,contract:{
         days:input.days.map(({id,maximumSeconds,overheadSeconds,maxVisits,maxBarbellVisits})=>
             ({id,maximumSeconds,overheadSeconds,maxVisits,maxBarbellVisits})),
         targets:[...input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),...recovery.targets],
-        options
+        options,pairs:input.pairs===undefined?undefined:structuredClone(input.pairs)
     }};
 }

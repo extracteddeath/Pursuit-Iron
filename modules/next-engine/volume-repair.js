@@ -8,7 +8,7 @@ import { createTrainingSetEvents } from './events.js';
 import { deriveMuscleLedger } from './ledgers.js';
 import { deriveArmCoverage } from './arm-coverage.js';
 import { createEngineContext } from './engine-context.js';
-import { auditProgram } from './arbiter.js';
+import { auditProgram, createProgramAuditor } from './arbiter.js';
 import { assessWeeklyRecovery } from './weekly-recovery.js';
 import { buildProgramExplainability } from './explainability.js';
 import { estimateSessionMinutes, finalizePlannedSession, repsForPhase, rirForPhase, restForExercise, progressionForExercise, progressionStyleForExercise } from './realizer.js';
@@ -884,8 +884,9 @@ export function preserveStrengthWeekContinuity(previous, program, legacyExercise
         const p=prescriptions.find(p=>p.muscle===t.muscle);
         return [t.region, Math.max(t.mav, continuityRegionTargets[t.region], Math.min((prior.regions[t.region]??0)*.65, (p?.target??0)*(t.muscle==='back'?.5:1)))];
     }));
-    const audit = view => auditCounts(auditProgram({ ...program.nextEngine.program,
-        sessions: view.sessions, events: view.events, muscleLedger: view.muscleLedger }, context.request));
+    const evaluateAudit=createProgramAuditor(context.request,'strength_accumulation');
+    const audit = view => auditCounts(evaluateAudit({ ...program.nextEngine.program,
+        sessions: view.sessions, events: view.events, muscleLedger: view.muscleLedger }));
     let current = program;
     const changes = [];
     for (let week = 1; week <= workWeeks(program); week++) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { contractGroups, contractPartition, integrationPartitions } from './contract-registry.mjs';
 import { summarizeWorkerBenchmark } from './worker-benchmark-evidence.mjs';
 const builds=[1095,1096],expectedNames=['standalone','forecast'],pairCount=3;
 const rows=expectedNames.flatMap(name=>builds.flatMap((build,b)=>Array.from({length:pairCount},(_,pair)=>
@@ -20,3 +21,12 @@ assert.ok(evalRows(rows.filter(r=>r.name!=='forecast')).issues.some(x=>x.type===
 assert.ok(evalRows(rows.map((r,i)=>i===0?{...r,name:'unexpected'}:r)).issues.some(x=>x.type==='invalid_sample'));
 assert.deepEqual(evalRows(rows.slice().reverse()),normal,'Sample arrival order cannot affect valid summary');
 console.log('PASS worker benchmark evidence: complete pairs, exact medians, missing baseline, refusal, duplicates, drift, invalid input and order independence.');
+
+const full=contractPartition('integration');
+const partitioned=integrationPartitions.flatMap(p=>contractPartition('integration',p));
+assert.equal(new Set(partitioned).size,partitioned.length,'Partitions cannot execute duplicate gates');
+assert.deepEqual([...partitioned].sort(),[...full].sort(),'Every integration gate is still required');
+for(const group of Object.keys(contractGroups))assert.deepEqual(contractPartition(group),contractGroups[group]);
+assert.throws(()=>contractPartition('generation','remaining'));
+assert.throws(()=>contractPartition('integration','misspelled'));
+console.log('PASS integration partition registry: exhaustive, disjoint, explicit and preserves default full runs.');

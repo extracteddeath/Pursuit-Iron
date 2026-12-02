@@ -368,3 +368,23 @@ export function verifyContractRegistry(root = process.cwd()) {
     });
 }
 
+
+// The two most expensive integration files measured ~45s each on the
+// 162s ec790f1 source run. Keep them in separate runner checkouts; all
+// remaining contracts run together. Partitioning does not skip a gate.
+export const integrationPartitions=Object.freeze(['optimize','refresh','remaining']);
+export function contractPartition(group,partition='all'){
+    const files=contractGroups[group];
+    if(!files)throw new Error('Unknown contract group: '+group);
+    if(partition==='all')return files;
+    if(group!=='integration'||!integrationPartitions.includes(partition))
+        throw new Error('Unknown contract partition: '+group+'/'+partition);
+    const heavy={
+        optimize:'b1078-optimize-dead-ends-test.mjs',
+        refresh:'program-refresh-review-test.mjs'
+    };
+    for(const file of Object.values(heavy))
+        if(!files.includes(file))throw new Error('Missing heavy integration contract: '+file);
+    if(partition==='remaining')return files.filter(file=>!Object.values(heavy).includes(file));
+    return [heavy[partition]];
+}

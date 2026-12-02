@@ -1830,6 +1830,24 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
     return attempt;
 }
 
+// Shared phase transition for fresh, converted and measured cycles. Only
+// observations and explicit permission to rebuild the roster vary by caller.
+function buildCyclePhaseTransition(previous, request, spec, config, adapt, evidence = null, phase = spec.phase, weeks = spec.weeks) {
+    const normalized = normalizeRequest(request);
+    if (!requiresExerciseRebuild(previous, spec, adapt, config))
+        return retargetStatic(previous, request, phase, weeks);
+    const observations = evidence ?? {
+        successfulExerciseIds: previous.sessions.flatMap(session => session.exercises.map(ex => ex.exerciseId)),
+        protectedExerciseIds: previous.sessions.flatMap(session => session.exercises
+            .filter(ex => ex.role === 'primary_strength' || ex.role === 'secondary_strength').map(ex => ex.exerciseId))
+    };
+    return transitionProgramPhase(previous, normalized, phase, {
+        ...observations,
+        nextBlockWeeks: weeks,
+        capacityConfig: blockConfigForSpec(config, spec)
+    }).program;
+}
+
 function generateCycleCore(options, continuation = null) {
     const templateId = options.templateId;
     const isCustom = templateId === 'custom';
@@ -1927,18 +1945,7 @@ function generateCycleCore(options, continuation = null) {
         const spec = specs[i];
         const chosen = i === 0 ? entrySelection : chooseOptimizedCycleBlock(spec, options.config, !!options.adaptTrainingSplit, candidateSpec => {
             const request = requestForBlock(baseRequest, options.config, candidateSpec, options.legacyExercises);
-            const normalized = normalizeRequest(request);
-            let next;
-            if (requiresExerciseRebuild(previous, candidateSpec, !!options.adaptBetweenBlocks, options.config)) {
-                const ids = previous.sessions.flatMap(session => session.exercises.map(ex => ex.exerciseId));
-                const protectedIds = previous.sessions.flatMap(session => session.exercises
-                    .filter(ex => ex.role === 'primary_strength' || ex.role === 'secondary_strength').map(ex => ex.exerciseId));
-                next = transitionProgramPhase(previous, normalized, candidateSpec.phase, {
-                    successfulExerciseIds: ids, protectedExerciseIds: protectedIds,
-                    nextBlockWeeks: candidateSpec.weeks,
-                    capacityConfig: blockConfigForSpec(options.config, candidateSpec)
-                }).program;
-            } else next = retargetStatic(previous, request, candidateSpec.phase, candidateSpec.weeks);
+            let next = buildCyclePhaseTransition(previous, request, candidateSpec, options.config, !!options.adaptBetweenBlocks);
             next = protectStrengthEntry(previous, next, candidateSpec, request);
             checkRequestedPractice(next, candidateSpec, request);
             return { next, request, previous };
@@ -2126,19 +2133,7 @@ export function convertProgramToNextCycleForShell(options) {
                 checkRequestedPractice(next,candidateSpec,attempt.request);
                 return {next,request:attempt.request,previous};
             }
-            const normalized = normalizeRequest(request);
-            let next;
-            if (requiresExerciseRebuild(previous, candidateSpec, !!options.adaptBetweenBlocks, baseConfig)) {
-                const ids = previous.sessions.flatMap(session => session.exercises.map(ex => ex.exerciseId));
-                const protectedIds = previous.sessions.flatMap(session => session.exercises
-                    .filter(ex => ex.role === 'primary_strength' || ex.role === 'secondary_strength')
-                    .map(ex => ex.exerciseId));
-                next = transitionProgramPhase(previous, normalized, candidateSpec.phase, {
-                    successfulExerciseIds: ids, protectedExerciseIds: protectedIds,
-                    nextBlockWeeks: candidateSpec.weeks,
-                    capacityConfig: blockConfigForSpec(baseConfig, candidateSpec)
-                }).program;
-            } else next = retargetStatic(previous, request, candidateSpec.phase, candidateSpec.weeks);
+            let next = buildCyclePhaseTransition(previous, request, candidateSpec, baseConfig, !!options.adaptBetweenBlocks);
             next = protectStrengthEntry(previous, next, candidateSpec, request);
             checkRequestedPractice(next, candidateSpec, request);
             return { next, request, previous };
@@ -2252,20 +2247,15 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
         let request = requestForAdvance(cycle, current, target, weeks, analysis, candidateSpec);
         if(cycle?.nextEngineCycle?.convertedFromProgramId && !requiresExerciseRebuild(source,candidateSpec,!!cycle?.nextEngineCycle?.adaptBetweenBlocks,baseCfg))
             request=requestForLockedConversion(request,cycle.nextEngineCycle.baseRequest,source,candidateSpec);
-        const normalized = normalizeRequest(request);
-        let next;
-        if (requiresExerciseRebuild(source, candidateSpec, !!cycle?.nextEngineCycle?.adaptBetweenBlocks, baseCfg)) {
-            next = transitionProgramPhase(source, normalized, target, {
+        let next = buildCyclePhaseTransition(source, request, candidateSpec, baseCfg,
+            !!cycle?.nextEngineCycle?.adaptBetweenBlocks, {
                 successfulExerciseIds: analysis.successfulExerciseIds,
                 protectedExerciseIds: analysis.protectedExerciseIds,
                 replaceExerciseIds: analysis.replaceExerciseIds,
                 techniqueLimitedExerciseIds: analysis.techniqueLimitedExerciseIds,
                 fatigueLimitedExerciseIds: analysis.fatigueLimitedExerciseIds,
-                progressionEvidenceByExercise: analysis.progressionEvidenceByExercise,
-                nextBlockWeeks: weeks,
-                capacityConfig: blockConfigForSpec(baseCfg, candidateSpec)
-            }).program;
-        } else next = retargetStatic(source, request, target, weeks);
+                progressionEvidenceByExercise: analysis.progressionEvidenceByExercise
+            }, target, weeks);
         if (target !== 'recovery' && spec) next = protectStrengthEntry(source, next, candidateSpec, request);
         checkRequestedPractice(next, candidateSpec, request);
         return { next, request, previous: source };

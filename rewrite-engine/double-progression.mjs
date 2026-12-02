@@ -1,10 +1,10 @@
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
 
-// First independent progression authority: straight-set double progression.
+// Independent progression authority: straight-set and positional double progression.
 // Only explicit completed, verified, compatible working-set evidence can
 // authorize a change. No fabricated history, implicit unit conversion or
 // borrowing from a different gym, machine, attachment or exercise slot.
-// Unsupported methods and mixed-load schemes are explicit review boundaries.
+// Unsupported methods and unapproved mixed-load schemes are explicit review boundaries.
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const text=v=>typeof v==='string'&&v.trim().length>0&&v.length<=160;
 const identityFields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
@@ -16,6 +16,12 @@ const review=(reason,rows,referenceId)=>({status:'progression_review',reason,
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 
 export function reviewDoubleProgression(request){
+    return reviewProgression(request,'double');
+}
+export function reviewDynamicProgression(request){
+    return reviewProgression(request,'dynamic');
+}
+export function reviewProgression(request,requiredMethod=request?.prescription?.method){
     const p=request?.prescription;
     if(!validIdentity(request?.identity)||!p||!int(p.sets,1,20)||
         !Array.isArray(p.reps)||p.reps.length!==2||!int(p.reps[0],1,100)||
@@ -23,7 +29,8 @@ export function reviewDoubleProgression(request){
         !int(request.asOf,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(request.history)||
         request.history.length>10000||!['external_load','bodyweight'].includes(request.loadingMode))
         return refused('INVALID_PROGRESSION_REQUEST');
-    if(p.method!=='double')return refused('METHOD_NOT_IMPLEMENTED',p.method);
+    if(!['double','dynamic'].includes(p.method)||p.method!==requiredMethod)
+        return refused('METHOD_NOT_IMPLEMENTED',p.method);
     if(request.loadingMode!=='external_load')return refused('BODYWEIGHT_POLICY_REQUIRED');
     const inventory=resolveLoadInventory(request.inventory);
     if(inventory.status!=='inventory_ready')return refused(inventory.reason);
@@ -77,6 +84,7 @@ export function reviewDoubleProgression(request){
     if(positions.size!==h.plannedWorkingSets)return refused('INCOMPLETE_RECEIPT');
     const performed=[...positions.values()].filter(r=>r.status==='performed');
     if(!performed.length)return refused('NO_PERFORMED_WORK');
+    if(p.method==='dynamic')return reviewPositional(request,h,positions,inventory);
     const uniqueLoads=new Set(performed.map(r=>loadHundredths(r.load)));
     if(uniqueLoads.size!==1)return refused('MIXED_LOAD_POLICY_REQUIRED');
     const baseline=[...uniqueLoads][0];
@@ -106,4 +114,55 @@ export function reviewDoubleProgression(request){
     });
     return review(earned?'EQUIPMENT_MAXIMUM_REACHED':allComplete?'HOLD_VERIFIED_LOAD':'HOLD_INCOMPLETE_EXPOSURE',
         rows(Array(p.sets).fill(baseline),repTargets),h.receiptId);
+}
+
+// Dynamic double progression treats each performed position as a separate
+// evidence stream, never the heaviest set or a compressed list of rows.
+// The caller may explicitly calibrate missing positions. A changed set
+// count is a new prescription; it cannot earn a load increase in this review.
+function reviewPositional(request,h,positions,inventory){
+    const p=request.prescription,[minReps,maxReps]=p.reps;
+    const explicit=request.positionBaselines??[];
+    if(!Array.isArray(explicit)||explicit.length>p.sets)
+        return refused('INVALID_POSITION_BASELINES');
+    const baselines=new Map();
+    for(const b of explicit){
+        const load=loadHundredths(b?.load);
+        if(!b||!int(b.position,1,p.sets)||baselines.has(b.position)||
+            b.unit!==inventory.unit||load===null||!inventory.loads.includes(load))
+            return refused('INVALID_POSITION_BASELINES');
+        baselines.set(b.position,load);
+    }
+    const targets=[],evidence=[];
+    const sameSetCount=h.plannedWorkingSets===p.sets;
+    for(let i=1;i<=p.sets;i++){
+        const observed=positions.get(i);
+        if(observed?.status!=='performed'){
+            if(!baselines.has(i))return refused('POSITION_CALIBRATION_REQUIRED',
+                {position:i,receiptId:h.receiptId});
+            targets.push({position:i,load:baselines.get(i)/100,unit:inventory.unit,reps:minReps,rir:p.rir});
+            evidence.push({position:i,reason:'EXPLICIT_POSITION_CALIBRATION'});
+            continue;
+        }
+        const baseline=loadHundredths(observed.load);
+        if(!inventory.loads.includes(baseline))return refused('VERIFIED_LOAD_NOT_AVAILABLE',
+            {position:i,receiptId:h.receiptId});
+        let load=baseline,reps=clamp(observed.reps,minReps,maxReps),reason='HOLD_VERIFIED_POSITION';
+        if(sameSetCount&&observed.reps>=maxReps&&observed.rir!==null&&observed.rir>=p.rir){
+            const next=nextLoadAbove(inventory.loads,baseline);
+            if(next!==null){
+                load=next;reps=minReps;reason='POSITION_EARNED_INCREMENT';
+            }else reason='EQUIPMENT_MAXIMUM_REACHED';
+        }else if(observed.reps<minReps&&observed.rir!==null&&observed.rir<p.rir){
+            const next=loadAtOrBelow(inventory.loads,baseline-1);
+            if(next===null)return refused('HARD_MISS_AT_MINIMUM_LOAD',{position:i,receiptId:h.receiptId});
+            load=next;reps=minReps;reason='VERIFIED_POSITION_HARD_MISS';
+        }else if(observed.rir!==null&&observed.rir>p.rir&&observed.reps>=minReps){
+            reps=clamp(observed.reps+1,minReps,maxReps);reason='POSITION_EARNED_REP';
+        }
+        targets.push({position:i,load:load/100,unit:inventory.unit,reps,rir:p.rir});
+        evidence.push({position:i,reason,observedLoad:observed.load,observedReps:observed.reps,
+            observedRir:observed.rir});
+    }
+    return {...review('POSITIONAL_DOUBLE_PROGRESSION',targets,h.receiptId),evidence};
 }

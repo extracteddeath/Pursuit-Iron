@@ -311,3 +311,63 @@ object ReviewedFutureWeekProgressionDomain {
             "An exact, evidence-backed single-week option passed full-cycle review. The athlete must explicitly approve it through the current owner-fenced native workflow; no workout or history has changed.")
     }
 }
+
+/**
+ * Compose individually reviewed next-week changes without sequentially
+ * rewriting the source revision or borrowing history from an earlier edit.
+ * This is a read-only selected-slot preview; only the owner transaction may
+ * rederive every proposal and atomically save the resulting unsigned draft.
+ */
+object ReviewedSelectedWeekOptimizationDomain {
+    const val MAX_SELECTIONS=12
+
+    fun combine(
+        source:CustomTrainingCycle,
+        setup:AthleteSetupReview,
+        catalog:List<CatalogMovement>,
+        inputs:CustomCoachAuditInputs,
+        proposals:List<ReviewedFutureWeekProgression>
+    ):CustomTrainingCycle? {
+        if(proposals.size !in 1..MAX_SELECTIONS ||
+            source.revision !in 1..9_007_199_254_740_990L)return null
+        val absoluteWeek=proposals.first().changedAbsoluteWeek ?:return null
+        if(absoluteWeek !in 1..104 ||
+            proposals.any{it.status!=ReviewedFutureWeekProgressionStatus.CANDIDATE_FOR_ATHLETE_REVIEW ||
+                it.changedAbsoluteWeek!=absoluteWeek ||
+                it.candidateAudit?.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW})return null
+        val sourceAudit=CustomCycleCoachAuditDomain.review(source,setup,catalog,inputs)
+        if(sourceAudit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW)return null
+        val resolved=sourceAudit.structuralReview?.let{CustomTrainingCycleDomain.week(it,absoluteWeek)}
+            ?:return null
+        if(resolved.purpose!=CustomBlockPurpose.TRAINING)return null
+        val blockId=resolved.blockId
+        val before=source.weekOverrides[blockId].orEmpty()
+        val edits=mutableListOf<CustomWeekSlotOverride>()
+        for(proposal in proposals) {
+            val candidate=proposal.candidate ?:return null
+            if(candidate.revision!=source.revision+1 ||
+                candidate.copy(revision=source.revision,weekOverrides=source.weekOverrides)!=source ||
+                candidate.weekOverrides.filterKeys{it!=blockId}!=source.weekOverrides.filterKeys{it!=blockId})
+                return null
+            val after=candidate.weekOverrides[blockId].orEmpty()
+            val addition=after.filterNot{it in before}.singleOrNull() ?:return null
+            if(after.size!=before.size+1 || !after.containsAll(before) ||
+                addition.weekInBlock!=resolved.weekInBlock ||
+                addition.slotId!=proposal.changedSlotId ||
+                before.any{it.weekInBlock==addition.weekInBlock && it.weekday==addition.weekday && it.slotId==addition.slotId} ||
+                edits.any{it.weekday==addition.weekday && it.slotId==addition.slotId})return null
+            val original=resolved.days.singleOrNull{it.weekday==addition.weekday}
+                ?.slots?.singleOrNull{it.slotId==addition.slotId} ?:return null
+            if(original.sets==addition.sets)return null
+            edits+=addition
+        }
+        val ordered=(before+edits).sortedWith(compareBy<CustomWeekSlotOverride>{it.weekInBlock}
+            .thenBy{it.weekday}.thenBy{it.slotId})
+        val combined=source.copy(revision=source.revision+1,
+            weekOverrides=java.util.Collections.unmodifiableMap(
+                source.weekOverrides+mapOf(blockId to java.util.Collections.unmodifiableList(ordered))))
+        val audit=CustomCycleCoachAuditDomain.review(combined,setup,catalog,inputs)
+        return combined.takeIf{audit.status==CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW &&
+            audit.issues.isEmpty()}
+    }
+}

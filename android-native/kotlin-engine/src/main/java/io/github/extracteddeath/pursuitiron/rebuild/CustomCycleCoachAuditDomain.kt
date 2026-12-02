@@ -439,7 +439,17 @@ object CustomCycleCoachAuditDomain {
                                     }
                             }
                         }
-                        if(actual<days)
+                        val actualSkillDays=if(policy.hasExactStrengthTargets)week.days.count {day ->
+                            day.purpose==ComposerSessionPurpose.STRENGTH_SKILL && day.slots.any {
+                                it.exerciseId==exerciseId && it.role==ComposerRole.PRIMARY &&
+                                    it.sets.any{set->set.type==DraftSetType.WORKING}
+                            }
+                        } else actual
+                        if(policy.hasExactStrengthTargets && (actual!=days || actualSkillDays!=days))
+                            add(CustomCoachIssueKind.PRIMARY_SKILL_FREQUENCY,
+                                "week.$weekNumber.primary.$exerciseId",
+                                "This week differs from the reviewed exact primary lift skill-day frequency.")
+                        else if(actual<days)
                             add(CustomCoachIssueKind.PRIMARY_SKILL_FREQUENCY,
                                 "week.$weekNumber.primary.$exerciseId",
                                 "This athlete-authored week does not reach the coached primary lift frequency.")

@@ -5,7 +5,7 @@
   "build": 1094,
   "engineVersion": "0.65.25",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "fe67883881d6c6166d44ecf66d27bc466c3c7fa5321063b91604687adee99eaf",
+  "runtimeAggregate": "7f5a5923b53672a22a1a36b0b3466ea4d3624c4ba637b26bc10aa0e0e1a5ff70",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "765ef4d37d4f73967fee7ef1942de229e905e112c7735b53de86a8e7106b3e39",
     "modules/auto-coach-surfaces.js": "06016ad21afa1fe6e426598b9015c512b91c3e39c607c48f3a6bfd54a503def1",
@@ -120,7 +120,7 @@
     "modules/program-schedule-sheet.js": "362b180d1c3ec442195573a7e417a07492ca47d7a2a4f992aa5b8369fbbbd0cf",
     "modules/program-settings-sheet.js": "5ac73d92928428ecf145e4dd3c70f265c5fb306334662b380ec907d52956cf2f",
     "modules/program-share-sheet.js": "b4438683987480620f1f7dc676810e508590f56ce746fe93f55222ea773e6f92",
-    "modules/program-sheet-focus.js": "3b865f9682c33a1d973edaf77618f84517cde53eddded38d12f8df2d4f5fde33",
+    "modules/program-sheet-focus.js": "c3142d035ccf763d05560a934ac31b44fa2ba19f28a7d7cb49daf772ba8e8fdd",
     "modules/program-training-maxes.js": "95a7f2c50d4d525f2201ba95e1b042947488b5dad93c1eaa36cddc7da0d3b36c",
     "modules/program-volume-surfaces.js": "7f709457b12fb5991ef4ca64b04fead0db1e9957ead396ee660a46149e6e9b5f",
     "modules/progress-overview.js": "711cfae9c9124b80b03bb1f7d8d50149947a7992a01e3dbab8b895b9f8d401c3",
@@ -166,18 +166,18 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "5a6b942bb97d23f2872f8502da2f31848a4cb721039816585f09c841cf7fdccb",
+    "modules/App.js": "b770cbfce53e44953c66d2c7997b46f27dc904e93673898e22a1abd572e66559",
     "index.html": "0e904b67e2a2c0ca2e6f11043e00eb8c66108db8ab842d071cafdc79b0567cdb",
-    "sw.js": "3f5c226144fc540873ea561be5c27fac6f0dd78441b304c321d89182d782c247",
-    "BUILD_PROFILE.json": "cc20010f74c167913ac670ae5a9e09bd6e43a0d1ca093108914d63bd5de95304",
+    "sw.js": "598242c7f319bb7197038fb5092375204d7622dfedb71ed2217e822179c8ca3e",
+    "BUILD_PROFILE.json": "98050ecf5f19f8c7f619909b45bec8e8b7f80bb68450b471196c7f4d4bc1c64b",
     "CHANGELOG.md": "55ec4c00288b7d412aaac67cf15a92f71066530743630a921075997e95b3cf0a",
-    "app.css": "f581cf59155087a5d0c98a012f4edfe5b4bf7722810dabc0182418ac060a80c8",
+    "app.css": "1b7ceddcef8a5c1a4d333ac2d356197237507840dec66a33ccd8c588a57eed15",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
     "manifest.webmanifest": "d8a41b75cbc87d6d49a03390d946fd61791cde3fc55df1e5dfb7d259eda23ccc"
   },
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1094-rb326e27030605ebe",
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1094-r88d12ec4d955bfff",
   "uiMilestone": "Build 1094 · Weekly programming volume and mobile navigation fixes"
 }

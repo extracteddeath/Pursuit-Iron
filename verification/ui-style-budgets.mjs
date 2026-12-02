@@ -8,7 +8,7 @@ export const uiStyleBudget=Object.freeze({
   // (Plan is one scroll) removes their owner and priority overrides.
   // B1091: native Today/Plan/Progress overview/You/Exercises tools, settings pages; dead owners retired.
   // B1093: repaired search/cycle controls and stable header; condensed historical comments.
-  cssCharacters:676837,
+  cssCharacters:677095,
   // Monotonic priority debt ceiling: reductions are welcome, additions are not.
   cssPriorityDeclarations:1528,
   // B1091: native Today/Plan/You/Progress surfaces are CSS-owned (-74 inline objects).

@@ -156,6 +156,7 @@ export function constructStrengthWorkWeeks(program,request,prior,weeks,options={
         const floorGap=Math.max(0,plan.floor-current.sets);
         const valid=fits(current.sessions)&&!floorGap&&audited.result==='pass'&&recovery.hardCollisions<=originalRecovery.hardCollisions;
         result.push({week,sessions:current.sessions,sets:current.sets,referenceSets:reference.sets,initialSets,plannedSets,
+            muscleLedger:actualLedger,regions:actualRegions,
             floorGap,focusLoss:loss(current),referenceLoss:loss(reference),audit:audited.result,
             findings:audited.findings.filter(f=>['major','critical'].includes(f.severity)),
             recoveryCollisions:recovery.hardCollisions,originalRecoveryCollisions:originalRecovery.hardCollisions,

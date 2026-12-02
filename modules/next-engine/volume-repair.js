@@ -1191,7 +1191,11 @@ export function consolidateGeneratedAccessoryPairs(program, legacyExercises = []
 }
 
 export function finalizeGeneratedShellVolume(program, legacyExercises = [], options = {}) {
-    if (!program?.nextEngine?.program || !program.nextEngine.request) return program;
+    return finalizeGeneratedShellVolumeWithAudit(program,legacyExercises,options).program;
+}
+function finalizeGeneratedShellVolumeWithAudit(program, legacyExercises, options) {
+    if (!program?.nextEngine?.program || !program.nextEngine.request)
+        return {program,audit:null};
     program = pruneGeneratedShellTechniques(program, legacyExercises);
     const result = reconcileShellWeekDose(program, legacyExercises, {...options,restoreRoundedProductiveAccessories:false});
     const capacity = enforceShellWeekCapacity(result.program, legacyExercises);
@@ -1206,15 +1210,18 @@ export function finalizeGeneratedShellVolume(program, legacyExercises = [], opti
     const paired=options.restoreRoundedProductiveAccessories&&program.nextEngine.cycleTemplate&&['strength_accumulation','intensification','peak'].includes(phaseOf(program))
         ?consolidateGeneratedAccessoryPairs(rounded.program,legacyExercises):{program:rounded.program,changes:[]};
     const changes = [...result.changes, ...capacity.changes,...rounded.changes,...paired.changes];
-    return attachRegionalDose(paired.program, legacyExercises, changes);
+    return attachRegionalDoseWithAudit(paired.program, legacyExercises, changes);
 }
 // A new standalone program may still repair its roster before it is issued.
 // Once issued, the normal user-owned repair path remains separate.
 export function finalizeFreshGeneratedProgram(program, legacyExercises = []) {
-    let current = finalizeGeneratedShellVolume(program, legacyExercises, {restoreRoundedAnchors:true,restoreRoundedProductiveAccessories:true});
+    const initial = finalizeGeneratedShellVolumeWithAudit(program, legacyExercises, {restoreRoundedAnchors:true,restoreRoundedProductiveAccessories:true});
+    let current = initial.program;
     const context = snapshotContext(current, legacyExercises);
     const initiallyFinalized = current;
-    const before = auditShellVolume(current, legacyExercises);
+    // Regional metadata already audited these exact pruned cells.
+    // Reuse the evidence only inside this immutable finalization transaction.
+    const before = initial.audit??auditShellVolume(current, legacyExercises);
     const strengthFingerprint = view => JSON.stringify(view.sessions.flatMap(s=>s.exercises.filter(e=>STRENGTH.has(e.role))
         .map(e=>[s.id,e.exerciseId,e.role,e.sets,e.prescription.reps,e.prescription.rir,e.prescription.restSeconds,e.progressionStyle])));
     const auditWeek = (candidate, view) => auditProgram({...candidate.nextEngine.program,sessions:view.sessions,
@@ -1277,14 +1284,18 @@ function pruneGeneratedShellTechniques(program, legacyExercises) {
         generatedTechniqueReview:[...(program.nextEngine.generatedTechniqueReview??[]),...suppressed]}};
 }
 function attachRegionalDose(program, legacyExercises, changes) {
+    return attachRegionalDoseWithAudit(program,legacyExercises,changes).program;
+}
+function attachRegionalDoseWithAudit(program, legacyExercises, changes) {
     program=pruneGeneratedShellTechniques(program,legacyExercises);
     const after = auditShellVolume(program, legacyExercises);
-    return { ...program, nextEngine: { ...program.nextEngine,
+    const annotated = { ...program, nextEngine: { ...program.nextEngine,
         regionalDose: { status: after.missing || after.issues.length || after.timeIssues.length
                 ? 'partial' : changes.length ? 'success' : 'unchanged',
             changed: changes.length > 0, changes,
             remaining: after.issues.map(i => ({ region: i.region, status: i.status, actual: i.v,
                 minimum: i.mev, upper: i.mrv, week: i.week })), timeIssues: after.timeIssues } } };
+    return {program:annotated,audit:after};
 }
 
 /** Verified transaction: existing set allocation, then reallocation, then one compatible new

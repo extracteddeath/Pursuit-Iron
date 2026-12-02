@@ -773,8 +773,18 @@ function finalizeStrengthContinuity(previous, program, legacyExercises, priorSna
     const repaired = preserveStrengthWeekContinuity(previous, program, legacyExercises, before);
     const actual = describeRealizedCycleQuality(repaired, legacyExercises);
     const cliff = findStrengthVolumeCliff(previousSets, actual.weeks, normalizeRequest(repaired.nextEngine.request));
-    if (cliff) throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
-        `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`);
+    if (cliff) {
+        const request=normalizeRequest(repaired.nextEngine.request);
+        const view=captureShellVolumeSnapshot(repaired,cliff.week,legacyExercises);
+        const targets=createMusclePrescriptions(request,'strength_accumulation');
+        const dose=Object.fromEntries(targets.map(p=>[p.muscle,{previous:before.muscleLedger?.[p.muscle]??null,
+            actual:view?.muscleLedger?.[p.muscle]??null,preferred:p.preferred,directPreferred:p.directPreferred,upper:p.upper}]));
+        throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
+            `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`,
+            {previousSets,floor:strengthEntryMinimumSets(previousSets,request),week:cliff.week,weeklySets:actual.weeks.map(w=>w.weeklySets),
+                dose,days:view?.sessions.map(day=>({intent:day.intent,minutes:day.estimatedMinutes,maxMinutes:day.maxMinutes,
+                    rows:day.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role,cap:e.workingSetCap??null}))}))??[]});
+    }
     return repaired;
 }
 // The finalizer owns executable volume realization for all ordinary cycle
@@ -972,6 +982,7 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
         const baseWinner = winner;
         const evaluated = [];
         let firstFinalError = null;
+        const rejectedFinalists=[];
         // The predecessor is immutable throughout this candidate search.
         // Capture the actual exit once and give every finalist the same evidence.
         const preceding=realizedContext.previousVolumeSnapshot??captureShellVolumeSnapshot(realizedContext.previousShell,
@@ -990,11 +1001,16 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
                 evaluated.push({ candidate, reviewedCandidate, realized });
             } catch (error) {
                 firstFinalError ||= error;
+                rejectedFinalists.push({split:candidate.next.split.family,baseSets:totalSets(candidate.next),
+                    code:error.code??error.name,message:error.message,detail:error.recovery??null});
             }
         }
-        if (!evaluated.length) throw firstFinalError ||
-            new NextShellAdapterError('NEXT_CYCLE_REALIZED_SEARCH_REJECTED',
-                'No finalist produced a safe executable strength week.');
+        if (!evaluated.length) {
+            if(firstFinalError instanceof NextShellAdapterError)firstFinalError.recovery={
+                ...(firstFinalError.recovery??{}),rejectedFinalists};
+            throw firstFinalError || new NextShellAdapterError('NEXT_CYCLE_REALIZED_SEARCH_REJECTED',
+                'No finalist produced a safe executable strength week.',{rejectedFinalists});
+        }
         // Do not buy a small dose gain by undoing the original audited winner's
         // high-priority strength practice. Compare the *actual* first/final
         // executable weeks, not engine-base exposure labels. If the base winner

@@ -100,6 +100,46 @@ class CoachFirstProgramFiveDayStrengthTest {
         }
     }
 
+    @Test fun explicitBenchSquatTargetsBypassLegacyDeadliftCompanionOffer() {
+        val source=input(version=CoachFirstProgramStartDomain.V15_POLICY_VERSION)
+            .copy(fiveDayOrder=FiveDaySplitOrder.ULPPL,
+                exactPrimaryDays=mapOf("barbell_bench" to 2,"back_squat" to 2))
+        val candidate=CoachFirstProgramStartDomain.review(source)
+        assertEquals(1,candidate.phasePoliciesChecked)
+        assertEquals(source.exactPrimaryDays,candidate.policy?.primaryLiftMinimumDays)
+        assertEquals(4,candidate.policy?.minimumPurposeDays?.get(ComposerSessionPurpose.STRENGTH_SKILL))
+        assertTrue(candidate.issues.none{it.contains("bench 2 / squat 2 / deadlift 1")})
+        if(candidate.status==FirstProgramStartStatus.PRESCRIBED_DRAFT_FOR_REVIEW) {
+            val week=checkNotNull(candidate.generation?.candidate?.catalogReview?.draft)
+            for((id,count) in source.exactPrimaryDays) {
+                assertEquals(count,week.visits.filter{it.exerciseId==id}
+                    .map{it.dayIndex}.distinct().size)
+            }
+        } else {
+            assertEquals(FirstProgramStartStatus.DRAFT_NEEDS_REVIEW,candidate.status)
+            assertTrue(candidate.issues.any{it.contains("no alternative count or named lift")})
+        }
+        assertFalse(candidate.mayIssueWorkout)
+    }
+
+    @Test fun explicitStrengthTargetsRejectUnsupportedPolicyAndInvalidCalibration() {
+        val valid=input(version=CoachFirstProgramStartDomain.V15_POLICY_VERSION)
+            .copy(exactPrimaryDays=mapOf("barbell_bench" to 2,"back_squat" to 2))
+        val invalid=listOf(
+            valid.copy(policyVersion=CoachFirstProgramStartDomain.POLICY_VERSION),
+            valid.copy(phase=TrainingPhase.HYPERTROPHY),
+            valid.copy(exactPrimaryDays=mapOf("barbell_bench" to 0)),
+            valid.copy(exactPrimaryDays=mapOf("barbell_bench" to 3,"back_squat" to 3)),
+            valid.copy(exactPrimaryDays=mapOf("db_curl" to 2)),
+            valid.copy(startingLoads=valid.startingLoads-"barbell_bench"))
+        for(request in invalid) {
+            val result=CoachFirstProgramStartDomain.review(request)
+            assertEquals(FirstProgramStartStatus.INVALID_CALIBRATION,result.status)
+            assertNull(result.prescription)
+            assertFalse(result.mayIssueWorkout)
+        }
+    }
+
     @Test fun fixedFiveDayOrderRefusesAnExtraFocus() {
         val review=CoachFirstProgramStartDomain.review(input(
             phase=TrainingPhase.HYPERTROPHY).copy(

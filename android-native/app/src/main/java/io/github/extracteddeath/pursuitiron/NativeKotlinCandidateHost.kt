@@ -3696,7 +3696,8 @@ internal class NativeKotlinCandidateHost(context:Context) {
                     source.revision,input.policyVersion,
                     input.phase,input.startingLoads,
                     input.selectedBodyweightExerciseIds,input.extraFocuses,
-                    input.nonSetSecondsPerDay,includeMyoFinisher,optionalFinisher,input.fiveDayOrder)
+                    input.nonSetSecondsPerDay,includeMyoFinisher,optionalFinisher,input.fiveDayOrder,
+                    input.exactPrimaryDays)
                 // Write immutable calibration FIRST under the same owner
                 // lock. If interrupted, an orphan cannot issue or be listed
                 // as a program; the draft only appears after this succeeds.

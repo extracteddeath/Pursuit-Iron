@@ -110,8 +110,9 @@ try{
             anchors=>anchors.length),1,'Exactly one destination owns training preferences');
           await page.click('[data-tab="profile"]');await page.waitForSelector('.wpb-you-settings');
           await page.evaluate(()=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.querySelector('.wpb-ui-list-headline')?.textContent==='Training preferences').click());
-          await page.waitForSelector('.wpb-settings');
-          await page.waitForFunction(()=>document.querySelector('.wpb-settings .wpb-page-scroll')?.scrollTop>10);
+          // B1091: You's row opens the Training preferences page itself (no scroll jump).
+          await page.waitForSelector('.wpb-settings[data-settings-page="preferences"]');
+          await page.$eval('.wpb-settings .wpb-page-scroll',s=>{s.scrollTop=s.scrollHeight;});
           await settle(page);
           if(width<=420){
             const chrome=await page.$eval('.wpb-settings',pane=>({offset:pane.querySelector('.wpb-page-scroll').scrollTop,
@@ -119,6 +120,9 @@ try{
             assert.ok(chrome.offset>10&&chrome.headerPaint!=='rgba(0, 0, 0, 0)',
               'Settings header stays opaque over scrolled sections: '+JSON.stringify({width,theme,chrome}));
           }
+          // B1091: theme choices live on the Appearance page; All settings shows every page together.
+          await page.goBack();await page.waitForSelector('.wpb-you-settings');
+          await page.$eval('[data-open-settings]',b=>b.click());await page.waitForSelector('.wpb-theme-picker>summary');
           if(width===320){
             await page.focus('.wpb-theme-picker>summary');
             await page.keyboard.press('Enter');
@@ -253,9 +257,10 @@ try{
         // Inspect the real rendered responsive grid after enlarged typography.
         if(width===320 && route==='profile'){
           const columns=await page.evaluate(()=>getComputedStyle(
-            document.querySelector('.wpb-profile-card-metrics')).gridTemplateColumns
+            document.querySelector('.wpb-profile-glance')).gridTemplateColumns
               .trim().split(/\s+/).length);
           // B1030: the share card is Profile's metric surface (lifetime totals moved to Progress).
+          // B1091: You's level/achievement tiles are the metric surface (share metrics live in Edit).
           assert.equal(columns,1,'Profile card metrics reflow to one readable column at 200%');
         }
         if(width===320 && route==='progress'){

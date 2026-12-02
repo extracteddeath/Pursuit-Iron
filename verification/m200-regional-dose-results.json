@@ -220,18 +220,18 @@
       "label": "Hypertrophy",
       "slots": 28,
       "regions": {
-        "chest": 9,
-        "lats": 9.8,
-        "upper_back": 9,
+        "chest": 10,
+        "lats": 11.6,
+        "upper_back": 11,
         "side_delts": 8,
         "rear_delts": 8,
-        "biceps": 9.25,
-        "triceps": 8,
-        "quads": 8,
-        "hamstrings": 7,
+        "biceps": 10,
+        "triceps": 8.5,
+        "quads": 10,
+        "hamstrings": 8,
         "glutes": 7.5,
         "calves": 8,
-        "core": 6
+        "core": 7
       }
     },
     {

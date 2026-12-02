@@ -64,7 +64,7 @@ try{
     // M292: exercise the actual Progress panes and native controls after the
     // fixed presentation migrates to CSS. Only explicit body logs may change data.
     const chooseTab=async label=>{
-      const index=['History','Strength','Lifts','Volume','Body'].indexOf(label)+1;
+      const index=['Overview','History','Strength','Lifts','Volume','Body'].indexOf(label)+1; // B1091: Overview leads
       const button=await page.$('.wpb-premium-tabs button:nth-child('+index+')');
       await button.focus();await page.keyboard.press('Enter');
       assert.equal(await button.evaluate(b=>b.getAttribute('aria-selected')),'true','native keyboard selects '+label);
@@ -148,7 +148,7 @@ try{
     await page.click('[data-tab="profile"]');
     await page.waitForSelector('.wpb-profile-strength-link');await page.click('.wpb-profile-strength-link'); // B1030: one row to the Progress record
     await page.waitForSelector('.wpb-strength-standards');
-    assert.equal(await page.$eval('.wpb-progress .wpb-premium-tabs button[aria-selected="true"]',b=>b.textContent),'Strength','Profile opens the direct Strength destination');
+    assert.equal(await page.$eval('.wpb-progress .wpb-premium-tabs button[aria-selected="true"]',b=>b.textContent),'Score','Profile opens the direct Strength destination');
     await page.reload({waitUntil:'networkidle0'});await open();
     assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:chart-favorites-v1'))),['bb-bench','back-squat'],'order persists after reload');
     const after=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).history);

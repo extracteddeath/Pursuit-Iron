@@ -3,11 +3,11 @@ import { Accessibility, Activity, AlertTriangle, Award, Ban, BarChart3, Brain, C
 
 export const CHANGELOG = [
     { version: "4.0.0", build: "1090", items: [
-        "Five tabs, one place for everything: Today, Plan, Progress, Exercises and You. Settings now live in You.",
-        "Search from the top of any tab to find an exercise, a program, a past workout or a setting.",
-        "Not today? Skip the next session from Today. It counts as passed for the week, never as training.",
-        "Plan is one page: this week's sessions first, then volume and the details of your block.",
-        "The 1RM calculator shows loads for each rep count and RIR, and a long-press on the app icon starts your workout."
+        "Five tabs, one place for everything: Today, Plan, Progress, Exercises and You. Each settings group in You opens its own page.",
+        "Today shows the week at a glance and the session's size and muscles; Plan lists each session as a card, and the next one shows its exercises.",
+        "Progress opens on an overview: your last 7 days, four weeks of consistency, your main lift's trend and your latest records.",
+        "Search from the top of any tab. Not today? Skip the next session from Today; it counts as passed for the week.",
+        "Exercises has Plates, 1RM and RIR load tools, and the workout's rest timer no longer sits on the Next button."
     ] },
     { version: "4.0.0", build: "1027", items: [
         "Buttons filled with your theme colour (Finish workout, Add exercise, the warm-up button and dialog confirms) now use readable dark-on-accent text.",

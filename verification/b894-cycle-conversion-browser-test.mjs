@@ -121,7 +121,7 @@ try{
   await page.waitForSelector('.wpb-home');
   const baseline=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
   await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-block-nav');
-  await page.$$eval('.wpb-plan-block-nav button',ns=>ns[1].click());
+  await page.$$eval('.wpb-plan-block-choice',ns=>ns[1].click()); // B1091: block segments
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')||'{}').cycles?.[0]?.nextEngineCycle?.previewRevision===1,{timeout:120000});
   await page.waitForSelector('.wpb-plan-preview-notice');
   assert.ok(await page.$('.wpb-plan-view .wpb-plan-selected-week'),'B1080: the block preview keeps Plan as one scroll');

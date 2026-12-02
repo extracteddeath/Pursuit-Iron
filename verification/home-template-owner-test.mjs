@@ -6,8 +6,9 @@ const app=fs.readFileSync('modules/App.js','utf8');
 const css=fs.readFileSync('app.css','utf8');
 const home=app.slice(app.indexOf('function Home('),app.indexOf('function UiNotice(',app.indexOf('function Home(')));
 assert.ok(report.appInlineStyleObjects<=uiStyleBudget.appInlineObjects,'Template migration must not regain inline paint');
-assert.equal(uiStyleBudget.appInlineObjects,793,'Budget must reflect retired inline styles');
-assert.equal((home.match(/style:\s*\{/g)||[]).length,16,'Home template inline owners stay retired');
+assert.equal(uiStyleBudget.appInlineObjects,718,'Budget must reflect retired inline styles');
+// B1091: nine more retired by the native Today hero.
+assert.ok((home.match(/style:\s*\{/g)||[]).length<=7,'Home template inline owners stay retired');
 // R17: Auto Coach strength-priority choices use the same existing card owner.
 assert.ok(app.includes('lifts.map(([id,name])=>_jsxs(UiCard,{className:"wpb-ui-stack"'),'Auto Coach strength priorities retain the shared card owner');
 // Auto Coach adds one setup card call and two semantic dashboard cards.
@@ -36,8 +37,8 @@ const extractedCoachCards = fs.readFileSync(new URL('../modules/auto-coach-surfa
 assert.ok(extractedCoachCards.includes('export function SecondPressingChoice(') && extractedCoachCards.includes('export function CoachingActionEvidence('), 'New strength and coaching surfaces retain a shared owner');
 assert.equal((extractedCoachCards.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,3,'Exactly three new shared cards are audited in the extracted owner');
 // B1080: You's two grouped settings lists are shared Card calls.
-assert.equal(report.shared.Card.appCalls,35,'App card inventory excludes exactly the one extracted optimization card');
-assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,37,'Previously audited card calls plus the new shared cycle explanation remain covered');
+assert.equal(report.shared.Card.appCalls,36,'App card inventory excludes exactly the one extracted optimization card');
+assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,38,'Previously audited card calls plus the new shared cycle explanation remain covered');
 for(const owner of ['wpb-template-card','wpb-template-featured','wpb-template-row','wpb-template-sheet','wpb-template-search-input','wpb-template-filter','wpb-template-gym-choice','wpb-template-filter-clear','wpb-template-browse-link'])
  assert.ok(home.includes(owner)&&css.includes('.'+owner),'Missing shared template owner '+owner);
 assert.ok(home.includes('as: "button", type: "button", onClick: () => onTemplate(t)'),

@@ -82,8 +82,9 @@ try {
                     home:['.wpb-home .wpb-home-hero','.wpb-home .wpb-home-week'],
                     // B1040: Plan's overview is a flat stat row and its program routes are one list card.
                     plan:['.wpb-plan-selected-week','.wpb-plan-glance .wpb-ui-stat','.wpb-plan-programs .wpb-program-create-row'],
-                    progress:['.wpb-progress-glance-item','.wpb-progress .wpb-history-filter-help'],
-                    profile:['.wpb-profile-share-card','.wpb-profile-strength-link'],
+                    // B1091: Progress opens on its Overview; You's identity tiles replace the share-card preview.
+                    progress:['.wpb-progress .wpb-overview-recap','.wpb-progress .wpb-overview-block'],
+                    profile:['.wpb-profile-glance-item','.wpb-profile-strength-link'],
                     settings:['.wpb-settings-card','.wpb-settings-row']
                 }[tab] || [];
                 const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});

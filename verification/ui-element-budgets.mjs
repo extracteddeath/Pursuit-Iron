@@ -4,6 +4,6 @@
  */
 export const uiElementBudget=Object.freeze({
  rawInteractive:497,
- rawSurfaceCandidates:84,
+ rawSurfaceCandidates:82, // B1091: native screens use shared cards; non-surface names no longer read as cards
  minSharedComponents:235
 });

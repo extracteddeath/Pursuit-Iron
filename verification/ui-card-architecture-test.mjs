@@ -39,8 +39,9 @@ const extractedCoachCards = fs.readFileSync(new URL('../modules/auto-coach-surfa
 assert.ok(extractedCoachCards.includes('export function SecondPressingChoice(') && extractedCoachCards.includes('export function CoachingActionEvidence('), 'New strength and coaching surfaces retain a shared owner');
 assert.equal((extractedCoachCards.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,3,'Exactly three new shared cards are audited in the extracted owner');
 // B1080: You's two grouped settings lists are shared Card calls.
-assert.equal(report.shared.Card.appCalls,35,'App card inventory excludes exactly the one extracted optimization card');
-assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,37,'Previously audited card calls plus the new shared cycle explanation remain covered');
+// B1091: Today's "Quick workout / Switch program" group is one more shared Card.
+assert.equal(report.shared.Card.appCalls,36,'App card inventory excludes exactly the one extracted optimization card');
+assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,38,'Previously audited card calls plus the new shared cycle explanation remain covered');
 assert.equal(report.screens.Settings.sharedCardCalls,14,'Settings has eight grouped cards plus plates inventory');
 assert.ok(app.includes('_jsxs(UiCard, { as: "section", className: "wpb-profile-share-card"'),
  'Profile share card must remain a semantic section');

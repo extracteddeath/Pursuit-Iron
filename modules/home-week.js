@@ -67,7 +67,7 @@ export function HomeWeekStrip({ history, program, weekLabel, blockLabel = '', on
     return _jsxs(UiCard, { className: 'wpb-home-strip', 'aria-label': 'This week', children: [
         (title || onOpenPlan) && _jsxs('div', { className: 'wpb-home-strip-head', children: [
             _jsx('div', { className: 'wpb-home-strip-title', children: title }),
-            onOpenPlan && _jsxs('button', { type: 'button', className: 'pressable wpb-home-strip-plan', onClick: onOpenPlan, 'aria-label': 'Open this week in Plan', children: ['Plan', _jsx(ChevronRight, { size: 16, 'aria-hidden': true })] })
+            onOpenPlan && _jsxs(UiAction, { variant: 'text', className: 'wpb-home-strip-plan', onClick: onOpenPlan, 'aria-label': 'Open this week in Plan', children: ['Plan', _jsx(ChevronRight, { size: 16, 'aria-hidden': true })] })
         ] }),
         segments > 0 && _jsx('div', { className: 'wpb-home-strip-segments', role: 'img', 'aria-label': `${Math.min(strip.trainedThisWeek, segments)} of ${segments} sessions this week`,
             children: Array.from({ length: segments }, (_, i) => _jsx('span', { 'data-done': i < strip.trainedThisWeek ? 'true' : 'false' }, i)) }),

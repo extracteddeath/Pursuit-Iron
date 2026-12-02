@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { openHistory } from './open-settings.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -57,7 +58,7 @@ try {
         const row = await page.$eval('[data-plan-week="2"] .wpb-plan-session-link', node => node.innerText);
         assert.match(row, /Dumbbell Bench Press/);
         assert.match(row, new RegExp(expected.sets + ' sets'));
-        assert.match(row, new RegExp(expected.minutes + 'm'));
+        assert.match(row, new RegExp(expected.minutes + ' min')); // B1091: native session card reads "~20 min"
         await page.screenshot({ path: `verification/m324-plan-${width}-phone.png` });
         await page.click('[aria-label="Open full program"]');
         await page.waitForSelector('[data-daycard]');
@@ -128,7 +129,7 @@ try {
             throw new Error('Home weekly set total missing');
         });
         assert.equal(homeSets,3);
-        await page.click('[data-tab="progress"]');await page.waitForSelector('[data-progress-glance]');
+        await openHistory(page);await page.waitForSelector('[data-progress-glance]');
         const totals=await page.$$eval('[data-progress-glance] .wpb-progress-glance-item',nodes=>Object.fromEntries(nodes.map(n=>
             [n.querySelector('.wpb-progress-glance-label').textContent,Number(n.querySelector('.wpb-progress-glance-value').textContent)])));
         // B1029: Home owns the 7-day counts; Progress opens on the lifetime record.
@@ -145,13 +146,14 @@ try {
         });
         // Build 1078: Plan actions are an M3 chip row below the title.
         const layout=await page.$eval('.wpb-plan-context',n=>{
-            const h=n.querySelector('.wpb-plan-context-heading'),row=n.querySelector('.wpb-ui-action-chips');
+            // B1091: the native program row (icon + name) with the tonal actions below it.
+            const h=n.querySelector('.wpb-plan-program-row'),row=n.querySelector('.wpb-plan-actions');
             const t=h.querySelector('h2').getBoundingClientRect(),b=row.querySelector('.wpb-plan-open-program').getBoundingClientRect(),r=h.getBoundingClientRect();
             return {width:r.width,titleWidth:t.width,titleBottom:t.bottom,buttonTop:b.top,buttonHeight:b.height,overflow:h.scrollWidth>h.clientWidth+1||row.scrollWidth>row.clientWidth+1};
         });
         assert.equal(layout.overflow,false);
         assert.ok(layout.buttonHeight>=48);
-        if(width<600)assert.ok(Math.abs(layout.titleWidth-layout.width)<=1&&layout.buttonTop>=layout.titleBottom+6,
+        if(width<600)assert.ok(layout.titleWidth<=layout.width+1&&layout.buttonTop>=layout.titleBottom+6,
             'long program name uses full width before its action: '+JSON.stringify(layout));
         await page.screenshot({path:`verification/m332-plan-${width}-phone.png`});
         await page.click('.wpb-plan-selected-week [data-next="true"]');await page.waitForSelector('[data-nextex]');

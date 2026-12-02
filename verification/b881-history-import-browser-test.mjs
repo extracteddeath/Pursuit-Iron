@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
-import { openSettings } from './open-settings.mjs';
+import { openSettings, openHistory } from './open-settings.mjs';
 
 const root = path.resolve(new URL('../', import.meta.url).pathname);
 const existing = { id: 'mine-1', date: Date.UTC(2026, 6, 20), updatedAt: Date.UTC(2026, 6, 20), programId: 'gone', dayId: 'd', dayLabel: 'Mine', unit: 'lb',
@@ -313,7 +313,7 @@ async function historyCorrectionContracts(browser, url, width, height, theme, en
             localStorage.setItem('m389-seeded', '1');localStorage.setItem('wpb:v1', JSON.stringify(seed));
         }, { ...initial, theme, unit: 'lb', history: [entry, other], perf: entry.perf });
         await page.goto(url, { waitUntil: 'networkidle0' });
-        await page.click('[data-tab="progress"]');await page.waitForSelector('[data-history-id="m389-correct"]');
+        await openHistory(page);await page.waitForSelector('[data-history-id="m389-correct"]');
         await page.click('[data-history-id="m389-correct"] .wpb-history-session-toggle');
         const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('wpb:v1')));
         const before = await read();

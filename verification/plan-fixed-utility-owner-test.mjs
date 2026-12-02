@@ -8,8 +8,10 @@ const start=app.indexOf('function PlanView(');
 const end=app.indexOf('\nfunction ',start+1);
 const plan=app.slice(start,end);
 assert.ok(start>0 && end>start,'Plan has one screen owner');
-assert.equal((plan.match(/style:\s*\{/g)||[]).length,12,'Plan utility adoption and owner retirement must not regress');
-assert.ok(plan.includes('className: "mono pi-t-muted wpb-s956-fontsize-14 wpb-s956-margintop-2"'),
+// B1091: the native session cards retire eight more.
+assert.ok((plan.match(/style:\s*\{/g)||[]).length<=4,'Plan utility adoption and owner retirement must not regress');
+// B1091: the week line is the native Plan's own CSS-owned meta text.
+assert.ok(plan.includes('className: "mono wpb-plan-week-meta"') && css.includes('.wpb-plan .wpb-plan-week-meta{'),
   'Week set/time metadata must use the shared muted text utilities');
 // B1040: the overview is the shared flat stat row; the plan-glance owner still sets its geometry.
 assert.ok(plan.includes('className: "wpb-ui-stat-row wpb-plan-glance", children:'),
@@ -18,9 +20,10 @@ assert.ok(css.includes('.wpb-plan-view .wpb-plan-glance{'),
   'The already established responsive metric-grid owner must remain available');
 
 assert.ok(report.appInlineStyleObjects<=uiStyleBudget.appInlineObjects,'App style debt ceiling must reflect five retired values');
-assert.equal(uiStyleBudget.appInlineObjects,793,'Budget ratchet must track actual app');
+assert.equal(uiStyleBudget.appInlineObjects,718,'Budget ratchet must track actual app');
 assert.equal(css.length,uiStyleBudget.cssCharacters,'Plan migration cannot add CSS');
-for(const cl of ['wpb-s956-display-block','wpb-s956-margintop-2','wpb-s956-overflow-hidden','wpb-s956-textoverflow-ellipsis','wpb-s956-whitespace-nowrap','wpb-s956-flexshrink-0','wpb-s956-textalign-right','wpb-type-body'])
+// B1091: the session rows' truncation/alignment utilities moved into the native session-card owner.
+for(const cl of ['wpb-s956-margintop-2','wpb-type-body'])
  assert.ok(plan.includes(cl)&&css.includes('.'+cl),'Plan must reuse existing owner '+cl);
 assert.ok(plan.includes('onClick: () => onOpenDay && onOpenDay(d.dayId, w.week)')&&
  plan.includes('onClick: () => pickWeek(w.week)')&&

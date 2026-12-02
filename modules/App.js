@@ -6578,7 +6578,7 @@ function PlanView({ programs = null, program, plan, blockNavigation = null, read
        and comes first; the week's volume follows it, then the cards that answer questions ABOUT the
        plan (how lifts progress, the load wave, the block's shape), folded by default so the
        schedule stays the screen's subject. Each card's open state is remembered per program. */
-    const [volOpen, setVolOpen] = useState(remembered?.volOpen ?? false);
+    const [volOpen, setVolOpen] = useState(remembered?.volOpen ?? true);
     const [progOpen, setProgOpen] = useState(remembered?.progOpen ?? false);
     const [waveOpen, setWaveOpen] = useState(remembered?.waveOpen ?? false);
     const [blockOpen, setBlockOpen] = useState(remembered?.blockOpen ?? false);
@@ -6655,12 +6655,12 @@ function PlanView({ programs = null, program, plan, blockNavigation = null, read
                 const day = isNext ? program.days.find(x => x.id === d.dayId) : null;
                 const rows = day ? summarizeSession(program, day, w.week).exercises.filter(row => Number(row.cell?.sets) > 0) : [];
                 const parts = (d.focus || []).map(k => PART_LABEL[k] || SUBMUSCLE_LABEL[k] || k);
-                return (_jsxs("div", { className: "wpb-plan-session", "data-next": isNext ? "true" : "false", "data-done": d.done ? "true" : "false", "data-skipped": d.skipped ? "true" : "false", children: [
+                return (_jsxs("div", { className: "wpb-plan-session", "data-upnext": isNext ? "true" : "false", "data-done": d.done ? "true" : "false", "data-skipped": d.skipped ? "true" : "false", children: [
                     _jsxs(UiAction, { variant: "row", onClick: () => onOpenDay && onOpenDay(d.dayId, w.week), className: "pressable wpb-plan-session-link", "data-next": isNext ? "true" : "false", "aria-label": `${d.label}, week ${w.week}${d.skipped ? ", skipped" : d.done ? ", done" : ""}`, children: [
                         _jsx("span", { className: "wpb-plan-session-mark", "aria-hidden": true, children: d.skipped ? _jsx(Minus, { size: 16 }) : d.done ? _jsx(Check, { size: 16, strokeWidth: 2.6 }) : di + 1 }),
                         _jsxs("span", { className: "wpb-plan-session-copy", children: [
                             _jsxs("span", { className: "wpb-plan-session-title", children: [_jsx("span", { className: "wpb-plan-session-name", "aria-label": d.label, children: displayDayName(d.label, program) }), isNext && _jsx("span", { className: "wpb-plan-week-badge", "data-tone": "now", children: "NEXT" }), d.skipped && _jsx("span", { className: "wpb-plan-skipped", children: "Skipped" })] }),
-                            _jsx("span", { className: "mono wpb-plan-session-meta", children: [d.exCount ? `${d.exCount} exercises` : (d.lead || ""), `${d.sets} sets`, `~${d.minutes} min`].filter(Boolean).join(" \u00B7 ") }),
+                            _jsx("span", { className: "mono wpb-plan-session-meta", children: [d.lead ? `${d.lead}${d.exCount > 1 ? ` +${d.exCount - 1}` : ""}` : "", `${d.sets} sets`, `~${d.minutes} min`].filter(Boolean).join(" \u00B7 ") }),
                             parts.length > 0 && !isNext && _jsx("span", { className: "wpb-plan-session-meta", children: parts.join(" \u00B7 ") })] }),
                         d.done || d.skipped ? _jsx("span", { className: "wpb-plan-session-state", children: d.skipped ? "Skipped" : "Done" }) : _jsx(ChevronRight, { size: 18, className: "wpb-icon-no-shrink", "aria-hidden": true })] }),
                     isNext && parts.length > 0 && _jsx("p", { className: "wpb-plan-session-trains", children: `Trains ${parts.join(", ").toLowerCase()}` }),
@@ -15652,7 +15652,7 @@ function HistoryView({ history, onBack, onClear, onDeleteEntry, onEditEntry, emb
                     _jsx(UiAction, { variant: "icon", onClick: onBack, "aria-label": "Back", children: _jsx(ChevronLeft, { size: 26 }) }),
                     _jsx("h1", { className: "wpb-screen-title wpb-progress-title", children: "History" }),
                     history.length > 0 && _jsx(UiAction, { onClick: onClear, "data-haptic": "medium", className: "wpb-history-clear", children: "Clear" })
-                ] }), _jsx("div", { className: "wpb-root-support", children: _jsx("div", { role: "tablist", "aria-label": "Progress sections", className: "wpb-premium-tabs", children: [["overview", "Overview"], ["sessions", "History"], ["strength", "Strength"], ["progress", "Lifts"], ["volume", "Volume"], ["body", "Body"]] /* B1080: feature-map name */.map(([k, label]) => (_jsx("button", { role: "tab", "aria-selected": tab === k, onClick: () => setTab(k), className: "pressable wpb-progress-tab",  children: label }, k))) }) })] }), _jsxs("div", { className: "wpb-scroll wpb-page-scroll wpb-progress-scroll", "data-scroll-key": tab === "progress" ? `lifts/${liftPane}` : tab,  children: [history.length > 0 && tab === "sessions" && (_jsx("div", { "data-progress-glance": true, className: "wpb-summary-grid", children: [
+                ] }), _jsx("div", { className: "wpb-root-support", children: _jsx("div", { role: "tablist", "aria-label": "Progress sections", className: "wpb-premium-tabs", children: [["overview", "Overview"], ["sessions", "History"], ["strength", "Score"], ["progress", "Lifts"], ["volume", "Volume"], ["body", "Body"]] /* B1080: feature-map name */.map(([k, label]) => (_jsx("button", { role: "tab", "aria-selected": tab === k, onClick: () => setTab(k), className: "pressable wpb-progress-tab",  children: label }, k))) }) })] }), _jsxs("div", { className: "wpb-scroll wpb-page-scroll wpb-progress-scroll", "data-scroll-key": tab === "progress" ? `lifts/${liftPane}` : tab,  children: [history.length > 0 && tab === "sessions" && (_jsx("div", { "data-progress-glance": true, className: "wpb-summary-grid", children: [
                             // Home owns "this week"; Progress opens on the lifetime record it exists to keep.
                             ["Workouts", progressGlance.sessionsAll, "all time"],
                             ["Hours", progressGlance.hoursAll, "all time"],
@@ -16313,12 +16313,12 @@ function HomePrograms({ saved, cycles, activeId, onOpen, onOpenCycles, onSetActi
 
 function Home({ section = "today", onOpenPlanTab = null, onOptimize, onImportProgram, onGallery, restScale = 1, loadMode = "rir", perf = {}, onPlanChoice, planChoiceBusy = false, injuryLog = [], onLogInjury, legacySaved = [], onSkipNext, onRebuildLegacy, onRemoveLegacy, gyms = [], activeGymId = null, onSetGym, saved, history = [], bwLog = [], onCreate, onBuildOwn, onCycles, cycleCount = 0, cycleInfo = null, onOpenCycles, onQuick, onStartRoutine, onOpen, onDelete, onDuplicate, onConvertCycle, activeId = null, onSwitchProgram, onSetActive, cycles = [], onHistory, onStrength, historyCount, upNext, onStartNext, onStartAlt, onOpenActive, onTemplate, onDeload, canDeload, onLight, canLight, onLibrary, onCalc, onCompare, bodyweight, sex, age, unit, needsBackup, onBackup, whatsNew, onDismissWhatsNew, onOpenChangelog, sessionActive = false, hasTabBar = false, showInstall = false, installEvent = null, isIosSafari = false, onDismissInstall, browseRequested = false, onBrowseHandled }) {
     const [bkHide, setBkHide] = useState(false);
-    const [upNextAll, setUpNextAll] = useState(false);
+    const [upNextAll, setUpNextAll] = useState(true);
     const [routinePick, setRoutinePick] = useState(false);
     const routines = useMemo(() => routineList(saved, history), [saved, history]);
     const [planChangesOpen, setPlanChangesOpen] = useState(false);
     const sessionReview = useMemo(() => upNext ? buildSessionReview(upNext.program, upNext.day, upNext.weekIndex, unit, history, perf) : null, [upNext, unit, history, perf, bodyweight, sex]); // Show the actual session before starting.
-    useEffect(() => { setUpNextAll(false); }, [upNext?.program?.id, upNext?.day?.id, upNext?.weekIndex]);
+    useEffect(() => { setUpNextAll(true); }, [upNext?.program?.id, upNext?.day?.id, upNext?.weekIndex]);
     /* Program-card overflow menu. Held at Home's TOP LEVEL, not inside the card, and carrying the
        button's viewport rect — the same shape ProgramView's day menu uses, and for the same reason it
        took three attempts to get right there: a `position: fixed` menu is only fixed to the VIEWPORT if
@@ -16437,7 +16437,7 @@ function Home({ section = "today", onOpenPlanTab = null, onOptimize, onImportPro
             // "Your next workout" appears only when there is no next session to show in the hero.
             _jsx("p", { className: "wpb-home-brand", children: _jsx("span", { className: "wpb-home-date", children: new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) }) }),
             !upNext && _jsx("h2", { className: "wpb-home-context-title", children: saved.length ? "Choose your training" : "Build your training" })
-        ] }), showToday && !sessionActive && _jsx(PlanChangeBanner, { review: sessionReview, onClick: () => setPlanChangesOpen(true) }), showToday && (upNext || history.length > 0) && _jsx(HomeWeekStrip, { history, program: upNext?.program, blockLabel: cycleInfo ? (cycleInfo.cycle.blockMeta[cycleInfo.blockIdx]?.label || "") : "", onOpenPlan: onOpenPlanTab, weekLabel: upNext ? (!upNext.program.config?.endless && upNext.weekIndex <= weeksOf(upNext.program) ? `${weekLabel} of ${weeksOf(upNext.program)}` : weekLabel) : "" }), showToday && upNext && (_jsxs("div", { className: "wpb-hero wpb-home-hero", children: [_jsxs(UiAction, { variant: "text", onClick: onOpenActive, className: "wpb-home-session-summary", children: [_jsxs("div", { className: "wpb-home-hero-kicker", children: [_jsxs("span", { className: "wpb-preview-kicker", children: ["Up next", upNext.scheduled ? " \u00B7 Today" : "", cycleInfo || upNext.program.config?.endless ? ` · ${weekLabel}` : ""] }), cycleInfo && (_jsxs("span", { className: "wpb-home-hero-block", children: [_jsx(Layers, { size: 12, "aria-hidden": true }), cycleInfo.cycle.blockMeta[cycleInfo.blockIdx]?.label, " \u00B7 Wk ", cycleInfo.isDeload ? "DL" : cycleInfo.weekIndex] }))] }), _jsx("div", { className: "wpb-b962-layout-13", "aria-label": upNext.day.label, children: displayDayName(upNext.day.label, upNext.program) }), _jsx("div", { className: "wpb-preview-meta", children: heroMeta }), heroMuscles.length > 0 && _jsx("ul", { className: "wpb-home-hero-muscles", "aria-label": "Muscles trained", children: heroMuscles.map(part => _jsx("li", { children: PART_LABEL[part] || part }, part)) }), completion.known && completion.short && (_jsxs(UiStatus, { className: "wpb-home-hero-warn", children: ["You finish about ", Math.round(completion.rate * 100), "% of your prescribed sets \u2014 a shorter session may fit your day better."] }))] }), _jsxs(UiAction, { variant: "primary", onClick: onStartNext, className: "wpb-primary-action", children: [_jsx(Play, { size: 18, fill: "currentColor" }), " Start workout"] }), _jsxs("div", { className: "wpb-home-hero-secondary", children: [_jsx(UiAction, { variant: "text", onClick: onOpenActive, className: "wpb-home-preview-action", children: "Preview & adjust" }), onSkipNext && !sessionActive && _jsx(UiAction, { variant: "text", onClick: onSkipNext, className: "wpb-home-skip-action", "aria-label": `Skip ${displayDayName(upNext.day.label, upNext.program)} today`, children: "Skip today" })] }), upNext.alt && (_jsxs(UiAction, { onClick: onStartAlt, className: "wpb-secondary-action wpb-b965-layout-33", children: [_jsx(Activity, { size: 14 }), " Fresher today: ", upNext.alt.day.label, " (", upNext.alt.score, "%)"] })), upNext.day.exercises.length > 0 && _jsx("div", { className: "wpb-home-session-preview",
+        ] }), showToday && !sessionActive && _jsx(PlanChangeBanner, { review: sessionReview, onClick: () => setPlanChangesOpen(true) }), showToday && (upNext || history.length > 0) && _jsx(HomeWeekStrip, { history, program: upNext?.program, blockLabel: cycleInfo ? (cycleInfo.cycle.blockMeta[cycleInfo.blockIdx]?.label || "") : "", onOpenPlan: onOpenPlanTab, weekLabel: upNext ? (!upNext.program.config?.endless && upNext.weekIndex <= weeksOf(upNext.program) ? `${weekLabel} of ${weeksOf(upNext.program)}` : weekLabel) : "" }), showToday && upNext && (_jsxs("div", { className: "wpb-hero wpb-home-hero", children: [_jsxs(UiAction, { variant: "text", onClick: onOpenActive, className: "wpb-home-session-summary", children: [_jsxs("div", { className: "wpb-home-up-kicker", children: [_jsxs("span", { className: "wpb-preview-kicker", children: ["Up next", upNext.scheduled ? " \u00B7 Today" : "", cycleInfo || upNext.program.config?.endless ? ` · ${weekLabel}` : ""] }), cycleInfo && (_jsxs("span", { className: "wpb-home-up-block", children: [_jsx(Layers, { size: 12, "aria-hidden": true }), cycleInfo.cycle.blockMeta[cycleInfo.blockIdx]?.label, " \u00B7 Wk ", cycleInfo.isDeload ? "DL" : cycleInfo.weekIndex] }))] }), _jsx("div", { className: "wpb-b962-layout-13", "aria-label": upNext.day.label, children: displayDayName(upNext.day.label, upNext.program) }), _jsx("div", { className: "wpb-preview-meta", children: heroMeta }), heroMuscles.length > 0 && _jsx("ul", { className: "wpb-home-up-muscles", "aria-label": "Muscles trained", children: heroMuscles.map(part => _jsx("li", { children: PART_LABEL[part] || part }, part)) }), completion.known && completion.short && (_jsxs(UiStatus, { className: "wpb-home-up-warn", children: ["You finish about ", Math.round(completion.rate * 100), "% of your prescribed sets \u2014 a shorter session may fit your day better."] }))] }), _jsxs(UiAction, { variant: "primary", onClick: onStartNext, className: "wpb-primary-action", children: [_jsx(Play, { size: 18, fill: "currentColor" }), " Start workout"] }), _jsxs("div", { className: "wpb-home-up-secondary", children: [_jsx(UiAction, { variant: "text", onClick: onOpenActive, className: "wpb-home-preview-action", children: "Preview & adjust" }), onSkipNext && !sessionActive && _jsx(UiAction, { variant: "text", onClick: onSkipNext, className: "wpb-home-skip-action", "aria-label": `Skip ${displayDayName(upNext.day.label, upNext.program)} today`, children: "Skip today" })] }), upNext.alt && (_jsxs(UiAction, { onClick: onStartAlt, className: "wpb-secondary-action wpb-b965-layout-33", children: [_jsx(Activity, { size: 14 }), " Fresher today: ", upNext.alt.day.label, " (", upNext.alt.score, "%)"] })), upNext.day.exercises.length > 0 && _jsx("div", { className: "wpb-home-session-preview",
         children: _jsx(HomeSessionOutline, { review: sessionReview, expanded: upNextAll, onToggle: () => setUpNextAll(value => !value) }) })] })),
     // Portaled: Home is its own stacking context, which would keep the sheet under the tab bar.
     routinePick && createPortal(_jsx(RoutinePickerSheet, { routines, onClose: () => setRoutinePick(false), onStartEmpty: () => { setRoutinePick(false); onQuick(); }, onStart: p => { setRoutinePick(false); onStartRoutine(p); }, onRemove: onDelete && (p => { setRoutinePick(false); onDelete(p.id); }) }), document.querySelector("#root .wpb") || document.body),
@@ -17569,12 +17569,12 @@ function ProfileView({ onGyms = null, history, bodyweight, sex, age, birth, unit
                                         _jsx(ChevronRight, { size: 18, "aria-hidden": true })
                                     ]
                                 }),
-                            _jsxs("div", { className: "wpb-profile-tiles", children: [
-                                _jsxs("div", { className: "wpb-profile-tile wpb-profile-level-tile", children: [sectionContent.level] }),
-                                _jsxs("button", { type: "button", className: "pressable wpb-profile-tile wpb-profile-achievement-tile-summary", "aria-expanded": showAchievements, onClick: () => setShowAchievements(v => !v),
+                            _jsxs("div", { className: "wpb-profile-glance", children: [
+                                _jsxs("div", { className: "wpb-profile-glance-item wpb-profile-level-glance", children: [sectionContent.level] }),
+                                _jsxs("button", { type: "button", className: "pressable wpb-profile-glance-item wpb-profile-achievement-glance", "aria-expanded": showAchievements, onClick: () => setShowAchievements(v => !v),
                                     "aria-label": `Achievements: ${earned.length} of ${ms.length}. ${showAchievements ? "Hide" : "Show"} all`, children: [
-                                    _jsxs("span", { className: "mono wpb-profile-tile-value", children: [earned.length, _jsx("small", { children: ` / ${ms.length}` })] }),
-                                    _jsx("span", { className: "wpb-profile-tile-label", children: next ? `Achievements \u00B7 next: ${next.label}` : "Achievements" })] })
+                                    _jsxs("span", { className: "mono wpb-profile-glance-value", children: [earned.length, _jsx("small", { children: ` / ${ms.length}` })] }),
+                                    _jsx("span", { className: "wpb-profile-glance-label", children: next ? `Achievements \u00B7 next: ${next.label}` : "Achievements" })] })
                             ] }),
                             sectionContent.achievements,
                             _jsx(YouSettingsHub, { onGyms, onOpenSettings, onInjuries, injuryCount, gymName, gymCount, unit, loadMode, lastBackup })
@@ -17763,14 +17763,11 @@ function settingsPageTree(tree, page) {
     return cloneElement(tree, { "data-settings-page": page }, ...kids.map(child => {
         if (child?.type === UiRootHeader) return cloneElement(child, { title: meta.title });
         if (!String(child?.props?.className || "").includes("wpb-page-scroll")) return child;
-        let current = null, first = true;
+        let current = null;
         const inner = [].concat(child.props.children).filter(node => {
             const anchor = node?.props?.["data-settings-anchor"];
             if (anchor) current = anchor;
-            if (current == null || !meta.anchors.includes(current)) return false;
-            // The page title already names the first section; do not repeat it as a heading.
-            if (first && node?.type === SettingsTitle) { first = false; return node.props.children !== meta.title; }
-            return true;
+            return current != null && meta.anchors.includes(current);
         });
         return cloneElement(child, undefined, ...inner);
     }));
@@ -17951,7 +17948,7 @@ function CycleBlockNav({ cycle, saved, selectedId, onSelect, onCoach }) {
     const coach = cycle.nextEngineCycle?.autoCoach?.version === 1;
     const totalWeeks = blocks.reduce((n, b) => n + (Number(b.weeks) || 1), 0);
     return _jsxs("nav", { className: "wpb-plan-block-nav", "aria-label": "Cycle blocks", children: [
-        _jsxs("button", { type: "button", className: "pressable wpb-plan-block-head", onClick: onCoach || undefined, disabled: !onCoach, "aria-label": coach ? "Open Auto Coach" : `Open cycle ${cycle.name}`, children: [
+        _jsxs("button", { type: "button", className: "pressable wpb-plan-block-head", onClick: onCoach || undefined, disabled: !onCoach, "aria-label": coach ? "Open Auto Coach" : "Open this cycle", children: [
             _jsx("span", { className: "wpb-plan-block-icon", "aria-hidden": true, children: _jsx(coach ? Zap : Layers, { size: 20 }) }),
             _jsxs("span", { className: "wpb-plan-block-copy", children: [
                 _jsx("span", { className: "wpb-plan-block-title", children: coach ? `Auto Coach \u00B7 ${cycle.name}` : cycle.name }),
@@ -17959,7 +17956,7 @@ function CycleBlockNav({ cycle, saved, selectedId, onSelect, onCoach }) {
             onCoach && _jsx(ChevronRight, { size: 18, "aria-hidden": true })] }),
         _jsx("div", { className: "wpb-plan-block-choices", role: "group", "aria-label": "Show block", children: blocks.map((b, i) =>
             _jsxs("button", { type: "button", className: "pressable wpb-plan-block-choice", "aria-pressed": selectedId === b.id, onClick: () => onSelect(b.id), disabled: !saved.some(p => p.id === b.id),
-                "data-state": !cycle.done && i === active ? "current" : cycle.done || i < active ? "done" : "planned", style: { flexGrow: Number(b.weeks) || 1 },
+                "data-state": !cycle.done && i === active ? "current" : cycle.done || i < active ? "done" : "planned",
                 "aria-label": `${b.label}: ${!cycle.done && i === active ? "current" : cycle.done || i < active ? "completed" : "planned"}`, children: [
                 _jsx("span", { className: "wpb-plan-block-bar", "aria-hidden": true }), _jsx("span", { className: "wpb-plan-block-label", children: b.label })] }, b.id)) })] });
 }

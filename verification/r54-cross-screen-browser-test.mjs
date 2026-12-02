@@ -5,7 +5,7 @@ import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { waitForRouteOrDiagnose, assertNavigationTapClear } from './browser-route-diagnostics.mjs';
 import { sessionPrescriptionRows, effortLabel, weeksOf, EXERCISES, generateNextProgramForShell } from '../modules/engine-api.js';
-import { openSettings } from './open-settings.mjs';
+import { openSettings, openHistory } from './open-settings.mjs';
 
 // R54: screenshot and semantic-state contract for routes R53's paired primary
 // destination test does not exercise. No writes to workout production storage.
@@ -475,7 +475,7 @@ async function verifyNavigationFlow(browser,theme,width){
 
     // Resuming from a different tab should return to that tab, keeping the same live workout.
     await assertNavigationTapClear(page, 'progress');
-    await page.click('[data-tab="progress"]');
+    await openHistory(page);
     await assertResumeClear(page);
     await page.click('.wpb-live-dock button[aria-label="Resume workout"]');await page.waitForSelector('.wpb-workout');
     await page.evaluate(()=>history.back());await page.waitForSelector('.wpb-workout',{hidden:true});await route('progress');
@@ -745,7 +745,7 @@ async function verifyBrowseMemory(browser,theme,width){
     await page.waitForSelector('.wpb-exercise-detail',{hidden:true});
     await page.evaluate(()=>history.back());await page.waitForSelector('[data-view-frame="home"]');
 
-    await page.click('[data-tab="progress"]');await page.waitForSelector('#history-search');
+    await openHistory(page);await page.waitForSelector('#history-search');
     await page.type('#history-search','Upper');await page.select('select[aria-label="Filter history by program"]',program.id);
     await page.select('select[aria-label="Filter history by time"]','90');await clickText('By month');
     await clickText('Show 14 more workouts');
@@ -754,7 +754,7 @@ async function verifyBrowseMemory(browser,theme,width){
     await page.click('[data-history-id="r60-history-0"] button[aria-expanded]');
     await page.waitForFunction(()=>document.querySelector('[data-history-id="r60-history-0"]')?.dataset.open==='1');
     const sessionsScroll=await setScroll(150);assert.ok(sessionsScroll>50);
-    await page.click('[data-tab="profile"]');await page.click('[data-tab="progress"]');
+    await page.click('[data-tab="profile"]');await openHistory(page);
     assert.equal(await page.$eval('#history-search',input=>input.value),'Upper','History search survives a destination change');
     assert.equal(await page.$eval('select[aria-label="Filter history by program"]',input=>input.value),program.id);
     assert.equal(await page.$eval('select[aria-label="Filter history by time"]',input=>input.value),'90');
@@ -762,7 +762,7 @@ async function verifyBrowseMemory(browser,theme,width){
     assert.equal(await page.$eval('[data-history-id="r60-history-0"]',row=>row.dataset.open),'1','The expanded session is retained');
     assert.equal(await page.$$eval('.wpb-progress button',buttons=>buttons.find(b=>b.textContent==='By month').getAttribute('aria-pressed')),'true');
     await assertScroll(sessionsScroll,'Sessions returns to its own exact scroll position');
-    await clickText('Strength','.wpb-premium-tabs button');
+    await clickText('Score','.wpb-premium-tabs button');
     await assertScroll(0,'The new Strength section starts at its own top');
     const strengthScroll=await setScroll(120);assert.ok(strengthScroll>50);
     await clickText('Lifts','.wpb-premium-tabs button');await clickText('Records','[data-lift-pane]');
@@ -790,19 +790,19 @@ async function verifyBrowseMemory(browser,theme,width){
       await new Promise(resolve=>setTimeout(resolve,700));
       await assertScroll(recordsScroll,'Records restores its offset once late content arrives');
     }
-    await clickText('Strength','.wpb-premium-tabs button');await assertScroll(strengthScroll,'Strength restores its own exact scroll position');
+    await clickText('Score','.wpb-premium-tabs button');await assertScroll(strengthScroll,'Strength restores its own exact scroll position');
     await clickText('Body','.wpb-premium-tabs button');await assertScroll(0,'Body does not inherit the Strength offset');
     await clickText('History','.wpb-premium-tabs button');await assertScroll(sessionsScroll,'Switching sections restores Sessions exactly');
     await clickText('Lifts','.wpb-premium-tabs button');
     // B1029: Home no longer duplicates the Progress tab with a history shortcut.
     await page.click('[data-tab="home"]');assert.equal(await page.$('button[aria-label="Workout history"]'),null,'Home has no history shortcut');
-    await page.click('[data-tab="progress"]');await clickText('History','.wpb-premium-tabs button');await page.waitForSelector('#history-search');
+    await openHistory(page);await clickText('History','.wpb-premium-tabs button');await page.waitForSelector('#history-search');
     assert.equal(await page.$eval('.wpb-premium-tabs [aria-selected="true"]',button=>button.textContent),'History');
     assert.deepEqual(await training(),before,'Browsing never changes saved programs, history, performance or drafts');
     assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:live')),null,'Browsing never starts a workout');
 
     await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-tabbar');
-    await page.click('[data-tab="progress"]');await page.waitForSelector('#history-search');
+    await openHistory(page);await page.waitForSelector('#history-search');
     assert.equal(await page.$eval('#history-search',input=>input.value),'','A new app visit starts with fresh browsing choices');
     assert.equal(await page.$eval('select[aria-label="Filter history by program"]',input=>input.value),'all');
     assert.equal(await page.$eval('select[aria-label="Filter history by time"]',input=>input.value),'all');
@@ -1070,7 +1070,7 @@ try{
       await page.evaluateOnNewDocument(data=>localStorage.setItem('wpb:v1',JSON.stringify(data)),state);
       await page.goto('http://127.0.0.1:8796/',{waitUntil:'networkidle0'});
       await page.waitForSelector('.wpb-tabbar');
-      await page.click('[data-tab="progress"]');
+      await openHistory(page);
       await page.waitForSelector('.wpb-history-session');
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const sample=async()=>page.evaluate(()=>{

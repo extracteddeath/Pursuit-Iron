@@ -1,6 +1,8 @@
-## Build 1090 — One design: feature-map navigation, search and session skips
+## Build 1090 — One design: native screens, feature-map navigation, search and session skips
 
-- Every feature has one home: Today, Plan, Progress, Exercises and You. Settings live in You and open at the section you choose; the exercise library is its own tab with the calculators.
+- Every feature has one home: Today, Plan, Progress, Exercises and You. Each settings group in You opens as its own page (All settings still shows everything); Gyms & equipment opens the gyms sheet directly.
+- The tabs follow the native design. Today: week card with a Plan link and per-session segments, a session card with its size, muscles, Start, and Preview/Skip side by side, then Quick workout and Switch program. Plan: program row with Edit and Optimize, the cycle card whose block segments choose the block, compact week chips, and one card per session with the next one listing its exercises (sets × reps @RIR, rest). Progress: a new Overview (last 7 days, 4-week consistency, the most-trained lift's e1RM trend, recent records). You: avatar and name with one edit link and share, the strength score as the hero, level and achievements side by side. Exercises: Plates, 1RM and RIR loads tools.
+- Workout: the rest timer no longer touches the Next bar, the exercise name stays on one line, every footer button is a pill, and the Target row is a compact disclosure with a trailing chevron.
 - Material 3 Expressive throughout, matching the native app: round actions, tonal cards, the native hero shape, one vivid Start on Today, and a single-scroll Plan without panes.
 - Search from any tab finds exercises, programs, logged workouts and settings, and opens each in its own screen.
 - Skip the next planned session from Today. It counts as passed for the week; progression, volume, records and streaks ignore it. Undo restores it.

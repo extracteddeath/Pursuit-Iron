@@ -480,7 +480,7 @@ try {
             };
             return { scheme:getComputedStyle(document.documentElement).colorScheme,
                 primary:paint(document.querySelector('.wpb-home .wpb-home-hero .wpb-primary-action')),
-                secondary:paint(document.querySelector('.wpb-home .wpb-home-hero .wpb-home-freestyle')),
+                secondary:paint(document.querySelector('.wpb-home .wpb-home-freestyle')),
                 hero:paint(document.querySelector('.wpb-home-hero')) };
         });
         // Read real resting containers, not source hex colors. The 20-theme
@@ -724,6 +724,9 @@ try {
                     'R11 Plan features a single flat tonal week without extra space: '+JSON.stringify(tonal));
             }
             if (tab === 'progress') {
+                // B1091: Progress opens on Overview; the lifetime tiles head History.
+                await page.$$eval('.wpb-progress-tab',tabs=>tabs.find(b=>b.textContent.trim()==='History').click());
+                await page.waitForSelector('.wpb-progress-glance-item');
                 const tonal = await tonalSurfaceReport({
                     featured:'.wpb-progress-glance-item:first-child',
                     secondary:'.wpb-progress-glance-item:nth-child(2)',
@@ -796,7 +799,8 @@ try {
                 // B1030: Profile is the identity card, one strength row and achievements; grouped
                 // lifetime metrics and the strength grid live in Progress.
                 const r39 = await page.evaluate(() => {
-                    const card=document.querySelector('.wpb-profile-share-card');
+                    // B1091: the score hero is the full-width identity surface (share card moved to Edit).
+                    const card=document.querySelector('.wpb-profile-glance');
                     const link=document.querySelector('.wpb-profile-strength-link');
                     const sections=[...document.querySelectorAll('.wpb-profile-section')];
                     const box=el=>el?.getBoundingClientRect();
@@ -841,10 +845,11 @@ try {
             }
             if (tab === 'profile') {
                 const tonal = await tonalSurfaceReport({
-                    // B1030: the share card's metric tiles are Profile's strength summary.
-                    featured:'.wpb-profile-card-metrics>div:first-child',
-                    secondary:'.wpb-profile-strength-link',
-                    identity:'.wpb-profile-share-card'
+                    // B1091: the strength-score hero is the featured tonal surface; level and
+                    // achievements are the neutral identity tiles beside each other.
+                    featured:'.wpb-profile-strength-link',
+                    secondary:null,
+                    identity:'.wpb-profile-glance-item'
                 });
                 const {featured,secondary,identity}=tonal.output;
                 // A one-lift/one-cell profile is valid, and does not display a
@@ -1022,9 +1027,10 @@ try {
                 // the real Plan dashboard, not merely declared theme tokens.
                 const r43Plan = await page.$eval('.wpb-plan-view', root => {
                     const el=selector=>root.querySelector(selector);
-                    const first=el('.wpb-plan-selected-week .wpb-plan-week-card');
+                    // B1091: each session is its own card (the native Plan); the week line sits on the page.
+                    const first=el('.wpb-plan-selected-week .wpb-plan-session');
                     const second=el('.wpb-plan-glance');
-                    const next=el('.wpb-plan-selected-week .wpb-plan-week-card');
+                    const next=el('.wpb-plan-selected-week .wpb-plan-session');
                     const choices=el('[data-infocard]'); // B1080: first folded section card
                     const buttons=[...(choices?.querySelectorAll('button')||[])];
                     const cs=x=>x?getComputedStyle(x):null;
@@ -1187,7 +1193,7 @@ try {
                     return { title: parseFloat(title.fontSize),
                         flat: stat ? getComputedStyle(stat).backgroundColor === 'rgba(0, 0, 0, 0)' : null };
                 });
-                assert.ok(profileType.title >= 26 && profileType.flat,
+                assert.ok(profileType.title >= 26 && profileType.flat !== false, // B1091: card metrics now live in Edit profile
                     'Profile uses the shared title scale and consistent stat geometry');
                 // R17: actual profile dashboard geometry, not the old
                 // R5 full-width Push tile with its orphaned last row.
@@ -1196,8 +1202,9 @@ try {
                     const header=el.querySelector('.wpb-profile-head');
                     const identity=el.querySelector('.wpb-profile-card-caption');
                     const edit=el.querySelector('.wpb-profile-edit');
-                    const stats=[...el.querySelectorAll('.wpb-profile-card-metrics>div')].map(rect);
-                    const grid=el.querySelector('.wpb-profile-card-metrics');
+                    // B1091: level and achievements are the two tiles in one row (share metrics moved to Edit).
+                    const stats=[...el.querySelectorAll('.wpb-profile-glance>*')].map(rect);
+                    const grid=el.querySelector('.wpb-profile-glance');
                     const cells=[];
                     const identityPaint=identity ? getComputedStyle(identity) : null;
                     return {
@@ -1415,7 +1422,7 @@ try {
         }));
         assert.ok(beforeTrack.fill.length > 3 && beforeTrack.fill !== 'transparent',
             'M3 track borrows the active Pursuit theme surface');
-        await page.click('.wpb-progress .wpb-premium-tabs>button:nth-child(3)');
+        await page.click('.wpb-progress .wpb-premium-tabs>button:nth-child(4)');
         await page.waitForFunction(() => {
             const group = document.querySelector('.wpb-progress .wpb-premium-tabs');
             const selected = group?.querySelector('[aria-selected="true"]');
@@ -1450,7 +1457,7 @@ try {
             await page.screenshot({ path: path.join(root, 'verification/b831-m3-selected-progress-phone.png') });
         // True tablist keyboard navigation (including screen-reader-friendly selection)
         // must update the panel and follow the very same animated track.
-        await page.focus('.wpb-progress .wpb-premium-tabs>button:nth-child(3)');
+        await page.focus('.wpb-progress .wpb-premium-tabs>button:nth-child(4)');
         await page.keyboard.press('ArrowRight');
         await page.waitForFunction(() => {
             const group = document.querySelector('.wpb-progress .wpb-premium-tabs');
@@ -1461,11 +1468,13 @@ try {
         await page.keyboard.press('Home');
         await page.waitForFunction(() => {
             const group = document.querySelector('.wpb-progress .wpb-premium-tabs');
-            return group?.querySelector('[aria-selected="true"]')?.textContent?.trim() === 'History'; // B1080 label
+            return group?.querySelector('[aria-selected="true"]')?.textContent?.trim() === 'Overview'; // B1091: Overview leads
         }, { timeout: 5000 });
         assert.equal(await page.$eval('.wpb-progress .wpb-premium-tabs>button:first-child',
             b => document.activeElement === b), true,
             'M3 keyboard Home moves focus to the first Progress tab');
+        await page.keyboard.press('ArrowRight'); // History holds the grouping control
+        await page.waitForFunction(() => document.querySelector('.wpb-progress .wpb-premium-tabs [aria-selected="true"]')?.textContent?.trim() === 'History', { timeout: 5000 });
         // Training-history grouping is a real two-option control; the existing
         // React state updates a painted indicator without resizing either button.
         await page.waitForSelector('.wpb-progress .wpb-progress-grouping[data-pi-m3-track]');
@@ -2511,7 +2520,7 @@ try {
             const row=shell.querySelector('.wpb-library-row');
             const title=row?.querySelector(':scope > div:nth-child(2) > div:first-child');
             const statusButtons=[...shell.querySelectorAll('.wpb-library-flag')];
-            const headerBack=shell.querySelector('.wpb-library-header button[aria-label="Calculators"]'); // B1080: root tab, no Back
+            const headerBack=shell.querySelector('.wpb-library-tool[data-tool="plates"]'); // B1091: the calculators are the Tools tiles
             return {searchHeight:search?.getBoundingClientRect().height,
                 inputBackground:getComputedStyle(search).backgroundColor,
                 inputBorder:getComputedStyle(search).borderTopWidth,
@@ -2520,6 +2529,8 @@ try {
                 rowHeight:row?.getBoundingClientRect().height,
                 flagHeights:statusButtons.map(x=>x.getBoundingClientRect().height),
                 backHeight:headerBack?.getBoundingClientRect().height ?? 0,
+                // Tools show on the unfiltered list; a search or filter hides them until cleared.
+                filtered:!!search?.value||!!shell.querySelector('.wpb-filter-chip[aria-pressed="true"]:not(:first-child)')||!shell.querySelector('.wpb-library-flag[aria-pressed="true"]')?.textContent.includes('All'),
                 overflow:shell.scrollWidth>shell.clientWidth+1};
         });
         assert.ok(libraryR19.searchHeight>=44 &&
@@ -2528,7 +2539,7 @@ try {
             libraryR19.rowHeight>=60 &&
             libraryR19.flagHeights.length===4 &&
             libraryR19.flagHeights.every(x=>x>=44) &&
-            libraryR19.backHeight>=44 && !libraryR19.overflow,
+            (libraryR19.backHeight>=44 || libraryR19.filtered) && !libraryR19.overflow,
             'R19 Library search, wrapped titles and four filters stay accessible: '+JSON.stringify(libraryR19));
         const libraryTone = await tonalSurfaceReport({
             header:'.wpb-library-header',
@@ -2953,7 +2964,7 @@ try {
                     labelGap:label&&icon?rect(label).top-rect(icon).bottom:null,
                     truncatedLabels:labels.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.textContent),
                     profileIdentity:text('.wpb-profile-card-caption'),
-                    progressLabel:text('.wpb-progress-glance-label'),
+                    progressLabel:text('.wpb-progress-glance-label')||text('.wpb-overview-stats dt'), // B1091: Overview's recap tiles
                     planLabel:text('.wpb-plan-glance .wpb-ui-stat-label')};
             },tab);
             assert.ok(!r40.screenOverflow&&!r40.navOverflow&&

@@ -23,3 +23,10 @@ export async function openInjuries(page) {
     await page.$eval('[data-open-injuries]', el => el.scrollIntoView({ block: 'center' }));
     await page.click('[data-open-injuries]');
 }
+/* B1091: Progress opens on its Overview (the native design). Tests about the session list open History
+   the way a person does: the Progress tab, then its History tab. */
+export async function openHistory(page) {
+    await page.click('[data-tab="progress"]');
+    await page.waitForSelector('.wpb-progress-tab');
+    await page.$$eval('.wpb-progress-tab', tabs => tabs.find(t => t.textContent.trim() === 'History')?.click());
+}

@@ -155,7 +155,8 @@ try{
   await target.dispose();
  };
  const removal=()=>click('Review deload removal','.wpb-cycle-detail');
- const openCycle=()=>app.locator('[aria-label="Open active cycle"]').click();
+ // B1091: the active cycle's card is the first thing on Plan.
+ const openCycle=async()=>{await app.locator('[data-tab="plan"]').click();await app.locator('.wpb-plan-block-head').click();};
  await app.goto('http://127.0.0.1:8771/index.html',{waitUntil:'networkidle0'});
  await openCycle();
  await removal();

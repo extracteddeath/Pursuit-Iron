@@ -86,13 +86,15 @@ try{
    await press('.wpb-cycle-option-actions','Complete',true);await press('.wpb-pop','Prepare proposal');
    await page.waitForSelector(review,{visible:true,timeout:120000});
   };
-  await page.waitForSelector('[aria-label="Open Auto Coach dashboard"]',{visible:true});
-  await page.click('[aria-label="Open Auto Coach dashboard"]');
+  // B1091: the Auto Coach card lives on Plan (the native design), at the top as the cycle card.
+  await page.click('[data-tab="plan"]');
+  await page.waitForSelector('[aria-label="Open Auto Coach"]',{visible:true});
+  await page.click('[aria-label="Open Auto Coach"]');
   await page.waitForSelector('[data-auto-coach-dashboard]',{visible:true});
   await page.screenshot({path:path.join(root,`verification/1223-auto-coach-home-entry-${width}-phone.png`)});
   await page.click('.wpb-cycle-detail [aria-label="Back"]');
   await page.click('[data-tab="plan"]');
-  await press('.wpb-plan-block-nav','Open Auto Coach');
+  await page.click('.wpb-plan-block-nav [aria-label="Open Auto Coach"]');
   await page.waitForSelector('[data-auto-coach-dashboard]',{visible:true});
   await page.click('.wpb-cycle-detail [aria-label="Back"]');
   await openPrefs();

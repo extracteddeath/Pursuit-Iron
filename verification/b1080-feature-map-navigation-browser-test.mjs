@@ -32,7 +32,8 @@ try{
   await page.waitForSelector('.wpb-library');
   assert.equal(await current(),'library');
   assert.equal(await page.$('.wpb-library-back'),null,'Exercises is a root destination with no Back');
-  assert.ok(await page.$('.wpb-library-calc'),'Exercises owns the calculators');
+  // B1091: Exercises owns the calculators as its native Tools tiles (Plates, 1RM, RIR loads).
+  assert.equal((await page.$$('.wpb-library-tool')).length,3,'Exercises owns the calculators');
   await page.click('[data-tab="profile"]');
   await page.waitForSelector('.wpb-you-settings');
   assert.equal(await page.$eval('.wpb-profile h1',e=>e.textContent),'You');
@@ -65,8 +66,9 @@ try{
   if(go==='bodyweight')assert.equal(await page.$eval('.wpb-progress [role="tab"][aria-selected="true"]',b=>b.textContent.trim()),'Body','Bodyweight shortcut opens Progress > Body');
   if(go==='library'){
    // Calculators: the 1RM estimate shows loads by reps and RIR.
-   await page.click('.wpb-library-calc');await page.waitForSelector('.wpb-loading-calculator');
-   await page.evaluate(()=>[...document.querySelectorAll('.wpb-calculator-tabs button')].find(b=>b.textContent==='1RM estimate').click());
+   // The RIR loads tile opens the 1RM pane directly (its load-by-RIR table).
+   await page.click('.wpb-library-tool[data-tool="rir"]');await page.waitForSelector('.wpb-loading-calculator');
+   assert.equal(await page.$eval('.wpb-calculator-tabs [aria-pressed="true"], .wpb-calculator-tabs [aria-selected="true"]',b=>b.textContent),'1RM estimate','RIR loads opens the 1RM pane');
    await page.type('#calculator-orm-weight','300');await page.type('#calculator-orm-reps','1');
    await page.waitForSelector('.wpb-calculator-rir');
    assert.equal(await page.$eval('[data-rir-load="5-2"]',n=>n.textContent),'250','300 lb x 1 estimates 310; 5 reps at RIR 2 is 310/(1+7/30) = 251, down to 250 lb');

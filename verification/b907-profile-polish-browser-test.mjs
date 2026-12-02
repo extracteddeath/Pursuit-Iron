@@ -53,7 +53,8 @@ try{
     // owner; browsing never edits history or the earned/locked state.
     const headingRoles=await page.$$eval('#profile-achievements-title',nodes=>nodes.map(n=>({role:n.getAttribute('role'),level:n.getAttribute('aria-level')})));
     assert.ok(headingRoles.length===1&&headingRoles.every(h=>h.role==='heading'&&h.level==='2'),'Profile sections expose a coherent heading outline');
-    const toggle=await page.$('.wpb-profile-achievement-toggle');
+    // B1091: the Achievements tile beside Level is the disclosure (the native You).
+    const toggle=await page.$('.wpb-profile-achievement-glance');
     const toggleTarget=await toggle.evaluate(el=>{
       const r=el.getBoundingClientRect();
       return {width:r.width,height:r.height,left:r.left,right:r.right};
@@ -63,7 +64,7 @@ try{
     await toggle.focus();await page.keyboard.press('Space');
     assert.equal(await toggle.evaluate(e=>e.getAttribute('aria-expanded')),'true');
     await page.waitForSelector('.wpb-profile-achievement-board');
-    const seams=await page.evaluate(()=>['.wpb-profile-achievement-toggle','.wpb-profile-next-achievement','.wpb-profile-achievement-board'].flatMap(selector=>{
+    const seams=await page.evaluate(()=>['.wpb-profile-next-achievement','.wpb-profile-achievement-board'].flatMap(selector=>{
       const e=document.querySelector(selector);if(!e)return [];
       const s=getComputedStyle(e);return [{selector,top:[s.borderTopLeftRadius,s.borderTopRightRadius],bottom:[s.borderBottomLeftRadius,s.borderBottomRightRadius],divider:s.borderTopWidth,background:s.backgroundColor}];
     }));
@@ -104,7 +105,7 @@ try{
     await page.waitForFunction(()=>!document.querySelector('.wpb-profile-achievement-board'));
     const link=await page.$eval('.wpb-profile-strength-link',e=>{
       // Supporting text may clamp at 200% (Compose ListItem: two lines); the headline must stay whole.
-      const r=e.getBoundingClientRect(),walker=document.createTreeWalker(e.querySelector('.wpb-ui-list-headline'),NodeFilter.SHOW_TEXT),text=[];
+      const r=e.getBoundingClientRect(),walker=document.createTreeWalker(e.querySelector('.wpb-ui-list-headline,.wpb-profile-score-level'),NodeFilter.SHOW_TEXT),text=[];
       while(walker.nextNode()){if(!walker.currentNode.textContent.trim())continue;const range=document.createRange();range.selectNodeContents(walker.currentNode);text.push(...range.getClientRects());}
       return {width:r.width,height:r.height,left:r.left,right:r.right,overflow:e.scrollWidth>e.clientWidth+1,
         textFits:text.every(t=>t.left>=r.left-1&&t.right<=r.right+1&&t.top>=r.top-1&&t.bottom<=r.bottom+1)};
@@ -115,11 +116,11 @@ try{
   await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).history),historyBefore,'Profile browsing never changes training history');
   await page.click('.wpb-profile-strength-link');
-  await page.waitForFunction(()=>document.querySelector('.wpb-premium-tabs [aria-selected="true"]')?.textContent==='Strength');
+  await page.waitForFunction(()=>document.querySelector('.wpb-premium-tabs [aria-selected="true"]')?.textContent==='Score');
   await page.click('[data-tab="profile"]');await page.waitForSelector('.wpb-profile-strength-link');
 
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'compact Profile has no horizontal overflow');
-  await page.$eval('.wpb-profile-card-actions button', b=>b.click());
+  await page.$eval('.wpb-profile-edit', b=>b.click());
   await page.waitForSelector('.wpb-profile-card-editor');
   // B1055: the editor is a bottom sheet; measure it once its entry motion has settled.
   await page.waitForFunction(()=>document.getAnimations().every(a=>a.playState!=='running'||a.effect?.getTiming?.().iterations===Infinity));
@@ -166,7 +167,7 @@ try{
     CanvasRenderingContext2D.prototype.fillText=function(t,...args){window.__cardText.push(t);return fill.call(this,t,...args)};
     HTMLAnchorElement.prototype.click=function(){window.__cardImage=this.href};
   });
-  await page.$eval('.wpb-profile-card-actions .wpb-profile-share-action',b=>b.click());
+  await page.$eval('.wpb-profile-person .wpb-profile-share-action',b=>b.click());
   const output=await page.evaluate(()=>({text:window.__cardText,image:window.__cardImage}));
   assert.ok(output.image.startsWith('data:image/png;base64,'),'share exports a PNG');
   assert.ok(output.text.includes('Alex Rivera'));
@@ -177,6 +178,8 @@ try{
   const storage=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:profile-layout-v1')));
   assert.equal(storage.cardName,'Alex Rivera');assert.deepEqual(storage.favorites,['bb-bench']);
   await page.reload({waitUntil:'networkidle0'});await page.click('[data-tab="profile"]');await page.waitForSelector('.wpb-profile-strength-link');
+  // B1091: the share-card preview lives in Edit profile beside its controls.
+  await page.click('.wpb-profile-edit');await page.waitForSelector('.wpb-profile-edit-sheet .wpb-profile-share-card');
   assert.match(await page.$eval('.wpb-profile-person',e=>e.innerText)+await page.$eval('.wpb-profile-share-card',e=>e.innerText),/Alex Rivera[\s\S]*Barbell Bench Press/i,'profile name and share card persist');
   assert.deepEqual(errors,[],'no runtime errors');await context.close();
  }

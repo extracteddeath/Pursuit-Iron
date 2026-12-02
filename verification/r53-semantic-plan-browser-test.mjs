@@ -271,7 +271,7 @@ async function verifyTaskHierarchy(browser){
             gap:parseFloat(getComputedStyle(b).marginTop)}))};
       });
       const planChrome=await page.$eval('.wpb-plan-context',context=>{
-         const header=context.querySelector('.wpb-plan-context-heading');
+         const header=context.querySelector('.wpb-plan-program-row'); // B1091: icon + program name row
          const action=context.querySelector('.wpb-plan-open-program');
          const title=context.querySelector('.wpb-plan-title');
          const picker=document.querySelector('.wpb-plan-week-picker');
@@ -286,7 +286,7 @@ async function verifyTaskHierarchy(browser){
          // Build 1078: the action is an M3 assist chip in the row under the title.
          planChrome.height>=48&&planChrome.top>=planChrome.headerTop-1&&
          (Math.abs((planChrome.top+planChrome.bottom)-(planChrome.titleTop+planChrome.titleBottom))<=4
-           || planChrome.top>=planChrome.titleBottom+6&&Math.abs(planChrome.titleWidth-planChrome.headerWidth)<=1),
+           || planChrome.top>=planChrome.titleBottom+6&&planChrome.titleWidth<=planChrome.headerWidth+1),
          'Full program action sits beside or below a full-width Plan name: '+JSON.stringify(planChrome));
        assert.ok(planChrome.sticky==='sticky'&&planChrome.marginBottom==='0px'&&
          planChrome.bg!=='rgba(0, 0, 0, 0)'&&planChrome.hasBottomRule,
@@ -541,7 +541,7 @@ try{
           const chip=el('.wpb-plan-week-chip[aria-pressed="true"]');
           const all=[...document.querySelectorAll('.wpb-plan-week-card')];
           return {
-            weekCard:css('.wpb-plan-week-card'),
+            weekCard:css('.wpb-plan-session[data-upnext="false"]'), // B1091: each session is the card
             weekImage:el('.wpb-plan-week-card')&&getComputedStyle(el('.wpb-plan-week-card')).backgroundImage,
             nested:css('.wpb-plan-session-link'),weekCount:all.length,
             chipCount:document.querySelectorAll('.wpb-plan-week-chip').length,
@@ -605,8 +605,8 @@ try{
           assert.ok(density.title.bottom-density.row.top<=118,
             'Plan header has compact hierarchy without hiding title: '+JSON.stringify(density));
         }else if(tab==='progress'){
-          assert.ok(density.header&&density.header.height<=155&&density.tabs.length===5&&density.tabs.every(x=>x.height>=48),
-            'Progress title and five 48px tabs fit its header: '+JSON.stringify(density));
+          assert.ok(density.header&&density.header.height<=155&&density.tabs.length===6&&density.tabs.every(x=>x.height>=48), // B1091: Overview leads
+            'Progress title and six 48px tabs fit its header: '+JSON.stringify(density));
         }else if(tab==='settings'){
           // B1080: no section picker; the header is just the title row with Back and Search.
           assert.ok(density.header&&!density.jump&&!density.picker&&density.header.height<=96,
@@ -616,11 +616,12 @@ try{
             &&density.edit.width>=48&&density.edit.height>=48,
             'Profile identity/edit start promptly with full-size edit action: '+JSON.stringify(density));
           // B1055: person (name, details, level), then Edit/Share, then the share card and the strength row.
-          assert.ok(density.shareCard&&density.layoutActions&&density.identity.top>=density.head.bottom
+          // B1091 (native You): person with its edit link, the strength score hero, then level beside
+          // achievements. The share-card preview lives in Edit profile.
+          assert.ok(!density.shareCard&&density.layoutActions&&density.identity.top>=density.head.bottom
             &&density.identity.top-density.head.bottom<=72
-            &&density.hero.top>=density.identity.bottom&&density.edit.top>=density.hero.bottom
-            &&density.shareCard.top>=density.edit.bottom&&density.shareCard.top-density.edit.bottom<=24
-            &&density.layoutActions.top>=density.shareCard.bottom
+            &&density.edit.top>=density.identity.bottom-8&&density.layoutActions.top>=density.edit.bottom-8
+            &&density.hero.top>=density.layoutActions.bottom
             &&density.layoutActions.height>=48&&density.stats.length===0,
             // B1030: lifetime totals live in Progress; the strength row follows the card.
             'Profile reads person, level, actions, share card, then the strength row, with compact gaps and no overlaps: '+JSON.stringify(density));
@@ -632,8 +633,8 @@ try{
           assert.ok(!small.overflow,'320dp '+tab+' must not overflow: '+JSON.stringify(small));
           if(tab==='plan')assert.ok(!small.back&&small.title.bottom-small.row.top<=136,
             'Plan still fits at 320dp: '+JSON.stringify(small));
-          if(tab==='profile')assert.ok(small.edit.height>=48&&small.shareCard.width<=320
-            &&small.shareCard.top>=small.head.bottom&&small.stats.every(w=>w>=64),
+          if(tab==='profile')assert.ok(small.edit.height>=48&&small.layoutActions.width<=320
+            &&small.layoutActions.top>=small.head.bottom&&small.stats.every(w=>w>=64),
             'Profile edit/stats remain usable at 320dp: '+JSON.stringify(small));
           if(tab==='settings')assert.ok(!small.jump&&small.header.height<=96,
             'Settings header stays compact at 320dp without a picker (B1080): '+JSON.stringify(small));

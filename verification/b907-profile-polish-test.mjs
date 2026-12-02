@@ -7,15 +7,17 @@ const app=fs.readFileSync('modules/App.js','utf8');
 // grid and the 1,000 lb club were second copies of Progress and are gone.
 const profileView = app.slice(app.indexOf('function ProfileView('), app.indexOf('\nfunction ',app.indexOf('function ProfileView(')+12));
 // B1055: level sits with the person (name, details, level), above one Edit and one Share; the card is the share preview.
-assert.ok(profileView.includes('sectionContent.level,') && profileView.includes('_jsx(ProfileShareCard, { rows: cardRows })'),'Level sits with the person; the card is what Share exports');
-assert.equal((profileView.match(/Pencil/g)||[]).length,1,'Profile has one Edit action');
+// B1091: level is a tile beside achievements under the score hero; the share-card preview lives in
+// Edit profile, next to the controls that change it.
+assert.ok(profileView.includes('children: [sectionContent.level]') && app.includes('cardRows && _jsx(ProfileShareCard, { rows: cardRows })'),'Level sits with the person; the card is what Share exports');
+assert.equal((profileView.match(/className: "pressable wpb-profile-edit"/g)||[]).length,1,'Profile has one Edit action');
 assert.ok(app.includes('function ProfileEditSheet(') && profileView.includes('_jsx(ProfileEditSheet,'),'One sheet edits body details and the share card');
-assert.ok(profileView.includes('className: "wpb-profile-strength-link"')&&profileView.includes('onClick: onStrength'),'Strength lives in Progress, reached from one Profile row');
+assert.ok(profileView.includes('className: "pressable wpb-profile-strength-link wpb-profile-score-hero"')&&profileView.includes('onClick: onStrength'),'Strength lives in Progress, reached from one Profile row');
 for(const gone of ['wpb-profile-stat-grid','wpb-profile-strength-grid','wpb-profile-toolbar','Arrange profile','ProfileStrengthClub'])
   assert.ok(!profileView.includes(gone),'Profile does not duplicate the Progress record: '+gone);
 assert.ok(!app.includes('function ProfileCustomization('),'No reorderable Profile stack remains');
 assert.match(app,/localStorage\.setItem\(PROFILE_PREFERENCE_KEY, JSON\.stringify\(safe\)\)/,'Share-card preferences still persist');
-assert.ok(css.includes('.wpb-profile-person>.wpb-profile-card-actions>.wpb-ui-action.wpb-ui-action[data-action]{display:inline-flex;align-items:center;width:100%;min-height:48px;'),'Profile Edit/Share are full 48px targets');
+assert.ok(css.includes('.wpb-profile-person-copy>.wpb-profile-edit{min-height:48px;') && css.includes('.wpb-profile-person>.wpb-profile-share-action{flex:none;width:48px;height:48px;'),'Profile Edit/Share are full 48px targets');
 
 const b961Start=css.indexOf('/* B961: 25 existing dialog overlays');
 assert.ok(b961Start>css.indexOf('/* B912 — Prototype-informed Profile hierarchy'),'Overlay section follows Profile');
@@ -28,7 +30,8 @@ assert.ok(b912.includes('border-radius:var(--pi-shape-card)!important'),'Profile
 
 const shared=css.slice(css.indexOf('/* Cohesion 06 —'),css.indexOf('/* R61 — shared Home/Plan'));
 assert.ok(shared.includes('[data-action="tonal"]')&&shared.includes('[aria-pressed="true"]'),'shared editor controls own tonal and selected paint');
-for(const [name,token] of [['ProfileView','variant: "tonal"'],['ProfileCardCustomization','kind: "filter"'],['ProfileEditSheet','kind: "filter"']]){
+// B1091: You's edit is a text link beside the name (native); the sheet's choices keep the shared filter chips.
+for(const [name,token] of [['ProfileView','className: "pressable wpb-profile-edit"'],['ProfileCardCustomization','kind: "filter"'],['ProfileEditSheet','kind: "filter"']]){
  const start=app.indexOf('function '+name+'('),end=app.indexOf('\nfunction ',start+12);
  assert.ok(app.slice(start,end).includes(token),name+' uses the shared primitive: '+token);
 }

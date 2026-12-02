@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
-import { goTab } from './open-settings.mjs';
+import { goTab, openHistory } from './open-settings.mjs';
 
 // R65: exercise the real shell and route owners at compact, medium and expanded
 // windows. No simulated DOM rail or forked state; each test seeds ordinary wpb:v1.
@@ -324,7 +324,7 @@ try{
             }
           }
           if(route==='progress'){
-            await page.click('.wpb-progress .wpb-premium-tabs button:first-child');
+            await page.click('.wpb-progress .wpb-premium-tabs button:nth-child(2)'); // B1091: History follows Overview
             await page.waitForSelector('.wpb-consistency-card');
             const progress=await page.evaluate(()=>{
               const main=document.querySelector('.wpb-progress [data-scroll-key="sessions"]');
@@ -396,7 +396,7 @@ try{
               assert.ok(progress.firstSessionY<progress.calendarY,
                 'A logged workout appears before the training calendar on narrow and medium screens');
             }
-            await page.click('.wpb-progress .wpb-premium-tabs button:nth-child(5)');
+            await page.click('.wpb-progress .wpb-premium-tabs button:nth-child(6)'); // B1091: Body is sixth after Overview
             await page.waitForSelector('.wpb-progress-panel');
             const body=await page.evaluate(()=>{
               const panel=document.querySelector('.wpb-progress-panel');
@@ -746,7 +746,7 @@ try{
       await page.evaluateOnNewDocument(data=>localStorage.setItem('wpb:v1',JSON.stringify(data)),seed);
       await page.goto('http://127.0.0.1:8798/',{waitUntil:'networkidle0'});
       await page.waitForSelector('.wpb-tabbar');
-      await page.click('[data-tab="progress"]');
+      await openHistory(page);
       await page.waitForSelector('.wpb-training-calendar');
       const actual=await page.$eval('.wpb-calendar-date[data-workouts]',el=>({
         key:el.getAttribute('data-day'),label:el.getAttribute('aria-label')
@@ -795,7 +795,7 @@ try{
       await page.evaluateOnNewDocument(data=>localStorage.setItem('wpb:v1',JSON.stringify(data)),seed);
       await page.goto('http://127.0.0.1:8798/',{waitUntil:'networkidle0'});
       await page.waitForSelector('.wpb-tabbar');
-      await page.click('[data-tab="progress"]');
+      await openHistory(page);
       await page.waitForSelector('.wpb-training-calendar');
       assert.deepEqual(await page.$$eval('.wpb-calendar-month-stats>div .mono',
         els=>els.map(el=>el.textContent.trim())),['1','2'],

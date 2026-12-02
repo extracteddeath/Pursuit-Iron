@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 76,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1090-rdeafd3b8df9578e6",
-  "uiMilestone": "Build 1090 · One design: feature-map navigation, search and session skips"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1090-r8572e8dc3b64811c",
+  "uiMilestone": "Build 1090 · One design: native screens, feature-map navigation, search and session skips"
 }

@@ -717,7 +717,7 @@ assert.ok(!action.includes('style: {') && !action.includes('C.accent'),
   'Shared UiAction may not inject presentation overrides at render time');
 for(const str of ['className: "wpb-profile-share-card"','className: "wpb-custom-cycle"',
   'wpb-ui-control','wpb-ui-field wpb-profile-card-field','wpb-ui-stack wpb-custom-cycle-list',
-  'className: "wpb-profile-card-actions"'])
+  'className: "wpb-profile-person-copy"'])
   assert.ok(app.includes(str),'Migrated screen must continue to use shared primitive: '+str);
 // Cohesion 16: creation controls may not reinject static geometry or theme paint.
 const wizardOption=app.slice(app.indexOf('function OptionCard('),app.indexOf('/* ============================== WIZARD'));
@@ -775,7 +775,7 @@ assert.ok(!plan.includes('style: { fontSize: 26, fontWeight: 740, color: C.text'
   'Plan title static typography must not return to inline styles');
 assert.equal((plan.match(/wpb-plan-open-program/g)||[]).length,1,
   'One full-program action belongs at the top of Plan, not a duplicate footer');
-assert.ok(plan.includes('className: "wpb-plan-context-heading"') &&
+assert.ok(plan.includes('className: "wpb-plan-program-row"') &&
   plan.indexOf('wpb-plan-open-program')<plan.indexOf('wpb-plan-week-picker'),
   'Full-program action stays alongside selected program context');
 assert.ok(css.includes('.wpb-plan-week-picker{\n  position:sticky;top:0;z-index:3;isolation:isolate;\n  margin:0;'),
@@ -824,11 +824,11 @@ assert.equal((b956Workout.match(/className: "wpb-s956-/g)||[]).length,56,"Workou
 const b957NewOwners=["wpb-s957-letterspacing-0-3","wpb-s957-padding-0-2px","wpb-s957-gap-2","wpb-s957-gap-16","wpb-s957-padding-3-5px-0","wpb-s957-height-100","wpb-s957-padding-14px-16px-6px","wpb-s957-margintop-4","wpb-s957-lineheight-1-5","wpb-s957-texttransform-capitalize"];
 assert.equal(b957NewOwners.length,10);
 for(const cls of b957NewOwners)assert.ok(css.includes("."+cls+","),"Missing B957 CSS owner "+cls);
-assert.equal((app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,17,"Home shared owner adoption (15 existing + 2 new cycle utilities)");
+assert.equal((app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,11,"Home shared owner adoption (B1091: the cycle card and its six utilities moved to Plan)");
 const b1012Home=app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0];
-assert.ok(b1012Home.includes('className: "pi-t-strong wpb-s956-flex-1') &&
- b1012Home.includes('className: "pi-t-muted wpb-s956-overflow-hidden'),
- 'Two additional Home utilities intentionally raise source adoption from 15 to 17');
+// B1091: those two utilities belonged to the Auto Coach card, which now lives on Plan as its cycle card.
+assert.ok(!b1012Home.includes('pi-t-muted wpb-s956-overflow-hidden') && app.includes('className: "pressable wpb-plan-block-head"'),
+ 'The cycle card left Today for Plan with its utilities');
 assert.equal((app.split("function SettingsView(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,14,"SettingsView shared owner regression (B1031: program import moved to Plan)");
 assert.equal((app.split("function ProgressDetail(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,10,"ProgressDetail shared owner regression");
 assert.equal((app.split("function StrengthSnapshotCard(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,9,"StrengthSnapshotCard shared owner regression");
@@ -845,7 +845,8 @@ assert.equal((app.split("function ChangelogSheet(")[1].split(String.fromCharCode
 // B1031: MilestonesCard removed — Progress no longer repeats Profile's achievements.
 const b958Names=["PlanView","NextWorkoutView","Home","SettingsView","ProgressDetail","CompareView","StrengthComparisonCard","RecoveryTrendCard","MuscleRecoveryCard","ProfileMiniForm","ConvertProgramToCycleSheet","VolumeCard","AddSheet","SwapSheet"];
 // B1030: PlanView dropped the phase archive and Up next card (11 → 9 utilities).
-const b958Counts=[9,6,2,2,1,1,8,7,3,4,5,3,9,13];
+// B1091: PlanView 9 -> 4: the native session cards own their layout in CSS rather than s95x utilities.
+const b958Counts=[4,6,2,2,1,1,8,7,3,4,5,3,9,13];
 for(let i=0;i<b958Names.length;i++){
   const name=b958Names[i], source=name==="VolumeCard"?programVolume:app;
   const actual=name==="VolumeCard"?"ProgramVolumeCard":name;

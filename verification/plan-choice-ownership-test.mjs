@@ -17,7 +17,8 @@ for(const selector of [
 ]) assert.equal(css.split('\n'+selector).length-1,1,'one presentation rule: '+selector);
 assert.ok(plan.includes('kind: "summary"'), 'Plan weeks reuse the shared labelled choice');
 const blockNav=app.slice(app.indexOf('function CycleBlockNav('), app.indexOf('function CycleBlockPreview('));
-assert.ok(blockNav.includes('kind: "summary"')&&!blockNav.includes('style: {'), 'cycle navigation reuses the same choice');
+// B1091: the cycle card's block segments are pressed-state buttons (the native design), CSS-owned.
+assert.ok(blockNav.includes('"aria-pressed": selectedId === b.id')&&!blockNav.includes('style: {'), 'cycle navigation is a pressed-state choice without inline paint');
 assert.ok(!app.includes('function WeekPill('), 'no private competing week renderer');
 console.log('PASS selector ownership: shared labelled choice, one-scroll Plan and week navigation semantics.');
 

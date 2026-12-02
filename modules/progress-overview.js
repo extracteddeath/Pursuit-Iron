@@ -6,7 +6,7 @@ import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo } from 'react';
 import { ChevronRight, Activity, Trophy } from 'lucide-react';
 import { weeklyRecap, PART_LABEL } from './engine-api.js';
-import { UiCard, UiListItem } from './ui-primitives.js';
+import { UiCard, UiListItem, UiAction } from './ui-primitives.js';
 
 const DAY_MS = 86400000;
 const fmtVolume = v => v >= 100000 ? `${Math.round(v / 1000)}k` : v >= 10000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toLocaleString();
@@ -68,26 +68,26 @@ export function ProgressOverview({ history = [], unit = 'kg', trends = [], activ
         _jsxs(UiCard, { className: 'wpb-overview-recap', 'aria-label': 'Last 7 days', children: [
             _jsx('p', { className: 'wpb-overview-kicker', children: `Last 7 days · ${shortDate(start)}–${shortDate(end)}` }),
             _jsx('h2', { className: 'wpb-overview-headline', children: headline }),
-            _jsxs('dl', { className: 'wpb-overview-tiles', children: [
+            _jsxs('dl', { className: 'wpb-overview-stats', children: [
                 _jsxs('div', { children: [_jsx('dt', { children: `${unit} volume` }), _jsx('dd', { className: 'mono', children: fmtVolume(recap.vol || 0) })] }),
                 _jsxs('div', { children: [_jsx('dt', { children: 'working sets' }), _jsx('dd', { className: 'mono', children: recap.sets || 0 })] }),
                 _jsxs('div', { children: [_jsx('dt', { children: 'hours trained' }), _jsx('dd', { className: 'mono', children: fmtHours(recap.minutes || 0) })] })
             ] })
         ] }),
-        activity28.length > 0 && _jsxs(UiCard, { className: 'wpb-overview-card', 'aria-label': 'Consistency, last 4 weeks', children: [
-            _jsxs('div', { className: 'wpb-overview-card-head', children: [_jsx('h3', { children: 'Consistency · last 4 weeks' }), _jsx('span', { children: streak ? `${streak}-week streak` : `${trainedDays} days` })] }),
+        activity28.length > 0 && _jsxs(UiCard, { className: 'wpb-overview-block', 'aria-label': 'Consistency, last 4 weeks', children: [
+            _jsxs('div', { className: 'wpb-overview-head', children: [_jsx('h3', { children: 'Consistency · last 4 weeks' }), _jsx('span', { children: streak ? `${streak}-week streak` : `${trainedDays} days` })] }),
             _jsx('ol', { className: 'wpb-overview-heat', 'aria-label': `${trainedDays} training days in the last 28`, children: activity28.map((d, i) =>
                 _jsx('li', { 'data-on': d.on ? 'true' : 'false', 'data-today': i === activity28.length - 1 ? 'true' : 'false', title: d.label, 'aria-label': `${d.label}: ${d.on ? 'trained' : 'rest'}` }, i)) })
         ] }),
-        lift && _jsxs('button', { type: 'button', className: 'pressable wpb-ui-card wpb-overview-card wpb-overview-lift', onClick: () => onOpenTab?.('progress'), 'aria-label': `${lift.name}, estimated 1RM ${round(lift.value)} ${lift.unit}. Open lifts`, children: [
-            _jsxs('span', { className: 'wpb-overview-card-head', children: [_jsx('span', { className: 'wpb-overview-lift-name', children: `${lift.name} · est. 1RM` }), _jsx('span', { className: 'wpb-overview-link', children: 'All lifts' })] }),
+        lift && _jsxs('button', { type: 'button', className: 'pressable wpb-overview-lift', onClick: () => onOpenTab?.('progress'), 'aria-label': `${lift.name}, estimated 1RM ${round(lift.value)} ${lift.unit}. Open lifts`, children: [
+            _jsxs('span', { className: 'wpb-overview-head', children: [_jsx('span', { className: 'wpb-overview-lift-name', children: `${lift.name} · est. 1RM` }), _jsx('span', { className: 'wpb-overview-link', children: 'All lifts' })] }),
             _jsxs('span', { className: 'wpb-overview-lift-value', children: [_jsx('b', { className: 'mono', children: round(lift.value) }), ` ${lift.unit}`,
                 Math.abs(lift.delta) >= 0.5 && _jsx('span', { className: 'wpb-overview-delta', 'data-up': lift.delta > 0 ? 'true' : 'false', children: ` · ${lift.delta > 0 ? '+' : '−'}${round(Math.abs(lift.delta))} ${lift.unit} in ${lift.weeks} ${lift.weeks === 1 ? 'week' : 'weeks'}` })] }),
             _jsx(Sparkline, { pts: lift.pts })
         ] }),
         records.length > 0 && _jsxs('section', { className: 'wpb-overview-records', 'aria-label': 'Recent records', children: [
             _jsxs('div', { className: 'wpb-overview-section-head', children: [_jsx('h3', { children: 'Recent records' }),
-                _jsx('button', { type: 'button', className: 'pressable wpb-overview-link', onClick: () => onOpenTab?.('progress'), children: 'See all' })] }),
+                _jsx(UiAction, { variant: 'text', className: 'wpb-overview-link', onClick: () => onOpenTab?.('progress'), children: 'See all' })] }),
             _jsx(UiCard, { className: 'wpb-overview-list', children: records.map(r => _jsx(UiListItem, { key: `${r.id}:${r.date}`,
                 leading: _jsx('span', { className: 'wpb-overview-pr', 'aria-hidden': true, children: 'PR' }),
                 headline: r.name,

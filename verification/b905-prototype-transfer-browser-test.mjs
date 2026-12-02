@@ -22,7 +22,7 @@ try{
   await page.goto(`http://127.0.0.1:${server.address().port}`,{waitUntil:'networkidle0'});await page.waitForSelector('.wpb-tabbar');
   const store=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
   const clickText=text=>page.$$eval('button',(buttons,text)=>{const b=buttons.find(n=>n.textContent.trim()===text);if(!b)throw Error('Missing '+text);b.click();},text);
-  const openPlan=async()=>{await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-view');await clickText('Open full program');await page.waitForSelector('.wpb-program');};
+  const openPlan=async()=>{await page.click('[data-tab="plan"]');await page.waitForSelector('.wpb-plan-view');await page.click('.wpb-plan-open-program');await page.waitForSelector('.wpb-program');};
   const before=(await store()).saved[0],beforeHistory=(await store()).history;
   await openPlan();
   const rebuild=async()=>{await page.locator('[aria-label="Program settings"]').click();await page.waitForSelector('[aria-label="Decrease block length"]');await page.locator('[aria-label="Decrease block length"]').click();await page.waitForFunction(()=>document.querySelector('[aria-label="Save program settings"]')?.disabled===false);await page.locator('[aria-label="Save program settings"]').click();await page.waitForSelector('[data-program-review]',{timeout:20000}).catch(async error=>{console.error(await page.evaluate(()=>({text:document.body.innerText.slice(-2200),saved:JSON.parse(localStorage.getItem("wpb:v1")).saved.map(p=>({id:p.id,weeks:p.weeks,configWeeks:p.config?.weeks})),inputs:[...document.querySelectorAll("input")].map(n=>({label:n.getAttribute("aria-label"),value:n.value}))})));throw error;});};

@@ -133,7 +133,7 @@ try {
     {
         const { page, context } = await open(storeFor([program], [], completedHistory(program)), 390);
         await plan(page); const beforeHistory = (await readStore(page)).history;
-        await textButton(page, 'Open full program'); await page.waitForSelector('.wpb-program');
+        await page.click('.wpb-plan-open-program'); await page.waitForSelector('.wpb-program');
         await page.click('button[aria-label="Program settings"]');
         await page.waitForSelector('input[aria-label="Block length in weeks"]');
         await page.click('button[aria-label="Decrease block length"]');
@@ -178,7 +178,7 @@ try {
     {
         const history = completedHistory(program), { page, context } = await open(storeFor([program], [], history));
         await plan(page); const beforeHistory = (await readStore(page)).history;
-        await textButton(page, 'Open full program'); await page.waitForSelector('.wpb-program');
+        await page.click('.wpb-plan-open-program'); await page.waitForSelector('.wpb-program');
         await textButton(page, 'Build next block'); await textButton(page, 'Create next block');
         await page.waitForSelector('[data-generation-busy]'); await done(page);
         await page.waitForFunction(id => JSON.parse(localStorage.getItem('wpb:v1')).saved.some(p => p.id !== id), {}, program.id);
@@ -193,7 +193,7 @@ try {
         const { cycle, blocks } = builtCycle, history = completedHistory(blocks[0]);
         const { page, context } = await open(storeFor(blocks, [cycle], history));
         await plan(page); const beforeHistory = (await readStore(page)).history;
-        await textButton(page, 'Open full program'); await page.waitForSelector('.wpb-program');
+        await page.click('.wpb-plan-open-program'); await page.waitForSelector('.wpb-program');
         await page.click('button[aria-label^="Part of cycle"]'); await page.waitForSelector('.wpb-cycle-detail');
         await page.click('button[aria-label="Cycle options"]');
         await page.waitForSelector('[role="dialog"][aria-label="Cycle options"]');
@@ -239,9 +239,9 @@ try {
         await plan(page); const beforeHistory = (await readStore(page)).history;
         // This imported fixture pins an earlier block. Browse to the cycle's current block
         // instead of editing a completed block through the old Plan route.
-        await page.$$eval('.wpb-plan-block-nav button', buttons => buttons.at(-1).click());
+        await page.$$eval('.wpb-plan-block-nav .wpb-plan-block-choice', buttons => buttons.at(-1).click());
         await page.waitForFunction(() => !document.querySelector('.wpb-plan-preview-notice'));
-        await textButton(page, 'Open full program'); await page.waitForSelector('.wpb-program');
+        await page.click('.wpb-plan-open-program'); await page.waitForSelector('.wpb-program');
         await page.click('button[aria-label^="Part of cycle"]'); await page.waitForSelector('.wpb-cycle-detail');
         await page.click('button[aria-label="Cycle options"]');
         await page.waitForSelector('[role="dialog"][aria-label="Cycle options"]');

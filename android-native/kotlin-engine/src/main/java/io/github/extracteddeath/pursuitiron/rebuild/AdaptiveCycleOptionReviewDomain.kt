@@ -341,3 +341,63 @@ object AdaptiveCycleOptionReviewDomain {
             sourceRepairRequired=needsRepair)
     }
 }
+
+/**
+ * Whole-cycle optimization review, confined to explicitly selected,
+ * entirely unstarted training blocks. Candidate blocks come from the
+ * existing generator, not a second planner. This does not authenticate
+ * historical/prepared/issued week evidence or authorize a native write.
+ */
+object ReviewedWholeCycleOptimizationDomain {
+    fun review(
+        source:CustomTrainingCycle,
+        replacements:List<CustomTrainingBlock>,
+        setup:AthleteSetupReview,
+        catalog:List<CatalogMovement>,
+        inputs:CustomCoachAuditInputs,
+        permissions:CustomCycleCoachPermissions,
+        lastProtectedAbsoluteWeek:Int
+    ):CustomTrainingCycle? {
+        if(source.revision !in 1..9_007_199_254_740_990L ||
+            lastProtectedAbsoluteWeek !in 0..104 ||
+            replacements.isEmpty() || replacements.size>source.blocks.size ||
+            replacements.map{it.blockId}.distinct().size!=replacements.size)return null
+        val selected=replacements.associateBy{it.blockId}
+        if(selected.keys.any{id->source.blocks.none{it.blockId==id}})return null
+        val originalAudit=CustomCycleCoachAuditDomain.review(source,setup,catalog,inputs)
+        if(originalAudit.status!=CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW)return null
+        var firstWeek=1
+        for(old in source.blocks) {
+            val next=selected[old.blockId]
+            if(next!=null) {
+                if(firstWeek<=lastProtectedAbsoluteWeek ||
+                    old.purpose!=CustomBlockPurpose.TRAINING ||
+                    next.copy(days=old.days)!=old ||
+                    old.days.map{it.weekday to it.purpose}!=next.days.map{it.weekday to it.purpose} ||
+                    source.weekOverrides[old.blockId].orEmpty().isNotEmpty())return null
+                for(day in old.days) {
+                    val updated=next.days.singleOrNull{it.weekday==day.weekday} ?:return null
+                    for(slot in day.slots) {
+                        val protected=slot.pinned || slot.attachmentId!=null ||
+                            slot.machineInstanceId!=null || slot.progressionMethod!=null ||
+                            slot.supersetGroup!=null || slot.coachNote.isNotBlank() ||
+                            slot.sets.any{it.amplifier!=null || it.exactRepTarget!=null ||
+                                it.percentageIntent!=null}
+                        if(protected && updated.slots.singleOrNull{it.slotId==slot.slotId}!=slot)
+                            return null
+                    }
+                }
+            }
+            firstWeek+=old.weeks
+        }
+        val candidate=source.copy(revision=source.revision+1,
+            blocks=Collections.unmodifiableList(source.blocks.map{selected[it.blockId] ?:it}))
+        val available=CustomExerciseAuthoringDomain.picker(setup,catalog).map{it.availability}
+        val transition=CustomCycleTransitionDomain.review(source,candidate,available,
+            CustomCycleEditOrigin.COACH_SUGGESTION,permissions)
+        if(transition.status!=CustomCycleTransitionStatus.READY_FOR_ATHLETE_REVIEW)return null
+        val audit=CustomCycleCoachAuditDomain.review(candidate,setup,catalog,inputs)
+        return candidate.takeIf{audit.status==CustomCoachAuditStatus.READY_FOR_ATHLETE_REVIEW &&
+            audit.issues.isEmpty()}
+    }
+}

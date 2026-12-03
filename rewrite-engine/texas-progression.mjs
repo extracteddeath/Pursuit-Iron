@@ -1,6 +1,7 @@
+import {reviewSharedBasisRecovery} from './shared-basis-recovery.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {validPercentagePrescription} from './percentage-prescription.mjs';
-import {restoreWorkout} from './session-runtime.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPercentageLoading,estimateStrengthNumerator} from './strength-loading.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 const types=['tx_volume','tx_recovery','tx_intensity'];
@@ -47,6 +48,7 @@ export function reviewTexasGroup({workspace,plan,request}){
         return fail('UNISSUED_TEXAS_TRIO_REQUIRED');
     const previousWeeks=planWeekHistory(plan).filter(w=>w.absoluteWeek<target[0].week.absoluteWeek);
     const prior=[...new Set(previousWeeks.map(w=>w.blockId))].reverse().find(id=>texasSlots(plan,id,ids[0].exerciseId).length);
+    const recovering=request.action==='recover';
     let load,evidence;
     if(request.action==='initialize'){
         if(prior)return fail('TEXAS_PREDECESSOR_REVIEW_REQUIRED');
@@ -85,11 +87,24 @@ export function reviewTexasGroup({workspace,plan,request}){
                 const t=original.targets[j],a=z.actual;
                 return z.position!==j+1||z.status!=='performed'||z.target.owner!=='prescription'||
                     !['load','reps','rir','unit','permille','amrap'].every(k=>z.issuedTarget[k]===t[k])||
-                    a.load!==t.load||a.unit!==t.unit||!int(a.reps,t.reps,100)||!int(a.rir,0,10)||
+                    a.load!==t.load||a.unit!==t.unit||!int(a.reps,recovering?1:t.reps,100)||!int(a.rir,0,10)||
                     a.pain||a.interrupted||a.nonComparable||a.techniqueBreakdown;
             }))return fail('TEXAS_COMPLETE_COMPARABLE_WORK_REQUIRED',types[i]);
+            if(recovering){
+                    const receiptId=JSON.stringify([snap.workoutId,ids[i].slotId]);
+                    const receipt=workoutReceipts(r.state).receipts?.find(a=>a.receiptId===receiptId);
+                    const stored=(workspace.coachingReceipts??[]).filter(a=>a.receiptId===receiptId);
+                    if(!receipt||stored.length!==1||!eq(receipt,stored[0]))return fail('SHARED_RECOVERY_EXACT_RECEIPT_REQUIRED');
+                }
             completed.push({type:types[i],workoutId:snap.workoutId,work,protocol:x.protocol,basis});
         }
+        if(recovering){
+            const reviewed=reviewSharedBasisRecovery({completed,targetProtocols:target.map(x=>x.protocol),
+                inventory:request.inventory,load:request.load});
+            if(reviewed.status!=='shared_recovery_review')return fail('SHARED_RECOVERY_UNRESOLVED',reviewed);
+            load=loadHundredths(reviewed.nextLoad);
+            evidence={...reviewed,predecessorBlockId:prior,workoutIds:completed.map(c=>c.workoutId)};
+        }else{
         const base=loadHundredths(priorBasis.load),step=loadHundredths(request.increment);
         if(!step||step>(request.unit==='lb'?1000:500)||step*1000>base*15)return fail('TEXAS_BOUNDED_INCREMENT_REQUIRED');
         let increased=false,supported=true;
@@ -109,6 +124,7 @@ export function reviewTexasGroup({workspace,plan,request}){
         evidence={reason:load>base?'TEXAS_EARNED_SHARED_INCREMENT':'TEXAS_HOLD_EFFORT_CAPACITY_OR_STOCK',
             predecessorBlockId:prior,previousLoad:base/100,workouts:completed.map(c=>({dayType:c.type,workoutId:c.workoutId,
                 completedSets:c.work.length,minimumReserve:Math.min(...c.work.map(r=>r.actual.rir))}))};
+    }
     }
     const bases=ids.map(identity=>({approved:true,planId:plan.id,blockId:request.blockId,kind:'working_weight',
         identity:structuredClone(identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit,sharedGroup:'texas-v1'}));

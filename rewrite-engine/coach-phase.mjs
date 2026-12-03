@@ -48,6 +48,10 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
     if(productiveWeeks<strategy.weeksByPhase[exit.phase])
         return refuse('MINIMUM_PHASE_DURATION_NOT_MET');
     const assessment=assessContinuousCoaching({plan,receipts,asOf});
+    // Chronology belongs to the shared assessment. Retain the public
+    // phase-specific refusal code while exposing the common evidence cause.
+    if(assessment.reason==='PRODUCTIVE_RECEIPT_CHRONOLOGY_CONFLICT')
+        return refuse('PHASE_RECEIPT_CHRONOLOGY_CONFLICT',assessment);
     // A one-week peak must not borrow its preceding strength block's
     // observations as same-phase readiness. Explicit athlete review is
     // required until a dedicated peak-exit performance policy exists.
@@ -57,10 +61,6 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
             e.hardMisses!==0))return refuse('PHASE_TRANSITION_EVIDENCE_REQUIRED',assessment);
     const lastTwo=history.slice(-2);
     if(!comparableRoster(lastTwo[0],lastTwo[1]))return refuse('PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
-    const older=receipts.filter(r=>r.planId===plan.id&&r.weekId===lastTwo[0].id);
-    const newer=receipts.filter(r=>r.planId===plan.id&&r.weekId===lastTwo[1].id);
-    if(Math.max(...older.map(r=>r.completedAt))>=Math.min(...newer.map(r=>r.completedAt)))
-        return refuse('PHASE_RECEIPT_CHRONOLOGY_CONFLICT');
     const nextPhase=sequence[(sequence.indexOf(exit.phase)+1)%sequence.length];
     const requiredAnchors=anchors(exit);
     if(['strength_accumulation','intensification','peak'].includes(nextPhase)&&

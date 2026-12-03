@@ -91,5 +91,14 @@ test('coach phase choice refuses premature, stale, interrupted, unapproved or de
     const miss=structuredClone(w.coachingReceipts);miss.at(-1).sets[0].reps=1;miss.at(-1).sets[0].rir=0;
     assert.equal(review(p,miss).reason,'PHASE_TRANSITION_EVIDENCE_REQUIRED');
     const chronology=structuredClone(w.coachingReceipts);chronology.at(-1).completedAt=1100;
-    assert.equal(review(p,chronology).reason,'PHASE_RECEIPT_CHRONOLOGY_CONFLICT');
+    const refused=review(p,chronology);
+    assert.equal(refused.reason,'PHASE_RECEIPT_CHRONOLOGY_CONFLICT');
+    assert.equal(refused.detail.reason,'PRODUCTIVE_RECEIPT_CHRONOLOGY_CONFLICT');
+    assert.deepEqual(refused.detail.recommendations,[]);
+    const workspace=structuredClone(w);workspace.coachingReceipts=chronology;
+    const operation=await reviewPlanOperation(workspace,nextRequest(workspace));
+    assert.equal(operation.status,'operation_unresolved');
+    assert.equal(operation.reason,'COACH_PHASE_UNRESOLVED');
+    assert.equal(operation.detail.reason,'PHASE_RECEIPT_CHRONOLOGY_CONFLICT');
+    assert.equal(operation.proposal,null);
 });

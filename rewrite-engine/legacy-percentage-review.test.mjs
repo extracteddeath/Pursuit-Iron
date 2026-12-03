@@ -6,7 +6,7 @@ import {captureLegacyProgram} from './legacy-capture.mjs';
 import {reviewLegacyPercentageMigration} from './legacy-percentage-review.mjs';
 import {percentagePlanFor,parseRIRNum} from '../modules/training-domain/prescriptions.js';
 import {shellDayForWeek,markUserPrescriptionOverride} from '../modules/next-engine/shell-projection.js';
-import {fingerprint} from './plan-operations.mjs';
+import {fingerprint,reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining} from './scheduled-workout.mjs';
@@ -597,6 +597,85 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 ceiling:reviewed.evidence.supportedTrainingMax,reason:reviewed.evidence.reason});
         }
         console.log('LEGACY_531_NATIVE_ADVANCEMENT',JSON.stringify(renewalReviews));
+        // The second-wave roster is a test-only append, but basis
+        // registration must use the real reviewed plan-operation path.
+        const priorWeeks=structuredClone(native.plans[0].weeks),priorReceipts=structuredClone(native.coachingReceipts);
+        native={...native,plans:[nextWave]};
+        for(const lift of preview.proposal.lifts){
+            const active=native.plans[0];
+            const trainingMax={action:'advance',blockId:nextBlock,predecessorBlockId:adjusted.nextBlockId,
+                identity:lift.identity,revision:'second-native-basis',asOf:Date.parse('2027-02-01T15:00:00Z'),
+                unit:lift.unit,increment:5};
+            const reviewed=await reviewPlanOperation(native,{operation:'configure_training_max',
+                expectedWorkspaceRevision:native.revision,sourcePlanId:active.id,expectedPlanRevision:active.revision,
+                targetPolicyVersion:active.policyVersion,trainingMax});
+            assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+            const refused=await applyPlanOperation(native,reviewed,{accepted:true,fingerprint:'invalid'});
+            assert.notEqual(refused.status,'operation_applied_for_persistence');
+            const applied=await applyPlanOperation(native,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint});
+            assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+            native=applied.workspace;
+        }
+        assert.deepEqual(native.plans[0].weeks.slice(0,4),priorWeeks);
+        assert.deepEqual(native.coachingReceipts,priorReceipts);
+        const secondWeekly=[],secondMain=[],secondWarmups=[];
+        for(let i=0;i<nativeCount;i++){
+            const date=addCalendarDays('2027-02-02',Math.floor(i/4)*7+[0,1,3,5][i%4]);
+            const active=native.plans[0],next=calendarToday(active,date).next;
+            const week=active.weeks.find(w=>w.id===next.weekId),session=week.sessions.find(d=>d.dayId===next.dayId);
+            const equipment=session.exercises.map(e=>{
+                const lift=preview.proposal.lifts.find(l=>l.identity.slotId===e.slotId);
+                const ref=plan.weeks.at(-1).sessions.flatMap(s=>s.exercises)
+                    .find(e=>e.slotId===lift?.sourceSlotId)?.prescription.legacyPercentageReference?.reference;
+                return lift?{slotId:e.slotId,gymId:lift.identity.gymId,equipmentInstanceId:lift.identity.equipmentInstanceId,
+                    attachmentId:lift.identity.attachmentId,inventory:ref.inventory}:
+                    {slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,attachmentId:'none',
+                    inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:40};
+            });
+            const workoutId='second-native-'+i;
+            const started=await startScheduledWorkout(native,{expectedWorkspaceRevision:native.revision,
+                expectedPlanRevision:active.revision,planId:active.id,sessionId:next.id,workoutId,today:date,
+                issuedAt:Date.parse(date+'T15:00:00Z'),equipment});
+            assert.equal(started.status,'training_ready',JSON.stringify({i,reason:started.reason,detail:started.detail}));
+            native=started.workspace;
+            for(const e of native.activeWorkout.issuance.exercises.filter(e=>e.percentageProtocol)){
+                const review=renewalReviews.find(r=>r.slot===e.identity.slotId);
+                assert.equal(e.percentageBasis.load,review.next);
+                assert.equal(e.percentageBasis.blockId,nextBlock);
+                assert.equal(e.percentageProtocol.week,week.weekInBlock);
+                secondMain.push({week:week.weekInBlock,slot:e.identity.slotId,
+                    top:Math.max(...e.targets.filter(t=>t.kind==='working').map(t=>t.load))});
+            }
+            const apply=(type,extra={})=>{
+                const live=native.activeWorkout,event={id:'second-event-'+(live.revision+1),workoutId:live.workoutId,
+                    expectedRevision:live.revision,type,at:Math.max(live.lastEventAt+35000,live.timer?.deadline??0),...extra};
+                const result=applyScheduledWorkoutEvent(native,{expectedWorkspaceRevision:native.revision,today:date,event});
+                assert.equal(result.status,'training_ready',JSON.stringify({i,reason:result.reason,detail:result.detail}));
+                native=result.workspace;
+            };
+            for(const row of [...native.activeWorkout.rows])apply('complete',{rowId:row.id,actual:{
+                load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:row.issuedTarget.unit}});
+            apply('finish');
+            const working=native.coachingReceipts.filter(r=>r.workoutId===workoutId).reduce((n,r)=>n+r.sets.length,0);
+            assert.equal(working,session.exercises.reduce((n,e)=>n+e.sets,0));
+            secondWeekly[week.weekInBlock-1]=(secondWeekly[week.weekInBlock-1]??0)+working;
+            secondWarmups[week.weekInBlock-1]=(secondWarmups[week.weekInBlock-1]??0)+
+                native.warmupReceipts.filter(r=>r.workoutId===workoutId).length;
+        }
+        assert.deepEqual(secondWeekly,nativeWeekly);
+        assert.deepEqual(native.plans[0].weeks.slice(0,4),priorWeeks);
+        assert.deepEqual(native.coachingReceipts.slice(0,priorReceipts.length),priorReceipts);
+        assert.equal(native.finishedWorkouts.length,nativeCount*2);
+        assert.ok(native.plans[0].weeks.every(w=>w.status==='completed'));
+        for(const previous of nativeMain){
+            const next=secondMain.find(x=>x.slot===previous.slot&&x.week===previous.week);
+            assert.ok(next.top>=previous.top);
+            if(previous.slot!==earnedSlot)assert.equal(next.top,previous.top);
+        }
+        assert.ok(secondMain.some(x=>x.slot===earnedSlot&&x.top>nativeMain.find(y=>y.slot===x.slot&&y.week===x.week).top));
+        console.log('LEGACY_531_SECOND_WAVE_RUNTIME',JSON.stringify({workouts:native.finishedWorkouts.length,
+            weekly:secondWeekly,warmups:secondWarmups,main:secondMain,productionWrite:false}));
+
         console.log('LEGACY_531_NATIVE_RUNTIME',JSON.stringify({workouts:nativeCount,weekly:nativeWeekly,warmups:nativeWarmups,
             main:nativeMain,productionWrite:false}));
         console.log('LEGACY_531_WEEK_CONSTRUCTION',JSON.stringify(constructed.proposal.weeks.map(w=>({

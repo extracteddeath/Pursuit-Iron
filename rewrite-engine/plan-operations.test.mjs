@@ -150,7 +150,10 @@ test('constructive constraints never drop protected work to satisfy incompatible
     const r=await reviewPlanOperation(w,edit(w,{retentionMode:'constructive',construction:c}));
     assert.equal(r.reason,'CONSTRUCTION_UNRESOLVED');
     assert.equal(r.detail.reason,'RETENTION_CONSTRAINT_REFUSED');
-    assert.equal(r.detail.detail.retained.reason,'SOURCE_DOSE_EXCEEDS_CAP');
+    assert.equal(r.detail.detail.retained.reason,'RETAINED_SET_BOUND_CONFLICT');
+    c.input.phases[0].visits[0].maximumSets=3;
+    const dose=await reviewPlanOperation(w,edit(w,{retentionMode:'constructive',construction:c}));
+    assert.equal(dose.detail.detail.retained.reason,'SOURCE_DOSE_EXCEEDS_CAP');
     const blocked=construction();blocked.input.excludedExerciseIds=['overhead_cable_triceps'];
     const bad=await reviewPlanOperation(w,edit(w,{retentionMode:'constructive',construction:blocked}));
     assert.equal(bad.reason,'CONSTRUCTION_UNRESOLVED');

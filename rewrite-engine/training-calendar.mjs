@@ -105,7 +105,8 @@ export function calendarToday(plan,today){
         next:next?structuredClone(next):null,
         due:strict?outstanding.filter(e=>e.date===today).map(e=>structuredClone(e)):[],
         missed:missed.map(e=>structuredClone(e)),
-        issueEligible:!!next&&next.status==='planned'&&(strict?next.date===today:gap===null||gap>=0)};
+        issueEligible:!!next&&next.status==='planned'&&(!next.recoveredSkips?.length||today>=next.recoveredSkips.at(-1).reopenedOn)&&
+            (strict?next.date===today:gap===null||gap>=0)};
 }
 export function changeCalendar(plan,request){
     if(!validateCalendar(plan)||!plan.calendar||dayNumber(request?.today)===null)
@@ -156,7 +157,7 @@ export function restoreSkippedSession(plan,request){
     const i=entries.findIndex(e=>e.id===request.sessionId),e=entries[i];
     if(!e||e.status!=='skipped'||e.workoutId!==undefined||request.today<e.resolvedOn||
         !plan.weeks.some(w=>w.id===e.weekId)||entries.some(x=>x.status==='issued')||
-        entries.slice(0,i).some(x=>x.status==='planned')||
+        entries.slice(0,i).some(x=>x.status==='planned'||(x.status==='completed'&&(x.completedOn??x.date)>request.today))||
         entries.slice(i+1).some(x=>x.status==='completed'||x.status==='issued'))
         return fail('SKIP_RESTORE_REQUIRES_UNPERFORMED_TAIL');
     if((e.recoveredSkips??[]).length>=32)return fail('SKIP_RESTORE_HISTORY_LIMIT');

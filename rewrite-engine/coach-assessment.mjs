@@ -47,8 +47,12 @@ function inspectWeek(plan,week,receipts){
             }
             if(s.pain===true||s.rir===null||ex.prescription.owner==='manual'||
                 ex.prescription.percentageProtocol||ex.prescription.progressionMethod==='wave')continue;
+            const scheme=ex.prescription.strengthScheme;
+            if(scheme&&JSON.stringify(scheme)!==JSON.stringify(r.strengthScheme))continue;
+            const prescribed=scheme?scheme.rows[s.position-1]:ex.prescription;
+            if(!prescribed)continue;
             comparable++;
-            if(s.reps<ex.prescription.reps[0]&&s.rir<=ex.prescription.rir&&
+            if(s.reps<prescribed.reps[0]&&s.rir<=prescribed.rir&&
                 !acceptedBelowRange(s,{...ex.prescription,method:ex.prescription.progressionMethod,phase:week.phase})){
                 hardMisses++;slotMisses++;
             }

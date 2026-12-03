@@ -22,7 +22,7 @@ function canonical(v){
     throw new TypeError('UNSUPPORTED_CANONICAL_VALUE');
 }
 const same=(a,b)=>canonical(a)===canonical(b);
-async function fingerprint(v){
+export async function fingerprint(v){
     const bytes=new TextEncoder().encode(canonical(v));
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');

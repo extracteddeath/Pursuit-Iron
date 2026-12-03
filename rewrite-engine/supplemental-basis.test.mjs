@@ -50,7 +50,7 @@ function finish(w,i,mode){
     }
     for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,unit:'lb',
         reps:row.target.reps+(i<6&&(mode==='strong'||mode==='fatigue'||mode==='miss')?i%2===0?4:2:0)
-            -(mode==='miss'&&i===5?3:0),
+            -(mode==='miss'&&i===7?1:0),
         rir:mode==='fatigue'&&i===5?0:row.target.rir}});
     apply('finish');return w;
 }

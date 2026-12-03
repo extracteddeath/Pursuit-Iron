@@ -375,6 +375,9 @@ test('bounded coach reduction can remove multiple sets from eligible work withou
         assert.deepEqual(week.sessions[0].exercises.map(e=>[e.slotId,e.sets]).sort(),
             [['upper:db_curl',12],['upper:overhead_cable_triceps',9]]);
         assert.ok(week.audit.days.every(d=>d.seconds<=3600));
+        assert.deepEqual(week.sessions[0].exercises.find(e=>e.slotId==='upper:db_curl'),
+            exit.sessions[0].exercises.find(e=>e.slotId==='upper:db_curl'));
+        assert.deepEqual(week.protectedSlotIds,['upper:db_curl']);
     }
     assert.deepEqual(operation.proposal.plan.weeks.slice(0,2),plan.weeks);
     const applied=await accept(w,operation);

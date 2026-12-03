@@ -1,4 +1,4 @@
-import {prepareRetainedWeek} from './constructive-retention.mjs';
+import {prepareRetainedWeek,isOwned} from './constructive-retention.mjs';
 import {constructWeek} from './construct-week.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
@@ -105,6 +105,7 @@ export function constructCycle(input){
             }
             const historical=input.lockedWeeks?.[where.absoluteWeek-1];
             const source=input.retentionWeeks?.[where.absoluteWeek-1];
+            const protectedBaseline=input.retainProtectedPredecessor===true?input.predecessorWeek:null;
             if(historical){
                 if(historical.blockId!==block.id||historical.phase!==block.phase||historical.weekInBlock!==index+1||
                     JSON.stringify(historical.sessions.map(s=>[s.dayId,s.intent??null]))!==thisOrder)
@@ -131,6 +132,28 @@ export function constructCycle(input){
                 if(retained.status!=='retention_ready')
                     return fail('RETENTION_CONSTRAINT_REFUSED',{...where,retained},completed);
                 policy=retained.policy;
+            }
+            if(protectedBaseline&&!source){
+                if(block.phase!==protectedBaseline.phase||
+                    thisOrder!==JSON.stringify(protectedBaseline.sessions.map(s=>[s.dayId,s.intent??null])))
+                    return fail('PROTECTED_ADAPTATION_TOPOLOGY_MISMATCH',where,completed);
+                const ids=new Set(protectedBaseline.protectedSlotIds??[]);
+                for(const s of protectedBaseline.sessions)for(const e of s.exercises)if(isOwned(e))ids.add(e.slotId);
+                if(ids.size){
+                    const exact={...protectedBaseline,protectedSlotIds:[...ids],
+                        sessions:protectedBaseline.sessions.map(s=>({...s,
+                            exercises:s.exercises.filter(e=>ids.has(e.slotId))}))};
+                    // Block-scoped protocols cannot be copied into a new
+                    // block with stale identities. Require dedicated review.
+                    if(exact.sessions.some(s=>s.exercises.some(e=>e.prescription?.percentageProtocol||
+                        e.prescription?.straightCurve||e.prescription?.strengthScheme||e.prescription?.advancedTechnique)))
+                        return fail('PROTECTED_PROTOCOL_RENEWAL_REQUIRES_REVIEW',where,completed);
+                    const retained=prepareRetainedWeek({...policy,equipment:input.equipment,
+                        excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight},
+                        exact,input.catalog,{preserveDose:false});
+                    if(retained.status!=='retention_ready')return fail('PROTECTED_ADAPTATION_RETENTION_REFUSED',{...where,retained},completed);
+                    policy=retained.policy;
+                }
             }
             const requirements=policy.minimumPreviousDoseRatios??[];
             if(!Array.isArray(requirements)||requirements.some(v=>!v||typeof v.id!=='string'||!ratio(v.permille))||

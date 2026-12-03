@@ -238,6 +238,7 @@ export async function reviewPlanOperation(workspace,request){
         }
         delete constructionInput.predecessorWeek;
         delete constructionInput.retentionWeeks;delete constructionInput.lockedWeeks;
+        delete constructionInput.retainProtectedPredecessor;
         if(request.retentionMode!==undefined&&request.retentionMode!=='constructive')return fail('INVALID_RETENTION_MODE');
         const constructive=request.retentionMode==='constructive';
         if(constructive){
@@ -261,6 +262,11 @@ export async function reviewPlanOperation(workspace,request){
                 if(!baseline)return fail('PRODUCTIVE_PREDECESSOR_REQUIRED');
                 constructionInput.predecessorWeek=baseline;
             }else constructionInput.predecessorWeek=exit;
+            // An observed same-phase adaptation must reserve the complete
+            // protected predecessor rows before construction. Never trust a
+            // caller-supplied retention source or bypass final protection.
+            if(adaptation&&first?.phase===constructionInput.predecessorWeek.phase)
+                constructionInput.retainProtectedPredecessor=true;
         }
         const result=request.construction.kind==='automatic'?
             planAutomaticCycle(constructionInput):planCycle(constructionInput);

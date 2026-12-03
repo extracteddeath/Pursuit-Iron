@@ -88,10 +88,46 @@ test('actual multi-block issuance, completion and restoration use runtime-genera
             rir:row.target.rir,unit:'lb'}});
         apply('finish');
     }
-    assert.deepEqual(progression.slice(0,4),[[225,225,225],[225,200,200,200],[225,200],[160,160]]);
-    assert.ok(progression[4][0]>progression[3][0]&&progression[4][0]<=225);
+    assert.deepEqual(progression.slice(0,4),[[225,225,225],[235,210,210,210],[245,220],[175,175]]);
+    assert.ok(progression[4][0]>progression[3][0]&&progression[4][0]<=245);
     assert.equal(w.coachingReceipts.length,5);
     assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));
     console.log('BOUNDARY_LOAD_JOURNEY',JSON.stringify(progression));
+});
+
+test('forward primary-lift phases earn bounded increases from lower rep targets and complete effort evidence',()=>{
+    const request={...req(strength),role:'primary_strength'};
+    const first=reviewBoundaryLoads(request);
+    assert.equal(first.reason,'PHASE_INTENSITY_INCREASE');
+    assert.deepEqual(first.targets.map(t=>t.load),[235,210,210,210]);
+    const heavy=receipt(strength,[235,210,210,210],[5,6,6,6],[2,3,3,3]);
+    const p=reviewBoundaryLoads({...req(peak,[heavy]),role:'primary_strength'});
+    assert.equal(p.reason,'PHASE_INTENSITY_INCREASE');
+    assert.deepEqual(p.targets.map(t=>t.load),[245,220]);
+    const poor=structuredClone(prior);poor.sets[2].rir=0;
+    const held=reviewBoundaryLoads({...req(strength,[poor]),role:'primary_strength'});
+    assert.notEqual(held.reason,'PHASE_INTENSITY_INCREASE');
+    assert.ok(held.targets[0].load<=225);
+    const accessory=reviewBoundaryLoads({...request,role:'hypertrophy_compound'});
+    assert.equal(accessory.targets[0].load,225);
+    const coarse=reviewBoundaryLoads({...request,inventory:{kind:'exact',unit:'lb',loads:[45,200,225,250]}});
+    assert.equal(coarse.reason,'PHASE_INTENSITY_HOLD');
+    assert.equal(coarse.targets[0].load,225);
+});
+test('ordinary primary strength issuance also intensifies instead of silently holding across phases',()=>{
+    const c=context('strength_accumulation',3,[3,5],2);
+    const plan={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
+        weeks:[{id:'p:week:1',absoluteWeek:1,weekInBlock:1,blockId:'s',phase:c.phase,
+            status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
+                slotId:identity.slotId,exerciseId:identity.exerciseId,sets:c.sets,activeSeconds:35,setupSeconds:405,
+                prescription:{role:'primary_strength',reps:c.reps,rir:c.rir,restSeconds:240,progressionMethod:'double'}}]}]}]};
+    plan.calendar=initializeCalendar(plan).calendar;
+    const w={revision:0,plans:[plan],coachingReceipts:[prior]},today='2026-12-01';
+    const started=startScheduledWorkout(w,{expectedWorkspaceRevision:0,expectedPlanRevision:1,planId:'p',
+        sessionId:calendarToday(plan,today).next.id,workoutId:'new-strength',today,issuedAt:2000,
+        equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory}]});
+    assert.equal(started.status,'training_ready',JSON.stringify(started));
+    assert.equal(started.reviews[0].reason,'PHASE_INTENSITY_INCREASE');
+    assert.deepEqual(started.workspace.activeWorkout.rows.map(r=>[r.target.load,r.target.reps]),[[235,3],[235,3],[235,3]]);
 });

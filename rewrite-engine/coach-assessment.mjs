@@ -8,8 +8,9 @@ import {validContinuous} from './continuous-policy.mjs';
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const fail=reason=>({status:'coach_assessment_unresolved',reason,recommendations:[]});
-const result=(state,reason,evidence,recommendations=[])=>({status:'coach_assessment_ready',
-    policyVersion:'coach-response-v1',state,reason,evidence,recommendations,mayAutoApply:false});
+const result=(plan,state,reason,evidence,recommendations=[])=>({status:'coach_assessment_ready',
+    policyVersion:'coach-response-v1',planId:plan.id,planRevision:plan.revision,
+    configuration:structuredClone(plan.continuous),state,reason,evidence,recommendations,mayAutoApply:false});
 const identity=(weekId,dayId,slotId)=>JSON.stringify([weekId,dayId,slotId]);
 function inspectWeek(plan,week,receipts){
     const expected=new Map(),seen=new Set(),signals=[];
@@ -55,25 +56,25 @@ function inspectWeek(plan,week,receipts){
     return {weekId:week.id,planned,performed,comparable,hardMisses,pain,interrupted,signals};
 }
 export function assessContinuousCoaching({plan,receipts,asOf}={}){
-    if(!validContinuous(plan?.continuous)||!key(plan.id)||!Array.isArray(plan.weeks)||
+    if(!validContinuous(plan?.continuous)||!key(plan.id)||!int(plan.revision,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(plan.weeks)||
         !Array.isArray(receipts)||receipts.length>20000||!int(asOf,1,Number.MAX_SAFE_INTEGER))
         return fail('INVALID_COACH_ASSESSMENT_INPUT');
     const recent=plan.weeks.filter(w=>w.status==='completed'&&w.phase!=='recovery').slice(-2);
-    if(recent.length<2)return result('collecting_evidence','TWO_PRODUCTIVE_WEEKS_REQUIRED',[]);
+    if(recent.length<2)return result(plan,'collecting_evidence','TWO_PRODUCTIVE_WEEKS_REQUIRED',[]);
     const evidence=[],ids=new Set();
     for(const w of recent){
         const rows=receipts.filter(r=>r?.planId===plan.id&&r.weekId===w.id);
         if(rows.some(r=>!int(r.completedAt,1,asOf)||ids.has(r.receiptId)))return fail('AMBIGUOUS_OR_FUTURE_RECEIPT');
         for(const r of rows){if(ids.has(r.receiptId))return fail('DUPLICATE_RECEIPT');ids.add(r.receiptId);}
         const inspected=inspectWeek(plan,w,rows);
-        if(!inspected)return result('collecting_evidence','COMPLETE_VERIFIED_WEEK_RECEIPTS_REQUIRED',evidence);
+        if(!inspected)return result(plan,'collecting_evidence','COMPLETE_VERIFIED_WEEK_RECEIPTS_REQUIRED',evidence);
         evidence.push(inspected);
     }
-    if(evidence.some(e=>e.pain>0))return result('athlete_review','PAIN_REPORTED',evidence,
+    if(evidence.some(e=>e.pain>0))return result(plan,'athlete_review','PAIN_REPORTED',evidence,
         [{kind:'review_discomfort',authority:'athlete',reason:'PAIN_REPORTED'}]);
     if(evidence.some(e=>e.interrupted>0||e.performed*100<e.planned*80||
         e.comparable*100<e.performed*80))
-        return result('collecting_evidence','INTERRUPTED_OR_INCOMPLETE_EVIDENCE',evidence);
+        return result(plan,'collecting_evidence','INTERRUPTED_OR_INCOMPLETE_EVIDENCE',evidence);
     // Broad repeated below-range effort is a review trigger, not a diagnosis.
     // A single difficult exercise is insufficient for a whole-block deload.
     const repeated=evidence.every(e=>e.hardMisses*100>=e.comparable*25&&
@@ -85,8 +86,8 @@ export function assessContinuousCoaching({plan,receipts,asOf}={}){
         if(plan.continuous.permissions.volume)
             recommendations.push({kind:'review_volume_reduction',authority:'coach',reason:'REPEATED_BROAD_HARD_MISSES'});
         if(!recommendations.length)recommendations.push({kind:'review_training',authority:'athlete',reason:'COACH_PERMISSION_DISABLED'});
-        return result('recovery_review','REPEATED_BROAD_HARD_MISSES',evidence,recommendations);
+        return result(plan,'recovery_review','REPEATED_BROAD_HARD_MISSES',evidence,recommendations);
     }
-    return result('maintain','NO_BROAD_RECOVERY_SIGNAL',evidence,
+    return result(plan,'maintain','NO_BROAD_RECOVERY_SIGNAL',evidence,
         [{kind:'continue_current_structure',authority:'coach',reason:'NO_BROAD_RECOVERY_SIGNAL'}]);
 }

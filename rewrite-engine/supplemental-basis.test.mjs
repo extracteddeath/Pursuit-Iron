@@ -51,7 +51,7 @@ function finish(w,i,mode){
     for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,unit:'lb',
         reps:row.target.reps+(i<6&&(mode==='strong'||mode==='fatigue'||mode==='miss')?i%2===0?4:2:0)
             -(mode==='miss'&&i===7?1:0),
-        rir:mode==='fatigue'&&i===5?0:row.target.rir}});
+        rir:mode==='fatigue'&&i===5||mode==='hardDeload'&&i===7?0:row.target.rir}});
     apply('finish');return w;
 }
 async function run(mode){
@@ -89,4 +89,22 @@ test('complete linked beginner cycle earns one shared increment only when main a
     const main=first.workspace.activeWorkout.rows.map(r=>r.target.load),fsl=second.workspace.activeWorkout.rows.map(r=>r.target.load);
     assert.deepEqual(main,[165,190,215]);assert.deepEqual(fsl,[165,165,165,165,165]);
     console.log('LINKED_FSL_JOURNEY',JSON.stringify({previous:250,earned:255,held:250,main,fsl}));
+});
+
+test('difficult productive FSL work permits reduced shared next-block basis, not independent increases',async()=>{
+    const tired=await run('fatigue'),clean=await run('normal'),deload=await run('hardDeload');
+    assert.equal((await reviewPlanOperation(clean,op(clean,2,{action:'recover',load:225}))).detail.detail.reason,'SHARED_RECOVERY_HARD_SHORTFALL_REQUIRED');
+    assert.equal((await reviewPlanOperation(deload,op(deload,2,{action:'recover',load:225}))).detail.detail.reason,'SHARED_RECOVERY_FAILED_DELOAD_REPLAN_REQUIRED');
+    const r=await reviewPlanOperation(tired,op(tired,2,{action:'recover',load:225}));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const a=await applyPlanOperation(tired,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));
+    const w=a.workspace;
+    assert.deepEqual(w.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[225,225]);
+    assert.deepEqual(w.plans[0].weeks,tired.plans[0].weeks);assert.deepEqual(w.coachingReceipts,tired.coachingReceipts);
+    const main=issue(w,8);assert.equal(main.status,'training_ready',JSON.stringify(main));
+    const fsl=issue(finish(main.workspace,8,'normal'),9);assert.equal(fsl.status,'training_ready',JSON.stringify(fsl));
+    const next=[main.workspace.activeWorkout.rows.map(r=>r.target.load),fsl.workspace.activeWorkout.rows.map(r=>r.target.load)];
+    assert.deepEqual(next,[[145,165,190],[145,145,145,145,145]]);
+    console.log('FSL_SHARED_RECOVERY',JSON.stringify({previous:250,reduced:225,next}));
 });

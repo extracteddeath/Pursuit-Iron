@@ -11,7 +11,7 @@ const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
 const protocol=blockId=>compilePercentagePrescription({scheme:'nsuns',blockId,week:1,weeks:1,phase:'strength_accumulation'});
 const basis={approved:true,kind:'training_max',load:250,unit:'lb',revision:'b1'};
 const actual=(t,mode)=>({load:t.load,unit:t.unit,reps:t.reps+(t.position===3?
-    (mode==='normal'?0:5):mode==='strong'?1:mode==='miss'&&t.position===9?-1:0),
+    (mode==='normal'?0:5):mode==='strong'?2:mode==='miss'&&t.position===9?-1:0),
     rir:mode==='miss'&&t.position===9?0:t.rir});
 function sample(mode){
     const p=protocol('b1'),r=reviewPercentageLoading({basis,inventory,rows:p.rows});

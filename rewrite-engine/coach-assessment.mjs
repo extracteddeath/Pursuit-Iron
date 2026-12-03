@@ -1,0 +1,90 @@
+// Evidence-backed coaching assessment, separate from earned load/rep
+// progression. Only completed, identity-linked planned work is evaluated.
+// These versioned conservative thresholds are policy defaults, not measured
+// individual recovery limits or medical diagnoses.
+import {validContinuous} from './continuous-policy.mjs';
+
+const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
+const fail=reason=>({status:'coach_assessment_unresolved',reason,recommendations:[]});
+const result=(state,reason,evidence,recommendations=[])=>({status:'coach_assessment_ready',
+    policyVersion:'coach-response-v1',state,reason,evidence,recommendations,mayAutoApply:false});
+const identity=(weekId,dayId,slotId)=>JSON.stringify([weekId,dayId,slotId]);
+function inspectWeek(plan,week,receipts){
+    const expected=new Map(),seen=new Set(),signals=[];
+    for(const session of week.sessions??[])for(const e of session.exercises??[]){
+        const id=identity(week.id,session.dayId,e.slotId),p=e.prescription;
+        if(expected.has(id)||!key(e.exerciseId)||!int(e.sets,1,20)||
+            !Array.isArray(p?.reps)||p.reps.length!==2||!int(p.reps[0],1,100)||
+            !int(p.reps[1],p.reps[0],100)||!int(p.rir,0,10))return null;
+        expected.set(id,e);
+    }
+    if(!expected.size)return null;
+    let performed=0,planned=0,comparable=0,hardMisses=0,pain=0,interrupted=0;
+    for(const r of receipts){
+        const id=identity(r.weekId,r.dayId,r.identity?.slotId),ex=expected.get(id);
+        if(!ex||seen.has(id)||r.planId!==plan.id||r.identity.exerciseId!==ex.exerciseId||
+            !key(r.receiptId)||r.verified!==true||r.completed!==true||
+            !int(r.completedAt,1,Number.MAX_SAFE_INTEGER)||r.plannedWorkingSets!==ex.sets||
+            !Array.isArray(r.sets)||r.sets.length!==ex.sets)return null;
+        seen.add(id);planned+=ex.sets;
+        const positions=new Set();let slotMisses=0;
+        for(const s of r.sets){
+            if(!int(s?.position,1,ex.sets)||positions.has(s.position)||
+                !['performed','skipped'].includes(s.status))return null;
+            positions.add(s.position);
+            if(s.status==='skipped')continue;
+            if(!int(s.reps,1,100)||!(s.rir===null||int(s.rir,0,10)))return null;
+            performed++;
+            if(s.pain===true)pain++;
+            if(s.interrupted===true||s.nonComparable===true||s.techniqueBreakdown===true){
+                interrupted++;continue;
+            }
+            if(s.pain===true||s.rir===null)continue;
+            comparable++;
+            if(s.reps<ex.prescription.reps[0]&&s.rir<=ex.prescription.rir){
+                hardMisses++;slotMisses++;
+            }
+        }
+        if(slotMisses)signals.push({slotId:r.identity.slotId,exerciseId:ex.exerciseId,
+            hardMisses:slotMisses,receiptId:r.receiptId});
+    }
+    if(seen.size!==expected.size)return null;
+    return {weekId:week.id,planned,performed,comparable,hardMisses,pain,interrupted,signals};
+}
+export function assessContinuousCoaching({plan,receipts,asOf}={}){
+    if(!validContinuous(plan?.continuous)||!key(plan.id)||!Array.isArray(plan.weeks)||
+        !Array.isArray(receipts)||receipts.length>20000||!int(asOf,1,Number.MAX_SAFE_INTEGER))
+        return fail('INVALID_COACH_ASSESSMENT_INPUT');
+    const recent=plan.weeks.filter(w=>w.status==='completed'&&w.phase!=='recovery').slice(-2);
+    if(recent.length<2)return result('collecting_evidence','TWO_PRODUCTIVE_WEEKS_REQUIRED',[]);
+    const evidence=[],ids=new Set();
+    for(const w of recent){
+        const rows=receipts.filter(r=>r?.planId===plan.id&&r.weekId===w.id);
+        if(rows.some(r=>!int(r.completedAt,1,asOf)||ids.has(r.receiptId)))return fail('AMBIGUOUS_OR_FUTURE_RECEIPT');
+        for(const r of rows){if(ids.has(r.receiptId))return fail('DUPLICATE_RECEIPT');ids.add(r.receiptId);}
+        const inspected=inspectWeek(plan,w,rows);
+        if(!inspected)return result('collecting_evidence','COMPLETE_VERIFIED_WEEK_RECEIPTS_REQUIRED',evidence);
+        evidence.push(inspected);
+    }
+    if(evidence.some(e=>e.pain>0))return result('athlete_review','PAIN_REPORTED',evidence,
+        [{kind:'review_discomfort',authority:'athlete',reason:'PAIN_REPORTED'}]);
+    if(evidence.some(e=>e.interrupted>0||e.performed*100<e.planned*80||
+        e.comparable*100<e.performed*80))
+        return result('collecting_evidence','INTERRUPTED_OR_INCOMPLETE_EVIDENCE',evidence);
+    // Broad repeated below-range effort is a review trigger, not a diagnosis.
+    // A single difficult exercise is insufficient for a whole-block deload.
+    const repeated=evidence.every(e=>e.hardMisses*100>=e.comparable*25&&
+        new Set(e.signals.map(s=>s.slotId)).size>=2);
+    if(repeated){
+        const recommendations=[];
+        if(plan.continuous.permissions.deload&&plan.continuous.permissions.phase)
+            recommendations.push({kind:'review_recovery_week',authority:'coach',reason:'REPEATED_BROAD_HARD_MISSES'});
+        if(plan.continuous.permissions.volume)
+            recommendations.push({kind:'review_volume_reduction',authority:'coach',reason:'REPEATED_BROAD_HARD_MISSES'});
+        if(!recommendations.length)recommendations.push({kind:'review_training',authority:'athlete',reason:'COACH_PERMISSION_DISABLED'});
+        return result('recovery_review','REPEATED_BROAD_HARD_MISSES',evidence,recommendations);
+    }
+    return result('maintain','NO_BROAD_RECOVERY_SIGNAL',evidence,
+        [{kind:'continue_current_structure',authority:'coach',reason:'NO_BROAD_RECOVERY_SIGNAL'}]);
+}

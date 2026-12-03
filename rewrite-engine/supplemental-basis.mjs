@@ -1,3 +1,4 @@
+import {reviewRecoveredSharedPair,percentageBasisHistory} from './percentage-recalibration.mjs';
 import {reviewSharedBasisRecovery} from './shared-basis-recovery.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {validPercentagePrescription} from './percentage-prescription.mjs';
@@ -64,6 +65,10 @@ export function reviewSupplementalGroup({workspace,plan,request}){
         if(!predecessor||request.predecessorBlockId!==predecessor||previous.at(-1)?.blockId!==predecessor||
             !old||old.flat().some(x=>x.week.status!=='completed')||request.resetLoad!==undefined)
             return fail('COMPLETED_LINKED_BLOCK_REQUIRED');
+        if(ids.some(id=>percentageBasisHistory(plan,predecessor,id).length>1)){
+            if(!recovering)return fail('SHARED_RECALIBRATED_BLOCK_RECOVERY_REQUIRED');
+            return reviewRecoveredSharedPair({workspace,plan,request,old,target,predecessor});
+        }
         const snapshots=workspace.finishedWorkouts??[];
         if(!Array.isArray(snapshots)||snapshots.length>20000||new Set(snapshots.map(w=>w.workoutId)).size!==snapshots.length)
             return fail('INVALID_SUPPLEMENTAL_HISTORY');

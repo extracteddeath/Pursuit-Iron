@@ -98,3 +98,26 @@ test('actual shared Texas weekly renewal checks volume, recovery and intensity b
     assert.equal(w.coachingReceipts.length,6);
     console.log('TEXAS_SHARED_RENEWAL_JOURNEY',JSON.stringify({previous:350,earned:355,held:350,next}));
 });
+
+test('failed Texas volume day permits one explicitly reduced shared basis for all next-week sessions',async()=>{
+    const failed=await run('miss'),clean=await run('normal');
+    const request=op(failed,2,{action:'recover',load:315});
+    assert.equal((await reviewPlanOperation(failed,op(failed,2,{action:'recover',load:350}))).detail.detail.reason,'SHARED_RECOVERY_BOUNDED_REDUCTION_REQUIRED');
+    assert.equal((await reviewPlanOperation(clean,op(clean,2,{action:'recover',load:315}))).detail.detail.reason,'SHARED_RECOVERY_HARD_SHORTFALL_REQUIRED');
+    const tampered=structuredClone(failed);tampered.coachingReceipts[0].sets[0].reps=5;
+    assert.equal((await reviewPlanOperation(tampered,op(tampered,2,{action:'recover',load:315}))).detail.reason,'SHARED_RECOVERY_EXACT_RECEIPT_REQUIRED');
+    const r=await reviewPlanOperation(failed,request);assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const a=await applyPlanOperation(failed,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));
+    let w=a.workspace;
+    assert.deepEqual(w.plans[0].trainingMaxBases.slice(3).map(b=>b.load),[315,315,315]);
+    assert.deepEqual(w.plans[0].weeks,failed.plans[0].weeks);
+    assert.deepEqual(w.coachingReceipts,failed.coachingReceipts);
+    const next=[];
+    for(let i=3;i<6;i++){
+        const s=issue(w,i);assert.equal(s.status,'training_ready',JSON.stringify(s));
+        next.push(s.workspace.activeWorkout.rows.map(r=>r.target.load));w=finish(s.workspace,i,'normal');
+    }
+    assert.deepEqual(next,[[280,280,280,280,280],[250,250],[315]]);
+    console.log('TEXAS_SHARED_RECOVERY',JSON.stringify({previous:350,reduced:315,next}));
+});

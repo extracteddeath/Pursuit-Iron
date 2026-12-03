@@ -1,3 +1,4 @@
+import {reviewRampVolumeProgression} from './ramp-volume-progression.mjs';
 import {reviewNsunsProgression} from './nsuns-progression.mjs';
 import {reviewGzclpProgression} from './gzclp-progression.mjs';
 import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
@@ -64,14 +65,15 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         load=loadHundredths(request.load);
         if(!load)return fail('EXPLICIT_TRAINING_MAX_REQUIRED');
         evidence={reason:'ATHLETE_SELECTED_INITIAL_BASIS'};
-    }else if((target[0].protocol.scheme==='gzclp'&&target[0].protocol.stage!==undefined)||target[0].protocol.scheme==='nsuns'){
-        const gz=target[0].protocol.scheme==='gzclp';
+    }else if((target[0].protocol.scheme==='gzclp'&&target[0].protocol.stage!==undefined)||['nsuns','madcow','gvt'].includes(target[0].protocol.scheme)){
+        const scheme=target[0].protocol.scheme,gz=scheme==='gzclp',ns=scheme==='nsuns';
+        if(!gz&&!ns&&target[0].protocol.tier!=='t1')return fail('PRIMARY_RAMP_VOLUME_REQUIRED');
         if(target.length!==1)return fail('SINGLE_EXPOSURE_RENEWAL_BLOCK_REQUIRED');
         if(!predecessor||request.predecessorBlockId!==predecessor)return fail('IMMEDIATE_PERCENTAGE_PREDECESSOR_REQUIRED');
         const old=rows(plan,predecessor,request.identity);
         if(!validBlock(old,predecessor)||old.length!==1||old[0].week.status!=='completed'||
             old[0].protocol.scheme!==target[0].protocol.scheme||(gz&&old[0].protocol.stage===undefined)||
-            prior.at(-1)?.blockId!==predecessor)return fail(gz?'COMPLETED_GZCLP_STAGE_REQUIRED':'COMPLETED_NSUNS_EXPOSURE_REQUIRED');
+            prior.at(-1)?.blockId!==predecessor||(!gz&&!ns&&(old[0].protocol.tier!=='t1'||old[0].protocol.phase!==target[0].protocol.phase)))return fail(gz?'COMPLETED_GZCLP_STAGE_REQUIRED':ns?'COMPLETED_NSUNS_EXPOSURE_REQUIRED':'COMPLETED_RAMP_VOLUME_EXPOSURE_REQUIRED');
         const x=old[0],entry=plan.calendar?.entries.find(e=>e.weekId===x.week.id&&e.dayId===x.session.dayId);
         const snapshots=workspace.finishedWorkouts??[];
         if(!Array.isArray(snapshots)||snapshots.length>20000||
@@ -88,11 +90,12 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
             !registered||!eq(registered,basis)||request.revision===basis.revision)
             return fail('TRAINING_MAX_BASIS_CHANGED');
-        if(!gz&&request.resetLoad!==undefined)return fail('NSUNS_RESET_REASSESSMENT_REQUIRED');
-        const reviewed=(gz?reviewGzclpProgression:reviewNsunsProgression)({protocol:x.protocol,basis,inventory:request.inventory,
+        if(!gz&&request.resetLoad!==undefined)return fail(ns?'NSUNS_RESET_REASSESSMENT_REQUIRED':'RAMP_VOLUME_RESET_REASSESSMENT_REQUIRED');
+        if(!gz&&!ns&&!eq(issued.percentageInventory,request.inventory))return fail('RAMP_VOLUME_INVENTORY_CHANGED');
+        const reviewed=(gz?reviewGzclpProgression:ns?reviewNsunsProgression:reviewRampVolumeProgression)({protocol:x.protocol,basis,inventory:request.inventory,
             working:replay.state.rows.filter(r=>r.kind==='working'&&same(r.identity,request.identity)),
             increment:request.increment,resetLoad:request.resetLoad});
-        if(reviewed.status!==(gz?'gzclp_review':'nsuns_review'))return fail(gz?'GZCLP_PROGRESSION_UNRESOLVED':'NSUNS_PROGRESSION_UNRESOLVED',reviewed);
+        if(reviewed.status!==(gz?'gzclp_review':ns?'nsuns_review':'ramp_volume_review'))return fail(gz?'GZCLP_PROGRESSION_UNRESOLVED':ns?'NSUNS_PROGRESSION_UNRESOLVED':'RAMP_VOLUME_PROGRESSION_UNRESOLVED',reviewed);
         if(gz&&reviewed.nextStage!==target[0].protocol.stage)return fail('GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED',reviewed);
         load=loadHundredths(reviewed.nextLoad);
         evidence={...reviewed,predecessorBlockId:predecessor,previousBasis:structuredClone(basis),workoutId:snap.workoutId};

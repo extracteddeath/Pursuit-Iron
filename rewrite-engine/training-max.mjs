@@ -1,3 +1,4 @@
+import {reviewTexasGroup,validTexasGroups,texasSlots} from './texas-progression.mjs';
 import {reviewRampVolumeProgression} from './ramp-volume-progression.mjs';
 import {reviewNsunsProgression} from './nsuns-progression.mjs';
 import {reviewGzclpProgression} from './gzclp-progression.mjs';
@@ -38,7 +39,7 @@ export function validTrainingMaxRegistry(plan){
         if(keys.has(k)||!validBlock(block,b.blockId)||block[0].protocol.basisKind!==b.kind)return false;
         keys.add(k);
     }
-    return true;
+    return validTexasGroups(plan);
 }
 export function findTrainingMaxBasis(plan,blockId,identity){
     return (plan.trainingMaxBases??[]).find(b=>b.blockId===blockId&&b.identity.slotId===identity.slotId);
@@ -50,8 +51,10 @@ export function reviewTrainingMax({workspace,plan,request}={}){
     if(!plan||!validatePlanHistory(plan)||!validateCalendar(plan)||!validTrainingMaxRegistry(plan)||
         !request||!['initialize','advance'].includes(request.action)||
         !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
-        !['lb','kg'].includes(request.unit)||!fields.every(k=>key(request.identity?.[k]))||
+        !['lb','kg'].includes(request.unit)||(request.groupIdentities===undefined&&!fields.every(k=>key(request.identity?.[k])))||
         workspace?.activeWorkout)return fail('INVALID_TRAINING_MAX_REQUEST');
+    if(request.groupIdentities!==undefined)return reviewTexasGroup({workspace,plan,request});
+    if(texasSlots(plan,request.blockId,request.identity.exerciseId).length>=3)return fail('TEXAS_SHARED_BASIS_REQUIRED');
     const target=rows(plan,request.blockId,request.identity);
     if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned')||
         findTrainingMaxBasis(plan,request.blockId,request.identity))return fail('UNISSUED_UNBOUND_PERCENTAGE_BLOCK_REQUIRED');

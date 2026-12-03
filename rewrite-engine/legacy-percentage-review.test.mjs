@@ -17,6 +17,7 @@ import {reviewLegacyPercentageIssuance,acceptLegacyPercentageIssuance} from './l
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {percentageProtocolFor,adaptPercentageSetBudget} from '../modules/next-engine/percentage-protocols.js';
+import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 
 test('saved percentage review uses actual legacy workout targets and protects a partial block',async()=>{
     const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed:7010,
@@ -212,7 +213,7 @@ test('percentage suffix manifest binds every original wave occurrence to determi
     assert.deepEqual(await reviewLegacyPercentageSuffix(capture,current,{...request,bindings:[...bindings].reverse()}),r);
     assert.equal(await fingerprint(current),before);
     const intent={currentWeekIndex:1,newPlanId:request.newPlanId,targetPolicyVersion:'rewrite-v1',
-        preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper',percentageBindings:bindings};
+        preferences:{includeWarmups:true,split:p.config.split},engineRirResolution:'upper',percentageBindings:bindings};
     const derived=await deriveLegacyMigrationContract(capture,current,intent);
     assert.equal(derived.status,'legacy_contract_ready',JSON.stringify(derived));
     assert.equal(derived.contract.percentageSuffixFingerprint,r.reviewFingerprint);
@@ -237,7 +238,7 @@ test('percentage suffix manifest binds every original wave occurrence to determi
     const shadowPlan=structuredClone(plan);shadowPlan.calendar=initializeCalendar(shadowPlan).calendar;
     let state={revision:0,legacyPercentageShadow:true,plans:[shadowPlan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
     const count=shadowPlan.weeks.reduce((n,w)=>n+w.sessions.length,0),weekly=[],observed=[];
-    let ordinary=0,percentageSets=0;
+    let ordinary=0,percentageSets=0,warmupCount=0,percentageWarmups=0,maxSeconds=0;
     for(let i=0;i<count;i++){
     // Deliberately irregular flexible training dates; calendar numbering
     // must never become the source percentage-wave index.
@@ -274,9 +275,29 @@ test('percentage suffix manifest binds every original wave occurrence to determi
         state=JSON.parse(JSON.stringify(result.workspace));
     };
     const sourceWeek=r.proposal.mapping.find(m=>m.weekId===w.id).legacyWeekIndex;
+    const live=state.activeWorkout,dayAudit=w.audit.days.find(d=>d.dayId===session.dayId);
+    let extraSeconds=0;
+    for(const e of session.exercises){
+        const issued=live.issuance.exercises.find(x=>x.identity.slotId===e.slotId),b=start.equipment.find(b=>b.slotId===e.slotId);
+        const warm=issued.targets.filter(t=>t.kind==='warmup'),working=issued.targets.filter(t=>t.kind==='working');
+        const expected=reviewWarmups({role:e.prescription.role,workingTargets:working,inventory:b.inventory,
+            enabled:true,loadingMode:e.prescription.loadingMode,paired:false});
+        assert.deepEqual(warm,expected.targets);
+        assert.equal(working.length,e.sets);
+        extraSeconds+=warmupSetupSeconds(e,warm)-e.setupSeconds;
+    }
+    const seconds=dayAudit.seconds+extraSeconds;
+    assert.ok(seconds<=shadowPlan.legacyPercentageMigration.sessionCaps.find(c=>c.weekId===w.id&&c.dayId===session.dayId).maximumSeconds);
+    maxSeconds=Math.max(maxSeconds,seconds);
     for(const x of [...state.activeWorkout.rows]){
         const e=session.exercises.find(e=>e.slotId===x.identity.slotId),pct=e.prescription.legacyPercentageReference?.reference;
-        if(pct){
+        if(x.kind==='warmup'){
+            warmupCount++;
+            if(pct)percentageWarmups++;
+            assert.equal(x.position,null);
+            const first=live.rows.find(t=>t.identity.slotId===x.identity.slotId&&t.kind==='working');
+            assert.ok(x.issuedTarget.load<first.issuedTarget.load);
+        }else if(pct){
             const t=pct.targets[x.position-1];
             assert.equal(pct.source.weekIndex,sourceWeek);
             assert.equal(x.issuedTarget.load,t.load);assert.equal(x.issuedTarget.reps,t.reps);
@@ -303,6 +324,9 @@ test('percentage suffix manifest binds every original wave occurrence to determi
     }
     assert.deepEqual(weekly,plan.weeks.map(w=>w.audit.workingSets));
     assert.equal(ordinary,r.proposal.ordinaryWorkingSets);
+    assert.ok(warmupCount>0&&percentageWarmups>0,'fixture must exercise percentage warmup ramps');
+    assert.equal(state.warmupReceipts.length,warmupCount);
+    assert.ok(state.warmupReceipts.every(r=>r.status==='performed'));
     assert.equal(percentageSets,r.proposal.percentageWorkingSets);
     assert.equal(state.finishedWorkouts.length,count);
     assert.equal(state.coachingReceipts.filter(r=>r.legacyPercentage).length,r.proposal.occurrences.length);
@@ -311,7 +335,7 @@ test('percentage suffix manifest binds every original wave occurrence to determi
     assert.deepEqual(state.plans[0].weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions));
     assert.equal(calendarToday(state.plans[0],'2026-12-31').next,null);
     assert.equal(await fingerprint(current),before);
-    console.log('LEGACY_PERCENTAGE_SCHEDULED_SHADOW',JSON.stringify({workouts:count,weekly,ordinary,percentageSets,observed}));
+    console.log('LEGACY_PERCENTAGE_SCHEDULED_SHADOW',JSON.stringify({workouts:count,weekly,ordinary,percentageSets,warmupCount,percentageWarmups,maxSeconds,observed}));
     console.log('LEGACY_PERCENTAGE_CANDIDATE',JSON.stringify({weeks:plan.weeks.length,
         sets:plan.weeks.map(w=>w.audit.workingSets),references:r.proposal.occurrences.length,activationBlocked:true}));
     console.log('LEGACY_PERCENTAGE_SUFFIX',JSON.stringify({weeks:r.proposal.mapping.map(m=>[m.absoluteWeek,m.legacyWeekIndex]),

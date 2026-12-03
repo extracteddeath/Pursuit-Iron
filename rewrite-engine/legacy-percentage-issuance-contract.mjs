@@ -1,4 +1,5 @@
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow} from './load-inventory.mjs';
+import {reviewWarmups} from './warmup-policy.mjs';
 const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 const key=s=>typeof s==='string'&&s.trim().length>0&&s.length<=160;
 const hash=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
@@ -43,10 +44,15 @@ export function compileReviewedLegacyPercentage({reference,referenceFingerprint,
         targets.push({kind:'working',load:t.load,unit:t.unit,reps:t.reps,rir:selected,owner:'manual',
             restSeconds:p.restSeconds,amrap:t.amrap});
     }
+    const destination=occurrence.shadowDestination;
+    if(destination&&typeof destination.includeWarmups!=='boolean')return fail('EXPLICIT_SHADOW_WARMUP_POLICY_REQUIRED');
+    const warmups=reviewWarmups({role,workingTargets:targets,inventory:p.inventory,
+        enabled:destination?.includeWarmups===true,loadingMode:'external_load',paired:false});
+    if(warmups.status!=='warmup_ready')return fail('LEGACY_PERCENTAGE_WARMUP_UNRESOLVED');
     const identity={exerciseId:s.exerciseId,slotId:s.slotId,gymId:eqp.gymId,
         equipmentInstanceId:eqp.machineInstanceId,attachmentId:eqp.attachmentId};
     return {status:'legacy_percentage_issuance_compiled',exercise:{identity,unit:stock.unit,role,
-        targets,legacyPercentage:{schemaVersion:1,reference:structuredClone(p),referenceFingerprint,
+        targets:[...warmups.targets,...targets],legacyPercentage:{schemaVersion:1,reference:structuredClone(p),referenceFingerprint,
             occurrence:structuredClone(occurrence),rirByPosition:[...rirByPosition],
             repOutPolicy:'optional_reserve_limited',mayAutoApply:false}}};
 }

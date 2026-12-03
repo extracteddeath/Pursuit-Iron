@@ -63,7 +63,7 @@ function startWorkout(workspace,request,shadow){
     const migrated=source.legacyPercentageMigration!==undefined||source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyPercentageReference!==undefined)));
     if(migrated&&!shadow)return fail('LEGACY_PERCENTAGE_SCHEDULED_ISSUANCE_NOT_READY');
     if(shadow&&(!migrated||source.legacyPercentageMigration?.activationBlocked!==true||
-        workspace.legacyPercentageShadow!==true||workspace.plans.length!==1||source.preferences.includeWarmups!==false||
+        workspace.legacyPercentageShadow!==true||workspace.plans.length!==1||typeof source.preferences.includeWarmups!=='boolean'||
         request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined))
         return fail('LEGACY_PERCENTAGE_SHADOW_CONTEXT_REQUIRED');
     const plan=structuredClone(source);
@@ -152,13 +152,15 @@ function startWorkout(workspace,request,shadow){
                 role:p.role,rirByPosition:consent?.rirByPosition,occurrence:{workoutId:request.workoutId,
                     planRevision:String(plan.revision),issuedAt:request.issuedAt,shadowDestination:{
                         planId:plan.id,weekId:week.id,dayId:session.dayId,slotId:e.slotId,
-                        manifestFingerprint:plan.legacyPercentageMigration.manifestFingerprint}}});
+                        manifestFingerprint:plan.legacyPercentageMigration.manifestFingerprint,includeWarmups:plan.preferences.includeWarmups}}});
             if(compiled.status!=='legacy_percentage_issuance_compiled'||consent?.accepted!==true||
                 JSON.stringify(consent.review)!==JSON.stringify(compiled.exercise)||
                 typeof consent.approvalFingerprint!=='string'||!/^[0-9a-f]{64}$/.test(consent.approvalFingerprint))
                 return fail('EXACT_LEGACY_PERCENTAGE_SHADOW_APPROVAL_REQUIRED',{slotId:e.slotId,compiled});
             compiled.exercise.legacyPercentage.approvalFingerprint=consent.approvalFingerprint;
-            exercises.push({...compiled.exercise,activeSeconds:e.activeSeconds});timingExercises.push(e);
+            const setupSeconds=warmupSetupSeconds(e,compiled.exercise.targets.filter(t=>t.kind==='warmup'));
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            exercises.push({...compiled.exercise,activeSeconds:e.activeSeconds});timingExercises.push({...e,setupSeconds});
             reviews.push({slotId:e.slotId,reason:'REVIEWED_LEGACY_PERCENTAGE_SHADOW',referenceId:o.referenceFingerprint});
             continue;
         }
@@ -360,6 +362,15 @@ function startWorkout(workspace,request,shadow){
             overheadSeconds:week.audit?.days?.find(d=>d.dayId===session.dayId)?.overheadSeconds??420});
         if(shortReview.status!=='short_session_review'||q.accepted!==true||
             JSON.stringify(q.review)!==JSON.stringify(shortReview))return fail('EXACT_SHORT_SESSION_REVIEW_REQUIRED',shortReview);
+    }
+    if(shadow){
+        const caps=plan.legacyPercentageMigration.sessionCaps;
+        const cap=Array.isArray(caps)&&caps.find(c=>c.weekId===week.id&&c.dayId===session.dayId);
+        const audit=week.audit?.days?.find(d=>d.dayId===session.dayId);
+        const added=timingExercises.reduce((n,e)=>n+Math.max(0,e.setupSeconds-session.exercises.find(x=>x.slotId===e.slotId).setupSeconds),0);
+        if(!cap||!int(cap.maximumSeconds,1,14400)||!audit||!int(audit.seconds,1,14400)||!int(added,0,14400)||
+            audit.seconds+added>cap.maximumSeconds)
+            return fail('LEGACY_PERCENTAGE_SHADOW_CLOCK_EXCEEDS_CAP',{dayId:session.dayId,plannedSeconds:audit?.seconds,added,maximumSeconds:cap?.maximumSeconds});
     }
     const issued=issueWorkout({workoutId:request.workoutId,planRevision:String(plan.revision),
         planId:plan.id,weekId:week.id,dayId:session.dayId,issuedAt:request.issuedAt,

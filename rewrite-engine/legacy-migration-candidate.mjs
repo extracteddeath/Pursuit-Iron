@@ -177,7 +177,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
         }
         const plan={id:request.newPlanId,revision:1,policyVersion:request.targetPolicyVersion,
             kind:blockOrdinal>1?'cycle':'program',preferences:structuredClone(request.preferences),weeks,
-            ...(percentage?{legacyPercentageMigration:{activationBlocked:true,manifestFingerprint:percentage.reviewFingerprint}}:{})};
+            ...(percentage?{legacyPercentageMigration:{activationBlocked:true,manifestFingerprint:percentage.reviewFingerprint,
+                sessionCaps:request.weekContracts.flatMap((c,i)=>c.days.map(d=>({weekId:weeks[i].id,dayId:d.id,maximumSeconds:d.maximumSeconds})))}}:{})};
         if(percentage&&(!equal(mapping,percentage.proposal.mapping.map(m=>({weekId:m.weekId,legacyProgramId:m.legacyProgramId,
             legacyWeekIndex:m.legacyWeekIndex,legacyAbsoluteWeek:m.legacyAbsoluteWeek})))||
             weeks.reduce((n,w)=>n+w.audit.workingSets,0)!==percentage.proposal.totalWorkingSets))

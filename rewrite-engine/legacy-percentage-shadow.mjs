@@ -21,7 +21,7 @@ export async function reviewPercentageShadowStart(capture,current,contract,candi
         const immutable=p=>({id:p.id,policyVersion:p.policyVersion,kind:p.kind,preferences:p.preferences,
             legacyPercentageMigration:p.legacyPercentageMigration,weeks:p.weeks.map(({status,...w})=>w)});
         if(!eq(immutable(plan),immutable(base))||plan.id!==request.planId||
-            plan.revision!==request.expectedPlanRevision||plan.preferences.includeWarmups!==false)
+            plan.revision!==request.expectedPlanRevision||typeof plan.preferences.includeWarmups!=='boolean')
             return fail('LEGACY_PERCENTAGE_SHADOW_PLAN_CHANGED');
         const today=calendarToday(plan,request.today),week=plan.weeks.find(w=>w.id===today.next?.weekId),
             session=week?.sessions.find(s=>s.dayId===today.next?.dayId);
@@ -38,7 +38,7 @@ export async function reviewPercentageShadowStart(capture,current,contract,candi
                 role:e.prescription.role,rirByPosition:b.rirByPosition,occurrence:{workoutId:request.workoutId,
                     planRevision:String(plan.revision),issuedAt:request.issuedAt,shadowDestination:{
                         planId:plan.id,weekId:week.id,dayId:session.dayId,slotId:e.slotId,
-                        manifestFingerprint:plan.legacyPercentageMigration.manifestFingerprint}}});
+                        manifestFingerprint:plan.legacyPercentageMigration.manifestFingerprint,includeWarmups:plan.preferences.includeWarmups}}});
             if(compiled.status!=='legacy_percentage_issuance_compiled')return fail('SHADOW_EFFORT_REVIEW_UNRESOLVED',compiled);
             b.legacyPercentageApproval={rirByPosition:[...b.rirByPosition],review:compiled.exercise};
             delete b.rirByPosition;

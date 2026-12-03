@@ -18,6 +18,9 @@ const identityKey=i=>JSON.stringify(fields.map(k=>i[k]));
 export function issueWorkout(input){
     if(!input||!key(input.workoutId)||!key(input.planRevision)||!int(input.issuedAt,1,Number.MAX_SAFE_INTEGER)||
         !Array.isArray(input.exercises)||!int(input.exercises.length,1,30))return refuse('INVALID_ISSUANCE');
+    const contextFields=['planId','weekId','dayId'];
+    if(contextFields.some(k=>input[k]!==undefined)&&!contextFields.every(k=>key(input[k])))
+        return refuse('INCOMPLETE_WORKOUT_PLAN_CONTEXT');
     const slots=new Set(),rows=[];
     for(const exercise of input.exercises){
         if(!validIdentity(exercise?.identity)||slots.has(exercise.identity.slotId)||
@@ -177,9 +180,13 @@ export function workoutReceipts(state){
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
             receiptId:JSON.stringify([state.workoutId,group[0].identity.slotId]),
             workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
+            ...(state.issuance.planId?{planId:state.issuance.planId,weekId:state.issuance.weekId,
+                dayId:state.issuance.dayId}:{}),
             verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
             sets:group.map(r=>r.status==='performed'?{position:r.position,status:'performed',
-                load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir}:{position:r.position,status:'skipped'})});
+                load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir,
+                ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
+                ...(r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped'})});
     }
     const extensionReceipts=state.rows.filter(r=>r.kind==='extension').map(r=>({
         workoutId:state.workoutId,slotId:r.identity.slotId,identity:structuredClone(r.identity),

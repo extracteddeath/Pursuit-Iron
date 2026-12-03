@@ -269,7 +269,7 @@ export function compileAutomaticIntent(input){
             minimumWorkingSets:0,maximumWorkingSets:3600,
             minimumPreviousSetRatioPermille:recovery?450:650,
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
-            recoveryBudgets:p.recoveryBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
+            recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,
             automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{

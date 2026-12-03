@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {chooseFamiliarPeak} from './construct-cycle.mjs';
-import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {catalogExerciseEligible,catalogWeekContract} from './catalog-contract.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {performance} from 'node:perf_hooks';
 
@@ -308,4 +308,56 @@ test('familiar peak alternative preserves dose, hard claims and time or retains 
     const fatigueResult=chooseFamiliarPeak(fatigue,fatigueBase,prior,focus);
     assert.equal(fatigueResult.evidence.familiarPeak.reason,'FATIGUE_INCREASED');
     assert.deepEqual(fatigueResult.proposal,fatigueBase.proposal);
+});
+
+test('explicit muscle windows account separately for direct and fractional work on selected sessions',()=>{
+    const days=['a','b','c'].map(id=>({id,maximumSeconds:1000,overheadSeconds:0,maxVisits:2,maxBarbellVisits:0}));
+    const exercises=[{id:'press',flags:{barbell:false,bodyweight:false},equipment:['machine'],muscles:{triceps:{credit:.5},chest:{credit:1}}},
+        {id:'extension',flags:{barbell:false,bodyweight:false},equipment:['machine'],muscles:{triceps:{credit:1}}}];
+    const visits=[['a','press'],['b','extension'],['c','extension']].map(([dayId,exerciseId])=>({
+        id:dayId+exerciseId,dayId,exerciseId,requiredSets:2,minimumVisitSets:2,maximumSets:2,setupSeconds:0,activeSeconds:30,restSeconds:0}));
+    const raw={days,catalog:exercises,visits,equipment:['machine'],allowBodyweight:false,excludedExerciseIds:[],
+        targets:[{id:'fractional.triceps',min:5000,preferred:5000,max:5000,weight:1}],
+        muscleWindowBudgets:[
+            {id:'ab-direct',kind:'direct',muscle:'triceps',dayIds:['a','b'],maximumMilliSets:2000},
+            {id:'ab-fractional',kind:'fractional',muscle:'triceps',dayIds:['a','b'],maximumMilliSets:3000}
+        ]};
+    const ready=catalogWeekContract(raw);
+    assert.equal(ready.status,'ready_for_construction');
+    const result=constructWeek(ready.contract);
+    assert.equal(result.status,'constructed_for_review',JSON.stringify(result));
+    const values=Object.fromEntries(result.proposal.audit.ledgers.map(t=>[t.id,t.actual]));
+    assert.deepEqual(values,{'fractional.triceps':5000,'window.ab-direct':2000,'window.ab-fractional':3000});
+    assert.equal(auditConstructedWeek(ready.contract,result.proposal.rows).status,'pass');
+    const strict=structuredClone(raw);strict.muscleWindowBudgets[1].maximumMilliSets=2999;
+    const blocked=constructWeek(catalogWeekContract(strict).contract);
+    assert.notEqual(blocked.status,'constructed_for_review');assert.equal(blocked.proposal,null);
+    const bad=structuredClone(raw);bad.muscleWindowBudgets[0].dayIds=['a','unknown'];
+    assert.equal(catalogWeekContract(bad).reason,'INVALID_MUSCLE_WINDOW');
+    bad.muscleWindowBudgets[0].dayIds=['a'];bad.muscleWindowBudgets[0].muscle='typo';
+    assert.equal(catalogWeekContract(bad).reason,'INVALID_MUSCLE_WINDOW');
+});
+
+test('automatic phase window budgets reach executable weeks without imposing a calendar schedule',()=>{
+    const raw=input({...profiles[4],minutes:120,phases:['hypertrophy_accumulation']});
+    raw.phases[0].weeks=2;
+    raw.phases[0].muscleWindowBudgets=[
+        {id:'upper-lower-triceps',kind:'fractional',muscle:'triceps',dayIds:['d1','d2'],maximumMilliSets:20000},
+        {id:'upper-lower-direct',kind:'direct',muscle:'triceps',dayIds:['d1','d2'],maximumMilliSets:12000}
+    ];
+    const result=planAutomaticCycle(raw);
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    for(const w of result.proposal.weeks){
+        const rows=w.sessions.filter(s=>['d1','d2'].includes(s.dayId)).flatMap(s=>s.exercises);
+        const expected=rows.reduce((n,e)=>n+e.sets*Math.round((catalog.get(e.exerciseId).muscles.triceps?.credit??0)*1000),0);
+        const direct=rows.reduce((n,e)=>n+e.sets*(catalog.get(e.exerciseId).muscles.triceps?.credit===1?1000:0),0);
+        const values=Object.fromEntries(w.audit.ledgers.map(t=>[t.id,t.actual]));
+        assert.equal(values['window.upper-lower-triceps'],expected);
+        assert.equal(values['window.upper-lower-direct'],direct);
+        assert.ok(expected<=20000&&direct<=12000);
+    }
+    const strict=structuredClone(raw);strict.phases[0].muscleWindowBudgets.push(
+        {id:'bench-chest-conflict',kind:'direct',muscle:'chest',dayIds:['d1'],maximumMilliSets:0});
+    const failed=planAutomaticCycle(strict);
+    assert.notEqual(failed.status,'cycle_constructed_for_review');assert.equal(failed.proposal,null);
 });

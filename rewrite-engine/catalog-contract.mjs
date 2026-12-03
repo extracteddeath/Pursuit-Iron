@@ -49,6 +49,26 @@ export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
         item==='bodyweight'?allowBodyweight:equipment.has(item)));
 }
 const refused=(reason,detail)=>({status:'invalid_request',reason,detail,contract:null});
+// Explicit same-week session windows, not inferred calendar adjacency.
+// Caps are integer milli-sets; direct and fractional credits remain separate.
+// Ordinary working sets only: technique fatigue extensions use their own ledger.
+function compileMuscleWindows(raw,days,catalog){
+    if(raw===undefined)return {status:'ready',windows:[],targets:[]};
+    if(!Array.isArray(raw)||raw.length>60)return refused('INVALID_MUSCLE_WINDOWS',null);
+    const validDays=new Set(days.map(d=>d.id)),muscles=new Set(catalog.flatMap(ex=>Object.keys(ex.muscles)));
+    const seen=new Set(),windows=[];
+    for(const w of raw){
+        if(!w||typeof w.id!=='string'||! /^[A-Za-z0-9_-]{1,60}$/.test(w.id)||seen.has(w.id)||
+            !['direct','fractional'].includes(w.kind)||!muscles.has(w.muscle)||
+            !Array.isArray(w.dayIds)||!w.dayIds.length||new Set(w.dayIds).size!==w.dayIds.length||
+            w.dayIds.some(d=>!validDays.has(d))||
+            !Number.isSafeInteger(w.maximumMilliSets)||w.maximumMilliSets<0||w.maximumMilliSets>600000)
+            return refused('INVALID_MUSCLE_WINDOW',w?.id??null);
+        seen.add(w.id);
+        windows.push({id:'window.'+w.id,creditKey:w.kind+'.'+w.muscle,dayIds:new Set(w.dayIds),maximumMilliSets:w.maximumMilliSets});
+    }
+    return {status:'ready',windows,targets:windows.map(w=>({id:w.id,min:0,preferred:0,max:w.maximumMilliSets,weight:1}))};
+}
 export function catalogWeekContract(input){
     if(!input||!array(input.catalog)||!array(input.days)||!array(input.targets)||
         !array(input.visits)||!array(input.equipment)||!array(input.excludedExerciseIds)||
@@ -66,6 +86,11 @@ export function catalogWeekContract(input){
     const recovery=compileRecoveryBudgets(input.recoveryBudgets,input.days);
     if(recovery.status!=='ready')return refused(recovery.reason,recovery.detail);
     if(recovery.targets.some(t=>input.targets.some(x=>x.id===t.id)))return refused('DUPLICATE_RECOVERY_TARGET',null);
+    const windows=compileMuscleWindows(input.muscleWindowBudgets,input.days,input.catalog);
+    if(windows.status!=='ready')return windows;
+    const derivedTargets=[...recovery.targets,...windows.targets];
+    if(input.targets.length+derivedTargets.length>100||new Set([...input.targets,...derivedTargets].map(t=>t.id)).size!==input.targets.length+derivedTargets.length)
+        return refused('DUPLICATE_OR_EXCESS_LEDGER_TARGETS',null);
     const excluded=new Set(input.excludedExerciseIds),options=[],omitted=[];
     for(const v of input.visits){
         const ex=catalog.get(v.exerciseId),day=days.get(v.dayId);
@@ -83,6 +108,12 @@ export function catalogWeekContract(input){
             const amount=contribution(ex,t.id);
             if(amount===null)return refused('INVALID_CATALOG_CREDIT',v.id+':'+t.id);
             if(amount)entries.push([t.id,amount]);
+        }
+        for(const w of windows.windows){
+            if(!w.dayIds.has(day.id))continue;
+            const amount=contribution(ex,w.creditKey);
+            if(amount===null)return refused('INVALID_MUSCLE_WINDOW_CREDIT',v.id+':'+w.id);
+            if(amount)entries.push([w.id,amount]);
         }
         const stress=recoveryCredits(ex,day.id,recovery.budgets);
         if(stress.status!=='ready'){
@@ -116,7 +147,7 @@ export function catalogWeekContract(input){
     return {status:'ready_for_construction',omitted,contract:{
         days:input.days.map(({id,maximumSeconds,overheadSeconds,minVisits,maxVisits,maxBarbellVisits,balanceWorkload})=>
             ({id,maximumSeconds,overheadSeconds,...(minVisits!==undefined?{minVisits}:{}),maxVisits,maxBarbellVisits,...(balanceWorkload===true?{balanceWorkload}: {})})),
-        targets:[...input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),...recovery.targets],
+        targets:[...input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),...derivedTargets],
         options,pairs:input.pairs===undefined?undefined:structuredClone(input.pairs)
     }};
 }

@@ -47,6 +47,7 @@ export function reviewTopBackoff({scheme,inventory,identity,basis,history=[],asO
     matches.sort((a,b)=>b.completedAt-a.completedAt);
     if(matches.length>1&&matches[0].completedAt===matches[1].completedAt)return fail('AMBIGUOUS_STRENGTH_HISTORY');
     const latest=matches[0];
+    if(latest?.temporaryLoad!==undefined)return fail('TEMPORARY_RETURN_REVIEW_REQUIRED',latest.receiptId);
     if(basis===undefined&&latest?.strengthScheme)return autoTopBackoff(scheme,stock,latest);
     const top=loadHundredths(basis?.load);
     // Calibration and later changes must be reviewed; never infer a new

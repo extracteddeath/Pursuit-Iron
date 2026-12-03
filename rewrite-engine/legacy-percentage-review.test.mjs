@@ -7,6 +7,9 @@ import {reviewLegacyPercentageMigration} from './legacy-percentage-review.mjs';
 import {percentagePlanFor,parseRIRNum} from '../modules/training-domain/prescriptions.js';
 import {shellDayForWeek,markUserPrescriptionOverride} from '../modules/next-engine/shell-projection.js';
 import {fingerprint} from './plan-operations.mjs';
+import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
+import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
+import {startScheduledWorkout} from './scheduled-workout.mjs';
 import {reviewLegacyPercentageInventory,reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 import {reviewLegacyPercentageIssuance,acceptLegacyPercentageIssuance} from './legacy-percentage-issuance.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
@@ -206,6 +209,31 @@ test('percentage suffix manifest binds every original wave occurrence to determi
     assert.equal((await reviewLegacyPercentageSuffix(capture,current,{...request,bindings:altered})).reason,'PERCENTAGE_SUFFIX_OCCURRENCE_UNRESOLVED');
     assert.deepEqual(await reviewLegacyPercentageSuffix(capture,current,{...request,bindings:[...bindings].reverse()}),r);
     assert.equal(await fingerprint(current),before);
+    const intent={currentWeekIndex:1,newPlanId:request.newPlanId,targetPolicyVersion:'rewrite-v1',
+        preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper',percentageBindings:bindings};
+    const derived=await deriveLegacyMigrationContract(capture,current,intent);
+    assert.equal(derived.status,'legacy_contract_ready',JSON.stringify(derived));
+    assert.equal(derived.contract.percentageSuffixFingerprint,r.reviewFingerprint);
+    const candidate=await reviewLegacyMigrationCandidate(capture,current,derived.contract);
+    assert.equal(candidate.status,'legacy_candidate_review',JSON.stringify(candidate.detail));
+    const plan=candidate.proposal.plan;
+    assert.equal(candidate.proposal.activationBlocked,true);
+    assert.equal(plan.legacyPercentageMigration.manifestFingerprint,r.reviewFingerprint);
+    assert.equal(plan.weeks.reduce((n,w)=>n+w.audit.workingSets,0),r.proposal.totalWorkingSets);
+    for(const o of r.proposal.occurrences){
+        const w=plan.weeks.find(w=>w.id===o.destination.weekId),s=w.sessions.find(s=>s.dayId===o.destination.dayId),
+            e=s.exercises.find(e=>e.slotId===o.destination.slotId);
+        assert.equal(e.sets,o.reference.setBudget);
+        assert.ok(w.protectedSlotIds.includes(e.slotId));
+        assert.deepEqual(e.prescription.legacyPercentageReference,o);
+    }
+    assert.equal((await reviewLegacyMigrationCandidate(capture,current,{...derived.contract,percentageSuffixFingerprint:'forged'})).reason,'LEGACY_PERCENTAGE_SUFFIX_FINGERPRINT_MISMATCH');
+    assert.equal((await startScheduledWorkout({revision:0,plans:[plan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null},
+        {expectedWorkspaceRevision:0,expectedPlanRevision:plan.revision,planId:plan.id,workoutId:'blocked',today:'2026-12-01',
+            issuedAt:Date.parse('2026-12-01T15:00:00Z')})).reason,'LEGACY_PERCENTAGE_SCHEDULED_ISSUANCE_NOT_READY');
+    assert.equal(await fingerprint(current),before);
+    console.log('LEGACY_PERCENTAGE_CANDIDATE',JSON.stringify({weeks:plan.weeks.length,
+        sets:plan.weeks.map(w=>w.audit.workingSets),references:r.proposal.occurrences.length,activationBlocked:true}));
     console.log('LEGACY_PERCENTAGE_SUFFIX',JSON.stringify({weeks:r.proposal.mapping.map(m=>[m.absoluteWeek,m.legacyWeekIndex]),
         occurrences:r.proposal.occurrences.length,percentageSets:r.proposal.percentageWorkingSets,ordinarySets:r.proposal.ordinaryWorkingSets,
         totalSets:r.proposal.totalWorkingSets}));

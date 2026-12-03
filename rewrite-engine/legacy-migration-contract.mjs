@@ -6,6 +6,7 @@ import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {reviewLegacyEffortRow} from './legacy-effort-profile.mjs';
 import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
+import {reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_contract_unresolved',reason,detail,contract:null});
 const key=s=>typeof s==='string'&&s.length>0;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -26,6 +27,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
             (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
             (request.techniqueMigrationMode!==undefined&&request.techniqueMigrationMode!=='reviewed_replacement')||
+            (request.percentageBindings!==undefined&&!Array.isArray(request.percentageBindings))||
             !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
             typeof request.preferences.includeWarmups!=='boolean')
             return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
@@ -54,6 +56,12 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                 defs.set(id,def);
             }
         }
+        const percentage=request.percentageBindings===undefined?null:await reviewLegacyPercentageSuffix(capture,current,
+            {...request,bindings:request.percentageBindings});
+        if(percentage&&percentage.status!=='legacy_percentage_suffix_review')
+            return fail('LEGACY_PERCENTAGE_SUFFIX_UNRESOLVED',percentage);
+        const percentageRows=new Map((percentage?.proposal.occurrences??[]).map(o=>[
+            JSON.stringify([o.reference.source.absoluteWeek,o.reference.source.dayId,o.reference.source.slotId]),o]));
         const weekContracts=[],clock=[];
         for(const w of n.proposal.weeks){
             const program=programs.find(p=>p.id===w.programId),r=program.nextEngine.request;
@@ -93,7 +101,11 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                         phase:w.phase,experience:r.athlete?.experience,rir:request.engineRirResolution==='upper'?e.rirRange[1]:e.rirRange[0]});
                     if(technique.status!=='legacy_technique_ready')return fail('LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,technique});
                     if(technique.protocol){techniqueLegacy+=technique.legacySeconds;techniqueRewrite+=technique.rewriteSeconds;}
-                    if(e.blockers.some(x=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[])].includes(x)))
+                    const pct=percentageRows.get(JSON.stringify([w.absoluteWeek,s.dayId,e.slotId]));
+                    if(pct&&pct.reference.equipment.loadingMode!==loadingConvention)
+                        return fail('LEGACY_PERCENTAGE_LOADING_MISMATCH',e.slotId);
+                    if(e.blockers.some(x=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[]),
+                        ...(percentage?['PERCENTAGE_CONTEXT_REVIEW_REQUIRED']:[]),...(pct?['PROGRESSION_CONTEXT_REVIEW_REQUIRED']:[])].includes(x)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:e.slotId,blockers:e.blockers});
                     const setupSeconds=setup(e.role),activeSeconds=35;
                     rows.push({slotId:e.slotId,activeSeconds,setupSeconds,loadingConvention});
@@ -118,6 +130,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             ...(request.manualRirMode!==undefined?{manualRirMode:request.manualRirMode}:{}),
             ...(request.effortProfileMode!==undefined?{effortProfileMode:request.effortProfileMode}:{}),
             ...(request.techniqueMigrationMode!==undefined?{techniqueMigrationMode:request.techniqueMigrationMode}:{}),
+            ...(percentage?{percentageBindings:structuredClone(request.percentageBindings),percentageSuffixFingerprint:percentage.reviewFingerprint}:{}),
             ...(request.pairTransitionSeconds!==undefined?{pairTransitionSeconds:request.pairTransitionSeconds}:{}),
             catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};
         const evidence={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,normalizationFingerprint:n.reviewFingerprint,

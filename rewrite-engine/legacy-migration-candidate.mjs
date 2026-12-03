@@ -7,6 +7,7 @@ import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {reviewLegacyEffortRow} from './legacy-effort-profile.mjs';
 import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
+import {reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 import {createExerciseMap} from '../modules/next-engine/exercise-db.js';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -30,6 +31,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
             (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
             (request.techniqueMigrationMode!==undefined&&request.techniqueMigrationMode!=='reviewed_replacement')||
+            (request.percentageBindings!==undefined&&!Array.isArray(request.percentageBindings))||
             !Array.isArray(request.catalog)||!Array.isArray(request.equipment)||
             !Array.isArray(request.excludedExerciseIds)||typeof request.allowBodyweight!=='boolean'||
             !Array.isArray(request.weekContracts))return fail('REVIEWED_MIGRATION_CONTRACT_REQUIRED');
@@ -42,6 +44,14 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             return fail('EXACT_SUFFIX_CONTRACT_REQUIRED');
         const catalog=new Map(request.catalog.map(e=>[e.id,e]));
         if(catalog.size!==request.catalog.length)return fail('DUPLICATE_MIGRATION_CATALOG');
+        const percentage=request.percentageBindings===undefined?null:await reviewLegacyPercentageSuffix(capture,current,
+            {...request,bindings:request.percentageBindings});
+        if(percentage&&percentage.status!=='legacy_percentage_suffix_review')
+            return fail('LEGACY_PERCENTAGE_SUFFIX_UNRESOLVED',percentage);
+        if(percentage&&request.percentageSuffixFingerprint!==percentage.reviewFingerprint)
+            return fail('LEGACY_PERCENTAGE_SUFFIX_FINGERPRINT_MISMATCH');
+        const percentageRows=new Map((percentage?.proposal.occurrences??[]).map(o=>[
+            JSON.stringify([o.reference.source.absoluteWeek,o.reference.source.dayId,o.reference.source.slotId]),o]));
         const weeks=[],mapping=[],changes=[];
         let previousBlock=null,weekInBlock=0,blockOrdinal=0;
         for(const [i,w] of requestedWeeks.entries()){
@@ -78,17 +88,21 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         phase:w.phase,experience:program.nextEngine.request.athlete?.experience,
                         rir:request.engineRirResolution==='upper'?row.rirRange[1]:row.rirRange[0]});
                     if(technique.status!=='legacy_technique_ready')return fail('LEGACY_TECHNIQUE_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,slot:row.slotId,technique});
-                    if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[])].includes(b)))
+                    const pct=percentageRows.get(JSON.stringify([w.absoluteWeek,s.dayId,row.slotId]));
+                    if(pct&&pct.reference.equipment.loadingMode!==t.loadingConvention)
+                        return fail('LEGACY_PERCENTAGE_LOADING_MISMATCH',row.slotId);
+                    if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[]),
+                        ...(percentage?['PERCENTAGE_CONTEXT_REVIEW_REQUIRED']:[]),...(pct?['PROGRESSION_CONTEXT_REVIEW_REQUIRED']:[])].includes(b)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId,blockers:row.blockers});
                     const [lo,hi]=row.rirRange;
                     const manualRange=lo!==hi&&row.ownership.rir==='user';
                     if(manualRange&&request.manualRirMode!=='preserve_range'||
-                        lo!==hi&&!manualRange&&!effort.profile&&request.engineRirResolution==='exact_only')
+                        lo!==hi&&!manualRange&&!effort.profile&&!pct&&request.engineRirResolution==='exact_only')
                         return fail('LEGACY_RIR_RANGE_REQUIRES_EXACT_REPRESENTATION',{week:w.absoluteWeek,slot:row.slotId});
                     // The scalar is a compatibility anchor only; no manual
                     // target may be issued from it without explicit consent.
-                    const rir=manualRange||effort.profile?hi:request.engineRirResolution==='upper'?hi:lo;
-                    if(lo!==hi&&!manualRange&&!effort.profile)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'rir',before:[lo,hi],after:rir});
+                    const rir=manualRange||effort.profile||pct?hi:request.engineRirResolution==='upper'?hi:lo;
+                    if(lo!==hi&&!manualRange&&!effort.profile&&!pct)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'rir',before:[lo,hi],after:rir});
                     if(!modes.has(t.loadingConvention)||(row.displayLoadingMode!==null&&row.displayLoadingMode!==t.loadingConvention)||
                         !int(t.activeSeconds,1,600)||!int(t.setupSeconds,0,7200))
                         return fail('LEGACY_LOADING_OR_TIMING_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId});
@@ -100,7 +114,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         return fail('LEGACY_PAIR_ACTIVE_CLOCK_MISMATCH',{week:w.absoluteWeek,slot:row.slotId});
                     const loadingMode=t.loadingConvention==='bodyweight'?'bodyweight':'external_load';
                     const context={phase:w.phase,method:row.progressionStyle,sets:row.sets,reps:row.reps,rir};
-                    if(!validProgressionContext(context)||(loadingMode==='bodyweight'&&context.method!=='ladder')||
+                    if((!pct&&!validProgressionContext(context))||(loadingMode==='bodyweight'&&context.method!=='ladder')||
                         row.reps[0]<ex.practicalReps?.[0]||row.reps[1]>ex.practicalReps?.[1])
                         return fail('LEGACY_CONTEXT_NOT_REPRESENTABLE',{week:w.absoluteWeek,slot:row.slotId});
                     const prescription={role:row.role,reps:structuredClone(row.reps),rir,restSeconds:row.restSeconds,
@@ -108,8 +122,12 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1',
                         ...(manualRange?{manualRirRange:[lo,hi]}:{}),
                         ...(effort.profile?{legacyEffortProfile:effort.profile}: {}),
-                        ...(technique.protocol?{advancedTechnique:technique.protocol}: {})};
-                    if(row.protected||effort.profile||technique.protocol)protectedSlotIds.push(row.slotId);
+                        ...(technique.protocol?{advancedTechnique:technique.protocol}: {}),
+                        ...(pct?{legacyPercentageReference:structuredClone(pct)}:{})};
+                    if(row.protected||effort.profile||technique.protocol||pct)protectedSlotIds.push(row.slotId);
+                    if(pct)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'percentageReference',
+                        sourceWeek:pct.reference.source.weekIndex,targets:structuredClone(pct.reference.targets),
+                        issuanceBlocked:true});
                     if(technique.protocol){
                         if(loadingMode!=='external_load')return fail('LEGACY_TECHNIQUE_LOADING_UNSUPPORTED',row.slotId);
                         changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'advancedTechnique',
@@ -158,7 +176,12 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                 legacyWeekIndex:w.weekIndex,legacyAbsoluteWeek:w.absoluteWeek});
         }
         const plan={id:request.newPlanId,revision:1,policyVersion:request.targetPolicyVersion,
-            kind:blockOrdinal>1?'cycle':'program',preferences:structuredClone(request.preferences),weeks};
+            kind:blockOrdinal>1?'cycle':'program',preferences:structuredClone(request.preferences),weeks,
+            ...(percentage?{legacyPercentageMigration:{activationBlocked:true,manifestFingerprint:percentage.reviewFingerprint}}:{})};
+        if(percentage&&(!equal(mapping,percentage.proposal.mapping.map(m=>({weekId:m.weekId,legacyProgramId:m.legacyProgramId,
+            legacyWeekIndex:m.legacyWeekIndex,legacyAbsoluteWeek:m.legacyAbsoluteWeek})))||
+            weeks.reduce((n,w)=>n+w.audit.workingSets,0)!==percentage.proposal.totalWorkingSets))
+            return fail('LEGACY_PERCENTAGE_CANDIDATE_MAPPING_MISMATCH');
         if(!validatePlanHistory(plan))return fail('LEGACY_CANDIDATE_HISTORY_INVALID');
         const proposal={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,
             normalizationFingerprint:normalized.reviewFingerprint,protectedThrough:normalized.proposal.protectedThrough,

@@ -56,6 +56,8 @@ export function startScheduledWorkout(workspace,request){
     const source=planFor(workspace,request.planId);
     if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validateCalendar(source)||!validPeakEvent(source)||!validTrainingMaxRegistry(source))
         return fail('STALE_OR_INVALID_PLAN');
+    if(source.legacyPercentageMigration!==undefined||source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyPercentageReference!==undefined))))
+        return fail('LEGACY_PERCENTAGE_SCHEDULED_ISSUANCE_NOT_READY');
     const plan=structuredClone(source);
     if(!plan.calendar){
         const created=initializeCalendar(plan);

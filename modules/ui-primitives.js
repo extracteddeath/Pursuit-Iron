@@ -159,10 +159,13 @@ export function UiStatTile({ value, label, delta, deltaLabel, className = "", ..
 }
 // M3 search bar: one pill container (role=search) with a leading search icon and a bare field. The
 // field ref and every input prop (value, onChange, autoFocus, aria-label) pass straight to the input.
-export const UiSearchField = forwardRef(function UiSearchField({ className = "", ...props }, ref) {
+export const UiSearchField = forwardRef(function UiSearchField({ className = "", onClear = null, clearLabel = "Clear search", ...props }, ref) {
+    // Trailing clear action (M3 search bar trailing icon) appears only while there is a query.
+    const hasQuery = props.value != null && String(props.value) !== "";
     return _jsxs("div", { role: "search", className: `wpb-ui-search ${className}`.trim(), children: [
         _jsx(Search, { size: 18, "aria-hidden": true, className: "wpb-ui-search-icon" }),
-        _jsx("input", { type: "search", enterKeyHint: "search", autoComplete: "off", ...props, ref, className: "wpb-ui-basic-field wpb-ui-search-input" })
+        _jsx("input", { type: "search", enterKeyHint: "search", autoComplete: "off", ...props, ref, className: "wpb-ui-basic-field wpb-ui-search-input" }),
+        onClear && hasQuery && _jsx(UiIconAction, { "aria-label": clearLabel, className: "wpb-ui-search-clear", onClick: onClear, children: _jsx(X, { size: 18, "aria-hidden": true }) })
     ] });
 });
 // M3 overline: the one kicker above a title ("Up next · Today", "Strength score"). Accent tone marks

@@ -5,7 +5,7 @@
   "build": 1096,
   "engineVersion": "0.65.26",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "1556722ffadff54c42b8a37a17b695b12b1a5d0d8ab3cd17d1e1cee3a704d26c",
+  "runtimeAggregate": "de2b58752eb8a0f53b89b7227f253f7eef27d756ac659049f76c71b2645ef990",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "765ef4d37d4f73967fee7ef1942de229e905e112c7735b53de86a8e7106b3e39",
     "modules/auto-coach-surfaces.js": "09f7bc61ca2dfd00d42c342abf260dc61a5a9f5b5fa15d8477ce3787695a8b6b",
@@ -144,7 +144,7 @@
     "modules/ui-layout.js": "dfea25df61f399fcbc4568b90725f516560dad84980b4aa75e13e8e3152283d4",
     "modules/ui-menu.js": "10eb8a133ab7583f4dc5d30bb811a55f06622110569a617d8c0d096d77b6598a",
     "modules/ui-motion.js": "dcf66a68763b854f0f554ccae96ad41e9a111a5a92788815fa4cb41c1123bc1c",
-    "modules/ui-primitives.js": "c3c06a4e73988661cf5e6502e7ccb6fe6b3e57907921ba2b00bd1e9224be2062",
+    "modules/ui-primitives.js": "653e58d284ae361db9c97ed562e7d13520bba113ee5079ac34b2573e85d522b1",
     "modules/ui-sheet.js": "2020424e64d7936a872ed667413bbb6074ea00b7cbe10760e19631e2d36f4972",
     "modules/wizard-stability.js": "a62b2bed8a1f5ab880bfeab036a83ec630c93048b8a352652fe00ae75374a3d1",
     "modules/workout-context.js": "7a4662dd3d2340d01f8c332e18070d27ed94493d21991a28801d61ee0bd64248",
@@ -167,18 +167,18 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "26c3488f0c190533a54fb3c36e9fe53d4f5b61744c130acaa5d8e675b83c10c5",
+    "modules/App.js": "805407a119cdae39bcf263c2362a33a5675d489ea174df25e64429484ac56737",
     "index.html": "5c0b5eef7eab6e40558368bf65da22063f4c5950254a2437a626b659a532e97c",
-    "sw.js": "8470642aa285d604ebd28282e218c988aa26cac29a47edccb0fa97d50285c741",
-    "BUILD_PROFILE.json": "b104802ffffc82d01ba3df8096597c2f5dc670defe69369af266df946a0f1aa4",
+    "sw.js": "c9790b45b75bd1e50fb531982e333e2bcd931040adc3c7d730deb0e9f61d0150",
+    "BUILD_PROFILE.json": "66c6517cc89b8be4efddd55fad1267d79d1743ead0a513afcf41fba5091ebdbf",
     "CHANGELOG.md": "2d2615d2ad7f4ca6c0a51a63fb23fcaade1285985d2d4a53c9f86f4b26e623ad",
-    "app.css": "e34c2693bd2d991eb882b657acf3bb0e95dd4bf1817765a1c06afe401bf27af9",
+    "app.css": "c608f7e5ecfaab6a722739956e428ab67c40880bb6e6969429d96f243b9ad5df",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
     "manifest.webmanifest": "d8a41b75cbc87d6d49a03390d946fd61791cde3fc55df1e5dfb7d259eda23ccc"
   },
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1096-rfb40f23703302c6f",
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1096-r04fbf3449097b8e4",
   "uiMilestone": "Build 1096 · Reviewed cycle refresh, block comparison and UX polish"
 }

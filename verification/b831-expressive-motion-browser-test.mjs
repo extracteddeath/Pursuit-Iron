@@ -2459,7 +2459,9 @@ try {
                 !chosen.style.getPropertyValue('--pi-choice-grow');
         }, { timeout: 5000 });
         await page.$eval('.wpb-library-search input', input => input.focus());
-        const libraryFocus = await page.$eval('.wpb-library-search input', el =>
+        // B1097: the shared search bar owns the visible focus ring (the field inside stays bare).
+        const libraryFocus = await page.$eval('.wpb-library-search', el =>
+            el.contains(document.activeElement) &&
             parseFloat(getComputedStyle(el).borderTopLeftRadius) >= 12 &&
             getComputedStyle(el).outlineStyle === 'solid');
         assert.ok(libraryFocus, 'library search keeps a visible, comfortably rounded keyboard focus');

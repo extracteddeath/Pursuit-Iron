@@ -307,7 +307,9 @@ for(const reviewed of [false,true])test('five-day 120-set ULPPL recovery retains
         const missingTarget=structuredClone(request);
         missingTarget.recoveryConstraints.athleteDoseBounds=renewalBounds.filter(t=>t.id!==reviewedDoseBounds[0].id);
         const blocked=await reviewContinuousRenewal(w,missingTarget);
-        assert.equal(blocked.status,'renewal_unresolved',JSON.stringify(blocked));
+        assert.equal(blocked.status,'renewal_waiting',JSON.stringify(blocked));
+        assert.equal(blocked.review,null);
+        assert.equal(blocked.mayAutoApply,false);
         assert.equal(blocked.detail.review.detail.detail.reason,'SAVED_REVIEWED_DOSE_TARGET_REQUIRED');
     }
     const d=await reviewContinuousRenewal(w,request);assert.equal(d.status,'renewal_review_ready',JSON.stringify(d.detail));

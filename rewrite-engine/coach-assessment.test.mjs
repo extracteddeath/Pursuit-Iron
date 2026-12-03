@@ -70,3 +70,23 @@ test('runtime publishes actual plan context and flags rather than losing coachin
     assert.deepEqual([r.planId,r.weekId,r.dayId],['p1','w1','upper']);
     assert.equal(r.sets[0].pain,true);
 });
+
+test('productive coaching requires chronological evidence without imposing fixed weekdays',()=>{
+    const p=plan(),original=receipts(p),snapshot=structuredClone(original);
+    // Receipt array order is irrelevant; actual completion times are not.
+    assert.deepEqual(review(p,[...original].reverse()).recommendations,review(p,original).recommendations.map(x=>({...x})));
+    for(const mode of ['reversed','overlap','tie']){
+        const rows=structuredClone(original);
+        if(mode==='reversed')rows.filter(r=>r.weekId==='w2').forEach(r=>r.completedAt=900);
+        else if(mode==='overlap')rows.find(r=>r.weekId==='w1').completedAt=1200;
+        else rows.find(r=>r.weekId==='w2').completedAt=1000;
+        const blocked=review(p,rows);
+        assert.equal(blocked.status,'coach_assessment_unresolved');
+        assert.equal(blocked.reason,'PRODUCTIVE_RECEIPT_CHRONOLOGY_CONFLICT');
+        assert.deepEqual(blocked.recommendations,[]);
+    }
+    const irregular=structuredClone(original);
+    irregular.filter(r=>r.weekId==='w2').forEach(r=>r.completedAt=2900);
+    assert.equal(review(p,irregular).state,'recovery_review');
+    assert.deepEqual(original,snapshot);
+});

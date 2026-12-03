@@ -75,13 +75,20 @@ export function assessContinuousCoaching({plan,receipts,asOf}={}){
     if(history.indexOf(b)!==history.indexOf(a)+1||a.phase!==b.phase||
         history.slice(history.indexOf(b)+1).some(w=>w.status==='completed'))
         return result(plan,'collecting_evidence','FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED',[]);
-    const evidence=[],ids=new Set();
+    const evidence=[],ids=new Set();let previousEnd=0;
     for(const w of recent){
         const rows=receipts.filter(r=>r?.planId===plan.id&&r.weekId===w.id);
         if(rows.some(r=>!int(r.completedAt,1,asOf)||ids.has(r.receiptId)))return fail('AMBIGUOUS_OR_FUTURE_RECEIPT');
         for(const r of rows){if(ids.has(r.receiptId))return fail('DUPLICATE_RECEIPT');ids.add(r.receiptId);}
         const inspected=inspectWeek(plan,w,rows);
         if(!inspected)return result(plan,'collecting_evidence','COMPLETE_VERIFIED_WEEK_RECEIPTS_REQUIRED',evidence);
+        // Compare actual completion timestamps across productive weeks.
+        // Flexible scheduling may stretch the calendar, but a later week
+        // cannot provide sequential recovery evidence before its predecessor
+        // has finished. Multiple exercise receipts in one workout may tie.
+        const start=Math.min(...rows.map(r=>r.completedAt));
+        if(start<=previousEnd)return fail('PRODUCTIVE_RECEIPT_CHRONOLOGY_CONFLICT');
+        previousEnd=Math.max(...rows.map(r=>r.completedAt));
         evidence.push(inspected);
     }
     if(evidence.some(e=>e.pain>0))return result(plan,'athlete_review','PAIN_REPORTED',evidence,

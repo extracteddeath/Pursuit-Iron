@@ -61,6 +61,10 @@ export function assessContinuousCoaching({plan,receipts,asOf}={}){
         return fail('INVALID_COACH_ASSESSMENT_INPUT');
     const recent=plan.weeks.filter(w=>w.status==='completed'&&w.phase!=='recovery').slice(-2);
     if(recent.length<2)return result(plan,'collecting_evidence','TWO_PRODUCTIVE_WEEKS_REQUIRED',[]);
+    const [a,b]=recent;
+    if(plan.weeks.indexOf(b)!==plan.weeks.indexOf(a)+1||a.phase!==b.phase||
+        plan.weeks.slice(plan.weeks.indexOf(b)+1).some(w=>w.status==='completed'))
+        return result(plan,'collecting_evidence','FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED',[]);
     const evidence=[],ids=new Set();
     for(const w of recent){
         const rows=receipts.filter(r=>r?.planId===plan.id&&r.weekId===w.id);
@@ -81,7 +85,7 @@ export function assessContinuousCoaching({plan,receipts,asOf}={}){
         new Set(e.signals.map(s=>s.slotId)).size>=2);
     if(repeated){
         const recommendations=[];
-        if(plan.continuous.permissions.deload&&plan.continuous.permissions.phase)
+        if(plan.continuous.permissions.deload&&plan.continuous.permissions.phase&&plan.continuous.permissions.volume)
             recommendations.push({kind:'review_recovery_week',authority:'coach',reason:'REPEATED_BROAD_HARD_MISSES'});
         if(plan.continuous.permissions.volume)
             recommendations.push({kind:'review_volume_reduction',authority:'coach',reason:'REPEATED_BROAD_HARD_MISSES'});

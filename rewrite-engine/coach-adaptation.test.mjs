@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
-import {assessContinuousCoaching} from './coach-assessment.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 const preferences={split:'upper_lower',focus:['biceps','triceps']};
 const exercises=['db_curl','overhead_cable_triceps'];
 const construction=(id='h1',weeks=2)=>({kind:'explicit',preferences,input:{
@@ -78,4 +78,59 @@ test('missing evidence, disabled delegation and protected recovery prescriptions
     assert.equal((await reviewPlanOperation(protectedW,req(protectedW,'review_recovery_week'))).detail.reason,'PROTECTED_RECOVERY_PRESCRIPTION');
     const tight=req(w);tight.construction.input.athleteDoseBounds.forEach(t=>t.min=4000);
     assert.equal((await reviewPlanOperation(w,tight)).detail.reason,'ADAPTATION_REVIEWED_DOSE_CONFLICT');
+});
+
+async function recovered(){
+    const w=await start(),r=await reviewPlanOperation(w,req(w,'review_recovery_week'));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const next=(await accept(w,r)).workspace,p=next.plans[0],recovery=p.weeks.at(-1);
+    recovery.status='completed';
+    for(const session of recovery.sessions)for(const e of session.exercises)
+        next.coachingReceipts.push({planId:p.id,weekId:recovery.id,dayId:session.dayId,
+            identity:{slotId:e.slotId,exerciseId:e.exerciseId},receiptId:recovery.id+':'+e.slotId,
+            verified:true,completed:true,completedAt:2000,plannedWorkingSets:e.sets,
+            sets:Array.from({length:e.sets},(_,i)=>({position:i+1,status:'performed',
+                load:35,reps:e.prescription.reps[0],rir:5}))});
+    return next;
+}
+test('completed recovery restores exact productive volume rather than compounding the reduction',async()=>{
+    const w=await recovered(),before=structuredClone(w);
+    const r=await reviewPlanOperation(w,req(w,'review_productive_restoration',{
+        construction:construction('restored',2)}));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const appended=r.proposal.plan.weeks.slice(3);
+    assert.deepEqual(r.proposal.plan.weeks.map(w=>w.audit.workingSets),[8,8,4,8,8]);
+    assert.ok(appended.every(x=>x.phase==='hypertrophy_accumulation'));
+    assert.ok(appended.every(x=>x.sessions[0].exercises.every(e=>e.sets===4&&e.prescription.rir<5)));
+    assert.equal(appended[0].doseContinuity[0].previous,4000);
+    assert.equal(r.proposal.transition.adaptation.recoverySets,4);
+    assert.equal(r.proposal.transition.adaptation.productiveBaselineWeekId,w.plans[0].weeks[1].id);
+    assert.equal(r.proposal.diff[0].previousSets,4);
+    assert.deepEqual(r.proposal.plan.weeks.slice(0,3),w.plans[0].weeks);
+    assert.equal((await accept(w,r)).status,'operation_applied_for_persistence');
+    assert.deepEqual(w,before);
+});
+test('recovery return needs fresh chronological verified data and enabled coaching permissions',async()=>{
+    const w=await recovered(),p=w.plans[0];
+    assert.equal(reviewRecoveryExit({plan:p,receipts:w.coachingReceipts,asOf:3000}).state,'return_review');
+    const missing=structuredClone(w);missing.coachingReceipts.pop();
+    assert.equal((await reviewPlanOperation(missing,req(missing,'review_productive_restoration'))).detail.reason,'COACH_ACTION_NOT_SUPPORTED_BY_EVIDENCE');
+    const pain=structuredClone(w);pain.coachingReceipts.at(-1).sets[0].pain=true;
+    assert.equal(reviewRecoveryExit({plan:p,receipts:pain.coachingReceipts,asOf:3000}).reason,'PAIN_REPORTED');
+    const chronology=structuredClone(w);chronology.coachingReceipts.at(-1).completedAt=1000;
+    assert.equal(reviewRecoveryExit({plan:p,receipts:chronology.coachingReceipts,asOf:3000}).reason,'RECOVERY_RECEIPT_CHRONOLOGY_CONFLICT');
+    p.continuous.permissions.volume=false;
+    assert.equal((await reviewPlanOperation(w,req(w,'review_productive_restoration'))).detail.reason,'COACH_ACTION_NOT_SUPPORTED_BY_EVIDENCE');
+});
+test('ordinary renewal after recovery cannot use recovery dose as productive continuity baseline',async()=>{
+    const w=await recovered(),c=construction('ordinary',2);
+    c.input.athleteDoseBounds.forEach(t=>{t.min=1000;t.preferred=2000;t.max=2000;});
+    c.input.phases[0].visits.forEach(v=>{v.requiredSets=2;v.maximumSets=2;});
+    c.input.phases[0].minimumWorkingSets=4;c.input.phases[0].maximumWorkingSets=4;
+    const r=await reviewPlanOperation(w,req(w,undefined,{coachAction:undefined,construction:c}));
+    assert.equal(r.reason,'CONSTRUCTION_UNRESOLVED');
+    assert.equal(r.detail.reason,'DOSE_CONTINUITY_CONFLICT');
+    c.input.phases[0].phase='recovery';
+    assert.equal((await reviewPlanOperation(w,req(w,undefined,{coachAction:undefined,construction:c}))).reason,
+        'CONSECUTIVE_RECOVERY_REQUIRES_SEPARATE_REVIEW');
 });

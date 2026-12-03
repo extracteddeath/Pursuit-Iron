@@ -79,7 +79,7 @@ export function startScheduledWorkout(workspace,request){
         if(reviewed.status!=='progression_review'&&[
             'APPROVED_RECOVERY_LOAD_REQUIRED','CHANGED_PRESCRIPTION_CALIBRATION_REQUIRED',
             'CHANGED_PRESCRIPTION_CAPACITY_REVIEW_REQUIRED','VERIFIED_PRESCRIPTION_CONTEXT_REQUIRED',
-            'CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED',
+            'CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED','CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED',
             'REVIEWED_PRODUCTIVE_RESTORATION_REQUIRED',
             ...(b.strengthBasis===undefined?['APPROVED_TOP_SET_BASIS_REQUIRED']:[])
         ].includes(reviewed.reason)){

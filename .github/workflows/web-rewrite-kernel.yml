@@ -46,3 +46,17 @@ jobs:
           node-version: '22'
       - name: Paired common-intent comparison
         run: timeout 480s node rewrite-engine/paired-benchmark.mjs ${{ matrix.minutes }}
+  migration-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Isolated mobile Chromium persistence acceptance
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node rewrite-engine/legacy-browser-staging-pilot.mjs

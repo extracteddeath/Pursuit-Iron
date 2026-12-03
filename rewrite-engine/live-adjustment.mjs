@@ -4,7 +4,7 @@ const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const roles=new Set(['hypertrophy_compound','hypertrophy_isolation']);
 const methods=new Set(['double','dynamic','ladder']);
 const hold=reason=>({status:'live_hold',reason,advice:null});
-const allowedRow=r=>r?.kind==='working'&&r.target?.owner==='prescription'&&
+const allowedRow=r=>r?.kind==='working'&&r.target?.owner==='prescription'&&!r.target?.repBridge&&!r.issuedTarget?.repBridge&&
     r.issuedTarget?.owner==='prescription'&&r.target?.amrap!==true&&
     r.target?.failure!==true&&r.target?.percentage!==true&&
     r.target?.authored!==true&&r.target?.advancedTechnique===undefined;

@@ -13,6 +13,7 @@ import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining
 import {reviewPercentageShadowStart,acceptPercentageShadowStart} from './legacy-percentage-shadow.mjs';
 import {reviewLegacyPercentageCompletion} from './legacy-percentage-completion.mjs';
 import {reviewLegacy531Renewal} from './legacy-531-renewal.mjs';
+import {reviewLegacy531WeekConstruction} from './legacy-531-week-construction.mjs';
 import {recoverLegacyPercentageShadow} from './legacy-percentage-recovery.mjs';
 import {initializeCalendar,calendarToday,addCalendarDays} from './training-calendar.mjs';
 import {reviewLegacyPercentageInventory,reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
@@ -459,6 +460,25 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
             assert.ok(lift.weeks[2].targets.at(-1).load>lift.weeks[0].targets.at(-1).load);
             assert.equal(lift.proposedBasis,lift.previousBasis.load-(lift.failedEffort?5:0));
         }
+        const constructionRequest={...adjusted,accessoryPolicy:'retain_source_productive_and_terminal'};
+        const constructed=await reviewLegacy531WeekConstruction(capture,current,derived.contract,candidate,state,constructionRequest);
+        assert.equal(constructed.status,'legacy_531_week_construction_review',JSON.stringify(constructed));
+        assert.equal(constructed.proposal.mayActivate,false);
+        assert.equal(constructed.proposal.weeks.length,4);
+        for(const next of constructed.proposal.weeks){
+            const source=plan.weeks.find(w=>w.id===next.sourceWeekId);
+            const ordinary=s=>s.flatMap(d=>d.exercises.filter(e=>!e.prescription.legacyPercentageReference&&!e.prescription.percentageProtocol));
+            assert.deepEqual(ordinary(next.sessions),ordinary(source.sessions));
+            assert.equal(next.accessoryWorkingSets,ordinary(source.sessions).reduce((n,e)=>n+e.sets,0));
+            assert.equal(next.workingSets,next.previousWorkingSets+next.mainLiftChanges.reduce((n,c)=>n+c.to-c.from,0));
+            assert.equal(next.audit.workingSets,next.workingSets);
+            assert.equal(next.audit.status,'pass');
+        }
+        assert.equal((await reviewLegacy531WeekConstruction(capture,current,derived.contract,candidate,state,adjusted)).reason,
+            'EXPLICIT_ACCESSORY_BASELINE_REQUIRED');
+        console.log('LEGACY_531_WEEK_CONSTRUCTION',JSON.stringify(constructed.proposal.weeks.map(w=>({
+            week:w.week,previous:w.previousWorkingSets,working:w.workingSets,accessory:w.accessoryWorkingSets,
+            warmups:w.knownWarmups,days:w.audit.days.map(d=>d.seconds)}))));
         console.log('LEGACY_531_RENEWAL_PREVIEW',JSON.stringify({lifts:preview.proposal.lifts.map(l=>({
             sourceSlotId:l.sourceSlotId,basis:l.proposedBasis,failedEffort:l.failedEffort,
             weeklyTopLoads:l.weeks.map(w=>Math.max(...w.targets.map(t=>t.load)))})),activationBlocked:true}));

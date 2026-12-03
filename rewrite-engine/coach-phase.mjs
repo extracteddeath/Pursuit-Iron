@@ -1,0 +1,97 @@
+import {assessContinuousCoaching} from './coach-assessment.mjs';
+
+const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+const refuse=(reason,detail=null)=>({status:'phase_selection_unresolved',reason,detail});
+const cycles={
+    hypertrophy:['hypertrophy_accumulation'],
+    strength:['strength_accumulation','intensification','peak'],
+    powerbuilding:['hypertrophy_accumulation','strength_accumulation','peak']
+};
+const durations={
+    hypertrophy_accumulation:[4,12],strength_accumulation:[3,8],
+    intensification:[3,6],peak:[1,3]
+};
+const anchors=w=>w.sessions.flatMap(s=>s.exercises.filter(e=>
+    ['primary_strength','secondary_strength'].includes(e.prescription?.role))
+    .map(e=>({dayId:s.dayId,exerciseId:e.exerciseId,slotId:e.slotId,role:e.prescription.role,sets:e.sets})));
+const roster=w=>w.sessions.map(s=>[s.dayId,s.intent??null,s.exercises.map(e=>[e.slotId,e.exerciseId])]);
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+
+// The athlete chooses the goal and reviewed block lengths. Coach chooses
+// the next eligible phase at a real completed boundary, never merely by date.
+// Initial rotation is explicit and bounded; event-specific taper selection
+// and individualized phase durations are later policies.
+export function selectCoachPhase({plan,receipts,asOf}={}){
+    if(plan?.continuous?.permissions?.phase!==true)return refuse('COACH_PHASE_PERMISSION_REQUIRED');
+    const strategy=plan.preferences?.phaseStrategy,sequence=cycles[plan.preferences?.goal];
+    if(!sequence||strategy?.schemaVersion!==1||!strategy.weeksByPhase||
+        Object.keys(strategy.weeksByPhase).length!==sequence.length||
+        sequence.some(p=>!int(strategy.weeksByPhase[p],...durations[p])))
+        return refuse('REVIEWED_PHASE_STRATEGY_REQUIRED');
+    const exit=plan.weeks?.at(-1);
+    if(!exit||plan.weeks.some(w=>w.status!=='completed')||!sequence.includes(exit.phase))
+        return refuse('COMPLETED_PRODUCTIVE_BOUNDARY_REQUIRED');
+    const block=plan.weeks.filter(w=>w.blockId===exit.blockId);
+    if(block.length<strategy.weeksByPhase[exit.phase]||block.some(w=>w.phase!==exit.phase))
+        return refuse('MINIMUM_PHASE_DURATION_NOT_MET');
+    const assessment=assessContinuousCoaching({plan,receipts,asOf});
+    // A one-week peak must not borrow its preceding strength block's
+    // observations as same-phase readiness. Explicit athlete review is
+    // required until a dedicated peak-exit performance policy exists.
+    if(assessment.status!=='coach_assessment_ready'||assessment.state!=='maintain'||
+        assessment.evidence.at(-1)?.weekId!==exit.id||
+        assessment.evidence.some(e=>e.performed!==e.planned||e.comparable!==e.performed||
+            e.hardMisses!==0))return refuse('PHASE_TRANSITION_EVIDENCE_REQUIRED',assessment);
+    const lastTwo=plan.weeks.slice(-2);
+    if(!same(roster(lastTwo[0]),roster(lastTwo[1])))return refuse('PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
+    const older=receipts.filter(r=>r.planId===plan.id&&r.weekId===lastTwo[0].id);
+    const newer=receipts.filter(r=>r.planId===plan.id&&r.weekId===lastTwo[1].id);
+    if(Math.max(...older.map(r=>r.completedAt))>=Math.min(...newer.map(r=>r.completedAt)))
+        return refuse('PHASE_RECEIPT_CHRONOLOGY_CONFLICT');
+    const nextPhase=sequence[(sequence.indexOf(exit.phase)+1)%sequence.length];
+    const requiredAnchors=anchors(exit);
+    if(['strength_accumulation','intensification','peak'].includes(nextPhase)&&
+        !requiredAnchors.some(a=>a.role==='primary_strength'))
+        return refuse('REVIEWED_STRENGTH_ANCHORS_REQUIRED');
+    return {status:'phase_selection_ready',policyVersion:'coach-phase-rotation-v1',
+        fromPhase:exit.phase,nextPhase,weeks:strategy.weeksByPhase[nextPhase],
+        sourceWeekId:exit.id,requiredAnchors,assessment,mayAutoApply:false};
+}
+export function compileCoachPhase({plan,receipts,asOf,template}={}){
+    const selection=selectCoachPhase({plan,receipts,asOf});
+    if(selection.status!=='phase_selection_ready')return selection;
+    if(!template||!Array.isArray(template.phases)||template.phases.length!==1||
+        !Array.isArray(template.days))return refuse('ONE_PHASE_TEMPLATE_REQUIRED');
+    const phase=template.phases[0],exit=plan.weeks.at(-1);
+    if(!phase?.id||plan.weeks.some(w=>w.blockId===phase.id))return refuse('PHASE_ID_CONFLICT');
+    if(!same(template.days.map(d=>[d.id,d.intent??null]),exit.sessions.map(s=>[s.dayId,s.intent??null])))
+        return refuse('COACH_PHASE_SPLIT_MISMATCH');
+    // No template may invent or replace a strength anchor. Peak reduces
+    // exposures' sets, not their frequency. All other volume is constructed
+    // by the common phase/athlete policy.
+    const nextAnchors=selection.requiredAnchors.map(({dayId,exerciseId,role,sets})=>({
+        dayId,exerciseId,role,sets:selection.nextPhase==='peak'?Math.max(1,Math.ceil(sets*.67)):sets}));
+    const next={...structuredClone(phase),phase:selection.nextPhase,weeks:selection.weeks,
+        anchors:nextAnchors,allowSplitChangeFromPrevious:false};
+    delete next.progressionContexts; // future phase does not own verified load/effort evidence
+    return {status:'phase_compiled',input:{...structuredClone(template),phases:[next]},
+        evidence:{...selection,action:'review_next_phase'}};
+}
+export function auditCoachPhase(weeks,selection,previous){
+    if(!Array.isArray(weeks)||weeks.length!==selection.weeks||
+        weeks.some(w=>w.phase!==selection.nextPhase))return refuse('PHASE_EXECUTABLE_MISMATCH');
+    const previousSets=previous.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0);
+    const peak=selection.nextPhase==='peak';
+    let last=null;
+    for(const w of weeks){
+        const rows=anchors(w),sets=w.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0);
+        if(rows.length!==selection.requiredAnchors.length||selection.requiredAnchors.some(a=>
+            !rows.some(r=>r.dayId===a.dayId&&r.exerciseId===a.exerciseId&&r.role===a.role&&
+                r.sets===(peak?Math.max(1,Math.ceil(a.sets*.67)):a.sets))))
+            return refuse('PHASE_STRENGTH_EXPOSURE_CHANGED',w.absoluteWeek);
+        if(sets*100<previousSets*(peak?45:65))return refuse('PHASE_PRODUCTIVE_DOSE_COLLAPSE',w.absoluteWeek);
+        if(peak&&((last!==null&&sets>last)||sets>=previousSets))return refuse('PEAK_TAPER_NOT_PROGRESSIVE',w.absoluteWeek);
+        last=sets;
+    }
+    return {status:'phase_audit_pass'};
+}

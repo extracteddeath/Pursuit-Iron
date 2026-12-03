@@ -1,3 +1,4 @@
+import {reviewProtocolLoads} from './percentage-prescription.mjs';
 import {reviewPeakEvent,validPeakEvent} from './peak-event.mjs';
 import {reviewSharedStrength,constrainSharedStrength} from './shared-strength.mjs';
 import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs';
@@ -101,13 +102,40 @@ export function startScheduledWorkout(workspace,request){
     const exercises=[],reviews=[],timingExercises=[];
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
-        if(!b||!p||!Array.isArray(p.reps)||owned(p)||p.percentageProtocol||p.progressionMethod==='wave')
+        if(!b||!p||!Array.isArray(p.reps)||owned(p)||p.progressionMethod==='wave'||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
             return fail('PRESCRIPTION_REQUIRES_DEDICATED_ISSUER',e.slotId);
         const inventory=resolveLoadInventory(b.inventory);
         if(inventory.status!=='inventory_ready'||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))
             return fail('EQUIPMENT_BINDING_UNRESOLVED',e.slotId);
         const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
             equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
+        if(p.percentageProtocol){
+            const protocol=p.percentageProtocol;
+            if(protocol.blockId!==week.blockId||protocol.week!==week.weekInBlock||protocol.phase!==week.phase||
+                p.loadingMode!=='external_load'||p.advancedTechnique||p.strengthScheme||p.straightCurve||
+                p.repFlex||p.progressionSelection?.reason!=='AUTHORED_PERCENTAGE_PROTOCOL'||
+                temporaryRequest?.slotIds.includes(e.slotId)||
+                (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
+                return fail('PERCENTAGE_ISSUANCE_CONFLICT',e.slotId);
+            const reviewed=reviewProtocolLoads({protocol,basis:b.percentageBasis,identity,planId:plan.id,
+                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt});
+            if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
+                return fail('PERCENTAGE_LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+            const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',
+                owner:'prescription',restSeconds:p.restSeconds}));
+            const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
+                enabled:plan.preferences.includeWarmups!==false,loadingMode:'external_load',paired:false});
+            if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
+            const setupSeconds=warmupSetupSeconds(e,warmups.targets);
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            timingExercises.push({...e,setupSeconds});
+            exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                percentageProtocol:structuredClone(protocol),percentageBasis:structuredClone(b.percentageBasis),
+                percentageInventory:structuredClone(b.inventory),targets:[...warmups.targets,...targets]});
+            reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId,
+                percentageBasis:structuredClone(b.percentageBasis)});
+            continue;
+        }
         const progressionContext=loadContext(week,e);
         const curve=p.straightCurve??p.strengthScheme?.curve;
         if(curve&&(curve.blockId!==week.blockId||curve.week!==week.weekInBlock))

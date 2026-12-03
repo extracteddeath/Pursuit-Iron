@@ -1,3 +1,4 @@
+import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 
@@ -23,8 +24,10 @@ async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous']);
 const edits=new Set(['optimize','refresh']);
+const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
+const updates=new Set([...edits,...continuousUpdates]);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
 function validateWorkspace(w){
@@ -34,6 +37,7 @@ function validateWorkspace(w){
         if(!p||!key(p.id)||ids.has(p.id)||!int(p.revision,1,Number.MAX_SAFE_INTEGER-1)||
             !key(p.policyVersion)||!p.preferences||typeof p.preferences!=='object'||
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
+        if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         ids.add(p.id);
         if(p.weeks.some((week,i)=>!week||!key(week.id)||week.absoluteWeek!==i+1||
             !['planned','issued','completed'].includes(week.status)||
@@ -113,31 +117,76 @@ function summarize(before,after){
         added:[...b.keys()].filter(id=>!a.has(id)),removed:[...a.keys()].filter(id=>!b.has(id)),
         changed:[...b.keys()].filter(id=>a.has(id)&&!same(a.get(id),b.get(id)))};
 }
+async function envelopeReview(workspace,request,source,plan,diff,scope=null,transition=null){
+    const envelope={schemaVersion:1,operation:request.operation,workspaceRevision:workspace.revision,
+        workspaceFingerprint:await fingerprint(workspace),sourcePlanId:source?.id??null,
+        sourcePlanRevision:source?.revision??null,scopeWeekIds:scope?[...scope].sort(order):null,
+        plan,diff,...(transition?{transition}: {})};
+    return {status:'operation_review',proposal:envelope,approvalFingerprint:await fingerprint(envelope),
+        mayAutoApply:false};
+}
 export async function reviewPlanOperation(workspace,request){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
             request.expectedWorkspaceRevision!==workspace.revision||
-            !key(request.targetPolicyVersion)||!request.construction||
-            !['automatic','explicit'].includes(request.construction.kind))
+            !key(request.targetPolicyVersion))
             return fail('INVALID_OPERATION_OR_STALE_WORKSPACE');
-        const op=request.operation,isEdit=edits.has(op),isCopy=copies.has(op),existing=isEdit||isCopy;
+        const op=request.operation,isEdit=edits.has(op),isCopy=copies.has(op),isUpdate=updates.has(op),existing=isUpdate||isCopy;
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
-        const id=isEdit?source.id:request.newPlanId;
-        if(!key(id)||(!isEdit&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        const id=isUpdate?source.id:request.newPlanId;
+        if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        if(op==='configure_continuous'||op==='migrate_continuous'){
+            if(request.targetPolicyVersion!==source.policyVersion)return fail('METADATA_CHANGE_CANNOT_UPGRADE_ENGINE');
+            const reviewed=op==='migrate_continuous'?reviewLegacyContinuous(source,request):
+                source.continuous&&validContinuous(request.configuration)?
+                    {status:'continuous_migration_ready',configuration:request.configuration}:null;
+            if(reviewed?.status!=='continuous_migration_ready')return fail('CONTINUOUS_CONFIGURATION_REQUIRED',reviewed);
+            if(source.continuous&&same(source.continuous,reviewed.configuration))
+                return {status:'operation_unchanged',reason:'COACH_PERMISSIONS_UNCHANGED',proposal:null};
+            return await envelopeReview(workspace,request,source,{...structuredClone(source),
+                revision:source.revision+1,continuous:structuredClone(reviewed.configuration)},[]);
+        }
+        if(!request.construction||!['automatic','explicit'].includes(request.construction.kind))
+            return fail('CONSTRUCTION_REQUIRED');
+        if(op==='create_continuous'&&!validContinuous(request.configuration))return fail('CONTINUOUS_CONFIGURATION_REQUIRED');
+        if(op==='advance_continuous'&&(!validContinuous(source.continuous)||
+            source.weeks.some(w=>w.status!=='completed')||request.predecessorWeekId!==source.weeks.at(-1).id))
+            return fail('COMPLETED_CONTINUOUS_BOUNDARY_REQUIRED');
         // Existing preferences are not reinterpreted by Optimize/Refresh.
         // The construction input must be the explicit normalized preference
         // snapshot; validation of its mapping remains an adapter boundary.
         const preferences=existing?source.preferences:request.preferences;
         if(!preferences||typeof preferences!=='object'||
             !same(preferences,request.construction.preferences))return fail('PREFERENCE_SNAPSHOT_MISMATCH');
+        const constructionInput={...request.construction.input};
+        delete constructionInput.predecessorWeek;
+        if(op==='advance_continuous')constructionInput.predecessorWeek=source.weeks.at(-1);
         const result=request.construction.kind==='automatic'?
-            planAutomaticCycle(request.construction.input):planCycle(request.construction.input);
+            planAutomaticCycle(constructionInput):planCycle(constructionInput);
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);
         const weeks=result.proposal.weeks;
         if(weeks.some(w=>w.prescriptionStatus!=='prescribed_for_review'||w.audit.status!=='pass'||!bySlot(w)))
             return fail('EXECUTABLE_AUDIT_REQUIRED');
+        if(op==='advance_continuous'){
+            if(source.weeks.length+weeks.length>104)return fail('CONTINUOUS_ARCHIVAL_REQUIRED');
+            if(weeks.some(w=>source.weeks.some(old=>old.blockId===w.blockId)))
+                return fail('CONTINUOUS_BLOCK_ID_CONFLICT');
+            const appended=weeks.map((w,i)=>({...structuredClone(w),absoluteWeek:source.weeks.length+i+1,
+                id:id+':week:'+(source.weeks.length+i+1),status:'planned',protectedSlotIds:[]}));
+            const transition=reviewContinuousTransition({configuration:source.continuous,
+                previous:source.weeks.at(-1),weeks:appended,userDirectedChanges:request.userDirectedChanges??[]});
+            if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
+            // Preserve protected choices from the exit week on the entry
+            // week. New-phase changes to protected rows need separate review.
+            const conflict=checkProtection(source.weeks.at(-1),appended[0]);
+            if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{conflict});
+            appended[0].protectedSlotIds=protectedSlots(source.weeks.at(-1));
+            return await envelopeReview(workspace,request,source,{...structuredClone(source),
+                revision:source.revision+1,policyVersion:request.targetPolicyVersion,
+                weeks:[...structuredClone(source.weeks),...appended]},appended.map(w=>summarize(null,w)),null,transition);
+        }
         if(op==='create_program'&&new Set(weeks.map(w=>w.blockId)).size!==1)
             return fail('PROGRAM_REQUIRES_ONE_BLOCK');
         if(existing&&(source.weeks.length!==weeks.length||
@@ -175,16 +224,13 @@ export async function reviewPlanOperation(workspace,request){
         }
         const plan={...(isEdit?structuredClone(source):{}),id,revision:isEdit?source.revision+1:1,policyVersion:request.targetPolicyVersion,
             preferences:structuredClone(preferences),weeks:proposed,
+            ...(op==='create_continuous'?{continuous:structuredClone(request.configuration)}:
+                isCopy&&source.continuous?{continuous:structuredClone(source.continuous)}:{}),
             ...(isCopy?{derivedFrom:{planId:source.id,revision:source.revision,operation:op}}:{})};
         if(isEdit&&source.policyVersion===plan.policyVersion&&
             proposed.every((w,i)=>same(executable(w),executable(source.weeks[i]))))
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
-        const envelope={schemaVersion:1,operation:op,workspaceRevision:workspace.revision,
-            workspaceFingerprint:await fingerprint(workspace),sourcePlanId:source?.id??null,
-            sourcePlanRevision:source?.revision??null,scopeWeekIds:scope?[...scope].sort(order):null,
-            plan,diff};
-        return {status:'operation_review',proposal:envelope,approvalFingerprint:await fingerprint(envelope),
-            mayAutoApply:false};
+        return await envelopeReview(workspace,request,source,plan,diff,scope);
     }catch(e){return fail('OPERATION_CONTRACT_INVALID',String(e?.message??e));}
 }
 
@@ -202,17 +248,24 @@ export async function applyPlanOperation(workspace,review,approval){
         if(p.workspaceRevision!==workspace.revision||p.workspaceFingerprint!==await fingerprint(workspace))
             return fail('STALE_REVIEW');
         const current=workspace.plans.find(x=>x.id===p.plan.id);
-        if(edits.has(p.operation)){
+        if(updates.has(p.operation)){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
-            if(current.weeks.length!==p.plan.weeks.length||!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
+            if(!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
+            if(continuousUpdates.has(p.operation)){
+                if(!validContinuous(p.plan.continuous)||current.weeks.some((w,i)=>!same(w,p.plan.weeks[i])))return fail('PROTECTED_WEEK_CHANGED');
+                if(p.operation==='advance_continuous'){
+                    if(!same(current.continuous,p.plan.continuous)||current.weeks.some(w=>w.status!=='completed')||
+                        p.plan.weeks.length<=current.weeks.length||p.plan.weeks.slice(current.weeks.length).some(w=>w.status!=='planned'))return fail('INVALID_CONTINUOUS_APPEND');
+                }else if(current.weeks.length!==p.plan.weeks.length||current.policyVersion!==p.plan.policyVersion)return fail('METADATA_CHANGE_ONLY');
+            }else if(current.weeks.length!==p.plan.weeks.length)return fail('PROTECTED_PLAN_CHANGED');
             const allowed=new Set(p.scopeWeekIds??[]);
             if(current.weeks.some((w,i)=>!allowed.has(w.id)&&!same(w,p.plan.weeks[i])||
                 locked.has(w.status)&&!same(w,p.plan.weeks[i])))
                 return fail('PROTECTED_WEEK_CHANGED');
             for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i]))return fail('PROTECTED_SLOT_CHANGED');
         }else if(current)return fail('PLAN_ID_CONFLICT');
-        const plans=edits.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?structuredClone(p.plan):structuredClone(x)):
+        const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?structuredClone(p.plan):structuredClone(x)):
             [...structuredClone(workspace.plans),structuredClone(p.plan)];
         const next={...structuredClone(workspace),revision:workspace.revision+1,plans};
         if(!validateWorkspace(next))return fail('INVALID_RESULT_WORKSPACE');

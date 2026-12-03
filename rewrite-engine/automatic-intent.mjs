@@ -149,6 +149,9 @@ export function automaticVisits(input,phase){
         return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
             requiredSets:sets,minimumVisitSets:anchor?sets:2,maximumSets,role,
             ...(anchor&&input.strengthStyle==='top_backoff'?{strengthStyle:'top_backoff',strengthExperience:input.athlete.experience}:{}),
+             ...(role==='primary_strength'&&input.strengthStyle==='straight_curve'&&
+                input.athlete.experience!=='novice'&&selection.source==='auto'&&loadingMode==='external_load'&&
+                ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             exclusiveGroup:ex.movementFamily,preference:quality(ex),
             setupSeconds:anchor?405:ex.flags.compound?165:45,
             activeSeconds:ex.flags.unilateral?70:35,

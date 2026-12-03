@@ -82,10 +82,17 @@ export async function acceptPercentageShadowStart(capture,current,contract,candi
     if(review?.status!=='legacy_percentage_shadow_review'||approval?.accepted!==true||
         approval.fingerprint!==review.approvalFingerprint||await fingerprint(review.proposal)!==review.approvalFingerprint)
         return fail('EXACT_SHADOW_APPROVAL_REQUIRED');
+    return replayApprovedPercentageShadowStart(capture,current,contract,candidate,workspace,request,review.approvalFingerprint);
+}
+
+// Replay already recorded consent by rebuilding the complete current
+// preview once. A matching fingerprint is required, not a cached or
+// caller-supplied preview. Shadow-only scheduler remains mandatory.
+export async function replayApprovedPercentageShadowStart(capture,current,contract,candidate,workspace,request,approvalFingerprint){
     const rebuilt=await reviewPercentageShadowStart(capture,current,contract,candidate,workspace,request);
-    if(rebuilt.status!=='legacy_percentage_shadow_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+    if(rebuilt.status!=='legacy_percentage_shadow_review'||rebuilt.approvalFingerprint!==approvalFingerprint)
         return fail('SHADOW_APPROVAL_STALE',rebuilt);
-    const start=approvedRequest(rebuilt.proposal.request,review.approvalFingerprint);
+    const start=approvedRequest(rebuilt.proposal.request,approvalFingerprint);
     const result=startLegacyPercentageShadowWorkout(workspace,start);
     if(result.status!=='training_ready')return result;
     if(await fingerprint(previewIssuance(result))!==rebuilt.proposal.issuanceFingerprint)

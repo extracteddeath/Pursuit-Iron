@@ -1,3 +1,4 @@
+import {validIssuedBridge} from './rep-flex.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
 import {loadHundredths} from './load-inventory.mjs';
@@ -43,9 +44,14 @@ export function issueWorkout(input){
         }
         if(position<1||position>20)return refuse('INVALID_WORKING_SET_COUNT');
         const context=exercise.progressionContext;
+        if(exercise.targets.some(t=>t.repBridge!==undefined&&(t.kind!=='working'||
+            t.owner!=='prescription'||exercise.technique!==undefined||t.amrap===true||t.percentage===true||
+            t.failure===true||!validIssuedBridge(t.repBridge,context,t.load,t.reps))))
+            return refuse('INVALID_ISSUED_REP_BRIDGE');
         if(context!==undefined&&(!validProgressionContext(context)||context.sets!==position||
-            exercise.targets.filter(t=>t.kind==='working').some(t=>t.reps<context.reps[0]||
-                t.reps>context.reps[1]||t.rir!==context.rir)))return refuse('INVALID_ISSUED_PROGRESSION_CONTEXT');
+            exercise.targets.filter(t=>t.kind==='working').some(t=>t.rir!==context.rir||
+                ((t.reps<context.reps[0]||t.reps>context.reps[1])&&!t.repBridge))))
+            return refuse('INVALID_ISSUED_PROGRESSION_CONTEXT');
     }
     const pairing=compileRuntimeGroups(input,rows);
     if(pairing.status!=='groups_ready')return refuse(pairing.reason);
@@ -192,6 +198,7 @@ export function workoutReceipts(state){
             verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
             sets:group.map(r=>r.status==='performed'?{position:r.position,status:'performed',
                 load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir,
+                ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
                 ...(r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped'})});
     }

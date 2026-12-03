@@ -37,6 +37,15 @@ export async function reviewLegacy531WeekConstruction(capture,current,contract,c
                         if(!row||lift.identity.exerciseId!==e.exerciseId||r.scheme!=='531'||
                             r.source.weekIndex%4!==(week===4?0:3))
                             return fail('EXACT_PREDECESSOR_LIFT_REQUIRED',old.slotId);
+                        if(e.prescription.owner==='manual'||Object.values(e.prescription.ownership??{}).includes('user')||
+                            e.prescription.manualRirRange!==undefined||e.prescription.advancedTechnique||
+                            e.prescription.legacyEffortProfile||e.prescription.straightCurve||e.prescription.strengthScheme)
+                            return fail('PROTECTED_MAIN_LIFT_RENEWAL_REQUIRES_REVIEW',old.slotId);
+                        const definition=contract.catalog.find(x=>x.id===e.exerciseId);
+                        if(!definition?.flags?.barbell||e.prescription.role!=='primary_strength'||
+                            e.prescription.loadingMode!=='external_load'||row.protocol.rows.some(t=>
+                                t.reps<definition.practicalReps[0]||t.reps>definition.practicalReps[1]))
+                            return fail('NATIVE_PERCENTAGE_PRESCRIPTION_INELIGIBLE',old.slotId);
                         used.add(old.slotId);
                         const warm=reviewWarmups({role:e.prescription.role,workingTargets:row.targets,inventory:r.inventory,
                             enabled:plan.preferences.includeWarmups,loadingMode:e.prescription.loadingMode,paired:false});
@@ -45,7 +54,13 @@ export async function reviewLegacy531WeekConstruction(capture,current,contract,c
                         knownWarmups+=warm.targets.length;
                         e.slotId=lift.identity.slotId;e.sets=row.targets.length;
                         delete e.prescription.legacyPercentageReference;
-                        e.prescription={...e.prescription,progressionMethod:'percentage',percentageProtocol:row.protocol};
+                        // Match the native prescription-policy representation;
+                        // scalar summary fields must describe the actual wave.
+                        e.prescription={...e.prescription,progressionMethod:'percentage',percentageProtocol:row.protocol,
+                            progressionSelection:{status:'method_selected',method:'percentage',source:'manual',reason:'AUTHORED_PERCENTAGE_PROTOCOL'},
+                            reps:[Math.min(...row.protocol.rows.map(t=>t.reps)),Math.max(...row.protocol.rows.map(t=>t.reps))],
+                            rir:Math.min(...row.protocol.rows.map(t=>t.rir)),repSource:'authored_percentage_protocol'};
+                        delete e.prescription.repFlex;
                         changes.push({sourceSlotId:old.slotId,nextSlotId:e.slotId,from:old.sets,to:e.sets});
                     }else if(e.prescription.advancedTechnique||e.prescription.legacyEffortProfile)
                         return fail('ADVANCED_ACCESSORY_RENEWAL_REVIEW_REQUIRED',old.slotId);

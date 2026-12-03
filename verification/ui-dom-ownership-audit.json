@@ -21,7 +21,7 @@
       "total": 483,
       "visible": 446,
       "nativeInteractive": 36,
-      "sharedControls": 37,
+      "sharedControls": 39,
       "unsharedButtons": 12,
       "surfaceCandidates": 7,
       "dynamicLayoutCells": 5,
@@ -86,7 +86,7 @@
       "total": 483,
       "visible": 446,
       "nativeInteractive": 36,
-      "sharedControls": 37,
+      "sharedControls": 39,
       "unsharedButtons": 12,
       "surfaceCandidates": 7,
       "dynamicLayoutCells": 5,
@@ -151,7 +151,7 @@
       "total": 483,
       "visible": 446,
       "nativeInteractive": 36,
-      "sharedControls": 37,
+      "sharedControls": 39,
       "unsharedButtons": 12,
       "surfaceCandidates": 7,
       "dynamicLayoutCells": 5,
@@ -216,7 +216,7 @@
       "total": 483,
       "visible": 446,
       "nativeInteractive": 36,
-      "sharedControls": 37,
+      "sharedControls": 39,
       "unsharedButtons": 12,
       "surfaceCandidates": 7,
       "dynamicLayoutCells": 5,
@@ -281,7 +281,7 @@
       "total": 483,
       "visible": 446,
       "nativeInteractive": 36,
-      "sharedControls": 37,
+      "sharedControls": 39,
       "unsharedButtons": 12,
       "surfaceCandidates": 7,
       "dynamicLayoutCells": 5,
@@ -346,7 +346,7 @@
       "total": 483,
       "visible": 446,
       "nativeInteractive": 36,
-      "sharedControls": 37,
+      "sharedControls": 39,
       "unsharedButtons": 12,
       "surfaceCandidates": 7,
       "dynamicLayoutCells": 5,
@@ -411,7 +411,7 @@
       "total": 483,
       "visible": 446,
       "nativeInteractive": 36,
-      "sharedControls": 37,
+      "sharedControls": 39,
       "unsharedButtons": 12,
       "surfaceCandidates": 7,
       "dynamicLayoutCells": 5,
@@ -476,7 +476,7 @@
       "total": 483,
       "visible": 446,
       "nativeInteractive": 36,
-      "sharedControls": 37,
+      "sharedControls": 39,
       "unsharedButtons": 12,
       "surfaceCandidates": 7,
       "dynamicLayoutCells": 5,
@@ -3088,7 +3088,7 @@
         "total": 483,
         "visible": 446,
         "nativeInteractive": 36,
-        "sharedControls": 37,
+        "sharedControls": 39,
         "unsharedButtons": 12,
         "surfaceCandidates": 7,
         "dynamicLayoutCells": 5
@@ -7453,14 +7453,16 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "16px",
+            "fontSize": "18px",
             "fontWeight": "700",
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
@@ -8234,7 +8236,9 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
@@ -27125,7 +27129,7 @@
         "total": 483,
         "visible": 446,
         "nativeInteractive": 36,
-        "sharedControls": 37,
+        "sharedControls": 39,
         "unsharedButtons": 12,
         "surfaceCandidates": 7,
         "dynamicLayoutCells": 5
@@ -31490,14 +31494,16 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "16px",
+            "fontSize": "18px",
             "fontWeight": "700",
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
@@ -32271,7 +32277,9 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
@@ -51162,7 +51170,7 @@
         "total": 483,
         "visible": 446,
         "nativeInteractive": 36,
-        "sharedControls": 37,
+        "sharedControls": 39,
         "unsharedButtons": 12,
         "surfaceCandidates": 7,
         "dynamicLayoutCells": 5
@@ -55527,14 +55535,16 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "16px",
+            "fontSize": "18px",
             "fontWeight": "700",
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
@@ -56308,7 +56318,9 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
@@ -75199,7 +75211,7 @@
         "total": 483,
         "visible": 446,
         "nativeInteractive": 36,
-        "sharedControls": 37,
+        "sharedControls": 39,
         "unsharedButtons": 12,
         "surfaceCandidates": 7,
         "dynamicLayoutCells": 5
@@ -79564,14 +79576,16 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "16px",
+            "fontSize": "18px",
             "fontWeight": "700",
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
@@ -80345,7 +80359,9 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
@@ -99256,7 +99272,7 @@
         "total": 483,
         "visible": 446,
         "nativeInteractive": 36,
-        "sharedControls": 37,
+        "sharedControls": 39,
         "unsharedButtons": 12,
         "surfaceCandidates": 7,
         "dynamicLayoutCells": 5
@@ -103621,14 +103637,16 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "16px",
+            "fontSize": "18px",
             "fontWeight": "700",
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
@@ -104402,7 +104420,9 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
@@ -123361,7 +123381,7 @@
         "total": 483,
         "visible": 446,
         "nativeInteractive": 36,
-        "sharedControls": 37,
+        "sharedControls": 39,
         "unsharedButtons": 12,
         "surfaceCandidates": 7,
         "dynamicLayoutCells": 5
@@ -127726,14 +127746,16 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "16px",
+            "fontSize": "18px",
             "fontWeight": "700",
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
@@ -128507,7 +128529,9 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
@@ -147466,7 +147490,7 @@
         "total": 483,
         "visible": 446,
         "nativeInteractive": 36,
-        "sharedControls": 37,
+        "sharedControls": 39,
         "unsharedButtons": 12,
         "surfaceCandidates": 7,
         "dynamicLayoutCells": 5
@@ -151831,14 +151855,16 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "16px",
+            "fontSize": "18px",
             "fontWeight": "700",
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
@@ -152612,7 +152638,9 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
@@ -171571,7 +171599,7 @@
         "total": 483,
         "visible": 446,
         "nativeInteractive": 36,
-        "sharedControls": 37,
+        "sharedControls": 39,
         "unsharedButtons": 12,
         "surfaceCandidates": 7,
         "dynamicLayoutCells": 5
@@ -175936,14 +175964,16 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "16px",
+            "fontSize": "18px",
             "fontWeight": "700",
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
@@ -176717,7 +176747,9 @@
         },
         {
           "tag": "h2",
-          "classes": [],
+          "classes": [
+            "wpb-ui-section-title"
+          ],
           "aria": null,
           "role": null,
           "css": {

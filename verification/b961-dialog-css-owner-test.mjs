@@ -8,7 +8,8 @@ const styles=[...css.matchAll(/#root \.wpb \.wpb-backdrop\.wpb-b961-overlay-(\d{
 // B1028: the exercise picker moved onto UiSheet, retiring overlay-06.
 // B1031: the Settings program-import sheet moved onto UiSheet (Plan → Import).
 // B1093: block-advance, program/cycle delete and workout timer reset confirms moved onto SessionChoiceDialog, retiring overlay-11 and overlay-16.
-assert.equal(owners.length,20,'20 modal call sites are class-owned');
+// B1097: Switch-and-rebuild, Start again and Leave workout confirms join them, retiring overlay-03, -04 and -12.
+assert.equal(owners.length,17,'17 modal call sites are class-owned');
 assert.equal(new Set(owners).size,styles.length,'one CSS owner for each overlay variant');
 for(const [_,number,rule] of styles){
  assert.ok(owners.includes(number),'orphan overlay rule '+number);

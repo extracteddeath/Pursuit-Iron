@@ -133,8 +133,8 @@ try{
   assert.equal(await page.$eval('[data-daymenu] [role="menuitem"]',el=>el.textContent.trim()),'Rename day');
   await page.keyboard.press('End');
   assert.equal(await page.evaluate(()=>document.activeElement.textContent.trim()),'Delete day');
-  await page.keyboard.press('Enter');await page.waitForSelector('.wpb-dialog');
-  await page.keyboard.press('Escape');await page.waitForSelector('.wpb-dialog',{hidden:true});
+  await page.keyboard.press('Enter');await page.waitForSelector('.wpb-confirm-dialog');
+  await page.keyboard.press('Escape');await page.waitForSelector('.wpb-confirm-dialog',{hidden:true});
   assert.deepEqual(await protectedState(),initial,'Cancel day deletion preserves all training');
   await openMenu('[aria-label="Jump to day"]','[data-daypicker]');
   await page.setViewport({width:width===900?430:900,height:400,isMobile:width<600,hasTouch:width<600});

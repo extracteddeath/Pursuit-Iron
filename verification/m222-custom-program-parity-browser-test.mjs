@@ -50,10 +50,10 @@ async function verifyManualTargets(browser){
             await page.locator(cancel).click();assert.deepEqual(await snapshot(),before);
             assert.equal(await page.$eval(setField,n=>n.value),'3');assert.equal(await page.$eval(repField,n=>n.value),'6-8');
             await page.evaluate(()=>window.history.back());
-            await page.waitForSelector('.wpb-dialog');
-            assert.match(await page.$eval('.wpb-dialog',n=>n.innerText),/Keep your changes\?/,'Native Back uses the existing saved-draft review');
-            await page.locator('.wpb-dialog button:last-child').click();
-            await page.waitForSelector('.wpb-dialog',{hidden:true});
+            await page.waitForSelector('.wpb-confirm-dialog');
+            assert.match(await page.$eval('.wpb-confirm-dialog',n=>n.innerText),/Keep your changes\?/,'Native Back uses the existing saved-draft review');
+            await page.locator('.wpb-confirm-dialog .wpb-ui-stack>button:last-child').click();
+            await page.waitForSelector('.wpb-confirm-dialog',{hidden:true});
             assert.deepEqual(await snapshot(),before,'Keep editing retains the earlier saved draft');
             await type(repField,'8–12');
             assert.equal(await page.$eval(apply,n=>n.disabled),false);

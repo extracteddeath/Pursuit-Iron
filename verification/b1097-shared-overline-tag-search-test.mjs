@@ -5,18 +5,19 @@ import fs from 'node:fs';
 // typography, color and shape come only from the shared primitive.
 const css = fs.readFileSync('app.css', 'utf8');
 const prim = fs.readFileSync('modules/ui-primitives.js', 'utf8');
-for (const name of ['UiOverline', 'UiTag', 'UiSearchField'])
+for (const name of ['UiOverline', 'UiTag', 'UiSearchField', 'UiSectionTitle'])
     assert.ok(prim.includes(`export const ${name} = forwardRef(function ${name}(`), name + ' is a shared primitive');
 const VISUAL = /(?:^|;|\{)\s*(?:font-size|font-weight|letter-spacing|text-transform|color|background|border-radius)\s*:/;
 const owned = {
     overline: ['wpb-preview-kicker', 'wpb-cycle-eyebrow', 'wpb-overview-kicker', 'wpb-profile-score-kicker', 'wpb-finish-eyebrow',
         'wpb-wizard-review-kicker', 'wpb-ui-modal-sheet-kicker', 'wpb-profile-eyebrow', 'wpb-b973-amp-kicker', 'hp-group-label'],
     tag: ['wpb-plan-week-badge', 'wpb-cycle-block-status', 'wpb-program-lift-badge'],
+    sectionTitle: ['wpb-cycle-section-title'],
 };
 const offenders = [];
 for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const selectors = m[1].split(',').map(s => s.trim());
-    for (const cls of [...owned.overline, ...owned.tag]) {
+    for (const cls of [...owned.overline, ...owned.tag, ...owned.sectionTitle]) {
         // Only rules whose subject (rightmost compound) is the owned class; descendants such as ".hp-group-label span" are layout.
         if (selectors.some(sel => new RegExp('\\.' + cls + '(?:\\[[^\\]]*\\])*$').test(sel)) && VISUAL.test(m[2])) offenders.push(cls + ' ← ' + m[1].trim().slice(-90));
     }

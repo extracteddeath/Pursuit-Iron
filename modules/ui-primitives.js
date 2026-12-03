@@ -168,6 +168,11 @@ export const UiSearchField = forwardRef(function UiSearchField({ className = "",
         onClear && hasQuery && _jsx(UiIconAction, { "aria-label": clearLabel, className: "wpb-ui-search-clear", onClick: onClear, children: _jsx(X, { size: 18, "aria-hidden": true }) })
     ] });
 });
+// Page section title (M3 title-large role inside a screen): "Schedule overview", "Training roadmap",
+// "Recent records", "Tools", "All programs". Screens keep spacing on their own class only.
+export const UiSectionTitle = forwardRef(function UiSectionTitle({ as: Element = "h2", className = "", ...props }, ref) {
+    return _jsx(Element, { ...props, ref, className: `wpb-ui-section-title ${className}`.trim() });
+});
 // M3 overline: the one kicker above a title ("Up next · Today", "Strength score"). Accent tone marks
 // the screen's subject; neutral labels a value or group. Screens keep only layout on their own class.
 export const UiOverline = forwardRef(function UiOverline({ as: Element = "div", tone = "accent", className = "", ...props }, ref) {

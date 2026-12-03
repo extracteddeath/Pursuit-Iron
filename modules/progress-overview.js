@@ -6,7 +6,7 @@ import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo } from 'react';
 import { ChevronRight, Activity, Trophy } from 'lucide-react';
 import { weeklyRecap, PART_LABEL } from './engine-api.js';
-import { UiCard, UiListItem, UiAction, UiClickable, UiOverline } from './ui-primitives.js';
+import { UiCard, UiListItem, UiAction, UiClickable, UiOverline, UiSectionTitle } from './ui-primitives.js';
 
 const DAY_MS = 86400000;
 const fmtVolume = v => v >= 100000 ? `${Math.round(v / 1000)}k` : v >= 10000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toLocaleString();
@@ -86,7 +86,7 @@ export function ProgressOverview({ history = [], unit = 'kg', trends = [], activ
             _jsx(Sparkline, { pts: lift.pts })
         ] }),
         records.length > 0 && _jsxs('section', { className: 'wpb-overview-records', 'aria-label': 'Recent records', children: [
-            _jsxs('div', { className: 'wpb-overview-section-head', children: [_jsx('h3', { children: 'Recent records' }),
+            _jsxs('div', { className: 'wpb-overview-section-head', children: [_jsx(UiSectionTitle, { as: 'h3', children: 'Recent records' }),
                 _jsx(UiAction, { variant: 'text', className: 'wpb-overview-link', onClick: () => onOpenTab?.('progress'), children: 'See all' })] }),
             _jsx(UiCard, { className: 'wpb-overview-list', children: records.map(r => _jsx(UiListItem, { key: `${r.id}:${r.date}`,
                 leading: _jsx('span', { className: 'wpb-overview-pr', 'aria-hidden': true, children: 'PR' }),

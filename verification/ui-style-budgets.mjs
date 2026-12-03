@@ -10,7 +10,7 @@ export const uiStyleBudget=Object.freeze({
   // B1093: repaired search/cycle controls and stable header; condensed historical comments.
   // B1094: retired unused phase panel and metrics selectors after moving phase guidance.
   // Combined polish + cycle redesign; measured merged source, no new priority debt.
-  cssCharacters:673687,
+  cssCharacters:672964,
   // Monotonic priority debt ceiling: reductions are welcome, additions are not.
   cssPriorityDeclarations:1489, // B1097: retired Library search !important rules (shared search bar)
   // B1091: native Today/Plan/You/Progress surfaces are CSS-owned (-74 inline objects).

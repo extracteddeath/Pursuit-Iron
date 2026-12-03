@@ -178,7 +178,8 @@ assert.ok(primitives.includes('chrome = "sheet", iconSize = 18') &&
     primitives.includes('size: iconSize') &&
     primitives.includes('chrome === "dialog"') &&
     sessionChoice.includes('_jsx(UiSheetClose, { chrome: "dialog", iconSize: 20') &&
-    sessionChoice.includes('"aria-label": "Close " + title') &&
+    sessionChoice.includes('const closeName = typeof title === "string" ? "Close " + title : "Close dialog";') &&
+    sessionChoice.includes('"aria-label": closeName') &&
     !sessionChoice.includes("import { X }") &&
     programReview.includes('_jsx(UiSheetClose, { chrome: "dialog"') &&
     programReview.includes('"aria-label": "Close change review"') &&
@@ -808,16 +809,17 @@ for (const cls of ["wpb-layout-grow-min","wpb-layout-heading-18-gap6","wpb-layou
 }
 const b955Program=app.slice(app.indexOf("function ProgramView("),app.indexOf("\nfunction ",app.indexOf("function ProgramView(")+1));
 const b955Workout=app.slice(app.indexOf("function WorkoutSession("),app.indexOf("\nfunction ",app.indexOf("function WorkoutSession(")+1));
-assert.equal((b955Program.match(/className: "wpb-layout-/g)||[]).length,24,"Program static styles must be shared");
-assert.equal((b955Workout.match(/className: "wpb-layout-/g)||[]).length,51,"Workout static styles must be shared");
+assert.equal((b955Program.match(/className: "wpb-layout-/g)||[]).length,18,"Program static styles must be shared");
+assert.equal((b955Workout.match(/className: "wpb-layout-/g)||[]).length,49,"Workout static styles must be shared");
 // B956/B960: 46 reusable static CSS owners with scoped Program/Workout call-site contracts; B960 only increases use.
 const b956Classes=[ "wpb-s956-display-flex", "wpb-s956-flexdirection-column", "wpb-s956-gap-6", "wpb-s956-alignitems-flex-start", "wpb-s956-fontweight-600", "wpb-s956-fontsize-14", "wpb-s956-justifycontent-space-between", "wpb-s956-gap-12", "wpb-s956-fontweight-700", "wpb-s956-alignitems-center", "wpb-s956-marginbottom-6", "wpb-s956-gap-8", "wpb-s956-flexwrap-wrap", "wpb-s956-overflow-hidden", "wpb-s956-flex-1", "wpb-s956-minwidth-0", "wpb-s956-textoverflow-ellipsis", "wpb-s956-whitespace-nowrap", "wpb-s956-marginbottom-12", "wpb-s956-gap-4", "wpb-s956-margintop-8", "wpb-s956-flexshrink-0", "wpb-s956-textalign-right", "wpb-s956-margintop-2", "wpb-s956-margintop-6", "wpb-s956-display-grid", "wpb-s956-marginbottom-4", "wpb-s956-fontsize-16", "wpb-s956-margintop-12", "wpb-s956-fontsize-18", "wpb-s956-marginbottom-2", "wpb-s956-marginbottom-8", "wpb-s956-marginbottom-14", "wpb-s956-gap-7", "wpb-s956-alignitems-baseline", "wpb-s956-justifycontent-center", "wpb-s956-textalign-center", "wpb-s956-alignitems-flex-end", "wpb-s956-width-30", "wpb-s956-flex-0-0-30px", "wpb-s956-display-block", "wpb-s956-gap-5", "wpb-s956-gap-10", "wpb-s956-padding-3px-0", "wpb-s956-marginbottom-16" ];
 assert.equal(b956Classes.length,45,"Shared CSS owner count regressed"); // M3 type scale folded fontsize-13 into fontsize-14
 for(const cls of b956Classes)assert.ok(css.includes("."+cls+","),"Missing B956 CSS owner "+cls);
+// B1097: shared confirm dialogs replace hand-built dialog markup, lowering static utility use.
 const b956Program=app.split("function ProgramView(")[1].split(String.fromCharCode(10)+"function ")[0];
 const b956Workout=app.split("function WorkoutSession(")[1].split(String.fromCharCode(10)+"function ")[0];
 // Dedicated phase guidance now lives on Plan.
-assert.equal((b956Program.match(/className: "wpb-s956-/g)||[]).length,37,"Program CSS ownership regression");
+assert.equal((b956Program.match(/className: "wpb-s956-/g)||[]).length,36,"Program CSS ownership regression");
 // B1056: the Coach body owns its own grid instead of three utility classes.
 assert.equal((b956Workout.match(/className: "wpb-s956-/g)||[]).length,56,"Workout CSS ownership regression");
 // B957/B960: keep these shared classes and all migrated destinations; B960 adds reuse without removing B957 ownership.

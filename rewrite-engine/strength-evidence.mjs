@@ -1,3 +1,5 @@
+import {validProgressionContext} from './phase-load-continuity.mjs';
+import {validStrengthScheme} from './strength-scheme.mjs';
 import {loadHundredths,loadAtOrBelow} from './load-inventory.mjs';
 import {nonComparable} from './load-transition.mjs';
 import {estimateStrengthNumerator} from './strength-loading.mjs';
@@ -16,7 +18,7 @@ const windowDays=42;
 function observation(r){
     const c=context(r);
     if(r.verified!==true||r.completed!==true||!key(r.receiptId)||r.shortened||
-        !c||c.phase==='recovery'||curve(r)?.stage==='taper'||
+        !c||!(r.strengthScheme?validStrengthScheme(c):validProgressionContext(c))||c.phase==='recovery'||curve(r)?.stage==='taper'||
         !int(c.sets,1,20)||r.plannedWorkingSets!==c.sets||!Array.isArray(r.sets)||r.sets.length!==c.sets||
         new Set(r.sets.map(s=>s.position)).size!==c.sets||
         r.sets.some(s=>!int(s.position,1,c.sets)||s.status!=='performed'||nonComparable(s)||

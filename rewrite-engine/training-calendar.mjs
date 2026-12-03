@@ -93,7 +93,7 @@ export function calendarToday(plan,today){
     const mode=scheduleMode(plan.calendar),strict=mode==='strict';
     const missed=strict?outstanding.filter(e=>e.status==='planned'&&e.date<today):[];
     const previous=entries.filter(e=>e.status==='completed').at(-1);
-    const gap=previous?dayNumber(today)-dayNumber(previous.date):null;
+    const gap=previous?dayNumber(today)-dayNumber(previous.completedOn??previous.date):null;
     return {status:'calendar_ready',today,mode,
         recoveryAdvisory:!strict&&gap!==null&&gap<plan.calendar.minimumGapDays?
             {reason:'SHORT_RECOVERY_INTERVAL',daysSincePrevious:gap,preferredGapDays:plan.calendar.minimumGapDays}:null,
@@ -197,4 +197,17 @@ export function extendCalendar(previous,next){
     calendar.entries.push(...added);
     if(!validateCalendar({...next,calendar}))return fail('RENEWAL_CALENDAR_CONFLICT');
     return {status:'calendar_ready',calendar,changes:added.map(e=>({id:e.id,from:null,to:e.date}))};
+}
+
+// Status derives from actual session resolutions, not a calendar week
+// boundary. Skipped sessions never manufacture performance receipts.
+export function reconcileCalendarWeeks(plan){
+    const next=structuredClone(plan);
+    if(!next.calendar)return next;
+    for(const week of next.weeks){
+        const rows=next.calendar.entries.filter(e=>e.weekId===week.id);
+        if(rows.length&&rows.every(e=>e.status==='completed'||e.status==='skipped'))week.status='completed';
+        else if(rows.some(e=>e.status==='issued'||e.status==='completed'))week.status='issued';
+    }
+    return next;
 }

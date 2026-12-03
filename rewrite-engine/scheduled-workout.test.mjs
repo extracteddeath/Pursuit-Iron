@@ -1,3 +1,4 @@
+import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -140,6 +141,7 @@ test('short sessions prioritize protected strength and focused direct work under
 });
 test('shortened issuance preserves full plan, records explicit omissions and restores full next workout without regression',()=>{
     const {w,catalog}=busyPlan(),p=w.plans[0],session=p.weeks[0].sessions[0];
+    p.preferences.includeWarmups=false; // verify explicit opt-out and preserve the pre-warmup fixture
     const preview=reviewShortSession({session,catalog,focus:p.preferences.focus,maximumMinutes:30});
     const req=startReq(w);req.shortSession={catalog,maximumMinutes:30,accepted:true,review:preview};
     const tampered=structuredClone(req);tampered.shortSession.review.selections[2].selectedSets=3;
@@ -169,4 +171,51 @@ test('shortened issuance preserves full plan, records explicit omissions and res
     const target=next.workspace.activeWorkout.rows.filter(r=>r.identity.slotId==='upper:pushdown');
     assert.equal(target.length,4);assert.ok(target.every(r=>r.status==='pending'&&r.issuedTarget.load===40));
     assert.equal(next.reviews.find(r=>r.slotId==='upper:pushdown').reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
+});
+
+test('equipment-rounded warmup ramp never reaches work weight, duplicates a stock step, or uses a later heavier target',()=>{
+    const stock={kind:'barbell',unit:'lb',barWeight:45,platePairs:[{weight:2.5,pairs:1},
+        {weight:5,pairs:1},{weight:10,pairs:2},{weight:25,pairs:1},{weight:45,pairs:2}]};
+    const r=reviewWarmups({role:'primary_strength',inventory:stock,workingTargets:[{load:225,unit:'lb'},{load:245,unit:'lb'}]});
+    assert.equal(r.status,'warmup_ready');
+    assert.deepEqual(r.targets.map(t=>[t.load,t.reps,t.rir]),[[110,5,null],[155,3,null],[190,1,null]]);
+    assert.equal(warmupSetupSeconds({setupSeconds:405,activeSeconds:35},r.targets),420);
+    const tiny=reviewWarmups({role:'primary_strength',inventory:{kind:'exact',unit:'lb',loads:[20,25]},
+        workingTargets:[{load:25,unit:'lb'}]});
+    assert.deepEqual(tiny.targets.map(t=>t.load),[20]);
+    const coarse=reviewWarmups({role:'primary_strength',inventory:{kind:'exact',unit:'kg',loads:[20,40]},
+        workingTargets:[{load:40,unit:'kg'}]});
+    assert.deepEqual(coarse.targets.map(t=>t.load),[20]);
+    assert.equal(reviewWarmups({role:'secondary_strength',inventory:stock,workingTargets:[{load:225,unit:'lb'}],enabled:false}).targets.length,0);
+    assert.equal(reviewWarmups({role:'primary_strength',inventory:stock,workingTargets:[{load:225,unit:'lb'}],paired:true}).reason,'PAIRED_STRENGTH_WARMUP_REQUIRES_REVIEW');
+});
+test('issued warmups are accounted for in shortened-session review, logged separately and excluded from working progression',()=>{
+    const {w,catalog}=busyPlan(),p=w.plans[0],session=p.weeks[0].sessions[0];
+    const req=startReq(w);
+    const preview=reviewShortSession({session,catalog,focus:p.preferences.focus,maximumMinutes:30});
+    req.shortSession={catalog,maximumMinutes:30,accepted:true,review:preview};
+    const revised=startScheduledWorkout(w,req);
+    assert.equal(revised.reason,'EXACT_SHORT_SESSION_REVIEW_REQUIRED');
+    assert.equal(revised.detail.status,'short_session_review');
+    assert.ok(revised.detail.estimatedSeconds<=1800);
+    assert.ok(revised.detail.omittedSets>preview.omittedSets);
+    req.shortSession.review=revised.detail;
+    let started=startScheduledWorkout(w,req);
+    assert.equal(started.status,'training_ready',JSON.stringify(started));
+    let a=started.workspace;
+    assert.equal(a.activeWorkout.rows.filter(r=>r.kind==='warmup').length,3);
+    assert.equal(a.activeWorkout.rows.filter(r=>r.kind==='working').length,11);
+    for(const row of a.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const r=applyScheduledWorkoutEvent(a,event(a,'complete',{rowId:row.id,actual:{
+            load:row.issuedTarget.load,reps:row.kind==='warmup'?row.issuedTarget.reps:12,
+            rir:row.kind==='warmup'?null:2,unit:'lb'}}));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));a=r.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(a,event(a,'finish'));
+    assert.equal(done.status,'training_ready',JSON.stringify(done));
+    assert.equal(done.workspace.warmupReceipts.length,3);
+    const bench=done.workspace.coachingReceipts.find(r=>r.identity.slotId==='upper:bench');
+    assert.equal(bench.plannedWorkingSets,3);
+    assert.ok(bench.sets.every(r=>r.load===40&&r.reps===12));
+    assert.deepEqual(done.workspace.plans[0].weeks[0].sessions,p.weeks[0].sessions);
 });

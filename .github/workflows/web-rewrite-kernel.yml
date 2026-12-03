@@ -32,3 +32,17 @@ jobs:
           node-version: '22'
       - name: Diagnostic comparison against consolidation baseline
         run: timeout 240s node rewrite-engine/incumbent-pilot.mjs ${{ matrix.minutes }}
+  paired-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        minutes: [90, 120]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Paired common-intent comparison
+        run: timeout 480s node rewrite-engine/paired-benchmark.mjs ${{ matrix.minutes }}

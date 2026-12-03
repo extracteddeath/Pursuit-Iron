@@ -124,7 +124,7 @@ export function startScheduledWorkout(workspace,request){
             return fail('EQUIPMENT_BINDING_UNRESOLVED',e.slotId);
         const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
             equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
-        if(owned(p)){
+        if(owned(p)||p.legacyEffortProfile!==undefined){
             if(returning||temporaryRequest!==undefined||request.shortSession!==undefined)
                 return fail('MANUAL_PRESCRIPTION_SESSION_CONFLICT',e.slotId);
             const reviewed=reviewManualPrescriptionIssuance({workspaceRevision:workspace.revision,plan,week,session,

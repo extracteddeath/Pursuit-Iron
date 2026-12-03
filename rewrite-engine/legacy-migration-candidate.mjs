@@ -5,6 +5,7 @@ import {validProgressionContext} from './phase-load-continuity.mjs';
 import {validatePlanHistory} from './continuous-history.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
+import {reviewLegacyEffortRow} from './legacy-effort-profile.mjs';
 import {createExerciseMap} from '../modules/next-engine/exercise-db.js';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -26,6 +27,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
             !['lower','upper','exact_only'].includes(request.engineRirResolution)||
             (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
+            (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
             !Array.isArray(request.catalog)||!Array.isArray(request.equipment)||
             !Array.isArray(request.excludedExerciseIds)||typeof request.allowBodyweight!=='boolean'||
             !Array.isArray(request.weekContracts))return fail('REVIEWED_MIGRATION_CONTRACT_REQUIRED');
@@ -67,17 +69,20 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     if(!t||!old||!ex||!equal(Object.entries(old.muscles).sort(([a],[b])=>order(a,b)),
                         Object.entries(ex.muscles).sort(([a],[b])=>order(a,b))))
                         return fail('LEGACY_CATALOG_DOSE_IDENTITY_MISMATCH',{week:w.absoluteWeek,slot:row.slotId});
-                    if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED'].includes(b)))
+                    const effort=reviewLegacyEffortRow(row,request.effortProfileMode);
+                    if(effort.status!=='legacy_effort_ready'||(effort.profile&&w.phase==='recovery'))
+                        return fail('LEGACY_EFFORT_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,slot:row.slotId,effort});
+                    if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[])].includes(b)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId,blockers:row.blockers});
                     const [lo,hi]=row.rirRange;
                     const manualRange=lo!==hi&&row.ownership.rir==='user';
                     if(manualRange&&request.manualRirMode!=='preserve_range'||
-                        lo!==hi&&!manualRange&&request.engineRirResolution==='exact_only')
+                        lo!==hi&&!manualRange&&!effort.profile&&request.engineRirResolution==='exact_only')
                         return fail('LEGACY_RIR_RANGE_REQUIRES_EXACT_REPRESENTATION',{week:w.absoluteWeek,slot:row.slotId});
                     // The scalar is a compatibility anchor only; no manual
                     // target may be issued from it without explicit consent.
-                    const rir=manualRange?hi:request.engineRirResolution==='upper'?hi:lo;
-                    if(lo!==hi&&!manualRange)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'rir',before:[lo,hi],after:rir});
+                    const rir=manualRange||effort.profile?hi:request.engineRirResolution==='upper'?hi:lo;
+                    if(lo!==hi&&!manualRange&&!effort.profile)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'rir',before:[lo,hi],after:rir});
                     if(!modes.has(t.loadingConvention)||(row.displayLoadingMode!==null&&row.displayLoadingMode!==t.loadingConvention)||
                         !int(t.activeSeconds,1,600)||!int(t.setupSeconds,0,7200))
                         return fail('LEGACY_LOADING_OR_TIMING_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId});
@@ -95,8 +100,9 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     const prescription={role:row.role,reps:structuredClone(row.reps),rir,restSeconds:row.restSeconds,
                         progressionMethod:row.progressionStyle,loadingMode,ownership:structuredClone(row.ownership),
                         legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1',
-                        ...(manualRange?{manualRirRange:[lo,hi]}:{})};
-                    if(row.protected)protectedSlotIds.push(row.slotId);
+                        ...(manualRange?{manualRirRange:[lo,hi]}:{}),
+                        ...(effort.profile?{legacyEffortProfile:effort.profile}: {})};
+                    if(row.protected||effort.profile)protectedSlotIds.push(row.slotId);
                     const e={slotId:row.slotId,exerciseId:row.exerciseId,sets:row.sets,prescription,
                         activeSeconds:t.activeSeconds,setupSeconds:t.setupSeconds};
                     exercises.push(e);

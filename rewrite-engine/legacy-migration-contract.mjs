@@ -4,6 +4,7 @@ import {createExerciseMap,EXERCISE_MAP} from '../modules/next-engine/exercise-db
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
+import {reviewLegacyEffortRow} from './legacy-effort-profile.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_contract_unresolved',reason,detail,contract:null});
 const key=s=>typeof s==='string'&&s.length>0;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -22,6 +23,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
         if(!key(request.newPlanId)||!key(request.targetPolicyVersion)||
             !['lower','upper','exact_only'].includes(request.engineRirResolution)||
             (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
+            (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
             !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
             typeof request.preferences.includeWarmups!=='boolean')
             return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
@@ -82,7 +84,10 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                         (EXERCISE_MAP.has(e.exerciseId)?resolveLoadingMode(e.exerciseId,dayEquipment,r.equipment.loading):null);
                     if(!modes.has(loadingConvention))
                         return fail('LEGACY_LOADING_CONVENTION_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId});
-                    if(e.blockers.some(x=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED'].includes(x)))
+                    const effort=reviewLegacyEffortRow(e,request.effortProfileMode);
+                    if(effort.status!=='legacy_effort_ready')
+                        return fail('LEGACY_EFFORT_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,effort});
+                    if(e.blockers.some(x=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[])].includes(x)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:e.slotId,blockers:e.blockers});
                     const setupSeconds=setup(e.role),activeSeconds=35;
                     rows.push({slotId:e.slotId,activeSeconds,setupSeconds,loadingConvention});
@@ -104,6 +109,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             newPlanId:request.newPlanId,targetPolicyVersion:request.targetPolicyVersion,
             preferences:structuredClone(request.preferences),engineRirResolution:request.engineRirResolution,
             ...(request.manualRirMode!==undefined?{manualRirMode:request.manualRirMode}:{}),
+            ...(request.effortProfileMode!==undefined?{effortProfileMode:request.effortProfileMode}:{}),
             ...(request.pairTransitionSeconds!==undefined?{pairTransitionSeconds:request.pairTransitionSeconds}:{}),
             catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};
         const evidence={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,normalizationFingerprint:n.reviewFingerprint,

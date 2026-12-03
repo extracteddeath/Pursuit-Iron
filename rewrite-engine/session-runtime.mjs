@@ -3,6 +3,7 @@ import {validTemporaryLoad} from './temporary-load.mjs';
 import {validStrengthScheme} from './strength-scheme.mjs';
 import {validIssuedBridge} from './rep-flex.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
+import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 import {validateLivePolicy,reviewLiveAdjustment} from './live-adjustment.mjs';
@@ -71,8 +72,10 @@ export function issueWorkout(input){
         const effort=exercise.manualEffort;
         if(effort!==undefined&&(!effort||effort.schemaVersion!==1||!validProgressionContext(context)||
             !Array.isArray(effort.range)||effort.range.length!==2||!int(effort.range[0],0,10)||
-            !int(effort.range[1],effort.range[0]+1,10)||!Array.isArray(effort.rirByPosition)||
-            effort.rirByPosition.length!==position||new Set(effort.rirByPosition).size<2||
+            !int(effort.range[1],effort.range[0]+(effort.profile?0:1),10)||!Array.isArray(effort.rirByPosition)||
+            effort.rirByPosition.length!==position||(!effort.profile&&new Set(effort.rirByPosition).size<2)||
+            (effort.profile&&(JSON.stringify(effort.profile)!==JSON.stringify(compileLegacyEffortProfile({profile:effort.profile.profile,
+                range:effort.range,sets:position,role:exercise.role}))||effort.rirByPosition.some((v,i)=>!int(v,...effort.profile.ranges[i]))))||
             context.rir!==Math.max(...effort.rirByPosition)||context.repFlex||context.straightCurve||context.phase==='recovery'||
             scheme||exercise.percentageProtocol||exercise.technique||exercise.temporaryLoad||exercise.interruptionReturn||exercise.livePolicy||
             working.some((t,i)=>t.owner!=='manual'||t.repBridge||!int(effort.rirByPosition[i],effort.range[0],effort.range[1])||

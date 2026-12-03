@@ -8,6 +8,8 @@ import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 import {markUserPrescriptionOverride,getNextShellCell} from '../modules/next-engine/shell-projection.js';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {issueWorkout} from './session-runtime.mjs';
+import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
+import {workingSetRirRange} from '../modules/next-engine/realizer-prescriptions.js';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyStage,commitLegacyStage,discardLegacyStage} from './legacy-migration-staging.mjs';
@@ -437,4 +439,56 @@ for(const mode of ['scalar','range','mixed'])test('migrated user-owned '+mode+' 
     assert.deepEqual(receipt.sets.map(s=>s.load),targets.map(t=>t.load));
     assert.deepEqual(done.workspace.plans[0].weeks[0].sessions,plan.weeks[0].sessions);
     console.log('LEGACY_MANUAL_ISSUANCE',JSON.stringify({slot,ranged,mixed,sets:receipt.sets.length,loads:receipt.sets.map(s=>s.load),issuedRir:receipt.progressionContext.rir}));
+});
+
+test('legacy progressive effort profile exactly matches incumbent positional ranges across supported bands and set counts',()=>{
+    for(const role of ['hypertrophy_compound','hypertrophy_isolation'])for(let sets=1;sets<=20;sets++)
+        for(let lo=0;lo<=10;lo++)for(let hi=lo;hi<=10;hi++){
+            const range=[lo,hi],profile='progressive_rir_v1';
+            const result=compileLegacyEffortProfile({profile,range,sets,role});
+            assert.deepEqual(result.ranges,Array.from({length:sets},(_,i)=>workingSetRirRange(range,i,sets,profile,role)));
+        }
+});
+test('saved engine-owned progressive effort profile preserves original ownership and issues reviewed positional effort',async()=>{
+    const {current}=await ordinaryFixture(),p=current.program;
+    const original=await captureLegacyProgram(current);
+    const s=original.packet.weeks[1].sessions[0],e=s.exercises.find(x=>x.sets>=2&&['hypertrophy_isolation','hypertrophy_compound'].includes(x.resolvedCell.role));
+    assert.ok(e);
+    const cell=p.nextWeekPrescriptions[e.slotId][2];
+    cell.rir=[1,3];cell.effortProfile='progressive_rir_v1';
+    const capture=await captureLegacyProgram(current);
+    assert.equal(capture.status,'legacy_capture_ready');
+    const saved=capture.packet.weeks[1].sessions[0].exercises.find(x=>x.slotId===e.slotId);
+    assert.equal(saved.resolvedCell.effortProfile,'progressive_rir_v1');
+    const intent={currentWeekIndex:1,newPlanId:'profile-migrated',targetPolicyVersion:'rewrite-v1',
+        preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper'};
+    assert.equal((await deriveLegacyMigrationContract(capture,current,intent)).reason,'LEGACY_EFFORT_CONTRACT_UNRESOLVED');
+    const derived=await deriveLegacyMigrationContract(capture,current,{...intent,effortProfileMode:'reviewed_profile'});
+    assert.equal(derived.status,'legacy_contract_ready',JSON.stringify(derived.detail));
+    const r=await reviewLegacyMigrationCandidate(capture,current,derived.contract);
+    assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
+    const plan=structuredClone(r.proposal.plan),week=plan.weeks[0],session=week.sessions[0],exercise=session.exercises.find(x=>x.slotId===e.slotId);
+    const profile=exercise.prescription.legacyEffortProfile;
+    assert.deepEqual(profile.ranges,Array.from({length:exercise.sets},(_,i)=>workingSetRirRange([1,3],i,exercise.sets,'progressive_rir_v1',exercise.prescription.role)));
+    assert.deepEqual(exercise.prescription.ownership,saved.resolvedCell.ownership);
+    assert.ok(week.protectedSlotIds.includes(e.slotId));
+    assert.equal(week.audit.workingSets,original.packet.weeks[1].workingSets);
+    plan.calendar=initializeCalendar(plan).calendar;
+    const workspace={revision:0,plans:[plan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null},today='2026-12-01',issuedAt=Date.parse(today+'T15:00:00Z');
+    const start={expectedWorkspaceRevision:0,expectedPlanRevision:plan.revision,planId:plan.id,sessionId:calendarToday(plan,today).next.id,today,issuedAt,
+        workoutId:'profile-migration',equipment:session.exercises.map(x=>({slotId:x.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+x.exerciseId,
+            attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,40,45]},calibrationLoad:40}))};
+    const b=start.equipment.find(x=>x.slotId===e.slotId),identity={exerciseId:exercise.exerciseId,slotId:e.slotId,gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
+    const targets=profile.ranges.map((range,i)=>({position:i+1,load:40,unit:'lb',reps:exercise.prescription.reps[0],rir:range[0]}));
+    const args={workspaceRevision:0,plan,week,session,exercise,identity,inventory:b.inventory,targets,issuedAt};
+    const review=reviewManualPrescriptionIssuance(args);
+    assert.equal(review.status,'manual_issuance_review',JSON.stringify(review));
+    const bad=structuredClone(targets);bad[0].rir=1;
+    assert.equal(reviewManualPrescriptionIssuance({...args,targets:bad}).reason,'LEGACY_POSITIONAL_EFFORT_TARGET_REQUIRED');
+    assert.equal(startScheduledWorkout(workspace,start).reason,'EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED');
+    b.manualPrescription={accepted:true,targets,review};
+    const issued=startScheduledWorkout(workspace,start);
+    assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    assert.deepEqual(issued.workspace.activeWorkout.rows.filter(x=>x.identity.slotId===e.slotId).map(x=>x.issuedTarget.rir),targets.map(t=>t.rir));
+    console.log('LEGACY_EFFORT_PROFILE',JSON.stringify({sets:exercise.sets,ranges:profile.ranges,issuedRir:targets.map(t=>t.rir)}));
 });

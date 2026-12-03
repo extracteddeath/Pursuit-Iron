@@ -7,6 +7,7 @@ import {captureLegacyProgram,verifyLegacyCapture,captureLegacyCycle,verifyLegacy
 import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
 import {normalizeLegacyPrescription,reviewLegacyPrescriptions} from './legacy-prescription-review.mjs';
 import {reviewLegacyLoadEvidence} from './legacy-load-evidence.mjs';
+import {reviewLegacyStartingLoad} from './legacy-starting-load.mjs';
 
 test('legacy capture preserves executable weeks, ownership, partial history and exact rollback source',async()=>{
     const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
@@ -127,6 +128,30 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     const cr=ce.proposal.observations.find(x=>x.recordId===record.id&&x.legacyExerciseId===id);
     assert.equal(cr.sets[0].equipment.gymId,null);
     assert.ok(cr.blockers.includes('HISTORICAL_EQUIPMENT_IDENTITY_REQUIRED'));
+    // A positive reference uses the same original issued slot, complete
+    // positional history, explicit equipment and physically available loads.
+    const sameMachine=structuredClone(scoped);
+    const referencePerf=sameMachine.history[0].perf[id];
+    referencePerf.sets.forEach(s=>{if(!s.warm&&!s.sub)s.machineInstanceId='A';});
+    const smc=await captureLegacyProgram(sameMachine);
+    const req={asOf,currentWeekIndex:1,absoluteWeek:2,dayId:day.id,slotId:slot,
+        equipment:{gymId:'gym-original',machineInstanceId:'A',attachmentId:'none',loadingMode:'machine_stack'},
+        inventory:{kind:'exact',unit:'lb',loads:[...new Set(referencePerf.sets.filter(s=>!s.warm&&!s.sub).map(s=>s.w))]}};
+    const start=await reviewLegacyStartingLoad(smc,sameMachine,req);
+    assert.equal(start.status,'legacy_starting_load_review',JSON.stringify(start));
+    assert.equal(start.proposal.referenceOnly,true);
+    assert.equal(start.proposal.mayAuthorizeLoad,false);
+    assert.deepEqual(start.proposal.observedSets.map(s=>s.load),referencePerf.sets.filter(s=>!s.warm&&!s.sub).map(s=>s.w));
+    assert.equal((await reviewLegacyStartingLoad(smc,sameMachine,{...req,equipment:{...req.equipment,machineInstanceId:'B'}})).reason,'LEGACY_EQUIPMENT_SCOPE_MISMATCH');
+    assert.equal((await reviewLegacyStartingLoad(smc,sameMachine,{...req,inventory:{...req.inventory,unit:'kg'}})).reason,'LEGACY_LOAD_UNIT_REVIEW_REQUIRED');
+    assert.equal((await reviewLegacyStartingLoad(smc,sameMachine,{...req,inventory:{kind:'exact',unit:'lb',loads:[5]}})).reason,'LEGACY_LOAD_NOT_IN_CURRENT_INVENTORY');
+    assert.equal((await reviewLegacyStartingLoad(sc,scoped,req)).reason,'LEGACY_REFERENCE_NOT_COMPARABLE');
+    const newer=structuredClone(sameMachine);
+    newer.history.push({...structuredClone(newer.history[0]),id:'newer-incomplete',date:asOf,perf:{}});
+    const nc=await captureLegacyProgram(newer);
+    assert.equal((await reviewLegacyStartingLoad(nc,newer,req)).reason,'LATEST_LEGACY_SLOT_EVIDENCE_REQUIRED');
+    assert.equal((await reviewLegacyStartingLoad(smc,sameMachine,{...req,absoluteWeek:1})).reason,'ELIGIBLE_FUTURE_SLOT_REQUIRED');
+
     console.log('LEGACY_LOAD_EVIDENCE',JSON.stringify({records:logged.length,observations:observations.length,
         sets:observations.reduce((n,x)=>n+x.sets.length,0),unresolved:evidence.proposal.unresolved.length}));
 

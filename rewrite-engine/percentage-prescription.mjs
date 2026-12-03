@@ -41,9 +41,18 @@ export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,hi
         r.percentageProtocol.scheme!==protocol.scheme||r.percentageProtocol.tier!==protocol.tier||
         JSON.stringify(r.percentageBasis)!==JSON.stringify(basis)))
         return fail('PERCENTAGE_BASIS_OR_HISTORY_CHANGED');
-    const latest=[...matching].sort((a,b)=>b.completedAt-a.completedAt)[0];
-    if(latest&&(latest.percentageProtocol.week>=protocol.week||latest.sets?.some(s=>s.pain||s.interrupted||s.techniqueBreakdown)))
-        return fail('PERCENTAGE_EXPOSURE_REVIEW_REQUIRED');
+    const ordered=[...matching].sort((a,b)=>a.percentageProtocol.week-b.percentageProtocol.week);
+    if(new Set(matching.map(r=>r.receiptId)).size!==matching.length||
+        ordered.some((r,i)=>r.percentageProtocol.week!==i+1||i>0&&r.completedAt<=ordered[i-1].completedAt))
+        return fail('PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
+    const latest=ordered.at(-1);
+    if(latest&&(latest.percentageProtocol.week!==protocol.week-1||
+        !Array.isArray(latest.sets)||latest.sets.length!==latest.percentageProtocol.rows.length||
+        new Set(latest.sets.map(s=>s.position)).size!==latest.sets.length||
+        latest.sets.some(s=>{const t=latest.percentageProtocol.rows[s.position-1];
+            return !t||s.status!=='performed'||s.pain||s.interrupted||s.techniqueBreakdown||
+                s.percentageEdited||s.percentageAdverse||!int(s.reps,t.reps,100);
+        })))return fail('PERCENTAGE_EXPOSURE_REVIEW_REQUIRED');
     const review=reviewPercentageLoading({basis,inventory,rows:protocol.rows});
     if(review.status!=='progression_review')return review;
     return {...review,referenceId:latest?.receiptId??null,targets:review.targets.map(t=>({...t,percentage:true})),

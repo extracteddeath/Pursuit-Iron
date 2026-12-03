@@ -1,5 +1,7 @@
 import {captureLegacyProgram,captureLegacyCycle} from './legacy-capture.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
+import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
+import {nextSessionCursor} from '../modules/engine-api.js';
 import {fingerprint} from './plan-operations.mjs';
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const fail=(reason,detail=null)=>({status:'legacy_stage_unresolved',reason,detail});
@@ -35,11 +37,26 @@ export async function reviewLegacyStage(workspace,request={}){
         const capture=await (source.kind==='cycle'?captureLegacyCycle:captureLegacyProgram)(source.input);
         if(!['legacy_capture_ready','legacy_cycle_capture_ready'].includes(capture.status))
             return fail('LEGACY_STAGE_CAPTURE_UNRESOLVED',capture);
-        const candidate=await reviewLegacyMigrationCandidate(capture,source.input,request.candidate);
+        // Caller-supplied numeric contracts are useful for isolated review,
+        // but cannot be the authority for a durable migration. Rebuild from
+        // the actual saved constraints and incumbent current-week cursor.
+        const active=source.kind==='cycle'?source.input.programs.find(p=>p.id===source.input.cycle.blockIds[source.input.cycle.activeBlock]):
+            source.input.program;
+        const cursor=active&&nextSessionCursor(active,source.input.history??[]);
+        if(!cursor||!Number.isSafeInteger(cursor.weekIndex)||
+            request.candidate?.currentWeekIndex!==cursor.weekIndex)
+            return fail('LEGACY_STAGE_CURRENT_WEEK_MISMATCH',{expected:cursor?.weekIndex??null});
+        const rebuiltContract=await deriveLegacyMigrationContract(capture,source.input,request.candidate);
+        if(rebuiltContract.status!=='legacy_contract_ready')
+            return fail('LEGACY_STAGE_CONTRACT_UNRESOLVED',rebuiltContract);
+        if(await fingerprint(rebuiltContract.contract)!==await fingerprint(request.candidate))
+            return fail('LEGACY_STAGE_CONTRACT_MISMATCH');
+        const candidate=await reviewLegacyMigrationCandidate(capture,source.input,rebuiltContract.contract);
         if(candidate.status!=='legacy_candidate_review')return fail('LEGACY_STAGE_CANDIDATE_UNRESOLVED',candidate);
         const proposal={schemaVersion:1,workspaceRevision:workspace.revision,
             workspaceFingerprint:await fingerprint(workspace),id:request.stageId,sourceId:source.id,
-            sourceFingerprint:capture.packet.sourceFingerprint,candidateFingerprint:candidate.approvalFingerprint,
+            sourceFingerprint:capture.packet.sourceFingerprint,contractFingerprint:rebuiltContract.contractFingerprint,
+            candidateFingerprint:candidate.approvalFingerprint,
             candidate:structuredClone(candidate.proposal),activationBlocked:true};
         return {status:'legacy_stage_review',proposal,approvalFingerprint:await fingerprint(proposal),mayAutoApply:false};
     }catch(error){return fail('LEGACY_STAGE_REVIEW_FAILED',String(error?.message??error));}

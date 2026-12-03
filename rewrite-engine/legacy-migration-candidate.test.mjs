@@ -73,6 +73,22 @@ test('audited migration candidate stages atomically, recovers lost responses and
     const initial={revision:0,plans:[],history:[{id:'unrelated'}],coachingReceipts:[],
         activeWorkout:null,legacyMigrationSources:[{id:current.program.id,kind:'program',input:current}]};
     const db=storage(initial),req={expectedWorkspaceRevision:0,sourceId:current.program.id,stageId:'stage-1',candidate:request};
+    // A staged candidate must not be authorized by a forged current
+    // pointer, permissive equipment, understated time or altered catalog.
+    const wrongWeek=structuredClone(req);wrongWeek.candidate.currentWeekIndex=2;
+    assert.equal((await reviewLegacyStage(initial,wrongWeek)).reason,'LEGACY_STAGE_CURRENT_WEEK_MISMATCH');
+    for(const mutate of [
+        x=>{x.weekContracts[0].rows[0].activeSeconds=1;},
+        x=>{x.weekContracts[0].days[0].overheadSeconds=0;},
+        x=>{x.weekContracts[0].days[0].maxBarbellVisits=30;},
+        x=>{x.equipment.push('invented-equipment');},
+        x=>{x.catalog[0].flags.barbell=!x.catalog[0].flags.barbell;},
+        x=>{x.weekContracts[0].days[0].equipmentOverride=[];}
+    ]){
+        const altered=structuredClone(req);mutate(altered.candidate);
+        assert.equal((await reviewLegacyStage(initial,altered)).reason,'LEGACY_STAGE_CONTRACT_MISMATCH');
+    }
+    assert.deepEqual(await db.read(),initial);
     const r=await reviewLegacyStage(initial,req);
     assert.equal(r.status,'legacy_stage_review',JSON.stringify(r));
     const approval={accepted:true,fingerprint:r.approvalFingerprint};

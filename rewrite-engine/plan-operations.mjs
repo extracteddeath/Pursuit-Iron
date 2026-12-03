@@ -177,6 +177,22 @@ export async function reviewPlanOperation(workspace,request){
             }
         }
         delete constructionInput.predecessorWeek;
+        delete constructionInput.retentionWeeks;delete constructionInput.lockedWeeks;
+        if(request.retentionMode!==undefined&&request.retentionMode!=='constructive')return fail('INVALID_RETENTION_MODE');
+        const constructive=request.retentionMode==='constructive';
+        if(constructive){
+            if(!isEdit&&!isCopy)return fail('RETENTION_OPERATION_UNSUPPORTED');
+            if(isEdit){
+                const scope=request.scopeWeekIds;
+                if(!Array.isArray(scope)||!scope.length||new Set(scope).size!==scope.length||
+                    scope.some(id=>!source.weeks.some(w=>w.id===id&&w.status==='planned')))
+                    return fail('INVALID_OR_LOCKED_SCOPE');
+                const first=source.weeks.findIndex(w=>scope.includes(w.id));
+                if(source.weeks.slice(first).some(w=>!scope.includes(w.id)))return fail('CONSTRUCTIVE_SCOPE_MUST_BE_SUFFIX');
+                constructionInput.lockedWeeks=source.weeks.map((w,i)=>i<first?w:null);
+                constructionInput.retentionWeeks=source.weeks.map((w,i)=>i>=first?w:null);
+            }else constructionInput.retentionWeeks=source.weeks;
+        }
         if(op==='advance_continuous'){
             const exit=source.weeks.at(-1),first=constructionInput.phases?.[0];
             if(exit.phase==='recovery'){
@@ -190,7 +206,7 @@ export async function reviewPlanOperation(workspace,request){
             planAutomaticCycle(constructionInput):planCycle(constructionInput);
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);
         const weeks=result.proposal.weeks;
-        if(weeks.some(w=>w.prescriptionStatus!=='prescribed_for_review'||w.audit.status!=='pass'||!bySlot(w)))
+        if(weeks.some(w=>(!w.historicalSource&&(w.prescriptionStatus!=='prescribed_for_review'||w.audit.status!=='pass'))||!bySlot(w)))
             return fail('EXECUTABLE_AUDIT_REQUIRED');
         if(op==='advance_continuous'){
             const priorWeeks=planWeekHistory(source),offset=priorWeeks.length;

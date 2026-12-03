@@ -378,3 +378,32 @@ test('prolonged interruption returns both split days to bounded actual loads wit
     assert.equal(startScheduledWorkout(before,startReq(before,'2027-04-15','late')).detail.reason,'LONG_INTERRUPTION_REPLAN_REQUIRED');
     console.log('INTERRUPTION_RETURN_JOURNEY',JSON.stringify({previous:40,trace,receipts:w.coachingReceipts.length}));
 });
+
+test('elapsed-time muscle readiness uses actual direct and fractional work without rewriting flexible training',()=>{
+    const {w,catalog}=readinessFixture('advisory');
+    w.plans[0].preferences.readinessMuscleBudgets=[
+        {id:'chest-direct',muscle:'chest',kind:'direct',hours:24,maximumMilliSets:5000},
+        {id:'triceps-fractional',muscle:'triceps',kind:'fractional',hours:24,maximumMilliSets:2500},
+        {id:'triceps-direct',muscle:'triceps',kind:'direct',hours:24,maximumMilliSets:0}
+    ];
+    const first=startScheduledWorkout(w,readinessRequest(w,catalog,'2026-12-01','muscle1','2026-12-01T15:00:00Z'));
+    assert.equal(first.status,'training_ready',JSON.stringify(first));
+    assert.equal(first.readiness.reviewRequired,false);
+    const a=finishHard(first.workspace);
+    const req=readinessRequest(a,catalog,'2026-12-02','muscle2','2026-12-02T03:00:00Z');
+    const issued=startScheduledWorkout(a,req);
+    assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    const actual=issued.readiness.muscleWorkload;
+    assert.deepEqual(actual.map(x=>[x.id,x.recentMilliSets,x.plannedMilliSets,x.combinedMilliSets]),
+        [['chest-direct',3000,3000,6000],['triceps-fractional',1500,1500,3000],['triceps-direct',0,0,0]]);
+    const signals=issued.readiness.signals.filter(s=>s.kind==='combined_muscle_workload');
+    assert.deepEqual(signals.map(s=>s.id),['chest-direct','triceps-fractional']);
+    assert.equal(issued.workspace.activeWorkout.rows.length,3);
+    assert.deepEqual(issued.workspace.plans[0].weeks.map(x=>x.sessions),w.plans[0].weeks.map(x=>x.sessions));
+    const delayed=startScheduledWorkout(a,readinessRequest(a,catalog,'2026-12-04','muscle3','2026-12-04T15:00:00Z'));
+    assert.equal(delayed.status,'training_ready');
+    assert.ok(delayed.readiness.muscleWorkload.every(x=>x.recentMilliSets===0));
+    assert.ok(!delayed.readiness.signals.some(s=>s.kind==='combined_muscle_workload'));
+    const invalid=structuredClone(a);invalid.plans[0].preferences.readinessMuscleBudgets[0].muscle='typo';
+    assert.equal(startScheduledWorkout(invalid,req).reason,'READINESS_EVIDENCE_UNRESOLVED');
+});

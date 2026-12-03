@@ -21,7 +21,7 @@ const points=(ex,d)=>{
 const overlaps=(a,b)=>Object.entries(a?.muscles??{}).some(([m,v])=>v?.credit>=.5&&b?.muscles?.[m]?.credit>=.5);
 
 export function reviewSessionReadiness({session,catalog,finishedWorkouts=[],coachingReceipts=[],asOf,
-    budgets=defaults,workspaceRevision,planId,planRevision,sessionId}={}){
+    budgets=defaults,muscleBudgets=[],workspaceRevision,planId,planRevision,sessionId}={}){
     if(!int(asOf,1,Number.MAX_SAFE_INTEGER)||!int(workspaceRevision,0,Number.MAX_SAFE_INTEGER)||
         !int(planRevision,1,Number.MAX_SAFE_INTEGER)||!key(planId)||!key(sessionId)||
         !Array.isArray(session?.exercises)||!int(session.exercises.length,1,30)||
@@ -33,9 +33,21 @@ export function reviewSessionReadiness({session,catalog,finishedWorkouts=[],coac
         new Set(budgets.map(b=>b.dimension)).size!==budgets.length)return fail('INVALID_READINESS_REQUEST');
     const defs=new Map(catalog.map(e=>[e?.id,e]));
     if(defs.size!==catalog.length||catalog.some(e=>!key(e?.id)))return fail('AMBIGUOUS_READINESS_CATALOG');
+    const muscles=new Set(catalog.flatMap(ex=>Object.keys(ex.muscles??{})));
+    if(!Array.isArray(muscleBudgets)||muscleBudgets.length>60||
+        muscleBudgets.some(b=>!b||typeof b.id!=='string'||! /^[A-Za-z0-9_-]{1,60}$/.test(b.id)||
+            !muscles.has(b.muscle)||!['direct','fractional'].includes(b.kind)||
+            !int(b.hours,1,72)||!int(b.maximumMilliSets,0,600000))||
+        new Set(muscleBudgets.map(b=>b.id)).size!==muscleBudgets.length)
+        return fail('INVALID_READINESS_MUSCLE_BUDGETS');
+    const credit=(ex,b)=>{
+        const x=ex.muscles[b.muscle]?.credit??0;
+        if(typeof x!=='number'||!Number.isFinite(x)||x<0||x>1||Math.abs(x*1000-Math.round(x*1000))>1e-7)return null;
+        return b.kind==='direct'?(x===1?1000:0):Math.round(x*1000);
+    };
     const current=session.exercises.map(e=>({e,ex:defs.get(e.exerciseId)}));
     if(current.some(({e,ex})=>!ex?.muscles||!int(e.sets,1,20)||
-        budgets.some(b=>points(ex,b.dimension)===null)))return fail('READINESS_CATALOG_METADATA_REQUIRED');
+        (budgets.some(b=>points(ex,b.dimension)===null)||muscleBudgets.some(b=>credit(ex,b)===null))))return fail('READINESS_CATALOG_METADATA_REQUIRED');
     if(finishedWorkouts.some(w=>!key(w?.workoutId)||!int(w.finishedAt,1,asOf))||
         new Set(finishedWorkouts.map(w=>w.workoutId)).size!==finishedWorkouts.length)
         return fail('INVALID_FINISHED_WORKOUT_CHRONOLOGY');
@@ -54,7 +66,7 @@ export function reviewSessionReadiness({session,catalog,finishedWorkouts=[],coac
         const rows=replay.state.rows.filter(r=>['working','extension'].includes(r.kind)&&r.status==='performed');
         for(const row of rows){
             const ex=defs.get(row.identity.exerciseId);
-            if(!ex?.muscles||budgets.some(b=>points(ex,b.dimension)===null))
+            if(!ex?.muscles||budgets.some(b=>points(ex,b.dimension)===null)||muscleBudgets.some(b=>credit(ex,b)===null))
                 return fail('READINESS_CATALOG_METADATA_REQUIRED',row.identity.exerciseId);
             if(!int(row.completedAt,1,snapshot.finishedAt))return fail('INVALID_ACTUAL_SET_TIME',row.id);
             const elapsed=asOf-row.completedAt;
@@ -83,12 +95,27 @@ export function reviewSessionReadiness({session,catalog,finishedWorkouts=[],coac
             signals.push({kind:'combined_stress_budget',...entry});
         return entry;
     });
+    // Count actual completed working rows in elapsed-time windows, not
+    // nominal calendar days. Technique extensions remain stress evidence
+    // rather than additional straight working sets. No inferred ceilings.
+    const muscleWorkload=muscleBudgets.map(b=>{
+        const planned=current.reduce((n,{e,ex})=>n+e.sets*credit(ex,b),0);
+        const actual=history.filter(r=>r.kind==='working'&&r.elapsed<=b.hours*HOUR)
+            .reduce((n,r)=>n+credit(r.ex,b),0);
+        const entry={id:b.id,muscle:b.muscle,kind:b.kind,hours:b.hours,
+            plannedMilliSets:planned,recentMilliSets:actual,combinedMilliSets:planned+actual,
+            maximumMilliSets:b.maximumMilliSets};
+        if(planned>0&&actual>0&&planned+actual>b.maximumMilliSets)
+            signals.push({...entry,creditKind:entry.kind,kind:'combined_muscle_workload',
+                affectedSlotIds:current.filter(({ex})=>credit(ex,b)>0).map(({e})=>e.slotId)});
+        return entry;
+    });
     for(const [slotId,a] of overlap)if(a.hardSets>=2)signals.push({kind:'recent_overlapping_hard_work',
         slotId,hardSets:a.hardSets,workoutIds:[...a.workoutIds]});
     if(missing.length)signals.push({kind:'unreplayed_recent_history',receiptIds:missing.slice(0,30),count:missing.length});
     return {status:'readiness_ready',policyVersion:'session-readiness-v1',workspaceRevision,planId,planRevision,
         sessionId,asOf,reviewRequired:signals.length>0,historyComplete:missing.length===0,
-        reviewedWorkoutIds:recent.map(w=>w.workoutId),stress,signals,
+        reviewedWorkoutIds:recent.map(w=>w.workoutId),stress,...(muscleBudgets.length?{muscleWorkload}:{}),signals,
         recommendation:signals.length?'REVIEW_SESSION_OPTIONS':'NO_SPECIFIC_READINESS_SIGNAL',
         mayAutoApply:false};
 }

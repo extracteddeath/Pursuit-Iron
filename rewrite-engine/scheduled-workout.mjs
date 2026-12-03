@@ -96,7 +96,7 @@ export function startScheduledWorkout(workspace,request){
     let readiness=null;
     if(readinessMode!=='off'){
         readiness=reviewSessionReadiness({session,catalog:request.readiness?.catalog,
-            budgets:plan.preferences.readinessBudgets,finishedWorkouts:workspace.finishedWorkouts??[],
+            budgets:plan.preferences.readinessBudgets,muscleBudgets:plan.preferences.readinessMuscleBudgets,finishedWorkouts:workspace.finishedWorkouts??[],
             coachingReceipts:workspace.coachingReceipts??[],asOf:request.issuedAt,
             workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,sessionId:today.next.id});
         if(readiness.status!=='readiness_ready')return fail('READINESS_EVIDENCE_UNRESOLVED',readiness);

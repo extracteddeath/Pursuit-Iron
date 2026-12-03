@@ -19,7 +19,7 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
     // empty completed sessions. Missing recent receipts cannot prove a gap.
     const performed=receipts.filter(r=>r?.sets?.some(s=>s.status==='performed'));
     if(!performed.length)return {status:'interruption_not_required'};
-    if(performed.some(r=>!int(r.completedAt,1,asOf)||!key(r.workoutId)))return fail('INVALID_INTERRUPTION_CHRONOLOGY');
+    if(performed.some(r=>!int(r.completedAt,1,asOf)))return fail('INVALID_INTERRUPTION_CHRONOLOGY');
     const latestTime=performed.reduce((n,r)=>Math.max(n,r.completedAt),0);
     const gap=Math.floor((asOf-latestTime)/DAY);
     // A recent return session may leave other slots untouched. Review
@@ -31,6 +31,7 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
         new Set(receipts.map(r=>r.receiptId)).size!==receipts.length)return fail('AMBIGUOUS_INTERRUPTION_HISTORY');
     const byId=new Map(snapshots.map(s=>[s.workoutId,s])),cache=new Map();
     const verify=r=>{
+        if(!key(r.workoutId))return false;
         const snap=byId.get(r.workoutId);
         if(!snap)return false;
         let replay=cache.get(snap.workoutId);

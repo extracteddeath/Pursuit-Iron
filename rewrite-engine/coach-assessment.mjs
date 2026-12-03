@@ -1,3 +1,4 @@
+import {planWeekHistory} from './continuous-history.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 // Evidence-backed coaching assessment, separate from earned load/rep
 // progression. Only completed, identity-linked planned work is evaluated.
@@ -59,11 +60,12 @@ export function assessContinuousCoaching({plan,receipts,asOf}={}){
     if(!validContinuous(plan?.continuous)||!key(plan.id)||!int(plan.revision,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(plan.weeks)||
         !Array.isArray(receipts)||receipts.length>20000||!int(asOf,1,Number.MAX_SAFE_INTEGER))
         return fail('INVALID_COACH_ASSESSMENT_INPUT');
-    const recent=plan.weeks.filter(w=>w.status==='completed'&&w.phase!=='recovery').slice(-2);
+    const history=planWeekHistory(plan);
+    const recent=history.filter(w=>w.status==='completed'&&w.phase!=='recovery').slice(-2);
     if(recent.length<2)return result(plan,'collecting_evidence','TWO_PRODUCTIVE_WEEKS_REQUIRED',[]);
     const [a,b]=recent;
-    if(plan.weeks.indexOf(b)!==plan.weeks.indexOf(a)+1||a.phase!==b.phase||
-        plan.weeks.slice(plan.weeks.indexOf(b)+1).some(w=>w.status==='completed'))
+    if(history.indexOf(b)!==history.indexOf(a)+1||a.phase!==b.phase||
+        history.slice(history.indexOf(b)+1).some(w=>w.status==='completed'))
         return result(plan,'collecting_evidence','FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED',[]);
     const evidence=[],ids=new Set();
     for(const w of recent){
@@ -103,7 +105,7 @@ export function reviewRecoveryExit({plan,receipts,asOf}={}){
     if(!validContinuous(plan?.continuous)||!key(plan.id)||!int(plan.revision,1,Number.MAX_SAFE_INTEGER)||
         !Array.isArray(plan.weeks)||!Array.isArray(receipts)||receipts.length>20000||
         !int(asOf,1,Number.MAX_SAFE_INTEGER))return fail('INVALID_RECOVERY_EXIT_INPUT');
-    const exit=plan.weeks.at(-1),baseline=plan.weeks.at(-2);
+    const history=planWeekHistory(plan),exit=history.at(-1),baseline=history.at(-2);
     if(exit?.phase!=='recovery'||exit.status!=='completed'||!baseline||
         baseline.phase==='recovery'||baseline.status!=='completed')
         return result(plan,'collecting_evidence','COMPLETED_SINGLE_RECOVERY_BOUNDARY_REQUIRED',[]);

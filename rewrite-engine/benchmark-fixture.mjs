@@ -23,3 +23,26 @@ export function focusedCycleFixture(minutes=120){
         }))};
     return {preferences,input};
 }
+
+export function commonIntentFixture(api,minutes){
+    const {input}=focusedCycleFixture(minutes);
+    // The incumbent supports standard/minimalist, not high_volume.
+    // Balanced vs standard is common intent, not identical dose policy.
+    input.athlete.volumeApproach='balanced';
+    const focus=Object.fromEntries(Object.entries(input.athlete.musclePriorities)
+        .filter(([,p])=>p!=='maintenance').map(([m,p])=>[m,p==='specialization'?2:1]));
+    const config={name:'Paired benchmark',unit:'lb',goal:'both',experience:'advanced',
+        split:'ulppl',days:5,session:minutes===90?'s90':'s120',weeks:10,progression:'auto',deload:false,
+        equipment:[...input.equipment.filter(e=>e!=='leg_press'),'legpress'],
+        focus,focusList:Object.keys(focus),reduce:['front_delts'],barbellCap:2,noBodyweight:true,
+        noSupersets:true,volumeApproach:'standard',
+        strengthPreferences:{bench_press:{priority:'high',frequency:2,secondaryExerciseId:'incline_db_press'},
+            back_squat:{priority:'high',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}};
+    const seed=7010,banned=[...input.excludedExerciseIds];
+    const normalized=api.shellConfigToNextRequest(config,banned,api.EXERCISES,seed);
+    input.excludedExerciseIds=[...new Set([...banned,...normalized.preferences.avoidedExercises])].sort();
+    input.equipment=input.equipment.filter(e=>normalized.equipment.available.includes(e));
+    const blocks=input.phases.map(p=>({phase:p.phase,weeks:p.weeks,split:'ulppl',days:5}));
+    return {input,config,seed,banned,normalized,blocks,focus:Object.keys(focus),
+        definitions:new Map(input.catalog.map(e=>[e.id,e]))};
+}

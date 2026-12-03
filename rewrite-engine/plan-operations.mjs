@@ -242,6 +242,20 @@ async function reviewPlanOperationOnce(workspace,request){
         if(!preferences||typeof preferences!=='object'||
             !same(preferences,request.construction.preferences))return fail('PREFERENCE_SNAPSHOT_MISMATCH');
         let constructionInput={...request.construction.input},adaptation=null,phaseSelection=null;
+        // Reviewed bounds are athlete-owned saved preferences, not transient
+        // construction overrides. Bind the normalized automatic input to
+        // the exact reviewed snapshot before any search or phase adaptation.
+        const reviewed=preferences.reviewedDoseBounds??[];
+        if(!Array.isArray(reviewed))return fail('INVALID_REVIEWED_DOSE_PREFERENCES');
+        if(request.construction.kind==='automatic'){
+            if(!same(reviewed,constructionInput.athlete?.reviewedDoseBounds??[]))
+                return fail('REVIEWED_DOSE_PREFERENCE_MISMATCH');
+        }else if(reviewed.length&&request.coachAction===undefined){
+            // An explicit template cannot silently bypass the saved dose
+            // policy. Evidence-driven coach adaptations have separate
+            // reviewed constraints and protection gates.
+            return fail('REVIEWED_DOSE_AUTOMATIC_CONSTRUCTION_REQUIRED');
+        }
         if(request.coachAction!==undefined){
             if(op!=='advance_continuous'||request.userDirectedChanges?.length)
                 return fail('INVALID_COACH_ACTION_SCOPE');

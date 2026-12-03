@@ -7,7 +7,9 @@ import {catalogExerciseEligible,catalogWeekContract} from './catalog-contract.mj
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 import {performance} from 'node:perf_hooks';
-import {focusedCycleFixture} from './benchmark-fixture.mjs';
+import {focusedCycleFixture,commonIntentFixture} from './benchmark-fixture.mjs';
+import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
+import {EXERCISES as SHELL_EXERCISES} from '../modules/engine-api.js';
 
 const equipment=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
 const profiles=[
@@ -455,4 +457,55 @@ test('focused 18-week cycle creation and operation parity with immutable prefix 
     }
     assert.deepEqual(optimize.proposal.plan,refresh.proposal.plan);
     assert.deepEqual(historical,snapshot);
+});
+
+test('reviewed dose preferences survive restricted-catalog cycle creation, refresh, optimize and copies',async()=>{
+    const {input:raw}=commonIntentFixture({shellConfigToNextRequest,EXERCISES:SHELL_EXERCISES},120);
+    const reviewedDoseBounds=[
+        {id:'direct.chest',min:16000,preferred:18000,max:20000},
+        {id:'fractional.chest',min:16000,preferred:18000,max:20000}];
+    raw.athlete.reviewedDoseBounds=structuredClone(reviewedDoseBounds);
+    const preferences={split:'ulppl',volumeApproach:'balanced',focus:['chest','triceps','biceps','traps','forearms'],reviewedDoseBounds};
+    const construction={kind:'automatic',preferences,input:raw};
+    const empty={revision:0,plans:[],history:[{id:'preserved'}]};
+    const request={operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'reviewed',preferences,construction};
+    const review=await reviewPlanOperation(empty,request);
+    assert.equal(review.status,'operation_review',JSON.stringify(review.detail));
+    const accept=(w,r)=>applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    const applied=await accept(empty,review);
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    const w=applied.workspace,p=w.plans[0],before=structuredClone(w);
+    assert.deepEqual(p.preferences.reviewedDoseBounds,reviewedDoseBounds);
+    const weeks=p.weeks;
+    assert.equal(weeks.length,18);
+    assert.ok(count(weeks[9],'chest')>=16);
+    assert.ok(count(weeks[14],'chest')>=14);
+    for(const week of weeks){
+        assert.equal(week.audit.status,'pass');
+        assert.ok(week.audit.days.every(d=>d.seconds<=7200));
+        assert.ok(week.sessions.every(s=>s.exercises.every(e=>e.sets>=2&&!raw.excludedExerciseIds.includes(e.exerciseId))));
+        assert.equal(week.audit.ledgers.find(t=>t.id==='direct.chest').actual,count(week,'chest')*1000);
+    }
+    const edit={...request,expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,
+        scopeWeekIds:weeks.map(x=>x.id)};
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const copy=['restart','duplicate'].includes(operation);
+        const r=await reviewPlanOperation(w,{...edit,operation,newPlanId:operation+'-copy',targetPolicyVersion:'rewrite-v2'});
+        assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
+        assert.deepEqual(r.proposal.plan.preferences,p.preferences);
+        assert.deepEqual(r.proposal.plan.weeks.map(x=>x.sessions),weeks.map(x=>x.sessions));
+        const done=await accept(w,r);assert.equal(done.status,'operation_applied_for_persistence');
+        assert.deepEqual(done.workspace.history,w.history);
+        if(copy)assert.deepEqual(done.workspace.plans[0],p);
+    }
+    const tampered=structuredClone(construction);delete tampered.input.athlete.reviewedDoseBounds;
+    assert.equal((await reviewPlanOperation(w,{...edit,operation:'refresh',construction:tampered})).reason,
+        'REVIEWED_DOSE_PREFERENCE_MISMATCH');
+    assert.equal((await reviewPlanOperation(empty,{...request,construction:tampered})).reason,'REVIEWED_DOSE_PREFERENCE_MISMATCH');
+    assert.equal((await reviewPlanOperation(w,{...edit,operation:'optimize',construction:{...construction,kind:'explicit'}})).reason,
+        'REVIEWED_DOSE_AUTOMATIC_CONSTRUCTION_REQUIRED');
+    assert.deepEqual(w,before);
+    console.log('RESTRICTED_REVIEWED_DOSE',JSON.stringify({excluded:raw.excludedExerciseIds.length,
+        weeks:weeks.map(x=>({sets:x.audit.workingSets,chest:count(x,'chest')}))}));
 });

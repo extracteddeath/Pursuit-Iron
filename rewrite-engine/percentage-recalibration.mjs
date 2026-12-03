@@ -150,9 +150,9 @@ export function reviewPercentageRecalibration(input={}){
 
 // A recovery renewal is deliberately separate from ordinary advancement.
 // It can only maintain a successfully reduced basis or reduce it further.
-export function reviewRecoveredBlock({workspace,plan,request,old,target,predecessor}){
+function reviewRecoveredSlot({workspace,plan,request,old,target,predecessor},shared=false){
     const id=request.identity,h=percentageBasisHistory(plan,predecessor,id),base=h.at(-1)?.basis;
-    if(!base||base.sharedGroup!==undefined||request.revision===base.revision||
+    if(!base||(shared?base.sharedGroup!=='531beg-fsl-v1':base.sharedGroup!==undefined)||request.revision===base.revision||
         h.some(x=>x.basis.revision===request.revision)||request.asOf<=base.approvedAt||
         base.unit!==request.unit||old.length!==target.length||
         old.some((x,i)=>x.protocol.scheme!==target[i].protocol.scheme||
@@ -206,7 +206,7 @@ export function reviewRecoveredBlock({workspace,plan,request,old,target,predeces
     const reference=final.hard?final:observed.filter(x=>!x.deload&&x.revision===base.revision&&!x.hard).at(-1);
     if(!reference)return fail('RECOVERY_PRODUCTIVE_EVIDENCE_REQUIRED');
     const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:base.kind,identity:structuredClone(id),
-        revision:request.revision,approvedAt:request.asOf,load:next/100,unit:base.unit};
+        revision:request.revision,approvedAt:request.asOf,load:next/100,unit:base.unit,...(shared?{sharedGroup:base.sharedGroup}:{})};
     const forecasts=target.map(x=>reviewPercentageLoading({basis,inventory:request.inventory,rows:x.protocol.rows}));
     if(forecasts.some(r=>r.status!=='progression_review'))return fail('RECOVERY_STOCK_UNAVAILABLE');
     const first=forecasts[0].targets;
@@ -224,4 +224,22 @@ export function reviewRecoveredBlock({workspace,plan,request,old,target,predeces
         evidence:{reason:next===prior?'RECOVERY_CARRY_REDUCED_BASIS':'RECOVERY_APPROVED_REDUCTION',
             predecessorBlockId:predecessor,previousBasis:structuredClone(base),referenceWorkoutId:reference.workoutId,
             workoutIds:observed.map(x=>x.workoutId),forecasts:forecasts.map(r=>r.targets)},mayAutoApply:false};
+}
+
+export function reviewRecoveredBlock(input){return reviewRecoveredSlot(input);}
+export function reviewRecoveredSharedPair({workspace,plan,request,old,target,predecessor}){
+    const ids=request.groupIdentities;
+    if(!Array.isArray(ids)||ids.length!==2||!validPercentageRecalibrations(plan)||
+        ids.some(id=>percentageBasisHistory(plan,predecessor,id).length<2))
+        return {status:'training_max_unresolved',reason:'SHARED_RECOVERED_TIMELINE_REQUIRED'};
+    const results=ids.map((identity,i)=>reviewRecoveredSlot({workspace,plan,request:{...request,identity},
+        old:old[i],target:target[i],predecessor},true));
+    const bad=results.find(r=>r.status!=='training_max_review');
+    if(bad)return {status:'training_max_unresolved',reason:'SHARED_RECOVERED_MEMBER_UNRESOLVED',detail:bad};
+    const bases=results.map(r=>r.basis);
+    if(bases.some(b=>b.load!==bases[0].load||b.revision!==bases[0].revision||
+        b.approvedAt!==bases[0].approvedAt||b.sharedGroup!=='531beg-fsl-v1'))
+        return {status:'training_max_unresolved',reason:'SHARED_RECOVERED_BASIS_MISMATCH'};
+    return {status:'training_max_review',policyVersion:'shared-recovered-pair-v1',bases,
+        evidence:{reason:'SHARED_RECOVERY_RENEWAL',members:results.map(r=>r.evidence)},mayAutoApply:false};
 }

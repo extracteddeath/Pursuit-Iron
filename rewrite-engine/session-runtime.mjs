@@ -54,6 +54,9 @@ export function issueWorkout(input){
             return refuse('INVALID_ISSUED_STRENGTH_SCHEME');
         if(scheme===undefined&&working.some(t=>t.strengthSetKind!==undefined))return refuse('STRENGTH_SCHEME_REQUIRED');
         const context=exercise.progressionContext;
+        if(context?.straightCurve&&exercise.role!=='primary_strength'&&
+            !(exercise.role==='secondary_strength'&&['moderate','light'].includes(context.straightCurve.exposure)))
+            return refuse('STRENGTH_CURVE_ROLE_MISMATCH');
         if(exercise.targets.some(t=>t.repBridge!==undefined&&(t.kind!=='working'||
             t.owner!=='prescription'||exercise.technique!==undefined||t.amrap===true||t.percentage===true||
             t.failure===true||!validIssuedBridge(t.repBridge,context,t.load,t.reps))))

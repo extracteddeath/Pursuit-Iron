@@ -73,7 +73,7 @@ export function compileCyclePolicy(input){
     }
     return {status:'policy_compiled',policyVersion:input.policyVersion,contract:{
         catalog:input.catalog,equipment:input.equipment,allowBodyweight:input.allowBodyweight,
-        excludedExerciseIds:input.excludedExerciseIds,blocks}};
+        excludedExerciseIds:input.excludedExerciseIds,predecessorWeek:input.predecessorWeek,blocks}};
 }
 export function planCycle(input){
     const policy=compileCyclePolicy(input);

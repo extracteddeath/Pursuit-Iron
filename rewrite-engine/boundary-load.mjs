@@ -40,7 +40,7 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     let source=latest,reason='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD';
     if(destination==='recovery'){
         if(scheme||context.rir<4)return fail('RECOVERY_PRESCRIPTION_NOT_SUPPORTED');
-        reason='RECOVERY_TEMPORARY_LOAD';
+        reason=phase(latest)==='recovery'?'RECOVERY_HOLD_VERIFIED_LOAD':'RECOVERY_TEMPORARY_LOAD';
     }else if(phase(latest)==='recovery'){
         source=matches.find(r=>phase(r)!=='recovery');
         if(!complete(source)||restoration?.approved!==true||restoration.recoveryReceiptId!==latest.receiptId||
@@ -63,8 +63,11 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         // In a larger session use the weakest verified capacity even for
         // existing positions. Recovery is deliberately <=80% of actual.
         return Math.min(base,ceiling,rows.length>observed.length?Math.floor(capacity(weakest)/(30+r.reps[0]+r.rir)):base,
-            destination==='recovery'?Math.floor(base*800/1000):base);
+            destination==='recovery'&&phase(source)!=='recovery'?Math.floor(base*800/1000):base);
     });
+    if(loadingMode==='bodyweight'&&(stock.loads.length!==1||stock.loads[0]!==0||
+        observed.some(r=>r.load!==0)||rows.some((r,i)=>(observed[i]??weakest).reps+(observed[i]??weakest).rir<r.reps[0]+r.rir)))
+        return fail('BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED');
     let selected;
     if(scheme){
         const top=loadAtOrBelow(stock.loads,Math.min(caps[0],...caps.slice(1).map(n=>Math.floor(n*1000/900))));

@@ -1,3 +1,4 @@
+import {validRepFlex} from './rep-flex.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 import {nonComparable} from './load-transition.mjs';
 
@@ -7,12 +8,15 @@ const methods=new Set(['double','dynamic','linear','ladder','e1rm']);
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 export function validProgressionContext(c){
-    return !!c&&phases.has(c.phase)&&methods.has(c.method)&&int(c.sets,1,20)&&
+    return !!c&&validRepFlex(c)&&phases.has(c.phase)&&methods.has(c.method)&&int(c.sets,1,20)&&
         Array.isArray(c.reps)&&c.reps.length===2&&int(c.reps[0],1,100)&&int(c.reps[1],c.reps[0],100)&&
         int(c.rir,0,10);
 }
 const equal=(a,b)=>a.phase===b.phase&&a.method===b.method&&a.sets===b.sets&&
-    a.reps[0]===b.reps[0]&&a.reps[1]===b.reps[1]&&a.rir===b.rir;
+    a.reps[0]===b.reps[0]&&a.reps[1]===b.reps[1]&&a.rir===b.rir&&
+    (a.repFlex?.min??null)===(b.repFlex?.min??null)&&
+    (a.repFlex?.max??null)===(b.repFlex?.max??null)&&
+    (a.repFlex?.policyVersion??null)===(b.repFlex?.policyVersion??null);
 const fail=reason=>({status:'progression_unresolved',reason,targets:null});
 function verified(r){
     return r?.verified===true&&r.completed===true&&key(r.receiptId)&&validProgressionContext(r.progressionContext)&&

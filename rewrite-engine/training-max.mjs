@@ -1,0 +1,117 @@
+import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
+import {validateCalendar} from './training-calendar.mjs';
+import {validPercentagePrescription} from './percentage-prescription.mjs';
+import {restoreWorkout} from './session-runtime.mjs';
+import {estimateStrengthNumerator} from './strength-loading.mjs';
+import {loadHundredths} from './load-inventory.mjs';
+const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
+const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
+const same=(a,b)=>fields.every(k=>key(a?.[k])&&a[k]===b?.[k]);
+const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const fail=(reason,detail=null)=>({status:'training_max_unresolved',reason,detail});
+function rows(plan,blockId,identity){
+    return planWeekHistory(plan).filter(w=>w.blockId===blockId).flatMap(w=>w.sessions.flatMap(s=>
+        s.exercises.filter(e=>e.slotId===identity.slotId&&e.exerciseId===identity.exerciseId)
+            .map(e=>({week:w,session:s,exercise:e,protocol:e.prescription?.percentageProtocol}))));
+}
+function validBlock(r,blockId){
+    return r.length===4&&r.every((x,i)=>validPercentagePrescription(x.protocol)&&
+        x.protocol.blockId===blockId&&x.protocol.week===i+1&&x.week.weekInBlock===i+1&&
+        x.exercise.sets===x.protocol.rows.length&&x.protocol.scheme===r[0].protocol.scheme&&
+        x.protocol.tier===r[0].protocol.tier);
+}
+export function validTrainingMaxRegistry(plan){
+    if(plan.trainingMaxBases===undefined)return true;
+    if(!Array.isArray(plan.trainingMaxBases)||plan.trainingMaxBases.length>2000)return false;
+    const keys=new Set();
+    for(const b of plan.trainingMaxBases){
+        if(!b||b.planId!==plan.id||b.kind!=='training_max'||b.approved!==true||
+            !key(b.blockId)||!key(b.revision)||!int(b.approvedAt,1,Number.MAX_SAFE_INTEGER)||
+            !loadHundredths(b.load)||!['lb','kg'].includes(b.unit)||!fields.every(k=>key(b.identity?.[k])))return false;
+        const k=JSON.stringify([b.blockId,b.identity.slotId]);
+        if(keys.has(k)||!validBlock(rows(plan,b.blockId,b.identity),b.blockId))return false;
+        keys.add(k);
+    }
+    return true;
+}
+export function findTrainingMaxBasis(plan,blockId,identity){
+    return (plan.trainingMaxBases??[]).find(b=>b.blockId===blockId&&b.identity.slotId===identity.slotId);
+}
+// A conservative reviewed advancement, not an automatic e1RM-driven TM.
+// All four prior sessions must replay cleanly, with the same basis.
+// Productive top work supplies a ceiling; deload work never supplies one.
+export function reviewTrainingMax({workspace,plan,request}={}){
+    if(!plan||!validatePlanHistory(plan)||!validateCalendar(plan)||!validTrainingMaxRegistry(plan)||
+        !request||!['initialize','advance'].includes(request.action)||
+        !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
+        !['lb','kg'].includes(request.unit)||!fields.every(k=>key(request.identity?.[k]))||
+        workspace?.activeWorkout)return fail('INVALID_TRAINING_MAX_REQUEST');
+    const target=rows(plan,request.blockId,request.identity);
+    if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned')||
+        findTrainingMaxBasis(plan,request.blockId,request.identity))return fail('UNISSUED_UNBOUND_PERCENTAGE_BLOCK_REQUIRED');
+    const prior=planWeekHistory(plan).filter(w=>w.absoluteWeek<target[0].week.absoluteWeek);
+    const priorBlocks=[...new Set(prior.map(w=>w.blockId))].reverse();
+    const predecessor=priorBlocks.find(id=>rows(plan,id,request.identity).some(x=>x.protocol));
+    let load,evidence;
+    if(request.action==='initialize'){
+        if(predecessor)return fail('PRIOR_PERCENTAGE_BLOCK_REQUIRES_ADVANCEMENT_REVIEW');
+        load=loadHundredths(request.load);
+        if(!load)return fail('EXPLICIT_TRAINING_MAX_REQUIRED');
+        evidence={reason:'ATHLETE_SELECTED_INITIAL_BASIS'};
+    }else{
+        if(!predecessor||request.predecessorBlockId!==predecessor)return fail('IMMEDIATE_PERCENTAGE_PREDECESSOR_REQUIRED');
+        const old=rows(plan,predecessor,request.identity);
+        if(!validBlock(old,predecessor)||old.some(x=>x.week.status!=='completed')||
+            old[0].protocol.scheme!==target[0].protocol.scheme||old[0].protocol.tier!=='t1'||target[0].protocol.tier!=='t1')
+            return fail('COMPATIBLE_COMPLETED_MAIN_LIFT_BLOCK_REQUIRED');
+        const finished=workspace.finishedWorkouts??[];
+        if(!Array.isArray(finished)||finished.length>20000||new Set(finished.map(w=>w.workoutId)).size!==finished.length)
+            return fail('INVALID_TRAINING_MAX_HISTORY');
+        const snapshots=new Map(finished.map(w=>[w.workoutId,w]));
+        const samples=[];let basis=null,previousTime=0;
+        for(const x of old){
+            const entry=plan.calendar?.entries.find(e=>e.weekId===x.week.id&&e.dayId===x.session.dayId);
+            const snap=snapshots.get(entry?.workoutId),replay=restoreWorkout(snap);
+            if(entry?.status!=='completed'||replay.status!=='session_ready'||replay.state.status!=='finished'||
+                replay.state.finishedAt!==snap.finishedAt||!int(snap.finishedAt,previousTime+1,request.asOf)||
+                replay.state.issuance.planId!==plan.id||replay.state.issuance.weekId!==x.week.id||
+                replay.state.issuance.dayId!==x.session.dayId||replay.state.issuance.shortSession||replay.state.issuance.temporarySession)
+                return fail('EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED',x.week.id);
+            previousTime=snap.finishedAt;
+            const issued=replay.state.issuance.exercises.find(e=>same(e.identity,request.identity));
+            if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
+                (basis&&!eq(basis,issued.percentageBasis)))return fail('TRAINING_MAX_BASIS_CHANGED');
+            basis=issued.percentageBasis;
+            const work=replay.state.rows.filter(r=>r.kind==='working'&&same(r.identity,request.identity));
+            if(work.length!==x.protocol.rows.length||work.some(r=>r.status!=='performed'||r.target.owner!=='prescription'||
+                r.actual.load!==r.issuedTarget.load||r.actual.reps<r.issuedTarget.reps||
+                !int(r.actual.rir,r.issuedTarget.rir,10)||r.actual.pain||r.actual.interrupted||
+                r.actual.nonComparable||r.actual.techniqueBreakdown))
+                return fail('SUCCESSFUL_PROTOCOL_EFFORT_REQUIRED',x.week.id);
+            const top=work.at(-1).actual,n=x.protocol.deload?null:estimateStrengthNumerator(top);
+            if(!x.protocol.deload&&n===null)return fail('RELIABLE_PRODUCTIVE_PROTOCOL_EFFORT_REQUIRED');
+            samples.push({workoutId:snap.workoutId,week:x.protocol.week,load:top.load,reps:top.reps,rir:top.rir,
+                estimated1RM:n===null?null:n/3000,numerator:n});
+        }
+        const previous=loadHundredths(basis?.load),registered=findTrainingMaxBasis(plan,predecessor,request.identity);
+        if(!previous||basis.unit!==request.unit||request.revision===basis.revision||
+            (registered&&!eq(registered,basis))||request.asOf-previousTime>42*86400000)
+            return fail('STALE_OR_INCOMPATIBLE_TRAINING_MAX');
+        const step=loadHundredths(request.increment);
+        // Athlete chooses a small nominal step; never use stock rounding
+        // to enlarge the training max. At least two productive estimates
+        // must support 90% of capacity, and latest productive work too.
+        if(!step||step>(request.unit==='lb'?1000:500)||step*100>previous*5)
+            return fail('BOUNDED_TRAINING_MAX_INCREMENT_REQUIRED');
+        const estimates=samples.slice(0,3).map(s=>s.numerator).sort((a,b)=>a-b);
+        const cap=Math.floor(Math.min(estimates[1],samples[2].numerator)*90/3000);
+        load=previous+step<=cap?previous+step:previous;
+        evidence={reason:load>previous?'TRAINING_MAX_EARNED_INCREMENT':'TRAINING_MAX_HOLD_CAPACITY',
+            predecessorBlockId:predecessor,previousBasis:structuredClone(basis),samples,
+            supportedTrainingMax:cap/100,requestedIncrement:step/100};
+    }
+    const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:'training_max',
+        identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit};
+    return {status:'training_max_review',policyVersion:'training-max-v1',basis,evidence,mayAutoApply:false};
+}

@@ -562,12 +562,16 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
         assert.ok(native.plans[0].weeks.every(w=>w.status==='completed'));
         assert.equal(native.coachingReceipts.filter(r=>r.percentageProtocol).length,nativeCount);
         assert.ok(native.coachingReceipts.every(r=>!r.legacyPercentage));
+        for(const waveNumber of [2,3]){
         // Native receipts, not the legacy shadow, must decide whether
         // the second native wave has earned a training-max increase.
-        const nextWave=structuredClone(native.plans[0]),nextBlock='second-native-wave';
-        const newWeeks=nextWave.weeks.map((old,i)=>{
-            const w=structuredClone(old);w.id=nextWave.id+':week:'+(i+5);
-            w.absoluteWeek=i+5;w.blockId=nextBlock;w.status='planned';
+        const nextWave=structuredClone(native.plans[0]),nextBlock='native-wave-'+waveNumber;
+        const previousBlock=nextWave.weeks.at(-1).blockId,priorCount=nextWave.weeks.length;
+        const datePrefix=waveNumber===2?'2027-02':'2027-03';
+        const asOf=Date.parse(datePrefix+'-01T15:00:00Z'),basisRevision='native-basis-'+waveNumber;
+        const newWeeks=nextWave.weeks.slice(-4).map((old,i)=>{
+            const w=structuredClone(old);w.id=nextWave.id+':week:'+(i+priorCount+1);
+            w.absoluteWeek=i+priorCount+1;w.blockId=nextBlock;w.status='planned';
             for(const e of w.sessions.flatMap(s=>s.exercises))if(e.prescription.percentageProtocol)
                 e.prescription.percentageProtocol=compilePercentagePrescription({...e.prescription.percentageProtocol,blockId:nextBlock});
             return w;
@@ -575,17 +579,19 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
         nextWave.weeks.push(...newWeeks);
         const futureCalendar=initializeCalendar({...nextWave,calendar:undefined,
             weeks:nextWave.weeks.map(w=>({...w,status:'planned'}))}).calendar;
-        nextWave.calendar.entries.push(...futureCalendar.entries.slice(nativeCount));
+        nextWave.calendar.entries.push(...futureCalendar.entries.slice(priorCount*4));
         const renewalReviews=[];
         for(const lift of preview.proposal.lifts){
-            const req={action:'advance',blockId:nextBlock,predecessorBlockId:adjusted.nextBlockId,
-                identity:lift.identity,revision:'second-native-basis',asOf:Date.parse('2027-02-01T15:00:00Z'),
+            const req={action:'advance',blockId:nextBlock,predecessorBlockId:previousBlock,
+                identity:lift.identity,revision:basisRevision,asOf,
                 unit:lift.unit,increment:5};
             const reviewed=reviewTrainingMax({workspace:native,plan:nextWave,request:req});
             assert.equal(reviewed.status,'training_max_review',JSON.stringify(reviewed));
             const earned=lift.identity.slotId===earnedSlot;
             assert.equal(reviewed.evidence.reason,earned?'TRAINING_MAX_EARNED_INCREMENT':'TRAINING_MAX_HOLD_CAPACITY');
-            assert.equal(reviewed.basis.load,lift.proposedBasis+(earned?5:0));
+            const previous=lift.proposedBasis+(earned?(waveNumber-2)*5:0);
+            assert.equal(reviewed.evidence.previousBasis.load,previous);
+            assert.equal(reviewed.basis.load,previous+(earned?5:0));
             assert.equal(reviewTrainingMax({workspace:native,plan:nextWave,request:{...req,increment:20}}).reason,
                 'BOUNDED_TRAINING_MAX_INCREMENT_REQUIRED');
             assert.equal(reviewed.mayAutoApply,false);
@@ -593,18 +599,18 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
             assert.equal(reviewed.evidence.samples[3].estimated1RM,null);
             const missing={...native,finishedWorkouts:native.finishedWorkouts.filter(w=>w.workoutId!==reviewed.evidence.samples[0].workoutId)};
             assert.equal(reviewTrainingMax({workspace:missing,plan:nextWave,request:req}).reason,'EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED');
-            renewalReviews.push({slot:lift.identity.slotId,previous:lift.proposedBasis,next:reviewed.basis.load,
+            renewalReviews.push({slot:lift.identity.slotId,previous,next:reviewed.basis.load,
                 ceiling:reviewed.evidence.supportedTrainingMax,reason:reviewed.evidence.reason});
         }
-        console.log('LEGACY_531_NATIVE_ADVANCEMENT',JSON.stringify(renewalReviews));
+        console.log('LEGACY_531_NATIVE_ADVANCEMENT',JSON.stringify({waveNumber,lifts:renewalReviews}));
         // The second-wave roster is a test-only append, but basis
         // registration must use the real reviewed plan-operation path.
         const priorWeeks=structuredClone(native.plans[0].weeks),priorReceipts=structuredClone(native.coachingReceipts);
         native={...native,plans:[nextWave]};
         for(const lift of preview.proposal.lifts){
             const active=native.plans[0];
-            const trainingMax={action:'advance',blockId:nextBlock,predecessorBlockId:adjusted.nextBlockId,
-                identity:lift.identity,revision:'second-native-basis',asOf:Date.parse('2027-02-01T15:00:00Z'),
+            const trainingMax={action:'advance',blockId:nextBlock,predecessorBlockId:previousBlock,
+                identity:lift.identity,revision:basisRevision,asOf,
                 unit:lift.unit,increment:5};
             const reviewed=await reviewPlanOperation(native,{operation:'configure_training_max',
                 expectedWorkspaceRevision:native.revision,sourcePlanId:active.id,expectedPlanRevision:active.revision,
@@ -616,11 +622,11 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
             assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
             native=applied.workspace;
         }
-        assert.deepEqual(native.plans[0].weeks.slice(0,4),priorWeeks);
+        assert.deepEqual(native.plans[0].weeks.slice(0,priorCount),priorWeeks);
         assert.deepEqual(native.coachingReceipts,priorReceipts);
         const secondWeekly=[],secondMain=[],secondWarmups=[];
         for(let i=0;i<nativeCount;i++){
-            const date=addCalendarDays('2027-02-02',Math.floor(i/4)*7+[0,1,3,5][i%4]);
+            const date=addCalendarDays(datePrefix+'-02',Math.floor(i/4)*7+[0,1,3,5][i%4]);
             const active=native.plans[0],next=calendarToday(active,date).next;
             const week=active.weeks.find(w=>w.id===next.weekId),session=week.sessions.find(d=>d.dayId===next.dayId);
             const equipment=session.exercises.map(e=>{
@@ -632,7 +638,7 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                     {slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,attachmentId:'none',
                     inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:40};
             });
-            const workoutId='second-native-'+i;
+            const workoutId='native-wave-'+waveNumber+'-'+i;
             const started=await startScheduledWorkout(native,{expectedWorkspaceRevision:native.revision,
                 expectedPlanRevision:active.revision,planId:active.id,sessionId:next.id,workoutId,today:date,
                 issuedAt:Date.parse(date+'T15:00:00Z'),equipment});
@@ -657,7 +663,8 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 native=result.workspace;
             };
             for(const row of [...native.activeWorkout.rows])apply('complete',{rowId:row.id,actual:{
-                load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:row.issuedTarget.unit}});
+                load:row.issuedTarget.load,reps:row.issuedTarget.reps+(waveNumber===2&&row.kind==='working'&&row.identity.slotId===earnedSlot&&row.issuedTarget.amrap===true?5:0),
+                rir:row.issuedTarget.rir,unit:row.issuedTarget.unit}});
             apply('finish');
             const working=native.coachingReceipts.filter(r=>r.workoutId===workoutId).reduce((n,r)=>n+r.sets.length,0);
             assert.equal(working,session.exercises.reduce((n,e)=>n+e.sets,0));
@@ -666,9 +673,9 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 native.warmupReceipts.filter(r=>r.workoutId===workoutId).length;
         }
         assert.deepEqual(secondWeekly,nativeWeekly);
-        assert.deepEqual(native.plans[0].weeks.slice(0,4),priorWeeks);
+        assert.deepEqual(native.plans[0].weeks.slice(0,priorCount),priorWeeks);
         assert.deepEqual(native.coachingReceipts.slice(0,priorReceipts.length),priorReceipts);
-        assert.equal(native.finishedWorkouts.length,nativeCount*2);
+        assert.equal(native.finishedWorkouts.length,nativeCount*waveNumber);
         assert.ok(native.plans[0].weeks.every(w=>w.status==='completed'));
         for(const previous of nativeMain){
             const next=secondMain.find(x=>x.slot===previous.slot&&x.week===previous.week);
@@ -677,12 +684,13 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
         }
         // 205 lb TM is genuine advancement even though all 5 lb grid
         // top sets still floor to the same physical weights.
-        assert.deepEqual(secondMain.filter(x=>x.slot===earnedSlot).map(x=>x.basis),[205,205,205,205]);
-        assert.deepEqual(secondMain.filter(x=>x.slot===earnedSlot).map(x=>x.top),[170,180,190,120]);
-        assert.ok(secondMain.filter(x=>x.slot===earnedSlot).every(x=>x.top===nativeMain.find(y=>y.slot===x.slot&&y.week===x.week).top));
-        console.log('LEGACY_531_SECOND_WAVE_RUNTIME',JSON.stringify({workouts:native.finishedWorkouts.length,
+        assert.deepEqual(secondMain.filter(x=>x.slot===earnedSlot).map(x=>x.basis),Array(4).fill(200+(waveNumber-1)*5));
+        assert.deepEqual(secondMain.filter(x=>x.slot===earnedSlot).map(x=>x.top),waveNumber===2?[170,180,190,120]:[175,185,195,125]);
+        assert.ok(secondMain.filter(x=>x.slot===earnedSlot).every(x=>x.top===nativeMain.find(y=>y.slot===x.slot&&y.week===x.week).top+(waveNumber===2?0:5)));
+        console.log('LEGACY_531_SUCCESSIVE_WAVE_RUNTIME',JSON.stringify({waveNumber,workouts:native.finishedWorkouts.length,
             weekly:secondWeekly,warmups:secondWarmups,main:secondMain,productionWrite:false}));
 
+        }
         console.log('LEGACY_531_NATIVE_RUNTIME',JSON.stringify({workouts:nativeCount,weekly:nativeWeekly,warmups:nativeWarmups,
             main:nativeMain,productionWrite:false}));
         console.log('LEGACY_531_WEEK_CONSTRUCTION',JSON.stringify(constructed.proposal.weeks.map(w=>({

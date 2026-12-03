@@ -124,7 +124,7 @@ export function startScheduledWorkout(workspace,request){
                 return fail('REGISTERED_TRAINING_MAX_REQUIRED',e.slotId);
             const basis=registered??b.percentageBasis;
             const reviewed=reviewProtocolLoads({protocol,basis,identity,planId:plan.id,
-                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt});
+                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,requireHistory:true});
             if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
                 return fail('PERCENTAGE_LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
             const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',

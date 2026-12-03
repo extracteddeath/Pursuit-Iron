@@ -28,7 +28,7 @@ export function compileTopBackoff({phase,role,sets,rir,experience,week,weeks,blo
 }
 export function validStrengthScheme(s){
     return !!s&&['top-backoff-v1','top-backoff-v2'].includes(s.policyVersion)&&
-        (s.policyVersion==='top-backoff-v1'?s.curve===undefined:validStrengthCurve(s.curve,s.phase))&&s.kind==='top_backoff'&&phases.has(s.phase)&&
+        (s.policyVersion==='top-backoff-v1'?s.curve===undefined:validStrengthCurve(s.curve,s.phase)&&s.curve.exposure===undefined)&&s.kind==='top_backoff'&&phases.has(s.phase)&&
         int(s.sets,2,6)&&Array.isArray(s.rows)&&s.rows.length===s.sets&&s.rows.every((r,i)=>
             r.position===i+1&&r.kind===(i===0?'top':'backoff')&&validBand(r.reps)&&int(r.rir,1,5)&&
             r.loadPermille===(i===0?1000:900)&&(!s.curve||

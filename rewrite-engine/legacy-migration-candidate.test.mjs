@@ -530,5 +530,69 @@ test('reviewed legacy drop-set conversion retains all straight sets and explicit
     assert.equal(week.audit.days.find(x=>x.dayId===s.dayId).seconds,clock.seconds);
     assert.equal(reviewLegacyTechnique({technique:'Drop set',sourceTechnique:diff.before,protected:true,sets:3},
         {mode:'reviewed_replacement'}).status,'legacy_technique_unresolved');
+    // Exercise every scheduled session through the same runtime used by
+    // normal plans. The final performed load deliberately differs from
+    // both the initial calibration and the previous working-set load.
+    const plan=structuredClone(r.proposal.plan),originalSessions=structuredClone(plan.weeks[0].sessions);
+    const sourceFingerprint=await fingerprint(current);
+    plan.calendar=initializeCalendar(plan).calendar;
+    let state={revision:0,plans:[plan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+    let ordinary=0,extensions=0,stopChecked=false;
+    for(const [i,session] of originalSessions.entries()){
+        const today='2026-12-0'+(i+1),issuedAt=Date.parse(today+'T15:00:00Z'),activePlan=state.plans[0];
+        const next=calendarToday(activePlan,today);
+        assert.equal(next.next.dayId,session.dayId);
+        const started=startScheduledWorkout(state,{expectedWorkspaceRevision:state.revision,expectedPlanRevision:activePlan.revision,
+            planId:activePlan.id,sessionId:next.next.id,today,issuedAt,workoutId:'technique-migration-'+i,
+            equipment:session.exercises.map(x=>({slotId:x.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+x.exerciseId,
+                attachmentId:'none',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5},calibrationLoad:100}))});
+        assert.equal(started.status,'training_ready',JSON.stringify(started));state=started.workspace;
+        const eventFor=(type,extra={})=>{const live=state.activeWorkout;return {id:live.workoutId+':'+(live.revision+1),
+            workoutId:live.workoutId,expectedRevision:live.revision,type,
+            at:Math.max(live.lastEventAt+35000,live.timer?.deadline??0),...extra};};
+        const apply=event=>applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,event});
+        while(state.activeWorkout.rows.some(x=>x.status==='pending')){
+            const live=state.activeWorkout,x=live.rows.find(x=>x.status==='pending');
+            const final=x.kind==='working'&&x.identity.slotId===e.slotId&&session.dayId===s.dayId&&x.position===row.sets;
+            if(x.kind==='extension'){
+                extensions++;
+                assert.equal(x.identity.slotId,e.slotId);
+                assert.equal(x.issuedTarget.load,x.stage===1?70:50);
+                assert.equal(live.timer.deadline-live.timer.startedAt,10000);
+                if(x.stage===1){
+                    const base=live.rows.find(r=>r.id===x.baseRowId);
+                    assert.equal(base.actual.load,90);assert.equal(base.position,row.sets);
+                    assert.equal(apply(eventFor('finish')).reason,'PENDING_ROWS_REQUIRE_RESOLUTION');
+                    const tail=live.rows.find(r=>r.kind==='extension'&&r.stage===2);
+                    assert.equal(apply(eventFor('complete',{rowId:tail.id,actual:{load:50,reps:8,rir:0,unit:'lb'}})).reason,'EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
+                    const stopped=apply(eventFor('stop_extensions',{rowId:x.id}));
+                    assert.equal(stopped.status,'training_ready');
+                    assert.ok(stopped.workspace.activeWorkout.rows.filter(r=>r.kind==='extension').every(r=>r.status==='skipped'&&r.actual===null));
+                    stopChecked=true;
+                }
+            }else ordinary++;
+            const event=eventFor('complete',{rowId:x.id,actual:{load:final?90:x.issuedTarget.load,
+                reps:x.issuedTarget.reps,rir:x.issuedTarget.rir,unit:'lb'}});
+            const result=apply(event);
+            assert.equal(result.status,'training_ready',JSON.stringify(result));
+            state=JSON.parse(JSON.stringify(result.workspace));
+            if(final){
+                const extra=state.activeWorkout.rows.filter(r=>r.kind==='extension');
+                assert.deepEqual(extra.map(r=>r.issuedTarget.load),[70,50]);
+                assert.ok(extra.every(r=>r.baseRowId===x.id));
+            }
+        }
+        const done=apply(eventFor('finish'));
+        assert.equal(done.status,'training_ready',JSON.stringify(done));state=done.workspace;
+    }
+    assert.equal(ordinary,week.audit.workingSets);assert.equal(extensions,2);assert.equal(stopChecked,true);
+    assert.equal(state.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),ordinary);
+    assert.deepEqual(state.extensionReceipts.map(r=>r.actual.load),[70,50]);
+    assert.ok(state.extensionReceipts.every(r=>r.status==='performed'));
+    assert.equal(state.plans[0].weeks[0].status,'completed');
+    assert.deepEqual(state.plans[0].weeks[0].sessions,originalSessions);
+    assert.equal(await fingerprint(current),sourceFingerprint);
+    console.log('LEGACY_TECHNIQUE_RUNTIME',JSON.stringify({ordinary,extensions,finalLoad:90,extensionLoads:[70,50],
+        sessions:state.finishedWorkouts.length,receiptCount:state.coachingReceipts.length,stopChecked}));
     console.log('LEGACY_TECHNIQUE_REPLACEMENT',JSON.stringify({sets:week.audit.workingSets,type:diff.after.type,clock}));
 });

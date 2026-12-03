@@ -88,8 +88,8 @@ test('actual multi-block issuance, completion and restoration use runtime-genera
             rir:row.target.rir,unit:'lb'}});
         apply('finish');
     }
-    assert.deepEqual(progression.slice(0,4),[[225,225,225],[235,210,210,210],[245,220],[175,175]]);
-    assert.ok(progression[4][0]>progression[3][0]&&progression[4][0]<=245);
+    assert.deepEqual(progression.slice(0,4),[[225,225,225],[240,215,215,215],[260,230],[180,180]]);
+    assert.ok(progression[4][0]>progression[3][0]&&progression[4][0]<=260);
     assert.equal(w.coachingReceipts.length,5);
     assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));
@@ -100,11 +100,17 @@ test('forward primary-lift phases earn bounded increases from lower rep targets 
     const request={...req(strength),role:'primary_strength'};
     const first=reviewBoundaryLoads(request);
     assert.equal(first.reason,'PHASE_INTENSITY_INCREASE');
-    assert.deepEqual(first.targets.map(t=>t.load),[235,210,210,210]);
+    assert.deepEqual(first.targets.map(t=>t.load),[240,215,215,215]);
+    assert.equal(first.targets[0].reps,5);
+    assert.ok(first.evidence.targetEstimatedDemand<=first.evidence.priorEstimated1RM);
+    assert.ok(first.evidence.targetEstimatedDemand>=first.evidence.priorEstimated1RM*.98);
     const heavy=receipt(strength,[235,210,210,210],[5,6,6,6],[2,3,3,3]);
     const p=reviewBoundaryLoads({...req(peak,[heavy]),role:'primary_strength'});
     assert.equal(p.reason,'PHASE_INTENSITY_INCREASE');
-    assert.deepEqual(p.targets.map(t=>t.load),[245,220]);
+    assert.deepEqual(p.targets.map(t=>t.load),[255,225]);
+    assert.equal(p.targets[0].reps,2);
+    assert.ok(p.evidence.targetEstimatedDemand<=p.evidence.priorEstimated1RM);
+    assert.ok(p.evidence.targetEstimatedDemand>=p.evidence.priorEstimated1RM*.98);
     const poor=structuredClone(prior);poor.sets[2].rir=0;
     const held=reviewBoundaryLoads({...req(strength,[poor]),role:'primary_strength'});
     assert.notEqual(held.reason,'PHASE_INTENSITY_INCREASE');
@@ -129,5 +135,20 @@ test('ordinary primary strength issuance also intensifies instead of silently ho
         equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory}]});
     assert.equal(started.status,'training_ready',JSON.stringify(started));
     assert.equal(started.reviews[0].reason,'PHASE_INTENSITY_INCREASE');
-    assert.deepEqual(started.workspace.activeWorkout.rows.map(r=>[r.target.load,r.target.reps]),[[235,3],[235,3],[235,3]]);
+    assert.deepEqual(started.workspace.activeWorkout.rows.map(r=>[r.target.load,r.target.reps]),[[240,5],[240,5],[240,5]]);
+});
+
+test('capacity matching does not force an increase when no safe increment exists',()=>{
+    const heavy=receipt(strength,[235,210,210,210],[5,6,6,6],[2,3,3,3]);
+    const r=reviewBoundaryLoads({...req(peak,[heavy]),role:'primary_strength',
+        inventory:{kind:'exact',unit:'lb',loads:[45,185,200,210,235,260]}});
+    assert.equal(r.reason,'PHASE_INTENSITY_HOLD');
+    assert.equal(r.targets[0].load,235);
+    assert.ok(r.evidence.targetEstimatedDemand<=r.evidence.priorEstimated1RM);
+    const hard=structuredClone(heavy);hard.sets[0].rir=0;
+    const blocked=reviewBoundaryLoads({...req(peak,[hard]),role:'primary_strength'});
+    assert.ok(blocked.targets[0].load<=235);
+    const accessory=reviewBoundaryLoads({...req(peak,[heavy]),role:'hypertrophy_compound'});
+    assert.equal(accessory.targets[0].load,235);
+    assert.equal(accessory.evidence.intensificationEligible,false);
 });

@@ -158,10 +158,12 @@ export function automaticVisits(input,phase){
             // set loading. Never override an explicitly selected method.
             if(selection.method==='dynamic')selection={...selection,method:'double',reason:'EXPLICIT_WEEKLY_EXPOSURE'};
         }
+        const automaticExposurePending=input.strengthExposureMode==='auto'&&exposure===undefined&&
+            ['strength_accumulation','intensification','peak'].includes(phase.phase)&&phase.weeks>=2;
         return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
             requiredSets:sets,minimumVisitSets:anchor?sets:2,maximumSets,role,
-            ...(anchor&&input.strengthStyle==='top_backoff'&&(exposure===undefined||exposure==='heavy')?{strengthStyle:'top_backoff',strengthExperience:input.athlete.experience}:{}),
-             ...(role==='primary_strength'&&input.strengthStyle==='straight_curve'&&
+            ...(anchor&&!automaticExposurePending&&selection.source==='auto'&&['double','linear','dynamic'].includes(selection.method)&&input.strengthStyle==='top_backoff'&&(exposure===undefined||exposure==='heavy')?{strengthStyle:'top_backoff',strengthExperience:input.athlete.experience}:{}),
+             ...(role==='primary_strength'&&!automaticExposurePending&&input.strengthStyle==='straight_curve'&&
                 input.athlete.experience!=='novice'&&selection.source==='auto'&&loadingMode==='external_load'&&
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,

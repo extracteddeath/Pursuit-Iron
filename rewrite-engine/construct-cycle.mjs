@@ -1,5 +1,5 @@
 import {constructWeek} from './construct-week.mjs';
-import {catalogWeekContract} from './catalog-contract.mjs';
+import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
 import {selectWeekTechniques} from './automatic-techniques.mjs';
 
@@ -29,9 +29,19 @@ export function constructCycle(input){
         if(total>104)return fail('CYCLE_TOO_LONG',null);
     }
     const completed=[];
-    let predecessor=null,previousLedger=null,previousDayOrder=null;
+    let predecessor=null,previousLedger=null,previousDayOrder=null,initialVisits=null;
+    if(input.predecessorWeek!==undefined){
+        const first=input.blocks[0].weeks[0];
+        if(!Array.isArray(first?.targets))return fail('INVALID_PREDECESSOR_TARGETS',null);
+        const seed=executablePredecessor(input.predecessorWeek,input.catalog,first.targets.map(t=>t.id));
+        if(seed.status!=='predecessor_ready')return fail('PREDECESSOR_REFUSED',seed);
+        predecessor=seed.predecessor.workingSets;
+        previousLedger=new Map(seed.predecessor.ledger.map(t=>[t.id,t.actual]));
+        previousDayOrder=JSON.stringify(seed.predecessor.dayOrder);
+        initialVisits=new Map(seed.predecessor.visits.map(v=>[v.id,v]));
+    }
     for(const block of input.blocks){
-        let dayOrder=null,previousVisits=null;
+        let dayOrder=null,previousVisits=completed.length===0?initialVisits:null;
         for(let index=0;index<block.weeks.length;index++){
             const policy=block.weeks[index];
             const where={blockId:block.id,weekInBlock:index+1,absoluteWeek:completed.length+1};

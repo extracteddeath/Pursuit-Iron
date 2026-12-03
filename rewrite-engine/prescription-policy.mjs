@@ -1,3 +1,4 @@
+import {compileRepFlex} from './rep-flex.mjs';
 import {normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 
@@ -37,7 +38,8 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1){
     const rir=phase==='recovery'?baseRir:strength?Math.max(1,baseRir):kind==='compound'?
         Math.max(1,baseRir):Math.max(0,baseRir-1);
     const restSeconds=kind==='primary'?240:kind==='secondary'?180:kind==='compound'?150:90;
-    return {role,reps,rir,restSeconds,
+    const repFlex=compileRepFlex(ex,role,phase,reps);
+    return {role,reps,rir,restSeconds,...(repFlex&&rir>=1?{repFlex}:{}),
         progressionMethod:'double',
         loadStatus:'calibration_or_verified_history_required',
         repSource:validBand(overlap)?'phase_and_catalog_preference':'phase_and_practical_range',
@@ -81,6 +83,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog){
                 return {status:'unresolved',reason:'TECHNIQUE_PRESCRIPTION_MISMATCH',optionId:row.optionId};
             prescription.advancedTechnique=reviewed.proposal;
         }
+        if(prescription.advancedTechnique||['e1rm','wave'].includes(prescription.progressionMethod))delete prescription.repFlex;
         byDay.get(visit.dayId).exercises.push({slotId:visit.id,exerciseId:visit.exerciseId,
             sets:row.sets,prescription,activeSeconds:visit.activeSeconds,setupSeconds:visit.setupSeconds});
     }

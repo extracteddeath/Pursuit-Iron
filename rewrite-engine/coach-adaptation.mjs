@@ -1,4 +1,4 @@
-import {assessContinuousCoaching} from './coach-assessment.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 
@@ -10,7 +10,7 @@ const protectedRow=(e,week)=>week.protectedSlotIds?.includes(e.slotId)||e.userOw
     e.protected===true||e.prescription?.owner==='manual'||
     e.prescription?.progressionSelection?.source==='manual'||
     Object.values(e.prescription?.ownership??{}).includes('user');
-const supported=new Set(['review_recovery_week','review_volume_reduction']);
+const supported=new Set(['review_recovery_week','review_volume_reduction','review_productive_restoration']);
 
 // Generate a constrained candidate from the actual executable exit roster.
 // The supplied template provides reviewed equipment, day limits and athlete
@@ -20,11 +20,12 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
     if(!supported.has(action)||!template||!Array.isArray(template.catalog)||
         !Array.isArray(template.athleteDoseBounds)||!Array.isArray(template.phases)||
         template.phases.length!==1)return fail('INVALID_ADAPTATION_TEMPLATE');
-    const assessment=assessContinuousCoaching({plan,receipts,asOf});
+    const restoring=action==='review_productive_restoration';
+    const assessment=restoring?reviewRecoveryExit({plan,receipts,asOf}):assessContinuousCoaching({plan,receipts,asOf});
     if(assessment.status!=='coach_assessment_ready'||!assessment.recommendations.some(r=>
         r.kind===action&&r.authority==='coach'))return fail('COACH_ACTION_NOT_SUPPORTED_BY_EVIDENCE',assessment);
-    const exit=plan.weeks.at(-1),recovery=action==='review_recovery_week';
-    if(!exit||exit.status!=='completed'||exit.phase==='recovery'||assessment.evidence.at(-1)?.weekId!==exit.id)
+    const boundary=plan.weeks.at(-1),exit=restoring?plan.weeks.at(-2):boundary,recovery=action==='review_recovery_week';
+    if(!exit||exit.status!=='completed'||exit.phase==='recovery'||assessment.evidence.at(-1)?.weekId!==boundary.id)
         return fail('PRODUCTIVE_EXIT_REQUIRED');
     if(!plan.continuous.permissions.volume)return fail('COACH_VOLUME_PERMISSION_REQUIRED');
     const phase=template.phases[0],targetPhase=recovery?'recovery':exit.phase;
@@ -65,7 +66,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
     if(!original)return fail('EMPTY_ADAPTATION_ROSTER');
     if(recovery){
         for(const r of rows)r.sets=Math.max(r.floor,Math.ceil(r.e.sets*.5));
-    }else{
+    }else if(!restoring){
         // Target about 10% less straight work, with a maximum 20% loss.
         // Only affected unprotected accessory visits lose sets. Never
         // remove an exercise or create a new one-set accessory.
@@ -78,7 +79,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
         if(removed<target)return fail('INSUFFICIENT_SAFE_ACCESSORY_REDUCTION');
     }
     const proposedSets=rows.reduce((n,r)=>n+r.sets,0);
-    if(recovery?(proposedSets*100<original*50||proposedSets*100>original*75):
+    if(restoring?proposedSets!==original:recovery?(proposedSets*100<original*50||proposedSets*100>original*75):
         (proposedSets*100<original*80||proposedSets*100>original*90))
         return fail('ADAPTATION_OUTSIDE_BOUNDED_DOSE',{original,proposedSets});
     // Recompute per-target direct/fractional/region credit for the exact
@@ -112,11 +113,14 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
         phases:[{...structuredClone(phase),phase:targetPhase,visits:nextVisits,
             doseCurve:{entryPermille:1000,exitPermille:1000},targetCurves:{},
             minimumWorkingSets:proposedSets,maximumWorkingSets:proposedSets,
-            minimumPreviousSetRatioPermille:recovery?500:800,
+            minimumPreviousSetRatioPermille:restoring?1000:recovery?500:800,
             maximumPreviousSetRatioPermille:1000,
             minimumPreviousDoseRatios:recovery?[]:structuredClone(phase.minimumPreviousDoseRatios??[]),
             automaticTechniques:false,retainPreviousVisits:true,allowSplitChangeFromPrevious:false}]};
     return {status:'adaptation_compiled',input,evidence:{action,assessment,originalSets:original,
-        proposedSets,changes:rows.filter(r=>r.sets!==r.e.sets).map(r=>({slotId:r.e.slotId,
-            before:r.e.sets,after:r.sets})),policyVersion:'coach-adaptation-v1'}};
+        proposedSets,...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:boundary.id,
+            recoverySets:boundary.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0)}:{}),
+        changes:rows.map(r=>({slotId:r.e.slotId,before:restoring?
+            boundary.sessions.flatMap(s=>s.exercises).find(e=>e.slotId===r.e.slotId)?.sets??0:r.e.sets,after:r.sets}))
+            .filter(r=>r.before!==r.after),policyVersion:'coach-adaptation-v1'}};
 }

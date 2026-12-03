@@ -1,3 +1,4 @@
+import {reviewSupplementalGroup,validSupplementalGroups,requiresSupplementalBasis} from './supplemental-basis.mjs';
 import {reviewWaveRenewal} from './wave-renewal.mjs';
 import {reviewTexasGroup,validTexasGroups,texasSlots} from './texas-progression.mjs';
 import {reviewRampVolumeProgression} from './ramp-volume-progression.mjs';
@@ -37,10 +38,11 @@ export function validTrainingMaxRegistry(plan){
             !loadHundredths(b.load)||!['lb','kg'].includes(b.unit)||!fields.every(k=>key(b.identity?.[k])))return false;
         const k=JSON.stringify([b.blockId,b.identity.slotId]);
         const block=rows(plan,b.blockId,b.identity);
-        if(keys.has(k)||!validBlock(block,b.blockId)||block[0].protocol.basisKind!==b.kind)return false;
+        if(keys.has(k)||!validBlock(block,b.blockId)||block[0].protocol.basisKind!==b.kind||
+            (b.sharedGroup!==undefined&&!['texas-v1','531beg-fsl-v1'].includes(b.sharedGroup)))return false;
         keys.add(k);
     }
-    return validTexasGroups(plan);
+    return validTexasGroups(plan)&&validSupplementalGroups(plan);
 }
 export function findTrainingMaxBasis(plan,blockId,identity){
     return (plan.trainingMaxBases??[]).find(b=>b.blockId===blockId&&b.identity.slotId===identity.slotId);
@@ -54,7 +56,10 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
         !['lb','kg'].includes(request.unit)||(request.groupIdentities===undefined&&!fields.every(k=>key(request.identity?.[k])))||
         workspace?.activeWorkout)return fail('INVALID_TRAINING_MAX_REQUEST');
-    if(request.groupIdentities!==undefined)return reviewTexasGroup({workspace,plan,request});
+    if(request.groupIdentities!==undefined)return request.groupKind==='531beg-fsl-v1'?
+        reviewSupplementalGroup({workspace,plan,request}):request.groupKind===undefined||request.groupKind==='texas-v1'?
+            reviewTexasGroup({workspace,plan,request}):fail('UNKNOWN_SHARED_BASIS_GROUP');
+    if(requiresSupplementalBasis(plan,request.blockId,request.identity.exerciseId))return fail('SUPPLEMENTAL_SHARED_BASIS_REQUIRED');
     if(texasSlots(plan,request.blockId,request.identity.exerciseId).length>=3)return fail('TEXAS_SHARED_BASIS_REQUIRED');
     const target=rows(plan,request.blockId,request.identity);
     if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned')||

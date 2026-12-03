@@ -197,11 +197,12 @@ export async function reviewPlanOperation(workspace,request){
                 revision:source.revision+1,kind:'continuous',continuous:structuredClone(reviewed.configuration)},[]);
         }
         let derivedRecovery=null;
-        if(request.recoveryConstraints!==undefined){
-            if(op!=='advance_continuous'||request.coachAction!=='review_recovery_week'||request.userDirectedChanges?.length||
+        if(request.recoveryConstraints!==undefined||request.restorationConstraints!==undefined){
+            const restoring=request.restorationConstraints!==undefined;
+            if((restoring&&request.recoveryConstraints!==undefined)||op!=='advance_continuous'||request.coachAction!==(restoring?'review_productive_restoration':'review_recovery_week')||request.userDirectedChanges?.length||
                 request.targetPolicyVersion!==source.policyVersion||request.construction!==undefined)
                 return fail('INVALID_AUTOMATIC_RECOVERY_REQUEST');
-            derivedRecovery=deriveRecoveryConstruction({workspace,plan:source,asOf:request.asOf,constraints:request.recoveryConstraints});
+            derivedRecovery=deriveRecoveryConstruction({workspace,plan:source,asOf:request.asOf,constraints:request.restorationConstraints??request.recoveryConstraints,action:request.coachAction});
             if(derivedRecovery.status!=='recovery_construction_ready')return fail('AUTOMATIC_RECOVERY_UNRESOLVED',derivedRecovery);
             request={...request,construction:derivedRecovery.construction};
         }
@@ -302,7 +303,8 @@ export async function reviewPlanOperation(workspace,request){
                 transition.automaticRecoveryRequest={operation:op,expectedWorkspaceRevision:request.expectedWorkspaceRevision,
                     sourcePlanId:source.id,expectedPlanRevision:source.revision,targetPolicyVersion:request.targetPolicyVersion,
                     predecessorWeekId:request.predecessorWeekId,coachAction:request.coachAction,asOf:request.asOf,
-                    recoveryConstraints:structuredClone(request.recoveryConstraints)};
+                    ...(request.restorationConstraints!==undefined?{restorationConstraints:structuredClone(request.restorationConstraints)}:
+                        {recoveryConstraints:structuredClone(request.recoveryConstraints)})};
             }
             transition.archive={archivedThisAppend:rolling.archivedThisAppend,totalWeeks:rolling.totalWeeks};
             const next={...structuredClone(source),

@@ -23,7 +23,7 @@ function setup(){
         })};
     plan.calendar=initializeCalendar(plan).calendar;return {revision:0,plans:[plan]};
 }
-const dates=['2026-12-01','2026-12-03','2026-12-08','2026-12-10','2026-12-15','2026-12-17','2026-12-22','2026-12-24','2026-12-29','2026-12-31'];
+const dates=['2026-12-01','2026-12-03','2026-12-08','2026-12-10','2026-12-15','2026-12-17','2026-12-22','2026-12-24','2026-12-29','2026-12-31','2027-02-01','2027-02-03'];
 function op(w,i,extra={}){
     return {operation:'configure_training_max',sourcePlanId:'p',targetPolicyVersion:'v1',
         expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
@@ -150,4 +150,25 @@ test('linked mid-block recovery updates both timelines atomically and carries th
     assert.deepEqual(bound.workspace.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[212.5,212.5]);
     assert.deepEqual(bound.workspace.coachingReceipts,w.coachingReceipts);
     console.log('FSL_MID_BLOCK_RECOVERY_JOURNEY',JSON.stringify({initial:250,recalibrated:212.5,trace,next:main}));
+});
+
+test('linked percentage return uses one reviewed basis after long absence and keeps both slot histories',async()=>{
+    let w=await bind(setup(),1);
+    for(let i=0;i<2;i++)w=finish(issue(w,i).workspace,i,'normal');
+    const before=w;
+    const request={operation:'recalibrate_percentage',sourcePlanId:'p',targetPolicyVersion:'v1',
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
+        recalibration:{cause:'interruption',groupKind:'531beg-fsl-v1',groupIdentities:ids,blockId:'b1',fromWeek:2,
+            revision:'return-basis',load:212.5,inventory,asOf:Date.parse(dates[10]+'T12:00Z')}};
+    const r=await reviewPlanOperation(w,request);assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));w=a.workspace;
+    assert.deepEqual(w.plans[0].percentageRecalibrations.map(x=>x.basis.load),[212.5,212.5]);
+    assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    const main=issue(w,10);assert.equal(main.status,'training_ready',JSON.stringify(main));
+    w=finish(main.workspace,10,'normal');
+    const supplemental=issue(w,11);assert.equal(supplemental.status,'training_ready',JSON.stringify(supplemental));
+    const next=[main.workspace.activeWorkout.rows.map(x=>x.target.load),supplemental.workspace.activeWorkout.rows.map(x=>x.target.load)];
+    assert.deepEqual(next,[[145,170,190],[145,145,145,145,145]]);
+    console.log('LINKED_PERCENTAGE_INTERRUPTION_JOURNEY',JSON.stringify({original:250,returnBasis:212.5,next}));
 });

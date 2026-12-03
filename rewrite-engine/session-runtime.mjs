@@ -1,3 +1,4 @@
+import {validateIssuedPercentage} from './percentage-prescription.mjs';
 import {validTemporaryLoad} from './temporary-load.mjs';
 import {validStrengthScheme} from './strength-scheme.mjs';
 import {validIssuedBridge} from './rep-flex.mjs';
@@ -46,6 +47,14 @@ export function issueWorkout(input){
         }
         if(position<1||position>20)return refuse('INVALID_WORKING_SET_COUNT');
         const scheme=exercise.strengthScheme,working=exercise.targets.filter(t=>t.kind==='working');
+        if(exercise.percentageProtocol!==undefined&&(
+            exercise.progressionContext||scheme||exercise.technique||exercise.livePolicy||exercise.temporaryLoad||
+            !exercise.role?.endsWith('_strength')||!validateIssuedPercentage({
+                protocol:exercise.percentageProtocol,basis:exercise.percentageBasis,identity:exercise.identity,
+                planId:input.planId,inventory:exercise.percentageInventory,working,issuedAt:input.issuedAt})))
+            return refuse('INVALID_PERCENTAGE_ISSUANCE');
+        if(exercise.percentageProtocol===undefined&&working.some(t=>t.percentage===true&&t.permille!==undefined))
+            return refuse('PERCENTAGE_PROTOCOL_REQUIRED');
         if(exercise.temporaryLoad!==undefined&&(!input.temporarySession||!exercise.role?.endsWith('_strength')||
             exercise.technique||working.some(t=>t.owner!=='prescription'||t.repBridge)||
             !validTemporaryLoad(exercise.temporaryLoad,working,!!scheme)))
@@ -239,6 +248,7 @@ export function workoutReceipts(state){
     for(const group of grouped.values()){
         const context=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.progressionContext;
         const scheme=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.strengthScheme;
+        const percentage=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId);
         const temporaryLoad=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.temporaryLoad;
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
             receiptId:JSON.stringify([state.workoutId,group[0].identity.slotId]),
@@ -247,6 +257,8 @@ export function workoutReceipts(state){
                 dayId:state.issuance.dayId}:{}),
             ...(context?{progressionContext:structuredClone(context)}:{}),
             ...(scheme?{strengthScheme:structuredClone(scheme)}:{}),
+            ...(percentage?.percentageProtocol?{percentageProtocol:structuredClone(percentage.percentageProtocol),
+                percentageBasis:structuredClone(percentage.percentageBasis)}:{}),
             verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
             ...(state.issuance.temporarySession?{temporarySession:true}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),

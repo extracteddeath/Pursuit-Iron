@@ -1,3 +1,4 @@
+import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs';
 import {reviewSessionReadiness} from './session-readiness.mjs';
 import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
 import {reviewBoundaryLoads} from './boundary-load.mjs';
@@ -72,7 +73,15 @@ export function startScheduledWorkout(workspace,request){
             (request.readiness?.accepted!==true||JSON.stringify(request.readiness.review)!==JSON.stringify(readiness)))
             return fail('SESSION_READINESS_REVIEW_REQUIRED',readiness);
     }
+    const temporaryRequest=request.readiness?.temporaryLoads;
+    if(temporaryRequest!==undefined&&(!readiness?.reviewRequired||!readiness.historyComplete||
+        readiness.signals.some(s=>s.kind==='recent_discomfort')||request.shortSession!==undefined||week.phase==='recovery'||
+        !Array.isArray(temporaryRequest.slotIds)||!temporaryRequest.slotIds.length||
+        new Set(temporaryRequest.slotIds).size!==temporaryRequest.slotIds.length||
+        temporaryRequest.slotIds.some(id=>!session.exercises.some(e=>e.slotId===id))))
+        return fail('TEMPORARY_LOAD_REVIEW_NOT_AVAILABLE');
     let shortReview=null;
+    const temporaryReviews=[];
     const exercises=[],reviews=[],timingExercises=[];
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
@@ -89,11 +98,15 @@ export function startScheduledWorkout(workspace,request){
             return fail('STRENGTH_CURVE_WEEK_MISMATCH',e.slotId);
         if(curve&&p.role!=='primary_strength'&&!(p.role==='secondary_strength'&&
             ['moderate','light'].includes(curve.exposure)))return fail('STRENGTH_CURVE_ROLE_MISMATCH',e.slotId);
+        const returnHistory=temporaryReturnHistory({identity,unit:inventory.unit,
+            history:workspace.coachingReceipts??[],asOf:request.issuedAt});
+        if(returnHistory.status==='temporary_load_unresolved')return fail('TEMPORARY_RETURN_UNRESOLVED',{slotId:e.slotId,review:returnHistory});
+        const history=returnHistory.history;
         let reviewed=p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
-            inventory:b.inventory,basis:b.strengthBasis,history:workspace.coachingReceipts??[],asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
+            inventory:b.inventory,basis:b.strengthBasis,history,asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
-            restoration:b.restoration,history:workspace.coachingReceipts??[]});
+            restoration:b.restoration,history});
         // Only known prescription-boundary refusals can invoke the
         // conservative transfer authority. Never bypass bad history,
         // manual ownership, pain, incomplete work or explicit basis errors.
@@ -105,11 +118,11 @@ export function startScheduledWorkout(workspace,request){
             ...(b.strengthBasis===undefined?['APPROVED_TOP_SET_BASIS_REQUIRED']:[])
         ].includes(reviewed.reason)){
             reviewed=reviewBoundaryLoads({identity,context:progressionContext,scheme:p.strengthScheme,
-                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,
+                inventory:b.inventory,history,asOf:request.issuedAt,
                 restoration:b.restoration,loadingMode:p.loadingMode??'external_load',role:p.role});
         }else if(reviewed.reason==='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD'&&p.role==='primary_strength'){
             const transition=reviewBoundaryLoads({identity,context:progressionContext,
-                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,
+                inventory:b.inventory,history,asOf:request.issuedAt,
                 loadingMode:p.loadingMode??'external_load',role:p.role});
             if(transition.status==='progression_review'&&transition.evidence.intensificationEligible)
                 reviewed=transition;
@@ -118,7 +131,7 @@ export function startScheduledWorkout(workspace,request){
             (curve||p.strengthScheme||p.progressionMethod==='e1rm')&&b.strengthBasis===undefined&&
             b.restoration?.approved!==true&&week.phase!=='recovery'&&curve?.stage!=='taper'){
             const evidence=reviewStrengthEvidence({identity,unit:inventory.unit,
-                history:workspace.coachingReceipts??[],asOf:request.issuedAt,
+                history,asOf:request.issuedAt,
                 scheme:p.strengthScheme,progressionContext});
             if(evidence.status==='evidence_unresolved')return fail('STRENGTH_EVIDENCE_REVIEW_REQUIRED',evidence);
             reviewed=constrainStrengthIncrease(reviewed,evidence,inventory,p.strengthScheme);
@@ -129,7 +142,35 @@ export function startScheduledWorkout(workspace,request){
             return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
         if(reviewed.targets.some(t=>!inventory.loads.includes(loadHundredths(t.load))))
             return fail('TARGET_LOAD_NOT_AVAILABLE',e.slotId);
-        const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',
+        if(returnHistory.status==='temporary_return_review'){
+            // Prior normal performance can be reconsidered, but a temporary
+            // exposure cannot award an increase. Explicit approval includes
+            // the actual next prescription, not a blanket return toggle.
+            if(reviewed.targets.some((t,i)=>!returnHistory.originalTargets[i]||
+                t.load>returnHistory.originalTargets[i].load))
+                return fail('TEMPORARY_RETURN_REQUIRES_CALIBRATION',e.slotId);
+            const review={policyVersion:'temporary-return-v1',workspaceRevision:workspace.revision,
+                planId:plan.id,planRevision:plan.revision,sessionId:today.next.id,issuedAt:request.issuedAt,
+                slotId:e.slotId,temporaryReceiptIds:returnHistory.temporaryReceiptIds,
+                baselineReceiptId:returnHistory.baselineReceiptId,targets:structuredClone(reviewed.targets)};
+            if(b.temporaryReturn?.accepted!==true||JSON.stringify(b.temporaryReturn.review)!==JSON.stringify(review))
+                return fail('TEMPORARY_RETURN_REVIEW_REQUIRED',review);
+        }
+        let temporaryLoad=null;
+        if(temporaryRequest?.slotIds.includes(e.slotId)){
+            if(!p.role?.endsWith('_strength')||p.progressionSelection?.source==='manual'||
+                p.advancedTechnique||curve?.stage==='taper'||b.restoration?.approved||
+                (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
+                return fail('TEMPORARY_LOAD_SLOT_UNSUPPORTED',e.slotId);
+            if(!readiness.signals.some(s=>s.kind==='combined_stress_budget'||
+                (s.kind==='recent_overlapping_hard_work'&&s.slotId===e.slotId)))
+                return fail('TEMPORARY_LOAD_NO_RELEVANT_SIGNAL',e.slotId);
+            temporaryLoad=reviewTemporaryLoads({targets:reviewed.targets,inventory:b.inventory,
+                referenceId:reviewed.referenceId??null,topBackoff:!!p.strengthScheme});
+            if(temporaryLoad.status!=='temporary_load_review')return fail('TEMPORARY_LOAD_UNRESOLVED',{slotId:e.slotId,review:temporaryLoad});
+            temporaryReviews.push({slotId:e.slotId,review:temporaryLoad});
+        }
+        const targets=(temporaryLoad?.targets??reviewed.targets).map(({position,...t})=>({...t,kind:'working',
             owner:'prescription',restSeconds:p.restSeconds}));
         const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
             enabled:plan.preferences.includeWarmups!==false,loadingMode:p.loadingMode??'external_load',
@@ -139,10 +180,16 @@ export function startScheduledWorkout(workspace,request){
         if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
         timingExercises.push({...e,setupSeconds});
         exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+            ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
             ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
             ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{})});
+    }
+    if(temporaryRequest!==undefined){
+        const review={policyVersion:'temporary-session-v1',readiness,adjustments:temporaryReviews};
+        if(temporaryRequest.accepted!==true||JSON.stringify(temporaryRequest.review)!==JSON.stringify(review))
+            return fail('EXACT_TEMPORARY_LOAD_REVIEW_REQUIRED',review);
     }
     if(request.shortSession!==undefined){
         const q=request.shortSession;
@@ -157,7 +204,8 @@ export function startScheduledWorkout(workspace,request){
         exercises,executionGroups:structuredClone(session.executionGroups??[]),
         allowSupersets:plan.preferences.allowSupersets===true,
         ...(shortReview?{shortSession:shortReview}:{}),
-        ...(readiness?{readiness:structuredClone(readiness)}:{})});
+        ...(readiness?{readiness:structuredClone(readiness)}:{}),
+        ...(temporaryReviews.length?{temporarySession:true}:{})});
     if(issued.status!=='session_ready')return fail('ISSUANCE_UNRESOLVED',issued.reason);
     const entry=plan.calendar.entries.find(e=>e.id===today.next.id);
     entry.status='issued';entry.workoutId=request.workoutId;entry.startedOn=request.today;

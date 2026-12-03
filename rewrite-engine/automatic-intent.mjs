@@ -176,7 +176,7 @@ export function automaticVisits(input,phase){
     }
     for(const a of phase.anchors){
         const ex=byId.get(a?.exerciseId),day=byDay.get(a?.dayId);
-        if(!ex||!day||!int(a.sets,1,8)||!usable(ex,day)||!id(ex.movementFamily))
+        if(!ex||!day||!int(a.sets,1,a.percentage===undefined?8:20)||!usable(ex,day)||!id(ex.movementFamily))
             return fail('REQUIRED_LIFT_UNAVAILABLE',a);
         const role=a.role??'primary_strength';
         if(!['primary_strength','secondary_strength'].includes(role))return fail('INVALID_ANCHOR_ROLE',a);
@@ -188,7 +188,7 @@ export function automaticVisits(input,phase){
         if(!row)return selectionFailure?fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure):fail('ANCHOR_PRESCRIPTION_UNAVAILABLE',a);
         if(a.percentage!==undefined){
             const spec=a.percentage;
-            if(!spec||typeof spec!=='object'||Object.keys(spec).some(k=>!['scheme','tier'].includes(k))||
+            if(!spec||typeof spec!=='object'||Object.keys(spec).some(k=>!['scheme','tier','dayType'].includes(k))||
                 !ex.flags.barbell||row.loadingMode!=='external_load'||row.progressionSelection.source!=='auto'||a.exposure!==undefined||
                 (spec.tier==='t2'?role!=='secondary_strength':role!=='primary_strength'))
                 return fail('PERCENTAGE_ANCHOR_CONFLICT',a);
@@ -196,7 +196,7 @@ export function automaticVisits(input,phase){
                 blockId:phase.id,week:i+1,weeks:phase.weeks,phase:phase.phase}));
             if(protocols.some(p=>!p||p.rows.length!==a.sets||p.rows.some(t=>t.reps<ex.practicalReps[0]||t.reps>ex.practicalReps[1])))
                 return fail('PERCENTAGE_ANCHOR_DOSE_OR_REP_CONFLICT',a);
-            row.percentage={scheme:spec.scheme,tier:spec.tier??'t1'};
+            row.percentage={scheme:spec.scheme,tier:spec.tier??'t1',...(spec.dayType!==undefined?{dayType:spec.dayType}:{})};
             delete row.strengthStyle;delete row.strengthExperience;
         }
         if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);

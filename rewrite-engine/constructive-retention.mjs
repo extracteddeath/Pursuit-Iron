@@ -42,6 +42,8 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         const prior=visits.get(e.slotId);
         if(prior&&(prior.exerciseId!==e.exerciseId||prior.dayId!==s.dayId))
             return fail('RETAINED_SLOT_IDENTITY_CONFLICT',e.slotId);
+        if(prior&&(prior.requiredSets>e.sets||prior.maximumSets<e.sets||prior.minimumVisitSets>e.sets))
+            return fail('RETAINED_SET_BOUND_CONFLICT',e.slotId);
         if(p.advancedTechnique&&(!prior||prior.techniqueType!==p.advancedTechnique.type))
             return fail('RETAINED_TECHNIQUE_CONTEXT_REQUIRED',e.slotId);
         if(!p.advancedTechnique&&prior?.techniqueType!==undefined)

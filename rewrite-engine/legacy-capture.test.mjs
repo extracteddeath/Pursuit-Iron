@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generateNextCycleForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
+import {generateNextCycleForShell,generateNextProgramForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
 import {markUserPrescriptionOverride,getNextShellCell} from '../modules/next-engine/shell-projection.js';
 import {config,ids} from '../verification/m265-generation-fixture.mjs';
-import {captureLegacyProgram,verifyLegacyCapture} from './legacy-capture.mjs';
+import {captureLegacyProgram,verifyLegacyCapture,captureLegacyCycle,verifyLegacyCycleCapture} from './legacy-capture.mjs';
 
 test('legacy capture preserves executable weeks, ownership, partial history and exact rollback source',async()=>{
     const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
@@ -13,8 +13,7 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     const program=built.blocks[0],day=program.days[0],slot=day.id+':0';
     // Use the same persisted ownership marker consumed by the real shell.
     const old=getNextShellCell(program,day,0,1);
-    program.overrides[slot]={...program.overrides[slot],sets:old.sets+1,
-        prescriptionOwners:{...program.overrides[slot]?.prescriptionOwners,sets:'user'}};
+    program.overrides[slot]=markUserPrescriptionOverride(program.overrides[slot],'sets',old.sets+1);
     // Existing ownership schemas differ by version; this test verifies the
     // actual resolved cell, not an assumption about raw override fields.
     const history=[{id:'prior',programId:program.id,dayId:day.id,weekIndex:1,perf:{}}],
@@ -34,7 +33,9 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     }
     const row=p.weeks[0].sessions[0].exercises[0],cell=getNextShellCell(program,day,0,1);
     assert.deepEqual(row.resolvedCell,cell);
-    assert.equal(row.protected,Object.values(cell.ownership).includes('user'));
+    assert.equal(cell.ownership.sets,'user');
+    assert.equal(row.sets,old.sets+1);
+    assert.equal(row.protected,true);
     assert.deepEqual(input,before);
     assert.deepEqual(await captureLegacyProgram(input),result);
     assert.equal((await verifyLegacyCapture(result,input)).status,'legacy_capture_verified');
@@ -44,4 +45,51 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     assert.equal((await verifyLegacyCapture(result,changed)).reason,'LEGACY_CAPTURE_STALE');
     const invalid=structuredClone(input);invalid.issuedSessions[0].weekIndex=99;
     assert.equal((await captureLegacyProgram(invalid)).reason,'UNMAPPED_LEGACY_ACTIVITY');
+});
+
+test('legacy standalone capture includes separately scheduled deload and activity in that week',async()=>{
+    const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed:7010,
+        config:{...config,goal:'hypertrophy',weeks:4,deload:true},makeId:ids('deload-migration')});
+    const program=built.program??built;
+    const input={program,legacyExercises:EXERCISES,history:[{
+        id:'deload-log',programId:program.id,dayId:program.days[0].id,weekIndex:5,perf:{}}]};
+    const result=await captureLegacyProgram(input);
+    assert.equal(result.status,'legacy_capture_ready',JSON.stringify(result));
+    assert.equal(result.packet.weeks.length,5);
+    const last=result.packet.weeks.at(-1),actual=captureShellVolumeSnapshot(program,5,EXERCISES);
+    assert.equal(last.phase,'recovery');assert.equal(last.locked,true);
+    assert.equal(last.workingSets,actual.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0));
+    assert.deepEqual(last.muscleLedger,actual.muscleLedger);
+    const endless=structuredClone(program);endless.config.endless=true;
+    assert.equal((await captureLegacyProgram({...input,program:endless})).reason,'LEGACY_ENDLESS_CAPTURE_REQUIRES_MIGRATION');
+});
+test('complete custom legacy cycle capture preserves block order, phase boundaries, activity and source bytes',async()=>{
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
+        blocks:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],
+        config:{...config,split:'ulppl',days:5,session:'s90',noSupersets:true},
+        adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('cycle-migration')});
+    const [a,b,c]=built.blocks;
+    const input={cycle:built.cycle,programs:[c,a,b],legacyExercises:EXERCISES,
+        history:[{id:'h',programId:a.id,dayId:a.days[0].id,weekIndex:2,perf:{}}],
+        issuedSessions:[{id:'i',programId:b.id,dayId:b.days[0].id,weekIndex:1}]};
+    const before=structuredClone(input),r=await captureLegacyCycle(input);
+    assert.equal(r.status,'legacy_cycle_capture_ready',JSON.stringify(r.detail));
+    assert.deepEqual(r.packet.source,before);
+    assert.deepEqual(r.packet.blocks.map(x=>x.blockId),[a.id,b.id,c.id]);
+    assert.deepEqual(r.packet.weeks.map(x=>x.absoluteWeek),[1,2,3,4,5,6,7,8,9]);
+    assert.deepEqual(r.packet.weeks.filter(x=>x.locked).map(x=>x.absoluteWeek),[2,5]);
+    for(const w of r.packet.weeks){
+        const p=input.programs.find(p=>p.id===w.blockId),snap=captureShellVolumeSnapshot(p,w.weekIndex,EXERCISES);
+        assert.equal(w.workingSets,snap.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0));
+        assert.equal(w.phase,p.nextEngine.program.phase);
+        assert.deepEqual(w.muscleLedger,snap.muscleLedger);
+    }
+    assert.equal((await verifyLegacyCycleCapture(r,input)).status,'legacy_capture_verified');
+    assert.deepEqual(input,before);
+    const missing={...input,programs:[a,b]};
+    assert.equal((await captureLegacyCycle(missing)).reason,'LEGACY_CYCLE_BLOCK_MISMATCH');
+    const changed=structuredClone(input);changed.cycle.activeBlock=1;
+    assert.equal((await verifyLegacyCycleCapture(r,changed)).reason,'LEGACY_CAPTURE_STALE');
+    const orphan=structuredClone(input);orphan.programs.push({...a,id:'orphan'});
+    assert.equal((await captureLegacyCycle(orphan)).reason,'UNLISTED_LEGACY_CYCLE_BLOCK');
 });

@@ -1,3 +1,4 @@
+import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
@@ -24,12 +25,12 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
     const assessment=restoring?reviewRecoveryExit({plan,receipts,asOf}):assessContinuousCoaching({plan,receipts,asOf});
     if(assessment.status!=='coach_assessment_ready'||!assessment.recommendations.some(r=>
         r.kind===action&&r.authority==='coach'))return fail('COACH_ACTION_NOT_SUPPORTED_BY_EVIDENCE',assessment);
-    const boundary=plan.weeks.at(-1),exit=restoring?plan.weeks.at(-2):boundary,recovery=action==='review_recovery_week';
+    const history=planWeekHistory(plan),boundary=history.at(-1),exit=restoring?history.at(-2):boundary,recovery=action==='review_recovery_week';
     if(!exit||exit.status!=='completed'||exit.phase==='recovery'||assessment.evidence.at(-1)?.weekId!==boundary.id)
         return fail('PRODUCTIVE_EXIT_REQUIRED');
     if(!plan.continuous.permissions.volume)return fail('COACH_VOLUME_PERMISSION_REQUIRED');
     const phase=template.phases[0],targetPhase=recovery?'recovery':exit.phase;
-    if(!key(phase.id)||plan.weeks.some(w=>w.blockId===phase.id)||
+    if(!key(phase.id)||history.some(w=>w.blockId===phase.id)||
         !int(phase.weeks,1,recovery?1:6)||!Array.isArray(phase.days)||
         !Array.isArray(phase.visits))return fail('INVALID_ADAPTATION_PHASE');
     if(JSON.stringify(phase.days.map(d=>[d.id,d.intent??null]))!==

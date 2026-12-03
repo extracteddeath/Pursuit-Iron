@@ -8,6 +8,7 @@ import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
 import {normalizeLegacyPrescription,reviewLegacyPrescriptions} from './legacy-prescription-review.mjs';
 import {reviewLegacyLoadEvidence} from './legacy-load-evidence.mjs';
 import {reviewLegacyStartingLoad} from './legacy-starting-load.mjs';
+import {reviewLegacyCalibration,acceptLegacyCalibration} from './legacy-calibration.mjs';
 
 test('legacy capture preserves executable weeks, ownership, partial history and exact rollback source',async()=>{
     const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
@@ -142,6 +143,20 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     assert.equal(start.proposal.referenceOnly,true);
     assert.equal(start.proposal.mayAuthorizeLoad,false);
     assert.deepEqual(start.proposal.observedSets.map(s=>s.load),referencePerf.sets.filter(s=>!s.warm&&!s.sub).map(s=>s.w));
+    // Use a scalar effort explicitly inside the saved destination band.
+    const selectedRir=Number(String(start.proposal.destinationPrescription.rir).match(/\d+/)[0]);
+    const calibrationRequest={...req,rir:selectedRir};
+    const cal=await reviewLegacyCalibration(smc,sameMachine,calibrationRequest);
+    assert.equal(cal.status,'legacy_calibration_review',JSON.stringify(cal));
+    const approval={accepted:true,fingerprint:cal.approvalFingerprint};
+    const binding=await acceptLegacyCalibration(smc,sameMachine,calibrationRequest,cal,approval);
+    assert.equal(binding.status,'legacy_calibration_binding_ready',JSON.stringify(binding));
+    assert.equal(binding.binding.calibrationLoad,referencePerf.sets.find(s=>!s.warm&&!s.sub).w);
+    assert.equal(binding.mayAutoApply,false);
+    assert.equal((await acceptLegacyCalibration(smc,sameMachine,calibrationRequest,cal,{...approval,accepted:false})).reason,'LEGACY_CALIBRATION_APPROVAL_REQUIRED');
+    const stale=structuredClone(sameMachine);stale.history[0].perf[id].sets[1].w+=5;
+    assert.equal((await acceptLegacyCalibration(smc,stale,calibrationRequest,cal,approval)).reason,'LEGACY_CALIBRATION_REVIEW_STALE');
+
     assert.equal((await reviewLegacyStartingLoad(smc,sameMachine,{...req,equipment:{...req.equipment,machineInstanceId:'B'}})).reason,'LEGACY_EQUIPMENT_SCOPE_MISMATCH');
     assert.equal((await reviewLegacyStartingLoad(smc,sameMachine,{...req,inventory:{...req.inventory,unit:'kg'}})).reason,'LEGACY_LOAD_UNIT_REVIEW_REQUIRED');
     assert.equal((await reviewLegacyStartingLoad(smc,sameMachine,{...req,inventory:{kind:'exact',unit:'lb',loads:[5]}})).reason,'LEGACY_LOAD_NOT_IN_CURRENT_INVENTORY');

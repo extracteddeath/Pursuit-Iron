@@ -1,4 +1,4 @@
-import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar} from './training-calendar.mjs';
+import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconcileCalendarWeeks} from './training-calendar.mjs';
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
@@ -146,8 +146,9 @@ export async function reviewPlanOperation(workspace,request){
                 changeCalendar(source,request.calendar);
             if(calendar.status!=='calendar_ready')return fail('CALENDAR_REVIEW_UNRESOLVED',calendar);
             if(!calendar.changes.length)return {status:'operation_unchanged',reason:'CALENDAR_UNCHANGED',proposal:null};
-            return await envelopeReview(workspace,request,source,{...structuredClone(source),
-                revision:source.revision+1,calendar:calendar.calendar},calendar.changes);
+            const next=reconcileCalendarWeeks({...structuredClone(source),
+                revision:source.revision+1,calendar:calendar.calendar});
+            return await envelopeReview(workspace,request,source,next,calendar.changes);
         }
         if(op==='configure_continuous'||op==='migrate_continuous'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('METADATA_CHANGE_CANNOT_UPGRADE_ENGINE');
@@ -338,7 +339,9 @@ export async function applyPlanOperation(workspace,review,approval){
             if(calendarUpdates.has(p.operation)){
                 const {calendar:oldCalendar,revision:oldRevision,...oldPlan}=current;
                 const {calendar:newCalendar,revision:newRevision,...newPlan}=p.plan;
-                if(!same(oldPlan,newPlan)||!validateCalendar(p.plan))return fail('CALENDAR_METADATA_ONLY');
+                const reconciled=reconcileCalendarWeeks({...structuredClone(current),calendar:newCalendar});
+                const {calendar:ignoredCalendar,revision:ignoredRevision,...expectedPlan}=reconciled;
+                if(!same(expectedPlan,newPlan)||!validateCalendar(p.plan))return fail('CALENDAR_METADATA_ONLY');
                 if(p.operation==='reschedule_calendar'&&(!oldCalendar||!newCalendar||
                     oldCalendar.entries.some((e,i)=>e.status!=='planned'&&!same(e,newCalendar.entries[i]))))
                     return fail('LOCKED_CALENDAR_ENTRY_CHANGED');

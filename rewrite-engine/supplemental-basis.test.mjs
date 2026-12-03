@@ -50,8 +50,8 @@ function finish(w,i,mode){
     }
     for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,unit:'lb',
         reps:row.target.reps+(i<6&&(mode==='strong'||mode==='fatigue'||mode==='miss')?i%2===0?4:2:0)
-            -(mode==='miss'&&i===7?1:0),
-        rir:mode==='fatigue'&&i===5||mode==='hardDeload'&&i===7?0:row.target.rir}});
+            -(mode==='miss'&&i===7||mode==='earlyMiss'&&i===1?1:0),
+        rir:mode==='earlyMiss'&&i===1?1:mode==='fatigue'&&i===5||mode==='hardDeload'&&i===7?0:row.target.rir}});
     apply('finish');return w;
 }
 async function run(mode){
@@ -107,4 +107,47 @@ test('difficult productive FSL work permits reduced shared next-block basis, not
     const next=[main.workspace.activeWorkout.rows.map(r=>r.target.load),fsl.workspace.activeWorkout.rows.map(r=>r.target.load)];
     assert.deepEqual(next,[[145,165,190],[145,145,145,145,145]]);
     console.log('FSL_SHARED_RECOVERY',JSON.stringify({previous:250,reduced:225,next}));
+});
+
+test('linked mid-block recovery updates both timelines atomically and carries the reduced basis into the next block',async()=>{
+    let w=await bind(setup(),1);
+    const a=issue(w,0);assert.equal(a.status,'training_ready',JSON.stringify(a));w=finish(a.workspace,0,'normal');
+    const b=issue(w,1);assert.equal(b.status,'training_ready',JSON.stringify(b));w=finish(b.workspace,1,'earlyMiss');
+    const failed=w;
+    const request={operation:'recalibrate_percentage',sourcePlanId:'p',targetPolicyVersion:'v1',
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
+        recalibration:{groupKind:'531beg-fsl-v1',groupIdentities:ids,blockId:'b1',fromWeek:2,revision:'recal-2',
+            load:215,inventory,asOf:Date.parse(dates[2]+'T12:00Z')}};
+    const single=structuredClone(request);delete single.recalibration.groupIdentities;single.recalibration.identity=ids[1];
+    assert.equal((await reviewPlanOperation(w,single)).detail.reason,'INDIVIDUAL_REGISTERED_BASIS_REQUIRED');
+    const insufficient=structuredClone(request);insufficient.recalibration.load=225;
+    assert.equal((await reviewPlanOperation(w,insufficient)).detail.reason,'SHARED_RECALIBRATION_MEMBER_UNRESOLVED');
+    const r=await reviewPlanOperation(w,request);assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const applied=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));w=applied.workspace;
+    assert.deepEqual(w.plans[0].trainingMaxBases,failed.plans[0].trainingMaxBases);
+    assert.deepEqual(w.coachingReceipts,failed.coachingReceipts);
+    assert.deepEqual(w.plans[0].weeks,failed.plans[0].weeks);
+    assert.deepEqual(w.plans[0].percentageRecalibrations.map(x=>x.basis.load),[215,215]);
+    const partial=structuredClone(w.plans[0]);partial.percentageRecalibrations.pop();assert.equal(validTrainingMaxRegistry(partial),false);
+    const divergent=structuredClone(w.plans[0]);divergent.percentageRecalibrations[0].basis.load=220;
+    assert.equal(validTrainingMaxRegistry(divergent),false);
+    const trace=[];
+    for(let i=2;i<8;i++){
+        const next=issue(w,i);assert.equal(next.status,'training_ready',JSON.stringify(next));
+        trace.push(next.workspace.activeWorkout.rows.map(z=>z.target.load));w=finish(next.workspace,i,'normal');
+    }
+    assert.deepEqual(trace,[[150,170,190],[150,150,150,150,150],[160,180,200],[160,160,160,160,160],[85,105,125],[85,85,85,85,85]]);
+    assert.deepEqual(w.coachingReceipts.map(x=>x.percentageBasis.load),[250,250,215,215,215,215,215,215]);
+    assert.equal((await reviewPlanOperation(w,op(w,2))).detail.reason,'SHARED_RECALIBRATED_BLOCK_RECOVERY_REQUIRED');
+    const carry=await reviewPlanOperation(w,op(w,2,{action:'recover',load:215}));
+    assert.equal(carry.status,'operation_review',JSON.stringify(carry));
+    const bound=await applyPlanOperation(w,carry,{accepted:true,fingerprint:carry.approvalFingerprint});
+    assert.equal(bound.status,'operation_applied_for_persistence',JSON.stringify(bound));
+    const next=issue(bound.workspace,8);assert.equal(next.status,'training_ready',JSON.stringify(next));
+    const main=next.workspace.activeWorkout.rows.map(z=>z.target.load);
+    assert.deepEqual(main,[135,160,180]);
+    assert.deepEqual(bound.workspace.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[215,215]);
+    assert.deepEqual(bound.workspace.coachingReceipts,w.coachingReceipts);
+    console.log('FSL_MID_BLOCK_RECOVERY_JOURNEY',JSON.stringify({initial:250,recalibrated:215,trace,next:main}));
 });

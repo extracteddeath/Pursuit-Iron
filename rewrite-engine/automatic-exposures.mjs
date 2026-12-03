@@ -39,7 +39,7 @@ export function allocateAutomaticExposures({visits,catalog,days,phase,experience
     }
     for(const [group,items] of groups){
         items.sort((a,b)=>a.index-b.index||order(a.v.id,b.v.id));
-        const fixed=items.filter(x=>x.v.exposure!==undefined||x.v.progressionSelection?.source!=='auto'||
+        const fixed=items.filter(x=>x.v.percentage!==undefined||x.v.exposure!==undefined||x.v.progressionSelection?.source!=='auto'||
             !['double','linear','dynamic'].includes(x.v.progressionSelection?.method));
         for(const x of fixed)assignments.push({slotId:x.v.id,family:group,exposure:x.v.exposure??null,
             reason:x.v.exposure!==undefined?'AUTHORED_EXPOSURE_RETAINED':'EXPLICIT_OR_ADVANCED_METHOD_RETAINED'});

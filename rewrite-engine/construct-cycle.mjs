@@ -30,6 +30,7 @@ export function constructCycle(input){
     }
     const completed=[];
     let predecessor=null,previousLedger=null,previousDayOrder=null,initialVisits=null;
+    let productiveBaseline=null,previousPhase=null;
     if(input.predecessorWeek!==undefined){
         const first=input.blocks[0].weeks[0];
         if(!Array.isArray(first?.targets))return fail('INVALID_PREDECESSOR_TARGETS',null);
@@ -39,6 +40,8 @@ export function constructCycle(input){
         previousLedger=new Map(seed.predecessor.ledger.map(t=>[t.id,t.actual]));
         previousDayOrder=JSON.stringify(seed.predecessor.dayOrder);
         initialVisits=new Map(seed.predecessor.visits.map(v=>[v.id,v]));
+        previousPhase=input.predecessorWeek.phase??null;
+        if(previousPhase!=='recovery')productiveBaseline={sets:predecessor,ledger:previousLedger};
     }
     for(const block of input.blocks){
         let dayOrder=null,previousVisits=completed.length===0?initialVisits:null;
@@ -61,6 +64,11 @@ export function constructCycle(input){
             if(dayOrder!==null&&thisOrder!==dayOrder)
                 return fail('UNAUTHORIZED_IN_BLOCK_SPLIT_CHANGE',where,completed);
             dayOrder=thisOrder;
+            // Recovery is a temporary workload, not a new productive dose baseline.
+            const restoringFromRecovery=previousPhase==='recovery'&&block.phase!=='recovery';
+            if(restoringFromRecovery&&productiveBaseline){
+                predecessor=productiveBaseline.sets;previousLedger=productiveBaseline.ledger;
+            }
             const requirements=policy.minimumPreviousDoseRatios??[];
             if(!Array.isArray(requirements)||requirements.some(v=>!v||typeof v.id!=='string'||!ratio(v.permille))||
                 new Set(requirements.map(v=>v.id)).size!==requirements.length||
@@ -145,6 +153,8 @@ export function constructCycle(input){
             previousLedger=new Map(enhancements.audit.ledgers.map(t=>[t.id,t.actual]));
             previousDayOrder=thisOrder;
             previousVisits=selected;
+            previousPhase=block.phase;
+            if(block.phase!=='recovery')productiveBaseline={sets:predecessor,ledger:previousLedger};
         }
     }
     return {status:'cycle_constructed_for_review',proposal:{weeks:completed},

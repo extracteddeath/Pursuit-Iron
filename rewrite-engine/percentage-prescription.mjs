@@ -61,7 +61,7 @@ export function validPercentagePrescription(p){
 // Basis is explicit athlete approval for exact plan/block/lift/equipment.
 // It is not automatically inferred from e1RM or rounded to a stock plate.
 // A later session cannot silently change the block's basis.
-export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,history=[],asOf}={}){
+export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,history=[],asOf,requireHistory=false}={}){
     if(!validPercentagePrescription(protocol)||!key(planId)||!int(asOf,1,Number.MAX_SAFE_INTEGER)||
         !Array.isArray(history)||history.length>10000||!fields.every(k=>key(identity?.[k]))||
         !basis||basis.approved!==true||basis.planId!==planId||basis.blockId!==protocol.blockId||
@@ -80,6 +80,7 @@ export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,hi
         ordered.some((r,i)=>r.percentageProtocol.week!==i+1||i>0&&r.completedAt<=ordered[i-1].completedAt))
         return fail('PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
     const latest=ordered.at(-1);
+    if(requireHistory&&ordered.length!==protocol.week-1)return fail('PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
     if(latest&&(latest.percentageProtocol.week!==protocol.week-1||
         !Array.isArray(latest.sets)||latest.sets.length!==latest.percentageProtocol.rows.length||
         new Set(latest.sets.map(s=>s.position)).size!==latest.sets.length||

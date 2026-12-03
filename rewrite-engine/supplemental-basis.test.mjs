@@ -117,7 +117,7 @@ test('linked mid-block recovery updates both timelines atomically and carries th
     const request={operation:'recalibrate_percentage',sourcePlanId:'p',targetPolicyVersion:'v1',
         expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
         recalibration:{groupKind:'531beg-fsl-v1',groupIdentities:ids,blockId:'b1',fromWeek:2,revision:'recal-2',
-            load:215,inventory,asOf:Date.parse(dates[2]+'T12:00Z')}};
+            load:212.5,inventory,asOf:Date.parse(dates[2]+'T12:00Z')}};
     const single=structuredClone(request);delete single.recalibration.groupIdentities;single.recalibration.identity=ids[1];
     assert.equal((await reviewPlanOperation(w,single)).detail.reason,'INDIVIDUAL_REGISTERED_BASIS_REQUIRED');
     const insufficient=structuredClone(request);insufficient.recalibration.load=225;
@@ -128,7 +128,7 @@ test('linked mid-block recovery updates both timelines atomically and carries th
     assert.deepEqual(w.plans[0].trainingMaxBases,failed.plans[0].trainingMaxBases);
     assert.deepEqual(w.coachingReceipts,failed.coachingReceipts);
     assert.deepEqual(w.plans[0].weeks,failed.plans[0].weeks);
-    assert.deepEqual(w.plans[0].percentageRecalibrations.map(x=>x.basis.load),[215,215]);
+    assert.deepEqual(w.plans[0].percentageRecalibrations.map(x=>x.basis.load),[212.5,212.5]);
     const partial=structuredClone(w.plans[0]);partial.percentageRecalibrations.pop();assert.equal(validTrainingMaxRegistry(partial),false);
     const divergent=structuredClone(w.plans[0]);divergent.percentageRecalibrations[0].basis.load=220;
     assert.equal(validTrainingMaxRegistry(divergent),false);
@@ -137,17 +137,17 @@ test('linked mid-block recovery updates both timelines atomically and carries th
         const next=issue(w,i);assert.equal(next.status,'training_ready',JSON.stringify(next));
         trace.push(next.workspace.activeWorkout.rows.map(z=>z.target.load));w=finish(next.workspace,i,'normal');
     }
-    assert.deepEqual(trace,[[150,170,190],[150,150,150,150,150],[160,180,200],[160,160,160,160,160],[85,105,125],[85,85,85,85,85]]);
-    assert.deepEqual(w.coachingReceipts.map(x=>x.percentageBasis.load),[250,250,215,215,215,215,215,215]);
+    assert.deepEqual(trace,[[145,170,190],[145,145,145,145,145],[155,180,200],[155,155,155,155,155],[85,105,125],[85,85,85,85,85]]);
+    assert.deepEqual(w.coachingReceipts.map(x=>x.percentageBasis.load),[250,250,212.5,212.5,212.5,212.5,212.5,212.5]);
     assert.equal((await reviewPlanOperation(w,op(w,2))).detail.reason,'SHARED_RECALIBRATED_BLOCK_RECOVERY_REQUIRED');
-    const carry=await reviewPlanOperation(w,op(w,2,{action:'recover',load:215}));
+    const carry=await reviewPlanOperation(w,op(w,2,{action:'recover',load:212.5}));
     assert.equal(carry.status,'operation_review',JSON.stringify(carry));
     const bound=await applyPlanOperation(w,carry,{accepted:true,fingerprint:carry.approvalFingerprint});
     assert.equal(bound.status,'operation_applied_for_persistence',JSON.stringify(bound));
     const next=issue(bound.workspace,8);assert.equal(next.status,'training_ready',JSON.stringify(next));
     const main=next.workspace.activeWorkout.rows.map(z=>z.target.load);
-    assert.deepEqual(main,[135,160,180]);
-    assert.deepEqual(bound.workspace.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[215,215]);
+    assert.deepEqual(main,[135,155,180]);
+    assert.deepEqual(bound.workspace.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[212.5,212.5]);
     assert.deepEqual(bound.workspace.coachingReceipts,w.coachingReceipts);
-    console.log('FSL_MID_BLOCK_RECOVERY_JOURNEY',JSON.stringify({initial:250,recalibrated:215,trace,next:main}));
+    console.log('FSL_MID_BLOCK_RECOVERY_JOURNEY',JSON.stringify({initial:250,recalibrated:212.5,trace,next:main}));
 });

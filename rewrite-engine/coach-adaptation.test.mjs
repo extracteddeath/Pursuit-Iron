@@ -396,3 +396,33 @@ test('bounded coach reduction can remove multiple sets from eligible work withou
     assert.equal(redirected.status,'adaptation_compiled',JSON.stringify(redirected));
     assert.deepEqual(redirected.evidence.changes,review.evidence.changes);
 });
+
+test('observed adaptation cannot bypass saved reviewed dose through a missing or weakened explicit template',async()=>{
+    const initial=construction();
+    initial.input.athleteDoseBounds.find(t=>t.id==='direct.biceps').min=4000;
+    const w=await start('auto_coach',initial),plan=w.plans[0];
+    // Synthetic persisted preference fixture: phase-local audited minimum
+    // is 4 sets, with the saved full-curve band matching the source.
+    plan.preferences.reviewedDoseBounds=[{id:'direct.biceps',min:4000,preferred:4000,max:6000}];
+    const template=construction('next').input;
+    const request={plan,receipts:w.coachingReceipts,asOf:3000,action:'review_volume_reduction',template};
+    const before=structuredClone(w),review=compileCoachAdaptation(request);
+    assert.equal(review.status,'adaptation_compiled',JSON.stringify(review));
+    assert.deepEqual(review.evidence.changes,[{slotId:'upper:overhead_cable_triceps',before:4,after:3}]);
+    assert.equal(review.input.athleteDoseBounds.find(t=>t.id==='direct.biceps').min,4000);
+    const operation=await reviewPlanOperation(w,req(w,'review_volume_reduction',{
+        construction:{kind:'explicit',preferences:plan.preferences,input:template}}));
+    assert.equal(operation.status,'operation_review',JSON.stringify(operation));
+    assert.ok(operation.proposal.plan.weeks.slice(2).every(week=>week.audit.ledgers.find(t=>t.id==='direct.biceps').actual===4000));
+    assert.deepEqual(operation.proposal.plan.preferences,plan.preferences);
+    assert.equal((await accept(w,operation)).status,'operation_applied_for_persistence');
+    const omitted=structuredClone(template);
+    omitted.athleteDoseBounds=omitted.athleteDoseBounds.filter(t=>t.id!=='direct.biceps');
+    assert.equal(compileCoachAdaptation({...request,template:omitted}).reason,'SAVED_REVIEWED_DOSE_TARGET_REQUIRED');
+    const tampered=structuredClone(plan);tampered.weeks.at(-1).audit.ledgers.find(t=>t.id==='direct.biceps').actual=3000;
+    assert.equal(compileCoachAdaptation({...request,plan:tampered}).reason,'REVIEWED_DOSE_SOURCE_AUDIT_MISMATCH');
+    const recovery=compileCoachAdaptation({...request,action:'review_recovery_week',template:construction('recovery',1).input});
+    assert.equal(recovery.status,'adaptation_compiled',JSON.stringify(recovery));
+    assert.equal(recovery.input.athleteDoseBounds.find(t=>t.id==='direct.biceps').min,2000);
+    assert.deepEqual(w,before);
+});

@@ -29,6 +29,40 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
     if(!exit||exit.status!=='completed'||exit.phase==='recovery'||assessment.evidence.at(-1)?.weekId!==boundary.id)
         return fail('PRODUCTIVE_EXIT_REQUIRED');
     if(!maintaining&&!plan.continuous.permissions.volume)return fail('COACH_VOLUME_PERMISSION_REQUIRED');
+    // An explicit coaching template must not silently weaken the saved
+    // reviewed dose policy. The productive source's audited phase-local
+    // floor (including continuity) is the authority for same-phase renewal.
+    // Recovery receives the existing half-floor exception only once.
+    // Restoration uses the productive predecessor, never the recovery floor.
+    const saved=plan.preferences?.reviewedDoseBounds??[];
+    if(!Array.isArray(saved)||new Set(saved.map(t=>t?.id)).size!==saved.length||
+        saved.some(t=>!t||!key(t.id)||!int(t.max,0,600000)||!int(t.min,0,t.max)||
+            !int(t.preferred,t.min,t.max)))return fail('INVALID_SAVED_REVIEWED_DOSE');
+    let bounds=template.athleteDoseBounds;
+    if(saved.length){
+        if(exit.audit?.status!=='pass'||!Array.isArray(exit.audit.ledgers)||
+            new Set(bounds.map(t=>t?.id)).size!==bounds.length||
+            new Set(exit.audit.ledgers.map(t=>t?.id)).size!==exit.audit.ledgers.length)
+            return fail('REVIEWED_DOSE_SOURCE_AUDIT_REQUIRED');
+        const recomputed=executablePredecessor(exit,template.catalog,saved.map(t=>t.id));
+        if(recomputed.status!=='predecessor_ready')return fail('REVIEWED_DOSE_SOURCE_UNRESOLVED',recomputed);
+        const actual=new Map(recomputed.predecessor.ledger.map(t=>[t.id,t.actual]));
+        const next=new Map(bounds.map(t=>[t.id,{...t}]));
+        for(const t of saved){
+            const row=next.get(t.id),source=exit.audit.ledgers.find(r=>r.id===t.id);
+            if(!row)return fail('SAVED_REVIEWED_DOSE_TARGET_REQUIRED',t.id);
+            if(!source||!int(source.min,0,t.max)||!int(source.max,source.min,t.max)||
+                source.actual!==actual.get(t.id)||!int(source.actual,source.min,source.max))
+                return fail('REVIEWED_DOSE_SOURCE_AUDIT_MISMATCH',t.id);
+            if(!int(row.min,0,600000)||!int(row.max,row.min,600000)||
+                !int(row.preferred,row.min,row.max))return fail('INVALID_ADAPTATION_DOSE_BOUNDS',t.id);
+            row.min=Math.max(row.min,source.min);
+            row.max=Math.min(row.max,t.max,source.max);
+            if(row.min>row.max)return fail('SAVED_REVIEWED_DOSE_CONFLICT',t.id);
+            row.preferred=Math.min(row.max,Math.max(row.min,row.preferred));
+        }
+        bounds=[...next.values()];
+    }
     const phase=template.phases[0],targetPhase=recovery?'recovery':exit.phase;
     if(!key(phase.id)||history.some(w=>w.blockId===phase.id)||
         !int(phase.weeks,1,recovery?1:6)||!Array.isArray(phase.days)||
@@ -79,7 +113,6 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
         // respects reviewed minima AND explicit predecessor continuity.
         // Round-robin passes avoid stripping a single accessory while
         // still allowing multiple safe removals when few slots are eligible.
-        const bounds=template.athleteDoseBounds;
         const targetIds=bounds.map(t=>t.id);
         const exitDose=executablePredecessor(exit,template.catalog,targetIds);
         if(exitDose.status!=='predecessor_ready')return fail('ADAPTATION_DOSE_UNRESOLVED',exitDose);
@@ -118,7 +151,6 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
     // cannot violate reviewed productive minima. Recovery uses half minima.
     const week={sessions:exit.sessions.map(s=>({...s,exercises:s.exercises.map(e=>({
         ...e,sets:rows.find(r=>r.e.slotId===e.slotId).sets}))}))};
-    const bounds=template.athleteDoseBounds;
     const actual=executablePredecessor(week,template.catalog,bounds.map(t=>t.id));
     if(actual.status!=='predecessor_ready')return fail('ADAPTATION_DOSE_UNRESOLVED',actual);
     const dose=new Map(actual.predecessor.ledger.map(t=>[t.id,t.actual]));

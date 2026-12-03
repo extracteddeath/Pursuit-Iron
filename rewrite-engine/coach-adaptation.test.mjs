@@ -1,3 +1,5 @@
+import {calendarToday} from './training-calendar.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -175,4 +177,56 @@ test('renewal blocks unfinished or active training and selects restoration after
     assert.equal(d.status,'renewal_review_ready',JSON.stringify(d.detail));
     assert.equal(d.action,'review_productive_restoration');
     assert.equal(d.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
+});
+
+test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads',async()=>{
+    const raw=construction(),initial={revision:0,plans:[]};
+    const create=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,
+        construction:raw,calendar:{}});
+    assert.equal(create.status,'operation_review',JSON.stringify(create));
+    let w=(await accept(initial,create)).workspace;
+    const dates=['2026-12-01','2026-12-08','2026-12-15'];
+    function start(i){
+        const p=w.plans[0],today=dates[i],session=p.weeks.find(x=>x.id===calendarToday(p,today).next.weekId).sessions[0];
+        return startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:calendarToday(p,today).next.id,workoutId:'actual-recovery-'+i,today,
+            issuedAt:Date.parse(today+'T15:00Z'),equipment:session.exercises.map(e=>({
+                slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
+    }
+    function finish(i,miss){
+        const s=start(i);assert.equal(s.status,'training_ready',JSON.stringify(s));w=s.workspace;
+        const trace=w.activeWorkout.rows.map(r=>r.target.load);
+        function apply(type,extra={}){
+            const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:dates[i],
+                event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+        }
+        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
+            load:row.target.load,reps:miss?6:row.target.reps,rir:miss?0:row.target.rir,unit:'lb'}});
+        apply('finish');return trace;
+    }
+    const first=finish(0,true),second=finish(1,true),before=structuredClone(w);
+    const c=raw.input,request={planId:'p1',expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
+        targetPolicyVersion:'rewrite-v1',asOf:Date.parse(dates[2]+'T12:00Z'),
+        recoveryConstraints:{blockId:'auto-recovery',catalog:c.catalog,equipment:c.equipment,allowBodyweight:false,
+            excludedExerciseIds:[],days:c.phases[0].days,athleteDoseBounds:c.athleteDoseBounds}};
+    const d=await reviewContinuousRenewal(w,request);assert.equal(d.status,'renewal_review_ready',JSON.stringify(d.detail));
+    const p=d.review.proposal.plan,rec=p.weeks.at(-1);
+    assert.equal(d.action,'review_recovery_week');assert.equal(rec.phase,'recovery');
+    assert.equal(rec.audit.status,'pass');assert.equal(rec.audit.workingSets,4);
+    assert.deepEqual(d.review.proposal.transition.automaticRecovery.priorWeekIds,w.plans[0].weeks.map(x=>x.id));
+    assert.deepEqual(rec.sessions[0].exercises.map(e=>e.slotId),w.plans[0].weeks.at(-1).sessions[0].exercises.map(e=>e.slotId));
+    assert.ok(rec.sessions[0].exercises.every(e=>e.sets===2&&e.prescription.rir===5));
+    assert.deepEqual(p.weeks.slice(0,2),w.plans[0].weeks);
+    assert.deepEqual(w,before);
+    const missing={...w,finishedWorkouts:w.finishedWorkouts.slice(1)};
+    assert.equal((await reviewContinuousRenewal(missing,request)).detail.review.detail.reason,'RECOVERY_EXACT_REPLAY_REQUIRED');
+    const applied=await accept(w,d.review);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    w=applied.workspace;assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    const recovery=finish(2,false);
+    assert.equal(recovery.length,4);assert.ok(recovery.every(v=>v<=second[0]*.8));
+    assert.equal(w.plans[0].weeks.at(-1).status,'completed');
+    console.log('AUTOMATIC_RECOVERY_CONSTRUCTION_JOURNEY',JSON.stringify({sets:[8,8,4],first,second,recovery}));
 });

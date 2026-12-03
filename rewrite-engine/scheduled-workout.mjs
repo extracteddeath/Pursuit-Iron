@@ -1,3 +1,4 @@
+import {reviewPeakEvent,validPeakEvent} from './peak-event.mjs';
 import {reviewSharedStrength,constrainSharedStrength} from './shared-strength.mjs';
 import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs';
 import {reviewSessionReadiness} from './session-readiness.mjs';
@@ -46,7 +47,7 @@ export function startScheduledWorkout(workspace,request){
         (workspace.coachingReceipts??[]).some(r=>r.workoutId===request.workoutId))
         return fail('WORKOUT_ID_ALREADY_USED');
     const source=planFor(workspace,request.planId);
-    if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validateCalendar(source))
+    if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validateCalendar(source)||!validPeakEvent(source))
         return fail('STALE_OR_INVALID_PLAN');
     const plan=structuredClone(source);
     if(!plan.calendar){
@@ -61,6 +62,18 @@ export function startScheduledWorkout(workspace,request){
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
+    let peakEvent=null;
+    if(plan.peakEvent){
+        const forecast=scheduleMode(plan.calendar)==='flexible'?
+            [{sessionId:today.next.id,date:request.today}]:[];
+        peakEvent=reviewPeakEvent({plan,today:request.today,forecast});
+        if(peakEvent.status!=='peak_event_review')return fail('PEAK_EVENT_REVIEW_UNRESOLVED',peakEvent);
+        const immediate=peakEvent.conflicts.some(c=>c.kind==='EVENT_DATE_PASSED'||
+            (c.kind==='TRAINING_INSIDE_REST_WINDOW'&&c.sessionId===today.next.id));
+        if(immediate&&(request.peakEvent?.accepted!==true||
+            JSON.stringify(request.peakEvent.review)!==JSON.stringify(peakEvent)))
+            return fail('PEAK_EVENT_TIMING_REVIEW_REQUIRED',peakEvent);
+    }
     const sharedStrengthMode=plan.preferences.sharedStrengthMode??'off';
     if(!['off','advisory','guard'].includes(sharedStrengthMode))return fail('INVALID_SHARED_STRENGTH_MODE');
     const readinessMode=plan.preferences.readinessMode??'off';
@@ -224,7 +237,8 @@ export function startScheduledWorkout(workspace,request){
         allowSupersets:plan.preferences.allowSupersets===true,
         ...(shortReview?{shortSession:shortReview}:{}),
         ...(readiness?{readiness:structuredClone(readiness)}:{}),
-        ...(temporaryReviews.length?{temporarySession:true}:{})});
+        ...(temporaryReviews.length?{temporarySession:true}:{}),
+        ...(peakEvent?{peakEvent:structuredClone(peakEvent)}:{})});
     if(issued.status!=='session_ready')return fail('ISSUANCE_UNRESOLVED',issued.reason);
     const entry=plan.calendar.entries.find(e=>e.id===today.next.id);
     entry.status='issued';entry.workoutId=request.workoutId;entry.startedOn=request.today;
@@ -232,7 +246,7 @@ export function startScheduledWorkout(workspace,request){
     week.status='issued';plan.revision++;
     if(!validateCalendar(plan))return fail('ISSUED_CALENDAR_CONFLICT');
     const next=nextState(workspace,plan);next.activeWorkout=issued.state;
-    return ready(next,'WORKOUT_ISSUED',{reviews,recoveryAdvisory:today.recoveryAdvisory,...(readiness?{readiness}:{})});
+    return ready(next,'WORKOUT_ISSUED',{reviews,recoveryAdvisory:today.recoveryAdvisory,...(readiness?{readiness}:{}),...(peakEvent?{peakEvent}:{})});
 }
 
 // Persist every runtime event against the workspace revision. Finishing

@@ -19,14 +19,14 @@ function normalize(input){
         return null;
     const days=input.days.map(d=>d&&({
         id:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
-        maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits
+        minVisits:d.minVisits??0,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits
     }));
     const targets=input.targets.map(t=>t&&({
         id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:t.weight
     }));
     if(days.some(d=>!d||!id(d.id)||!integer(d.maximumSeconds,1,14400)||
         !integer(d.overheadSeconds,0,d.maximumSeconds)||!integer(d.maxVisits,1,30)||
-        !integer(d.maxBarbellVisits,0,d.maxVisits))||
+        !integer(d.minVisits,0,d.maxVisits)||!integer(d.maxBarbellVisits,0,d.maxVisits))||
         targets.some(t=>!t||!id(t.id)||!integer(t.max,0,600000)||
             !integer(t.min,0,t.max)||!integer(t.preferred,t.min,t.max)||
             !integer(t.weight,1,100))||
@@ -71,25 +71,35 @@ export function constructWeek(input){
     const model=normalize(input);
     if(!model)return invalid('INVALID_WEEK_CONTRACT');
     const first=constructCandidate(input,model,new Map());
-    if(first.status==='constructed_for_review'||first.reason!=='MINIMUM_DOSE_UNRESOLVED')
+    if(first.status==='constructed_for_review'||!['MINIMUM_DOSE_UNRESOLVED','MINIMUM_DAY_VISITS_UNRESOLVED'].includes(first.reason))
         return first;
-    // A greedy dead end is not infeasibility. Reconstruct from the same
-    // untouched anchors with a bounded alternative priority for the missing
-    // minimums. No target, time, roster constraint or cap is weakened.
+    // Keep successful ordinary allocations unchanged. A structural dead
+    // end gets a fresh construction that reserves productive visits on
+    // underfilled days before the usual dose optimization. No added filler.
     const missing=first.evidence.unmet.map(t=>t.id).sort(order);
     const attempts=[first.evidence];
-    for(const boost of [4,16,64]){
-        const next=constructCandidate(input,model,new Map(missing.map(id=>[id,boost])));
-        attempts.push(next.evidence);
-        if(next.status==='constructed_for_review')
-            return {...next,evidence:{...next.evidence,alternativeSearch:{attempts:attempts.length,
-                emphasizedTargets:missing,candidatesChecked:sum(attempts.map(a=>a.candidatesChecked))}}};
+    const withEvidence=next=>({...next,evidence:{...next.evidence,alternativeSearch:{attempts:attempts.length,
+        emphasizedTargets:missing,candidatesChecked:sum(attempts.map(a=>a.candidatesChecked))}}});
+    if(model.days.some(d=>d.minVisits>0)){
+        const balanced=constructCandidate(input,model,new Map(),true);
+        attempts.push(balanced.evidence);
+        if(balanced.status==='constructed_for_review')return withEvidence(balanced);
+        for(const boost of [4,16,64]){
+            const next=constructCandidate(input,model,new Map(missing.map(id=>[id,boost])),true);
+            attempts.push(next.evidence);
+            if(next.status==='constructed_for_review')return withEvidence(next);
+        }
+    }else{
+        for(const boost of [4,16,64]){
+            const next=constructCandidate(input,model,new Map(missing.map(id=>[id,boost])));
+            attempts.push(next.evidence);
+            if(next.status==='constructed_for_review')return withEvidence(next);
+        }
     }
-    return {...first,evidence:{...first.evidence,alternativeSearch:{attempts:attempts.length,
-        emphasizedTargets:missing,candidatesChecked:sum(attempts.map(a=>a.candidatesChecked))}}};
+    return withEvidence(first);
 }
 
-function constructCandidate(input,model,emphasis){
+function constructCandidate(input,model,emphasis,reserveDays=false){
     const {days,targets,options,pairs}=model;
     // All paired visits are mandatory, exact and reserved before any
     // optional awards. Their fixed time saving cannot change during search.
@@ -119,7 +129,7 @@ function constructCandidate(input,model,emphasis){
             const regular=o.credits.find(([k])=>k===key)?.[1]??0;
             if(dose.get(key)+n*regular+credit>targetById.get(key).max)return null;
         }
-        return {o,n,extra,minimumGain,preferredGain};
+        return {o,n,extra,minimumGain,preferredGain,dayGain:reserveDays&&before===0&&d.visits<d.minVisits?1:0};
     }
     function award(a){
         const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
@@ -129,7 +139,8 @@ function constructCandidate(input,model,emphasis){
         if(!old)for(const [key,credit] of o.extensionCredits)dose.set(key,dose.get(key)+credit);
         awards++;
     }
-    function evidence(){return {awards,candidatesChecked,
+    function evidence(){const unmetDays=[...dayState.values()].filter(d=>d.visits<d.minVisits).map(d=>({dayId:d.id,actual:d.visits,minimum:d.minVisits}));
+        return {awards,candidatesChecked,...(unmetDays.length?{unmetDays}:{}),
         unmet:targets.filter(t=>dose.get(t.id)<t.min).map(t=>({
             id:t.id,actual:dose.get(t.id),minimum:t.min
         }))};}
@@ -143,6 +154,7 @@ function constructCandidate(input,model,emphasis){
     // additional second, then stable option ID. No reward for filler.
     function better(a,b){
         if(!b)return true;
+        if(a.dayGain!==b.dayGain)return a.dayGain>b.dayGain;
         if(a.minimumGain!==b.minimumGain)return a.minimumGain>b.minimumGain;
         const left=a.preferredGain*b.extra,right=b.preferredGain*a.extra;
         if(left!==right)return left>right;
@@ -163,8 +175,8 @@ function constructCandidate(input,model,emphasis){
         award(winner);
     }
     const stats=evidence();
-    if(stats.unmet.length||awards>=MAX_AWARDS)
-        return unresolved(awards>=MAX_AWARDS?'SEARCH_LIMIT':'MINIMUM_DOSE_UNRESOLVED',stats);
+    if(stats.unmet.length||stats.unmetDays?.length||awards>=MAX_AWARDS)
+        return unresolved(awards>=MAX_AWARDS?'SEARCH_LIMIT':stats.unmet.length?'MINIMUM_DOSE_UNRESOLVED':'MINIMUM_DAY_VISITS_UNRESOLVED',stats);
     const rows=options.filter(o=>counts.get(o.id)>0)
         .map(o=>({optionId:o.id,sets:counts.get(o.id)}));
     const audit=auditConstructedWeek(input,rows);
@@ -206,6 +218,7 @@ export function auditConstructedWeek(input,rows){
         if(new Set(groups).size!==groups.length)issues.push('EXCLUSIVE_GROUP:'+d.id);
         if(seconds>d.maximumSeconds)issues.push('TIME:'+d.id);
         if(active.length>d.maxVisits)issues.push('VISITS:'+d.id);
+        if(active.length<d.minVisits)issues.push('MIN_VISITS:'+d.id);
         if(barbellVisits>d.maxBarbellVisits)issues.push('BARBELL:'+d.id);
         return {dayId:d.id,seconds,serialSeconds,savedSeconds,visits:active.length,barbellVisits};
     });

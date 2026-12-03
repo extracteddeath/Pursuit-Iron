@@ -295,3 +295,56 @@ test('flexible gaps do not trigger permanent reductions, advisory mode permits t
     const unrestricted=startScheduledWorkout(off,{...req,readiness:undefined});
     assert.equal(unrestricted.status,'training_ready');assert.equal(unrestricted.readiness,undefined);
 });
+
+function finishAsIssued(w,effortDelta=0){
+    for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const r=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{
+            load:row.issuedTarget.load,reps:row.issuedTarget.reps,
+            rir:Math.max(0,row.issuedTarget.rir+effortDelta),unit:'lb'}}));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(w,event(w,'finish'));
+    assert.equal(done.status,'training_ready',JSON.stringify(done));return done.workspace;
+}
+test('approved lighter strength session retains original intent, actual receipts and requires explicit return without compounding',()=>{
+    const {w,catalog}=readinessFixture('advisory');
+    const original=structuredClone(w.plans[0].weeks.map(x=>x.sessions));
+    let a=finishHard(startScheduledWorkout(w,readinessRequest(w,catalog,'2026-12-01','t1','2026-12-01T15:00:00Z')).workspace);
+    const req=readinessRequest(a,catalog,'2026-12-02','t2','2026-12-02T03:00:00Z');
+    req.readiness.temporaryLoads={slotIds:['lower:press']};
+    const preview=startScheduledWorkout(a,req);
+    assert.equal(preview.reason,'EXACT_TEMPORARY_LOAD_REVIEW_REQUIRED',JSON.stringify(preview));
+    const review=preview.detail;
+    assert.deepEqual(review.adjustments[0].review.originalTargets.map(t=>t.load),[40,40,40]);
+    assert.deepEqual(review.adjustments[0].review.targets.map(t=>t.load),[37.5,37.5,37.5]);
+    req.readiness.temporaryLoads={...req.readiness.temporaryLoads,accepted:true,review};
+    const lighter=startScheduledWorkout(a,req);
+    assert.equal(lighter.status,'training_ready',JSON.stringify(lighter));
+    assert.equal(lighter.workspace.activeWorkout.issuance.temporarySession,true);
+    const failed=finishAsIssued(lighter.workspace,-3);
+    a=finishAsIssued(lighter.workspace,1);
+    const receipt=a.coachingReceipts.at(-1);
+    assert.equal(receipt.temporarySession,true);assert.ok(receipt.temporaryLoad);
+    assert.deepEqual(receipt.sets.map(t=>t.load),[37.5,37.5,37.5]);
+    assert.deepEqual(receipt.temporaryLoad.originalTargets.map(t=>t.load),[40,40,40]);
+    function nextUpper(ws,id){
+        return finishAsIssued(startScheduledWorkout(ws,readinessRequest(ws,catalog,'2026-12-08',id,'2026-12-08T15:00:00Z')).workspace);
+    }
+    a=nextUpper(a,'t3');
+    const restore=readinessRequest(a,catalog,'2026-12-12','t4','2026-12-12T15:00:00Z');
+    const blocked=startScheduledWorkout(a,restore);
+    assert.equal(blocked.reason,'TEMPORARY_RETURN_REVIEW_REQUIRED',JSON.stringify(blocked));
+    assert.deepEqual(blocked.detail.targets.map(t=>t.load),[40,40,40]);
+    const tampered=structuredClone(blocked.detail);tampered.targets[0].load=100;
+    restore.equipment[0].temporaryReturn={accepted:true,review:tampered};
+    assert.equal(startScheduledWorkout(a,restore).reason,'TEMPORARY_RETURN_REVIEW_REQUIRED');
+    restore.equipment[0].temporaryReturn.review=blocked.detail;
+    const returned=startScheduledWorkout(a,restore);
+    assert.equal(returned.status,'training_ready',JSON.stringify(returned));
+    assert.deepEqual(returned.workspace.activeWorkout.rows.map(t=>t.issuedTarget.load),[40,40,40]);
+    assert.deepEqual(returned.workspace.plans[0].weeks.map(x=>x.sessions),original);
+    const bad=nextUpper(failed,'bad3');
+    const badReq=readinessRequest(bad,catalog,'2026-12-12','bad4','2026-12-12T15:00:00Z');
+    assert.equal(startScheduledWorkout(bad,badReq).reason,'TEMPORARY_RETURN_UNRESOLVED');
+    console.log('TEMPORARY_STRENGTH_JOURNEY',JSON.stringify({original:40,temporary:37.5,reviewedReturn:40,sets:3}));
+});

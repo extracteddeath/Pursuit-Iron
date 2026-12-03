@@ -643,8 +643,11 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 assert.equal(e.percentageBasis.load,review.next);
                 assert.equal(e.percentageBasis.blockId,nextBlock);
                 assert.equal(e.percentageProtocol.week,week.weekInBlock);
-                secondMain.push({week:week.weekInBlock,slot:e.identity.slotId,
-                    top:Math.max(...e.targets.filter(t=>t.kind==='working').map(t=>t.load))});
+                const work=e.targets.filter(t=>t.kind==='working');
+                assert.deepEqual(work.map(t=>t.load),e.percentageProtocol.rows.map(t=>
+                    Math.floor(review.next*t.permille/5000)*5),'each issued load must floor to actual fixture equipment');
+                secondMain.push({week:week.weekInBlock,slot:e.identity.slotId,basis:review.next,
+                    top:Math.max(...work.map(t=>t.load))});
             }
             const apply=(type,extra={})=>{
                 const live=native.activeWorkout,event={id:'second-event-'+(live.revision+1),workoutId:live.workoutId,
@@ -672,7 +675,11 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
             assert.ok(next.top>=previous.top);
             if(previous.slot!==earnedSlot)assert.equal(next.top,previous.top);
         }
-        assert.ok(secondMain.some(x=>x.slot===earnedSlot&&x.top>nativeMain.find(y=>y.slot===x.slot&&y.week===x.week).top));
+        // 205 lb TM is genuine advancement even though all 5 lb grid
+        // top sets still floor to the same physical weights.
+        assert.deepEqual(secondMain.filter(x=>x.slot===earnedSlot).map(x=>x.basis),[205,205,205,205]);
+        assert.deepEqual(secondMain.filter(x=>x.slot===earnedSlot).map(x=>x.top),[170,180,190,120]);
+        assert.ok(secondMain.filter(x=>x.slot===earnedSlot).every(x=>x.top===nativeMain.find(y=>y.slot===x.slot&&y.week===x.week).top));
         console.log('LEGACY_531_SECOND_WAVE_RUNTIME',JSON.stringify({workouts:native.finishedWorkouts.length,
             weekly:secondWeekly,warmups:secondWarmups,main:secondMain,productionWrite:false}));
 

@@ -4,6 +4,7 @@ import {generateNextCycleForShell,generateNextProgramForShell,EXERCISES,captureS
 import {markUserPrescriptionOverride,getNextShellCell} from '../modules/next-engine/shell-projection.js';
 import {config,ids} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram,verifyLegacyCapture,captureLegacyCycle,verifyLegacyCycleCapture} from './legacy-capture.mjs';
+import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
 
 test('legacy capture preserves executable weeks, ownership, partial history and exact rollback source',async()=>{
     const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
@@ -39,6 +40,13 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     assert.deepEqual(input,before);
     assert.deepEqual(await captureLegacyProgram(input),result);
     assert.equal((await verifyLegacyCapture(result,input)).status,'legacy_capture_verified');
+    const scope=await reviewLegacyMigrationScope(result,input,{currentWeekIndex:1});
+    assert.equal(scope.status,'legacy_migration_scope_review',JSON.stringify(scope));
+    assert.equal(scope.proposal.protectedThrough,2);
+    assert.deepEqual(scope.proposal.eligible.map(w=>w.weekIndex),[3,4]);
+    assert.ok(scope.proposal.eligible.every(w=>w.protectedSlots.some(s=>s.slotId===slot&&s.resolvedCell.sets===old.sets+1)));
+    assert.deepEqual(await reviewLegacyMigrationScope(result,input,{currentWeekIndex:1}),scope);
+
     const tampered=structuredClone(result);tampered.packet.weeks[0].workingSets++;
     assert.equal((await verifyLegacyCapture(tampered,input)).reason,'LEGACY_CAPTURE_TAMPERED');
     const changed=structuredClone(input);changed.history[0].perf={edited:true};
@@ -85,6 +93,25 @@ test('complete custom legacy cycle capture preserves block order, phase boundari
         assert.deepEqual(w.muscleLedger,snap.muscleLedger);
     }
     assert.equal((await verifyLegacyCycleCapture(r,input)).status,'legacy_capture_verified');
+    const scope=await reviewLegacyMigrationScope(r,input,{currentWeekIndex:1});
+    assert.equal(scope.status,'legacy_migration_scope_review',JSON.stringify(scope));
+    assert.equal(scope.proposal.protectedThrough,5);
+    assert.deepEqual(scope.proposal.immutable.map(w=>w.absoluteWeek),[1,2,3,4,5]);
+    assert.deepEqual(scope.proposal.eligible.map(w=>w.absoluteWeek),[6,7,8,9]);
+    assert.equal(scope.mayApply,false);
+    assert.equal((await reviewLegacyMigrationScope(r,input,{currentWeekIndex:1,scopeAbsoluteWeeks:[4,5,6,7,8,9]})).reason,
+        'MIGRATION_REQUIRES_COMPLETE_FUTURE_SUFFIX');
+    assert.equal((await reviewLegacyMigrationScope(r,input,{currentWeekIndex:1,scopeAbsoluteWeeks:[7,8,9]})).reason,
+        'MIGRATION_REQUIRES_COMPLETE_FUTURE_SUFFIX');
+    assert.equal((await reviewLegacyMigrationScope(r,input,{})).reason,'REVIEWED_CURRENT_WEEK_REQUIRED');
+    const advanced=structuredClone(input);advanced.cycle.activeBlock=2;
+    const advancedCapture=await captureLegacyCycle(advanced);
+    const advancedScope=await reviewLegacyMigrationScope(advancedCapture,advanced,{currentWeekIndex:1});
+    assert.equal(advancedScope.proposal.protectedThrough,8);
+    assert.deepEqual(advancedScope.proposal.eligible.map(w=>w.absoluteWeek),[9]);
+    assert.equal((await reviewLegacyMigrationScope(advancedCapture,advanced,{currentWeekIndex:2})).status,'legacy_migration_no_future_scope');
+    assert.equal((await reviewLegacyMigrationScope(r,advanced,{currentWeekIndex:1})).reason,'LEGACY_CAPTURE_NOT_CURRENT');
+
     assert.deepEqual(input,before);
     const missing={...input,programs:[a,b]};
     assert.equal((await captureLegacyCycle(missing)).reason,'LEGACY_CYCLE_BLOCK_MISMATCH');

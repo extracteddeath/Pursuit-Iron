@@ -5,6 +5,8 @@ import {EXERCISES as CATALOG} from '../modules/next-engine/exercise-db.js';
 import {config,ids} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram} from './legacy-capture.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
+import {reviewLegacyStage,commitLegacyStage,discardLegacyStage} from './legacy-migration-staging.mjs';
+import {fingerprint} from './plan-operations.mjs';
 
 export async function ordinaryFixture(){
     const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed:7010,
@@ -46,4 +48,58 @@ test('exact legacy future baseline is reconstructed and independently audited wi
     assert.equal((await reviewLegacyMigrationCandidate(capture,changed,request)).reason,'LEGACY_PRESCRIPTIONS_NOT_READY');
     console.log('LEGACY_EXACT_BASELINE',JSON.stringify({sets:w.audit.workingSets,
         days:w.audit.days.map(d=>d.seconds),representationChanges:r.proposal.representationChanges.length}));
+});
+
+function storage(initial){
+    let current=structuredClone(initial),fault=null;
+    return {read:async()=>structuredClone(current),setFault:v=>{fault=v;},
+        mutate:fn=>{const next=structuredClone(current);fn(next);current=next;},
+        compareAndSwap:async(expected,next)=>{
+            const before=current,hash=await fingerprint(before);
+            if(current!==before||expected.revision!==before.revision||expected.fingerprint!==hash)return false;
+            if(fault==='before'){fault=null;throw Error('interrupted before write');}
+            current=structuredClone(next);
+            if(fault==='after'){fault=null;throw Error('lost write response');}
+            return true;
+        }};
+}
+test('audited migration candidate stages atomically, recovers lost responses and discards without rewriting legacy source',async()=>{
+    const {current,request}=await ordinaryFixture();
+    const initial={revision:0,plans:[],history:[{id:'unrelated'}],coachingReceipts:[],
+        activeWorkout:null,legacyMigrationSources:[{id:current.program.id,kind:'program',input:current}]};
+    const db=storage(initial),req={expectedWorkspaceRevision:0,sourceId:current.program.id,stageId:'stage-1',candidate:request};
+    const r=await reviewLegacyStage(initial,req);
+    assert.equal(r.status,'legacy_stage_review',JSON.stringify(r));
+    const approval={accepted:true,fingerprint:r.approvalFingerprint};
+    assert.equal((await commitLegacyStage(db,req,r,{...approval,accepted:false},'op')).reason,'EXACT_LEGACY_STAGE_APPROVAL_REQUIRED');
+    db.setFault('before');
+    assert.equal((await commitLegacyStage(db,req,r,approval,'op')).reason,'LEGACY_STAGE_PERSISTENCE_RESULT_UNKNOWN');
+    assert.deepEqual(await db.read(),initial);
+    db.setFault('after');
+    assert.equal((await commitLegacyStage(db,req,r,approval,'op')).reason,'LEGACY_STAGE_PERSISTENCE_RESULT_UNKNOWN');
+    const staged=await db.read();
+    assert.equal(staged.revision,1);assert.equal(staged.legacyMigrationStaging.length,1);
+    assert.equal(staged.legacyMigrationJournal.length,1);
+    assert.deepEqual(staged.plans,initial.plans);assert.deepEqual(staged.history,initial.history);
+    assert.deepEqual(staged.coachingReceipts,initial.coachingReceipts);
+    assert.deepEqual(staged.legacyMigrationSources,initial.legacyMigrationSources);
+    assert.equal((await commitLegacyStage(db,req,r,approval,'op')).status,'legacy_stage_already_applied');
+    assert.equal((await commitLegacyStage(db,req,r,approval,'op-other')).reason,'LEGACY_STAGE_REVIEW_STALE');
+    const stage=staged.legacyMigrationStaging[0],discard={accepted:true,stageId:stage.id,operationId:'discard',
+        expectedWorkspaceRevision:1,stageFingerprint:await fingerprint(stage)};
+    assert.equal((await discardLegacyStage(db,{...discard,stageFingerprint:'wrong'})).reason,'LEGACY_STAGE_DISCARD_STALE_OR_ACTIVE');
+    // New history must survive discard; it is never replaced by the
+    // original captured rollback source.
+    db.mutate(w=>{w.history.push({id:'new-history'});w.revision++;});
+    assert.equal((await discardLegacyStage(db,discard)).reason,'LEGACY_STAGE_DISCARD_STALE_OR_ACTIVE');
+    const done=await discardLegacyStage(db,{...discard,expectedWorkspaceRevision:2});
+    assert.equal(done.status,'legacy_stage_discarded',JSON.stringify(done));
+    assert.deepEqual(done.workspace.legacyMigrationStaging,[]);
+    assert.deepEqual(done.workspace.legacyMigrationSources,initial.legacyMigrationSources);
+    assert.deepEqual(done.workspace.history,[...initial.history,{id:'new-history'}]);
+    assert.equal((await discardLegacyStage(db,{...discard,expectedWorkspaceRevision:2})).status,'legacy_stage_already_applied');
+    const race=storage(initial);
+    const results=await Promise.all([commitLegacyStage(race,req,r,approval,'a'),commitLegacyStage(race,req,r,approval,'b')]);
+    assert.equal(results.filter(x=>x.status==='legacy_stage_committed').length,1);
+    assert.equal((await race.read()).legacyMigrationStaging.length,1);
 });

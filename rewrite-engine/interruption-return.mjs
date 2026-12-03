@@ -26,7 +26,9 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
     // their own stale history until each has a fresh actual exposure.
     const recentReturn=performed.filter(r=>r.interruptionReturn&&asOf-r.completedAt<=21*DAY)
         .sort((a,b)=>b.completedAt-a.completedAt)[0];
-    if(gap<21&&!recentReturn)return {status:'interruption_not_required'};
+    const recentPercentageReturn=(workspace.plans??[]).some(p=>(p.percentageRecalibrations??[]).some(r=>
+        r.interruption&&int(r.basis?.approvedAt,1,asOf)&&asOf-r.basis.approvedAt<=21*DAY));
+    if(gap<21&&!recentReturn&&!recentPercentageReturn)return {status:'interruption_not_required'};
     if(new Set(snapshots.map(s=>s.workoutId)).size!==snapshots.length||
         new Set(receipts.map(r=>r.receiptId)).size!==receipts.length)return fail('AMBIGUOUS_INTERRUPTION_HISTORY');
     const byId=new Map(snapshots.map(s=>[s.workoutId,s])),cache=new Map();
@@ -60,6 +62,15 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
         const r=matches[0],slotGap=Math.floor((asOf-r.completedAt)/DAY);
         if(gap<21&&slotGap<21)continue;
         if(slotGap>90)return fail('LONG_INTERRUPTION_REPLAN_REQUIRED',{slotId:e.slotId,days:slotGap});
+        if(p.percentageProtocol){
+            const approved=(plan.percentageRecalibrations??[]).find(a=>a.interruption&&
+                a.blockId===week.blockId&&a.slotId===e.slotId&&a.fromWeek===week.weekInBlock&&
+                a.receiptId===r.receiptId&&same(a.basis?.identity,identity)&&a.basis.unit===stock.unit&&
+                eq(a.interruption.inventory,b.inventory)&&int(a.basis.approvedAt,r.completedAt+1,asOf)&&
+                asOf-a.basis.approvedAt<=7*DAY);
+            if(!approved||!verify(r))return fail('PERCENTAGE_INTERRUPTION_RECALIBRATION_REQUIRED',e.slotId);
+            continue;
+        }
         const reduction=slotGap>=42?850:900;
         if(matches[1]?.completedAt===r.completedAt||!verify(r)||r.verified!==true||r.completed!==true||
             !int(r.completedAt,1,asOf)||r.shortened||r.temporarySession||r.timeLimitedSession||

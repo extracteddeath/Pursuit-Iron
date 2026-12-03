@@ -1,3 +1,4 @@
+import {deriveRecoveryConstruction} from './recovery-construction.mjs';
 import {reviewPercentageRecalibration} from './percentage-recalibration.mjs';
 import {reviewTrainingMax,validTrainingMaxRegistry} from './training-max.mjs';
 import {configurePeakEvent,validPeakEvent,reviewPeakEvent} from './peak-event.mjs';
@@ -195,6 +196,15 @@ export async function reviewPlanOperation(workspace,request){
             return await envelopeReview(workspace,request,source,{...structuredClone(source),
                 revision:source.revision+1,kind:'continuous',continuous:structuredClone(reviewed.configuration)},[]);
         }
+        let derivedRecovery=null;
+        if(request.recoveryConstraints!==undefined){
+            if(op!=='advance_continuous'||request.coachAction!=='review_recovery_week'||request.userDirectedChanges?.length||
+                request.targetPolicyVersion!==source.policyVersion||request.construction!==undefined)
+                return fail('INVALID_AUTOMATIC_RECOVERY_REQUEST');
+            derivedRecovery=deriveRecoveryConstruction({workspace,plan:source,asOf:request.asOf,constraints:request.recoveryConstraints});
+            if(derivedRecovery.status!=='recovery_construction_ready')return fail('AUTOMATIC_RECOVERY_UNRESOLVED',derivedRecovery);
+            request={...request,construction:derivedRecovery.construction};
+        }
         if(!request.construction||!['automatic','explicit'].includes(request.construction.kind))
             return fail('CONSTRUCTION_REQUIRED');
         if(op==='create_continuous'&&!validContinuous(request.configuration))return fail('CONTINUOUS_CONFIGURATION_REQUIRED');
@@ -287,6 +297,13 @@ export async function reviewPlanOperation(workspace,request){
             }
             const rolling=appendContinuousWeeks(source,appended);
             if(rolling.status!=='history_ready')return fail('CONTINUOUS_HISTORY_UNRESOLVED',rolling);
+            if(derivedRecovery){
+                transition.automaticRecovery=derivedRecovery.evidence;
+                transition.automaticRecoveryRequest={operation:op,expectedWorkspaceRevision:request.expectedWorkspaceRevision,
+                    sourcePlanId:source.id,expectedPlanRevision:source.revision,targetPolicyVersion:request.targetPolicyVersion,
+                    predecessorWeekId:request.predecessorWeekId,coachAction:request.coachAction,asOf:request.asOf,
+                    recoveryConstraints:structuredClone(request.recoveryConstraints)};
+            }
             transition.archive={archivedThisAppend:rolling.archivedThisAppend,totalWeeks:rolling.totalWeeks};
             const next={...structuredClone(source),
                 revision:source.revision+1,policyVersion:request.targetPolicyVersion,
@@ -398,6 +415,11 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(continuousUpdates.has(p.operation)){
                 if(!validContinuous(p.plan.continuous)||!validatePlanHistory(p.plan))return fail('INVALID_CONTINUOUS_HISTORY');
                 if(p.operation==='advance_continuous'){
+                    if(p.transition?.automaticRecoveryRequest){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition.automaticRecoveryRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('AUTOMATIC_RECOVERY_REVIEW_CHANGED');
+                    }
                     const old=planWeekHistory(current),next=planWeekHistory(p.plan);
                     if(!same(current.continuous,p.plan.continuous)||current.weeks.some(w=>w.status!=='completed')||
                         next.length<=old.length||next.slice(old.length).some(w=>w.status!=='planned'))return fail('INVALID_CONTINUOUS_APPEND');

@@ -1,3 +1,4 @@
+import {reviewWaveRenewal} from './wave-renewal.mjs';
 import {reviewTexasGroup,validTexasGroups,texasSlots} from './texas-progression.mjs';
 import {reviewRampVolumeProgression} from './ramp-volume-progression.mjs';
 import {reviewNsunsProgression} from './nsuns-progression.mjs';
@@ -103,7 +104,8 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         load=loadHundredths(reviewed.nextLoad);
         evidence={...reviewed,predecessorBlockId:predecessor,previousBasis:structuredClone(basis),workoutId:snap.workoutId};
     }else{
-        if(!['531','531beg'].includes(target[0].protocol.scheme))return fail('PROTOCOL_SPECIFIC_RENEWAL_REQUIRED');
+        const wave=['rippler','jt'].includes(target[0].protocol.scheme);
+        if(!wave&&!['531','531beg'].includes(target[0].protocol.scheme))return fail('PROTOCOL_SPECIFIC_RENEWAL_REQUIRED');
         if(!predecessor||request.predecessorBlockId!==predecessor)return fail('IMMEDIATE_PERCENTAGE_PREDECESSOR_REQUIRED');
         const old=rows(plan,predecessor,request.identity);
         if(!validBlock(old,predecessor)||old.some(x=>x.week.status!=='completed')||
@@ -113,7 +115,9 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         if(!Array.isArray(finished)||finished.length>20000||new Set(finished.map(w=>w.workoutId)).size!==finished.length)
             return fail('INVALID_TRAINING_MAX_HISTORY');
         const snapshots=new Map(finished.map(w=>[w.workoutId,w]));
-        const samples=[];let basis=null,previousTime=0;
+        if(wave&&(prior.at(-1)?.blockId!==predecessor||request.resetLoad!==undefined||old.length!==target.length||
+            ![3,4].includes(old.length)||(target[0].protocol.scheme==='rippler'&&old.length!==3)))return fail('COMPLETE_IMMEDIATE_WAVE_REQUIRED');
+        const samples=[],exposures=[];let basis=null,previousTime=0;
         for(const x of old){
             const entry=plan.calendar?.entries.find(e=>e.weekId===x.week.id&&e.dayId===x.session.dayId);
             const snap=snapshots.get(entry?.workoutId),replay=restoreWorkout(snap);
@@ -127,7 +131,9 @@ export function reviewTrainingMax({workspace,plan,request}={}){
             if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
                 (basis&&!eq(basis,issued.percentageBasis)))return fail('TRAINING_MAX_BASIS_CHANGED');
             basis=issued.percentageBasis;
+            if(wave&&!eq(issued.percentageInventory,request.inventory))return fail('WAVE_INVENTORY_CHANGED');
             const work=replay.state.rows.filter(r=>r.kind==='working'&&same(r.identity,request.identity));
+            if(wave){exposures.push({protocol:x.protocol,working:work,workoutId:snap.workoutId});continue;}
             if(work.length!==x.protocol.rows.length||work.some(r=>r.status!=='performed'||r.target.owner!=='prescription'||
                 r.actual.load!==r.issuedTarget.load||r.actual.reps<r.issuedTarget.reps||
                 !int(r.actual.rir,r.issuedTarget.rir,10)||r.actual.pain||r.actual.interrupted||
@@ -140,8 +146,16 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         }
         const previous=loadHundredths(basis?.load),registered=findTrainingMaxBasis(plan,predecessor,request.identity);
         if(!previous||basis.unit!==request.unit||request.revision===basis.revision||
-            (registered&&!eq(registered,basis))||request.asOf-previousTime>42*86400000)
+            (wave&&!registered)||(registered&&!eq(registered,basis))||request.asOf-previousTime>42*86400000)
             return fail('STALE_OR_INCOMPATIBLE_TRAINING_MAX');
+        if(wave){
+            const reviewed=reviewWaveRenewal({exposures,nextProtocols:target.map(x=>x.protocol),basis,
+                inventory:request.inventory,increment:request.increment});
+            if(reviewed.status!=='wave_renewal_review')return fail('WAVE_RENEWAL_UNRESOLVED',reviewed);
+            load=loadHundredths(reviewed.nextLoad);
+            evidence={...reviewed,predecessorBlockId:predecessor,previousBasis:structuredClone(basis),
+                workoutIds:exposures.map(x=>x.workoutId)};
+        }else{
         const step=loadHundredths(request.increment);
         // Athlete chooses a small nominal step; never use stock rounding
         // to enlarge the training max. At least two productive estimates
@@ -154,6 +168,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         evidence={reason:load>previous?'TRAINING_MAX_EARNED_INCREMENT':'TRAINING_MAX_HOLD_CAPACITY',
             predecessorBlockId:predecessor,previousBasis:structuredClone(basis),samples,
             supportedTrainingMax:cap/100,requestedIncrement:step/100};
+        }
     }
     const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:target[0].protocol.basisKind,
         identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit};

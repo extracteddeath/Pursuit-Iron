@@ -15,6 +15,34 @@ const phaseIds=new Set(['foundation','hypertrophy_accumulation','mixed_accumulat
 const fail=(reason,detail,completed=[])=>({status:'cycle_unresolved',reason,detail,
     proposal:null,evidence:{completedWeeks:completed.length,completed}});
 const ratio=v=>integer(v,0,1000);
+// A familiar-only taper candidate is an optional alternative, not a new
+// eligibility constraint. Keep the baseline if the bounded search cannot
+// satisfy the same weekly set count, focus dose, target quality or time.
+export function chooseFamiliarPeak(contract,baseline,prior,focusIds){
+    if(baseline.status!=='constructed_for_review'||!prior.size)return baseline;
+    const familiar=new Set([...prior.values()].map(v=>v.exerciseId));
+    const byId=new Map(contract.options.map(o=>[o.id,o]));
+    const unfamiliar=result=>result.proposal.rows.filter(r=>!familiar.has(byId.get(r.optionId).exerciseId)&&!byId.get(r.optionId).requiredSets).length;
+    const originalNovel=unfamiliar(baseline);
+    if(!originalNovel)return baseline;
+    const candidate=constructWeek({...contract,options:contract.options.filter(o=>o.requiredSets||o.balanceProtected||familiar.has(o.exerciseId))});
+    const record=(result,reason,selected=false)=>({...result,evidence:{...result.evidence,
+        familiarPeak:{reason,selected,baselineNovel:originalNovel,selectedNovel:unfamiliar(result)}}});
+    if(candidate.status!=='constructed_for_review')return record(baseline,candidate.reason);
+    const a=baseline.proposal.audit,b=candidate.proposal.audit;
+    const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
+    const deficit=audit=>audit.ledgers.reduce((n,t)=>n+Math.max(0,t.preferred-t.actual)*(contract.targets.find(x=>x.id===t.id)?.weight??1),0);
+    if(a.workingSets!==b.workingSets)return record(baseline,'WORKING_SET_COUNT_CHANGED');
+    if(a.ledgers.some(t=>focusIds.has(t.id)&&actual.get(t.id)<t.actual))return record(baseline,'FOCUS_DOSE_REDUCED');
+    if(deficit(b)>deficit(a))return record(baseline,'PREFERRED_DOSE_REDUCED');
+    if(b.days.reduce((n,d)=>n+d.seconds,0)>a.days.reduce((n,d)=>n+d.seconds,0))return record(baseline,'TOTAL_TIME_INCREASED');
+    // Preserve the verified daily clock balance as well as total duration.
+    const spread=audit=>Math.max(...audit.days.map(d=>d.seconds))-Math.min(...audit.days.map(d=>d.seconds));
+    if(spread(b)>spread(a))return record(baseline,'DAY_BALANCE_REGRESSED');
+    if(unfamiliar(candidate)>=originalNovel)return record(baseline,'NO_NOVELTY_IMPROVEMENT');
+    return record(candidate,'FAMILIAR_ALTERNATIVE_SELECTED',true);
+}
+
 export function constructCycle(input){
     if(!input||!Array.isArray(input.blocks)||!integer(input.blocks.length,1,8)||
         !Array.isArray(input.catalog)||!Array.isArray(input.equipment)||
@@ -145,7 +173,9 @@ export function constructCycle(input){
             }
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true};
-            const result=constructWeek(contract);
+            const baseline=constructWeek(contract);
+            const result=block.phase==='peak'&&policy.preferRosterContinuity===true&&!source?
+                chooseFamiliarPeak(contract,baseline,prior,new Set(requirements.map(t=>t.id))):baseline;
             if(result.status!=='constructed_for_review')
                 return fail('WEEK_CONSTRUCTION_REFUSED',{...where,result},completed);
             const sets=result.proposal.audit.workingSets;

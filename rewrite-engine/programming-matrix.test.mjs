@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
+import {chooseFamiliarPeak} from './construct-cycle.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {performance} from 'node:perf_hooks';
@@ -140,7 +141,7 @@ for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minu
     const weeks=r.proposal?.weeks??[];
     console.log('LONG_FOCUSED_MATRIX',JSON.stringify({minutes,status:r.status,reason:r.reason,
         detail:r.status==='cycle_constructed_for_review'?undefined:r.detail,elapsedMs:Math.round(elapsedMs),
-        weeks:weeks.map(w=>({phase:w.phase,sets:w.audit.workingSets,
+        weeks:weeks.map(w=>({phase:w.phase,sets:w.audit.workingSets,familiarPeak:w.evidence?.familiarPeak,
             focus:Object.fromEntries(['chest','triceps','biceps','traps','forearms'].map(m=>[m,count(w,m)])),
             days:w.sessions.map(s=>({id:s.dayId,sets:s.exercises.reduce((n,e)=>n+e.sets,0),
                 seconds:w.audit.days.find(d=>d.dayId===s.dayId).seconds,
@@ -264,4 +265,30 @@ test('soft roster continuity prefers comparable established work but never sacri
     const hard=structuredClone(raw);hard.preferRosterContinuity=true;hard.targets[0].min=4000;
     hard.options[1].credits['direct.chest']=500;
     assert.deepEqual(constructWeek(hard).proposal.rows,[{optionId:'new',sets:4}]);
+});
+
+test('familiar peak alternative preserves dose, hard claims and time or retains baseline',()=>{
+    const raw={days:[{id:'a',maximumSeconds:1000,overheadSeconds:0,maxVisits:2,maxBarbellVisits:0}],
+        targets:[{id:'direct.chest',min:4000,preferred:4000,max:4000,weight:1}],
+        options:[
+            {id:'a:new',exerciseId:'new',dayId:'a',barbell:false,minimumVisitSets:2,maximumSets:4,requiredSets:0,
+                setupSeconds:0,activeSeconds:30,restSeconds:0,preference:200,credits:{'direct.chest':1000}},
+            {id:'a:old',exerciseId:'old',dayId:'a',barbell:false,minimumVisitSets:2,maximumSets:4,requiredSets:0,
+                setupSeconds:0,activeSeconds:30,restSeconds:0,preference:100,credits:{'direct.chest':1000}}
+        ]};
+    const prior=new Map([['a:old',{exerciseId:'old'}]]),focus=new Set(['direct.chest']);
+    const base=constructWeek(raw);
+    assert.deepEqual(base.proposal.rows,[{optionId:'a:new',sets:4}]);
+    const preferred=chooseFamiliarPeak(raw,base,prior,focus);
+    assert.deepEqual(preferred.proposal.rows,[{optionId:'a:old',sets:4}]);
+    assert.deepEqual(preferred.proposal.audit,base.proposal.audit);
+    assert.equal(preferred.evidence.familiarPeak.selected,true);
+    const unavailable=structuredClone(raw);unavailable.options[1].maximumSets=2;
+    const fallback=chooseFamiliarPeak(unavailable,constructWeek(unavailable),prior,focus);
+    assert.equal(fallback.evidence.familiarPeak.selected,false);
+    assert.deepEqual(fallback.proposal.rows,base.proposal.rows);
+    const slower=structuredClone(raw);slower.options[1].activeSeconds=40;
+    const timed=chooseFamiliarPeak(slower,constructWeek(slower),prior,focus);
+    assert.equal(timed.evidence.familiarPeak.reason,'TOTAL_TIME_INCREASED');
+    assert.deepEqual(timed.proposal.rows,base.proposal.rows);
 });

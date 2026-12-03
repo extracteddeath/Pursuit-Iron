@@ -1,3 +1,4 @@
+import {allocateAutomaticExposures} from './automatic-exposures.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
@@ -204,6 +205,12 @@ export function automaticVisits(input,phase){
     if(selectionFailure)return fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure);
     const visits=[...exact.values(),...optional].sort((a,b)=>order(a.id,b.id));
     if(visits.length>600)return fail('CANDIDATE_CAP_EXCEEDED',visits.length);
+    if(input.strengthExposureMode==='auto'){
+        const allocated=allocateAutomaticExposures({visits,catalog,days,phase,experience:input.athlete.experience,
+            strengthStyle:input.strengthStyle});
+        if(allocated.status!=='exposures_ready')return fail('EXPOSURE_ALLOCATION_UNRESOLVED',allocated);
+        return {status:'visits_ready',visits:allocated.visits,exposureAssignments:allocated.assignments};
+    }
     return {status:'visits_ready',visits};
 }
 
@@ -215,13 +222,16 @@ export function compileAutomaticIntent(input){
         !splitMatches(input.split,input.days.map(d=>d.intent))||
         !Array.isArray(input.phases)||!int(input.phases.length,1,8))
         return fail('INVALID_OR_UNSUPPORTED_SPLIT');
-    const phases=[];
+    if(input.strengthExposureMode!==undefined&&!['auto','manual'].includes(input.strengthExposureMode))
+        return fail('INVALID_STRENGTH_EXPOSURE_MODE');
+    const phases=[],exposureAssignments=[];
     for(const p of input.phases){
         if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
             (p.maximumAccessorySets!==undefined&&!int(p.maximumAccessorySets,2,8)))
             return fail('INVALID_PHASE_INTENT',p?.id);
         const options=automaticVisits(input,p);
         if(options.status!=='visits_ready')return options;
+        if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
         const phaseCurve=p.weeks===1?curve(base.entryPermille):base;
         const recovery=p.phase==='recovery'||p.phase==='peak';
@@ -240,11 +250,13 @@ export function compileAutomaticIntent(input){
             }:p.automaticTechniques});
     }
     return {status:'automatic_intent_compiled',assumptions:athlete.assumptions,
+        ...(input.strengthExposureMode==='auto'?{exposureAssignments}:{}),
         contract:{...input,policyVersion:'explicit-phase-curves-v1',
             athleteDoseBounds:athlete.bounds,phases}};
 }
 export function planAutomaticCycle(input){
     const compiled=compileAutomaticIntent(input);
     if(compiled.status!=='automatic_intent_compiled')return compiled;
-    return {...planCycle(compiled.contract),assumptions:compiled.assumptions};
+    return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
+        ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
 }

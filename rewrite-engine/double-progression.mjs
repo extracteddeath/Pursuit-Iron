@@ -1,3 +1,4 @@
+import {validRepFlex,bridgeLoad,acceptedBelowRange,rebuildBridge} from './rep-flex.mjs';
 import {reviewPhaseLoadContinuity} from './phase-load-continuity.mjs';
 import {availableIncrease,availableDecrease,nonComparable} from './load-transition.mjs';
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
@@ -26,6 +27,7 @@ export function reviewDynamicProgression(request){
 }
 export function reviewProgression(request,requiredMethod=request?.prescription?.method){
     const p=request?.prescription;
+    if(!validRepFlex(p))return refused('INVALID_REP_FLEX_POLICY');
     if(!validIdentity(request?.identity)||!p||!int(p.sets,1,20)||
         !Array.isArray(p.reps)||p.reps.length!==2||!int(p.reps[0],1,100)||
         !int(p.reps[1],p.reps[0],100)||!int(p.rir,0,10)||
@@ -44,6 +46,8 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     const inventory=resolveLoadInventory(request.inventory);
     if(inventory.status!=='inventory_ready')return refused(inventory.reason);
     const [minReps,maxReps]=p.reps;
+    const flexPolicy={...p,phase:request.progressionContext?.phase??p.phase,
+        ...(bodyweight||p.advancedTechnique||p.percentageProtocol?{repFlex:undefined}:{})};
     const rows=(loads,reps)=>loads.map((load,i)=>({
         position:i+1,load:load/100,unit:inventory.unit,reps:reps[i],rir:p.rir
     }));
@@ -115,17 +119,35 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         const next=step.load;blockedIncrease=step.reason;
         if(next!==null)return review(p.method==='linear'?'LINEAR_COMPLETE_EXPOSURE':'ALL_SETS_EARNED_NEXT_INCREMENT',
             rows(Array(p.sets).fill(next),Array(p.sets).fill(minReps)),h.receiptId);
+        const bridge=allComplete?bridgeLoad({p:flexPolicy,loads:inventory.loads,baseline,observed:performed,blockedReason:step.reason}):null;
+        if(bridge)return {...review('REP_RANGE_BRIDGE',rows(Array(p.sets).fill(bridge.load),Array(p.sets).fill(bridge.reps))
+            .map(r=>({...r,repBridge:structuredClone(bridge)})),h.receiptId),evidence:{bridge}};
     }
     // A reduction requires explicit difficult below-range performance,
     // not merely an incomplete session or absent RIR. One available
     // step down at most; do not jump to theoretical loads or max reps.
-    const hardMisses=performed.filter(r=>r.reps<minReps&&r.rir!==null&&r.rir<=p.rir);
+    const hardMisses=performed.filter(r=>r.reps<minReps&&r.rir!==null&&r.rir<=p.rir&&!acceptedBelowRange(r,flexPolicy));
     if(hardMisses.length>=Math.ceil(p.sets/2)){
         if(bodyweight)return refused('BODYWEIGHT_REGRESSION_REVIEW_REQUIRED',h.receiptId);
         const step=availableDecrease(inventory.loads,baseline),lower=step.load;
         if(lower!==null)return review('REPEATED_VERIFIED_HARD_MISS',
             rows(Array(p.sets).fill(lower),Array(p.sets).fill(minReps)),h.receiptId);
         return refused(step.reason,h.receiptId);
+    }
+    if(allComplete&&performed.some(r=>acceptedBelowRange(r,flexPolicy))&&performed.every(r=>
+        r.rir!==null&&r.rir>=p.rir&&(r.reps>=minReps||acceptedBelowRange(r,flexPolicy)))){
+        const rebuilt=Array.from({length:p.sets},(_,i)=>{
+            const observed=positions.get(i+1),b=rebuildBridge(observed,flexPolicy);
+            const reps=b?.reps??clamp(observed.reps,minReps,maxReps);
+            return {position:i+1,load:baseline/100,unit:inventory.unit,reps,rir:p.rir,
+                ...(b?.bridge?{repBridge:b.bridge}:{})};
+        });
+        if(p.method==='ladder'){
+            const weakest=rebuilt.reduce((a,b)=>a.reps<=b.reps?a:b);
+            return review('REP_RANGE_BRIDGE_REBUILD',rebuilt.map(r=>({
+                ...r,reps:weakest.reps,...(weakest.repBridge?{repBridge:structuredClone(weakest.repBridge)}:{})})),h.receiptId);
+        }
+        return review('REP_RANGE_BRIDGE_REBUILD',rebuilt,h.receiptId);
     }
     if(p.method==='ladder'){
         // A ladder advances a common rung only when every required row
@@ -154,6 +176,8 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
 // count is a new prescription; it cannot earn a load increase in this review.
 function reviewPositional(request,h,positions,inventory){
     const p=request.prescription,[minReps,maxReps]=p.reps;
+    const flexPolicy={...p,phase:request.progressionContext?.phase??p.phase,
+        ...(p.advancedTechnique||p.percentageProtocol?{repFlex:undefined}:{})};
     const explicit=request.positionBaselines??[];
     if(!Array.isArray(explicit)||explicit.length>p.sets)
         return refused('INVALID_POSITION_BASELINES');
@@ -179,20 +203,26 @@ function reviewPositional(request,h,positions,inventory){
         const baseline=loadHundredths(observed.load);
         if(!inventory.loads.includes(baseline))return refused('VERIFIED_LOAD_NOT_AVAILABLE',
             {position:i,receiptId:h.receiptId});
-        let load=baseline,reps=clamp(observed.reps,minReps,maxReps),reason='HOLD_VERIFIED_POSITION';
+        let load=baseline,reps=clamp(observed.reps,minReps,maxReps),reason='HOLD_VERIFIED_POSITION',repBridge=null;
         if(sameSetCount&&observed.reps>=maxReps&&observed.rir!==null&&observed.rir>=p.rir){
             const step=availableIncrease(inventory.loads,baseline,[observed],minReps,p.rir),next=step.load;
             if(next!==null){
                 load=next;reps=minReps;reason='POSITION_EARNED_INCREMENT';
-            }else reason=step.reason;
-        }else if(observed.reps<minReps&&observed.rir!==null&&observed.rir<=p.rir){
+            }else{
+                const b=bridgeLoad({p:flexPolicy,loads:inventory.loads,baseline,observed:[observed],blockedReason:step.reason});
+                if(b){load=b.load;reps=b.reps;repBridge=b;reason='REP_RANGE_BRIDGE';}
+                else reason=step.reason;
+            }
+        }else if(sameSetCount&&acceptedBelowRange(observed,flexPolicy)){
+            const b=rebuildBridge(observed,flexPolicy);reps=b.reps;repBridge=b.bridge;reason='REP_RANGE_BRIDGE_REBUILD';
+        }else if(observed.reps<minReps&&observed.rir!==null&&observed.rir<=p.rir&&!acceptedBelowRange(observed,flexPolicy)){
             const step=availableDecrease(inventory.loads,baseline),next=step.load;
             if(next===null)return refused(step.reason,{position:i,receiptId:h.receiptId});
             load=next;reps=minReps;reason='VERIFIED_POSITION_HARD_MISS';
         }else if(observed.rir!==null&&observed.rir>p.rir&&observed.reps>=minReps){
             reps=clamp(observed.reps+1,minReps,maxReps);reason='POSITION_EARNED_REP';
         }
-        targets.push({position:i,load:load/100,unit:inventory.unit,reps,rir:p.rir});
+        targets.push({position:i,load:load/100,unit:inventory.unit,reps,rir:p.rir,...(repBridge?{repBridge}:{})});
         evidence.push({position:i,reason,observedLoad:observed.load,observedReps:observed.reps,
             observedRir:observed.rir});
     }

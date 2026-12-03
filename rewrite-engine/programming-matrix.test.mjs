@@ -147,6 +147,33 @@ for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minu
                 movements:[...new Set(s.exercises.map(e=>catalog.get(e.exerciseId).movementFamily))].sort()}))}))}));
     assert.equal(r.status,'cycle_constructed_for_review',JSON.stringify(r.detail));
     assert.equal(weeks.length,18);
+    // Recompute exercise and slot continuity from prescriptions, not from
+    // cached roster change counters. Movement substitutions are distinguished
+    // from relocations of the same exercise to another training day.
+    const roster=weeks.map(w=>w.sessions.flatMap(d=>d.exercises.map(e=>({dayId:d.dayId,slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets}))));
+    const transitions=roster.slice(1).map((rows,i)=>{
+        const prior=roster[i],old=new Set(prior.map(e=>e.slotId)),next=new Set(rows.map(e=>e.slotId));
+        const oldExercises=new Set(prior.map(e=>e.exerciseId)),nextExercises=new Set(rows.map(e=>e.exerciseId));
+        const retained=rows.filter(e=>old.has(e.slotId));
+        const added=rows.filter(e=>!old.has(e.slotId)),removed=prior.filter(e=>!next.has(e.slotId));
+        assert.equal(next.size,rows.length,'duplicate slot identity');
+        for(const row of retained){
+            const previous=prior.find(e=>e.slotId===row.slotId);
+            assert.equal(row.exerciseId,previous.exerciseId,'retained slot changed exercise');
+            assert.equal(row.dayId,previous.dayId,'retained slot changed day');
+        }
+        const actual=weeks[i+1].rosterChanges;
+        assert.deepEqual([...actual.retained].sort(),retained.map(e=>e.slotId).sort());
+        assert.deepEqual([...actual.added].sort(),added.map(e=>e.slotId).sort());
+        assert.deepEqual([...actual.removed].sort(),removed.map(e=>e.slotId).sort());
+        return {week:i+2,samePhase:weeks[i].blockId===weeks[i+1].blockId,oldSlots:prior.length,nextSlots:rows.length,
+            retained:retained.length,added:added.length,removed:removed.length,
+            newExerciseIds:[...nextExercises].filter(e=>!oldExercises.has(e)).sort(),
+            removedExerciseIds:[...oldExercises].filter(e=>!nextExercises.has(e)).sort(),
+            addedSlots:added.map(e=>e.slotId),removedSlots:removed.map(e=>e.slotId)};
+    });
+    console.log('LONG_FOCUSED_ROSTER',JSON.stringify({minutes,transitions}));
+
     assert.deepEqual(weeks.map(w=>w.phase),raw.phases.flatMap(p=>Array(p.weeks).fill(p.phase)));
     for(const w of weeks){
         assert.equal(w.audit.status,'pass');
@@ -214,7 +241,10 @@ test('workload transfer refuses explicit slot protection and different equipment
         const protectedRaw=structuredClone(raw);mutate(protectedRaw);
         const result=constructWeek(protectedRaw);
         assert.equal(result.status,'constructed_for_review');
-        assert.deepEqual(result.proposal.rows,[{optionId:'apress',sets:6}]);
+        const unbalanced=constructWeek({...protectedRaw,days:protectedRaw.days.map(d=>({...d,balanceWorkload:false}))});
+        assert.equal(unbalanced.status,'constructed_for_review');
+        assert.deepEqual(result.proposal,unbalanced.proposal);
+        assert.notDeepEqual(result.proposal.rows,balanced.proposal.rows);
         assert.equal(result.evidence.workloadBalance,undefined);
     }
 });

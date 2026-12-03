@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {reviewPercentageRecalibration} from './percentage-recalibration.mjs';
-import {validTrainingMaxRegistry} from './training-max.mjs';
+import {validTrainingMaxRegistry,reviewTrainingMax} from './training-max.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
 const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
 const basis={approved:true,planId:'p',blockId:'s',kind:'training_max',identity,revision:'tm1',approvedAt:1,load:250,unit:'lb'};
-const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22'];
+const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22','2026-12-29'];
 function setup(){
     const p={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},trainingMaxBases:[basis],
         weeks:[1,2,3,4].map(week=>({id:'p:week:'+week,absoluteWeek:week,weekInBlock:week,blockId:'s',
@@ -85,4 +85,61 @@ test('recalibration refuses clean success, adverse work, missing replay, edited 
     const corrupt=structuredClone(a.workspace.plans[0]);corrupt.percentageRecalibrations[0].basis.load=300;
     assert.equal(validTrainingMaxRegistry(corrupt),false);
     assert.equal(review(a.workspace).reason,'INDIVIDUAL_REGISTERED_BASIS_REQUIRED');
+});
+
+function recoveryPlan(scheme){
+    const w=setup(),p=w.plans[0];
+    const count=scheme==='531'?4:1;
+    p.weeks=Array.from({length:count*2},(_,i)=>{
+        const week=i%count+1,blockId=i<count?'s':'next',x=structuredClone(p.weeks[0]);
+        x.id='p:week:'+(i+1);x.absoluteWeek=i+1;x.weekInBlock=week;x.blockId=blockId;
+        const e=x.sessions[0].exercises[0],protocol=compilePercentagePrescription({scheme,blockId,week,weeks:count,phase:'strength_accumulation'});
+        e.sets=protocol.rows.length;e.prescription.percentageProtocol=protocol;
+        return x;
+    });
+    p.trainingMaxBases=[{...basis,kind:scheme==='531'?'training_max':'working_weight'}];
+    p.calendar=initializeCalendar(p).calendar;return w;
+}
+const recoverOp=(w,load,i)=>({operation:'configure_training_max',sourcePlanId:'p',targetPolicyVersion:'v1',
+    expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
+    trainingMax:{action:'recover',identity,blockId:'next',predecessorBlockId:'s',revision:'recovery-next',unit:'lb',
+        load,inventory,asOf:Date.parse(dates[i]+'T12:00Z')}});
+async function recover(w,load,i){
+    const r=await reviewPlanOperation(w,recoverOp(w,load,i));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));return a.workspace;
+}
+test('recalibrated completed block can carry its reduced reference into next block without earning an automatic increase',async()=>{
+    let w=recoveryPlan('531');
+    w=finish(issue(w,0).workspace,0,'miss');
+    const r=await reviewPlanOperation(w,op(w));
+    const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));w=a.workspace;
+    for(let i=1;i<4;i++){const s=issue(w,i);assert.equal(s.status,'training_ready',JSON.stringify(s));w=finish(s.workspace,i,'normal');}
+    const req=recoverOp(w,225,4).trainingMax;
+    assert.equal(reviewTrainingMax({workspace:w,plan:w.plans[0],request:req}).reason,'RECOVERY_BOUNDED_BASIS_REQUIRED');
+    const next=await recover(w,220,4);
+    assert.deepEqual(next.coachingReceipts,w.coachingReceipts);
+    assert.deepEqual(next.plans[0].weeks,w.plans[0].weeks);
+    const issued=issue(next,4);assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    assert.deepEqual(issued.workspace.activeWorkout.rows.map(z=>z.target.load),[140,165,185]);
+    console.log('RECOVERY_CARRY_JOURNEY',JSON.stringify({initial:250,recalibrated:220,next:220,loads:[140,165,185]}));
+});
+test('failed final exposure can bind reduced next block only with exact history and supported opening loads',async()=>{
+    let w=recoveryPlan('madcow');
+    const s=issue(w,0);assert.equal(s.status,'training_ready',JSON.stringify(s));
+    w=finish(s.workspace,0,'miss');
+    const req=recoverOp(w,225,1).trainingMax;
+    const recovered=reviewTrainingMax({workspace:w,plan:w.plans[0],request:req});
+    assert.equal(recovered.status,'training_max_review',JSON.stringify(recovered));
+    assert.equal(reviewTrainingMax({workspace:w,plan:w.plans[0],request:{...req,load:250}}).reason,'RECOVERY_BOUNDED_BASIS_REQUIRED');
+    assert.equal(reviewTrainingMax({workspace:{...w,finishedWorkouts:[]},plan:w.plans[0],request:req}).reason,'RECOVERY_EXACT_REPLAY_REQUIRED');
+    const next=await recover(w,225,1);
+    const issued=issue(next,1);assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    assert.deepEqual(issued.workspace.activeWorkout.rows.map(z=>z.target.load),[110,140,165,195,225]);
+    assert.deepEqual(next.coachingReceipts,w.coachingReceipts);
+    const clean=finish(s.workspace,0,'normal');
+    assert.equal(reviewTrainingMax({workspace:clean,plan:clean.plans[0],request:req}).reason,'RECOVERY_FAILURE_OR_RECALIBRATION_REQUIRED');
+    console.log('RECOVERY_FINAL_MISS_JOURNEY',JSON.stringify({initial:250,next:225,loads:[110,140,165,195,225]}));
 });

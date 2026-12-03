@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {performance} from 'node:perf_hooks';
 
@@ -60,4 +61,51 @@ for(const c of profiles)test('automatic programming matrix: '+c.id,()=>{
     const repeat=planAutomaticCycle(raw);
     assert.equal(repeat.status,r.status);
     assert.deepEqual(repeat.proposal.weeks,r.proposal.weeks);
+});
+
+const compactProfiles=[
+    {id:'full3-60-novice',split:'full_body',intents:['full','full','full'],experience:'novice',volume:'minimalist',minutes:60,phases:['foundation','hypertrophy_accumulation']},
+    {id:'ul4-60-balanced',split:'upper_lower',intents:['upper','lower','upper','lower'],experience:'intermediate',volume:'balanced',minutes:60,phases:['hypertrophy_accumulation','strength_accumulation']},
+    {id:'ppl6-40-minimalist',split:'ppl',intents:['push','pull','legs','push','pull','legs'],experience:'intermediate',volume:'minimalist',minutes:40,phases:['hypertrophy_accumulation']},
+    {id:'full3-60-db',split:'full_body',intents:['full','full','full'],experience:'novice',volume:'minimalist',minutes:60,phases:['foundation','hypertrophy_accumulation'],stock:['dumbbell','bench','inclinebench']},
+    {id:'ul4-60-machine',split:'upper_lower',intents:['upper','lower','upper','lower'],experience:'intermediate',volume:'minimalist',minutes:60,phases:['hypertrophy_accumulation'],stock:['machine','cable','leg_press']},
+];
+function constrainedInput(c){
+    const raw=input(c);
+    if(c.stock){
+        raw.equipment=c.stock;
+        raw.days.forEach(d=>d.maxBarbellVisits=0);
+        // No authored barbell claim in these equipment-limited cases.
+        for(const phase of raw.phases)phase.anchors=[];
+    }
+    return raw;
+}
+for(const c of compactProfiles)test('constrained automatic programming: '+c.id,()=>{
+    const raw=constrainedInput(c),start=performance.now(),r=planAutomaticCycle(raw);
+    console.log('CONSTRAINED_MATRIX',JSON.stringify({id:c.id,status:r.status,reason:r.reason,
+        detail:r.status==='cycle_constructed_for_review'?undefined:r.detail,ms:Math.round(performance.now()-start),
+        weeks:r.proposal?.weeks.map(w=>({sets:w.audit.workingSets,days:w.audit.days.map(d=>d.seconds)}))}));
+    assert.equal(r.status,'cycle_constructed_for_review',JSON.stringify(r.detail));
+    assert.equal(r.proposal.weeks.length,raw.phases.reduce((n,p)=>n+p.weeks,0));
+    for(const w of r.proposal.weeks){
+        assert.equal(w.audit.status,'pass');
+        assert.equal(w.prescriptionStatus,'prescribed_for_review');
+        assert.deepEqual(w.sessions.map(d=>d.dayId),raw.days.map(d=>d.id));
+        for(const day of w.sessions){
+            assert.ok(day.exercises.length>0);
+            assert.ok(day.exercises.every(e=>e.sets>=2&&catalogExerciseEligible(catalog.get(e.exerciseId),
+                new Set(raw.equipment),false,new Set(raw.excludedExerciseIds))));
+        }
+        assert.ok(w.audit.days.every(d=>d.seconds<=c.minutes*60&&d.barbellVisits<=(c.stock?0:2)));
+        assert.ok(w.audit.ledgers.every(t=>t.actual>=t.min&&t.actual<=t.max));
+    }
+    assert.deepEqual(planAutomaticCycle(raw).proposal.weeks,r.proposal.weeks);
+});
+test('infeasible 20-minute high-volume lift claims and unavailable named lifts fail explicitly without partial plan',()=>{
+    const raw=input({...profiles[4],minutes:20});
+    const r=planAutomaticCycle(raw);
+    assert.notEqual(r.status,'cycle_constructed_for_review');assert.equal(r.proposal,null);
+    const restricted={...input(profiles[0]),equipment:['dumbbell','bench']};
+    const unavailable=planAutomaticCycle(restricted);
+    assert.equal(unavailable.reason,'REQUIRED_LIFT_UNAVAILABLE');assert.equal(unavailable.proposal,null);
 });

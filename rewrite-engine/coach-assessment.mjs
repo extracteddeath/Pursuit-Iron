@@ -95,3 +95,35 @@ export function assessContinuousCoaching({plan,receipts,asOf}={}){
     return result(plan,'maintain','NO_BROAD_RECOVERY_SIGNAL',evidence,
         [{kind:'continue_current_structure',authority:'coach',reason:'NO_BROAD_RECOVERY_SIGNAL'}]);
 }
+
+// A successful recovery exposure supports REVIEW of return to the last
+// productive prescription. It is not proof of physiological recovery.
+// Never recycle pre-deload misses as a new recovery recommendation.
+export function reviewRecoveryExit({plan,receipts,asOf}={}){
+    if(!validContinuous(plan?.continuous)||!key(plan.id)||!int(plan.revision,1,Number.MAX_SAFE_INTEGER)||
+        !Array.isArray(plan.weeks)||!Array.isArray(receipts)||receipts.length>20000||
+        !int(asOf,1,Number.MAX_SAFE_INTEGER))return fail('INVALID_RECOVERY_EXIT_INPUT');
+    const exit=plan.weeks.at(-1),baseline=plan.weeks.at(-2);
+    if(exit?.phase!=='recovery'||exit.status!=='completed'||!baseline||
+        baseline.phase==='recovery'||baseline.status!=='completed')
+        return result(plan,'collecting_evidence','COMPLETED_SINGLE_RECOVERY_BOUNDARY_REQUIRED',[]);
+    const prior=receipts.filter(r=>r?.planId===plan.id&&r.weekId===baseline.id);
+    const recovery=receipts.filter(r=>r?.planId===plan.id&&r.weekId===exit.id);
+    const all=[...prior,...recovery];
+    if(all.some(r=>!int(r.completedAt,1,asOf))||new Set(all.map(r=>r.receiptId)).size!==all.length)
+        return fail('AMBIGUOUS_OR_FUTURE_RECEIPT');
+    const before=inspectWeek(plan,baseline,prior),after=inspectWeek(plan,exit,recovery);
+    if(!before||!after)return result(plan,'collecting_evidence','COMPLETE_RECOVERY_AND_BASELINE_RECEIPTS_REQUIRED',[]);
+    if(Math.max(...prior.map(r=>r.completedAt))>=Math.min(...recovery.map(r=>r.completedAt)))
+        return fail('RECOVERY_RECEIPT_CHRONOLOGY_CONFLICT');
+    if(after.pain>0)return result(plan,'athlete_review','PAIN_REPORTED',[after],
+        [{kind:'review_discomfort',authority:'athlete',reason:'PAIN_REPORTED'}]);
+    if(after.interrupted>0||after.performed*100<after.planned*80||
+        after.comparable*100<after.performed*80||after.hardMisses>0)
+        return result(plan,'athlete_review','RECOVERY_EXIT_EVIDENCE_INSUFFICIENT',[after],
+            [{kind:'review_training',authority:'athlete',reason:'RECOVERY_EXIT_EVIDENCE_INSUFFICIENT'}]);
+    const permitted=plan.continuous.permissions.volume&&plan.continuous.permissions.phase;
+    return result(plan,'return_review','COMPLETED_RECOVERY_WITHOUT_HARD_MISSES',[after],
+        [{kind:'review_productive_restoration',authority:permitted?'coach':'athlete',
+            reason:'RESTORE_LAST_PRODUCTIVE_BASELINE',baselineWeekId:baseline.id}]);
+}

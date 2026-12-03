@@ -98,7 +98,7 @@ function autoTopBackoff(scheme,stock,latest){
     const same=JSON.stringify(scheme.rows)===JSON.stringify(prior.rows);
     if(scheme.curve&&(!prior.curve||scheme.curve.blockId!==prior.curve.blockId||
         scheme.curve.weeks!==prior.curve.weeks||scheme.curve.week!==prior.curve.week+1||
-        scheme.curve.stage==='taper'||!same))
+        scheme.curve.stage==='taper'||!same||observed.some((r,i)=>r.rir<scheme.rows[i].rir)))
         return fail('CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');
     const allReady=observed.every((r,i)=>r.reps>=scheme.rows[i].reps[0]&&r.rir>=scheme.rows[i].rir);
     const topEarned=observed[0].reps>=scheme.rows[0].reps[1];

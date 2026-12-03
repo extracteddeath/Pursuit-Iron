@@ -111,8 +111,8 @@ export function catalogWeekContract(input){
     const pairing=normalizePairs(input.pairs,options);
     if(pairing.status!=='pairs_ready')return refused(pairing.reason,pairing.detail);
     return {status:'ready_for_construction',omitted,contract:{
-        days:input.days.map(({id,maximumSeconds,overheadSeconds,maxVisits,maxBarbellVisits})=>
-            ({id,maximumSeconds,overheadSeconds,maxVisits,maxBarbellVisits})),
+        days:input.days.map(({id,maximumSeconds,overheadSeconds,minVisits,maxVisits,maxBarbellVisits})=>
+            ({id,maximumSeconds,overheadSeconds,...(minVisits!==undefined?{minVisits}:{}),maxVisits,maxBarbellVisits})),
         targets:[...input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),...recovery.targets],
         options,pairs:input.pairs===undefined?undefined:structuredClone(input.pairs)
     }};

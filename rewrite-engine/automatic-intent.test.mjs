@@ -183,3 +183,49 @@ test('straight-curve option preserves full high-volume cycle dose and honors exp
         assert.ok(getRows(w).filter(e=>e.prescription.straightCurve).every(e=>e.prescription.role==='primary_strength'));
     }
 });
+
+test('differentiated exposures preserve high-volume ULPPL roster and all authored anchor counts',()=>{
+    const raw=input(),baseline=planAutomaticCycle(raw);
+    raw.strengthStyle='top_backoff';
+    for(const phase of raw.phases.slice(1))phase.anchors=phase.anchors.map(a=>({...a,exposure:
+        a.dayId==='thu'?'moderate':a.dayId==='sat'?'light':'heavy'}));
+    const result=planAutomaticCycle(raw);
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    assert.equal(baseline.status,'cycle_constructed_for_review');
+    const rows=w=>w.sessions.flatMap(s=>s.exercises);
+    const trace=[];
+    for(const [i,w] of result.proposal.weeks.entries()){
+        assert.equal(w.audit.status,'pass');
+        assert.deepEqual(rows(w).map(e=>[e.slotId,e.sets]),rows(baseline.proposal.weeks[i]).map(e=>[e.slotId,e.sets]));
+        assert.ok(rows(w).every(e=>e.sets>=2));
+        if(i<10)continue;
+        const byId=new Map(rows(w).map(e=>[e.slotId,e]));
+        const bench=byId.get('mon:barbell_bench').prescription.strengthScheme.curve;
+        const squat=byId.get('tue:back_squat').prescription.strengthScheme.curve;
+        const incline=byId.get('thu:incline_db_press').prescription.straightCurve;
+        const lighter=byId.get('sat:back_squat').prescription.straightCurve;
+        assert.equal(incline.exposure,'moderate');assert.equal(lighter.exposure,'light');
+        assert.equal(incline.topReps,bench.topReps+1);assert.equal(lighter.topReps,squat.topReps+2);
+        assert.ok(incline.topRir>=bench.topRir);assert.ok(lighter.topRir>=squat.topRir);
+        trace.push({week:w.absoluteWeek,sets:w.audit.workingSets,heavy:[bench.topReps,bench.topRir],
+            moderate:[incline.topReps,incline.topRir],light:[lighter.topReps,lighter.topRir]});
+    }
+    console.log('DIFFERENTIATED_WEEKLY_EXPOSURES',JSON.stringify(trace));
+    raw.progressionOverrides={'thu:incline_db_press':'dynamic'};
+    assert.equal(compileAutomaticIntent(raw).reason,'PROGRESSION_SELECTION_UNRESOLVED');
+});
+test('a third exposure is an authored choice, not an automatic change in split or anchor count',()=>{
+    const raw=input();raw.split='full_body';
+    raw.days=raw.days.slice(0,3).map(d=>({...d,intent:'full'}));
+    raw.phases=[{id:'strength',phase:'strength_accumulation',weeks:5,anchors:[
+        {dayId:'mon',exerciseId:'barbell_bench',sets:3,exposure:'heavy'},
+        {dayId:'tue',exerciseId:'incline_db_press',sets:3,role:'secondary_strength',exposure:'moderate'},
+        {dayId:'thu',exerciseId:'barbell_bench',sets:2,exposure:'light'}]}];
+    const r=compileAutomaticIntent(raw);
+    assert.equal(r.status,'automatic_intent_compiled',JSON.stringify(r));
+    const anchors=r.contract.phases[0].visits.filter(v=>v.requiredSets>0);
+    assert.deepEqual(anchors.map(v=>[v.dayId,v.exposure,v.requiredSets]),[['mon','heavy',3],['thu','light',2],['tue','moderate',3]]);
+    assert.equal(r.contract.days.length,3);
+    raw.phases[0].anchors.pop();
+    assert.equal(compileAutomaticIntent(raw).contract.phases[0].visits.filter(v=>v.requiredSets>0).length,2);
+});

@@ -23,11 +23,15 @@ const capacity=s=>loadHundredths(s.load)*(30+s.reps+s.rir);
 const intensityRank={foundation:0,hypertrophy_accumulation:1,mixed_accumulation:2,
     strength_accumulation:3,intensification:4,peak:5};
 const firstPrescription=r=>r.strengthScheme?.rows[0]??r.progressionContext;
-function eligibleIntensification(source,destination,rows,role,loadingMode){
+function eligibleIntensification(source,destination,rows,role,loadingMode,scheme){
     const prior=firstPrescription(source),from=intensityRank[phase(source)],to=intensityRank[destination];
+    const previousCurve=source.strengthScheme?.curve,nextCurve=scheme?.curve;
+    const adjacentCurve=!!previousCurve&&!!nextCurve&&phase(source)===destination&&
+        previousCurve.blockId===nextCurve.blockId&&previousCurve.weeks===nextCurve.weeks&&
+        nextCurve.week===previousCurve.week+1&&nextCurve.stage!=='taper';
     if(role!=='primary_strength'||loadingMode!=='external_load'||!['strength_accumulation','intensification','peak'].includes(destination)||
-        !Number.isInteger(from)||to<=from||rows[0].reps[0]>=prior.reps[0]||
-        rows[0].reps[0]+rows[0].rir>=prior.reps[0]+prior.rir)return false;
+        !Number.isInteger(from)||(!adjacentCurve&&to<=from)||rows[0].reps[0]>prior.reps[0]||
+        rows[0].reps[0]+rows[0].rir>=prior.reps[0]+prior.rir||nextCurve?.stage==='taper')return false;
     // Only reliable low/moderate-rep observations at intended effort
     // can support an intensity increase. Every prior position must qualify.
     return source.sets.every(s=>{
@@ -71,7 +75,8 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     const observed=[...source.sets].sort((a,b)=>a.position-b.position);
     const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
     const rows=scheme?scheme.rows:Array.from({length:context.sets},(_,i)=>({position:i+1,reps:context.reps,rir:context.rir}));
-    const intensifying=source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode);
+    const intensifying=source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode,scheme);
+    const taper=scheme?.curve?.stage==='taper';
     // For a forward phase, prescribe an explicit lower-rep top target,
     // not merely a wider band whose upper endpoint is assumed achieved.
     // Aim near the previous effort-adjusted capacity at that rep target.
@@ -91,7 +96,7 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         // load increase; their capacity is anchored to the weakest set.
         const limit=intensifying&&i<observed.length?Math.floor(base*1100/1000):base;
         return Math.min(limit,ceiling,rows.length>observed.length?Math.floor(capacity(weakest)/(30+targetReps[i]+r.rir)):limit,
-            destination==='recovery'&&phase(source)!=='recovery'?Math.floor(base*800/1000):limit);
+            destination==='recovery'&&phase(source)!=='recovery'?Math.floor(base*800/1000):taper?Math.floor(base*950/1000):limit);
     });
     if(loadingMode==='bodyweight'&&(stock.loads.length!==1||stock.loads[0]!==0||
         observed.some(r=>r.load!==0)||rows.some((r,i)=>(observed[i]??weakest).reps+(observed[i]??weakest).rir<r.reps[0]+r.rir)))
@@ -120,11 +125,12 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         (loadingMode==='bodyweight'?n!==0:n<=0)||
         n*100<loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)))
         return fail('BOUNDARY_LOAD_REQUIRES_CALIBRATION',{caps});
-    if(intensifying)reason=selected[0]>loadHundredths(observed[0].load)?
+    if(taper)reason='PEAK_TAPER_REDUCED_DEMAND';
+    else if(intensifying)reason=selected[0]>loadHundredths(observed[0].load)?
         'PHASE_INTENSITY_INCREASE':'PHASE_INTENSITY_HOLD';
     return {status:'progression_review',reason,referenceId:source.receiptId,mayAutoApply:false,
         evidence:{policyVersion:'boundary-load-v3',sourcePhase:phase(source),destination,
-            intensificationEligible:intensifying,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,
+            intensificationEligible:intensifying,taper:!!taper,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,
             priorEstimated1RM:capacity(observed[0])/3000,
             targetEstimatedDemand:selected[0]*(30+targetReps[0]+rows[0].rir)/3000,
             targetReps:targetReps[0],

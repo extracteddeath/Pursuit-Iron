@@ -9,7 +9,40 @@ const fail=reason=>({status:'percentage_unresolved',reason});
 // "+" means optional rep-out, with explicit reserve, never forced failure.
 const waves=[[[650,5],[750,5],[850,5]],[[700,3],[800,3],[900,3]],
     [[750,5],[850,3],[950,1]],[[400,5],[500,5],[600,5]]];
-export function compilePercentagePrescription({scheme,tier='t1',blockId,week,weeks,phase}={}){
+const additional={
+    madcow:{basisKind:'working_weight',rows:[[500,5],[625,5],[750,5],[875,5],[1000,5]]},
+    nsuns:{basisKind:'training_max',rows:[[750,5],[850,3],[950,1,true],[900,3],[850,3],[800,5],[750,5],[700,5],[650,5,true]]},
+    texas:{basisKind:'working_weight',days:{
+        tx_volume:Array.from({length:5},()=>[900,5]),tx_recovery:[[800,5],[800,5]],tx_intensity:[[1000,5,true]]}},
+    gzclp:{basisKind:'working_weight',rows:[[1000,3],[1000,3],[1000,3],[1000,3],[1000,3,true]]},
+    gvt:{basisKind:'one_rep_max',rows:Array.from({length:10},()=>[600,10])},
+    rippler:{basisKind:'training_max',waves:[
+        [[700,5],[750,5],[800,5],[750,5],[700,5,true]],
+        [[725,4],[800,3],[850,2],[800,3],[750,4,true]],
+        [[750,3],[825,2],[900,1],[825,2],[775,3,true]]],t2:[[650,8],[700,6],[650,8,true]]},
+    jt:{basisKind:'training_max',rows:[[700,5],[800,3],[875,2],[925,1,true],[825,3],[750,5,true]],
+        t2:[[650,10],[700,8],[700,6,true]]}
+};
+// V2 owns the exact loading shape, not automatic weekly basis creep or
+// failure-stage advancement. A fixed reviewed basis avoids compounding an
+// unearned increase. Named whole-program constraints remain separate.
+function compileAdditional({scheme,tier,blockId,week,weeks,phase,dayType}){
+    const spec=Object.hasOwn(additional,scheme)?additional[scheme]:null;
+    if(!spec||!key(blockId)||!int(weeks,1,12)||!int(week,1,weeks)||
+        !['t1','t2'].includes(tier)||(tier==='t2'&&!spec.t2)||
+        (scheme==='gvt'?!['hypertrophy_accumulation','mixed_accumulation'].includes(phase):
+            !['strength_accumulation','intensification','mixed_accumulation'].includes(phase))||
+        (scheme==='texas'?(!Object.hasOwn(spec.days,dayType)||tier!=='t1'):dayType!==undefined))return null;
+    const table=tier==='t2'?spec.t2:spec.days?spec.days[dayType]:spec.waves?spec.waves[(week-1)%spec.waves.length]:spec.rows;
+    return {policyVersion:'percentage-prescription-v2',scheme,tier,blockId,week,weeks,phase,
+        ...(dayType!==undefined?{dayType}:{}),basisKind:spec.basisKind,deload:false,
+        rows:table.map(([permille,reps,amrap=false],i)=>({position:i+1,permille,reps,
+            rir:dayType==='tx_recovery'?4:amrap?1:2,amrap}))};
+}
+export function compilePercentagePrescription({scheme,tier='t1',blockId,week,weeks,phase,dayType}={}){
+    if(!['531','531beg'].includes(scheme))
+        return compileAdditional({scheme,tier,blockId,week,weeks,phase,dayType});
+    if(dayType!==undefined)return null;
     if(!['531','531beg'].includes(scheme)||!['t1','t2'].includes(tier)||
         (tier==='t2'&&scheme!=='531beg')||!key(blockId)||weeks!==4||!int(week,1,4)||
         phase!=='strength_accumulation')return null;
@@ -39,6 +72,7 @@ export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,hi
     if(matching.some(r=>!int(r.completedAt,1,asOf)||!key(r.receiptId)||r.unit!==basis.unit||
         r.verified!==true||r.completed!==true||!validPercentagePrescription(r.percentageProtocol)||
         r.percentageProtocol.scheme!==protocol.scheme||r.percentageProtocol.tier!==protocol.tier||
+        r.percentageProtocol.dayType!==protocol.dayType||r.percentageProtocol.weeks!==protocol.weeks||
         JSON.stringify(r.percentageBasis)!==JSON.stringify(basis)))
         return fail('PERCENTAGE_BASIS_OR_HISTORY_CHANGED');
     const ordered=[...matching].sort((a,b)=>a.percentageProtocol.week-b.percentageProtocol.week);
@@ -51,7 +85,8 @@ export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,hi
         new Set(latest.sets.map(s=>s.position)).size!==latest.sets.length||
         latest.sets.some(s=>{const t=latest.percentageProtocol.rows[s.position-1];
             return !t||s.status!=='performed'||s.pain||s.interrupted||s.techniqueBreakdown||
-                s.percentageEdited||s.percentageAdverse||!int(s.reps,t.reps,100);
+                s.percentageEdited||s.percentageAdverse||!int(s.reps,t.reps,100)||
+                (protocol.policyVersion==='percentage-prescription-v2'&&(!int(s.rir,t.rir,10)||s.load!==s.issuedLoad));
         })))return fail('PERCENTAGE_EXPOSURE_REVIEW_REQUIRED');
     const review=reviewPercentageLoading({basis,inventory,rows:protocol.rows});
     if(review.status!=='progression_review')return review;

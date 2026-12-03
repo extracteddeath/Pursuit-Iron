@@ -32,7 +32,7 @@ export function validTexasGroups(plan){
     const all=plan.trainingMaxBases??[];
     for(const b of all){
         const slots=texasSlots(plan,b.blockId,b.identity.exerciseId);
-        if(slots.length<3&&b.sharedGroup===undefined)continue;
+        if(slots.length<3&&b.sharedGroup!=='texas-v1')continue;
         if(slots.length!==3||b.sharedGroup!=='texas-v1')return false;
         const group=slots.map(x=>all.find(a=>a.blockId===b.blockId&&a.identity.slotId===x.exercise.slotId));
         if(group.some(a=>!a||a.sharedGroup!=='texas-v1'||a.load!==b.load||a.unit!==b.unit||

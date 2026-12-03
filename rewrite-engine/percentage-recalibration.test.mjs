@@ -9,7 +9,7 @@ import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-work
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
 const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
 const basis={approved:true,planId:'p',blockId:'s',kind:'training_max',identity,revision:'tm1',approvedAt:1,load:250,unit:'lb'};
-const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22','2026-12-29'];
+const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22','2026-12-29','2027-01-04','2027-01-11','2027-01-18','2027-02-01'];
 function setup(){
     const p={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},trainingMaxBases:[basis],
         weeks:[1,2,3,4].map(week=>({id:'p:week:'+week,absoluteWeek:week,weekInBlock:week,blockId:'s',
@@ -178,4 +178,33 @@ test('flexible missed percentage session can be restored without manufacturing p
     const next=issue(w,3);assert.equal(next.status,'training_ready',JSON.stringify(next));
     assert.deepEqual(next.workspace.activeWorkout.rows.map(z=>z.target.load),[185,210,235]);
     console.log('RESTORED_SKIP_PERCENTAGE_JOURNEY',JSON.stringify({restored:loads,next:[185,210,235],receipts:w.coachingReceipts.length}));
+});
+
+test('clean percentage history after prolonged absence resumes through approved basis reduction without fabricated failure',async()=>{
+    const first=issue(setup(),0);assert.equal(first.status,'training_ready');
+    const before=finish(first.workspace,0,'normal');
+    const proposed={cause:'interruption',load:225,asOf:Date.parse(dates[5]+'T12:00Z')};
+    assert.equal(issue(before,5).detail.reason,'PERCENTAGE_INTERRUPTION_RECALIBRATION_REQUIRED');
+    assert.equal(review(before,{...proposed,asOf:Date.parse(dates[1]+'T12:00Z')}).reason,'INTERRUPTION_GAP_REVIEW_REQUIRED');
+    assert.equal(review(before,{...proposed,load:235}).reason,'BOUNDED_RECALIBRATION_LOAD_REQUIRED');
+    assert.equal(review(before,{...proposed,asOf:Date.parse('2027-04-15T12:00Z')}).reason,'INTERRUPTION_GAP_REVIEW_REQUIRED');
+    assert.equal(review({...before,finishedWorkouts:[]},proposed).reason,'INTERRUPTION_LATEST_REPLAY_REQUIRED');
+    const r=await reviewPlanOperation(before,op(before,proposed));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const a=await applyPlanOperation(before,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));
+    let w=a.workspace;
+    assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    assert.deepEqual(w.plans[0].weeks,before.plans[0].weeks);
+    assert.equal(w.plans[0].percentageRecalibrations[0].interruption.days,33);
+    assert.equal(issue(w,5,{inventory:{...inventory,increment:10}}).detail.reason,'PERCENTAGE_INTERRUPTION_RECALIBRATION_REQUIRED');
+    const trace=[];
+    for(let i=5;i<8;i++){
+        const started=issue(w,i);assert.equal(started.status,'training_ready',JSON.stringify(started));
+        trace.push(started.workspace.activeWorkout.rows.map(x=>x.target.load));
+        w=finish(started.workspace,i,'normal');
+    }
+    assert.deepEqual(trace,[[155,180,200],[165,190,210],[90,110,135]]);
+    assert.deepEqual(w.coachingReceipts.map(x=>x.percentageBasis.load),[250,225,225,225]);
+    console.log('PERCENTAGE_INTERRUPTION_JOURNEY',JSON.stringify({original:250,returnBasis:225,trace}));
 });

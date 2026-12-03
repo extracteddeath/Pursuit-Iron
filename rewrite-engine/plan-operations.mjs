@@ -145,8 +145,8 @@ export async function reviewPlanOperation(workspace,request){
             const reviewed=reviewPercentageRecalibration({workspace,plan:source,request:request.recalibration});
             if(reviewed.status!=='percentage_recalibration_review')return fail('PERCENTAGE_RECALIBRATION_UNRESOLVED',reviewed);
             const next={...structuredClone(source),revision:source.revision+1,
-                percentageRecalibrations:[...structuredClone(source.percentageRecalibrations??[]),reviewed.record]};
-            return await envelopeReview(workspace,request,source,next,[{kind:'percentage_recalibration',record:reviewed.record}],
+                percentageRecalibrations:[...structuredClone(source.percentageRecalibrations??[]),...(reviewed.records??[reviewed.record])]};
+            return await envelopeReview(workspace,request,source,next,(reviewed.records??[reviewed.record]).map(record=>({kind:'percentage_recalibration',record})),
                 null,{recalibration:reviewed,request:structuredClone(request.recalibration)});
         }
         if(op==='configure_training_max'){
@@ -373,7 +373,7 @@ export async function applyPlanOperation(workspace,review,approval){
                 const reviewed=reviewPercentageRecalibration({workspace,plan:current,request:p.transition?.request});
                 if(reviewed.status!=='percentage_recalibration_review'||!same(reviewed,p.transition.recalibration)||
                     !same(p.plan,{...structuredClone(current),revision:current.revision+1,
-                        percentageRecalibrations:[...structuredClone(current.percentageRecalibrations??[]),reviewed.record]}))
+                        percentageRecalibrations:[...structuredClone(current.percentageRecalibrations??[]),...(reviewed.records??[reviewed.record])]}))
                     return fail('PERCENTAGE_RECALIBRATION_REVIEW_CHANGED');
             }else if(p.operation==='configure_training_max'){
                 const reviewed=reviewTrainingMax({workspace,plan:current,request:p.transition?.request});

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {performance} from 'node:perf_hooks';
@@ -108,4 +109,21 @@ test('infeasible 20-minute high-volume lift claims and unavailable named lifts f
     const restricted={...input(profiles[0]),equipment:['dumbbell','bench']};
     const unavailable=planAutomaticCycle(restricted);
     assert.equal(unavailable.reason,'REQUIRED_LIFT_UNAVAILABLE');assert.equal(unavailable.proposal,null);
+});
+
+test('independent audit rejects empty scheduled days even when every weekly muscle target passes',()=>{
+    const raw={days:['a','b'].map(id=>({id,maximumSeconds:600,overheadSeconds:0,minVisits:1,maxVisits:1,maxBarbellVisits:0})),
+        targets:[{id:'direct.chest',min:4000,preferred:4000,max:4000,weight:1}],
+        options:['a','b'].map(id=>({id,exerciseId:'press',dayId:id,barbell:false,minimumVisitSets:2,maximumSets:4,requiredSets:0,
+            setupSeconds:45,activeSeconds:35,restSeconds:90,credits:{'direct.chest':1000}}))};
+    const bad=auditConstructedWeek(raw,[{optionId:'a',sets:4}]);
+    assert.equal(bad.status,'fail');assert.ok(bad.issues.includes('MIN_VISITS:b'));
+    assert.ok(bad.ledgers.every(t=>t.actual>=t.min&&t.actual<=t.max));
+    const good=constructWeek(raw);assert.equal(good.status,'constructed_for_review',JSON.stringify(good));
+    assert.deepEqual(good.proposal.rows,[{optionId:'a',sets:2},{optionId:'b',sets:2}]);
+    assert.equal(good.proposal.audit.status,'pass');
+    const impossible=structuredClone(raw);impossible.days[1].maximumSeconds=1;
+    const blocked=constructWeek(impossible);assert.equal(blocked.reason,'MINIMUM_DAY_VISITS_UNRESOLVED');
+    assert.equal(blocked.proposal,null);
+    assert.deepEqual(blocked.evidence.unmetDays,[{dayId:'b',actual:0,minimum:1}]);
 });

@@ -19,7 +19,8 @@ function normalize(input){
         return null;
     const days=input.days.map(d=>d&&({
         id:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
-        minVisits:d.minVisits??0,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits
+        minVisits:d.minVisits??0,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits,
+        balanceWorkload:d.balanceWorkload===true
     }));
     const targets=input.targets.map(t=>t&&({
         id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:t.weight
@@ -71,8 +72,8 @@ export function constructWeek(input){
     const model=normalize(input);
     if(!model)return invalid('INVALID_WEEK_CONTRACT');
     const first=constructCandidate(input,model,new Map());
-    if(first.status==='constructed_for_review'||!['MINIMUM_DOSE_UNRESOLVED','MINIMUM_DAY_VISITS_UNRESOLVED'].includes(first.reason))
-        return first;
+    if(first.status==='constructed_for_review')return balanceWorkload(input,model,first);
+    if(!['MINIMUM_DOSE_UNRESOLVED','MINIMUM_DAY_VISITS_UNRESOLVED'].includes(first.reason))return first;
     // Keep successful ordinary allocations unchanged. A structural dead
     // end gets a fresh construction that reserves productive visits on
     // underfilled days before the usual dose optimization. No added filler.
@@ -83,20 +84,87 @@ export function constructWeek(input){
     if(model.days.some(d=>d.minVisits>0)){
         const balanced=constructCandidate(input,model,new Map(),true);
         attempts.push(balanced.evidence);
-        if(balanced.status==='constructed_for_review')return withEvidence(balanced);
+        if(balanced.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence(balanced));
         for(const boost of [4,16,64]){
             const next=constructCandidate(input,model,new Map(missing.map(id=>[id,boost])),true);
             attempts.push(next.evidence);
-            if(next.status==='constructed_for_review')return withEvidence(next);
+            if(next.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence(next));
         }
     }else{
         for(const boost of [4,16,64]){
             const next=constructCandidate(input,model,new Map(missing.map(id=>[id,boost])));
             attempts.push(next.evidence);
-            if(next.status==='constructed_for_review')return withEvidence(next);
+            if(next.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence(next));
         }
     }
     return withEvidence(first);
+}
+
+// Bounded, dose-neutral redistribution after construction. Only identical
+// exercises with identical ledger credits may exchange ordinary sets across
+// eligible days. Hard claims, paired rows and technique extensions are not moved.
+// No set, target, time ceiling or required visit is relaxed.
+function balanceWorkload(input,model,result){
+    if(model.days.length<2||!model.days.every(d=>d.balanceWorkload))return result;
+    const {days,options,pairs}=model;
+    const paired=new Set(pairs.flatMap(p=>p.optionIds));
+    const eligible=options.filter(o=>!o.requiredSets&&!paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length);
+    const groups=new Map();
+    for(const o of eligible){
+        const key=JSON.stringify([o.exerciseId,o.credits]);
+        const group=groups.get(key)??[];group.push(o);groups.set(key,group);
+    }
+    const counts=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));
+    const n=o=>counts.get(o.id)??0;
+    const states=new Map(days.map(d=>[d.id,{...d,seconds:result.proposal.audit.days.find(a=>a.dayId===d.id).seconds,
+        active:new Set(options.filter(o=>o.dayId===d.id&&n(o)>0).map(o=>o.id))}]));
+    const byId=new Map(options.map(o=>[o.id,o]));
+    const score=(d,seconds)=>((seconds-d.overheadSeconds)/Math.max(1,d.maximumSeconds-d.overheadSeconds))**2;
+    const start=result.proposal.audit.days.map(d=>d.seconds);
+    let moves=0;
+    for(;moves<32;moves++){
+        let best=null;
+        for(const group of groups.values())for(const from of group){
+            const a=n(from);if(!a)continue;
+            const source=states.get(from.dayId);
+            for(const to of group){
+                if(from.dayId===to.dayId)continue;
+                const b=n(to),dest=states.get(to.dayId);
+                if(!b&&(dest.active.size>=dest.maxVisits||
+                    (to.exclusiveGroup&&[...dest.active].some(id=>byId.get(id).exclusiveGroup===to.exclusiveGroup))||
+                    (to.barbell&&[...dest.active].filter(id=>byId.get(id).barbell).length>=dest.maxBarbellVisits)))continue;
+                for(let k=1;k<=Math.min(a,to.maximumSets-b);k++){
+                    const after=a-k,next=b+k;
+                    if((after&&after<from.minimumVisitSets)||next<to.minimumVisitSets||
+                        (!after&&source.active.size<=source.minVisits))continue;
+                    const s=source.seconds+cost(from,after)-cost(from,a);
+                    const t=dest.seconds+cost(to,next)-cost(to,b);
+                    if(s>source.maximumSeconds||t>dest.maximumSeconds)continue;
+                    // A split may introduce setup time; do not increase total
+                    // session time. Prefer moves preserving previous visit IDs.
+                    if(s+t>source.seconds+dest.seconds)continue;
+                    const gain=score(source,source.seconds)+score(dest,dest.seconds)-score(source,s)-score(dest,t);
+                    if(gain<=1e-9)continue;
+                    const churn=(!after&&from.retained?1:0)+(!b?1:0);
+                    if(!best||gain>best.gain+1e-9||(Math.abs(gain-best.gain)<=1e-9&&churn<best.churn))
+                        best={from,to,after,next,source,dest,s,t,gain,churn};
+                }
+            }
+        }
+        if(!best)break;
+        const {from,to,after,next,source,dest,s,t}=best;
+        counts.set(from.id,after);counts.set(to.id,next);
+        if(!after)source.active.delete(from.id);dest.active.add(to.id);
+        source.seconds=s;dest.seconds=t;
+    }
+    if(!moves)return result;
+    const rows=options.filter(o=>n(o)>0).map(o=>({optionId:o.id,sets:n(o)}));
+    const audit=auditConstructedWeek(input,rows);
+    const before=result.proposal.audit;
+    if(audit.status!=='pass'||audit.workingSets!==before.workingSets||
+        audit.ledgers.some((t,i)=>t.id!==before.ledgers[i].id||t.actual!==before.ledgers[i].actual))return result;
+    return {...result,proposal:{rows,audit},evidence:{...result.evidence,
+        workloadBalance:{moves,beforeSeconds:start,afterSeconds:audit.days.map(d=>d.seconds)}}};
 }
 
 function constructCandidate(input,model,emphasis,reserveDays=false){

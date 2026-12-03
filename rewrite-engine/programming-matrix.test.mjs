@@ -169,3 +169,23 @@ for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minu
     assert.ok(weeks[17].audit.workingSets<weeks[15].audit.workingSets,'peak must taper');
     assert.deepEqual(planAutomaticCycle(raw).proposal.weeks,weeks);
 });
+
+test('dose-neutral workload balancing moves only compatible optional sets and protects exact claims',()=>{
+    const raw={days:['a','b'].map(id=>({id,maximumSeconds:1800,overheadSeconds:0,maxVisits:3,maxBarbellVisits:1,balanceWorkload:true})),
+        targets:[{id:'direct.chest',min:6000,preferred:6000,max:6000,weight:1},
+            {id:'direct.back',min:2000,preferred:2000,max:2000,weight:1}],
+        options:[
+            ...['a','b'].map(dayId=>({id:dayId+'press',exerciseId:'press',dayId,barbell:false,minimumVisitSets:2,maximumSets:6,requiredSets:0,setupSeconds:0,activeSeconds:30,restSeconds:0,credits:{'direct.chest':1000}})),
+            {id:'aanchor',exerciseId:'row',dayId:'a',barbell:true,minimumVisitSets:2,maximumSets:2,requiredSets:2,setupSeconds:0,activeSeconds:30,restSeconds:0,credits:{'direct.back':1000}}
+        ]};
+    const old=constructWeek({...raw,days:raw.days.map(d=>({...d,balanceWorkload:false}))});
+    const balanced=constructWeek(raw);
+    assert.equal(balanced.status,'constructed_for_review');
+    assert.deepEqual(balanced.proposal.audit.ledgers,old.proposal.audit.ledgers);
+    assert.equal(balanced.proposal.audit.workingSets,8);
+    assert.equal(balanced.proposal.rows.find(r=>r.optionId==='aanchor').sets,2);
+    assert.ok(balanced.evidence.workloadBalance.moves>0);
+    assert.ok(Math.max(...balanced.proposal.audit.days.map(d=>d.seconds))<Math.max(...old.proposal.audit.days.map(d=>d.seconds)));
+    assert.equal(auditConstructedWeek(raw,balanced.proposal.rows).status,'pass');
+    assert.deepEqual(constructWeek(raw),balanced);
+});

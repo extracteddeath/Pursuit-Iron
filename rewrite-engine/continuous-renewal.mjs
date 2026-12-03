@@ -1,0 +1,57 @@
+import {validContinuous} from './continuous-policy.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
+import {selectCoachPhase} from './coach-phase.mjs';
+import {reviewPlanOperation} from './plan-operations.mjs';
+
+const hold=(reason,detail=null)=>({status:'renewal_waiting',reason,detail,review:null,mayAutoApply:false});
+const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+const actions=['review_recovery_week','review_volume_reduction','review_productive_restoration',
+    'review_next_phase','review_maintain_structure'];
+
+// Deterministic boundary orchestration, invoked by the application when
+// it evaluates a completed training boundary. Never schedules timers,
+// issues sessions, writes state or assumes acceptance.
+export async function reviewContinuousRenewal(workspace,request){
+    if(!workspace||!request||request.expectedWorkspaceRevision!==workspace.revision||
+        !Array.isArray(workspace.plans)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
+        typeof request.targetPolicyVersion!=='string'||!request.targetPolicyVersion)
+        return hold('STALE_OR_INVALID_RENEWAL_REQUEST');
+    const plan=workspace.plans.find(p=>p.id===request.planId);
+    if(!plan||plan.revision!==request.expectedPlanRevision||!validContinuous(plan.continuous))
+        return hold('CONTINUOUS_PLAN_REQUIRED');
+    if(!plan.weeks.length||plan.weeks.some(w=>w.status!=='completed'))
+        return hold('TRAINING_BOUNDARY_NOT_COMPLETED');
+    const active=workspace.activeWorkout;
+    if(active&&active.status!=='finished'&&(!active.planId||active.planId===plan.id))
+        return hold('ACTIVE_WORKOUT_LOCK');
+    const exit=plan.weeks.at(-1),context={plan,receipts:workspace.coachingReceipts,asOf:request.asOf};
+    const assessment=exit.phase==='recovery'?reviewRecoveryExit(context):assessContinuousCoaching(context);
+    if(assessment.status!=='coach_assessment_ready')return hold('COACH_ASSESSMENT_UNRESOLVED',assessment);
+    let action=null,phaseSelection=null;
+    if(assessment.state==='return_review'){
+        if(assessment.recommendations.some(r=>r.kind==='review_productive_restoration'&&r.authority==='coach'))
+            action='review_productive_restoration';
+    }else if(assessment.state==='recovery_review'){
+        // Recovery takes precedence over phase advancement. Never fall
+        // back silently from a blocked recovery proposal to harder work.
+        action=assessment.recommendations.find(r=>r.authority==='coach'&&
+            r.kind==='review_recovery_week')?.kind??
+            assessment.recommendations.find(r=>r.authority==='coach'&&r.kind==='review_volume_reduction')?.kind??null;
+    }else if(assessment.state==='maintain'){
+        phaseSelection=selectCoachPhase(context);
+        if(phaseSelection.status==='phase_selection_ready')action='review_next_phase';
+        else if(['COACH_PHASE_PERMISSION_REQUIRED','REVIEWED_PHASE_STRATEGY_REQUIRED','MINIMUM_PHASE_DURATION_NOT_MET'].includes(phaseSelection.reason))
+            action='review_maintain_structure';
+        else return hold('PHASE_REVIEW_REQUIRED',phaseSelection);
+    }
+    if(!action)return hold('ATHLETE_OR_EVIDENCE_REVIEW_REQUIRED',assessment);
+    const template=request.templates?.[action];
+    if(!template)return hold('RENEWAL_TEMPLATE_REQUIRED',{action,assessment});
+    if(!actions.includes(action))return hold('INVALID_RENEWAL_ACTION');
+    const review=await reviewPlanOperation(workspace,{operation:'advance_continuous',
+        expectedWorkspaceRevision:workspace.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
+        targetPolicyVersion:request.targetPolicyVersion,predecessorWeekId:exit.id,
+        coachAction:action,asOf:request.asOf,construction:template});
+    if(review.status!=='operation_review')return hold('RENEWAL_CONSTRUCTION_UNRESOLVED',{action,review,assessment});
+    return {status:'renewal_review_ready',action,assessment,review,mayAutoApply:false};
+}

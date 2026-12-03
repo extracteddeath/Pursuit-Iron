@@ -24,7 +24,8 @@ const owned=p=>p.owner==='manual'||Object.values(p.ownership??{}).includes('user
 function loadContext(week,e){
     const p=e.prescription;
     return {phase:week.phase,method:p.progressionMethod,sets:e.sets,reps:[...p.reps],rir:p.rir,
-        ...(p.repFlex?{repFlex:structuredClone(p.repFlex)}:{})};
+        ...(p.repFlex?{repFlex:structuredClone(p.repFlex)}:{}),
+        ...(p.straightCurve?{straightCurve:structuredClone(p.straightCurve)}:{})};
 }
 
 // A verified issue is generated from the exact current planned session,
@@ -68,6 +69,9 @@ export function startScheduledWorkout(workspace,request){
         const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
             equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
         const progressionContext=loadContext(week,e);
+        const curve=p.straightCurve??p.strengthScheme?.curve;
+        if(curve&&(curve.blockId!==week.blockId||curve.week!==week.weekInBlock))
+            return fail('STRENGTH_CURVE_WEEK_MISMATCH',e.slotId);
         let reviewed=p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
             inventory:b.inventory,basis:b.strengthBasis,history:workspace.coachingReceipts??[],asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,

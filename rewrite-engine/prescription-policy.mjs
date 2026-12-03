@@ -1,3 +1,4 @@
+import {compileTopBackoff} from './strength-scheme.mjs';
 import {compileRepFlex} from './rep-flex.mjs';
 import {normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 import {compileTechnique} from './technique-policy.mjs';
@@ -75,6 +76,17 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog){
             prescription.progressionMethod=selection.method;
             prescription.progressionSelection=structuredClone(selection);
             prescription.loadingMode=visit.loadingMode;
+        }
+        if(visit.strengthStyle==='top_backoff'){
+            const scheme=compileTopBackoff({phase,role:visit.role,sets:row.sets,rir:prescription.rir,
+                experience:visit.strengthExperience});
+            if(scheme){
+                if(scheme.rows.some(r=>r.reps[0]<definitions.get(visit.exerciseId).practicalReps[0]||
+                    r.reps[1]>definitions.get(visit.exerciseId).practicalReps[1]))
+                    return {status:'unresolved',reason:'STRENGTH_SCHEME_CATALOG_RANGE',optionId:row.optionId};
+                prescription.strengthScheme=scheme;
+                delete prescription.repFlex;
+            }
         }
         if(visit.techniqueType!==undefined){
             const reviewed=compileTechnique(definitions.get(visit.exerciseId),visit.role,phase,

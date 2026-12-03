@@ -63,7 +63,7 @@ export function startScheduledWorkout(workspace,request){
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
     let peakEvent=null;
-    if(plan.peakEvent){
+    if(plan.peakEvent&&week.absoluteWeek<=Math.max(...plan.weeks.filter(w=>w.blockId===plan.peakEvent.blockId).map(w=>w.absoluteWeek))){
         const forecast=scheduleMode(plan.calendar)==='flexible'?
             [{sessionId:today.next.id,date:request.today}]:[];
         peakEvent=reviewPeakEvent({plan,today:request.today,forecast});

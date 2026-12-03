@@ -72,6 +72,8 @@ export function startScheduledWorkout(workspace,request){
         const curve=p.straightCurve??p.strengthScheme?.curve;
         if(curve&&(curve.blockId!==week.blockId||curve.week!==week.weekInBlock))
             return fail('STRENGTH_CURVE_WEEK_MISMATCH',e.slotId);
+        if(curve&&p.role!=='primary_strength'&&!(p.role==='secondary_strength'&&
+            ['moderate','light'].includes(curve.exposure)))return fail('STRENGTH_CURVE_ROLE_MISMATCH',e.slotId);
         let reviewed=p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
             inventory:b.inventory,basis:b.strengthBasis,history:workspace.coachingReceipts??[],asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,

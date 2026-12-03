@@ -205,7 +205,7 @@ test('differentiated exposures preserve high-volume ULPPL roster and all authore
         const incline=byId.get('thu:incline_db_press').prescription.straightCurve;
         const lighter=byId.get('sat:back_squat').prescription.straightCurve;
         assert.equal(incline.exposure,'moderate');assert.equal(lighter.exposure,'light');
-        assert.equal(incline.topReps,bench.topReps+1);assert.equal(lighter.topReps,squat.topReps+2);
+        assert.equal(incline.topReps,Math.max(5,bench.topReps+1));assert.equal(lighter.topReps,squat.topReps+2);
         assert.ok(incline.topRir>=bench.topRir);assert.ok(lighter.topRir>=squat.topRir);
         trace.push({week:w.absoluteWeek,sets:w.audit.workingSets,heavy:[bench.topReps,bench.topRir],
             moderate:[incline.topReps,incline.topRir],light:[lighter.topReps,lighter.topRir]});

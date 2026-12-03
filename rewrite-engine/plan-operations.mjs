@@ -180,9 +180,11 @@ export async function reviewPlanOperation(workspace,request){
             if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
             // Preserve protected choices from the exit week on the entry
             // week. New-phase changes to protected rows need separate review.
-            const conflict=checkProtection(source.weeks.at(-1),appended[0]);
-            if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{conflict});
-            appended[0].protectedSlotIds=protectedSlots(source.weeks.at(-1));
+            for(const w of appended){
+                const conflict=checkProtection(source.weeks.at(-1),w);
+                if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
+                w.protectedSlotIds=protectedSlots(source.weeks.at(-1));
+            }
             return await envelopeReview(workspace,request,source,{...structuredClone(source),
                 revision:source.revision+1,policyVersion:request.targetPolicyVersion,
                 weeks:[...structuredClone(source.weeks),...appended]},appended.map(w=>summarize(null,w)),null,transition);

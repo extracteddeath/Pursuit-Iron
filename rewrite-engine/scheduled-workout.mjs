@@ -1,3 +1,4 @@
+import {reviewBoundaryLoads} from './boundary-load.mjs';
 import {reviewTopBackoff} from './strength-scheme.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
@@ -67,11 +68,25 @@ export function startScheduledWorkout(workspace,request){
         const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
             equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
         const progressionContext=loadContext(week,e);
-        const reviewed=p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
+        let reviewed=p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
             inventory:b.inventory,basis:b.strengthBasis,history:workspace.coachingReceipts??[],asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
             restoration:b.restoration,history:workspace.coachingReceipts??[]});
+        // Only known prescription-boundary refusals can invoke the
+        // conservative transfer authority. Never bypass bad history,
+        // manual ownership, pain, incomplete work or explicit basis errors.
+        if(reviewed.status!=='progression_review'&&[
+            'APPROVED_RECOVERY_LOAD_REQUIRED','CHANGED_PRESCRIPTION_CALIBRATION_REQUIRED',
+            'CHANGED_PRESCRIPTION_CAPACITY_REVIEW_REQUIRED','VERIFIED_PRESCRIPTION_CONTEXT_REQUIRED',
+            'CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED',
+            'REVIEWED_PRODUCTIVE_RESTORATION_REQUIRED',
+            ...(b.strengthBasis===undefined?['APPROVED_TOP_SET_BASIS_REQUIRED']:[])
+        ].includes(reviewed.reason)){
+            reviewed=reviewBoundaryLoads({identity,context:progressionContext,scheme:p.strengthScheme,
+                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,
+                restoration:b.restoration,loadingMode:p.loadingMode??'external_load'});
+        }
         if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
             return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
         if(reviewed.targets.some(t=>!inventory.loads.includes(loadHundredths(t.load))))

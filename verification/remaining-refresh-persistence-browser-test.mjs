@@ -356,7 +356,12 @@ try{
  await page.locator('[data-tab="plan"]').click();
  const clickLabel=async label=>{
    await page.waitForFunction(t=>[...document.querySelectorAll('button')].some(b=>b.getClientRects().length&&!b.disabled&&b.textContent.trim()===t),{timeout:120000},label);
-   for(const b of await page.$$('button'))if(await b.evaluate((el,t)=>el.getClientRects().length&&!el.disabled&&el.textContent.trim()===t,label)){await b.click();return;}
+   // Center the control and wait until it is the hit target: a fixed bar or a transient snackbar can sit
+   // over it after a layout shift (CI fonts differ), and a coordinate click would then land on the overlay.
+   for(const b of await page.$$('button'))if(await b.evaluate((el,t)=>el.getClientRects().length&&!el.disabled&&el.textContent.trim()===t,label)){
+     await b.evaluate(el=>el.scrollIntoView({block:'center'}));
+     await page.waitForFunction(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!hit&&el.contains(hit);},{timeout:30000},b);
+     await b.click();return;}
    assert.fail('Missing button '+label);
  };
  // Review explanations are progressively disclosed. Open the actual summary

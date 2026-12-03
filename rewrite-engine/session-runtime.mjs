@@ -68,6 +68,15 @@ export function issueWorkout(input){
             return refuse('INVALID_ISSUED_STRENGTH_SCHEME');
         if(scheme===undefined&&working.some(t=>t.strengthSetKind!==undefined))return refuse('STRENGTH_SCHEME_REQUIRED');
         const context=exercise.progressionContext;
+        if(exercise.interruptionReturn!==undefined){
+            const q=exercise.interruptionReturn;
+            if(!input.interruptionReturn||!context||scheme||exercise.percentageProtocol||exercise.temporaryLoad||exercise.technique||
+                q.slotId!==exercise.identity.slotId||!key(q.referenceId)||!int(q.days,21,90)||
+                q.reductionPermille!==(q.days>=42?850:900)||
+                JSON.stringify(input.interruptionReturn.adjustments?.find(a=>a.slotId===q.slotId))!==JSON.stringify(q)||
+                JSON.stringify(working.map((t,i)=>({position:i+1,load:t.load,unit:t.unit,reps:t.reps,rir:t.rir})))!==JSON.stringify(q.targets)||
+                working.some(t=>t.owner!=='prescription'||t.repBridge||t.load<=0))return refuse('INVALID_INTERRUPTION_RETURN_ISSUANCE');
+        }
         if(context?.straightCurve&&exercise.role!=='primary_strength'&&
             !(exercise.role==='secondary_strength'&&['moderate','light'].includes(context.straightCurve.exposure)))
             return refuse('STRENGTH_CURVE_ROLE_MISMATCH');
@@ -79,6 +88,15 @@ export function issueWorkout(input){
             exercise.targets.filter(t=>t.kind==='working').some(t=>t.rir!==context.rir||
                 ((t.reps<context.reps[0]||t.reps>context.reps[1])&&!t.repBridge))))
             return refuse('INVALID_ISSUED_PROGRESSION_CONTEXT');
+    }
+    if(input.interruptionReturn!==undefined){
+        const q=input.interruptionReturn;
+        if(q.status!=='interruption_review'||q.policyVersion!=='interruption-return-v1'||q.asOf!==input.issuedAt||
+            q.planId!==input.planId||String(q.planRevision)!==input.planRevision||
+            !Array.isArray(q.adjustments)||!q.adjustments.length||input.shortSession||input.temporarySession||
+            new Set(q.adjustments.map(a=>a.slotId)).size!==q.adjustments.length||
+            q.adjustments.some(a=>!input.exercises.some(e=>e.identity.slotId===a.slotId&&e.interruptionReturn)))
+            return refuse('INVALID_INTERRUPTION_RETURN_SESSION');
     }
     if(input.temporarySession!==undefined&&(input.temporarySession!==true||
         !input.exercises.some(e=>e.temporaryLoad)||input.shortSession!==undefined||
@@ -250,6 +268,7 @@ export function workoutReceipts(state){
         const scheme=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.strengthScheme;
         const percentage=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId);
         const temporaryLoad=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.temporaryLoad;
+        const interruptionReturn=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.interruptionReturn;
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
             receiptId:JSON.stringify([state.workoutId,group[0].identity.slotId]),
             workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
@@ -262,6 +281,7 @@ export function workoutReceipts(state){
             verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
             ...(state.issuance.temporarySession?{temporarySession:true}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
+            ...(interruptionReturn?{interruptionReturn:structuredClone(interruptionReturn)}:{}),
             ...(state.issuance.shortSession?.omittedSets>0?{timeLimitedSession:true}:{}),
             ...(group.some(r=>r.omissionReason==='TIME_LIMIT')?{shortened:true}:{}),
             sets:group.map(r=>r.status==='performed'?{position:r.position,status:'performed',

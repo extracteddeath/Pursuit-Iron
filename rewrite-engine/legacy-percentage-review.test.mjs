@@ -14,6 +14,8 @@ import {reviewPercentageShadowStart,acceptPercentageShadowStart} from './legacy-
 import {reviewLegacyPercentageCompletion} from './legacy-percentage-completion.mjs';
 import {reviewLegacy531Renewal} from './legacy-531-renewal.mjs';
 import {reviewLegacy531WeekConstruction} from './legacy-531-week-construction.mjs';
+import {reviewTrainingMax} from './training-max.mjs';
+import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {recoverLegacyPercentageShadow} from './legacy-percentage-recovery.mjs';
 import {initializeCalendar,calendarToday,addCalendarDays} from './training-calendar.mjs';
 import {reviewLegacyPercentageInventory,reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
@@ -551,6 +553,38 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
         assert.ok(native.plans[0].weeks.every(w=>w.status==='completed'));
         assert.equal(native.coachingReceipts.filter(r=>r.percentageProtocol).length,nativeCount);
         assert.ok(native.coachingReceipts.every(r=>!r.legacyPercentage));
+        // Native receipts, not the legacy shadow, must decide whether
+        // the second native wave has earned a training-max increase.
+        const nextWave=structuredClone(native.plans[0]),nextBlock='second-native-wave';
+        const newWeeks=nextWave.weeks.map((old,i)=>{
+            const w=structuredClone(old);w.id=nextWave.id+':week:'+(i+5);
+            w.absoluteWeek=i+5;w.blockId=nextBlock;w.status='planned';
+            for(const e of w.sessions.flatMap(s=>s.exercises))if(e.prescription.percentageProtocol)
+                e.prescription.percentageProtocol=compilePercentagePrescription({...e.prescription.percentageProtocol,blockId:nextBlock});
+            return w;
+        });
+        nextWave.weeks.push(...newWeeks);
+        const futureCalendar=initializeCalendar({...nextWave,calendar:undefined,
+            weeks:nextWave.weeks.map(w=>({...w,status:'planned'}))}).calendar;
+        nextWave.calendar.entries.push(...futureCalendar.entries.slice(nativeCount));
+        const renewalReviews=[];
+        for(const lift of preview.proposal.lifts){
+            const req={action:'advance',blockId:nextBlock,predecessorBlockId:adjusted.nextBlockId,
+                identity:lift.identity,revision:'second-native-basis',asOf:Date.parse('2027-02-01T15:00:00Z'),
+                unit:lift.unit,increment:5};
+            const reviewed=reviewTrainingMax({workspace:native,plan:nextWave,request:req});
+            assert.equal(reviewed.status,'training_max_review',JSON.stringify(reviewed));
+            assert.equal(reviewed.evidence.reason,'TRAINING_MAX_HOLD_CAPACITY');
+            assert.equal(reviewed.basis.load,lift.proposedBasis);
+            assert.equal(reviewed.mayAutoApply,false);
+            assert.equal(reviewed.evidence.samples.length,4);
+            assert.equal(reviewed.evidence.samples[3].estimated1RM,null);
+            const missing={...native,finishedWorkouts:native.finishedWorkouts.filter(w=>w.workoutId!==reviewed.evidence.samples[0].workoutId)};
+            assert.equal(reviewTrainingMax({workspace:missing,plan:nextWave,request:req}).reason,'EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED');
+            renewalReviews.push({slot:lift.identity.slotId,previous:lift.proposedBasis,next:reviewed.basis.load,
+                ceiling:reviewed.evidence.supportedTrainingMax,reason:reviewed.evidence.reason});
+        }
+        console.log('LEGACY_531_NATIVE_ADVANCEMENT',JSON.stringify(renewalReviews));
         console.log('LEGACY_531_NATIVE_RUNTIME',JSON.stringify({workouts:nativeCount,weekly:nativeWeekly,warmups:nativeWarmups,
             main:nativeMain,productionWrite:false}));
         console.log('LEGACY_531_WEEK_CONSTRUCTION',JSON.stringify(constructed.proposal.weeks.map(w=>({

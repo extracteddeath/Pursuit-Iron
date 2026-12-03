@@ -9,7 +9,9 @@ import {shellDayForWeek,markUserPrescriptionOverride} from '../modules/next-engi
 import {fingerprint} from './plan-operations.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
-import {startScheduledWorkout} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining} from './scheduled-workout.mjs';
+import {reviewPercentageShadowStart,acceptPercentageShadowStart} from './legacy-percentage-shadow.mjs';
+import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {reviewLegacyPercentageInventory,reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 import {reviewLegacyPercentageIssuance,acceptLegacyPercentageIssuance} from './legacy-percentage-issuance.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
@@ -232,6 +234,49 @@ test('percentage suffix manifest binds every original wave occurrence to determi
         {expectedWorkspaceRevision:0,expectedPlanRevision:plan.revision,planId:plan.id,workoutId:'blocked',today:'2026-12-01',
             issuedAt:Date.parse('2026-12-01T15:00:00Z')})).reason,'LEGACY_PERCENTAGE_SCHEDULED_ISSUANCE_NOT_READY');
     assert.equal(await fingerprint(current),before);
+    const shadowPlan=structuredClone(plan);shadowPlan.calendar=initializeCalendar(shadowPlan).calendar;
+    let state={revision:0,legacyPercentageShadow:true,plans:[shadowPlan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+    const today='2026-12-01',activePlan=state.plans[0],next=calendarToday(activePlan,today),
+        w=activePlan.weeks[0],session=w.sessions.find(s=>s.dayId===next.next.dayId);
+    const start={expectedWorkspaceRevision:0,expectedPlanRevision:activePlan.revision,planId:activePlan.id,
+        sessionId:next.next.id,workoutId:'percentage-scheduled-shadow',today,issuedAt:Date.parse(today+'T15:00:00Z'),
+        equipment:session.exercises.map(e=>{
+            const pct=e.prescription.legacyPercentageReference?.reference;
+            return pct?{slotId:e.slotId,gymId:pct.equipment.gymId,equipmentInstanceId:pct.equipment.machineInstanceId,
+                attachmentId:pct.equipment.attachmentId,inventory:pct.inventory,
+                rirByPosition:pct.targets.map(t=>t.amrap?2:t.rirRange[1])}:
+                {slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,attachmentId:'none',
+                    inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:40};
+        })};
+    const reviewed=await reviewPercentageShadowStart(capture,current,derived.contract,candidate,state,start);
+    assert.equal(reviewed.status,'legacy_percentage_shadow_review',JSON.stringify(reviewed));
+    const consent={accepted:true,fingerprint:reviewed.approvalFingerprint};
+    const changed=structuredClone(start);changed.equipment.find(b=>b.rirByPosition).rirByPosition[0]=0;
+    assert.equal((await acceptPercentageShadowStart(capture,current,derived.contract,candidate,state,changed,reviewed,consent)).reason,'SHADOW_APPROVAL_STALE');
+    assert.equal((await commitScheduledTraining({read:async()=>state,compareAndSwap:async()=>{throw Error('must not write');}},start,'start')).reason,
+        'LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
+    const started=await acceptPercentageShadowStart(capture,current,derived.contract,candidate,state,start,reviewed,consent);
+    assert.equal(started.status,'training_ready',JSON.stringify(started));state=started.workspace;
+    const apply=(type,extra={})=>{
+        const live=state.activeWorkout,event={id:'shadow-'+(live.revision+1),workoutId:live.workoutId,expectedRevision:live.revision,
+            type,at:Math.max(live.lastEventAt+35000,live.timer?.deadline??0),...extra};
+        const result=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,event});
+        assert.equal(result.status,'training_ready',JSON.stringify(result));
+        state=JSON.parse(JSON.stringify(result.workspace));
+    };
+    for(const x of [...state.activeWorkout.rows])apply('complete',{rowId:x.id,actual:{load:x.issuedTarget.load,
+        reps:x.issuedTarget.reps,rir:x.issuedTarget.rir,unit:x.issuedTarget.unit}});
+    apply('finish');
+    const pctReceipts=state.coachingReceipts.filter(r=>r.legacyPercentage);
+    assert.equal(pctReceipts.length,1);
+    assert.equal(pctReceipts[0].legacyPercentage.reference.source.weekIndex,2);
+    assert.equal(pctReceipts[0].weekId,w.id);
+    assert.ok(pctReceipts[0].sets.every(t=>t.nonComparable===true));
+    assert.equal(state.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),session.exercises.reduce((n,e)=>n+e.sets,0));
+    assert.equal(state.finishedWorkouts.length,1);
+    assert.equal(await fingerprint(current),before);
+    console.log('LEGACY_PERCENTAGE_SCHEDULED_SHADOW',JSON.stringify({sourceWeek:2,destinationWeek:1,
+        workingSets:state.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),percentageSets:pctReceipts[0].sets.length}));
     console.log('LEGACY_PERCENTAGE_CANDIDATE',JSON.stringify({weeks:plan.weeks.length,
         sets:plan.weeks.map(w=>w.audit.workingSets),references:r.proposal.occurrences.length,activationBlocked:true}));
     console.log('LEGACY_PERCENTAGE_SUFFIX',JSON.stringify({weeks:r.proposal.mapping.map(m=>[m.absoluteWeek,m.legacyWeekIndex]),

@@ -53,11 +53,18 @@ export function compileReviewedLegacyPercentage({reference,referenceFingerprint,
 export function validReviewedLegacyPercentage(exercise,input){
     const x=exercise.legacyPercentage;
     if(!x||x.schemaVersion!==1||x.mayAutoApply!==false||x.repOutPolicy!=='optional_reserve_limited'||
-        !hash(x.approvalFingerprint)||input.planId!==undefined||input.weekId!==undefined||input.dayId!==undefined||
+        !hash(x.approvalFingerprint)||
         input.shortSession!==undefined||input.temporarySession!==undefined||input.interruptionReturn!==undefined||
         exercise.progressionContext||exercise.strengthScheme||exercise.percentageProtocol||exercise.percentageBasis||
         exercise.percentageInventory||exercise.manualEffort||exercise.technique||exercise.livePolicy||
         exercise.temporaryLoad||exercise.interruptionReturn)return false;
+    const scheduled=x.occurrence?.shadowDestination;
+    if(scheduled){
+        if(input.legacyPercentageShadow!==true||!key(scheduled.planId)||!key(scheduled.weekId)||!key(scheduled.dayId)||
+            input.planId!==scheduled.planId||input.weekId!==scheduled.weekId||input.dayId!==scheduled.dayId||
+            scheduled.dayId!==x.reference?.source?.dayId||scheduled.slotId!==exercise.identity.slotId||
+            !hash(scheduled.manifestFingerprint))return false;
+    }else if(input.planId!==undefined||input.weekId!==undefined||input.dayId!==undefined||input.legacyPercentageShadow!==undefined)return false;
     const rebuilt=compileReviewedLegacyPercentage({reference:x.reference,referenceFingerprint:x.referenceFingerprint,
         role:exercise.role,rirByPosition:x.rirByPosition,occurrence:x.occurrence});
     return rebuilt.status==='legacy_percentage_issuance_compiled'&&

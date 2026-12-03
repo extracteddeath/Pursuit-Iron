@@ -17,6 +17,7 @@ import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber
 import {validatePlanHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
+import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {fingerprint} from './plan-operations.mjs';
@@ -44,7 +45,10 @@ function loadContext(week,e){
 // not a second program generation or an arbitrary UI-provided roster.
 // Equipment binding and calibration are explicit adapter inputs. Named
 // percentage/wave and manual-owned targets require dedicated authorities.
-export function startScheduledWorkout(workspace,request){
+export function startScheduledWorkout(workspace,request){return startWorkout(workspace,request,false);}
+// Explicit detached pilot entry. Never called by the persistent command adapter.
+export function startLegacyPercentageShadowWorkout(workspace,request){return startWorkout(workspace,request,true);}
+function startWorkout(workspace,request,shadow){
     if(!validWorkspace(workspace)||!request||request.expectedWorkspaceRevision!==workspace.revision||
         dayNumber(request.today)===null||!key(request.workoutId)||!int(request.issuedAt,1,Number.MAX_SAFE_INTEGER))
         return fail('INVALID_OR_STALE_START_REQUEST');
@@ -56,8 +60,12 @@ export function startScheduledWorkout(workspace,request){
     const source=planFor(workspace,request.planId);
     if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validateCalendar(source)||!validPeakEvent(source)||!validTrainingMaxRegistry(source))
         return fail('STALE_OR_INVALID_PLAN');
-    if(source.legacyPercentageMigration!==undefined||source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyPercentageReference!==undefined))))
-        return fail('LEGACY_PERCENTAGE_SCHEDULED_ISSUANCE_NOT_READY');
+    const migrated=source.legacyPercentageMigration!==undefined||source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyPercentageReference!==undefined)));
+    if(migrated&&!shadow)return fail('LEGACY_PERCENTAGE_SCHEDULED_ISSUANCE_NOT_READY');
+    if(shadow&&(!migrated||source.legacyPercentageMigration?.activationBlocked!==true||
+        workspace.legacyPercentageShadow!==true||workspace.plans.length!==1||source.preferences.includeWarmups!==false||
+        request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined))
+        return fail('LEGACY_PERCENTAGE_SHADOW_CONTEXT_REQUIRED');
     const plan=structuredClone(source);
     if(!plan.calendar){
         const created=initializeCalendar(plan);
@@ -126,6 +134,35 @@ export function startScheduledWorkout(workspace,request){
             return fail('EQUIPMENT_BINDING_UNRESOLVED',e.slotId);
         const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
             equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
+        if(p.legacyPercentageReference!==undefined){
+            const o=p.legacyPercentageReference,d=o.destination,r=o.reference;
+            if(!shadow||returning||temporaryRequest!==undefined||request.shortSession!==undefined||
+                !week.protectedSlotIds.includes(e.slotId)||p.loadingMode!=='external_load'||
+                d.weekId!==week.id||d.blockId!==week.blockId||d.absoluteWeek!==week.absoluteWeek||
+                d.weekInBlock!==week.weekInBlock||d.dayId!==session.dayId||d.slotId!==e.slotId||d.exerciseId!==e.exerciseId||
+                r.setBudget!==e.sets||r.restSeconds!==p.restSeconds||r.phase!==week.phase||
+                r.equipment.loadingMode!==p.legacyLoadingConvention||
+                r.equipment.gymId!==b.gymId||r.equipment.machineInstanceId!==b.equipmentInstanceId||
+                r.equipment.attachmentId!==b.attachmentId||JSON.stringify(r.inventory)!==JSON.stringify(b.inventory)||
+                b.manualPrescription!==undefined||b.percentageBasis!==undefined||
+                (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
+                return fail('LEGACY_PERCENTAGE_SHADOW_BINDING_MISMATCH',e.slotId);
+            const consent=b.legacyPercentageApproval;
+            const compiled=compileReviewedLegacyPercentage({reference:r,referenceFingerprint:o.referenceFingerprint,
+                role:p.role,rirByPosition:consent?.rirByPosition,occurrence:{workoutId:request.workoutId,
+                    planRevision:String(plan.revision),issuedAt:request.issuedAt,shadowDestination:{
+                        planId:plan.id,weekId:week.id,dayId:session.dayId,slotId:e.slotId,
+                        manifestFingerprint:plan.legacyPercentageMigration.manifestFingerprint}}});
+            if(compiled.status!=='legacy_percentage_issuance_compiled'||consent?.accepted!==true||
+                JSON.stringify(consent.review)!==JSON.stringify(compiled.exercise)||
+                typeof consent.approvalFingerprint!=='string'||!/^[0-9a-f]{64}$/.test(consent.approvalFingerprint))
+                return fail('EXACT_LEGACY_PERCENTAGE_SHADOW_APPROVAL_REQUIRED',{slotId:e.slotId,compiled});
+            compiled.exercise.legacyPercentage.approvalFingerprint=consent.approvalFingerprint;
+            exercises.push({...compiled.exercise,activeSeconds:e.activeSeconds});timingExercises.push(e);
+            reviews.push({slotId:e.slotId,reason:'REVIEWED_LEGACY_PERCENTAGE_SHADOW',referenceId:o.referenceFingerprint});
+            continue;
+        }
+        if(b.legacyPercentageApproval!==undefined)return fail('LEGACY_PERCENTAGE_APPROVAL_NOT_APPLICABLE',e.slotId);
         if(owned(p)||p.legacyEffortProfile!==undefined){
             if(returning||temporaryRequest!==undefined||request.shortSession!==undefined)
                 return fail('MANUAL_PRESCRIPTION_SESSION_CONFLICT',e.slotId);
@@ -328,6 +365,7 @@ export function startScheduledWorkout(workspace,request){
         planId:plan.id,weekId:week.id,dayId:session.dayId,issuedAt:request.issuedAt,
         exercises,executionGroups:structuredClone(session.executionGroups??[]),
         allowSupersets:plan.preferences.allowSupersets===true,
+        ...(shadow?{legacyPercentageShadow:true}:{}),
         ...(shortReview?{shortSession:shortReview}:{}),
         ...(readiness?{readiness:structuredClone(readiness)}:{}),
         ...(temporaryReviews.length?{temporarySession:true}:{}),
@@ -399,6 +437,8 @@ export async function commitScheduledTraining(store,request,kind){
         !['start','event'].includes(kind))return fail('INVALID_TRAINING_STORE');
     try{
         const current=await store.read();
+        if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
+            return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
         const result=kind==='start'?startScheduledWorkout(current,request):applyScheduledWorkoutEvent(current,request);
         if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;
         if(await store.compareAndSwap({revision:current.revision,fingerprint:await fingerprint(current)},result.workspace)!==true)

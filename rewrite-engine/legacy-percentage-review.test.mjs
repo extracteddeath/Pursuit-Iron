@@ -257,6 +257,18 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 {slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,attachmentId:'none',
                     inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:40};
         })};
+    if(i===0){
+        const duplicate=structuredClone(start);
+        duplicate.equipment[1]=structuredClone(duplicate.equipment[0]);
+        assert.equal((await reviewPercentageShadowStart(capture,current,derived.contract,candidate,state,duplicate)).reason,'SHADOW_EQUIPMENT_REQUIRED');
+        for(const [key,value] of [['gymId','wrong-gym'],['equipmentInstanceId','wrong-machine'],
+            ['attachmentId','wrong-attachment'],['inventory',{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:10}]]){
+            const wrong=structuredClone(start);
+            wrong.equipment.find(b=>b.rirByPosition)[key]=value;
+            assert.equal((await reviewPercentageShadowStart(capture,current,derived.contract,candidate,state,wrong)).reason,
+                'LEGACY_PERCENTAGE_SHADOW_BINDING_MISMATCH');
+        }
+    }
     const reviewed=await reviewPercentageShadowStart(capture,current,derived.contract,candidate,state,start);
     assert.equal(reviewed.status,'legacy_percentage_shadow_review',JSON.stringify(reviewed));
     const consent={accepted:true,fingerprint:reviewed.approvalFingerprint};

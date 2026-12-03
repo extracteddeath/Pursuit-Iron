@@ -13,5 +13,5 @@ assert.ok(hook.includes('if (panel && !panel.contains(document.activeElement)) p
     'The panel only takes focus when nothing inside it already has focus');
 assert.ok(!/const previous = document\.activeElement;/.test(hook), 'The effect no longer records the autofocused field as the opener');
 const search = fs.readFileSync('modules/global-search.js', 'utf8');
-assert.ok(/UiField, \{ bare: true, type: 'search', autoFocus: true/.test(search), 'Global search asks for focus on open');
+assert.ok(/UiSearchField, \{ className: 'wpb-global-search-field', autoFocus: true/.test(search), 'Global search asks for focus on open');
 console.log('Dialog focus ownership OK.');

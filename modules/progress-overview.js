@@ -6,7 +6,7 @@ import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo } from 'react';
 import { ChevronRight, Activity, Trophy } from 'lucide-react';
 import { weeklyRecap, PART_LABEL } from './engine-api.js';
-import { UiCard, UiListItem, UiAction, UiClickable } from './ui-primitives.js';
+import { UiCard, UiListItem, UiAction, UiClickable, UiOverline } from './ui-primitives.js';
 
 const DAY_MS = 86400000;
 const fmtVolume = v => v >= 100000 ? `${Math.round(v / 1000)}k` : v >= 10000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toLocaleString();
@@ -66,7 +66,7 @@ export function ProgressOverview({ history = [], unit = 'kg', trends = [], activ
     const trainedDays = activity28.filter(d => d.on).length;
     return _jsxs('div', { className: 'wpb-progress-overview', children: [
         _jsxs(UiCard, { className: 'wpb-overview-recap', 'aria-label': 'Last 7 days', children: [
-            _jsx('p', { className: 'wpb-overview-kicker', children: `Last 7 days · ${shortDate(start)}–${shortDate(end)}` }),
+            _jsx(UiOverline, { as: 'p', className: 'wpb-overview-kicker', children: `Last 7 days · ${shortDate(start)}–${shortDate(end)}` }),
             _jsx('h2', { className: 'wpb-overview-headline', children: headline }),
             _jsxs('dl', { className: 'wpb-overview-stats', children: [
                 _jsxs('div', { children: [_jsx('dt', { children: `${unit} volume` }), _jsx('dd', { className: 'mono', children: fmtVolume(recap.vol || 0) })] }),

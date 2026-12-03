@@ -157,6 +157,24 @@ export function UiStatTile({ value, label, delta, deltaLabel, className = "", ..
             children: [delta > 0 ? "\u25B2" : "\u25BC", Math.abs(delta), "%"] })] })
     ] });
 }
+// M3 search bar: one pill container (role=search) with a leading search icon and a bare field. The
+// field ref and every input prop (value, onChange, autoFocus, aria-label) pass straight to the input.
+export const UiSearchField = forwardRef(function UiSearchField({ className = "", ...props }, ref) {
+    return _jsxs("div", { role: "search", className: `wpb-ui-search ${className}`.trim(), children: [
+        _jsx(Search, { size: 18, "aria-hidden": true, className: "wpb-ui-search-icon" }),
+        _jsx("input", { type: "search", enterKeyHint: "search", autoComplete: "off", ...props, ref, className: "wpb-ui-basic-field wpb-ui-search-input" })
+    ] });
+});
+// M3 overline: the one kicker above a title ("Up next · Today", "Strength score"). Accent tone marks
+// the screen's subject; neutral labels a value or group. Screens keep only layout on their own class.
+export const UiOverline = forwardRef(function UiOverline({ as: Element = "div", tone = "accent", className = "", ...props }, ref) {
+    return _jsx(Element, { ...props, ref, "data-tone": tone, className: `wpb-ui-overline ${className}`.trim() });
+});
+// Status tag: a short, non-interactive state label ("Now", "Next", "Current", "Key lift"). Accent for the
+// live/primary state, neutral for everything else. Identifiers (superset A1) and chips are not tags.
+export const UiTag = forwardRef(function UiTag({ as: Element = "span", tone = "neutral", className = "", ...props }, ref) {
+    return _jsx(Element, { ...props, ref, "data-tone": tone, className: `wpb-ui-tag ${className}`.trim() });
+});
 export const UiStatus = forwardRef(function UiStatus({ className = "", children, ...props }, ref) {
     // Static guidance is not a live announcement. Dynamic save/failure announcements keep their
     // existing status owner rather than repeating every time a view mounts.

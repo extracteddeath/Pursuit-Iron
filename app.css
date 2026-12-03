@@ -592,7 +592,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 }
 /* M3 outlined field feedback is limited to configuration and overlay forms.
    Workout number fields, steppers, RIR and Target/Previous never match. */
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings,.wpb-pop,.wpb-dialog,[data-sheet-drag]):not(.wpb-workout) input:not([type="range"]):not([type="checkbox"]):focus-visible,#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings,.wpb-pop,.wpb-dialog,[data-sheet-drag]):not(.wpb-workout) textarea:not([type="range"]):not([type="checkbox"]):focus-visible,#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings,.wpb-pop,.wpb-dialog,[data-sheet-drag]):not(.wpb-workout) select:not([type="range"]):not([type="checkbox"]):focus-visible{
+#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings,.wpb-pop,.wpb-dialog,[data-sheet-drag]):not(.wpb-workout) input:not([type="range"]):not([type="checkbox"]):not(:where(.wpb-ui-search-input)):focus-visible,#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings,.wpb-pop,.wpb-dialog,[data-sheet-drag]):not(.wpb-workout) textarea:not([type="range"]):not([type="checkbox"]):focus-visible,#root[data-pi-motion="expressive"] .wpb :is(.wpb-settings,.wpb-pop,.wpb-dialog,[data-sheet-drag]):not(.wpb-workout) select:not([type="range"]):not([type="checkbox"]):focus-visible{
   outline:2px solid var(--pi-m3-overlay-focus)!important;
   outline-offset:2px!important;
 }
@@ -740,7 +740,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 /* PI M3 HISTORY + CHARTS — metadata-led presentation with original data,
    points and set layouts preserved. A horizontal metric strip remains scrollable;
    only the fixed-width chart range and history group selectors use moving tracks. */
-#root[data-pi-motion="expressive"] .wpb-progress .wpb-history-filters input,
+#root[data-pi-motion="expressive"] .wpb-progress .wpb-history-filters input:not(:where(.wpb-ui-search-input)),
 #root[data-pi-motion="expressive"] .wpb-progress .wpb-history-filters select{
   min-width:0;
   font-size:14px!important;
@@ -2964,7 +2964,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   padding-bottom:10px!important;
   gap:7px!important;
 }
-#root[data-pi-motion="expressive"] .wpb-progress .wpb-history-filters input,#root[data-pi-motion="expressive"] .wpb-progress .wpb-history-filters select{
+#root[data-pi-motion="expressive"] .wpb-progress .wpb-history-filters input:not(:where(.wpb-ui-search-input)),#root[data-pi-motion="expressive"] .wpb-progress .wpb-history-filters select{
   box-sizing:border-box;
   min-height:48px!important;
   border:1px solid var(--pi-r11-edge)!important;
@@ -2992,7 +2992,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 @media(forced-colors:active){
   #root[data-pi-motion="expressive"] .wpb-profile.wpb-profile.wpb-profile :is(.wpb-profile-section),
 #root[data-pi-motion="expressive"] .wpb-progress :where(.wpb-premium-tabs):not(pi-pad.pi-pad),
-#root[data-pi-motion="expressive"] .wpb-progress :is(.wpb-history-filters input),
+#root[data-pi-motion="expressive"] .wpb-progress :is(.wpb-history-filters input:not(:where(.wpb-ui-search-input))),
 #root[data-pi-motion="expressive"] .wpb-progress :is(.wpb-history-filters select),
 #root[data-pi-motion="expressive"] .wpb-progress :where(.wpb-progress-grouping):not(pi-pad.pi-pad){
     background-color:Canvas!important;
@@ -3023,7 +3023,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 }
 /* Keyboard and switch input need a visible, theme-native indication. Do not
    use a barely translucent focus outline on search or onboarding actions. */
-#root[data-pi-motion="expressive"] .wpb :is(.wpb-progress .wpb-history-filters input):focus-visible,
+#root[data-pi-motion="expressive"] .wpb :is(.wpb-progress .wpb-history-filters input:not(:where(.wpb-ui-search-input))):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :is(.wpb-progress .wpb-history-filters select):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-onboarding-primary):not(pi-pad.pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-onboarding-secondary):not(pi-pad.pi-pad.pi-pad):focus-visible{
@@ -3031,7 +3031,7 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   outline-offset:2px!important;
 }
 @media(forced-colors:active){
-  #root[data-pi-motion="expressive"] .wpb :is(.wpb-history-filters input):focus-visible,
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-history-filters input:not(:where(.wpb-ui-search-input))):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :is(.wpb-history-filters select):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-onboarding-primary):not(pi-pad.pi-pad):focus-visible,
 #root[data-pi-motion="expressive"] .wpb :where(.wpb-onboarding-secondary):not(pi-pad.pi-pad):focus-visible{outline-color:Highlight!important}
@@ -4041,7 +4041,6 @@ background:var(--pi-color-card)!important;
 .wpb-program-exercise-main{flex:1;min-width:0;}
 .wpb-program-exercise-heading{display:flex;align-items:center;gap:6px;}
 .wpb-program-exercise-name{font-size:var(--pi-type-body);font-weight:600;}
-.wpb-program-lift-badge{font-size:.6875rem;font-weight:700;letter-spacing:.03em;padding:2px 6px;border-radius:8px;}
 .wpb-program-superset-badge{flex-shrink:0;font-size:.6875rem;font-weight:700;letter-spacing:.02em;color:var(--wpb-theme-accent-text);background:var(--wpb-theme-accent);border-radius:8px;padding:2px 6px;}
 .wpb-program-exercise-meta{font-size:var(--pi-type-support);margin-top:2px;}
 .wpb-exercise-actions{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;align-items:center;gap:8px;width:calc(100% + 66px);max-width:calc(100% + 66px);margin:8px -66px 0 0;padding:0;overflow:visible;}
@@ -4097,14 +4096,7 @@ background:var(--pi-color-card)!important;
   overflow-wrap:break-word;
   color:var(--pi-color-on-control);
 }
-#root[data-pi-motion="expressive"] .wpb-program .wpb-program-lift-badge{
-  flex:0 0 auto;
-  background:var(--pi-color-feature);
-  color:var(--pi-color-on-control);
-  border:1px solid color-mix(in srgb,var(--pi-m3e-primary) 24%,transparent);
-  font-size:.6875rem;
-  letter-spacing:.02em;
-}
+#root[data-pi-motion="expressive"] .wpb-program .wpb-program-lift-badge{flex:0 0 auto;}
 #root[data-pi-motion="expressive"] .wpb-program .wpb-program-exercise-meta{
   font-size:var(--pi-type-support);
   line-height:1.45;
@@ -4651,7 +4643,7 @@ background:var(--pi-color-card)!important;
    These surfaces follow the selected palette rather than introducing gray.
    Keep focus/input ownership, selected filters, measured menu placement,
    spring morphing, and 48px clear/touch targets exactly where they are. */
-#root[data-pi-motion="expressive"] .wpb .wpb-progress .wpb-history-filters input,#root[data-pi-motion="expressive"] .wpb .wpb-progress .wpb-history-filters select{
+#root[data-pi-motion="expressive"] .wpb .wpb-progress .wpb-history-filters input:not(:where(.wpb-ui-search-input)),#root[data-pi-motion="expressive"] .wpb .wpb-progress .wpb-history-filters select{
   background:var(--pi-color-control)!important;
   background-image:none!important;
   color:var(--pi-color-on-control)!important;
@@ -4673,7 +4665,7 @@ background:var(--pi-color-card)!important;
   outline-offset:-3px!important;
 }
 @media(forced-colors:active){
-  #root[data-pi-motion="expressive"] .wpb :is(.wpb-library-search),#root[data-pi-motion="expressive"] .wpb .wpb-progress .wpb-history-filters input,#root[data-pi-motion="expressive"] .wpb .wpb-progress .wpb-history-filters select{
+  #root[data-pi-motion="expressive"] .wpb :is(.wpb-library-search),#root[data-pi-motion="expressive"] .wpb .wpb-progress .wpb-history-filters input:not(:where(.wpb-ui-search-input)),#root[data-pi-motion="expressive"] .wpb .wpb-progress .wpb-history-filters select{
     background:Canvas!important;
     color:CanvasText!important;
     border-color:CanvasText!important;
@@ -5133,13 +5125,6 @@ background:var(--pi-color-card)!important;
   #root[data-pi-motion="expressive"] .wpb .wpb-wizard-review-content{display:block;}
   #root[data-pi-motion="expressive"] .wpb .wpb-wizard-review-toggle{display:none;}
 
-}
-#root[data-pi-motion="expressive"] .wpb .wpb-wizard-review-kicker{
-  color:var(--pi-m3e-primary);
-  font-size:11px;
-  font-weight:800;
-  line-height:1.4;
-  letter-spacing:.09em;
 }
 #root[data-pi-motion="expressive"] .wpb .wpb-wizard-review-title{
   margin-top:5px;
@@ -6576,10 +6561,10 @@ background:var(--pi-color-card)!important;
 /* B1080: a skipped planned session (Plan) and Today's "Not today" action. */
 .wpb-plan-skipped{flex-shrink:0;font-size:11px;font-weight:700;letter-spacing:.03em;color:var(--pi-color-on-muted)}
 /* B1080: search across the app. */
-.wpb-global-search-field{display:flex;align-items:center;gap:var(--pi-space-2);min-height:56px;padding:0 var(--pi-space-4);border-radius:999px;background:var(--pi-color-control);color:var(--pi-color-on-muted)}
-.wpb-global-search-field>svg{flex-shrink:0}
-#root .wpb .wpb-global-search-field>.wpb-ui-basic-field{flex:1 1 0;width:0;min-width:0;min-height:48px;padding:0;border:0;background:transparent;color:var(--wpb-theme-text);font:inherit;font-size:16px;outline:none;box-shadow:none}
-.wpb-global-search-field:focus-within{outline:2px solid var(--pi-color-active);outline-offset:2px}
+.wpb-ui-search{display:flex;align-items:center;gap:var(--pi-space-2);min-height:56px;padding:0 var(--pi-space-4);border-radius:999px;background:var(--pi-color-control);color:var(--pi-color-on-muted)}
+.wpb-ui-search>svg{flex-shrink:0}
+#root .wpb .wpb-ui-search>.wpb-ui-search-input{flex:1 1 0;width:0;min-width:0;min-height:48px;padding:0;border:0;background:transparent;color:var(--wpb-theme-text);font:inherit;font-size:16px;outline:none;box-shadow:none}
+.wpb-ui-search:focus-within{outline:2px solid var(--pi-color-active);outline-offset:2px}
 .wpb-global-search-status{margin:var(--pi-space-2) var(--pi-space-1);color:var(--pi-color-on-muted)}
 .wpb-global-search-group h3{margin:var(--pi-space-3) var(--pi-space-1) var(--pi-space-1);font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--pi-color-active)}
 .wpb-global-search-row{border-radius:16px}
@@ -6642,8 +6627,6 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-plan .wpb-plan-week-copy{display:flex;flex-direction:column;gap:2px;min-width:0;}
 #root .wpb .wpb-plan .wpb-plan-week-name{display:flex;align-items:center;gap:8px;font-size:1.125rem;line-height:1.5rem;font-weight:700;}
 #root .wpb .wpb-plan .wpb-plan-week-meta{font-size:0.8125rem;color:var(--wpb-theme-muted);}
-#root .wpb .wpb-plan .wpb-plan-week-badge{display:inline-flex;align-items:center;min-height:20px;padding:0 8px;border-radius:999px;background:var(--wpb-theme-accent-dim);color:var(--wpb-theme-accent-ink);font-size:0.6875rem;font-weight:800;letter-spacing:.4px;}
-#root .wpb .wpb-plan .wpb-plan-week-badge[data-tone="next"],#root .wpb .wpb-plan .wpb-plan-week-badge[data-tone="deload"]{background:color-mix(in srgb,var(--wpb-theme-text) 10%,transparent);color:var(--wpb-theme-muted);}
 #root .wpb .wpb-plan .wpb-plan-session-list{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;}
 #root .wpb .wpb-plan .wpb-plan-session{border-radius:24px;background:var(--pi-color-card);overflow:hidden;}
 #root .wpb .wpb-plan .wpb-plan-session[data-upnext="true"]{padding-bottom:8px;background:color-mix(in srgb,var(--wpb-theme-accent) 20%,var(--pi-color-card));}
@@ -6668,7 +6651,7 @@ background:var(--pi-color-card)!important;
 /* B1091 — Progress overview (native): recap card, consistency heat strip, featured lift, records. */
 #root .wpb .wpb-progress-overview{display:flex;flex-direction:column;gap:12px;padding-bottom:16px;}
 #root .wpb .wpb-progress-overview .wpb-overview-recap{padding:18px;border-radius:28px;background:color-mix(in srgb,var(--wpb-theme-accent) 26%,var(--pi-color-card));}
-#root .wpb .wpb-progress-overview .wpb-overview-kicker{margin:0;font-size:0.75rem;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:color-mix(in srgb,var(--wpb-theme-accent-ink) 72%,var(--wpb-theme-text));}
+#root .wpb .wpb-progress-overview .wpb-overview-kicker{margin:0;}
 #root .wpb .wpb-progress-overview .wpb-overview-headline{margin:6px 0 14px;font-size:1.625rem;line-height:2rem;font-weight:800;letter-spacing:-.3px;}
 #root .wpb .wpb-progress-overview .wpb-overview-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;}
 #root .wpb .wpb-progress-overview .wpb-overview-stats>div{display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:2px;min-width:0;padding:12px;border-radius:16px;background:color-mix(in srgb,var(--wpb-theme-bg) 70%,transparent);}
@@ -6710,7 +6693,6 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-profile .wpb-profile-ring-fill{fill:none;stroke:var(--wpb-theme-accent-ink);stroke-width:6;stroke-linecap:round;}
 #root .wpb .wpb-profile .wpb-profile-score-ring>b{font-size:1.75rem;font-weight:600;}
 #root .wpb .wpb-profile .wpb-profile-score-copy{flex:1 1 9rem;min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:2px;}
-#root .wpb .wpb-profile .wpb-profile-score-kicker{font-size:0.75rem;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:color-mix(in srgb,var(--wpb-theme-accent-ink) 72%,var(--wpb-theme-text));}
 #root .wpb .wpb-profile .wpb-profile-score-level{font-size:1.625rem;line-height:2rem;font-weight:600;}
 #root .wpb .wpb-profile .wpb-profile-score-caption{font-size:0.8125rem;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-profile .wpb-profile-glance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5em),1fr));gap:8px;margin:0 0 12px;}
@@ -6745,7 +6727,6 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-program .wpb-program-style-action.wpb-ui-action{min-height:40px;padding:0 10px;gap:4px;font-size:.875rem;color:var(--wpb-theme-accent-ink);}
 #root .wpb .wpb-library>.wpb-library-header{padding-top:var(--pi-space-3);}
 #root .wpb .wpb-library .wpb-library-title{line-height:1.17;}
-#root[data-pi-motion] .wpb .wpb-home .wpb-home-hero .wpb-home-up-kicker>.wpb-preview-kicker{color:color-mix(in srgb,var(--wpb-theme-accent-ink) 82%,var(--wpb-theme-text));}
 /* B1092 — Auto Coach dashboard: tonal hero (phase, week, wavy progress, next action and evidence rows),
    the two coaching actions, then the consent card, strategy and roadmap. */
 #root .wpb .wpb-coach .wpb-coach-hero{padding:18px 18px 8px;border-radius:28px;background:color-mix(in srgb,var(--wpb-theme-accent) 24%,var(--pi-color-card));}
@@ -6779,6 +6760,53 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-cycle-scroll .wpb-coach>.wpb-cycle-section-title+.wpb-type-support-muted{margin-top:0}
 #root .wpb .wpb-cycle-compare-action{display:inline-flex;align-items:center;gap:8px}
 #root .wpb .wpb-nowrap{white-space:nowrap}
+/* B1097: one overline and one status tag. Screens keep layout on their own class only. */
+#root .wpb .wpb-ui-overline{font-size:.75rem;font-weight:700;line-height:1.35;letter-spacing:.06em;text-transform:uppercase;color:color-mix(in srgb,var(--wpb-theme-accent-ink) 72%,var(--wpb-theme-text));overflow-wrap:anywhere}
+#root .wpb .wpb-ui-overline[data-tone="neutral"]{color:var(--wpb-theme-muted)}
+#root .wpb .wpb-ui-tag{display:inline-flex;align-items:center;min-height:20px;padding:2px 8px;border:0;border-radius:8px;font-size:.6875rem;font-weight:700;line-height:1.3;letter-spacing:.02em;white-space:nowrap;background:color-mix(in srgb,var(--wpb-theme-text) 10%,transparent);color:var(--wpb-theme-muted)}
+#root .wpb .wpb-ui-tag[data-tone="accent"]{background:var(--wpb-theme-accent-dim);color:var(--wpb-theme-accent-ink)}
+/* B1097: All programs (HomePrograms) on shared primitives. Its injected stylesheet is gone; these rules
+   keep layout only — surfaces, chips, tags, actions and the search bar come from the primitives. */
+#root .wpb .hp-section{flex-shrink:0;margin:4px 0 12px;min-width:0;color:var(--wpb-theme-text)}
+#root .wpb .hp-topline{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 2px 12px}
+#root .wpb .hp-topline h2{margin:0;font-size:1.125rem;font-weight:700;letter-spacing:-.01em}
+#root .wpb .hp-count{margin-top:2px;color:var(--wpb-theme-muted);font-size:.75rem}
+#root .wpb .hp-action{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+#root .wpb .hp-search{margin-bottom:8px}
+#root .wpb .hp-filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+#root .wpb .hp-group-label{display:flex;align-items:baseline;gap:8px;margin:16px 2px 8px}
+#root .wpb .hp-group-label span{font-weight:500;letter-spacing:0}
+#root .wpb .hp-list{display:grid;gap:10px}
+#root .wpb .hp-card{padding:12px 12px 0;margin:0;overflow:hidden}
+#root .wpb .hp-card>:last-child:not(.hp-card-foot):not(.hp-blocks){margin-bottom:12px}
+#root .wpb .hp-card[data-current="true"]{border-color:var(--wpb-theme-accent);box-shadow:inset 3px 0 0 var(--wpb-theme-accent)}
+#root .wpb .hp-card-head{display:flex;align-items:center;gap:4px}
+#root .wpb .hp-open,#root .wpb .hp-block-open{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:48px;padding:0;border:0;border-radius:12px;background:none;color:var(--wpb-theme-text);font:inherit;text-align:left}
+#root .wpb .hp-block-open:disabled{cursor:default}
+#root .wpb .hp-heading-copy{display:flex;flex-direction:column;flex:1;min-width:0;gap:3px}
+#root .wpb .hp-name{font-size:1rem;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+#root .wpb .hp-meta{color:var(--wpb-theme-muted);font-size:.75rem;line-height:1.4;overflow-wrap:anywhere}
+#root .wpb .hp-icon{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:40px;height:40px;border-radius:12px;color:var(--wpb-theme-accent-ink);background:var(--wpb-theme-accent-dim)}
+#root .wpb .hp-icon[data-current="true"]{background:var(--wpb-theme-accent);color:var(--wpb-theme-accent-text)}
+#root .wpb .hp-open>svg{flex-shrink:0;color:var(--wpb-theme-muted)}
+#root .wpb .hp-folder{display:flex;align-items:center;gap:6px;margin:8px 0;color:var(--wpb-theme-muted);font-size:.6875rem;overflow-wrap:anywhere}
+#root .wpb .hp-phases{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 2px}
+#root .wpb .hp-phase{gap:6px;max-width:100%;min-height:28px}
+#root .wpb .hp-phase>svg{flex-shrink:0}
+#root .wpb .hp-phase>span{overflow-wrap:anywhere;white-space:normal}
+#root .wpb .hp-single-goal{display:flex;align-items:center;gap:6px;margin:10px 0 0;color:var(--wpb-theme-accent-ink);font-size:.75rem}
+#root .wpb .hp-card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px}
+#root .wpb .hp-position{color:var(--wpb-theme-muted);font-size:.6875rem;line-height:1.4}
+#root .wpb .hp-blocks{padding:0 0 4px;border-top:1px solid var(--wpb-theme-border-soft)}
+#root .wpb .hp-block{display:flex;align-items:center;gap:8px;padding:10px 0}
+#root .wpb .hp-block+.hp-block{border-top:1px solid var(--wpb-theme-border-soft)}
+#root .wpb .hp-block-name{font-size:.875rem;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+#root .wpb .hp-block .hp-icon{width:32px;height:32px;border-radius:10px}
+#root .wpb .hp-block .hp-icon svg{width:17px;height:17px}
+#root .wpb .hp-more{width:100%;margin-top:10px}
+#root .wpb .hp-empty{display:grid;gap:8px;padding:20px 12px;color:var(--wpb-theme-muted);font-size:.875rem;text-align:center}
+#root .wpb .hp-action>svg{transition:transform var(--pi-r73-state-duration,200ms) var(--pi-r73-state-ease,cubic-bezier(.2,0,0,1))}
+@media (prefers-reduced-motion:reduce){#root .wpb .hp-action>svg{transition:none}}
 #root .wpb .wpb-calculator-percentages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:var(--pi-space-2)}
 /* B1080: calculators — load by reps and RIR. */
 .wpb-calculator-rir{width:100%;margin-top:var(--pi-space-3);border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -6864,7 +6892,6 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-progress .wpb-progress-body-form{display:flex;gap:var(--pi-space-2);margin-bottom:var(--pi-space-4);}
 #root .wpb .wpb-progress .wpb-progress-body-input,
 #root .wpb .wpb-progress .wpb-progress-measure-input,
-#root .wpb .wpb-progress .wpb-progress-session-search,
 #root .wpb .wpb-progress .wpb-progress-filter-program,
 #root .wpb .wpb-progress .wpb-progress-filter-period{border:1px solid var(--wpb-theme-border);color:var(--wpb-theme-text)}
 #root .wpb .wpb-progress .wpb-progress-body-input{flex:1;padding:13px 14px;border-radius:12px;background:var(--wpb-theme-card);font-size:16px;font-weight:600;}
@@ -6896,7 +6923,7 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-progress .wpb-progress-consistency-value{display:block;font-size:1.25rem;font-weight:750;color:var(--wpb-theme-text);}
 #root .wpb .wpb-progress .wpb-progress-consistency-label{display:block;font-size:12px;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-progress .wpb-progress-search-label{display:block;font-size:14px;font-weight:700;margin-bottom:6px;}
-#root .wpb .wpb-progress .wpb-progress-session-search{width:100%;padding:var(--pi-space-3);border-radius:12px;background:var(--wpb-theme-card);font-size:16px;}
+
 #root .wpb .wpb-progress .wpb-progress-filter-row{display:flex;gap:var(--pi-space-2);margin-top:var(--pi-space-2);}
 #root .wpb .wpb-progress .wpb-progress-filter-program{flex:1;min-width:0;padding:11px;border-radius:12px;background:var(--wpb-theme-card);}
 #root .wpb .wpb-progress .wpb-progress-filter-period{min-width:0;padding:11px;border-radius:12px;background:var(--wpb-theme-card);}
@@ -7156,7 +7183,6 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-profile .wpb-profile-achievement-toggle{border-radius:0;width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;gap:6px;background:none;border:none;border-top:1px solid var(--wpb-theme-border-soft);color:var(--wpb-theme-muted);cursor:pointer;padding:9px 0 0;font-size:12px;font-weight:700}
 #root .wpb .wpb-profile .wpb-profile-achievement-board,#root .wpb .wpb-profile-score-trend{margin-top:12px;padding-top:12px;border-top:1px solid var(--wpb-theme-border-soft)}
 #root .wpb .wpb-profile .wpb-profile-group-head{display:flex;justify-content:space-between;margin-bottom:7px}
-#root .wpb .wpb-profile .wpb-profile-eyebrow{font-size:11px;font-weight:800;letter-spacing:.5px;color:var(--wpb-theme-faint);text-transform:uppercase}
 #root .wpb .wpb-profile .wpb-profile-group-total{font-size:11px;font-weight:600}
 #root .wpb .wpb-profile .wpb-profile-achievement-grid{display:grid;grid-template-columns:repeat(4, 1fr);gap:7px}
 #root .wpb .wpb-profile .wpb-profile-achievement-tile{background:none;border:none;padding:0;cursor:pointer;text-align:center}
@@ -7499,14 +7525,13 @@ background:var(--pi-color-card)!important;
 #root .wpb-cycle-block-content{flex:1;min-width:0;overflow-wrap:anywhere;}
 #root .wpb-cycle-block-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;min-width:0;}
 #root .wpb-cycle-block-title{font-size:1rem;overflow-wrap:anywhere;}
-#root .wpb-cycle-block-status{padding:4px 7px;border-radius:8px;background:var(--wpb-theme-bg);color:var(--wpb-theme-muted);font-size:.625rem;font-weight:700;line-height:1.3;max-width:100%;overflow-wrap:anywhere;}
+#root .wpb-cycle-block-status{max-width:100%;overflow-wrap:anywhere;}
 #root .wpb-cycle-block-meta{display:block;margin-top:4px;font-size:.875rem;color:var(--wpb-theme-muted);white-space:normal;overflow-wrap:anywhere;}
 #root .wpb-cycle-block-current{display:block;margin-top:5px;font-size:.875rem;color:var(--wpb-theme-text);overflow-wrap:anywhere;}
 #root .wpb-cycle-chevron{flex-shrink:0;color:var(--wpb-theme-muted);}
 #root .wpb-cycle-block-row[data-state="active"]{background:var(--wpb-theme-accent-dim);border-color:transparent;box-shadow:inset 4px 0 var(--wpb-theme-accent-ink);}
 #root .wpb-cycle-block-row[data-state="active"] .wpb-cycle-block-title{color:var(--wpb-theme-text);font-weight:780;}
 #root .wpb-cycle-block-row[data-state="active"] .wpb-cycle-block-number{color:var(--wpb-theme-accent-ink);}
-#root .wpb-cycle-block-row[data-state="active"] .wpb-cycle-block-status{background:var(--wpb-theme-card);color:var(--wpb-theme-accent-ink);}
 #root .wpb-cycle-block-row[data-state="done"]{box-shadow:inset 2px 0 var(--wpb-theme-border);}
 #root .wpb-cycle-block-row[data-state="planned"]{box-shadow:none;}
 #root .wpb-cycle-block-row:focus-visible{outline:3px solid var(--wpb-theme-accent-ink);outline-offset:3px;}
@@ -7515,7 +7540,7 @@ background:var(--pi-color-card)!important;
 #root .wpb-cycle-info-card{margin:0;padding:var(--pi-space-4);border:1px solid transparent;border-radius:var(--pi-shape-card);background:var(--pi-color-card);font-size:var(--pi-type-support);line-height:1.5;color:var(--pi-color-on-muted);min-width:0;}
 #root .wpb-cycle-change-preview{border-color:color-mix(in srgb,var(--wpb-theme-accent-ink) 25%,var(--wpb-theme-border));}
 #root .wpb-cycle-schedule{background:var(--wpb-theme-bg);}
-#root .wpb-cycle-eyebrow{color:var(--wpb-theme-accent-ink);font-size:.6875rem;font-weight:750;letter-spacing:.7px;text-transform:uppercase;overflow-wrap:anywhere;}
+#root .wpb-cycle-eyebrow{overflow-wrap:anywhere;}
 #root .wpb-cycle-info-card h2{font-size:1.0625rem;letter-spacing:-.25px;line-height:1.35;color:var(--wpb-theme-text);margin:5px 0 9px;overflow-wrap:anywhere;}
 #root .wpb-cycle-info-card p{margin:8px 0;overflow-wrap:anywhere;}
 #root .wpb-cycle-card-note{font-size:.75rem;}
@@ -8732,7 +8757,7 @@ background:var(--pi-color-card)!important;
 #root .wpb-program .wpb-b973-amp-panel{margin:0 0 12px 28px;padding:0;border:0;border-radius:12px;background:var(--pi-color-control);}
 #root .wpb-program .wpb-b973-amp-toggle{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 12px;border:0;border-radius:12px;text-align:left;color:var(--wpb-theme-text);background:transparent;cursor:pointer;}
 #root .wpb-program .wpb-b973-amp-icon{display:grid;place-items:center;width:20px;height:20px;flex:0 0 20px;color:var(--wpb-theme-accent-ink);background:none;}
-#root .wpb-program .wpb-b973-amp-kicker{display:block;color:var(--wpb-theme-muted);font-size:.6875rem;line-height:1.2;font-weight:700;letter-spacing:.04em;text-transform:uppercase;}
+#root .wpb-program .wpb-b973-amp-kicker{display:block;}
 #root .wpb-program .wpb-b973-amp-name{display:block;margin-top:2px;color:var(--wpb-theme-accent-ink);font-size:.875rem;line-height:1.25;font-weight:700;}
 #root .wpb-program .wpb-b973-amp-description{padding:0 12px 12px 44px;color:var(--wpb-theme-muted);font-size:.75rem;line-height:1.5;overflow-wrap:anywhere;}
 #root .wpb-program .wpb-b973-day-note{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;padding:10px 12px;border-radius:12px;background:var(--wpb-theme-accent-dim);}
@@ -9210,7 +9235,7 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-finish-entry-name{color:var(--wpb-theme-text);overflow:hidden;margin-right:8px;flex:1 1 0;min-width:0;white-space:normal;text-overflow:clip;overflow-wrap:anywhere;}
 #root .wpb .wpb-finish-entry-result{color:var(--wpb-theme-accent-ink);font-weight:600;flex-shrink:0;white-space:normal;overflow-wrap:anywhere;text-align:right;}
 #root .wpb .wpb-finish-estimate{background:var(--wpb-theme-card);border-radius:16px;padding:13px 15px;margin-bottom:16px;}
-#root .wpb .wpb-finish-eyebrow{font-size:.6875rem;font-weight:700;line-height:1.45;letter-spacing:.06em;text-transform:uppercase;color:var(--wpb-theme-muted);overflow-wrap:anywhere;}
+#root .wpb .wpb-finish-eyebrow{overflow-wrap:anywhere;}
 #root .wpb .wpb-finish-estimate-gain{font-size:11px;font-weight:700;color:var(--wpb-theme-accent-ink);}
 #root .wpb .wpb-finish-estimate-value{font-size:28px;font-weight:700;color:var(--wpb-theme-accent-ink);line-height:1.1;margin-top:4px;}
 #root .wpb .wpb-finish-estimate-unit{font-size:16px;color:var(--wpb-theme-muted);}
@@ -9284,7 +9309,6 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-close-quiet{background:none;border:0;color:var(--wpb-theme-muted);cursor:pointer;padding:4px}
 #root .wpb .wpb-save-compact{width:100%;padding:13px;border-radius:12px;border:0;background:var(--wpb-theme-accent);color:var(--wpb-theme-accent-text);font-size:var(--pi-type-body);font-weight:700;cursor:pointer}
 #root .wpb .wpb-preview-meta{font-size:var(--pi-type-support);color:var(--wpb-theme-muted);margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-#root .wpb .wpb-preview-kicker{font-size:var(--pi-type-support);font-weight:700;letter-spacing:1.2px;color:var(--wpb-theme-accent-ink);text-transform:uppercase}
 /* B1006 — reusable comparison panels and quiet controls. */
 #root .wpb .wpb-quiet-faint,#root .wpb .wpb-quiet-back{background:none;border:0;cursor:pointer}
 #root .wpb .wpb-quiet-faint{color:var(--wpb-theme-faint);padding:2px}
@@ -9484,7 +9508,6 @@ background:var(--pi-color-card)!important;
 #root[data-pi-motion] .wpb .wpb-home .wpb-action-tile-copy{display:grid;gap:2px;width:100%}
 #root[data-pi-motion] .wpb .wpb-home .wpb-action-tile-label{overflow:hidden;font-size:var(--pi-type-body);line-height:1.3;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
 #root[data-pi-motion] .wpb .wpb-home .wpb-action-tile-subtitle{display:-webkit-box;overflow:hidden;overflow-wrap:normal;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-#root[data-pi-motion] .wpb .wpb-home .wpb-home-hero .wpb-preview-kicker{color:var(--wpb-theme-accent-ink);letter-spacing:.08em}
 #root[data-pi-motion] .wpb .wpb-home-recap-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 #root[data-pi-motion] .wpb .wpb-home-recap-badge{padding:3px 10px;border-radius:999px;background:var(--wpb-theme-accent-dim);color:var(--wpb-theme-accent-ink);font-size:var(--pi-type-label);font-weight:700;letter-spacing:.02em}
 
@@ -9503,7 +9526,7 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-ui-sheet-handle{flex:none;width:32px;height:4px;margin:12px auto 0;border-radius:2px;background:color-mix(in srgb,var(--wpb-theme-text) 40%,transparent)}
 #root .wpb .wpb-ui-modal-sheet-heading{padding:8px 18px 4px}
 #root .wpb .wpb-ui-modal-sheet-copy{min-width:0}
-#root .wpb .wpb-ui-modal-sheet-kicker{margin:0;font-size:var(--pi-type-label);font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--wpb-theme-accent-ink)}
+#root .wpb .wpb-ui-modal-sheet-kicker{margin:0;}
 #root .wpb .wpb-ui-modal-sheet-body{display:grid;align-content:start;gap:var(--pi-space-3);padding:8px 18px 16px}
 #root .wpb .wpb-ui-modal-sheet-footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--pi-space-2);padding:12px 18px calc(env(safe-area-inset-bottom) + 16px)}
 #root .wpb .wpb-ui-modal-sheet-footer>.wpb-ui-action{flex:1 1 8rem}

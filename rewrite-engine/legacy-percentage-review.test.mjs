@@ -271,7 +271,22 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 'LEGACY_PERCENTAGE_SHADOW_BINDING_MISMATCH');
         }
     }
+    const beforeReview=await fingerprint(state);
+    if(i===0){
+        const invalidOrdinary=structuredClone(start);
+        invalidOrdinary.equipment.find(b=>!b.rirByPosition).inventory=null;
+        const refused=await reviewPercentageShadowStart(capture,current,derived.contract,candidate,state,invalidOrdinary);
+        assert.equal(refused.reason,'SHADOW_ISSUANCE_PREVIEW_UNRESOLVED');
+        assert.equal(refused.detail.reason,'EQUIPMENT_BINDING_UNRESOLVED');
+    }
+    if(i===1){
+        const duplicateWorkout={...start,workoutId:state.finishedWorkouts[0].workoutId};
+        const refused=await reviewPercentageShadowStart(capture,current,derived.contract,candidate,state,duplicateWorkout);
+        assert.equal(refused.reason,'SHADOW_ISSUANCE_PREVIEW_UNRESOLVED');
+        assert.equal(refused.detail.reason,'WORKOUT_ID_ALREADY_USED');
+    }
     const reviewed=await reviewPercentageShadowStart(capture,current,derived.contract,candidate,state,start);
+    assert.equal(await fingerprint(state),beforeReview);
     assert.equal(reviewed.status,'legacy_percentage_shadow_review',JSON.stringify(reviewed));
     const consent={accepted:true,fingerprint:reviewed.approvalFingerprint};
     if(i===0){
@@ -282,6 +297,13 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
     }
     const started=await acceptPercentageShadowStart(capture,current,derived.contract,candidate,state,start,reviewed,consent);
     assert.equal(started.status,'training_ready',JSON.stringify(started));state=started.workspace;
+    const actualIssuance=structuredClone(state.activeWorkout.issuance);
+    for(const e of actualIssuance.exercises)if(e.legacyPercentage){
+        assert.equal(e.legacyPercentage.approvalFingerprint,reviewed.approvalFingerprint);
+        delete e.legacyPercentage.approvalFingerprint;
+    }
+    assert.deepEqual(actualIssuance,reviewed.proposal.issuance);
+    assert.equal(await fingerprint(actualIssuance),reviewed.proposal.issuanceFingerprint);
     const apply=(type,extra={})=>{
         const live=state.activeWorkout,event={id:'shadow-'+(live.revision+1),workoutId:live.workoutId,expectedRevision:live.revision,
             type,at:Math.max(live.lastEventAt+35000,live.timer?.deadline??0),...extra};

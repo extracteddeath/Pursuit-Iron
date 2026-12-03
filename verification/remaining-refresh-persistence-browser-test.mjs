@@ -1232,7 +1232,10 @@ try{
  assert.ok(!(await page.evaluate(()=>document.body.innerText.includes('Cycle needs attention'))));
  await clickLabel('Keep current programming');
  assert.deepEqual(stable(await store()),stable(selectedAfter));
+ const dump=async tag=>console.log('CIDEBUG',tag,JSON.stringify(await page.evaluate(()=>({dialogs:[...document.querySelectorAll('[role=dialog]')].filter(d=>d.getClientRects().length).map(d=>(d.getAttribute('aria-label')||'')+'|'+d.innerText.slice(0,400)),buttons:[...document.querySelectorAll('button')].filter(b=>b.getClientRects().length).map(b=>b.textContent.trim().slice(0,30)+(b.disabled?'(d)':'')).slice(0,70)}))));
+ await dump('before-upgrade-all');
  await clickLabel('Upgrade all programming');
+ await new Promise(r=>setTimeout(r,5000));await dump('after-upgrade-all');
  await clickLabel('Review available upgrades');
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>!b.disabled&&b.textContent.trim()==='Apply reviewed upgrades'),{timeout:120000});
  assert.ok(!(await page.evaluate(()=>document.body.innerText.includes('Cycle needs attention'))));

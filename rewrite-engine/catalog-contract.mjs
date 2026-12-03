@@ -117,3 +117,33 @@ export function catalogWeekContract(input){
         options,pairs:input.pairs===undefined?undefined:structuredClone(input.pairs)
     }};
 }
+
+// Recompute a predecessor from executable prescriptions and the current
+// catalog, never from cached audit totals or fabricated observed history.
+export function executablePredecessor(week,catalog,targetIds){
+    if(!Array.isArray(week?.sessions)||!Array.isArray(catalog)||!array(targetIds))
+        return refused('INVALID_PREDECESSOR',null);
+    const defs=new Map(catalog.map(e=>[e.id,e])),seen=new Set(),visits=[],dayIds=new Set();
+    const dose=new Map(targetIds.map(id=>[id,0]));
+    let workingSets=0;
+    for(const day of week.sessions){
+        if(!key(day?.dayId)||dayIds.has(day.dayId)||!array(day.exercises))
+            return refused('INVALID_PREDECESSOR_DAY',day?.dayId);
+        dayIds.add(day.dayId);
+        for(const row of day.exercises){
+            const ex=defs.get(row?.exerciseId);
+            if(!ex||!key(row.slotId)||seen.has(row.slotId)||!Number.isSafeInteger(row.sets)||row.sets<1||row.sets>20)
+                return refused('INVALID_PREDECESSOR_VISIT',row?.slotId);
+            seen.add(row.slotId);workingSets+=row.sets;
+            visits.push({id:row.slotId,exerciseId:row.exerciseId,dayId:day.dayId});
+            for(const id of targetIds){
+                const credit=contribution(ex,id);
+                if(credit===null)return refused('INVALID_PREDECESSOR_CREDIT',id);
+                dose.set(id,dose.get(id)+row.sets*credit);
+            }
+        }
+    }
+    return {status:'predecessor_ready',predecessor:{workingSets,
+        ledger:[...dose].map(([id,actual])=>({id,actual})),
+        dayOrder:week.sessions.map(s=>[s.dayId,s.intent??null]),visits}};
+}

@@ -78,11 +78,12 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             prescription.progressionSelection=structuredClone(selection);
             prescription.loadingMode=visit.loadingMode;
         }
-        if(visit.strengthStyle==='straight_curve'&&visit.role==='primary_strength'&&
+        if(visit.strengthStyle==='straight_curve'&&(visit.role==='primary_strength'||
+            (visit.role==='secondary_strength'&&['moderate','light'].includes(visit.exposure)))&&
             ['intermediate','advanced'].includes(visit.strengthExperience)&&
             ['double','linear'].includes(prescription.progressionMethod)&&
             prescription.progressionSelection?.source!=='manual'){
-            const curve=compileStrengthCurve({phase,week,weeks,blockId});
+            const curve=compileStrengthCurve({phase,week,weeks,blockId,exposure:visit.exposure});
             if(curve){
                 const ex=definitions.get(visit.exerciseId);
                 if(curve.topReps<ex.practicalReps[0]||curve.topReps>ex.practicalReps[1])

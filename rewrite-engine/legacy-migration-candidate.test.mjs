@@ -5,6 +5,8 @@ import {config,ids} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram} from './legacy-capture.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
+import {markUserPrescriptionOverride,getNextShellCell} from '../modules/next-engine/shell-projection.js';
+import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyStage,commitLegacyStage,discardLegacyStage} from './legacy-migration-staging.mjs';
@@ -344,4 +346,63 @@ test('a generated legacy program with an explicitly saved compatible pair conver
     console.log('LEGACY_PAIR_RUNTIME',JSON.stringify({sets:completedSets,groupRows,timerChecks,
         sessions:state.finishedWorkouts.length,receipts:state.coachingReceipts.length}));
     console.log('LEGACY_PAIR_MIGRATION',JSON.stringify({sets:w.audit.workingSets,clock:d.clock.find(d=>d.dayId===dayId),groups:session.executionGroups}));
+});
+
+test('migrated user-owned ordinary prescription requires exact manual target consent and never earns automatic progression',async()=>{
+    const {current}=await ordinaryFixture(),p=current.program,day=p.days[0],slot=day.id+':0';
+    const original=getNextShellCell(p,day,0,2);
+    p.overrides[slot]=markUserPrescriptionOverride(p.overrides[slot],'sets',original.sets);
+    const capture=await captureLegacyProgram(current);
+    assert.equal(capture.status,'legacy_capture_ready');
+    assert.equal(capture.packet.weeks[1].sessions[0].exercises[0].protected,true);
+    const d=await deriveLegacyMigrationContract(capture,current,{currentWeekIndex:1,newPlanId:'manual-migrated',
+        targetPolicyVersion:'rewrite-v1',preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper'});
+    assert.equal(d.status,'legacy_contract_ready',JSON.stringify(d.detail));
+    const r=await reviewLegacyMigrationCandidate(capture,current,d.contract);
+    assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
+    const plan=structuredClone(r.proposal.plan),week=plan.weeks[0],session=week.sessions[0],exercise=session.exercises[0];
+    assert.equal(exercise.prescription.ownership.sets,'user');
+    assert.equal(exercise.sets,original.sets);
+    assert.ok(week.protectedSlotIds.includes(slot));
+    plan.calendar=initializeCalendar(plan).calendar;
+    const w={revision:0,plans:[plan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null},today='2026-12-01',issuedAt=Date.parse(today+'T15:00:00Z');
+    const start={expectedWorkspaceRevision:0,expectedPlanRevision:plan.revision,planId:plan.id,
+        sessionId:calendarToday(plan,today).next.id,today,issuedAt,workoutId:'manual-migration',
+        equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'manual-gym',equipmentInstanceId:'fixture-'+e.exerciseId,
+            attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,40,45]},calibrationLoad:40}))};
+    const b=start.equipment[0],identity={exerciseId:exercise.exerciseId,slotId:slot,gymId:b.gymId,
+        equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
+    const targets=Array.from({length:exercise.sets},(_,i)=>({position:i+1,load:i===0?45:40,
+        unit:'lb',reps:exercise.prescription.reps[0],rir:exercise.prescription.rir}));
+    const review=reviewManualPrescriptionIssuance({workspaceRevision:w.revision,plan,week,session,exercise,identity,
+        inventory:b.inventory,targets,issuedAt});
+    assert.equal(review.status,'manual_issuance_review',JSON.stringify(review));
+    assert.equal(startScheduledWorkout(w,start).reason,'EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED');
+    b.manualPrescription={accepted:true,targets,review};
+    const invalid=structuredClone(start);invalid.equipment[0].manualPrescription.targets[0].load=20;
+    assert.equal(startScheduledWorkout(w,invalid).reason,'EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED');
+    const stale=structuredClone(start);stale.equipment[0].manualPrescription.review.workspaceRevision=99;
+    assert.equal(startScheduledWorkout(w,stale).reason,'EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED');
+    const issued=startScheduledWorkout(w,start);
+    assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    let state=issued.workspace;
+    const manual=state.activeWorkout.rows.filter(row=>row.identity.slotId===slot);
+    assert.deepEqual(manual.map(row=>row.issuedTarget.load),targets.map(t=>t.load));
+    assert.ok(manual.every(row=>row.issuedTarget.owner==='manual'));
+    assert.ok(state.activeWorkout.rows.filter(row=>row.identity.slotId!==slot).every(row=>row.issuedTarget.owner==='prescription'));
+    for(const row of [...state.activeWorkout.rows]){
+        const live=state.activeWorkout,event={id:live.workoutId+':'+(live.revision+1),workoutId:live.workoutId,
+            type:'complete',expectedRevision:live.revision,at:live.lastEventAt+1000,rowId:row.id,
+            actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:'lb'}};
+        const next=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,event});
+        assert.equal(next.status,'training_ready',JSON.stringify(next));state=JSON.parse(JSON.stringify(next.workspace));
+    }
+    const live=state.activeWorkout,done=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,
+        event:{id:live.workoutId+':'+(live.revision+1),workoutId:live.workoutId,expectedRevision:live.revision,type:'finish',at:live.lastEventAt+1000}});
+    assert.equal(done.status,'training_ready',JSON.stringify(done));
+    const receipt=done.workspace.coachingReceipts.find(x=>x.identity.slotId===slot);
+    assert.ok(receipt.sets.every(s=>s.nonComparable===true));
+    assert.deepEqual(receipt.sets.map(s=>s.load),targets.map(t=>t.load));
+    assert.deepEqual(done.workspace.plans[0].weeks[0].sessions,plan.weeks[0].sessions);
+    console.log('LEGACY_MANUAL_ISSUANCE',JSON.stringify({slot,sets:receipt.sets.length,loads:receipt.sets.map(s=>s.load)}));
 });

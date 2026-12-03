@@ -16,6 +16,7 @@ import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
 import {validatePlanHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
+import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {fingerprint} from './plan-operations.mjs';
@@ -116,13 +117,34 @@ export function startScheduledWorkout(workspace,request){
     const exercises=[],reviews=[],timingExercises=[];
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
-        if(!b||!p||!Array.isArray(p.reps)||owned(p)||p.progressionMethod==='wave'||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
+        if(!b||!p||!Array.isArray(p.reps)||p.progressionMethod==='wave'||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
             return fail('PRESCRIPTION_REQUIRES_DEDICATED_ISSUER',e.slotId);
         const inventory=resolveLoadInventory(b.inventory);
         if(inventory.status!=='inventory_ready'||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))
             return fail('EQUIPMENT_BINDING_UNRESOLVED',e.slotId);
         const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
             equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
+        if(owned(p)){
+            if(returning||temporaryRequest!==undefined||request.shortSession!==undefined)
+                return fail('MANUAL_PRESCRIPTION_SESSION_CONFLICT',e.slotId);
+            const reviewed=reviewManualPrescriptionIssuance({workspaceRevision:workspace.revision,plan,week,session,
+                exercise:e,identity,inventory:b.inventory,targets:b.manualPrescription?.targets,issuedAt:request.issuedAt});
+            if(reviewed.status!=='manual_issuance_review'||b.manualPrescription?.accepted!==true||
+                JSON.stringify(b.manualPrescription.review)!==JSON.stringify(reviewed))
+                return fail('EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+            const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',owner:'manual',restSeconds:p.restSeconds}));
+            const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
+                enabled:plan.preferences.includeWarmups!==false,loadingMode:p.loadingMode??'external_load',paired:false});
+            if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
+            const setupSeconds=warmupSetupSeconds(e,warmups.targets);
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            timingExercises.push({...e,setupSeconds});
+            exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                progressionContext:reviewed.context,targets:[...warmups.targets,...targets]});
+            reviews.push({slotId:e.slotId,reason:'MANUAL_TARGETS_PRESERVED',referenceId:null});
+            continue;
+        }
+        if(b.manualPrescription!==undefined)return fail('MANUAL_PRESCRIPTION_NOT_OWNED',e.slotId);
         if(p.percentageProtocol){
             const protocol=p.percentageProtocol;
             if(protocol.blockId!==week.blockId||protocol.week!==week.weekInBlock||protocol.phase!==week.phase||

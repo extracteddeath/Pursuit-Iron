@@ -167,18 +167,18 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "f4be53f0f3d95f7bfadb23b206840a43afe99d248b460541bd13511bb5e640d1",
+    "modules/App.js": "46fe1352642fb468ba45dd58d3ecd32c09e1c4a4756cd706c4a519f009d61c96",
     "index.html": "5c0b5eef7eab6e40558368bf65da22063f4c5950254a2437a626b659a532e97c",
-    "sw.js": "aef4cca3c163699e02084596773c8db40e0fb3be6b765ae1562186f47aa01902",
-    "BUILD_PROFILE.json": "a1bce37ae44b52e33e679fc9991e1b81104ddc59144abc074d7014079e9e2b0b",
+    "sw.js": "6c8bf412dda2828ae12dc0b4bb548c3366eddc28df59ac25f4a4a9ad9c143d61",
+    "BUILD_PROFILE.json": "4650ccd1668b0b3528eab36cd302e0f850f838769e64277fc3e4af0b1f58451f",
     "CHANGELOG.md": "2d2615d2ad7f4ca6c0a51a63fb23fcaade1285985d2d4a53c9f86f4b26e623ad",
-    "app.css": "0e1d550243a29c2dbae507c34a78f48e76959fa2476d796e54b72eda50b975eb",
+    "app.css": "f401a85b69b02051ccc84f7fb2319b0cacc9bf85550158a4ce0e16ba9e79ae1d",
     "privacy.html": "ad9a4a48bff18dee4dc20b079f783c58ca56d69ad03884879445451e0a8ee96c",
     "manifest.webmanifest": "d8a41b75cbc87d6d49a03390d946fd61791cde3fc55df1e5dfb7d259eda23ccc"
   },
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1096-r57ca376b292e4fe5",
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1096-r9f24a9cddeeb9a2b",
   "uiMilestone": "Build 1096 · Reviewed cycle refresh, block comparison and UX polish"
 }

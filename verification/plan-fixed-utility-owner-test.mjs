@@ -22,9 +22,8 @@ assert.ok(css.includes('.wpb-plan-view .wpb-plan-glance{'),
 assert.ok(report.appInlineStyleObjects<=uiStyleBudget.appInlineObjects,'App style debt ceiling must reflect five retired values');
 assert.equal(uiStyleBudget.appInlineObjects,718,'Budget ratchet must track actual app');
 assert.equal(css.length,uiStyleBudget.cssCharacters,'Plan migration cannot add CSS');
-// Phase guidance owns the copy once and reuses the shared leading glyph.
-for(const cl of ['wpb-plan-phase-guidance','wpb-b961-leading-icon'])
- assert.ok(plan.includes(cl)&&css.includes('.'+cl),'Plan must use its shared phase guidance presentation '+cl);
+// B1097: phase guidance owns the copy once through the shared Compose banner.
+assert.ok(plan.includes('_jsx(UiBanner, { "data-week-intent": wi.label, className: "wpb-plan-phase-guidance", icon: Activity')&&css.includes('.wpb-plan-phase-guidance'),'Plan phase guidance is the shared banner');
 assert.ok(plan.includes('onClick: () => onOpenDay && onOpenDay(d.dayId, w.week)')&&
  plan.includes('onClick: () => pickWeek(w.week)')&&
  plan.includes('onClick: () => onOpenProgram(openWeek || plan.currentWeek)'),

@@ -19,7 +19,7 @@ for(const [_,number,rule] of styles){
  for(const required of ['position:fixed','inset:0','z-index:'])assert.ok(rule.includes(required),'overlay lost '+required);
  assert.ok(!rule.includes('!important'),'no priority overrides');
 }
-assert.equal((app.match(/className: "wpb-b961-leading-icon"/g)||[]).length,11,'11 informational glyphs reuse one offset');
+assert.equal((app.match(/className: "wpb-b961-leading-icon"/g)||[]).length,10,'10 informational glyphs (B1097: Plan phase guidance is a UiBanner) reuse one offset');
 assert.ok(css.includes('svg.wpb-b961-leading-icon{flex-shrink:0;margin-top:1px}'),'icon owner preserves geometry');
 assert.ok(!app.includes('style: { flexShrink: 0, marginTop: 1 }'),'old icon styles retired');
 console.log('PASS B961: 25 modal overlays, stable z-depth and 11 glyphs retain one CSS owner without priority overrides.');

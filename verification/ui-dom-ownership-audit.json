@@ -18,8 +18,8 @@
       "theme": "rose",
       "width": 320,
       "tab": "plan",
-      "total": 483,
-      "visible": 446,
+      "total": 488,
+      "visible": 451,
       "nativeInteractive": 36,
       "sharedControls": 39,
       "unsharedButtons": 12,
@@ -83,8 +83,8 @@
       "theme": "rose",
       "width": 393,
       "tab": "plan",
-      "total": 483,
-      "visible": 446,
+      "total": 488,
+      "visible": 451,
       "nativeInteractive": 36,
       "sharedControls": 39,
       "unsharedButtons": 12,
@@ -148,8 +148,8 @@
       "theme": "rose",
       "width": 834,
       "tab": "plan",
-      "total": 483,
-      "visible": 446,
+      "total": 488,
+      "visible": 451,
       "nativeInteractive": 36,
       "sharedControls": 39,
       "unsharedButtons": 12,
@@ -213,8 +213,8 @@
       "theme": "rose",
       "width": 1280,
       "tab": "plan",
-      "total": 483,
-      "visible": 446,
+      "total": 488,
+      "visible": 451,
       "nativeInteractive": 36,
       "sharedControls": 39,
       "unsharedButtons": 12,
@@ -278,8 +278,8 @@
       "theme": "rosewater",
       "width": 320,
       "tab": "plan",
-      "total": 483,
-      "visible": 446,
+      "total": 488,
+      "visible": 451,
       "nativeInteractive": 36,
       "sharedControls": 39,
       "unsharedButtons": 12,
@@ -343,8 +343,8 @@
       "theme": "rosewater",
       "width": 393,
       "tab": "plan",
-      "total": 483,
-      "visible": 446,
+      "total": 488,
+      "visible": 451,
       "nativeInteractive": 36,
       "sharedControls": 39,
       "unsharedButtons": 12,
@@ -408,8 +408,8 @@
       "theme": "rosewater",
       "width": 834,
       "tab": "plan",
-      "total": 483,
-      "visible": 446,
+      "total": 488,
+      "visible": 451,
       "nativeInteractive": 36,
       "sharedControls": 39,
       "unsharedButtons": 12,
@@ -473,8 +473,8 @@
       "theme": "rosewater",
       "width": 1280,
       "tab": "plan",
-      "total": 483,
-      "visible": 446,
+      "total": 488,
+      "visible": 451,
       "nativeInteractive": 36,
       "sharedControls": 39,
       "unsharedButtons": 12,
@@ -3085,8 +3085,8 @@
       "width": 320,
       "tab": "plan",
       "counts": {
-        "total": 483,
-        "visible": 446,
+        "total": 488,
+        "visible": 451,
         "nativeInteractive": 36,
         "sharedControls": 39,
         "unsharedButtons": 12,
@@ -3358,6 +3358,25 @@
         {
           "tag": "div",
           "classes": [
+            "wpb-plan-week-scope"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(240, 232, 238)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(240, 232, 238) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "div",
+          "classes": [
             "wpb-hscroll",
             "wpb-choice-rail",
             "wpb-plan-week-picker"
@@ -3559,40 +3578,58 @@
         {
           "tag": "div",
           "classes": [
-            "wpb-ui-status",
+            "wpb-ui-banner",
             "wpb-plan-phase-guidance"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "flex",
-            "background": "rgba(0, 0, 0, 0)",
+            "background": "rgb(29, 18, 39)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
-            "padding": "12px 14px",
-            "border": "rgb(240, 232, 238) 0px",
-            "radius": "0px",
+            "padding": "12px 12px 12px 16px",
+            "border": "rgba(0, 0, 0, 0) 1px",
+            "radius": "28px",
             "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-icon"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "grid",
+            "background": "rgba(255, 107, 138, 0.133)",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(255, 121, 149) 0px",
+            "radius": "12px",
+            "minHeight": "auto"
           }
         },
         {
           "tag": "svg",
           "classes": [
             "lucide",
-            "lucide-activity",
-            "wpb-b961-leading-icon"
+            "lucide-activity"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(240, 232, 238) 0px",
+            "border": "rgb(255, 121, 149) 0px",
             "radius": "0px",
             "minHeight": "auto"
           }
@@ -3605,25 +3642,27 @@
           "css": {
             "display": "inline",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(240, 232, 238) 0px",
+            "border": "rgb(255, 121, 149) 0px",
             "radius": "0px",
             "minHeight": "0px"
           }
         },
         {
-          "tag": "div",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-copy"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "block",
+            "display": "grid",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
@@ -3633,11 +3672,13 @@
         },
         {
           "tag": "strong",
-          "classes": [],
+          "classes": [
+            "wpb-ui-banner-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "inline",
+            "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
             "fontSize": "14px",
@@ -3645,24 +3686,26 @@
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
-          "tag": "p",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-text"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(177, 167, 176)",
-            "fontSize": "14px",
+            "fontSize": "12px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(177, 167, 176) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
@@ -3739,8 +3782,65 @@
             "fontSize": "12px",
             "fontWeight": "700",
             "padding": "0px",
-            "border": "rgba(255, 180, 220, 0.09) 2px",
-            "radius": "999px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "auto"
+          }
+        },
+        {
+          "tag": "svg",
+          "classes": [
+            "wpb-ui-wavy-ring"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "circle",
+          "classes": [
+            "wpb-ui-wavy-ring-track"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "inline",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-plan-week-count-value"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
             "minHeight": "auto"
           }
         },
@@ -27128,8 +27228,8 @@
       "width": 393,
       "tab": "plan",
       "counts": {
-        "total": 483,
-        "visible": 446,
+        "total": 488,
+        "visible": 451,
         "nativeInteractive": 36,
         "sharedControls": 39,
         "unsharedButtons": 12,
@@ -27401,6 +27501,25 @@
         {
           "tag": "div",
           "classes": [
+            "wpb-plan-week-scope"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(240, 232, 238)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(240, 232, 238) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "div",
+          "classes": [
             "wpb-hscroll",
             "wpb-choice-rail",
             "wpb-plan-week-picker"
@@ -27602,40 +27721,58 @@
         {
           "tag": "div",
           "classes": [
-            "wpb-ui-status",
+            "wpb-ui-banner",
             "wpb-plan-phase-guidance"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "flex",
-            "background": "rgba(0, 0, 0, 0)",
+            "background": "rgb(29, 18, 39)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
-            "padding": "12px 14px",
-            "border": "rgb(240, 232, 238) 0px",
-            "radius": "0px",
+            "padding": "12px 12px 12px 16px",
+            "border": "rgba(0, 0, 0, 0) 1px",
+            "radius": "28px",
             "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-icon"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "grid",
+            "background": "rgba(255, 107, 138, 0.133)",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(255, 121, 149) 0px",
+            "radius": "12px",
+            "minHeight": "auto"
           }
         },
         {
           "tag": "svg",
           "classes": [
             "lucide",
-            "lucide-activity",
-            "wpb-b961-leading-icon"
+            "lucide-activity"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(240, 232, 238) 0px",
+            "border": "rgb(255, 121, 149) 0px",
             "radius": "0px",
             "minHeight": "auto"
           }
@@ -27648,25 +27785,27 @@
           "css": {
             "display": "inline",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(240, 232, 238) 0px",
+            "border": "rgb(255, 121, 149) 0px",
             "radius": "0px",
             "minHeight": "0px"
           }
         },
         {
-          "tag": "div",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-copy"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "block",
+            "display": "grid",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
@@ -27676,11 +27815,13 @@
         },
         {
           "tag": "strong",
-          "classes": [],
+          "classes": [
+            "wpb-ui-banner-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "inline",
+            "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
             "fontSize": "14px",
@@ -27688,24 +27829,26 @@
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
-          "tag": "p",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-text"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(177, 167, 176)",
-            "fontSize": "14px",
+            "fontSize": "12px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(177, 167, 176) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
@@ -27782,8 +27925,65 @@
             "fontSize": "12px",
             "fontWeight": "700",
             "padding": "0px",
-            "border": "rgba(255, 180, 220, 0.09) 2px",
-            "radius": "999px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "auto"
+          }
+        },
+        {
+          "tag": "svg",
+          "classes": [
+            "wpb-ui-wavy-ring"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "circle",
+          "classes": [
+            "wpb-ui-wavy-ring-track"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "inline",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-plan-week-count-value"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
             "minHeight": "auto"
           }
         },
@@ -51171,8 +51371,8 @@
       "width": 834,
       "tab": "plan",
       "counts": {
-        "total": 483,
-        "visible": 446,
+        "total": 488,
+        "visible": 451,
         "nativeInteractive": 36,
         "sharedControls": 39,
         "unsharedButtons": 12,
@@ -51444,6 +51644,25 @@
         {
           "tag": "div",
           "classes": [
+            "wpb-plan-week-scope"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(240, 232, 238)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(240, 232, 238) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "div",
+          "classes": [
             "wpb-hscroll",
             "wpb-choice-rail",
             "wpb-plan-week-picker"
@@ -51645,40 +51864,58 @@
         {
           "tag": "div",
           "classes": [
-            "wpb-ui-status",
+            "wpb-ui-banner",
             "wpb-plan-phase-guidance"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "flex",
-            "background": "rgba(0, 0, 0, 0)",
+            "background": "rgb(29, 18, 39)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
-            "padding": "12px 14px",
-            "border": "rgb(240, 232, 238) 0px",
-            "radius": "0px",
+            "padding": "12px 12px 12px 16px",
+            "border": "rgba(0, 0, 0, 0) 1px",
+            "radius": "28px",
             "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-icon"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "grid",
+            "background": "rgba(255, 107, 138, 0.133)",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(255, 121, 149) 0px",
+            "radius": "12px",
+            "minHeight": "auto"
           }
         },
         {
           "tag": "svg",
           "classes": [
             "lucide",
-            "lucide-activity",
-            "wpb-b961-leading-icon"
+            "lucide-activity"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(240, 232, 238) 0px",
+            "border": "rgb(255, 121, 149) 0px",
             "radius": "0px",
             "minHeight": "auto"
           }
@@ -51691,25 +51928,27 @@
           "css": {
             "display": "inline",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(240, 232, 238) 0px",
+            "border": "rgb(255, 121, 149) 0px",
             "radius": "0px",
             "minHeight": "0px"
           }
         },
         {
-          "tag": "div",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-copy"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "block",
+            "display": "grid",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
@@ -51719,11 +51958,13 @@
         },
         {
           "tag": "strong",
-          "classes": [],
+          "classes": [
+            "wpb-ui-banner-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "inline",
+            "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
             "fontSize": "14px",
@@ -51731,24 +51972,26 @@
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
-          "tag": "p",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-text"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(177, 167, 176)",
-            "fontSize": "14px",
+            "fontSize": "12px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(177, 167, 176) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
@@ -51825,8 +52068,65 @@
             "fontSize": "12px",
             "fontWeight": "700",
             "padding": "0px",
-            "border": "rgba(255, 180, 220, 0.09) 2px",
-            "radius": "999px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "auto"
+          }
+        },
+        {
+          "tag": "svg",
+          "classes": [
+            "wpb-ui-wavy-ring"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "circle",
+          "classes": [
+            "wpb-ui-wavy-ring-track"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "inline",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-plan-week-count-value"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
             "minHeight": "auto"
           }
         },
@@ -75214,8 +75514,8 @@
       "width": 1280,
       "tab": "plan",
       "counts": {
-        "total": 483,
-        "visible": 446,
+        "total": 488,
+        "visible": 451,
         "nativeInteractive": 36,
         "sharedControls": 39,
         "unsharedButtons": 12,
@@ -75487,6 +75787,25 @@
         {
           "tag": "div",
           "classes": [
+            "wpb-plan-week-scope"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(240, 232, 238)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(240, 232, 238) 0px",
+            "radius": "0px",
+            "minHeight": "auto"
+          }
+        },
+        {
+          "tag": "div",
+          "classes": [
             "wpb-hscroll",
             "wpb-choice-rail",
             "wpb-plan-week-picker"
@@ -75502,7 +75821,7 @@
             "padding": "5px 28px 9px",
             "border": "rgb(240, 232, 238) 0px",
             "radius": "0px",
-            "minHeight": "auto"
+            "minHeight": "0px"
           }
         },
         {
@@ -75688,20 +76007,39 @@
         {
           "tag": "div",
           "classes": [
-            "wpb-ui-status",
+            "wpb-ui-banner",
             "wpb-plan-phase-guidance"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "flex",
-            "background": "rgba(0, 0, 0, 0)",
+            "background": "rgb(29, 18, 39)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
-            "padding": "12px 14px",
-            "border": "rgb(240, 232, 238) 0px",
-            "radius": "0px",
+            "padding": "12px 12px 12px 16px",
+            "border": "rgba(0, 0, 0, 0) 1px",
+            "radius": "28px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-icon"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "grid",
+            "background": "rgba(255, 107, 138, 0.133)",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(255, 121, 149) 0px",
+            "radius": "12px",
             "minHeight": "auto"
           }
         },
@@ -75709,19 +76047,18 @@
           "tag": "svg",
           "classes": [
             "lucide",
-            "lucide-activity",
-            "wpb-b961-leading-icon"
+            "lucide-activity"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(240, 232, 238) 0px",
+            "border": "rgb(255, 121, 149) 0px",
             "radius": "0px",
             "minHeight": "auto"
           }
@@ -75734,25 +76071,27 @@
           "css": {
             "display": "inline",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "color": "rgb(255, 121, 149)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(240, 232, 238) 0px",
+            "border": "rgb(255, 121, 149) 0px",
             "radius": "0px",
             "minHeight": "0px"
           }
         },
         {
-          "tag": "div",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-copy"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "block",
+            "display": "grid",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
@@ -75762,11 +76101,13 @@
         },
         {
           "tag": "strong",
-          "classes": [],
+          "classes": [
+            "wpb-ui-banner-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "inline",
+            "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(240, 232, 238)",
             "fontSize": "14px",
@@ -75774,24 +76115,26 @@
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
-          "tag": "p",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-text"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(177, 167, 176)",
-            "fontSize": "14px",
+            "fontSize": "12px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(177, 167, 176) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
@@ -75810,7 +76153,7 @@
             "padding": "0px",
             "border": "rgb(240, 232, 238) 0px",
             "radius": "0px",
-            "minHeight": "auto"
+            "minHeight": "0px"
           }
         },
         {
@@ -75868,8 +76211,65 @@
             "fontSize": "12px",
             "fontWeight": "700",
             "padding": "0px",
-            "border": "rgba(255, 180, 220, 0.09) 2px",
-            "radius": "999px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "auto"
+          }
+        },
+        {
+          "tag": "svg",
+          "classes": [
+            "wpb-ui-wavy-ring"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "circle",
+          "classes": [
+            "wpb-ui-wavy-ring-track"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "inline",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-plan-week-count-value"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(177, 167, 176)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(177, 167, 176) 0px",
+            "radius": "0px",
             "minHeight": "auto"
           }
         },
@@ -76424,7 +76824,7 @@
             "padding": "0px",
             "border": "rgba(0, 0, 0, 0) 1px",
             "radius": "28px",
-            "minHeight": "auto"
+            "minHeight": "0px"
           }
         },
         {
@@ -99277,8 +99677,8 @@
       "width": 320,
       "tab": "plan",
       "counts": {
-        "total": 483,
-        "visible": 446,
+        "total": 488,
+        "visible": 451,
         "nativeInteractive": 36,
         "sharedControls": 39,
         "unsharedButtons": 12,
@@ -99550,6 +99950,25 @@
         {
           "tag": "div",
           "classes": [
+            "wpb-plan-week-scope"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(36, 21, 25)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(36, 21, 25) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "div",
+          "classes": [
             "wpb-hscroll",
             "wpb-choice-rail",
             "wpb-plan-week-picker"
@@ -99751,40 +100170,58 @@
         {
           "tag": "div",
           "classes": [
-            "wpb-ui-status",
+            "wpb-ui-banner",
             "wpb-plan-phase-guidance"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "flex",
-            "background": "rgba(0, 0, 0, 0)",
+            "background": "color(srgb 0.953333 0.902941 0.912745)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
-            "padding": "12px 14px",
-            "border": "rgb(36, 21, 25) 0px",
-            "radius": "0px",
+            "padding": "12px 12px 12px 16px",
+            "border": "rgba(0, 0, 0, 0) 1px",
+            "radius": "28px",
             "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-icon"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "grid",
+            "background": "rgba(196, 59, 99, 0.133)",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(150, 45, 76) 0px",
+            "radius": "12px",
+            "minHeight": "auto"
           }
         },
         {
           "tag": "svg",
           "classes": [
             "lucide",
-            "lucide-activity",
-            "wpb-b961-leading-icon"
+            "lucide-activity"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(36, 21, 25) 0px",
+            "border": "rgb(150, 45, 76) 0px",
             "radius": "0px",
             "minHeight": "auto"
           }
@@ -99797,25 +100234,27 @@
           "css": {
             "display": "inline",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(36, 21, 25) 0px",
+            "border": "rgb(150, 45, 76) 0px",
             "radius": "0px",
             "minHeight": "0px"
           }
         },
         {
-          "tag": "div",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-copy"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "block",
+            "display": "grid",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
@@ -99825,11 +100264,13 @@
         },
         {
           "tag": "strong",
-          "classes": [],
+          "classes": [
+            "wpb-ui-banner-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "inline",
+            "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
             "fontSize": "14px",
@@ -99837,24 +100278,26 @@
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
-          "tag": "p",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-text"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(97, 80, 84)",
-            "fontSize": "14px",
+            "fontSize": "12px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(97, 80, 84) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
@@ -99931,8 +100374,65 @@
             "fontSize": "12px",
             "fontWeight": "700",
             "padding": "0px",
-            "border": "rgba(50, 20, 28, 0.1) 2px",
-            "radius": "999px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "auto"
+          }
+        },
+        {
+          "tag": "svg",
+          "classes": [
+            "wpb-ui-wavy-ring"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "circle",
+          "classes": [
+            "wpb-ui-wavy-ring-track"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "inline",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-plan-week-count-value"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
             "minHeight": "auto"
           }
         },
@@ -123388,8 +123888,8 @@
       "width": 393,
       "tab": "plan",
       "counts": {
-        "total": 483,
-        "visible": 446,
+        "total": 488,
+        "visible": 451,
         "nativeInteractive": 36,
         "sharedControls": 39,
         "unsharedButtons": 12,
@@ -123661,6 +124161,25 @@
         {
           "tag": "div",
           "classes": [
+            "wpb-plan-week-scope"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(36, 21, 25)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(36, 21, 25) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "div",
+          "classes": [
             "wpb-hscroll",
             "wpb-choice-rail",
             "wpb-plan-week-picker"
@@ -123862,40 +124381,58 @@
         {
           "tag": "div",
           "classes": [
-            "wpb-ui-status",
+            "wpb-ui-banner",
             "wpb-plan-phase-guidance"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "flex",
-            "background": "rgba(0, 0, 0, 0)",
+            "background": "color(srgb 0.953333 0.902941 0.912745)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
-            "padding": "12px 14px",
-            "border": "rgb(36, 21, 25) 0px",
-            "radius": "0px",
+            "padding": "12px 12px 12px 16px",
+            "border": "rgba(0, 0, 0, 0) 1px",
+            "radius": "28px",
             "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-icon"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "grid",
+            "background": "rgba(196, 59, 99, 0.133)",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(150, 45, 76) 0px",
+            "radius": "12px",
+            "minHeight": "auto"
           }
         },
         {
           "tag": "svg",
           "classes": [
             "lucide",
-            "lucide-activity",
-            "wpb-b961-leading-icon"
+            "lucide-activity"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(36, 21, 25) 0px",
+            "border": "rgb(150, 45, 76) 0px",
             "radius": "0px",
             "minHeight": "auto"
           }
@@ -123908,25 +124445,27 @@
           "css": {
             "display": "inline",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(36, 21, 25) 0px",
+            "border": "rgb(150, 45, 76) 0px",
             "radius": "0px",
             "minHeight": "0px"
           }
         },
         {
-          "tag": "div",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-copy"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "block",
+            "display": "grid",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
@@ -123936,11 +124475,13 @@
         },
         {
           "tag": "strong",
-          "classes": [],
+          "classes": [
+            "wpb-ui-banner-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "inline",
+            "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
             "fontSize": "14px",
@@ -123948,24 +124489,26 @@
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
-          "tag": "p",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-text"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(97, 80, 84)",
-            "fontSize": "14px",
+            "fontSize": "12px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(97, 80, 84) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
@@ -124042,8 +124585,65 @@
             "fontSize": "12px",
             "fontWeight": "700",
             "padding": "0px",
-            "border": "rgba(50, 20, 28, 0.1) 2px",
-            "radius": "999px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "auto"
+          }
+        },
+        {
+          "tag": "svg",
+          "classes": [
+            "wpb-ui-wavy-ring"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "circle",
+          "classes": [
+            "wpb-ui-wavy-ring-track"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "inline",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-plan-week-count-value"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
             "minHeight": "auto"
           }
         },
@@ -147499,8 +148099,8 @@
       "width": 834,
       "tab": "plan",
       "counts": {
-        "total": 483,
-        "visible": 446,
+        "total": 488,
+        "visible": 451,
         "nativeInteractive": 36,
         "sharedControls": 39,
         "unsharedButtons": 12,
@@ -147772,6 +148372,25 @@
         {
           "tag": "div",
           "classes": [
+            "wpb-plan-week-scope"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(36, 21, 25)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(36, 21, 25) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "div",
+          "classes": [
             "wpb-hscroll",
             "wpb-choice-rail",
             "wpb-plan-week-picker"
@@ -147973,40 +148592,58 @@
         {
           "tag": "div",
           "classes": [
-            "wpb-ui-status",
+            "wpb-ui-banner",
             "wpb-plan-phase-guidance"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "flex",
-            "background": "rgba(0, 0, 0, 0)",
+            "background": "color(srgb 0.953333 0.902941 0.912745)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
-            "padding": "12px 14px",
-            "border": "rgb(36, 21, 25) 0px",
-            "radius": "0px",
+            "padding": "12px 12px 12px 16px",
+            "border": "rgba(0, 0, 0, 0) 1px",
+            "radius": "28px",
             "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-icon"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "grid",
+            "background": "rgba(196, 59, 99, 0.133)",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(150, 45, 76) 0px",
+            "radius": "12px",
+            "minHeight": "auto"
           }
         },
         {
           "tag": "svg",
           "classes": [
             "lucide",
-            "lucide-activity",
-            "wpb-b961-leading-icon"
+            "lucide-activity"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(36, 21, 25) 0px",
+            "border": "rgb(150, 45, 76) 0px",
             "radius": "0px",
             "minHeight": "auto"
           }
@@ -148019,25 +148656,27 @@
           "css": {
             "display": "inline",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(36, 21, 25) 0px",
+            "border": "rgb(150, 45, 76) 0px",
             "radius": "0px",
             "minHeight": "0px"
           }
         },
         {
-          "tag": "div",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-copy"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "block",
+            "display": "grid",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
@@ -148047,11 +148686,13 @@
         },
         {
           "tag": "strong",
-          "classes": [],
+          "classes": [
+            "wpb-ui-banner-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "inline",
+            "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
             "fontSize": "14px",
@@ -148059,24 +148700,26 @@
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
-          "tag": "p",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-text"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(97, 80, 84)",
-            "fontSize": "14px",
+            "fontSize": "12px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(97, 80, 84) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
@@ -148153,8 +148796,65 @@
             "fontSize": "12px",
             "fontWeight": "700",
             "padding": "0px",
-            "border": "rgba(50, 20, 28, 0.1) 2px",
-            "radius": "999px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "auto"
+          }
+        },
+        {
+          "tag": "svg",
+          "classes": [
+            "wpb-ui-wavy-ring"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "circle",
+          "classes": [
+            "wpb-ui-wavy-ring-track"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "inline",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-plan-week-count-value"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
             "minHeight": "auto"
           }
         },
@@ -171610,8 +172310,8 @@
       "width": 1280,
       "tab": "plan",
       "counts": {
-        "total": 483,
-        "visible": 446,
+        "total": 488,
+        "visible": 451,
         "nativeInteractive": 36,
         "sharedControls": 39,
         "unsharedButtons": 12,
@@ -171883,6 +172583,25 @@
         {
           "tag": "div",
           "classes": [
+            "wpb-plan-week-scope"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(36, 21, 25)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(36, 21, 25) 0px",
+            "radius": "0px",
+            "minHeight": "auto"
+          }
+        },
+        {
+          "tag": "div",
+          "classes": [
             "wpb-hscroll",
             "wpb-choice-rail",
             "wpb-plan-week-picker"
@@ -171898,7 +172617,7 @@
             "padding": "5px 28px 9px",
             "border": "rgb(36, 21, 25) 0px",
             "radius": "0px",
-            "minHeight": "auto"
+            "minHeight": "0px"
           }
         },
         {
@@ -172084,20 +172803,39 @@
         {
           "tag": "div",
           "classes": [
-            "wpb-ui-status",
+            "wpb-ui-banner",
             "wpb-plan-phase-guidance"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "flex",
-            "background": "rgba(0, 0, 0, 0)",
+            "background": "color(srgb 0.953333 0.902941 0.912745)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
-            "padding": "12px 14px",
-            "border": "rgb(36, 21, 25) 0px",
-            "radius": "0px",
+            "padding": "12px 12px 12px 16px",
+            "border": "rgba(0, 0, 0, 0) 1px",
+            "radius": "28px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-icon"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "grid",
+            "background": "rgba(196, 59, 99, 0.133)",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
+            "fontWeight": "400",
+            "padding": "0px",
+            "border": "rgb(150, 45, 76) 0px",
+            "radius": "12px",
             "minHeight": "auto"
           }
         },
@@ -172105,19 +172843,18 @@
           "tag": "svg",
           "classes": [
             "lucide",
-            "lucide-activity",
-            "wpb-b961-leading-icon"
+            "lucide-activity"
           ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(36, 21, 25) 0px",
+            "border": "rgb(150, 45, 76) 0px",
             "radius": "0px",
             "minHeight": "auto"
           }
@@ -172130,25 +172867,27 @@
           "css": {
             "display": "inline",
             "background": "rgba(0, 0, 0, 0)",
-            "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "color": "rgb(150, 45, 76)",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
-            "border": "rgb(36, 21, 25) 0px",
+            "border": "rgb(150, 45, 76) 0px",
             "radius": "0px",
             "minHeight": "0px"
           }
         },
         {
-          "tag": "div",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-copy"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "block",
+            "display": "grid",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
-            "fontSize": "14px",
+            "fontSize": "16px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
@@ -172158,11 +172897,13 @@
         },
         {
           "tag": "strong",
-          "classes": [],
+          "classes": [
+            "wpb-ui-banner-title"
+          ],
           "aria": null,
           "role": null,
           "css": {
-            "display": "inline",
+            "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(36, 21, 25)",
             "fontSize": "14px",
@@ -172170,24 +172911,26 @@
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
-          "tag": "p",
-          "classes": [],
+          "tag": "span",
+          "classes": [
+            "wpb-ui-banner-text"
+          ],
           "aria": null,
           "role": null,
           "css": {
             "display": "block",
             "background": "rgba(0, 0, 0, 0)",
             "color": "rgb(97, 80, 84)",
-            "fontSize": "14px",
+            "fontSize": "12px",
             "fontWeight": "400",
             "padding": "0px",
             "border": "rgb(97, 80, 84) 0px",
             "radius": "0px",
-            "minHeight": "0px"
+            "minHeight": "auto"
           }
         },
         {
@@ -172206,7 +172949,7 @@
             "padding": "0px",
             "border": "rgb(36, 21, 25) 0px",
             "radius": "0px",
-            "minHeight": "auto"
+            "minHeight": "0px"
           }
         },
         {
@@ -172264,8 +173007,65 @@
             "fontSize": "12px",
             "fontWeight": "700",
             "padding": "0px",
-            "border": "rgba(50, 20, 28, 0.1) 2px",
-            "radius": "999px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "auto"
+          }
+        },
+        {
+          "tag": "svg",
+          "classes": [
+            "wpb-ui-wavy-ring"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "circle",
+          "classes": [
+            "wpb-ui-wavy-ring-track"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "inline",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
+            "minHeight": "0px"
+          }
+        },
+        {
+          "tag": "span",
+          "classes": [
+            "wpb-plan-week-count-value"
+          ],
+          "aria": null,
+          "role": null,
+          "css": {
+            "display": "block",
+            "background": "rgba(0, 0, 0, 0)",
+            "color": "rgb(97, 80, 84)",
+            "fontSize": "12px",
+            "fontWeight": "700",
+            "padding": "0px",
+            "border": "rgb(97, 80, 84) 0px",
+            "radius": "0px",
             "minHeight": "auto"
           }
         },
@@ -172820,7 +173620,7 @@
             "padding": "0px",
             "border": "rgba(0, 0, 0, 0) 1px",
             "radius": "28px",
-            "minHeight": "auto"
+            "minHeight": "0px"
           }
         },
         {

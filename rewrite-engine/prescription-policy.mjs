@@ -83,9 +83,10 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             ['intermediate','advanced'].includes(visit.strengthExperience)&&
             ['double','linear'].includes(prescription.progressionMethod)&&
             prescription.progressionSelection?.source!=='manual'){
-            const curve=compileStrengthCurve({phase,week,weeks,blockId,exposure:visit.exposure});
+            const ex=definitions.get(visit.exerciseId);
+            const curve=compileStrengthCurve({phase,week,weeks,blockId,exposure:visit.exposure,
+                minimumReps:['moderate','light'].includes(visit.exposure)?ex.practicalReps[0]:1});
             if(curve){
-                const ex=definitions.get(visit.exerciseId);
                 if(curve.topReps<ex.practicalReps[0]||curve.topReps>ex.practicalReps[1])
                     return {status:'unresolved',reason:'STRAIGHT_CURVE_CATALOG_RANGE',optionId:row.optionId};
                 prescription.straightCurve=curve;
@@ -93,7 +94,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
                 prescription.rir=curve.topRir;
                 prescription.repSource='weekly_strength_curve';
                 delete prescription.repFlex;
-            }
+            }else if(visit.exposure!==undefined)return {status:'unresolved',reason:'EXPOSURE_CURVE_UNAVAILABLE',optionId:row.optionId};
         }
         if(visit.strengthStyle==='top_backoff'){
             const scheme=compileTopBackoff({phase,role:visit.role,sets:row.sets,rir:prescription.rir,

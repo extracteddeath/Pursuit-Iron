@@ -144,8 +144,8 @@ export async function reviewPlanOperation(workspace,request){
             const reviewed=reviewTrainingMax({workspace,plan:source,request:request.trainingMax});
             if(reviewed.status!=='training_max_review')return fail('TRAINING_MAX_REVIEW_UNRESOLVED',reviewed);
             const next={...structuredClone(source),revision:source.revision+1,
-                trainingMaxBases:[...structuredClone(source.trainingMaxBases??[]),reviewed.basis]};
-            return await envelopeReview(workspace,request,source,next,[{kind:'training_max',basis:reviewed.basis}],
+                trainingMaxBases:[...structuredClone(source.trainingMaxBases??[]),...(reviewed.bases??[reviewed.basis])]};
+            return await envelopeReview(workspace,request,source,next,(reviewed.bases??[reviewed.basis]).map(basis=>({kind:'training_max',basis})),
                 null,{trainingMax:reviewed,request:structuredClone(request.trainingMax)});
         }
         if(op==='configure_peak_event'){
@@ -363,7 +363,7 @@ export async function applyPlanOperation(workspace,review,approval){
                 const reviewed=reviewTrainingMax({workspace,plan:current,request:p.transition?.request});
                 if(reviewed.status!=='training_max_review'||!same(reviewed,p.transition.trainingMax)||
                     !same(p.plan,{...structuredClone(current),revision:current.revision+1,
-                        trainingMaxBases:[...structuredClone(current.trainingMaxBases??[]),reviewed.basis]}))
+                        trainingMaxBases:[...structuredClone(current.trainingMaxBases??[]),...(reviewed.bases??[reviewed.basis])]}))
                     return fail('TRAINING_MAX_REVIEW_CHANGED');
             }else if(calendarUpdates.has(p.operation)){
                 const {calendar:oldCalendar,revision:oldRevision,...oldPlan}=current;

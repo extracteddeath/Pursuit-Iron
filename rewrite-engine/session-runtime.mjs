@@ -1,4 +1,5 @@
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
+import {validReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {validTemporaryLoad} from './temporary-load.mjs';
 import {validStrengthScheme} from './strength-scheme.mjs';
 import {validIssuedBridge} from './rep-flex.mjs';
@@ -48,6 +49,8 @@ export function issueWorkout(input){
         }
         if(position<1||position>20)return refuse('INVALID_WORKING_SET_COUNT');
         const scheme=exercise.strengthScheme,working=exercise.targets.filter(t=>t.kind==='working');
+        if(exercise.legacyPercentage!==undefined&&!validReviewedLegacyPercentage(exercise,input))
+            return refuse('INVALID_LEGACY_PERCENTAGE_ISSUANCE');
         if(exercise.percentageProtocol!==undefined&&(
             exercise.progressionContext||scheme||exercise.technique||exercise.livePolicy||exercise.temporaryLoad||
             !exercise.role?.endsWith('_strength')||!validateIssuedPercentage({
@@ -117,6 +120,8 @@ export function issueWorkout(input){
         return refuse('INVALID_TEMPORARY_SESSION');
     const pairing=compileRuntimeGroups(input,rows);
     if(pairing.status!=='groups_ready')return refuse(pairing.reason);
+    if(input.exercises.some(e=>e.legacyPercentage&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
+        return refuse('LEGACY_PERCENTAGE_GROUP_NOT_SUPPORTED');
     if(input.exercises.some(e=>e.manualEffort&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
         return refuse('MANUAL_EFFORT_GROUP_NOT_SUPPORTED');
     if(input.exercises.some(e=>e.temporaryLoad&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
@@ -293,6 +298,7 @@ export function workoutReceipts(state){
             ...(context?{progressionContext:structuredClone(context)}:{}),
             ...(manualEffort?{manualEffort:structuredClone(manualEffort)}:{}),
             ...(scheme?{strengthScheme:structuredClone(scheme)}:{}),
+            ...(percentage?.legacyPercentage?{legacyPercentage:structuredClone(percentage.legacyPercentage)}:{}),
             ...(percentage?.percentageProtocol?{percentageProtocol:structuredClone(percentage.percentageProtocol),
                 percentageBasis:structuredClone(percentage.percentageBasis)}:{}),
             verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
@@ -309,9 +315,11 @@ export function workoutReceipts(state){
                     ...(r.actual.nonComparable===true?{percentageAdverse:true}:{})}:{}),
                 ...(scheme?{strengthSetKind:r.issuedTarget.strengthSetKind,issuedReps:r.issuedTarget.reps,issuedRir:r.issuedTarget.rir}:{}),
                 ...(manualEffort?{issuedRir:r.issuedTarget.rir}:{}),
+                ...(percentage?.legacyPercentage?{issuedLoad:r.issuedTarget.load,issuedReps:r.issuedTarget.reps,
+                    issuedRir:r.issuedTarget.rir,issuedAmrap:r.issuedTarget.amrap}:{}),
                 ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
-                ...(manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
+                ...(percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
                     ...(r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:{})})});
     }

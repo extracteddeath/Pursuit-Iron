@@ -8,6 +8,8 @@ import {percentagePlanFor,parseRIRNum} from '../modules/training-domain/prescrip
 import {shellDayForWeek,markUserPrescriptionOverride} from '../modules/next-engine/shell-projection.js';
 import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPercentageInventory} from './legacy-percentage-inventory.mjs';
+import {reviewLegacyPercentageIssuance,acceptLegacyPercentageIssuance} from './legacy-percentage-issuance.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {percentageProtocolFor,adaptPercentageSetBudget} from '../modules/next-engine/percentage-protocols.js';
 
@@ -110,6 +112,49 @@ test('percentage occurrence review binds exact inventory and original week, neve
     assert.equal(creep.status,'legacy_percentage_inventory_review',JSON.stringify(creep));
     assert.equal(creep.proposal.legacyWeekScalingRetained,true);
     assert.equal((await reviewLegacyPercentageInventory(capture,changed,request)).reason,'LEGACY_SCOPE_NOT_READY');
+    // Detached occurrence only: no invented plan mapping or historical
+    // receipt. Explicit effort selection is required even for rep-outs.
+    const choices={rirByPosition:r.proposal.targets.map(t=>t.amrap?2:3),
+        occurrence:{workoutId:'legacy-pct-shadow',planRevision:'detached-review-v1',issuedAt:Date.parse('2026-12-01T15:00:00Z')}};
+    const badEffort={...choices,rirByPosition:r.proposal.targets.map(t=>t.amrap?0:3)};
+    assert.equal((await reviewLegacyPercentageIssuance(capture,current,request,badEffort)).reason,'EXPLICIT_PERCENTAGE_EFFORT_REVIEW_REQUIRED');
+    const review=await reviewLegacyPercentageIssuance(capture,current,request,choices);
+    assert.equal(review.status,'legacy_percentage_issuance_review',JSON.stringify(review));
+    assert.equal((await acceptLegacyPercentageIssuance(capture,current,request,choices,review,{})).reason,'EXACT_LEGACY_PERCENTAGE_APPROVAL_REQUIRED');
+    const approval={accepted:true,fingerprint:review.approvalFingerprint};
+    const changedChoice={...choices,rirByPosition:r.proposal.targets.map(t=>t.amrap?1:2)};
+    assert.equal((await acceptLegacyPercentageIssuance(capture,current,request,changedChoice,review,approval)).reason,'LEGACY_PERCENTAGE_APPROVAL_STALE');
+    assert.equal((await acceptLegacyPercentageIssuance(capture,current,{...request,inventory:other.proposal.inventory},choices,review,approval)).reason,'LEGACY_PERCENTAGE_APPROVAL_STALE');
+    const accepted=await acceptLegacyPercentageIssuance(capture,current,request,choices,review,approval);
+    assert.equal(accepted.status,'legacy_percentage_issuance_ready',JSON.stringify(accepted));
+    const input={...choices.occurrence,exercises:[accepted.exercise]};
+    assert.equal(issueWorkout({...input,planId:'unverified',weekId:'unverified',dayId:'unverified'}).reason,'INVALID_LEGACY_PERCENTAGE_ISSUANCE');
+    const tampered=structuredClone(input);tampered.exercises[0].targets[0].load+=5;
+    assert.equal(issueWorkout(tampered).reason,'INVALID_LEGACY_PERCENTAGE_ISSUANCE');
+    const issued=issueWorkout(input);
+    assert.equal(issued.status,'session_ready',JSON.stringify(issued));
+    let state=issued.state;
+    const apply=(type,extra={})=>{
+        const next=reduceWorkout(state,{id:'event-'+(state.revision+1),workoutId:state.workoutId,
+            expectedRevision:state.revision,type,at:Math.max(state.lastEventAt+35000,state.timer?.deadline??0),...extra});
+        assert.equal(next.status,'session_ready',JSON.stringify(next));
+        state=restoreWorkout(JSON.parse(JSON.stringify(next.state))).state;
+        assert.ok(state);
+    };
+    for(const x of [...state.rows])apply('complete',{rowId:x.id,actual:{load:x.issuedTarget.load,
+        reps:x.issuedTarget.reps,rir:x.issuedTarget.rir,unit:x.issuedTarget.unit}});
+    apply('finish');
+    const result=workoutReceipts(state),receipt=result.receipts[0];
+    assert.equal(receipt.plannedWorkingSets,row.sets);
+    assert.equal(receipt.percentageProtocol,undefined);
+    assert.equal(receipt.progressionContext,undefined);
+    assert.deepEqual(receipt.sets.map(t=>t.issuedRir),choices.rirByPosition);
+    assert.deepEqual(receipt.sets.map(t=>t.load),r.proposal.targets.map(t=>t.load));
+    assert.ok(receipt.sets.every(t=>t.nonComparable===true));
+    assert.equal(receipt.legacyPercentage.reference.source.weekIndex,3);
+    assert.equal(await fingerprint(current),before);
+    console.log('LEGACY_PERCENTAGE_DETACHED_RUNTIME',JSON.stringify({sets:receipt.sets.length,
+        sourceWeek:receipt.legacyPercentage.reference.source.weekIndex,loads:receipt.sets.map(t=>t.load),rir:choices.rirByPosition}));
     console.log('LEGACY_PERCENTAGE_INVENTORY',JSON.stringify({week:3,sets:row.sets,loads:r.proposal.targets.map(t=>t.load),
         otherLoads:other.proposal.targets.map(t=>t.load),effort:r.proposal.targets.map(t=>t.rir),reviews:r.proposal.requiredReviews,creep:creep.proposal.legacyWeekScalingRetained}));
 });

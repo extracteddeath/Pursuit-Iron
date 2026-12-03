@@ -71,3 +71,43 @@ test('straight-set curve responds to improvement, unchanged effort and fatigue w
     }
     console.log('STRAIGHT_CURVE_SCENARIOS',JSON.stringify({stable,improving,fatigued}));
 });
+
+test('same lift on two weekly days retains distinct heavy/light performance streams and equipment loads',()=>{
+    const plan={id:'exposures',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
+        weeks:[1,2].map(week=>({id:'week-'+week,absoluteWeek:week,weekInBlock:week,
+            blockId:'s',phase:'strength_accumulation',status:'planned',protectedSlotIds:[],
+            sessions:['heavy','light'].map(exposure=>{
+                const curve=compileStrengthCurve({phase:'strength_accumulation',week,weeks:2,blockId:'s',exposure});
+                return {dayId:exposure,exercises:[{slotId:exposure+':bench',exerciseId:'barbell_bench',
+                    sets:3,activeSeconds:35,setupSeconds:405,prescription:{
+                        role:exposure==='heavy'?'primary_strength':'secondary_strength',
+                        reps:[curve.topReps,curve.topReps],rir:curve.topRir,restSeconds:240,
+                        progressionMethod:'double',straightCurve:curve}}]};
+            })}))};
+    plan.calendar=initializeCalendar(plan).calendar;
+    let w={revision:0,plans:[plan]},trace=[];
+    for(let i=0;i<4;i++){
+        const p=w.plans[0],today='2026-12-'+String(1+i*3).padStart(2,'0'),next=calendarToday(p,today).next;
+        const slotId=next.dayId+':bench',equipment={slotId,gymId:'g',equipmentInstanceId:'bar',
+            attachmentId:'none',inventory};
+        if(i<2)equipment.calibrationLoad=i===0?225:195;
+        const start=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:next.id,workoutId:'exposure-'+i,today,issuedAt:1000+i*100000,equipment:[equipment]});
+        assert.equal(start.status,'training_ready',JSON.stringify(start));w=start.workspace;
+        trace.push({day:next.dayId,weight:w.activeWorkout.rows[0].target.load,
+            reps:w.activeWorkout.rows[0].target.reps,reference:start.reviews[0].referenceId});
+        if(i>=2)assert.equal(start.reviews[0].referenceId,w.coachingReceipts[i-2].receiptId);
+        const apply=(type,extra={})=>{
+            const s=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+                event:{id:'e'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,
+                    at:s.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+        };
+        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
+            load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+        apply('finish');
+    }
+    assert.deepEqual(trace.map(x=>[x.day,x.weight,x.reps]),[['heavy',225,5],['light',195,7],['heavy',240,3],['light',205,5]]);
+    assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions));
+    console.log('WEEKLY_EXPOSURE_ISSUANCE',JSON.stringify(trace));
+});

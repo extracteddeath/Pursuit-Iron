@@ -1,3 +1,6 @@
+import {validStrengthScheme} from './strength-scheme.mjs';
+import {validStrengthCurve,curveExposure} from './strength-intensity-curve.mjs';
+import {estimateStrengthNumerator} from './strength-loading.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {loadHundredths,loadAtOrBelow,resolveLoadInventory} from './load-inventory.mjs';
 const DAY=86400000;
@@ -72,29 +75,50 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
             continue;
         }
         const reduction=slotGap>=42?850:900;
+        const scheme=p.strengthScheme,priorScheme=r.strengthScheme;
+        const curve=p.straightCurve??scheme?.curve,priorCurve=r.progressionContext?.straightCurve??priorScheme?.curve;
+        const advanced=!!(scheme||curve);
+        const compatibleCurve=curve&&priorCurve&&validStrengthCurve(curve,week.phase)&&
+            validStrengthCurve(priorCurve,week.phase)&&curve.blockId===priorCurve.blockId&&
+            curve.weeks===priorCurve.weeks&&curve.week===priorCurve.week+1&&
+            curveExposure(curve)===curveExposure(priorCurve)&&curve.stage!=='taper'&&priorCurve.stage!=='taper';
+        const compatibleScheme=scheme&&priorScheme&&validStrengthScheme(scheme)&&validStrengthScheme(priorScheme)&&
+            scheme.sets===priorScheme.sets&&scheme.phase===priorScheme.phase&&scheme.phase===week.phase&&
+            (curve?compatibleCurve:!priorCurve&&eq(scheme.rows,priorScheme.rows));
+        const compatibleStraight=!scheme&&!priorScheme&&r.progressionContext&&
+            r.progressionContext.phase===week.phase&&r.progressionContext.method===p.progressionMethod&&
+            (curve?compatibleCurve:!priorCurve&&eq(r.progressionContext.reps,p.reps)&&r.progressionContext.rir===p.rir);
         if(matches[1]?.completedAt===r.completedAt||!verify(r)||r.verified!==true||r.completed!==true||
             !int(r.completedAt,1,asOf)||r.shortened||r.temporarySession||r.timeLimitedSession||
-            r.percentageProtocol||r.strengthScheme||r.temporaryLoad||
-            p.percentageProtocol||p.strengthScheme||p.straightCurve||p.advancedTechnique||
+            r.percentageProtocol||r.temporaryLoad||
+            p.percentageProtocol||p.advancedTechnique||
             p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||
             p.progressionSelection?.source==='manual'||
-            !['double','dynamic','linear','ladder'].includes(p.progressionMethod)||
+            !['double','dynamic','linear','ladder',...(advanced?['e1rm']:[])].includes(p.progressionMethod)||
             (p.loadingMode??'external_load')!=='external_load'||week.phase==='recovery'||week.phase==='peak'||
             (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))||
-            b.restoration?.approved||!r.progressionContext||
-            r.progressionContext.phase!==week.phase||r.progressionContext.method!==p.progressionMethod||
-            r.plannedWorkingSets!==e.sets||r.sets.length!==e.sets||
-            !eq(r.progressionContext.reps,p.reps)||r.progressionContext.rir!==p.rir)
+            b.restoration?.approved||b.strengthBasis!==undefined||!(scheme?compatibleScheme:compatibleStraight)||
+            r.plannedWorkingSets!==e.sets||r.sets.length!==e.sets)
             return fail('INTERRUPTION_SLOT_REPLAN_REQUIRED',e.slotId);
         const rows=[...r.sets].sort((a,b)=>a.position-b.position);
         if(rows.some((s,i)=>s.position!==i+1||s.status!=='performed'||s.pain||s.interrupted||
-            s.nonComparable||s.techniqueBreakdown||!int(s.reps,p.reps[0],100)||
-            !int(s.rir,p.rir,10)||!loadHundredths(s.load)))
+            s.nonComparable||s.techniqueBreakdown||!int(s.reps,priorScheme?priorScheme.rows[i].reps[0]:r.progressionContext.reps[0],100)||
+            !int(s.rir,priorScheme?priorScheme.rows[i].rir:r.progressionContext.rir,10)||!loadHundredths(s.load)||
+            (scheme&&s.strengthSetKind!==priorScheme.rows[i].kind)))
             return fail('INTERRUPTION_CLEAN_BASELINE_REQUIRED',e.slotId);
-        const targets=rows.map(s=>({position:s.position,load:loadAtOrBelow(stock.loads,
-            Math.floor(loadHundredths(s.load)*reduction/1000))/100,unit:stock.unit,reps:p.reps[0],rir:p.rir}));
+        const top=loadAtOrBelow(stock.loads,Math.floor(loadHundredths(rows[0].load)*reduction/1000));
+        const targets=rows.map((s,i)=>{
+            const row=scheme?.rows[i],limit=Math.floor(loadHundredths(s.load)*reduction/1000);
+            const load=loadAtOrBelow(stock.loads,row?.kind==='backoff'?Math.min(limit,Math.floor(top*900/1000)):limit);
+            return {position:s.position,load:load/100,unit:stock.unit,reps:row?.reps[0]??p.reps[0],rir:row?.rir??p.rir,
+                ...(row?{repRange:[...row.reps],strengthSetKind:row.kind}:{})};
+        });
+        if(advanced&&targets.some((t,i)=>{
+            const capacity=estimateStrengthNumerator(rows[i]);
+            return capacity===null||loadHundredths(t.load)*(30+t.reps+t.rir)>capacity;
+        }))return fail('INTERRUPTION_STRENGTH_CAPACITY_REQUIRED',e.slotId);
         if(targets.some((t,i)=>!t.load||t.load*100<rows[i].load*(slotGap>=42?75:80)||t.load>=rows[i].load)||
-            (p.progressionMethod!=='dynamic'&&new Set(targets.map(t=>t.load)).size!==1))
+            (!scheme&&p.progressionMethod!=='dynamic'&&new Set(targets.map(t=>t.load)).size!==1))
             return fail('INTERRUPTION_STOCK_STEP_UNAVAILABLE',e.slotId);
         adjustments.push({slotId:e.slotId,referenceId:r.receiptId,days:slotGap,reductionPermille:reduction,targets});
     }

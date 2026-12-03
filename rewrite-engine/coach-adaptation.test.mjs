@@ -350,6 +350,8 @@ test('bounded coach reduction can remove multiple sets from eligible work withou
     const high=construction();
     high.input.athleteDoseBounds.forEach(t=>{t.preferred=12000;t.max=12000;});
     const phase=high.input.phases[0];phase.minimumWorkingSets=24;phase.maximumWorkingSets=24;
+    // This deliberately oversized synthetic accessory fixture needs time for all 24 sets.
+    phase.days[0].maximumSeconds=3600;
     phase.visits.forEach(v=>{v.requiredSets=12;v.maximumSets=12;});
     const w=await start('auto_coach',high),plan=w.plans[0],exit=plan.weeks.at(-1);
     exit.protectedSlotIds=['upper:db_curl'];
@@ -361,6 +363,23 @@ test('bounded coach reduction can remove multiple sets from eligible work withou
     assert.equal(review.evidence.originalSets,24);
     assert.equal(review.evidence.proposedSets,21);
     assert.deepEqual(review.evidence.changes,[{slotId:'upper:overhead_cable_triceps',before:12,after:9}]);
+    assert.deepEqual(w,before);
+    const operation=await reviewPlanOperation(w,req(w,'review_volume_reduction',{
+        construction:{kind:'explicit',preferences,input:template}}));
+    assert.equal(operation.status,'operation_review',JSON.stringify(operation));
+    const appended=operation.proposal.plan.weeks.slice(2);
+    assert.ok(appended.length>0);
+    for(const week of appended){
+        assert.equal(week.audit.status,'pass');
+        assert.equal(week.audit.workingSets,21);
+        assert.deepEqual(week.sessions[0].exercises.map(e=>[e.slotId,e.sets]).sort(),
+            [['upper:db_curl',12],['upper:overhead_cable_triceps',9]]);
+        assert.ok(week.audit.days.every(d=>d.seconds<=3600));
+    }
+    assert.deepEqual(operation.proposal.plan.weeks.slice(0,2),plan.weeks);
+    const applied=await accept(w,operation);
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    assert.deepEqual(applied.workspace.coachingReceipts,w.coachingReceipts);
     assert.deepEqual(w,before);
     const conflict=structuredClone(template);
     conflict.phases[0].minimumPreviousDoseRatios.find(t=>t.id==='direct.triceps').permille=900;

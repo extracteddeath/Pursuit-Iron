@@ -8,7 +8,7 @@ const config=(preset='auto_coach',overrides={})=>continuousPreset(preset,overrid
 const exercise=(slotId)=>({slotId,exerciseId:slotId,sets:3,prescription:{reps:[8,12],rir:2}});
 const week=(id)=>({id,status:'completed',phase:'hypertrophy_accumulation',
     sessions:[{dayId:'upper',exercises:[exercise('curl'),exercise('extension')]}]});
-const plan=(preset='auto_coach')=>({id:'p1',continuous:config(preset),weeks:[week('w1'),week('w2')]});
+const plan=(preset='auto_coach')=>({id:'p1',revision:1,continuous:config(preset),weeks:[week('w1'),week('w2')]});
 function receipts(p,miss=true){
     return p.weeks.flatMap((w,i)=>w.sessions.flatMap(s=>s.exercises.map(e=>({
         planId:p.id,weekId:w.id,dayId:s.dayId,receiptId:w.id+':'+e.slotId,
@@ -54,6 +54,8 @@ test('shared mode view distinguishes coaching authority from progression and sup
     assert.equal(v.permissions.find(x=>x.id==='volume').enabled,false);
     assert.equal(v.coaching.state,'recovery_review');
     assert.equal(v.configurationChangesRegenerateExistingWeeks,false);
+    const stale=review(p);p.revision++;
+    assert.equal(trainingModeView(p,stale).coaching.reason,'NO_REVIEWED_ASSESSMENT');
     assert.equal(trainingModeView({legacyContinuousMode:'endless'}).reason,'CONTINUOUS_MIGRATION_REQUIRED');
 });
 test('runtime publishes actual plan context and flags rather than losing coaching evidence',()=>{

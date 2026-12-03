@@ -1,3 +1,4 @@
+import {reviewGzclpProgression} from './gzclp-progression.mjs';
 import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
 import {validateCalendar} from './training-calendar.mjs';
 import {validPercentagePrescription} from './percentage-prescription.mjs';
@@ -19,7 +20,7 @@ function validBlock(r,blockId){
     return r.length>0&&r.length===r[0].protocol?.weeks&&r.every((x,i)=>validPercentagePrescription(x.protocol)&&
         x.protocol.blockId===blockId&&x.protocol.week===i+1&&x.week.weekInBlock===i+1&&
         x.exercise.sets===x.protocol.rows.length&&x.protocol.scheme===r[0].protocol.scheme&&
-        x.protocol.tier===r[0].protocol.tier&&x.protocol.dayType===r[0].protocol.dayType&&
+        x.protocol.tier===r[0].protocol.tier&&x.protocol.stage===r[0].protocol.stage&&x.protocol.dayType===r[0].protocol.dayType&&
         x.protocol.weeks===r.length&&x.protocol.basisKind===r[0].protocol.basisKind);
 }
 export function validTrainingMaxRegistry(plan){
@@ -58,9 +59,39 @@ export function reviewTrainingMax({workspace,plan,request}={}){
     let load,evidence;
     if(request.action==='initialize'){
         if(predecessor)return fail('PRIOR_PERCENTAGE_BLOCK_REQUIRES_ADVANCEMENT_REVIEW');
+        if(target[0].protocol.stage!==undefined&&target[0].protocol.stage!==1)return fail('GZCLP_INITIAL_STAGE_REQUIRED');
         load=loadHundredths(request.load);
         if(!load)return fail('EXPLICIT_TRAINING_MAX_REQUIRED');
         evidence={reason:'ATHLETE_SELECTED_INITIAL_BASIS'};
+    }else if(target[0].protocol.scheme==='gzclp'&&target[0].protocol.stage!==undefined){
+        if(!predecessor||request.predecessorBlockId!==predecessor)return fail('IMMEDIATE_PERCENTAGE_PREDECESSOR_REQUIRED');
+        const old=rows(plan,predecessor,request.identity);
+        if(!validBlock(old,predecessor)||old.length!==1||old[0].week.status!=='completed'||
+            old[0].protocol.scheme!=='gzclp'||old[0].protocol.stage===undefined||
+            prior.at(-1)?.blockId!==predecessor)return fail('COMPLETED_GZCLP_STAGE_REQUIRED');
+        const x=old[0],entry=plan.calendar?.entries.find(e=>e.weekId===x.week.id&&e.dayId===x.session.dayId);
+        const snapshots=workspace.finishedWorkouts??[];
+        if(!Array.isArray(snapshots)||snapshots.length>20000||
+            new Set(snapshots.map(w=>w.workoutId)).size!==snapshots.length)return fail('INVALID_TRAINING_MAX_HISTORY');
+        const snap=snapshots.find(w=>w.workoutId===entry?.workoutId),replay=restoreWorkout(snap);
+        if(entry?.status!=='completed'||replay.status!=='session_ready'||replay.state.status!=='finished'||
+            replay.state.finishedAt!==snap.finishedAt||!int(snap.finishedAt,1,request.asOf)||
+            request.asOf-snap.finishedAt>42*86400000||
+            replay.state.issuance.planId!==plan.id||replay.state.issuance.weekId!==x.week.id||
+            replay.state.issuance.dayId!==x.session.dayId||replay.state.issuance.shortSession||replay.state.issuance.temporarySession)
+            return fail('EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED',x.week.id);
+        const issued=replay.state.issuance.exercises.find(e=>same(e.identity,request.identity));
+        const basis=issued?.percentageBasis,registered=findTrainingMaxBasis(plan,predecessor,request.identity);
+        if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
+            !registered||!eq(registered,basis)||request.revision===basis.revision)
+            return fail('TRAINING_MAX_BASIS_CHANGED');
+        const reviewed=reviewGzclpProgression({protocol:x.protocol,basis,inventory:request.inventory,
+            working:replay.state.rows.filter(r=>r.kind==='working'&&same(r.identity,request.identity)),
+            increment:request.increment,resetLoad:request.resetLoad});
+        if(reviewed.status!=='gzclp_review')return fail('GZCLP_PROGRESSION_UNRESOLVED',reviewed);
+        if(reviewed.nextStage!==target[0].protocol.stage)return fail('GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED',reviewed);
+        load=loadHundredths(reviewed.nextLoad);
+        evidence={...reviewed,predecessorBlockId:predecessor,previousBasis:structuredClone(basis),workoutId:snap.workoutId};
     }else{
         if(!['531','531beg'].includes(target[0].protocol.scheme))return fail('PROTOCOL_SPECIFIC_RENEWAL_REQUIRED');
         if(!predecessor||request.predecessorBlockId!==predecessor)return fail('IMMEDIATE_PERCENTAGE_PREDECESSOR_REQUIRED');

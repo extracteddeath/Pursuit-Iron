@@ -165,10 +165,10 @@ test('percentage occurrence review binds exact inventory and original week, neve
         otherLoads:other.proposal.targets.map(t=>t.load),effort:r.proposal.targets.map(t=>t.rir),reviews:r.proposal.requiredReviews,creep:creep.proposal.legacyWeekScalingRetained}));
 });
 
-test('percentage suffix manifest binds every original wave occurrence to deterministic destination chronology',async()=>{
+for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds every original wave occurrence to deterministic destination chronology (${goal})`,async()=>{
     const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed:7010,
-        config:{...config,goal:'hypertrophy',weeks:4,deload:false,noSupersets:true,noBodyweight:true,progressionStyle:'double'},
-        makeId:ids('percentage-suffix')});
+        config:{...config,goal, weeks:4,deload:false,noSupersets:true,noBodyweight:true,progressionStyle:'double'},
+        makeId:ids('percentage-suffix-'+goal)});
     const p=built.program;p.config.percentScheme='531';p.trainingMaxUnit='lb';
     p.trainingMax=Object.fromEntries(p.days.map(d=>[d.exercises[d.primaryIndex],200]));
     const current={program:p,legacyExercises:EXERCISES,history:[]},capture=await captureLegacyProgram(current);
@@ -239,6 +239,7 @@ test('percentage suffix manifest binds every original wave occurrence to determi
     let state={revision:0,legacyPercentageShadow:true,plans:[shadowPlan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
     const count=shadowPlan.weeks.reduce((n,w)=>n+w.sessions.length,0),weekly=[],observed=[];
     let ordinary=0,percentageSets=0,warmupCount=0,percentageWarmups=0,maxSeconds=0;
+    let eligiblePercentageSlots=0;
     for(let i=0;i<count;i++){
     // Deliberately irregular flexible training dates; calendar numbering
     // must never become the source percentage-wave index.
@@ -283,6 +284,10 @@ test('percentage suffix manifest binds every original wave occurrence to determi
         const expected=reviewWarmups({role:e.prescription.role,workingTargets:working,inventory:b.inventory,
             enabled:true,loadingMode:e.prescription.loadingMode,paired:false});
         assert.deepEqual(warm,expected.targets);
+        if(e.prescription.legacyPercentageReference&&['primary_strength','secondary_strength'].includes(e.prescription.role)){
+            eligiblePercentageSlots++;
+            assert.ok(warm.length>0,'strength-role percentage slot must issue an inventory-aware ramp');
+        }
         assert.equal(working.length,e.sets);
         extraSeconds+=warmupSetupSeconds(e,warm)-e.setupSeconds;
     }
@@ -324,7 +329,12 @@ test('percentage suffix manifest binds every original wave occurrence to determi
     }
     assert.deepEqual(weekly,plan.weeks.map(w=>w.audit.workingSets));
     assert.equal(ordinary,r.proposal.ordinaryWorkingSets);
-    assert.ok(warmupCount>0&&percentageWarmups>0,'fixture must exercise percentage warmup ramps');
+    if(goal==='hypertrophy'){
+        assert.equal(eligiblePercentageSlots,0,'pure hypertrophy fixture must not acquire strength roles');
+        assert.equal(percentageWarmups,0,'hypertrophy roles retain their existing warmup policy');
+    }else{
+        assert.ok(eligiblePercentageSlots>0&&percentageWarmups>0,'powerbuilding fixture must exercise percentage warmup ramps');
+    }
     assert.equal(state.warmupReceipts.length,warmupCount);
     assert.ok(state.warmupReceipts.every(r=>r.status==='performed'));
     assert.equal(percentageSets,r.proposal.percentageWorkingSets);
@@ -335,7 +345,7 @@ test('percentage suffix manifest binds every original wave occurrence to determi
     assert.deepEqual(state.plans[0].weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions));
     assert.equal(calendarToday(state.plans[0],'2026-12-31').next,null);
     assert.equal(await fingerprint(current),before);
-    console.log('LEGACY_PERCENTAGE_SCHEDULED_SHADOW',JSON.stringify({workouts:count,weekly,ordinary,percentageSets,warmupCount,percentageWarmups,maxSeconds,observed}));
+    console.log('LEGACY_PERCENTAGE_SCHEDULED_SHADOW',JSON.stringify({goal,workouts:count,weekly,ordinary,percentageSets,warmupCount,percentageWarmups,eligiblePercentageSlots,maxSeconds,observed}));
     console.log('LEGACY_PERCENTAGE_CANDIDATE',JSON.stringify({weeks:plan.weeks.length,
         sets:plan.weeks.map(w=>w.audit.workingSets),references:r.proposal.occurrences.length,activationBlocked:true}));
     console.log('LEGACY_PERCENTAGE_SUFFIX',JSON.stringify({weeks:r.proposal.mapping.map(m=>[m.absoluteWeek,m.legacyWeekIndex]),

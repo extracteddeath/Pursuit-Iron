@@ -16,21 +16,23 @@ function rows(plan,blockId,identity){
             .map(e=>({week:w,session:s,exercise:e,protocol:e.prescription?.percentageProtocol}))));
 }
 function validBlock(r,blockId){
-    return r.length===4&&r.every((x,i)=>validPercentagePrescription(x.protocol)&&
+    return r.length>0&&r.length===r[0].protocol?.weeks&&r.every((x,i)=>validPercentagePrescription(x.protocol)&&
         x.protocol.blockId===blockId&&x.protocol.week===i+1&&x.week.weekInBlock===i+1&&
         x.exercise.sets===x.protocol.rows.length&&x.protocol.scheme===r[0].protocol.scheme&&
-        x.protocol.tier===r[0].protocol.tier);
+        x.protocol.tier===r[0].protocol.tier&&x.protocol.dayType===r[0].protocol.dayType&&
+        x.protocol.weeks===r.length&&x.protocol.basisKind===r[0].protocol.basisKind);
 }
 export function validTrainingMaxRegistry(plan){
     if(plan.trainingMaxBases===undefined)return true;
     if(!Array.isArray(plan.trainingMaxBases)||plan.trainingMaxBases.length>2000)return false;
     const keys=new Set();
     for(const b of plan.trainingMaxBases){
-        if(!b||b.planId!==plan.id||b.kind!=='training_max'||b.approved!==true||
+        if(!b||b.planId!==plan.id||!['training_max','working_weight','one_rep_max'].includes(b.kind)||b.approved!==true||
             !key(b.blockId)||!key(b.revision)||!int(b.approvedAt,1,Number.MAX_SAFE_INTEGER)||
             !loadHundredths(b.load)||!['lb','kg'].includes(b.unit)||!fields.every(k=>key(b.identity?.[k])))return false;
         const k=JSON.stringify([b.blockId,b.identity.slotId]);
-        if(keys.has(k)||!validBlock(rows(plan,b.blockId,b.identity),b.blockId))return false;
+        const block=rows(plan,b.blockId,b.identity);
+        if(keys.has(k)||!validBlock(block,b.blockId)||block[0].protocol.basisKind!==b.kind)return false;
         keys.add(k);
     }
     return true;
@@ -60,6 +62,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         if(!load)return fail('EXPLICIT_TRAINING_MAX_REQUIRED');
         evidence={reason:'ATHLETE_SELECTED_INITIAL_BASIS'};
     }else{
+        if(!['531','531beg'].includes(target[0].protocol.scheme))return fail('PROTOCOL_SPECIFIC_RENEWAL_REQUIRED');
         if(!predecessor||request.predecessorBlockId!==predecessor)return fail('IMMEDIATE_PERCENTAGE_PREDECESSOR_REQUIRED');
         const old=rows(plan,predecessor,request.identity);
         if(!validBlock(old,predecessor)||old.some(x=>x.week.status!=='completed')||
@@ -111,7 +114,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
             predecessorBlockId:predecessor,previousBasis:structuredClone(basis),samples,
             supportedTrainingMax:cap/100,requestedIncrement:step/100};
     }
-    const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:'training_max',
+    const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:target[0].protocol.basisKind,
         identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit};
     return {status:'training_max_review',policyVersion:'training-max-v1',basis,evidence,mayAutoApply:false};
 }

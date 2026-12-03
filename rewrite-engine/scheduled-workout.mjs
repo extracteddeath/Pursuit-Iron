@@ -176,7 +176,8 @@ export function startScheduledWorkout(workspace,request){
             if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
             timingExercises.push({...e,setupSeconds});
             exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
-                progressionContext,interruptionReturn:structuredClone(returnAdjustment),
+                ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),
+                interruptionReturn:structuredClone(returnAdjustment),
                 targets:[...warmups.targets,...targets]});
             reviews.push({slotId:e.slotId,reason:'APPROVED_INTERRUPTION_RETURN',referenceId:returnAdjustment.referenceId});
             continue;

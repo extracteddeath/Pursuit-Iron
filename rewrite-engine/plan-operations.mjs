@@ -1,3 +1,4 @@
+import {configurePeakEvent,validPeakEvent,reviewPeakEvent} from './peak-event.mjs';
 import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconcileCalendarWeeks} from './training-calendar.mjs';
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
@@ -28,11 +29,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event']);
 const edits=new Set(['optimize','refresh']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates]);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event']);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
 function validateWorkspace(w){
@@ -44,7 +45,7 @@ function validateWorkspace(w){
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         ids.add(p.id);
-        if(!validatePlanHistory(p)||!validateCalendar(p))return false;
+        if(!validatePlanHistory(p)||!validateCalendar(p)||!validPeakEvent(p))return false;
     }
     return true;
 }
@@ -137,6 +138,18 @@ export async function reviewPlanOperation(workspace,request){
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        if(op==='configure_peak_event'){
+            if(request.targetPolicyVersion!==source.policyVersion)return fail('EVENT_CHANGE_CANNOT_UPGRADE_ENGINE');
+            if(workspace.activeWorkout&&workspace.activeWorkout.status!=='finished')return fail('ACTIVE_WORKOUT_LOCK');
+            const configured=configurePeakEvent(source,request.event);
+            if(configured.status!=='peak_event_ready')return fail('PEAK_EVENT_CONFIGURATION_UNRESOLVED',configured);
+            if(same(source.peakEvent??null,configured.event))return {status:'operation_unchanged',reason:'PEAK_EVENT_UNCHANGED',proposal:null};
+            const next={...structuredClone(source),revision:source.revision+1};
+            if(configured.event===null)delete next.peakEvent;else next.peakEvent=configured.event;
+            const assessment=next.peakEvent&&next.calendar?reviewPeakEvent({plan:next,today:request.event.today}):null;
+            return await envelopeReview(workspace,request,source,next,[{kind:'peak_event',from:source.peakEvent??null,to:configured.event}],
+                null,assessment?{peakEvent:assessment}:null);
+        }
         if(calendarUpdates.has(op)){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('CALENDAR_CHANGE_CANNOT_UPGRADE_ENGINE');
             if(workspace.activeWorkout&&workspace.activeWorkout.status!=='finished'&&
@@ -310,7 +323,7 @@ export async function reviewPlanOperation(workspace,request){
             if(calendar.status!=='calendar_ready')return fail('CALENDAR_REVIEW_UNRESOLVED',calendar);
             plan.calendar=calendar.calendar;
         }
-        if(!validateCalendar(plan))return fail('PLAN_CALENDAR_CONFLICT');
+        if(!validateCalendar(plan)||!validPeakEvent(plan))return fail('PLAN_CALENDAR_OR_EVENT_CONFLICT');
         if(isEdit&&source.policyVersion===plan.policyVersion&&
             proposed.every((w,i)=>same(executable(w),executable(source.weeks[i]))))
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};

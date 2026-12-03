@@ -167,6 +167,14 @@ for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minu
     for(const muscle of ['chest','triceps','biceps','traps','forearms'])
         assert.ok(count(weeks[10],muscle)>=Math.ceil(count(weeks[9],muscle)*.7),muscle);
     assert.ok(weeks[17].audit.workingSets<weeks[15].audit.workingSets,'peak must taper');
+    // Profile-specific regression bounds, not universal coaching limits.
+    // At the verified taper endpoint, no day may consume a disproportionate
+    // share of the actual weekly work or leave a near-empty named session.
+    const last=weeks[17],daily=last.sessions.map(s=>s.exercises.reduce((n,e)=>n+e.sets,0));
+    assert.ok(Math.max(...daily)*100<=last.audit.workingSets*30,JSON.stringify(daily));
+    assert.ok(Math.min(...daily)>=8,JSON.stringify(daily));
+    const seconds=last.audit.days.map(d=>d.seconds);
+    assert.ok(Math.max(...seconds)-Math.min(...seconds)<=20*60,JSON.stringify(seconds));
     assert.deepEqual(planAutomaticCycle(raw).proposal.weeks,weeks);
 });
 
@@ -188,4 +196,25 @@ test('dose-neutral workload balancing moves only compatible optional sets and pr
     assert.ok(Math.max(...balanced.proposal.audit.days.map(d=>d.seconds))<Math.max(...old.proposal.audit.days.map(d=>d.seconds)));
     assert.equal(auditConstructedWeek(raw,balanced.proposal.rows).status,'pass');
     assert.deepEqual(constructWeek(raw),balanced);
+});
+
+test('workload transfer refuses explicit slot protection and different equipment or progression context',()=>{
+    const raw={days:['a','b'].map(id=>({id,maximumSeconds:1800,overheadSeconds:0,maxVisits:3,maxBarbellVisits:1,balanceWorkload:true})),
+        targets:[{id:'direct.chest',min:6000,preferred:6000,max:6000,weight:1}],
+        options:['a','b'].map(dayId=>({id:dayId+'press',exerciseId:'press',dayId,barbell:false,
+            minimumVisitSets:2,maximumSets:6,requiredSets:0,setupSeconds:0,activeSeconds:30,restSeconds:0,
+            balanceContext:'shared',credits:{'direct.chest':1000}}))};
+    const balanced=constructWeek(raw);
+    assert.ok(balanced.evidence.workloadBalance.moves>0);
+    for(const mutate of [
+        x=>{x.options[0].balanceProtected=true;},
+        x=>{x.options[1].balanceProtected=true;},
+        x=>{x.options[1].balanceContext='different';}
+    ]){
+        const protectedRaw=structuredClone(raw);mutate(protectedRaw);
+        const result=constructWeek(protectedRaw);
+        assert.equal(result.status,'constructed_for_review');
+        assert.deepEqual(result.proposal.rows,[{optionId:'apress',sets:6}]);
+        assert.equal(result.evidence.workloadBalance,undefined);
+    }
 });

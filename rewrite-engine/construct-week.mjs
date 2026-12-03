@@ -39,7 +39,9 @@ function normalize(input){
         if(!o||!id(o.id)||!id(o.exerciseId)||!dayIds.has(o.dayId)||
             typeof o.barbell!=='boolean'||(o.exclusiveGroup!==undefined&&!id(o.exclusiveGroup))||
             (o.preference!==undefined&&!integer(o.preference,0,10000))||
-            (o.retained!==undefined&&typeof o.retained!=='boolean')||!integer(o.minimumVisitSets,1,20)||
+            (o.retained!==undefined&&typeof o.retained!=='boolean')||
+            (o.balanceProtected!==undefined&&typeof o.balanceProtected!=='boolean')||
+            (o.balanceContext!==undefined&&typeof o.balanceContext!=='string')||!integer(o.minimumVisitSets,1,20)||
             !integer(o.maximumSets,o.minimumVisitSets,20)||
             !integer(o.requiredSets,0,o.maximumSets)||
             (o.requiredSets!==0&&o.requiredSets<o.minimumVisitSets)||
@@ -52,7 +54,8 @@ function normalize(input){
         if(extensionCredits.some(([key,v])=>!targetIds.has(key)||!key.startsWith('fatigue.')||!integer(v,0,10000)))return null;
         options.push({id:o.id,exerciseId:o.exerciseId,dayId:o.dayId,barbell:o.barbell,
             minimumVisitSets:o.minimumVisitSets,maximumSets:o.maximumSets,
-            requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,preference:o.preference??0,retained:o.retained===true,setupSeconds:o.setupSeconds,
+            requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,preference:o.preference??0,retained:o.retained===true,balanceProtected:o.balanceProtected===true,
+            balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
             activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries,
             extensionSeconds:o.extensionSeconds??0,extensionCredits});
     }
@@ -108,10 +111,10 @@ function balanceWorkload(input,model,result){
     if(model.days.length<2||!model.days.every(d=>d.balanceWorkload))return result;
     const {days,options,pairs}=model;
     const paired=new Set(pairs.flatMap(p=>p.optionIds));
-    const eligible=options.filter(o=>!o.requiredSets&&!paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length);
+    const eligible=options.filter(o=>!o.requiredSets&&!o.balanceProtected&&!paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length);
     const groups=new Map();
     for(const o of eligible){
-        const key=JSON.stringify([o.exerciseId,o.credits]);
+        const key=JSON.stringify([o.exerciseId,o.credits,o.balanceContext]);
         const group=groups.get(key)??[];group.push(o);groups.set(key,group);
     }
     const counts=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));

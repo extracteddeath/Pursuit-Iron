@@ -72,17 +72,25 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
     const rows=scheme?scheme.rows:Array.from({length:context.sets},(_,i)=>({position:i+1,reps:context.reps,rir:context.rir}));
     const intensifying=source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode);
+    // For a forward phase, prescribe an explicit lower-rep top target,
+    // not merely a wider band whose upper endpoint is assumed achieved.
+    // Aim near the previous effort-adjusted capacity at that rep target.
+    // Straight sets use the weakest comparable exposure; top/backoff
+    // retains separate backoff rep targets and capacity constraints.
+    const referenceReps=scheme?observed[0].reps:Math.min(...observed.map(r=>r.reps));
+    const targetReps=rows.map((r,i)=>intensifying&&(!scheme||i===0)?
+        Math.max(r.reps[0],Math.min(r.reps[1],referenceReps-1)):r.reps[0]);
     const caps=rows.map((r,i)=>{
         const previous=observed[i]??weakest;
         const base=loadHundredths(previous.load);
-        const ceiling=Math.floor(capacity(previous)/(30+r.reps[0]+r.rir));
+        const ceiling=Math.floor(capacity(previous)/(30+targetReps[i]+r.rir));
         // In a larger session use the weakest verified capacity even for
         // existing positions. Recovery is deliberately <=80% of actual.
-        // At a verified forward phase boundary allow up to 5% greater
+        // At a verified forward phase boundary allow up to 10% greater
         // load per existing position. Additional positions cannot earn a
         // load increase; their capacity is anchored to the weakest set.
-        const limit=intensifying&&i<observed.length?Math.floor(base*1050/1000):base;
-        return Math.min(limit,ceiling,rows.length>observed.length?Math.floor(capacity(weakest)/(30+r.reps[0]+r.rir)):limit,
+        const limit=intensifying&&i<observed.length?Math.floor(base*1100/1000):base;
+        return Math.min(limit,ceiling,rows.length>observed.length?Math.floor(capacity(weakest)/(30+targetReps[i]+r.rir)):limit,
             destination==='recovery'&&phase(source)!=='recovery'?Math.floor(base*800/1000):limit);
     });
     if(loadingMode==='bodyweight'&&(stock.loads.length!==1||stock.loads[0]!==0||
@@ -115,9 +123,12 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     if(intensifying)reason=selected[0]>loadHundredths(observed[0].load)?
         'PHASE_INTENSITY_INCREASE':'PHASE_INTENSITY_HOLD';
     return {status:'progression_review',reason,referenceId:source.receiptId,mayAutoApply:false,
-        evidence:{policyVersion:'boundary-load-v2',sourcePhase:phase(source),destination,
+        evidence:{policyVersion:'boundary-load-v3',sourcePhase:phase(source),destination,
             intensificationEligible:intensifying,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,
+            priorEstimated1RM:capacity(observed[0])/3000,
+            targetEstimatedDemand:selected[0]*(30+targetReps[0]+rows[0].rir)/3000,
+            targetReps:targetReps[0],
             ...(source!==latest?{recoveryReceiptId:latest.receiptId}:{})},
-        targets:rows.map((r,i)=>({position:i+1,load:selected[i]/100,unit:stock.unit,reps:r.reps[0],rir:r.rir,
+        targets:rows.map((r,i)=>({position:i+1,load:selected[i]/100,unit:stock.unit,reps:targetReps[i],rir:r.rir,
             ...(scheme?{repRange:[...r.reps],strengthSetKind:r.kind}:{})}))};
 }

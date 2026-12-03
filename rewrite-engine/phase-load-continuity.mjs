@@ -1,3 +1,4 @@
+import {validStrengthCurve} from './strength-intensity-curve.mjs';
 import {validRepFlex} from './rep-flex.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 import {nonComparable} from './load-transition.mjs';
@@ -10,7 +11,10 @@ const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 export function validProgressionContext(c){
     return !!c&&validRepFlex(c)&&phases.has(c.phase)&&methods.has(c.method)&&int(c.sets,1,20)&&
         Array.isArray(c.reps)&&c.reps.length===2&&int(c.reps[0],1,100)&&int(c.reps[1],c.reps[0],100)&&
-        int(c.rir,0,10);
+        int(c.rir,0,10)&&(c.straightCurve===undefined||
+            (validStrengthCurve(c.straightCurve,c.phase)&&['double','linear'].includes(c.method)&&
+                c.reps[0]===c.straightCurve.topReps&&c.reps[1]===c.straightCurve.topReps&&
+                c.rir===c.straightCurve.topRir&&c.repFlex===undefined));
 }
 const equal=(a,b)=>a.phase===b.phase&&a.method===b.method&&a.sets===b.sets&&
     a.reps[0]===b.reps[0]&&a.reps[1]===b.reps[1]&&a.rir===b.rir&&
@@ -32,9 +36,10 @@ function verified(r){
 export function reviewPhaseLoadContinuity(request,matching,inventory){
     const current=request.progressionContext,latest=matching[0];
     if(current===undefined&&!matching.some(r=>r.progressionContext!==undefined))return null;
-    if(!validProgressionContext(current)||!equal(current,{...request.prescription,phase:current.phase}))
+    if(!validProgressionContext(current)||!equal(current,{...request.prescription,phase:current.phase})||
+        JSON.stringify(current.straightCurve??null)!==JSON.stringify(request.prescription.straightCurve??null))
         return fail('CURRENT_PROGRESSION_CONTEXT_REQUIRED');
-    if(!latest)return null;
+    if(!latest)return current.straightCurve?.stage==='taper'?fail('TAPER_REQUIRES_PRODUCTIVE_HISTORY'):null;
     if(!verified(latest))return fail('VERIFIED_PRESCRIPTION_CONTEXT_REQUIRED');
     if(current.phase==='recovery')return fail('APPROVED_RECOVERY_LOAD_REQUIRED');
     let source=latest,reason='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD';
@@ -47,6 +52,13 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
                 s.reps<latest.progressionContext.reps[0]||s.rir<latest.progressionContext.rir))
             return fail('REVIEWED_PRODUCTIVE_RESTORATION_REQUIRED');
         reason='RESTORE_VERIFIED_PRODUCTIVE_LOAD';
+    }else if(current.straightCurve){
+        const old=latest.progressionContext.straightCurve,next=current.straightCurve;
+        if(!old||old.blockId!==next.blockId||old.weeks!==next.weeks||next.week!==old.week+1||
+            next.stage==='taper'||!equal(current,latest.progressionContext)||
+            latest.sets.some(s=>s.status==='performed'&&s.rir!==null&&s.rir<current.rir))
+            return fail('CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');
+        return null;
     }else if(equal(current,latest.progressionContext))return null;
     if(current.method==='e1rm'||current.method!==source.progressionContext.method||
         current.sets!==source.plannedWorkingSets||source.sets.some(s=>s.status!=='performed'||

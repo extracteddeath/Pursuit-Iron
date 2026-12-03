@@ -163,7 +163,7 @@ export function constructCycle(input){
             if(enhancements.status!=='ready'||enhancements.audit.status!=='pass')
                 return fail('AUTOMATIC_TECHNIQUES_REFUSED',{...where,enhancements},completed);
             const realized=realizePrescriptionRows(enhancements.policy,block.phase,index+1,block.weeks.length,
-                result.proposal.rows,input.catalog);
+                result.proposal.rows,input.catalog,block.id);
             if(realized.status==='unresolved')
                 return fail('PRESCRIPTION_REALIZATION_REFUSED',{...where,realized},completed);
             if(policy.retainedRows){

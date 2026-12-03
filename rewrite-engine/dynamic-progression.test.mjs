@@ -5,7 +5,7 @@ import {reviewDynamicProgression,reviewProgression} from './double-progression.m
 const identity={exerciseId:'db_curl',slotId:'upper:curl',gymId:'gym-a',
     equipmentInstanceId:'db-stock-a',attachmentId:'none'};
 const make=()=>({identity:{...identity},prescription:{sets:3,reps:[8,12],rir:2,method:'dynamic'},
-    asOf:200,loadingMode:'external_load',inventory:{kind:'exact',unit:'lb',loads:[25,30,35,40,45]},
+    asOf:200,loadingMode:'external_load',inventory:{kind:'exact',unit:'lb',loads:[25,30,35,40,42.5,45]},
     history:[{identity:{...identity},unit:'lb',receiptId:'actual',completedAt:100,
         verified:true,completed:true,plannedWorkingSets:3,sets:[
             {position:1,status:'performed',load:40,reps:12,rir:2},
@@ -16,7 +16,7 @@ test('dynamic progression uses each actual position independently and never assi
     const r=make(),before=structuredClone(r),result=reviewDynamicProgression(r);
     assert.equal(result.status,'progression_review');
     assert.deepEqual(result.targets.map(t=>[t.position,t.load,t.reps,t.rir]),
-        [[1,45,8,2],[2,35,11,2],[3,30,8,2]]);
+        [[1,42.5,8,2],[2,35,11,2],[3,30,8,2]]);
     assert.deepEqual(result.evidence.map(e=>e.reason),
         ['POSITION_EARNED_INCREMENT','POSITION_EARNED_REP','VERIFIED_POSITION_HARD_MISS']);
     assert.deepEqual(r,before);
@@ -31,7 +31,7 @@ test('skipped or newly added positions need their own explicit calibration; do n
     assert.equal(refused.targets,null);
     r.positionBaselines=[{position:2,load:30,unit:'lb'}];
     assert.deepEqual(reviewDynamicProgression(r).targets.map(t=>[t.position,t.load,t.reps]),
-        [[1,45,8],[2,30,8],[3,30,8]]);
+        [[1,40,12],[2,30,8],[3,30,8]]);
     r.prescription.sets=4;
     assert.equal(reviewDynamicProgression(r).detail.position,4);
     r.positionBaselines.push({position:4,load:25,unit:'lb'});

@@ -196,6 +196,8 @@ for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minu
     for(const muscle of ['chest','triceps','biceps','traps','forearms'])
         assert.ok(count(weeks[10],muscle)>=Math.ceil(count(weeks[9],muscle)*.7),muscle);
     assert.ok(weeks[17].audit.workingSets<weeks[15].audit.workingSets,'peak must taper');
+    const entryRoster=new Set(weeks[14].sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)));
+    assert.ok(weeks[15].sessions.flatMap(s=>s.exercises).every(e=>entryRoster.has(e.exerciseId)||e.prescription.role.endsWith('_strength')),'unexpected novel peak exercise');
     // Profile-specific regression bounds, not universal coaching limits.
     // At the verified taper endpoint, no day may consume a disproportionate
     // share of the actual weekly work or leave a near-empty named session.
@@ -268,7 +270,7 @@ test('soft roster continuity prefers comparable established work but never sacri
 });
 
 test('familiar peak alternative preserves dose, hard claims and time or retains baseline',()=>{
-    const raw={days:[{id:'a',maximumSeconds:1000,overheadSeconds:0,maxVisits:2,maxBarbellVisits:0}],
+    const raw={days:[{id:'a',maximumSeconds:1000,overheadSeconds:0,maxVisits:1,maxBarbellVisits:0}],
         targets:[{id:'direct.chest',min:4000,preferred:4000,max:4000,weight:1}],
         options:[
             {id:'a:new',exerciseId:'new',dayId:'a',barbell:false,minimumVisitSets:2,maximumSets:4,requiredSets:0,
@@ -284,11 +286,26 @@ test('familiar peak alternative preserves dose, hard claims and time or retains 
     assert.deepEqual(preferred.proposal.audit,base.proposal.audit);
     assert.equal(preferred.evidence.familiarPeak.selected,true);
     const unavailable=structuredClone(raw);unavailable.options[1].maximumSets=2;
-    const fallback=chooseFamiliarPeak(unavailable,constructWeek(unavailable),prior,focus);
+    const unavailableBase=constructWeek(unavailable);
+    const fallback=chooseFamiliarPeak(unavailable,unavailableBase,prior,focus);
     assert.equal(fallback.evidence.familiarPeak.selected,false);
-    assert.deepEqual(fallback.proposal.rows,base.proposal.rows);
+    assert.deepEqual(fallback.proposal,unavailableBase.proposal);
     const slower=structuredClone(raw);slower.options[1].activeSeconds=40;
-    const timed=chooseFamiliarPeak(slower,constructWeek(slower),prior,focus);
+    const slowerBase=constructWeek(slower);
+    const timed=chooseFamiliarPeak(slower,slowerBase,prior,focus);
     assert.equal(timed.evidence.familiarPeak.reason,'TOTAL_TIME_INCREASED');
-    assert.deepEqual(timed.proposal.rows,base.proposal.rows);
+    assert.deepEqual(timed.proposal,slowerBase.proposal);
+    const protectedRaw=structuredClone(raw);protectedRaw.options[1].balanceProtected=true;
+    const protectedBase=constructWeek(protectedRaw);
+    const protectedResult=chooseFamiliarPeak(protectedRaw,protectedBase,prior,focus);
+    assert.equal(protectedResult.evidence.familiarPeak.reason,'PROTECTED_SLOT_CHANGED');
+    assert.deepEqual(protectedResult.proposal,protectedBase.proposal);
+    const fatigue=structuredClone(raw);
+    fatigue.targets.push({id:'fatigue.systemic',min:0,preferred:0,max:4000,weight:1});
+    fatigue.options[0].credits['fatigue.systemic']=250;
+    fatigue.options[1].credits['fatigue.systemic']=500;
+    const fatigueBase=constructWeek(fatigue);
+    const fatigueResult=chooseFamiliarPeak(fatigue,fatigueBase,prior,focus);
+    assert.equal(fatigueResult.evidence.familiarPeak.reason,'FATIGUE_INCREASED');
+    assert.deepEqual(fatigueResult.proposal,fatigueBase.proposal);
 });

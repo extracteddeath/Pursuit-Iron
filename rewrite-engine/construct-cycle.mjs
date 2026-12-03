@@ -31,6 +31,11 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds){
     if(candidate.status!=='constructed_for_review')return record(baseline,candidate.reason);
     const a=baseline.proposal.audit,b=candidate.proposal.audit;
     const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
+    const beforeRows=new Map(baseline.proposal.rows.map(r=>[r.optionId,r.sets]));
+    const afterRows=new Map(candidate.proposal.rows.map(r=>[r.optionId,r.sets]));
+    if(contract.options.some(o=>(o.requiredSets||o.balanceProtected)&&
+        (beforeRows.get(o.id)??0)!==(afterRows.get(o.id)??0)))return record(baseline,'PROTECTED_SLOT_CHANGED');
+    if(a.ledgers.some(t=>t.id.startsWith('fatigue.')&&actual.get(t.id)>t.actual))return record(baseline,'FATIGUE_INCREASED');
     const deficit=audit=>audit.ledgers.reduce((n,t)=>n+Math.max(0,t.preferred-t.actual)*(contract.targets.find(x=>x.id===t.id)?.weight??1),0);
     if(a.workingSets!==b.workingSets)return record(baseline,'WORKING_SET_COUNT_CHANGED');
     if(a.ledgers.some(t=>focusIds.has(t.id)&&actual.get(t.id)<t.actual))return record(baseline,'FOCUS_DOSE_REDUCED');

@@ -151,6 +151,10 @@ test('top/backoff style preserves full 18-week high-volume cycle dose, roster an
             }else assert.equal(p.strengthScheme,undefined);
         }
     }
+    const benchCurve=w=>getRows(w).find(e=>e.exerciseId==='barbell_bench').prescription.strengthScheme.curve;
+    assert.deepEqual(weeks.slice(10,15).map(w=>benchCurve(w).topReps),[5,5,4,4,3]);
+    assert.deepEqual(weeks.slice(15).map(w=>benchCurve(w).topReps),[2,1,1]);
+    assert.equal(benchCurve(weeks.at(-1)).stage,'taper');
     const focused=['chest','triceps','biceps','traps','forearms'];
     const exit=weeks[9],entry=weeks[10];
     for(const m of focused)assert.ok(direct(entry,m)>=Math.ceil(direct(exit,m)*.7),

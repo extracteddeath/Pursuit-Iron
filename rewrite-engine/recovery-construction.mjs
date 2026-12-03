@@ -1,6 +1,6 @@
 import {planWeekHistory} from './continuous-history.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
-import {assessContinuousCoaching} from './coach-assessment.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
 const fail=(reason,detail=null)=>({status:'recovery_construction_unresolved',reason,detail});
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -10,17 +10,21 @@ const key=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(s);
 // not an adapter-supplied list of desired exercises or set counts.
 // Only explicitly reviewed equipment, dose bounds, day limits and a new
 // block identity are inputs. Existing constructor independently audits it.
-export function deriveRecoveryConstruction({workspace,plan,asOf,constraints}={}){
+export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,action='review_recovery_week'}={}){
+    const restoring=action==='review_productive_restoration';
+    if(!restoring&&action!=='review_recovery_week')return fail('INVALID_DERIVED_RECOVERY_ACTION');
     if(!workspace||!plan||workspace.activeWorkout||!int(asOf,1,Number.MAX_SAFE_INTEGER)||
         !constraints||!key(constraints.blockId)||!Array.isArray(constraints.catalog)||
         !Array.isArray(constraints.equipment)||typeof constraints.allowBodyweight!=='boolean'||
         !Array.isArray(constraints.excludedExerciseIds)||!Array.isArray(constraints.days)||
         !Array.isArray(constraints.athleteDoseBounds)||!plan.weeks?.length||
         plan.weeks.some(w=>w.status!=='completed'))return fail('COMPLETED_RECOVERY_BOUNDARY_REQUIRED');
-    const assessment=assessContinuousCoaching({plan,receipts:workspace.coachingReceipts,asOf});
+    const assessment=(restoring?reviewRecoveryExit:assessContinuousCoaching)({plan,receipts:workspace.coachingReceipts,asOf});
     if(assessment.status!=='coach_assessment_ready'||!assessment.recommendations.some(r=>
-        r.kind==='review_recovery_week'&&r.authority==='coach'))return fail('RECOVERY_EVIDENCE_OR_PERMISSION_REQUIRED',assessment);
-    const history=planWeekHistory(plan),exit=history.at(-1),weeks=history.slice(-2);
+        r.kind===action&&r.authority==='coach'))return fail('RECOVERY_EVIDENCE_OR_PERMISSION_REQUIRED',assessment);
+    const history=planWeekHistory(plan),exit=restoring?history.at(-2):history.at(-1),weeks=history.slice(-2);
+    if(!exit||exit.phase==='recovery'||(restoring&&history.at(-1).phase!=='recovery'))return fail('PRODUCTIVE_BASELINE_REQUIRED');
+    if(restoring&&!int(constraints.weeks??1,1,6))return fail('RESTORATION_DURATION_REQUIRED');
     if(history.some(w=>w.blockId===constraints.blockId)||!plan.calendar||
         !eq(constraints.days.map(d=>[d.id,d.intent??null]),exit.sessions.map(s=>[s.dayId,s.intent??null])))
         return fail('RECOVERY_DAY_LIMITS_OR_ID_MISMATCH');
@@ -60,14 +64,14 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints}={})
         equipment:structuredClone(constraints.equipment),allowBodyweight:constraints.allowBodyweight,
         excludedExerciseIds:structuredClone(constraints.excludedExerciseIds),
         athleteDoseBounds:structuredClone(constraints.athleteDoseBounds),
-        phases:[{id:constraints.blockId,phase:'recovery',weeks:1,days:structuredClone(constraints.days),visits,
+        phases:[{id:constraints.blockId,phase:restoring?exit.phase:'recovery',weeks:restoring?(constraints.weeks??1):1,days:structuredClone(constraints.days),visits,
             doseCurve:{entryPermille:1000,exitPermille:1000},
             recoveryBudgets:structuredClone(constraints.recoveryBudgets),
-            minimumWorkingSets:0,maximumWorkingSets:3600,minimumPreviousSetRatioPermille:500,
-            maximumPreviousSetRatioPermille:750}]};
-    const compiled=compileCoachAdaptation({plan,receipts,asOf,action:'review_recovery_week',template});
+            minimumWorkingSets:0,maximumWorkingSets:3600,minimumPreviousSetRatioPermille:restoring?1000:500,
+            maximumPreviousSetRatioPermille:restoring?1000:750}]};
+    const compiled=compileCoachAdaptation({plan,receipts,asOf,action,template});
     if(compiled.status!=='adaptation_compiled')return fail('RECOVERY_CONSTRUCTION_REFUSED',compiled);
     return {status:'recovery_construction_ready',construction:{kind:'explicit',preferences:structuredClone(plan.preferences),input:template},
-        evidence:{policyVersion:'recovery-construction-v1',priorWeekIds:weeks.map(w=>w.id),
-            originalSets:compiled.evidence.originalSets,proposedSets:compiled.evidence.proposedSets},mayAutoApply:false};
+        evidence:{policyVersion:restoring?'restoration-construction-v1':'recovery-construction-v1',priorWeekIds:weeks.map(w=>w.id),
+            originalSets:compiled.evidence.originalSets,proposedSets:compiled.evidence.proposedSets,...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:history.at(-1).id}: {})},mayAutoApply:false};
 }

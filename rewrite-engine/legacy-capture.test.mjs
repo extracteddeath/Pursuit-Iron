@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateNextCycleForShell,generateNextProgramForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
 import {markUserPrescriptionOverride,getNextShellCell} from '../modules/next-engine/shell-projection.js';
-import {config,ids} from '../verification/m265-generation-fixture.mjs';
+import {config,ids,completedHistory} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram,verifyLegacyCapture,captureLegacyCycle,verifyLegacyCycleCapture} from './legacy-capture.mjs';
 import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
 import {normalizeLegacyPrescription,reviewLegacyPrescriptions} from './legacy-prescription-review.mjs';
+import {reviewLegacyLoadEvidence} from './legacy-load-evidence.mjs';
 
 test('legacy capture preserves executable weeks, ownership, partial history and exact rollback source',async()=>{
     const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
@@ -41,6 +42,41 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     assert.deepEqual(input,before);
     assert.deepEqual(await captureLegacyProgram(input),result);
     assert.equal((await verifyLegacyCapture(result,input)).status,'legacy_capture_verified');
+    // Real incumbent-generated completed performance snapshots. A later
+    // manual change to the current program cannot rewrite prior targets.
+    const logged=completedHistory(program).slice(0,2);
+    const id=Object.keys(logged[0].perf)[0],oldTarget=structuredClone(logged[0].perf[id].prescription);
+    const later=structuredClone(program);
+    later.overrides[slot]=markUserPrescriptionOverride(later.overrides[slot],'sets',old.sets);
+    const historyInput={program:later,legacyExercises:EXERCISES,history:logged};
+    const hc=await captureLegacyProgram(historyInput);
+    assert.equal(hc.status,'legacy_capture_ready',JSON.stringify(hc));
+    const asOf=Math.max(...logged.map(r=>r.date))+1;
+    const evidence=await reviewLegacyLoadEvidence(hc,historyInput,{asOf});
+    assert.equal(evidence.status,'legacy_load_evidence_ready',JSON.stringify(evidence));
+    const observations=evidence.proposal.observations;
+    assert.equal(observations.length,logged.reduce((n,r)=>n+Object.keys(r.perf).length,0));
+    const observation=observations.find(x=>x.recordId===logged[0].id&&x.legacyExerciseId===id);
+    assert.deepEqual(observation.originalPrescription,oldTarget);
+    assert.equal(observation.sets.length,oldTarget.sets);
+    assert.ok(observations.every(x=>!x.mayAuthorizeLoad));
+    assert.deepEqual(await reviewLegacyLoadEvidence(hc,historyInput,{asOf}),evidence);
+    const changedHistory=structuredClone(historyInput);
+    changedHistory.history[0].perf[id].sets[0].rirReported=false;
+    const cc=await captureLegacyProgram(changedHistory);
+    const changedEvidence=await reviewLegacyLoadEvidence(cc,changedHistory,{asOf});
+    const changedRow=changedEvidence.proposal.observations.find(x=>x.recordId===logged[0].id&&x.legacyExerciseId===id);
+    assert.equal(changedRow.sets[0].rir,null);
+    assert.ok(changedRow.blockers.includes('REPORTED_EFFORT_REQUIRED'));
+    assert.equal((await reviewLegacyLoadEvidence(hc,changedHistory,{asOf})).reason,'LEGACY_CAPTURE_NOT_CURRENT');
+    const missingSnapshot=structuredClone(historyInput);delete missingSnapshot.history[0].perf[id].prescription;
+    const mc=await captureLegacyProgram(missingSnapshot);
+    const me=await reviewLegacyLoadEvidence(mc,missingSnapshot,{asOf});
+    assert.ok(me.proposal.unresolved.some(x=>x.recordId===logged[0].id&&x.legacyExerciseId===id&&x.reason==='HISTORICAL_PRESCRIPTION_SNAPSHOT_REQUIRED'));
+    assert.equal(me.proposal.observations.length,observations.length-1);
+    console.log('LEGACY_LOAD_EVIDENCE',JSON.stringify({records:logged.length,observations:observations.length,
+        sets:observations.reduce((n,x)=>n+x.sets.length,0),unresolved:evidence.proposal.unresolved.length}));
+
     const scope=await reviewLegacyMigrationScope(result,input,{currentWeekIndex:1});
     assert.equal(scope.status,'legacy_migration_scope_review',JSON.stringify(scope));
     assert.equal(scope.proposal.protectedThrough,2);

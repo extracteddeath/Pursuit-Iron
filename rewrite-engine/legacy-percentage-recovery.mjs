@@ -29,7 +29,25 @@ export async function recoverLegacyPercentageShadow(capture,current,contract,can
         if(calendar.status!=='calendar_ready')return fail('SHADOW_RECOVERY_CALENDAR_UNRESOLVED',calendar);
         plan.calendar=calendar.calendar;
         let workspace={revision:0,legacyPercentageShadow:true,plans:[plan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
-        for(const [index,command] of checkpoint.commands.entries()){
+        const replay=await replayLegacyShadowSuffix(capture,current,contract,candidate,workspace,checkpoint.commands);
+        if(replay.status!=='legacy_shadow_suffix_replayed')return replay;
+        workspace=replay.workspace;
+        if(await fingerprint(workspace)!==checkpoint.workspaceFingerprint)
+            return fail('SHADOW_RECOVERY_WORKSPACE_MISMATCH');
+        return {status:'legacy_shadow_recovered',workspace,shadowOnly:true,mayActivate:false,mayAdvanceBasis:false};
+    }catch(error){return fail('SHADOW_RECOVERY_FAILED',String(error?.message??error));}
+}
+
+// Only for a previously verified, isolated workspace owned by the
+// checkpoint adapter (or the full replay above). This does not validate
+// or authorize an arbitrary starting snapshot; never use in production.
+export async function replayLegacyShadowSuffix(capture,current,contract,candidate,workspace,commands){
+    try{
+        if(workspace?.legacyPercentageShadow!==true||workspace.plans?.length!==1||
+            workspace.plans[0].legacyPercentageMigration?.activationBlocked!==true||
+            !Array.isArray(commands)||commands.length>100000)
+            return fail('INVALID_SHADOW_RECOVERY_SUFFIX');
+        for(const [index,command] of commands.entries()){
             let result;
             if(command?.kind==='start'&&hash(command.approvalFingerprint)){
                 const reviewed=await reviewPercentageShadowStart(capture,current,contract,candidate,workspace,command.request);
@@ -45,8 +63,6 @@ export async function recoverLegacyPercentageShadow(capture,current,contract,can
                 return fail('SHADOW_RECOVERY_COMMAND_REFUSED',{index,reason:result.reason});
             workspace=result.workspace;
         }
-        if(await fingerprint(workspace)!==checkpoint.workspaceFingerprint)
-            return fail('SHADOW_RECOVERY_WORKSPACE_MISMATCH');
-        return {status:'legacy_shadow_recovered',workspace,shadowOnly:true,mayActivate:false,mayAdvanceBasis:false};
+        return {status:'legacy_shadow_suffix_replayed',workspace};
     }catch(error){return fail('SHADOW_RECOVERY_FAILED',String(error?.message??error));}
 }

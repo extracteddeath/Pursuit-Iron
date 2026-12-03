@@ -922,8 +922,6 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 .wpb-library-flag{display:flex;flex:1 1 0;align-items:center;justify-content:center;gap:var(--pi-space-1);min-width:0;min-height:48px;padding:var(--pi-space-2);border:1px solid var(--pi-color-divider);border-radius:var(--pi-shape-action);background:var(--pi-color-card);color:var(--pi-color-on-muted);font-size:var(--pi-type-support);font-weight:650;cursor:pointer}
 .wpb-library-flag[aria-pressed="true"]{background:var(--pi-color-active);border-color:var(--pi-m3e-primary);color:var(--pi-color-on-active)}
 .wpb-library-results{padding:var(--pi-space-3) var(--pi-page-inset) var(--pi-space-6)}
-.wpb-library-row-icon{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:max(38px,2em);height:max(38px,2em);border-radius:var(--pi-shape-action);background:var(--pi-color-control)}
-.wpb-library-row-part{font-size:var(--pi-type-caption);font-weight:700;text-transform:uppercase;white-space:nowrap;color:var(--wpb-theme-accent-ink)}
 .wpb-library-row-copy{flex:1;min-width:0;overflow-wrap:anywhere}
 .wpb-library-row-name{font-size:var(--pi-type-body);font-weight:650;line-height:1.35;color:var(--pi-color-on-control);overflow-wrap:anywhere}
 .wpb-library-row-custom{font-size:var(--pi-type-caption);color:var(--wpb-theme-accent-ink)}
@@ -6563,10 +6561,14 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-plan .wpb-plan-week-copy{display:flex;flex-direction:column;gap:2px;min-width:0;}
 #root .wpb .wpb-plan .wpb-plan-week-name{display:flex;align-items:center;gap:8px;font-size:1.125rem;line-height:1.5rem;font-weight:700;}
 #root .wpb .wpb-plan .wpb-plan-week-meta{font-size:0.8125rem;color:var(--wpb-theme-muted);}
-#root .wpb .wpb-plan .wpb-plan-session-list{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;}
-#root .wpb .wpb-plan .wpb-plan-session{border-radius:24px;background:var(--pi-color-card);overflow:hidden;}
-#root .wpb .wpb-plan .wpb-plan-session[data-upnext="true"]{padding-bottom:8px;background:color-mix(in srgb,var(--wpb-theme-accent) 20%,var(--pi-color-card));}
-#root .wpb .wpb-plan .wpb-plan-session>.wpb-plan-session-link{display:flex;align-items:center;gap:14px;width:100%;min-height:72px;margin:0;padding:12px 16px;border:0;border-radius:24px;background:none;color:inherit;text-align:left;}
+/* B1097: the week's sessions are one connected M3 Expressive list. Segments sit 2px apart with small
+   inner corners; the next session lifts out of the run as a fully rounded segment. */
+#root .wpb .wpb-plan .wpb-plan-session-list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;}
+#root .wpb .wpb-plan .wpb-plan-session{border-radius:6px;background:var(--pi-color-card);overflow:hidden;transition:border-radius var(--pi-motion-standard) var(--pi-ease),margin var(--pi-motion-standard) var(--pi-ease);}
+#root .wpb .wpb-plan .wpb-plan-session:first-child{border-top-left-radius:24px;border-top-right-radius:24px;}
+#root .wpb .wpb-plan .wpb-plan-session:last-child{border-bottom-left-radius:24px;border-bottom-right-radius:24px;}
+#root .wpb .wpb-plan .wpb-plan-session[data-upnext="true"]{margin-block:6px;border-radius:24px;padding-bottom:8px;background:color-mix(in srgb,var(--wpb-theme-accent) 20%,var(--pi-color-card));}
+#root .wpb .wpb-plan .wpb-plan-session>.wpb-plan-session-link{display:flex;align-items:center;gap:14px;width:100%;min-height:72px;margin:0;padding:12px 16px;border:0;border-radius:inherit;background:none;color:inherit;text-align:left;}
 #root .wpb .wpb-plan .wpb-plan-session-mark{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:999px;background:color-mix(in srgb,var(--wpb-theme-text) 9%,transparent);color:var(--wpb-theme-muted);font-size:0.875rem;font-weight:700;}
 #root .wpb .wpb-plan .wpb-plan-session[data-upnext="true"] .wpb-plan-session-mark{background:var(--wpb-theme-accent);color:var(--wpb-theme-on-accent,var(--wpb-theme-accent-text));}
 #root .wpb .wpb-plan .wpb-plan-session[data-done="true"] .wpb-plan-session-mark{background:var(--wpb-theme-accent-dim);color:var(--wpb-theme-accent-ink);}
@@ -6656,8 +6658,6 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-library .wpb-library-tool>svg{margin-bottom:auto;color:var(--wpb-theme-accent-ink);}
 #root .wpb .wpb-library .wpb-library-tool>strong{margin-top:10px;font-size:0.9375rem;font-weight:700;}
 #root .wpb .wpb-library .wpb-library-tool>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.75rem;color:var(--wpb-theme-muted);}
-#root .wpb .wpb-library .wpb-library-tool[data-tool="orm"]{background:color-mix(in srgb,var(--wpb-theme-text) 9%,var(--pi-color-card));}
-#root .wpb .wpb-library .wpb-library-tool[data-tool="rir"]{background:color-mix(in srgb,var(--wpb-theme-danger) 16%,var(--pi-color-card));}
 #root .wpb .wpb-program .wpb-ui-action-chips[aria-label="Program management"]{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(var(--pi-space-4,16px) * -1);padding-inline:var(--pi-space-4,16px);}
 #root .wpb .wpb-program .wpb-ui-action-chips[aria-label="Program management"]>*{flex:none;}
 #root .wpb .wpb-program .wpb-program-style-action.wpb-ui-action{min-height:40px;padding:0 10px;gap:4px;font-size:.875rem;color:var(--wpb-theme-accent-ink);}
@@ -6766,6 +6766,25 @@ background:var(--pi-color-card)!important;
 /* UiSheet draws its own handle; the drag owner's legacy pseudo handle would be a second one. */
 #root .wpb .wpb-ui-sheet-panel[data-sheet-drag]::before{content:none}
 #root .wpb .wpb-changelog-summary{margin:0 0 16px}
+/* B1097: large top app bar collapses on scroll, as Compose's LargeTopAppBar does. The 48px title
+   row keeps the bar's height constant, so the collapse never shifts the content underneath. */
+#root .wpb .wpb-root-header .wpb-screen-title,
+#root .wpb .wpb-library-header .wpb-library-title{transition:font-size 300ms var(--pi-m3e-motion-emphasized),letter-spacing 300ms var(--pi-m3e-motion-emphasized)}
+#root .wpb .wpb-page-shell[data-scrolled="1"]>.wpb-root-header .wpb-screen-title,
+#root .wpb .wpb-progress[data-scrolled="1"]>.wpb-progress-chrome>.wpb-root-header .wpb-screen-title,
+#root .wpb .wpb-library[data-scrolled="1"]>.wpb-library-header .wpb-library-title{font-size:1.375rem;letter-spacing:-.015em}
+@media(prefers-reduced-motion:reduce){
+#root .wpb .wpb-root-header .wpb-screen-title,
+#root .wpb .wpb-library-header .wpb-library-title{transition:none}
+}
+/* B1097: Exercises is one connected M3 Expressive list per muscle. Segments sit 2px apart with
+   small inner corners; each group's ends keep the card radius. Muscle subheaders stick under the bar. */
+#root .wpb .wpb-library .wpb-library-results>.wpb-library-row:is([data-seg="start"],[data-seg="only"]){border-top-left-radius:var(--pi-shape-card);border-top-right-radius:var(--pi-shape-card)}
+#root .wpb .wpb-library .wpb-library-results>.wpb-library-row:is([data-seg="end"],[data-seg="only"]){margin-bottom:var(--pi-space-2);border-bottom-left-radius:var(--pi-shape-card);border-bottom-right-radius:var(--pi-shape-card)}
+#root .wpb .wpb-library .wpb-library-section{position:sticky;top:var(--wpb-library-header-h,0px);z-index:3;margin:var(--pi-space-3) calc(-1*var(--pi-page-inset)) 0;padding:var(--pi-space-2) var(--pi-page-inset);background:var(--pi-color-canvas);color:var(--wpb-theme-accent-ink);font-size:.875rem;font-weight:700;line-height:1.4;letter-spacing:.01em}
+#root .wpb .wpb-library .wpb-library-results>.wpb-library-section:first-child{margin-top:0}
+/* The Exercises status filter matches the filter chips above it rather than inheriting body size. */
+#root .wpb .wpb-library .wpb-library-flag{font-size:.875rem;font-weight:650}
 #root .wpb .wpb-calculator-percentages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:var(--pi-space-2)}
 /* B1080: calculators — load by reps and RIR. */
 .wpb-calculator-rir{width:100%;margin-top:var(--pi-space-3);border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -9453,11 +9472,6 @@ background:var(--pi-color-card)!important;
 #root[data-pi-motion] .wpb .wpb-home-recap-badge{padding:3px 10px;border-radius:999px;background:var(--wpb-theme-accent-dim);color:var(--wpb-theme-accent-ink);font-size:var(--pi-type-label);font-weight:700;letter-spacing:.02em}
 
 
-#root[data-pi-motion] .wpb .wpb-library-row-icon{--pi-region:#f08a5d;border-radius:50%;background:color-mix(in srgb,var(--pi-region) 20%,var(--wpb-theme-card));color:color-mix(in oklab,var(--pi-region) 55%,var(--wpb-theme-text))}
-#root[data-pi-motion] .wpb .wpb-library-row-icon:is([data-part=lats],[data-part=upper_back],[data-part=biceps],[data-part=traps],[data-part=forearms]){--pi-region:#4fa8e8}
-#root[data-pi-motion] .wpb .wpb-library-row-icon:is([data-part=quads],[data-part=hamstrings],[data-part=glutes],[data-part=calves],[data-part=adductors],[data-part=abductors]){--pi-region:#58b368}
-#root[data-pi-motion] .wpb .wpb-library-row-icon:is([data-part=abs],[data-part=lower_back],[data-part=neck]){--pi-region:#d9a520}
-#root[data-pi-motion] .wpb .wpb-library-row-part{color:inherit;font-weight:800;letter-spacing:.02em}
 #root[data-pi-motion] .wpb .wpb-program .wpb-exercise-actions>button{border-color:transparent;background:color-mix(in srgb,var(--wpb-theme-text) 6%,transparent)}
 #root[data-pi-motion] .wpb .wpb-program .wpb-exercise-actions>button[data-emphasis=accent]{background:var(--wpb-theme-accent-dim)}
 /* B1028 — Compose-style shared components: ModalBottomSheet, FilterChip, ListItem, stat tile, wavy progress. */
@@ -9633,7 +9647,7 @@ background:var(--pi-color-card)!important;
 
 #root .wpb .wpb-library .wpb-library-results>.wpb-library-row{
   display:flex;align-items:center;gap:var(--pi-space-3);box-sizing:border-box;width:100%;min-width:0;min-height:64px;
-  margin-bottom:var(--pi-space-2);padding:var(--pi-space-3);border:1px solid var(--pi-color-divider);border-radius:var(--pi-shape-card);
+  margin-bottom:2px;padding:var(--pi-space-3) var(--pi-space-4);border:1px solid transparent;border-radius:6px;
   background:var(--pi-r11-quiet);box-shadow:none;text-align:left;cursor:pointer;
   content-visibility:auto;contain-intrinsic-size:auto 118px;
 }

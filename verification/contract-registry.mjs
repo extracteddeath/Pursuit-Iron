@@ -147,6 +147,7 @@ export const contractGroups = Object.freeze({
         'b1094-dialog-focus-ownership-test.mjs',
         'b1097-shared-overline-tag-search-test.mjs',
         'b1097-css-structure-test.mjs',
+        'b1097-native-lists-test.mjs',
         'shared-plan-disclosure-owners-test.mjs',
         'shared-review-surface-owners-test.mjs',
         'm3e-expressive-components-test.mjs',

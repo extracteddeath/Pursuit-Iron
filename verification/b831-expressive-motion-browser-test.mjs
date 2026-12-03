@@ -2520,7 +2520,7 @@ try {
         const libraryR19 = await page.$eval('.wpb-library', shell => {
             const search=shell.querySelector('.wpb-library-search input');
             const row=shell.querySelector('.wpb-library-row');
-            const title=row?.querySelector(':scope > div:nth-child(2) > div:first-child');
+            const title=row?.querySelector(':scope > .wpb-library-row-copy > .wpb-library-row-name'); // B1097: rows lost the muscle avatar to sticky subheaders
             const statusButtons=[...shell.querySelectorAll('.wpb-library-flag')];
             const headerBack=shell.querySelector('.wpb-library-tool[data-tool="plates"]'); // B1091: the calculators are the Tools tiles
             return {searchHeight:search?.getBoundingClientRect().height,

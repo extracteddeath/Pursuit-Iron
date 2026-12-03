@@ -103,8 +103,30 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     }
     if(positions.size!==h.plannedWorkingSets)return refused('INCOMPLETE_RECEIPT');
     const performed=[...positions.values()].filter(r=>r.status==='performed');
-    if(!performed.length)return refused('NO_PERFORMED_WORK');
     if(performed.some(nonComparable))return refused('NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED',h.receiptId);
+    if(h.shortened===true){
+        // A deliberately shorter exposure does not earn a new increment
+        // or justify regression. Omitted targets are issued intent, NOT
+        // actual performance; hold them explicitly for the next full visit.
+        if(h.plannedWorkingSets!==p.sets)return refused('SHORT_EXPOSURE_CONTEXT_CHANGED',h.receiptId);
+        const held=[];
+        for(let i=1;i<=p.sets;i++){
+            const row=positions.get(i),actual=row?.status==='performed';
+            if(!actual&&row?.omissionReason!=='TIME_LIMIT')return refused('SHORT_EXPOSURE_REVIEW_REQUIRED',h.receiptId);
+            const load=loadHundredths(actual?row.load:row.issuedLoad);
+            if(load===null||!inventory.loads.includes(load))return refused('SHORT_EXPOSURE_LOAD_UNAVAILABLE',h.receiptId);
+            held.push({position:i,load:load/100,unit:inventory.unit,
+                reps:actual?clamp(row.reps,minReps,maxReps):minReps,rir:p.rir});
+        }
+        if(p.method!=='dynamic'&&new Set(held.map(t=>t.load)).size!==1)
+            return refused('SHORT_EXPOSURE_MIXED_LOAD_REVIEW_REQUIRED',h.receiptId);
+        if(p.method==='e1rm')return refused('SHORT_EXPOSURE_STRENGTH_REVIEW_REQUIRED',h.receiptId);
+        if(p.method==='ladder'){const rung=Math.min(...held.map(t=>t.reps));held.forEach(t=>t.reps=rung);}
+        return {...review('HOLD_AFTER_TIME_LIMITED_EXPOSURE',held,h.receiptId),
+            evidence:{observedPositions:performed.map(r=>r.position),
+                omittedPositions:[...positions.values()].filter(r=>r.status==='skipped').map(r=>r.position)}};
+    }
+    if(!performed.length)return refused('NO_PERFORMED_WORK');
     if(p.method==='dynamic')return reviewPositional(request,h,positions,inventory);
     if(p.method==='e1rm')return reviewEstimatedStrength(request,h,positions,inventory);
     const uniqueLoads=new Set(performed.map(r=>loadHundredths(r.load)));

@@ -54,7 +54,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog){
     const selected=rows.map(r=>({row:r,visit:visits.get(r.optionId)}));
     const declared=policy.visits.some(v=>v.role!==undefined);
     if(!declared)return policy.pairs?.length?{status:'unresolved',reason:'PAIR_REQUIRES_PRESCRIPTIONS'}:{status:'numeric_only',sessions:[]};
-    const sessions=policy.days.map(d=>({dayId:d.id,exercises:[]}));
+    const sessions=policy.days.map(d=>({dayId:d.id,...(d.intent===undefined?{}:{intent:d.intent}),exercises:[]}));
     const byDay=new Map(sessions.map(d=>[d.dayId,d]));
     for(const {row,visit} of selected){
         if(!visit||!byDay.has(visit.dayId)||!roles.has(visit.role))

@@ -126,3 +126,36 @@ test('automatic cycle retains explicit slot methods and refuses unsupported adva
     assert.equal(blocked.reason,'PROGRESSION_SELECTION_UNRESOLVED');
     assert.equal(blocked.proposal,null);
 });
+
+test('top/backoff style preserves full 18-week high-volume cycle dose, roster and all strength exposures',()=>{
+    const raw=input(),baseline=planAutomaticCycle(raw),result=planAutomaticCycle({...raw,strengthStyle:'top_backoff'});
+    assert.equal(baseline.status,'cycle_constructed_for_review',JSON.stringify(baseline.detail));
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    const weeks=result.proposal.weeks;
+    assert.equal(weeks.length,18);
+    const getRows=w=>w.sessions.flatMap(s=>s.exercises);
+    const direct=(w,m)=>getRows(w).reduce((n,e)=>n+(raw.catalog.find(x=>x.id===e.exerciseId).muscles[m]?.credit===1?e.sets:0),0);
+    for(const [i,w] of weeks.entries()){
+        const prior=baseline.proposal.weeks[i];
+        assert.equal(w.audit.status,'pass');
+        assert.equal(w.audit.workingSets,prior.audit.workingSets);
+        assert.deepEqual(getRows(w).map(e=>[e.slotId,e.sets]),getRows(prior).map(e=>[e.slotId,e.sets]));
+        assert.equal(getRows(w).filter(e=>e.prescription.role.endsWith('_strength')).length,4);
+        assert.ok(getRows(w).every(e=>e.sets>=2));
+        for(const e of getRows(w)){
+            const p=e.prescription;
+            if(i>=10&&p.role==='primary_strength'){
+                assert.equal(p.strengthScheme.sets,e.sets);
+                assert.equal(p.strengthScheme.rows[0].kind,'top');
+                assert.ok(p.strengthScheme.rows.slice(1).every(r=>r.kind==='backoff'));
+            }else assert.equal(p.strengthScheme,undefined);
+        }
+    }
+    const focused=['chest','triceps','biceps','traps','forearms'];
+    const exit=weeks[9],entry=weeks[10];
+    for(const m of focused)assert.ok(direct(entry,m)>=Math.ceil(direct(exit,m)*.7),
+        'Focused strength dose collapsed: '+m);
+    console.log('PROFESSIONAL_STRENGTH_QUALITY',JSON.stringify(weeks.map(w=>({week:w.absoluteWeek,
+        phase:w.phase,sets:w.audit.workingSets,focused:Object.fromEntries(focused.map(m=>[m,direct(w,m)])),
+        maxSeconds:Math.max(...w.audit.days.map(d=>d.seconds))}))));
+});

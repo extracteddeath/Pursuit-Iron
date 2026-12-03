@@ -5,6 +5,7 @@ import {markUserPrescriptionOverride,getNextShellCell} from '../modules/next-eng
 import {config,ids} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram,verifyLegacyCapture,captureLegacyCycle,verifyLegacyCycleCapture} from './legacy-capture.mjs';
 import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
+import {normalizeLegacyPrescription,reviewLegacyPrescriptions} from './legacy-prescription-review.mjs';
 
 test('legacy capture preserves executable weeks, ownership, partial history and exact rollback source',async()=>{
     const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
@@ -46,6 +47,25 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     assert.deepEqual(scope.proposal.eligible.map(w=>w.weekIndex),[3,4]);
     assert.ok(scope.proposal.eligible.every(w=>w.protectedSlots.some(s=>s.slotId===slot&&s.resolvedCell.sets===old.sets+1)));
     assert.deepEqual(await reviewLegacyMigrationScope(result,input,{currentWeekIndex:1}),scope);
+    const normalized=await reviewLegacyPrescriptions(result,input,{currentWeekIndex:1});
+    assert.equal(normalized.status,'legacy_prescription_review_ready',JSON.stringify(normalized));
+    assert.deepEqual(normalized.proposal.weeks.map(w=>w.weekIndex),[3,4]);
+    for(const w of normalized.proposal.weeks){
+        const source=p.weeks[w.weekIndex-1];
+        assert.equal(w.workingSets,source.workingSets);
+        for(const s of w.sessions)for(const e of s.rows){
+            const prior=source.sessions.find(x=>x.dayId===s.dayId).exercises.find(x=>x.slotId===e.slotId);
+            assert.deepEqual(e.reps,prior.projectedPrescription.prescription.reps);
+            assert.deepEqual(e.rirRange,prior.projectedPrescription.prescription.rir);
+            assert.deepEqual(e.ownership,prior.resolvedCell.ownership);
+            assert.equal(e.sets,prior.sets);
+        }
+    }
+    assert.equal(normalized.mayApply,false);
+    assert.deepEqual(await reviewLegacyPrescriptions(result,input,{currentWeekIndex:1}),normalized);
+    console.log('LEGACY_NORMALIZATION',JSON.stringify({weeks:normalized.proposal.weeks.length,blocked:normalized.proposal.blocked.length,
+        reasons:[...new Set(normalized.proposal.blocked.flatMap(x=>x.blockers))]}));
+
 
     const tampered=structuredClone(result);tampered.packet.weeks[0].workingSets++;
     assert.equal((await verifyLegacyCapture(tampered,input)).reason,'LEGACY_CAPTURE_TAMPERED');
@@ -119,4 +139,30 @@ test('complete custom legacy cycle capture preserves block order, phase boundari
     assert.equal((await verifyLegacyCycleCapture(r,changed)).reason,'LEGACY_CAPTURE_STALE');
     const orphan=structuredClone(input);orphan.programs.push({...a,id:'orphan'});
     assert.equal((await captureLegacyCycle(orphan)).reason,'UNLISTED_LEGACY_CYCLE_BLOCK');
+});
+
+test('legacy prescription normalization preserves scalar and range targets and refuses invented equivalence',()=>{
+    const program={config:{},nextEngine:{displayLoadingModes:{curl:'dumbbell_per_hand'}}};
+    const row={slotId:'d:0',legacyExerciseId:'curl-old',exerciseId:'curl',sets:3,protected:true,
+        resolvedCell:{sets:3,reps:'8–12',rir:'2',rest:90,role:'hypertrophy_isolation',progressionStyle:'double',ownership:{sets:'user'}},
+        projectedPrescription:{shellKey:'d:0',shellId:'curl-old',exerciseId:'curl',sets:3,
+            role:'hypertrophy_isolation',prescription:{reps:[8,12],rir:[2,2],restSeconds:90}}};
+    const before=structuredClone(row),ready=normalizeLegacyPrescription(row,program);
+    assert.equal(ready.status,'legacy_prescription_normalized');
+    assert.equal(ready.ordinaryFieldsReady,true);
+    assert.equal(ready.mayIssue,false);
+    assert.equal(ready.row.displayLoadingMode,'dumbbell_per_hand');
+    assert.deepEqual(ready.row.ownership,{sets:'user'});
+    const complex=structuredClone(row);
+    complex.resolvedCell.rir='1–3';complex.projectedPrescription.prescription.rir=[1,3];
+    complex.resolvedCell.progressionStyle='e1rm';complex.resolvedCell.tech='myoreps';
+    complex.projectedPrescription.supersetGroup='g';
+    const n=normalizeLegacyPrescription(complex,program);
+    assert.deepEqual(n.row.rirRange,[1,3]);
+    assert.deepEqual(n.row.blockers,['RIR_RANGE_REVIEW_REQUIRED','ADVANCED_TECHNIQUE_REVIEW_REQUIRED',
+        'PAIR_CONTEXT_REVIEW_REQUIRED','PROGRESSION_CONTEXT_REVIEW_REQUIRED']);
+    assert.equal(n.ordinaryFieldsReady,false);
+    complex.resolvedCell.reps='12 or more';
+    assert.equal(normalizeLegacyPrescription(complex,program).reason,'LEGACY_RANGE_UNRESOLVED');
+    assert.deepEqual(row,before);
 });

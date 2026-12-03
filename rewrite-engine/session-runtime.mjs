@@ -238,7 +238,12 @@ export function workoutReceipts(state){
         target:structuredClone(r.issuedTarget),completedAt:r.completedAt,
         ...(r.stopReason?{stopReason:r.stopReason}:{})
     }));
-    return {status:'receipts_ready',receipts,extensionReceipts};
+    const warmupReceipts=state.rows.filter(r=>r.kind==='warmup').map(r=>({
+        workoutId:state.workoutId,rowId:r.id,identity:structuredClone(r.identity),
+        status:r.status,target:structuredClone(r.issuedTarget),actual:structuredClone(r.actual),
+        completedAt:r.completedAt,...(r.omissionReason?{omissionReason:r.omissionReason}:{})
+    }));
+    return {status:'receipts_ready',receipts,extensionReceipts,warmupReceipts};
 }
 
 // Rebuild from issuance and ordered events, rather than trusting saved

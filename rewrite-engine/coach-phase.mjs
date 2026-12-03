@@ -15,7 +15,14 @@ const durations={
 const anchors=w=>w.sessions.flatMap(s=>s.exercises.filter(e=>
     ['primary_strength','secondary_strength'].includes(e.prescription?.role))
     .map(e=>({dayId:s.dayId,exerciseId:e.exerciseId,slotId:e.slotId,role:e.prescription.role,sets:e.sets})));
-const roster=w=>w.sessions.map(s=>[s.dayId,s.intent??null,s.exercises.map(e=>[e.slotId,e.exerciseId])]);
+const roster=w=>new Set(w.sessions.flatMap(s=>s.exercises.map(e=>JSON.stringify([s.dayId,e.slotId,e.exerciseId]))));
+const schedule=w=>w.sessions.map(s=>[s.dayId,s.intent??null]);
+function comparableRoster(a,b){
+    const x=roster(a),y=roster(b),shared=[...x].filter(id=>y.has(id)).length;
+    const anchorIdentity=w=>anchors(w).map(({dayId,exerciseId,role})=>[dayId,exerciseId,role]);
+    return same(schedule(a),schedule(b))&&same(anchorIdentity(a),anchorIdentity(b))&&
+        shared*100>=Math.max(x.size,y.size)*80;
+}
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 
 // The athlete chooses the goal and reviewed block lengths. Coach chooses
@@ -32,8 +39,13 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
     const history=plan.weeks?planWeekHistory(plan):[],exit=history.at(-1);
     if(!exit||history.some(w=>w.status!=='completed')||!sequence.includes(exit.phase))
         return refuse('COMPLETED_PRODUCTIVE_BOUNDARY_REQUIRED');
-    const block=history.filter(w=>w.blockId===exit.blockId);
-    if(block.length<strategy.weeksByPhase[exit.phase]||block.some(w=>w.phase!==exit.phase))
+    let productiveWeeks=0;
+    for(let i=history.length-1;i>=0;i--){
+        const w=history[i];if(w.phase==='recovery')continue;
+        if(w.phase!==exit.phase)break;
+        productiveWeeks++;
+    }
+    if(productiveWeeks<strategy.weeksByPhase[exit.phase])
         return refuse('MINIMUM_PHASE_DURATION_NOT_MET');
     const assessment=assessContinuousCoaching({plan,receipts,asOf});
     // A one-week peak must not borrow its preceding strength block's
@@ -44,7 +56,7 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
         assessment.evidence.some(e=>e.performed!==e.planned||e.comparable!==e.performed||
             e.hardMisses!==0))return refuse('PHASE_TRANSITION_EVIDENCE_REQUIRED',assessment);
     const lastTwo=history.slice(-2);
-    if(!same(roster(lastTwo[0]),roster(lastTwo[1])))return refuse('PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
+    if(!comparableRoster(lastTwo[0],lastTwo[1]))return refuse('PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
     const older=receipts.filter(r=>r.planId===plan.id&&r.weekId===lastTwo[0].id);
     const newer=receipts.filter(r=>r.planId===plan.id&&r.weekId===lastTwo[1].id);
     if(Math.max(...older.map(r=>r.completedAt))>=Math.min(...newer.map(r=>r.completedAt)))
@@ -56,7 +68,7 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
         return refuse('REVIEWED_STRENGTH_ANCHORS_REQUIRED');
     return {status:'phase_selection_ready',policyVersion:'coach-phase-rotation-v1',
         fromPhase:exit.phase,nextPhase,weeks:strategy.weeksByPhase[nextPhase],
-        sourceWeekId:exit.id,requiredAnchors,assessment,mayAutoApply:false};
+        sourceWeekId:exit.id,productiveWeeks,requiredAnchors,assessment,mayAutoApply:false};
 }
 export function compileCoachPhase({plan,receipts,asOf,template}={}){
     const selection=selectCoachPhase({plan,receipts,asOf});

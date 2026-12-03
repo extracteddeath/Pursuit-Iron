@@ -1,3 +1,4 @@
+import {texasSlots} from './texas-progression.mjs';
 import {findTrainingMaxBasis,validTrainingMaxRegistry} from './training-max.mjs';
 import {reviewProtocolLoads} from './percentage-prescription.mjs';
 import {reviewPeakEvent,validPeakEvent} from './peak-event.mjs';
@@ -119,6 +120,7 @@ export function startScheduledWorkout(workspace,request){
                 (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
                 return fail('PERCENTAGE_ISSUANCE_CONFLICT',e.slotId);
             const registered=findTrainingMaxBasis(plan,protocol.blockId,identity);
+            if(protocol.scheme==='texas'&&texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3&&registered?.sharedGroup!=='texas-v1')return fail('TEXAS_SHARED_BASIS_REQUIRED',e.slotId);
             if(plan.trainingMaxBases!==undefined&&(!registered||
                 (b.percentageBasis!==undefined&&JSON.stringify(b.percentageBasis)!==JSON.stringify(registered))))
                 return fail('REGISTERED_TRAINING_MAX_REQUIRED',e.slotId);

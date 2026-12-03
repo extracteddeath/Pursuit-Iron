@@ -1,3 +1,4 @@
+import {validTemporaryLoad} from './temporary-load.mjs';
 import {validStrengthScheme} from './strength-scheme.mjs';
 import {validIssuedBridge} from './rep-flex.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
@@ -45,6 +46,10 @@ export function issueWorkout(input){
         }
         if(position<1||position>20)return refuse('INVALID_WORKING_SET_COUNT');
         const scheme=exercise.strengthScheme,working=exercise.targets.filter(t=>t.kind==='working');
+        if(exercise.temporaryLoad!==undefined&&(!input.temporarySession||!exercise.role?.endsWith('_strength')||
+            exercise.technique||working.some(t=>t.owner!=='prescription'||t.repBridge)||
+            !validTemporaryLoad(exercise.temporaryLoad,working,!!scheme)))
+            return refuse('INVALID_TEMPORARY_LOAD_ISSUANCE');
         if(scheme!==undefined&&(!validStrengthScheme(scheme)||scheme.sets!==position||
             exercise.role!=='primary_strength'||exercise.progressionContext!==undefined||exercise.technique!==undefined||
             working.some((t,i)=>t.strengthSetKind!==scheme.rows[i].kind||t.rir!==scheme.rows[i].rir||
@@ -66,8 +71,14 @@ export function issueWorkout(input){
                 ((t.reps<context.reps[0]||t.reps>context.reps[1])&&!t.repBridge))))
             return refuse('INVALID_ISSUED_PROGRESSION_CONTEXT');
     }
+    if(input.temporarySession!==undefined&&(input.temporarySession!==true||
+        !input.exercises.some(e=>e.temporaryLoad)||input.shortSession!==undefined||
+        !input.readiness?.reviewRequired||!input.readiness.historyComplete))
+        return refuse('INVALID_TEMPORARY_SESSION');
     const pairing=compileRuntimeGroups(input,rows);
     if(pairing.status!=='groups_ready')return refuse(pairing.reason);
+    if(input.exercises.some(e=>e.temporaryLoad&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
+        return refuse('TEMPORARY_GROUP_NOT_SUPPORTED');
     if(input.shortSession!==undefined){
         const q=input.shortSession;
         if(q?.status!=='short_session_review'||q.policyVersion!=='short-session-v1'||
@@ -228,6 +239,7 @@ export function workoutReceipts(state){
     for(const group of grouped.values()){
         const context=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.progressionContext;
         const scheme=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.strengthScheme;
+        const temporaryLoad=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.temporaryLoad;
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
             receiptId:JSON.stringify([state.workoutId,group[0].identity.slotId]),
             workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
@@ -236,6 +248,8 @@ export function workoutReceipts(state){
             ...(context?{progressionContext:structuredClone(context)}:{}),
             ...(scheme?{strengthScheme:structuredClone(scheme)}:{}),
             verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
+            ...(state.issuance.temporarySession?{temporarySession:true}:{}),
+            ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
             ...(state.issuance.shortSession?.omittedSets>0?{timeLimitedSession:true}:{}),
             ...(group.some(r=>r.omissionReason==='TIME_LIMIT')?{shortened:true}:{}),
             sets:group.map(r=>r.status==='performed'?{position:r.position,status:'performed',

@@ -1,3 +1,4 @@
+import {reviewSharedStrength,constrainSharedStrength} from './shared-strength.mjs';
 import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs';
 import {reviewSessionReadiness} from './session-readiness.mjs';
 import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
@@ -60,6 +61,8 @@ export function startScheduledWorkout(workspace,request){
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
+    const sharedStrengthMode=plan.preferences.sharedStrengthMode??'off';
+    if(!['off','advisory','guard'].includes(sharedStrengthMode))return fail('INVALID_SHARED_STRENGTH_MODE');
     const readinessMode=plan.preferences.readinessMode??'off';
     if(!['off','advisory','review'].includes(readinessMode))return fail('INVALID_READINESS_MODE');
     let readiness=null;
@@ -142,6 +145,21 @@ export function startScheduledWorkout(workspace,request){
             return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
         if(reviewed.targets.some(t=>!inventory.loads.includes(loadHundredths(t.load))))
             return fail('TARGET_LOAD_NOT_AVAILABLE',e.slotId);
+        if(sharedStrengthMode!=='off'&&p.role?.endsWith('_strength')){
+            const shared=reviewSharedStrength({identity,unit:inventory.unit,history:workspace.coachingReceipts??[],
+                asOf:request.issuedAt,catalog:request.sharedStrength?.catalog??[]});
+            if(shared.status!=='shared_strength_ready')return fail('SHARED_STRENGTH_REVIEW_REQUIRED',{slotId:e.slotId,shared});
+            if(sharedStrengthMode==='guard'&&returnHistory.status==='ordinary_history'&&
+                !p.progressionSelection?.source?.startsWith('manual')&&
+                (curve||p.strengthScheme||p.progressionMethod==='e1rm')&&
+                b.strengthBasis===undefined&&b.restoration?.approved!==true&&
+                week.phase!=='recovery'&&curve?.stage!=='taper'){
+                const baseline=history.find(r=>r.receiptId===reviewed.referenceId&&
+                    Object.keys(identity).every(k=>r.identity?.[k]===identity[k])&&r.unit===inventory.unit);
+                reviewed=constrainSharedStrength(reviewed,shared,inventory,baseline,p.strengthScheme);
+            }
+            reviewed={...reviewed,evidence:{...reviewed.evidence,sharedStrength:reviewed.evidence?.sharedStrength??{...shared,limited:false}}};
+        }
         if(returnHistory.status==='temporary_return_review'){
             // Prior normal performance can be reconsidered, but a temporary
             // exposure cannot award an increase. Explicit approval includes
@@ -184,7 +202,8 @@ export function startScheduledWorkout(workspace,request){
             ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
-            ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{})});
+            ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{}),
+            ...(reviewed.evidence?.sharedStrength?{sharedStrength:structuredClone(reviewed.evidence.sharedStrength)}:{})});
     }
     if(temporaryRequest!==undefined){
         const review={policyVersion:'temporary-session-v1',readiness,adjustments:temporaryReviews};

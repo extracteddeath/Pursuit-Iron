@@ -487,6 +487,72 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
         }
         assert.equal((await reviewLegacy531WeekConstruction(capture,current,derived.contract,candidate,state,adjusted)).reason,
             'EXPLICIT_ACCESSORY_BASELINE_REQUIRED');
+        // Test-only assembly; never publish this plan or promote shadow
+        // receipts into native progression evidence. The native scheduler
+        // must independently issue and complete every reviewed week.
+        const nativePlan={id:adjusted.nextPlanId,revision:1,policyVersion:plan.policyVersion,kind:'program',
+            preferences:structuredClone(plan.preferences),weeks:constructed.proposal.weeks.map(w=>({
+                id:adjusted.nextPlanId+':week:'+w.week,absoluteWeek:w.week,weekInBlock:w.week,
+                blockId:adjusted.nextBlockId,phase:'strength_accumulation',status:'planned',
+                protectedSlotIds:w.sessions.flatMap(d=>d.exercises.filter(e=>e.prescription.percentageProtocol).map(e=>e.slotId)),
+                sessions:structuredClone(w.sessions),audit:structuredClone(w.audit)})),
+            trainingMaxBases:preview.proposal.lifts.map(l=>({approved:true,planId:adjusted.nextPlanId,
+                blockId:adjusted.nextBlockId,kind:'training_max',identity:l.identity,revision:adjusted.basisRevision,
+                approvedAt:adjusted.asOf,load:l.proposedBasis,unit:l.unit}))};
+        nativePlan.calendar=initializeCalendar(nativePlan).calendar;
+        let native={revision:0,plans:[nativePlan],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
+        const nativeWeekly=[],nativeMain=[],nativeWarmups=[];
+        const nativeCount=nativePlan.weeks.reduce((n,w)=>n+w.sessions.length,0);
+        for(let i=0;i<nativeCount;i++){
+            const date=addCalendarDays('2027-01-02',Math.floor(i/4)*7+[0,1,3,5][i%4]);
+            const active=native.plans[0],next=calendarToday(active,date).next;
+            const week=active.weeks.find(w=>w.id===next.weekId),session=week.sessions.find(d=>d.dayId===next.dayId);
+            const equipment=session.exercises.map(e=>{
+                const lift=preview.proposal.lifts.find(l=>l.identity.slotId===e.slotId);
+                const ref=plan.weeks.at(-1).sessions.flatMap(s=>s.exercises)
+                    .find(e=>e.slotId===lift?.sourceSlotId)?.prescription.legacyPercentageReference?.reference;
+                return lift?{slotId:e.slotId,gymId:lift.identity.gymId,equipmentInstanceId:lift.identity.equipmentInstanceId,
+                    attachmentId:lift.identity.attachmentId,inventory:ref.inventory}:
+                    {slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,attachmentId:'none',
+                    inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:40};
+            });
+            const started=await startScheduledWorkout(native,{expectedWorkspaceRevision:native.revision,expectedPlanRevision:active.revision,
+                planId:active.id,sessionId:next.id,workoutId:'native-renewal-'+i,today:date,issuedAt:Date.parse(date+'T15:00:00Z'),equipment});
+            assert.equal(started.status,'training_ready',JSON.stringify({i,reason:started.reason,detail:started.detail}));
+            native=started.workspace;
+            const issued=native.activeWorkout.issuance.exercises;
+            for(const e of issued.filter(e=>e.percentageProtocol)){
+                const lift=preview.proposal.lifts.find(l=>l.identity.slotId===e.identity.slotId),expected=lift.weeks[week.weekInBlock-1].targets;
+                const working=e.targets.filter(t=>t.kind==='working');
+                assert.deepEqual(working.map(t=>[t.load,t.reps,t.rir,t.amrap]),expected.map(t=>[t.load,t.reps,t.rir,t.amrap]));
+                nativeMain.push({week:week.weekInBlock,slot:e.identity.slotId,top:Math.max(...working.map(t=>t.load))});
+            }
+            const apply=(type,extra={})=>{
+                const live=native.activeWorkout,event={id:'native-event-'+(live.revision+1),workoutId:live.workoutId,
+                    expectedRevision:live.revision,type,at:Math.max(live.lastEventAt+35000,live.timer?.deadline??0),...extra};
+                const applied=applyScheduledWorkoutEvent(native,{expectedWorkspaceRevision:native.revision,today:date,event});
+                assert.equal(applied.status,'training_ready',JSON.stringify({i,reason:applied.reason,detail:applied.detail}));
+                native=applied.workspace;
+            };
+            for(const row of [...native.activeWorkout.rows])apply('complete',{rowId:row.id,
+                actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:row.issuedTarget.unit}});
+            apply('finish');
+            const receipts=native.coachingReceipts.filter(r=>r.workoutId==='native-renewal-'+i);
+            assert.equal(receipts.length,session.exercises.length);
+            const working=receipts.reduce((n,r)=>n+r.sets.length,0);
+            assert.equal(working,session.exercises.reduce((n,e)=>n+e.sets,0));
+            nativeWeekly[week.weekInBlock-1]=(nativeWeekly[week.weekInBlock-1]??0)+working;
+            nativeWarmups[week.weekInBlock-1]=(nativeWarmups[week.weekInBlock-1]??0)+
+                native.warmupReceipts.filter(r=>r.workoutId==='native-renewal-'+i).length;
+        }
+        assert.deepEqual(nativeWeekly,constructed.proposal.weeks.map(w=>w.workingSets));
+        assert.deepEqual(nativeWarmups,constructed.proposal.weeks.map(w=>w.knownWarmups));
+        assert.equal(native.finishedWorkouts.length,nativeCount);
+        assert.ok(native.plans[0].weeks.every(w=>w.status==='completed'));
+        assert.equal(native.coachingReceipts.filter(r=>r.percentageProtocol).length,nativeCount);
+        assert.ok(native.coachingReceipts.every(r=>!r.legacyPercentage));
+        console.log('LEGACY_531_NATIVE_RUNTIME',JSON.stringify({workouts:nativeCount,weekly:nativeWeekly,warmups:nativeWarmups,
+            main:nativeMain,productionWrite:false}));
         console.log('LEGACY_531_WEEK_CONSTRUCTION',JSON.stringify(constructed.proposal.weeks.map(w=>({
             week:w.week,previous:w.previousWorkingSets,working:w.workingSets,accessory:w.accessoryWorkingSets,
             warmups:w.knownWarmups,days:w.audit.days.map(d=>d.seconds)}))));

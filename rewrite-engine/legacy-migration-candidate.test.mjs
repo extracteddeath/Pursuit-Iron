@@ -20,8 +20,8 @@ import {captureLegacyAppSource,verifyLegacyAppSource} from './legacy-app-source.
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 
-export async function ordinaryFixture(){
-    const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed:7010,
+export async function ordinaryFixture(seed=7010){
+    const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed,
         config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
         makeId:ids('ordinary-migration')});
     const program=built.program;
@@ -495,17 +495,28 @@ test('saved engine-owned progressive effort profile preserves original ownership
     console.log('LEGACY_EFFORT_PROFILE',JSON.stringify({sets:exercise.sets,ranges:profile.ranges,issuedRir:targets.map(t=>t.rir)}));
 });
 
-test('reviewed legacy drop-set conversion retains all straight sets and explicitly accounts for changed extension protocol',async()=>{
-    const {current}=await ordinaryFixture(),p=current.program,original=await captureLegacyProgram(current);
+for(const scenario of [
+    {type:'drop_set',cue:'Drop set',legacySeconds:60,rewriteSeconds:90,loads:[70,50],rests:[10,10]},
+    {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20]},
+    {type:'lengthened_partials',cue:'Lengthened partials',legacySeconds:45,rewriteSeconds:25,loads:[90],rests:[0]}
+])test('reviewed legacy '+scenario.type+' conversion and full runtime retain all straight sets',async()=>{
     let chosen=null;
-    for(const s of original.packet.weeks[1].sessions){
-        const e=s.exercises.find(x=>x.sets>=2&&!x.protected&&compileTechnique(EXERCISE_MAP.get(x.exerciseId),
-            x.resolvedCell.role,'hypertrophy_accumulation','intermediate','drop_set').status==='technique_compiled');
-        if(e){chosen={s,e};break;}
+    // Search bounded deterministic real generated rosters, not an invented
+    // catalog exercise or a fabricated legacy prescription/clock.
+    for(let seed=7010;seed<7026&&!chosen;seed++){
+        const {current}=await ordinaryFixture(seed),p=current.program,original=await captureLegacyProgram(current);
+        for(const s of original.packet.weeks[1].sessions){
+            const e=s.exercises.find(x=>x.sets>=2&&!x.protected&&
+                !x.resolvedCell.effortProfile&&['double','dynamic','linear'].includes(x.resolvedCell.progressionStyle)&&
+                compileTechnique(EXERCISE_MAP.get(x.exerciseId),x.resolvedCell.role,
+                    'hypertrophy_accumulation',p.nextEngine.request.athlete.experience,scenario.type).status==='technique_compiled'&&
+                s.estimatedMinutes*60+scenario.rewriteSeconds<=s.maximumMinutes*60);
+            if(e){chosen={current,p,original,s,e,seed};break;}
+        }
     }
-    assert.ok(chosen);
-    const {s,e}=chosen,cell=p.nextWeekPrescriptions[e.slotId][2];
-    cell.rir=[2,2];cell.tech='Drop set';
+    assert.ok(chosen,'generated compatible fixture required for '+scenario.type);
+    const {current,p,original,s,e,seed}=chosen,cell=p.nextWeekPrescriptions[e.slotId][2];
+    cell.rir=[2,2];cell.tech=scenario.cue;
     const capture=await captureLegacyProgram(current);
     assert.equal(capture.status,'legacy_capture_ready');
     const intent={currentWeekIndex:1,newPlanId:'technique-migrated',targetPolicyVersion:'rewrite-v1',
@@ -520,15 +531,17 @@ test('reviewed legacy drop-set conversion retains all straight sets and explicit
     assert.equal(week.audit.workingSets,original.packet.weeks[1].workingSets);
     assert.ok(week.protectedSlotIds.includes(e.slotId));
     const diff=r.proposal.representationChanges.find(c=>c.field==='advancedTechnique'&&c.slotId===e.slotId);
-    assert.equal(diff.before.type,'drop_set');
-    assert.deepEqual(diff.before.drops.map(x=>x.restSeconds),[15,15]);
-    assert.deepEqual(diff.after.stages.map(x=>x.restBeforeSeconds),[10,10]);
-    assert.equal(diff.legacySeconds,60);assert.equal(diff.rewriteSeconds,90);
+    assert.equal(diff.before.type,scenario.type);
+    if(scenario.type==='drop_set')assert.deepEqual(diff.before.drops.map(x=>x.restSeconds),[15,15]);
+    if(scenario.type==='myo_reps')assert.deepEqual(diff.before.miniSets,{minimum:3,maximum:5,targetReps:5,restSeconds:15});
+    if(scenario.type==='lengthened_partials')assert.deepEqual(diff.before.partials,{onLastSet:true,position:'lengthened'});
+    assert.deepEqual(diff.after.stages.map(x=>x.restBeforeSeconds),scenario.rests);
+    assert.equal(diff.legacySeconds,scenario.legacySeconds);assert.equal(diff.rewriteSeconds,scenario.rewriteSeconds);
     assert.equal(diff.after.additionalWorkingSets,0);
     const clock=d.clock.find(x=>x.dayId===s.dayId);
-    assert.equal(clock.techniqueClockDifferenceSeconds,30);
+    assert.equal(clock.techniqueClockDifferenceSeconds,scenario.rewriteSeconds-scenario.legacySeconds);
     assert.equal(week.audit.days.find(x=>x.dayId===s.dayId).seconds,clock.seconds);
-    assert.equal(reviewLegacyTechnique({technique:'Drop set',sourceTechnique:diff.before,protected:true,sets:3},
+    assert.equal(reviewLegacyTechnique({technique:scenario.cue,sourceTechnique:diff.before,protected:true,sets:3},
         {mode:'reviewed_replacement'}).status,'legacy_technique_unresolved');
     // Exercise every scheduled session through the same runtime used by
     // normal plans. The final performed load deliberately differs from
@@ -557,14 +570,17 @@ test('reviewed legacy drop-set conversion retains all straight sets and explicit
             if(x.kind==='extension'){
                 extensions++;
                 assert.equal(x.identity.slotId,e.slotId);
-                assert.equal(x.issuedTarget.load,x.stage===1?70:50);
-                assert.equal(live.timer.deadline-live.timer.startedAt,10000);
+                assert.equal(x.issuedTarget.load,scenario.loads[x.stage-1]);
+                assert.equal(x.issuedTarget.rangeOfMotion,scenario.type==='lengthened_partials'?'lengthened_partial':'full');
+                if(scenario.rests[x.stage-1]===0)assert.equal(live.timer,null);
+                else assert.equal(live.timer.deadline-live.timer.startedAt,scenario.rests[x.stage-1]*1000);
                 if(x.stage===1){
                     const base=live.rows.find(r=>r.id===x.baseRowId);
                     assert.equal(base.actual.load,90);assert.equal(base.position,row.sets);
                     assert.equal(apply(eventFor('finish')).reason,'PENDING_ROWS_REQUIRE_RESOLUTION');
                     const tail=live.rows.find(r=>r.kind==='extension'&&r.stage===2);
-                    assert.equal(apply(eventFor('complete',{rowId:tail.id,actual:{load:50,reps:8,rir:0,unit:'lb'}})).reason,'EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
+                    if(tail)assert.equal(apply(eventFor('complete',{rowId:tail.id,actual:{load:scenario.loads[1],reps:tail.issuedTarget.reps,rir:0,unit:'lb'}})).reason,'EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
+                    assert.equal(apply(eventFor('complete',{rowId:x.id,actual:{load:x.issuedTarget.load+5,reps:x.issuedTarget.reps,rir:0,unit:'lb'}})).reason,'EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
                     const stopped=apply(eventFor('stop_extensions',{rowId:x.id}));
                     assert.equal(stopped.status,'training_ready');
                     assert.ok(stopped.workspace.activeWorkout.rows.filter(r=>r.kind==='extension').every(r=>r.status==='skipped'&&r.actual===null));
@@ -578,21 +594,21 @@ test('reviewed legacy drop-set conversion retains all straight sets and explicit
             state=JSON.parse(JSON.stringify(result.workspace));
             if(final){
                 const extra=state.activeWorkout.rows.filter(r=>r.kind==='extension');
-                assert.deepEqual(extra.map(r=>r.issuedTarget.load),[70,50]);
+                assert.deepEqual(extra.map(r=>r.issuedTarget.load),scenario.loads);
                 assert.ok(extra.every(r=>r.baseRowId===x.id));
             }
         }
         const done=apply(eventFor('finish'));
         assert.equal(done.status,'training_ready',JSON.stringify(done));state=done.workspace;
     }
-    assert.equal(ordinary,week.audit.workingSets);assert.equal(extensions,2);assert.equal(stopChecked,true);
+    assert.equal(ordinary,week.audit.workingSets);assert.equal(extensions,scenario.loads.length);assert.equal(stopChecked,true);
     assert.equal(state.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),ordinary);
-    assert.deepEqual(state.extensionReceipts.map(r=>r.actual.load),[70,50]);
+    assert.deepEqual(state.extensionReceipts.map(r=>r.actual.load),scenario.loads);
     assert.ok(state.extensionReceipts.every(r=>r.status==='performed'));
     assert.equal(state.plans[0].weeks[0].status,'completed');
     assert.deepEqual(state.plans[0].weeks[0].sessions,originalSessions);
     assert.equal(await fingerprint(current),sourceFingerprint);
-    console.log('LEGACY_TECHNIQUE_RUNTIME',JSON.stringify({ordinary,extensions,finalLoad:90,extensionLoads:[70,50],
+    console.log('LEGACY_TECHNIQUE_RUNTIME',JSON.stringify({type:scenario.type,seed,ordinary,extensions,finalLoad:90,extensionLoads:scenario.loads,
         sessions:state.finishedWorkouts.length,receiptCount:state.coachingReceipts.length,stopChecked}));
     console.log('LEGACY_TECHNIQUE_REPLACEMENT',JSON.stringify({sets:week.audit.workingSets,type:diff.after.type,clock}));
 });

@@ -6773,6 +6773,12 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-session-dialog .wpb-dialog-tip{padding:10px 12px;border-radius:12px;background:var(--wpb-theme-card);color:var(--wpb-theme-faint,var(--wpb-theme-muted))}
 #root .wpb .wpb-progress .wpb-progress-filter-row>.wpb-progress-filter-program{flex:1.6 1 0;width:auto}
 #root .wpb .wpb-progress .wpb-progress-filter-row>.wpb-progress-filter-period{flex:1 1 0;width:auto}
+/* B1096: one section rhythm on the cycle screen — ~24px above a section title, 8px to its content. */
+#root .wpb .wpb-cycle-scroll .wpb-cycle-section-title{margin:24px 0 8px}
+#root .wpb .wpb-cycle-scroll .wpb-coach>.wpb-cycle-section-title{margin:16px 0 0}
+#root .wpb .wpb-cycle-scroll .wpb-coach>.wpb-cycle-section-title+.wpb-type-support-muted{margin-top:0}
+#root .wpb .wpb-cycle-compare-action{display:inline-flex;align-items:center;gap:8px}
+#root .wpb .wpb-nowrap{white-space:nowrap}
 #root .wpb .wpb-calculator-percentages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:var(--pi-space-2)}
 /* B1080: calculators — load by reps and RIR. */
 .wpb-calculator-rir{width:100%;margin-top:var(--pi-space-3);border-collapse:collapse;font-variant-numeric:tabular-nums}

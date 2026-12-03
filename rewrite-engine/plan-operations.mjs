@@ -146,7 +146,7 @@ export async function reviewPlanOperation(workspace,request){
             if(source.continuous&&same(source.continuous,reviewed.configuration))
                 return {status:'operation_unchanged',reason:'COACH_PERMISSIONS_UNCHANGED',proposal:null};
             return await envelopeReview(workspace,request,source,{...structuredClone(source),
-                revision:source.revision+1,continuous:structuredClone(reviewed.configuration)},[]);
+                revision:source.revision+1,kind:'continuous',continuous:structuredClone(reviewed.configuration)},[]);
         }
         if(!request.construction||!['automatic','explicit'].includes(request.construction.kind))
             return fail('CONSTRUCTION_REQUIRED');
@@ -226,6 +226,8 @@ export async function reviewPlanOperation(workspace,request){
         }
         const plan={...(isEdit?structuredClone(source):{}),id,revision:isEdit?source.revision+1:1,policyVersion:request.targetPolicyVersion,
             preferences:structuredClone(preferences),weeks:proposed,
+            kind:existing?(source.kind??(source.continuous?'continuous':new Set(source.weeks.map(w=>w.blockId)).size>1?'cycle':'program')):
+                op==='create_continuous'?'continuous':op==='create_cycle'?'cycle':'program',
             ...(op==='create_continuous'?{continuous:structuredClone(request.configuration)}:
                 isCopy&&source.continuous?{continuous:structuredClone(source.continuous)}:{}),
             ...(isCopy?{derivedFrom:{planId:source.id,revision:source.revision,operation:op}}:{})};

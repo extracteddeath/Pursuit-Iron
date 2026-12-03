@@ -1,3 +1,4 @@
+import {reviewPercentageRecalibration} from './percentage-recalibration.mjs';
 import {reviewTrainingMax,validTrainingMaxRegistry} from './training-max.mjs';
 import {configurePeakEvent,validPeakEvent,reviewPeakEvent} from './peak-event.mjs';
 import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconcileCalendarWeeks} from './training-calendar.mjs';
@@ -30,11 +31,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage']);
 const edits=new Set(['optimize','refresh']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage']);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
 function validateWorkspace(w){
@@ -139,6 +140,15 @@ export async function reviewPlanOperation(workspace,request){
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        if(op==='recalibrate_percentage'){
+            if(request.targetPolicyVersion!==source.policyVersion)return fail('RECALIBRATION_CANNOT_UPGRADE_ENGINE');
+            const reviewed=reviewPercentageRecalibration({workspace,plan:source,request:request.recalibration});
+            if(reviewed.status!=='percentage_recalibration_review')return fail('PERCENTAGE_RECALIBRATION_UNRESOLVED',reviewed);
+            const next={...structuredClone(source),revision:source.revision+1,
+                percentageRecalibrations:[...structuredClone(source.percentageRecalibrations??[]),reviewed.record]};
+            return await envelopeReview(workspace,request,source,next,[{kind:'percentage_recalibration',record:reviewed.record}],
+                null,{recalibration:reviewed,request:structuredClone(request.recalibration)});
+        }
         if(op==='configure_training_max'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('TRAINING_MAX_CANNOT_UPGRADE_ENGINE');
             const reviewed=reviewTrainingMax({workspace,plan:source,request:request.trainingMax});
@@ -359,7 +369,13 @@ export async function applyPlanOperation(workspace,review,approval){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
             if(!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
-            if(p.operation==='configure_training_max'){
+            if(p.operation==='recalibrate_percentage'){
+                const reviewed=reviewPercentageRecalibration({workspace,plan:current,request:p.transition?.request});
+                if(reviewed.status!=='percentage_recalibration_review'||!same(reviewed,p.transition.recalibration)||
+                    !same(p.plan,{...structuredClone(current),revision:current.revision+1,
+                        percentageRecalibrations:[...structuredClone(current.percentageRecalibrations??[]),reviewed.record]}))
+                    return fail('PERCENTAGE_RECALIBRATION_REVIEW_CHANGED');
+            }else if(p.operation==='configure_training_max'){
                 const reviewed=reviewTrainingMax({workspace,plan:current,request:p.transition?.request});
                 if(reviewed.status!=='training_max_review'||!same(reviewed,p.transition.trainingMax)||
                     !same(p.plan,{...structuredClone(current),revision:current.revision+1,

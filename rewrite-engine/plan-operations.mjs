@@ -1,3 +1,4 @@
+import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
@@ -41,13 +42,7 @@ function validateWorkspace(w){
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         ids.add(p.id);
-        if(p.weeks.some((week,i)=>!week||!key(week.id)||week.absoluteWeek!==i+1||
-            !['planned','issued','completed'].includes(week.status)||
-            !Array.isArray(week.sessions)||!Array.isArray(week.protectedSlotIds)||
-            new Set(week.protectedSlotIds).size!==week.protectedSlotIds.length||
-            week.protectedSlotIds.some(id=>!key(id))||
-            !key(week.blockId)||!key(week.phase)||!int(week.weekInBlock,1,104))||
-            new Set(p.weeks.map(w=>w.id)).size!==p.weeks.length)return false;
+        if(!validatePlanHistory(p))return false;
     }
     return true;
 }
@@ -137,6 +132,7 @@ export async function reviewPlanOperation(workspace,request){
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
+        if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
         if(op==='configure_continuous'||op==='migrate_continuous'){
@@ -185,7 +181,7 @@ export async function reviewPlanOperation(workspace,request){
             const exit=source.weeks.at(-1),first=constructionInput.phases?.[0];
             if(exit.phase==='recovery'){
                 if(first?.phase==='recovery')return fail('CONSECUTIVE_RECOVERY_REQUIRES_SEPARATE_REVIEW');
-                const baseline=source.weeks.findLast(w=>w.status==='completed'&&w.phase!=='recovery');
+                const baseline=planWeekHistory(source).findLast(w=>w.status==='completed'&&w.phase!=='recovery');
                 if(!baseline)return fail('PRODUCTIVE_PREDECESSOR_REQUIRED');
                 constructionInput.predecessorWeek=baseline;
             }else constructionInput.predecessorWeek=exit;
@@ -197,11 +193,11 @@ export async function reviewPlanOperation(workspace,request){
         if(weeks.some(w=>w.prescriptionStatus!=='prescribed_for_review'||w.audit.status!=='pass'||!bySlot(w)))
             return fail('EXECUTABLE_AUDIT_REQUIRED');
         if(op==='advance_continuous'){
-            if(source.weeks.length+weeks.length>104)return fail('CONTINUOUS_ARCHIVAL_REQUIRED');
-            if(weeks.some(w=>source.weeks.some(old=>old.blockId===w.blockId)))
+            const priorWeeks=planWeekHistory(source),offset=priorWeeks.length;
+            if(weeks.some(w=>priorWeeks.some(old=>old.blockId===w.blockId)))
                 return fail('CONTINUOUS_BLOCK_ID_CONFLICT');
-            const appended=weeks.map((w,i)=>({...structuredClone(w),absoluteWeek:source.weeks.length+i+1,
-                id:id+':week:'+(source.weeks.length+i+1),status:'planned',protectedSlotIds:[]}));
+            const appended=weeks.map((w,i)=>({...structuredClone(w),absoluteWeek:offset+i+1,
+                id:id+':week:'+(offset+i+1),status:'planned',protectedSlotIds:[]}));
             const transition=reviewContinuousTransition({configuration:source.continuous,
                 previous:source.weeks.at(-1),weeks:appended,userDirectedChanges:request.userDirectedChanges??[]});
             if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
@@ -224,9 +220,13 @@ export async function reviewPlanOperation(workspace,request){
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
                 w.protectedSlotIds=[...new Set([...protectedSlots(prior),...protectedSlots(baseline)])].sort(order);
             }
+            const rolling=appendContinuousWeeks(source,appended);
+            if(rolling.status!=='history_ready')return fail('CONTINUOUS_HISTORY_UNRESOLVED',rolling);
+            transition.archive={archivedThisAppend:rolling.archivedThisAppend,totalWeeks:rolling.totalWeeks};
             return await envelopeReview(workspace,request,source,{...structuredClone(source),
                 revision:source.revision+1,policyVersion:request.targetPolicyVersion,
-                weeks:[...structuredClone(source.weeks),...appended]},appended.map(w=>summarize(source.weeks.at(-1),w)),null,transition);
+                weeks:rolling.weeks,...(rolling.archivedBlocks.length?{archivedBlocks:rolling.archivedBlocks}:{})},
+                appended.map(w=>summarize(source.weeks.at(-1),w)),null,transition);
         }
         if(op==='create_program'&&new Set(weeks.map(w=>w.blockId)).size!==1)
             return fail('PROGRAM_REQUIRES_ONE_BLOCK');
@@ -296,17 +296,25 @@ export async function applyPlanOperation(workspace,review,approval){
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
             if(!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
             if(continuousUpdates.has(p.operation)){
-                if(!validContinuous(p.plan.continuous)||current.weeks.some((w,i)=>!same(w,p.plan.weeks[i])))return fail('PROTECTED_WEEK_CHANGED');
+                if(!validContinuous(p.plan.continuous)||!validatePlanHistory(p.plan))return fail('INVALID_CONTINUOUS_HISTORY');
                 if(p.operation==='advance_continuous'){
+                    const old=planWeekHistory(current),next=planWeekHistory(p.plan);
                     if(!same(current.continuous,p.plan.continuous)||current.weeks.some(w=>w.status!=='completed')||
-                        p.plan.weeks.length<=current.weeks.length||p.plan.weeks.slice(current.weeks.length).some(w=>w.status!=='planned'))return fail('INVALID_CONTINUOUS_APPEND');
-                }else if(current.weeks.length!==p.plan.weeks.length||current.policyVersion!==p.plan.policyVersion)return fail('METADATA_CHANGE_ONLY');
-            }else if(current.weeks.length!==p.plan.weeks.length)return fail('PROTECTED_PLAN_CHANGED');
-            const allowed=new Set(p.scopeWeekIds??[]);
-            if(current.weeks.some((w,i)=>!allowed.has(w.id)&&!same(w,p.plan.weeks[i])||
-                locked.has(w.status)&&!same(w,p.plan.weeks[i])))
-                return fail('PROTECTED_WEEK_CHANGED');
-            for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i]))return fail('PROTECTED_SLOT_CHANGED');
+                        next.length<=old.length||next.slice(old.length).some(w=>w.status!=='planned'))return fail('INVALID_CONTINUOUS_APPEND');
+                    if(old.some((w,i)=>!same(w,next[i])))return fail('PROTECTED_WEEK_CHANGED');
+                    const expected=appendContinuousWeeks(current,next.slice(old.length));
+                    if(expected.status!=='history_ready'||!same(expected.weeks,p.plan.weeks)||
+                        !same(expected.archivedBlocks,p.plan.archivedBlocks??[]))return fail('ARCHIVE_LAYOUT_MISMATCH');
+                }else if(!same(current.weeks,p.plan.weeks)||!same(current.archivedBlocks??[],p.plan.archivedBlocks??[])||
+                    current.policyVersion!==p.plan.policyVersion)return fail('METADATA_CHANGE_ONLY');
+            }else{
+                if(current.weeks.length!==p.plan.weeks.length||!same(current.archivedBlocks??[],p.plan.archivedBlocks??[]))
+                    return fail('PROTECTED_PLAN_CHANGED');
+                const allowed=new Set(p.scopeWeekIds??[]);
+                if(current.weeks.some((w,i)=>!allowed.has(w.id)&&!same(w,p.plan.weeks[i])||
+                    locked.has(w.status)&&!same(w,p.plan.weeks[i])))return fail('PROTECTED_WEEK_CHANGED');
+                for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i]))return fail('PROTECTED_SLOT_CHANGED');
+            }
         }else if(current)return fail('PLAN_ID_CONFLICT');
         const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?structuredClone(p.plan):structuredClone(x)):
             [...structuredClone(workspace.plans),structuredClone(p.plan)];

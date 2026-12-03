@@ -1,3 +1,4 @@
+import {reviewPhaseLoadContinuity} from './phase-load-continuity.mjs';
 import {availableIncrease,availableDecrease,nonComparable} from './load-transition.mjs';
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
 import {reviewEstimatedStrength} from './strength-loading.mjs';
@@ -72,6 +73,8 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     matching.sort((a,b)=>b.completedAt-a.completedAt);
     if(matching.length>1&&matching[0].completedAt===matching[1].completedAt)
         return refused('AMBIGUOUS_LATEST_RECEIPT');
+    const continuity=reviewPhaseLoadContinuity(request,matching,inventory);
+    if(continuity)return continuity;
     const h=matching[0];
     if(!h){
         if(p.method==='e1rm')return refused('E1RM_VERIFIED_EXPOSURE_REQUIRED');

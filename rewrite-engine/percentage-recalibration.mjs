@@ -112,3 +112,81 @@ export function reviewPercentageRecalibration({workspace,plan,request}={}){
     return {status:'percentage_recalibration_review',record,previousLoad:base.load,
         evidence:{workoutId:snap.workoutId,hardPositions:hard.map(z=>z.position),forecasts},mayAutoApply:false};
 }
+
+// A recovery renewal is deliberately separate from ordinary advancement.
+// It can only maintain a successfully reduced basis or reduce it further.
+export function reviewRecoveredBlock({workspace,plan,request,old,target,predecessor}){
+    const id=request.identity,h=percentageBasisHistory(plan,predecessor,id),base=h.at(-1)?.basis;
+    if(!base||base.sharedGroup!==undefined||request.revision===base.revision||
+        h.some(x=>x.basis.revision===request.revision)||request.asOf<=base.approvedAt||
+        base.unit!==request.unit||old.length!==target.length||
+        old.some((x,i)=>x.protocol.scheme!==target[i].protocol.scheme||
+            x.protocol.tier!==target[i].protocol.tier||x.protocol.stage!==target[i].protocol.stage||
+            x.protocol.dayType!==target[i].protocol.dayType||x.protocol.phase!==target[i].protocol.phase||
+            !eq(x.protocol.rows,target[i].protocol.rows)))
+        return fail('COMPATIBLE_INDIVIDUAL_RECOVERY_BLOCK_REQUIRED');
+    const snapshots=workspace.finishedWorkouts??[];
+    if(!Array.isArray(snapshots)||snapshots.length>20000||
+        new Set(snapshots.map(w=>w.workoutId)).size!==snapshots.length)return fail('INVALID_RECOVERY_HISTORY');
+    const byId=new Map(snapshots.map(w=>[w.workoutId,w])),observed=[];
+    let last=0;
+    for(const x of old){
+        const expected=h.filter(b=>b.fromWeek<=x.protocol.week).at(-1).basis;
+        const entry=plan.calendar?.entries.find(e=>e.weekId===x.week.id&&e.dayId===x.session.dayId);
+        const snap=byId.get(entry?.workoutId),r=restoreWorkout(snap);
+        if(entry?.status!=='completed'||r.status!=='session_ready'||r.state.status!=='finished'||
+            r.state.finishedAt!==snap.finishedAt||!int(snap.finishedAt,Math.max(last+1,expected.approvedAt),request.asOf)||
+            r.state.issuance.planId!==plan.id||r.state.issuance.weekId!==x.week.id||
+            r.state.issuance.dayId!==x.session.dayId||r.state.issuance.shortSession||r.state.issuance.temporarySession)
+            return fail('RECOVERY_EXACT_REPLAY_REQUIRED',x.week.id);
+        last=snap.finishedAt;
+        const issued=r.state.issuance.exercises.find(e=>same(e.identity,id));
+        if(!issued||!eq(issued.percentageBasis,expected)||!eq(issued.percentageProtocol,x.protocol)||
+            !eq(issued.percentageInventory,request.inventory))return fail('RECOVERY_BASIS_OR_INVENTORY_CHANGED');
+        const receiptId=JSON.stringify([snap.workoutId,id.slotId]);
+        const replayed=workoutReceipts(r.state).receipts?.find(a=>a.receiptId===receiptId);
+        const matches=(workspace.coachingReceipts??[]).filter(a=>a.receiptId===receiptId);
+        if(!replayed||matches.length!==1||!eq(matches[0],replayed))return fail('RECOVERY_EXACT_RECEIPT_REQUIRED');
+        const work=r.state.rows.filter(z=>z.kind==='working'&&same(z.identity,id)).sort((a,b)=>a.position-b.position);
+        if(work.length!==x.protocol.rows.length||work.some((z,i)=>z.position!==i+1||z.status!=='performed'||
+            z.target.owner!=='prescription'||z.actual.load!==z.issuedTarget.load||z.actual.unit!==base.unit||
+            !int(z.actual.reps,1,100)||!int(z.actual.rir,0,10)||z.actual.pain||z.actual.interrupted||
+            z.actual.nonComparable||z.actual.techniqueBreakdown))return fail('RECOVERY_CLEAN_COMPLETED_WORK_REQUIRED');
+        const shortfall=work.some(z=>z.actual.reps<z.issuedTarget.reps||z.actual.rir<z.issuedTarget.rir);
+        const hard=work.some(z=>z.actual.reps<z.issuedTarget.reps&&z.actual.rir<=1||z.actual.rir+2<=z.issuedTarget.rir);
+        if(shortfall&&!hard)return fail('RECOVERY_AMBIGUOUS_EFFORT_REQUIRED');
+        if(shortfall&&x!==old.at(-1)&&!h.some(b=>b.fromWeek===x.protocol.week+1&&b.receiptId===receiptId))
+            return fail('RECOVERY_UNACKNOWLEDGED_EARLIER_FAILURE');
+        observed.push({week:x.protocol.week,workoutId:snap.workoutId,receiptId,work,hard,deload:x.protocol.deload,
+            revision:expected.revision});
+    }
+    if(observed.some((x,i)=>request.asOf-(byId.get(x.workoutId).finishedAt)>42*86400000&&i===observed.length-1))
+        return fail('RECOVERY_STALE_HISTORY');
+    const final=observed.at(-1),prior=loadHundredths(base.load),next=loadHundredths(request.load);
+    if(!final.hard&&h.length===1)return fail('RECOVERY_FAILURE_OR_RECALIBRATION_REQUIRED');
+    if(!next||next>prior||(final.hard||next!==prior)&&(next*100<prior*85||next*100>prior*95))
+        return fail('RECOVERY_BOUNDED_BASIS_REQUIRED');
+    // A successful final deload is not evidence of strength regression.
+    // On a failed deload, require the opening week to fit that actual work.
+    const reference=final.hard?final:observed.filter(x=>!x.deload&&x.revision===base.revision&&!x.hard).at(-1);
+    if(!reference)return fail('RECOVERY_PRODUCTIVE_EVIDENCE_REQUIRED');
+    const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:base.kind,identity:structuredClone(id),
+        revision:request.revision,approvedAt:request.asOf,load:next/100,unit:base.unit};
+    const forecasts=target.map(x=>reviewPercentageLoading({basis,inventory:request.inventory,rows:x.protocol.rows}));
+    if(forecasts.some(r=>r.status!=='progression_review'))return fail('RECOVERY_STOCK_UNAVAILABLE');
+    const first=forecasts[0].targets;
+    if(first.some((t,i)=>{
+        const z=reference.work[i],n=z&&estimateStrengthNumerator(z.actual);
+        return !z||(n===null?t.load>z.actual.load||t.reps>z.actual.reps||t.rir>z.actual.rir:
+            loadHundredths(t.load)*(30+t.reps+t.rir)>n);
+    }))return fail('RECOVERY_OPENING_CAPACITY_REQUIRED');
+    if(final.hard){
+        const baseline=reviewPercentageLoading({basis:base,inventory:request.inventory,rows:target[0].protocol.rows});
+        if(baseline.status!=='progression_review'||!first.some((t,i)=>t.load<baseline.targets[i].load))
+            return fail('RECOVERY_STOCK_DECREASE_REQUIRED');
+    }
+    return {status:'training_max_review',policyVersion:'percentage-recovery-renewal-v1',basis,
+        evidence:{reason:next===prior?'RECOVERY_CARRY_REDUCED_BASIS':'RECOVERY_APPROVED_REDUCTION',
+            predecessorBlockId:predecessor,previousBasis:structuredClone(base),referenceWorkoutId:reference.workoutId,
+            workoutIds:observed.map(x=>x.workoutId),forecasts:forecasts.map(r=>r.targets)},mayAutoApply:false};
+}

@@ -5,6 +5,20 @@ import {calendarToday} from './training-calendar.mjs';
 import {fingerprint} from './plan-operations.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_percentage_shadow_unresolved',reason,detail});
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// The consent fingerprint itself cannot be part of the preview hash
+// (that would be circular). Everything else in the issued prescription
+// remains bound, including ordinary exercises and warmup rows.
+function previewIssuance(result){
+    const issuance=structuredClone(result.workspace.activeWorkout.issuance);
+    for(const e of issuance.exercises)if(e.legacyPercentage)delete e.legacyPercentage.approvalFingerprint;
+    return issuance;
+}
+function approvedRequest(request,approvalFingerprint){
+    const start=structuredClone(request);
+    for(const b of start.equipment)if(b.legacyPercentageApproval)
+        Object.assign(b.legacyPercentageApproval,{accepted:true,approvalFingerprint});
+    return start;
+}
 // Review from original source each time; only an isolated shadow workspace
 // is accepted. No production store write, no historical import.
 export async function reviewPercentageShadowStart(capture,current,contract,candidate,workspace,request){
@@ -51,8 +65,16 @@ export async function reviewPercentageShadowStart(capture,current,contract,candi
             b.legacyPercentageApproval={rirByPosition:[...b.rirByPosition],review:compiled.exercise};
             delete b.rirByPosition;
         }
+        const reviewedRequest={...structuredClone(request),equipment};
+        // Run the real scheduler purely against a detached clone before
+        // presenting consent. No write, no active workout publication.
+        const trial=startLegacyPercentageShadowWorkout(structuredClone(workspace),
+            approvedRequest(reviewedRequest,candidate.approvalFingerprint));
+        if(trial.status!=='training_ready')return fail('SHADOW_ISSUANCE_PREVIEW_UNRESOLVED',trial);
+        const issuance=previewIssuance(trial);
         const proposal={schemaVersion:1,candidateFingerprint:candidate.approvalFingerprint,
-            workspaceFingerprint:await fingerprint(workspace),request:{...structuredClone(request),equipment},shadowOnly:true};
+            workspaceFingerprint:await fingerprint(workspace),request:reviewedRequest,
+            issuance,issuanceFingerprint:await fingerprint(issuance),shadowOnly:true};
         return {status:'legacy_percentage_shadow_review',proposal,approvalFingerprint:await fingerprint(proposal)};
     }catch(error){return fail('LEGACY_PERCENTAGE_SHADOW_REVIEW_FAILED',String(error?.message??error));}
 }
@@ -63,8 +85,10 @@ export async function acceptPercentageShadowStart(capture,current,contract,candi
     const rebuilt=await reviewPercentageShadowStart(capture,current,contract,candidate,workspace,request);
     if(rebuilt.status!=='legacy_percentage_shadow_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
         return fail('SHADOW_APPROVAL_STALE',rebuilt);
-    const start=structuredClone(rebuilt.proposal.request);
-    for(const b of start.equipment)if(b.legacyPercentageApproval)
-        Object.assign(b.legacyPercentageApproval,{accepted:true,approvalFingerprint:review.approvalFingerprint});
-    return startLegacyPercentageShadowWorkout(workspace,start);
+    const start=approvedRequest(rebuilt.proposal.request,review.approvalFingerprint);
+    const result=startLegacyPercentageShadowWorkout(workspace,start);
+    if(result.status!=='training_ready')return result;
+    if(await fingerprint(previewIssuance(result))!==rebuilt.proposal.issuanceFingerprint)
+        return fail('SHADOW_ISSUANCE_PREVIEW_CHANGED');
+    return result;
 }

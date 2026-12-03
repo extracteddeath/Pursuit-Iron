@@ -473,6 +473,17 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
             assert.equal(next.workingSets,next.previousWorkingSets+next.mainLiftChanges.reduce((n,c)=>n+c.to-c.from,0));
             assert.equal(next.audit.workingSets,next.workingSets);
             assert.equal(next.audit.status,'pass');
+            for(const e of next.sessions.flatMap(d=>d.exercises).filter(e=>e.prescription.percentageProtocol)){
+                const p=e.prescription,rows=p.percentageProtocol.rows;
+                assert.equal(p.progressionSelection.reason,'AUTHORED_PERCENTAGE_PROTOCOL');
+                assert.equal(p.progressionSelection.method,'percentage');
+                assert.equal(p.percentageProtocol.week,next.week);
+                assert.equal(e.sets,rows.length);
+                assert.deepEqual(p.reps,[Math.min(...rows.map(t=>t.reps)),Math.max(...rows.map(t=>t.reps))]);
+                assert.equal(p.rir,Math.min(...rows.map(t=>t.rir)));
+                assert.equal(p.legacyPercentageReference,undefined);
+                assert.equal(rows.some(t=>t.amrap),!next.deload);
+            }
         }
         assert.equal((await reviewLegacy531WeekConstruction(capture,current,derived.contract,candidate,state,adjusted)).reason,
             'EXPLICIT_ACCESSORY_BASELINE_REQUIRED');

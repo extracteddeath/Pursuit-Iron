@@ -1,3 +1,4 @@
+import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planCycle} from './phase-policy.mjs';
@@ -185,6 +186,19 @@ export function automaticVisits(input,phase){
             return fail('INVALID_STRENGTH_EXPOSURE',a);
         const row=visit(ex,day,a.sets,a.sets,role,a.exposure),group=JSON.stringify([day.id,ex.movementFamily]);
         if(!row)return selectionFailure?fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure):fail('ANCHOR_PRESCRIPTION_UNAVAILABLE',a);
+        if(a.percentage!==undefined){
+            const spec=a.percentage;
+            if(!spec||typeof spec!=='object'||Object.keys(spec).some(k=>!['scheme','tier'].includes(k))||
+                !ex.flags.barbell||row.loadingMode!=='external_load'||row.progressionSelection.source!=='auto'||a.exposure!==undefined||
+                (spec.tier==='t2'?role!=='secondary_strength':role!=='primary_strength'))
+                return fail('PERCENTAGE_ANCHOR_CONFLICT',a);
+            const protocols=Array.from({length:phase.weeks},(_,i)=>compilePercentagePrescription({...spec,
+                blockId:phase.id,week:i+1,weeks:phase.weeks,phase:phase.phase}));
+            if(protocols.some(p=>!p||p.rows.length!==a.sets||p.rows.some(t=>t.reps<ex.practicalReps[0]||t.reps>ex.practicalReps[1])))
+                return fail('PERCENTAGE_ANCHOR_DOSE_OR_REP_CONFLICT',a);
+            row.percentage={scheme:spec.scheme,tier:spec.tier??'t1'};
+            delete row.strengthStyle;delete row.strengthExperience;
+        }
         if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);
         exact.set(row.id,row);anchorGroups.add(group);
     }

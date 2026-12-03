@@ -270,6 +270,7 @@ export function compileAutomaticIntent(input){
             minimumPreviousSetRatioPermille:recovery?450:650,
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
             recoveryBudgets:p.recoveryBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
+            preferRosterContinuity:input.preferRosterContinuity!==false,
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,
             automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{
                 ...p.automaticTechniques,experience:input.athlete.experience,

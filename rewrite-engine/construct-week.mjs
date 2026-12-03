@@ -227,7 +227,8 @@ function constructCandidate(input,model,emphasis,reserveDays=false){
         if(!b)return true;
         if(a.dayGain!==b.dayGain)return a.dayGain>b.dayGain;
         if(a.minimumGain!==b.minimumGain)return a.minimumGain>b.minimumGain;
-        const left=a.preferredGain*b.extra,right=b.preferredGain*a.extra;
+        const bonus=x=>input.preferRosterContinuity===true&&x.o.retained?115:100;
+        const left=a.preferredGain*b.extra*bonus(a),right=b.preferredGain*a.extra*bonus(b);
         if(left!==right)return left>right;
         if(a.preferredGain!==b.preferredGain)return a.preferredGain>b.preferredGain;
         if(a.o.retained!==b.o.retained)return a.o.retained;

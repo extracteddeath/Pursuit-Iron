@@ -31,7 +31,7 @@ export function constructCycle(input){
     }
     const completed=[];
     let predecessor=null,previousLedger=null,previousDayOrder=null,initialVisits=null;
-    let productiveBaseline=null,previousPhase=null;
+    let productiveBaseline=null,previousPhase=null,priorBlockVisits=null;
     if(input.predecessorWeek!==undefined){
         const first=input.blocks[0].weeks[0];
         if(!Array.isArray(first?.targets))return fail('INVALID_PREDECESSOR_TARGETS',null);
@@ -128,13 +128,15 @@ export function constructCycle(input){
             if(adapted.status!=='ready_for_construction')
                 return fail('CATALOG_CONTRACT_REFUSED',{...where,adapted},completed);
             const currentOptions=new Map(adapted.contract.options.map(o=>[o.id,o]));
-            const prior=previousVisits??new Map();
+            // Soft cross-block preference is separate from required within-block retention.
+            const rosterPredecessor=previousVisits??(policy.preferRosterContinuity===true&&thisOrder===previousDayOrder?priorBlockVisits:null);
+            const prior=rosterPredecessor??new Map();
             const identityMatches=o=>{
                 const before=prior.get(o.id);
                 return before&&before.exerciseId===o.exerciseId&&before.dayId===o.dayId;
             };
             if(policy.retainPreviousVisits===true){
-                for(const [id,before] of prior){
+                for(const [id,before] of previousVisits??new Map()){
                     const after=currentOptions.get(id);
                     if(!after||!identityMatches(after))
                         return fail('REQUIRED_ROSTER_UNAVAILABLE',{...where,optionId:id},completed);
@@ -142,7 +144,7 @@ export function constructCycle(input){
                 }
             }
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
-            const contract={...adapted.contract,options};
+            const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true};
             const result=constructWeek(contract);
             if(result.status!=='constructed_for_review')
                 return fail('WEEK_CONSTRUCTION_REFUSED',{...where,result},completed);
@@ -183,7 +185,7 @@ export function constructCycle(input){
                 if(retained.size)return fail('RETAINED_REALIZATION_MISSING',where,completed);
             }
             const selected=new Map(result.proposal.rows.map(row=>[row.optionId,currentOptions.get(row.optionId)]));
-            const rosterChanges=previousVisits===null?null:{
+            const rosterChanges=rosterPredecessor===null?null:{
                 retained:[...selected.values()].filter(identityMatches).map(o=>o.id),
                 added:[...selected.values()].filter(o=>!identityMatches(o)).map(o=>o.id),
                 removed:[...prior.values()].filter(o=>{
@@ -202,6 +204,7 @@ export function constructCycle(input){
             previousPhase=block.phase;
             if(block.phase!=='recovery')productiveBaseline={sets:predecessor,ledger:previousLedger};
         }
+        priorBlockVisits=previousVisits;
     }
     return {status:'cycle_constructed_for_review',proposal:{weeks:completed},
         evidence:{completedWeeks:completed.length}};

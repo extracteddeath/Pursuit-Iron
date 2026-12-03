@@ -62,6 +62,7 @@ export function compileCyclePolicy(input){
                 pairs:structuredClone(phase.pairs),allowSupersets:input.allowSupersets===true,
                 automaticTechniques:structuredClone(phase.automaticTechniques),
                 retainPreviousVisits:phase.retainPreviousVisits===true,
+                preferRosterContinuity:phase.preferRosterContinuity===true,
                 minimumWorkingSets:phase.minimumWorkingSets,
                 maximumWorkingSets:phase.maximumWorkingSets,
                 minimumPreviousSetRatioPermille:phase.minimumPreviousSetRatioPermille,

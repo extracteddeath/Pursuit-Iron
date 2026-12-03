@@ -163,15 +163,10 @@ for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minu
             assert.equal(row.dayId,previous.dayId,'retained slot changed day');
         }
         const actual=weeks[i+1].rosterChanges;
-        // The existing constructor resets its soft roster preference at
-        // block boundaries. Measure actual cross-block turnover independently
-        // without interpreting the absence of block-local metadata as zero.
-        if(weeks[i].blockId===weeks[i+1].blockId){
-            assert.ok(actual,'missing within-block roster evidence');
-            assert.deepEqual([...actual.retained].sort(),retained.map(e=>e.slotId).sort());
-            assert.deepEqual([...actual.added].sort(),added.map(e=>e.slotId).sort());
-            assert.deepEqual([...actual.removed].sort(),removed.map(e=>e.slotId).sort());
-        }else assert.equal(actual,null,'unexpected change to block-entry metadata');
+        assert.ok(actual,'missing automatic roster evidence');
+        assert.deepEqual([...actual.retained].sort(),retained.map(e=>e.slotId).sort());
+        assert.deepEqual([...actual.added].sort(),added.map(e=>e.slotId).sort());
+        assert.deepEqual([...actual.removed].sort(),removed.map(e=>e.slotId).sort());
         return {week:i+2,samePhase:weeks[i].blockId===weeks[i+1].blockId,oldSlots:prior.length,nextSlots:rows.length,
             retained:retained.length,added:added.length,removed:removed.length,
             newExerciseIds:[...nextExercises].filter(e=>!oldExercises.has(e)).sort(),
@@ -253,4 +248,20 @@ test('workload transfer refuses explicit slot protection and different equipment
         assert.notDeepEqual(result.proposal.rows,balanced.proposal.rows);
         assert.equal(result.evidence.workloadBalance,undefined);
     }
+});
+
+test('soft roster continuity prefers comparable established work but never sacrifices required dose',()=>{
+    const raw={days:[{id:'a',maximumSeconds:1000,overheadSeconds:0,maxVisits:1,maxBarbellVisits:0}],
+        targets:[{id:'direct.chest',min:0,preferred:4000,max:4000,weight:1}],
+        options:[
+            {id:'new',exerciseId:'new',dayId:'a',barbell:false,minimumVisitSets:2,maximumSets:4,requiredSets:0,
+                setupSeconds:0,activeSeconds:100,restSeconds:0,credits:{'direct.chest':1000}},
+            {id:'old',exerciseId:'old',dayId:'a',barbell:false,minimumVisitSets:2,maximumSets:4,requiredSets:0,
+                setupSeconds:0,activeSeconds:110,restSeconds:0,retained:true,credits:{'direct.chest':1000}}
+        ]};
+    assert.deepEqual(constructWeek(raw).proposal.rows,[{optionId:'new',sets:4}]);
+    assert.deepEqual(constructWeek({...raw,preferRosterContinuity:true}).proposal.rows,[{optionId:'old',sets:4}]);
+    const hard=structuredClone(raw);hard.preferRosterContinuity=true;hard.targets[0].min=4000;
+    hard.options[1].credits['direct.chest']=500;
+    assert.deepEqual(constructWeek(hard).proposal.rows,[{optionId:'new',sets:4}]);
 });

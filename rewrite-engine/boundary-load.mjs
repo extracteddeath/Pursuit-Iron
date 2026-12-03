@@ -23,9 +23,10 @@ const capacity=s=>loadHundredths(s.load)*(30+s.reps+s.rir);
 const intensityRank={foundation:0,hypertrophy_accumulation:1,mixed_accumulation:2,
     strength_accumulation:3,intensification:4,peak:5};
 const firstPrescription=r=>r.strengthScheme?.rows[0]??r.progressionContext;
-function eligibleIntensification(source,destination,rows,role,loadingMode,scheme){
+function eligibleIntensification(source,destination,rows,role,loadingMode,scheme,context){
     const prior=firstPrescription(source),from=intensityRank[phase(source)],to=intensityRank[destination];
-    const previousCurve=source.strengthScheme?.curve,nextCurve=scheme?.curve;
+    const previousCurve=source.strengthScheme?.curve??source.progressionContext?.straightCurve,
+        nextCurve=scheme?.curve??context?.straightCurve;
     const adjacentCurve=!!previousCurve&&!!nextCurve&&phase(source)===destination&&
         previousCurve.blockId===nextCurve.blockId&&previousCurve.weeks===nextCurve.weeks&&
         nextCurve.week===previousCurve.week+1&&nextCurve.stage!=='taper';
@@ -75,14 +76,16 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     const observed=[...source.sets].sort((a,b)=>a.position-b.position);
     const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
     const rows=scheme?scheme.rows:Array.from({length:context.sets},(_,i)=>({position:i+1,reps:context.reps,rir:context.rir}));
-    const intensifying=source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode,scheme);
-    const taper=scheme?.curve?.stage==='taper';
+    const intensifying=source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode,scheme,context);
+    const taper=(scheme?.curve??context?.straightCurve)?.stage==='taper';
     // For a forward phase, prescribe an explicit lower-rep top target,
     // not merely a wider band whose upper endpoint is assumed achieved.
     // Aim near the previous effort-adjusted capacity at that rep target.
     // Straight sets use the weakest comparable exposure; top/backoff
     // retains separate backoff rep targets and capacity constraints.
     const referenceReps=scheme?observed[0].reps:Math.min(...observed.map(r=>r.reps));
+    const curve=scheme?.curve??context?.straightCurve;
+    if(curve&&role!=='primary_strength')return fail('STRENGTH_CURVE_PRIMARY_ROLE_REQUIRED');
     const targetReps=rows.map((r,i)=>intensifying&&(!scheme||i===0)?
         Math.max(r.reps[0],Math.min(r.reps[1],referenceReps-1)):r.reps[0]);
     const caps=rows.map((r,i)=>{
@@ -128,6 +131,8 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     if(taper)reason='PEAK_TAPER_REDUCED_DEMAND';
     else if(intensifying)reason=selected[0]>loadHundredths(observed[0].load)?
         'PHASE_INTENSITY_INCREASE':'PHASE_INTENSITY_HOLD';
+    else if(context?.straightCurve&&selected.some((n,i)=>n<loadHundredths((observed[i]??weakest).load)))
+        reason='STRENGTH_CURVE_CAPACITY_REDUCTION';
     return {status:'progression_review',reason,referenceId:source.receiptId,mayAutoApply:false,
         evidence:{policyVersion:'boundary-load-v3',sourcePhase:phase(source),destination,
             intensificationEligible:intensifying,taper:!!taper,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,

@@ -264,5 +264,84 @@ test('a generated legacy program with an explicitly saved compatible pair conver
         capture.packet.weeks[1].sessions.find(s=>s.dayId===dayId).exercises.map(e=>[e.slotId,e.exerciseId,e.sets]));
     assert.equal(w.audit.days.find(d=>d.dayId===dayId).seconds,d.clock.find(d=>d.dayId===dayId).seconds);
     assert.equal((await deriveLegacyMigrationContract(capture,current,{...intent,preferences:{...intent.preferences,allowSupersets:false}})).reason,'LEGACY_PAIR_CONTRACT_UNRESOLVED');
+    const altered=structuredClone(d.contract);
+    altered.weekContracts[0].rows.find(x=>x.slotId===session.executionGroups[0].optionIds[0]).activeSeconds=1;
+    assert.equal((await reviewLegacyMigrationCandidate(capture,current,altered)).reason,'LEGACY_PAIR_ACTIVE_CLOCK_MISMATCH');
+    // Execute the full migrated week, not just a numeric pair audit.
+    // The equipment and calibration below are synthetic, deliberately
+    // independent of any imported historical load authorization.
+    const plan=structuredClone(r.proposal.plan),originalSessions=structuredClone(plan.weeks[0].sessions);
+    plan.calendar=initializeCalendar(plan).calendar;
+    let state={revision:0,plans:[plan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+    let completedSets=0,groupRows=0,timerChecks=0;
+    const originalSource=await fingerprint(current);
+    for(const [i,s] of originalSessions.entries()){
+        const today='2026-12-0'+(i+1),at=Date.parse(today+'T15:00:00Z'),p=state.plans[0],next=calendarToday(p,today);
+        assert.equal(next.next.dayId,s.dayId);
+        const start={expectedWorkspaceRevision:state.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:next.next.id,today,issuedAt:at,workoutId:'migrated-pair-'+i,
+            equipment:s.exercises.map(e=>({slotId:e.slotId,gymId:'pair-fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,
+                attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,40,45]},calibrationLoad:40}))};
+        const issued=startScheduledWorkout(state,start);
+        assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+        state=issued.workspace;
+        const issuedRows=state.activeWorkout.rows,groups=state.activeWorkout.executionGroups;
+        assert.equal(groups.length,s.executionGroups?.length??0);
+        const byId=new Map(issuedRows.map(row=>[row.id,row])),ordered=[],seen=new Set();
+        for(const row of issuedRows){
+            if(seen.has(row.id))continue;
+            const group=groups.find(g=>g.rowIds.includes(row.id));
+            const ids=group?.rowIds??[row.id];
+            ids.forEach(id=>{seen.add(id);ordered.push(id);});
+        }
+        const eventFor=(rowId,time)=>{
+            const live=state.activeWorkout,row=live.rows.find(r=>r.id===rowId);
+            return {id:live.workoutId+':'+(live.revision+1),workoutId:live.workoutId,type:'complete',
+                expectedRevision:live.revision,at:time,rowId,
+                actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:'lb'}};
+        };
+        for(const group of groups){
+            const [a,b]=group.optionIds;
+            assert.deepEqual(group.rowIds.map(id=>byId.get(id).identity.slotId),[a,b,a,b,a,b]);
+            const invalid=eventFor(group.rowIds[1],at+1000),before=await fingerprint(state);
+            assert.equal(applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,event:invalid}).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
+            assert.equal(await fingerprint(state),before);
+        }
+        for(const id of ordered){
+            const live=state.activeWorkout,group=groups.find(g=>g.rowIds.includes(id)),groupIndex=group?.rowIds.indexOf(id);
+            const time=Math.max(live.lastEventAt+35000,live.timer?.deadline??0);
+            const event=eventFor(id,time);
+            const result=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,event});
+            assert.equal(result.status,'training_ready',JSON.stringify(result));
+            state=JSON.parse(JSON.stringify(result.workspace));
+            completedSets++;
+            if(group){
+                groupRows++;
+                const timer=state.activeWorkout.timer;
+                if(groupIndex<group.rowIds.length-1){
+                    const nextId=group.rowIds[groupIndex+1],nextRow=byId.get(nextId);
+                    const earlier=state.activeWorkout.rows.filter(r=>r.status==='performed'&&
+                        r.identity.slotId===nextRow.identity.slotId).at(-1);
+                    const expected=Math.max(time+group.schedule.transitionSeconds*1000,
+                        earlier?earlier.completedAt+Math.max(earlier.issuedTarget.restSeconds,earlier.target.restSeconds)*1000:0);
+                    assert.equal(timer.nextRowId,nextId);assert.equal(timer.deadline,expected);
+                    timerChecks++;
+                }
+            }
+        }
+        const live=state.activeWorkout,event={id:live.workoutId+':'+(live.revision+1),workoutId:live.workoutId,
+            expectedRevision:live.revision,type:'finish',at:live.lastEventAt+1000};
+        const done=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,event});
+        assert.equal(done.status,'training_ready',JSON.stringify(done));
+        state=done.workspace;
+    }
+    assert.equal(groupRows,6);assert.equal(timerChecks,5);
+    assert.equal(completedSets,w.audit.workingSets);
+    assert.equal(state.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),completedSets);
+    assert.equal(state.plans[0].weeks[0].status,'completed');
+    assert.deepEqual(state.plans[0].weeks[0].sessions,originalSessions);
+    assert.equal(await fingerprint(current),originalSource);
+    console.log('LEGACY_PAIR_RUNTIME',JSON.stringify({sets:completedSets,groupRows,timerChecks,
+        sessions:state.finishedWorkouts.length,receipts:state.coachingReceipts.length}));
     console.log('LEGACY_PAIR_MIGRATION',JSON.stringify({sets:w.audit.workingSets,clock:d.clock.find(d=>d.dayId===dayId),groups:session.executionGroups}));
 });

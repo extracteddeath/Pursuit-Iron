@@ -75,6 +75,12 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     if(!modes.has(t.loadingConvention)||(row.displayLoadingMode!==null&&row.displayLoadingMode!==t.loadingConvention)||
                         !int(t.activeSeconds,1,600)||!int(t.setupSeconds,0,7200))
                         return fail('LEGACY_LOADING_OR_TIMING_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId});
+                    // The migrated execution group is compiled against the
+                    // incumbent's 35-second working-set clock. Do not allow
+                    // an independent numeric contract to change that clock
+                    // while retaining a different issued group schedule.
+                    if(row.supersetGroup&&t.activeSeconds!==35)
+                        return fail('LEGACY_PAIR_ACTIVE_CLOCK_MISMATCH',{week:w.absoluteWeek,slot:row.slotId});
                     const loadingMode=t.loadingConvention==='bodyweight'?'bodyweight':'external_load';
                     const context={phase:w.phase,method:row.progressionStyle,sets:row.sets,reps:row.reps,rir};
                     if(!validProgressionContext(context)||(loadingMode==='bodyweight'&&context.method!=='ladder')||

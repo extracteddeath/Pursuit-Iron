@@ -75,3 +75,36 @@ test('scheduled top/backoff issuer preserves exact targets through runtime and r
     assert.deepEqual(receipt.sets.map(r=>r.strengthSetKind),['top','backoff','backoff','backoff']);
     assert.equal(receipt.plannedWorkingSets,4);assert.deepEqual(a.plans[0].weeks[0].sessions,plan.weeks[0].sessions);
 });
+
+function exposure(overrides={}){
+    return {identity,unit:'lb',verified:true,completed:true,completedAt:1000,receiptId:'actual',
+        strengthScheme:scheme,plannedWorkingSets:4,sets:scheme.rows.map((row,i)=>({
+            position:i+1,status:'performed',strengthSetKind:row.kind,load:i===0?225:200,
+            reps:i===0?5:6,rir:row.rir})),...overrides};
+}
+const automatic=(r=exposure(),nextScheme=scheme,stock=inventory)=>reviewTopBackoff({
+    scheme:nextScheme,inventory:stock,identity,history:[r],asOf:3000});
+test('top and backoff advance together only when all working positions support the new stock load',()=>{
+    const r=automatic();
+    assert.equal(r.reason,'TOP_BACKOFF_EARNED_INCREMENT');
+    assert.deepEqual(r.targets.map(t=>[t.load,t.reps]),[[230,3],[205,4],[205,4],[205,4]]);
+    const poor=exposure();poor.sets[2].reps=4;poor.sets[2].rir=3;
+    const hold=automatic(poor);
+    assert.equal(hold.reason,'TOP_BACKOFF_INCREMENT_NOT_SUPPORTED');
+    assert.deepEqual(hold.targets.map(t=>t.load),[225,200,200,200]);
+    const reserve=exposure();reserve.sets[0].reps=4;reserve.sets[0].rir=3;
+    const next=automatic(reserve);
+    assert.equal(next.reason,'TOP_BACKOFF_HOLD');assert.equal(next.targets[0].reps,5);
+});
+test('top/backoff regression is bounded and incomplete, manual or changed-phase work requires review',()=>{
+    const poor=exposure();poor.sets[0].reps=2;poor.sets[0].rir=1;
+    assert.deepEqual(automatic(poor).targets.map(t=>t.load),[220,195,195,195]);
+    const incomplete=exposure();incomplete.sets[3].status='skipped';
+    assert.equal(automatic(incomplete).reason,'COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED');
+    const manual=exposure();manual.sets[1].nonComparable=true;
+    assert.equal(automatic(manual).reason,'COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED');
+    const changed=compileTopBackoff({phase:'peak',role:'primary_strength',sets:3,rir:2,experience:'advanced'});
+    assert.equal(automatic(exposure(),changed).reason,'CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED');
+    const nextRir=compileTopBackoff({phase:'strength_accumulation',role:'primary_strength',sets:4,rir:1,experience:'advanced'});
+    assert.equal(automatic(exposure(),nextRir).reason,'TOP_BACKOFF_EFFORT_CHANGE_HOLD');
+});

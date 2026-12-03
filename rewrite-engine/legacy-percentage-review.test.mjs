@@ -12,6 +12,7 @@ import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining} from './scheduled-workout.mjs';
 import {reviewPercentageShadowStart,acceptPercentageShadowStart} from './legacy-percentage-shadow.mjs';
 import {reviewLegacyPercentageCompletion} from './legacy-percentage-completion.mjs';
+import {recoverLegacyPercentageShadow} from './legacy-percentage-recovery.mjs';
 import {initializeCalendar,calendarToday,addCalendarDays} from './training-calendar.mjs';
 import {reviewLegacyPercentageInventory,reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 import {reviewLegacyPercentageIssuance,acceptLegacyPercentageIssuance} from './legacy-percentage-issuance.mjs';
@@ -242,6 +243,9 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
     let ordinary=0,percentageSets=0,warmupCount=0,percentageWarmups=0,maxSeconds=0;
     let eligiblePercentageSlots=0;
     let deliberatelyMissedTarget=false;
+    const commands=[];
+    const checkpoint=async()=>({schemaVersion:1,candidateFingerprint:candidate.approvalFingerprint,
+        commands:structuredClone(commands),workspaceFingerprint:await fingerprint(state)});
     for(let i=0;i<count;i++){
     // Deliberately irregular flexible training dates; calendar numbering
     // must never become the source percentage-wave index.
@@ -297,6 +301,7 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
     }
     const started=await acceptPercentageShadowStart(capture,current,derived.contract,candidate,state,start,reviewed,consent);
     assert.equal(started.status,'training_ready',JSON.stringify(started));state=started.workspace;
+    commands.push({kind:'start',request:structuredClone(start),approvalFingerprint:reviewed.approvalFingerprint});
     const actualIssuance=structuredClone(state.activeWorkout.issuance);
     for(const e of actualIssuance.exercises)if(e.legacyPercentage){
         assert.equal(e.legacyPercentage.approvalFingerprint,reviewed.approvalFingerprint);
@@ -307,7 +312,9 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
     const apply=(type,extra={})=>{
         const live=state.activeWorkout,event={id:'shadow-'+(live.revision+1),workoutId:live.workoutId,expectedRevision:live.revision,
             type,at:Math.max(live.lastEventAt+35000,live.timer?.deadline??0),...extra};
-        const result=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,event});
+        const request={expectedWorkspaceRevision:state.revision,today,event};
+        const result=applyScheduledWorkoutEvent(state,request);
+        commands.push({kind:'event',request:structuredClone(request)});
         assert.equal(result.status,'training_ready',JSON.stringify(result));
         state=JSON.parse(JSON.stringify(result.workspace));
     };
@@ -349,6 +356,20 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
         apply('complete',{rowId:x.id,actual:{load:x.issuedTarget.load,
             reps:x.issuedTarget.reps-(miss?1:0),rir:x.issuedTarget.rir,unit:x.issuedTarget.unit}});
     }
+    if(i===0){
+        const saved=JSON.parse(JSON.stringify(await checkpoint()));
+        const recovered=await recoverLegacyPercentageShadow(capture,current,derived.contract,candidate,saved);
+        assert.equal(recovered.status,'legacy_shadow_recovered',JSON.stringify(recovered.reason));
+        assert.deepEqual(recovered.workspace,state);
+        assert.equal(recovered.mayActivate,false);
+        const altered=structuredClone(saved);altered.commands[0].approvalFingerprint='0'.repeat(64);
+        assert.equal((await recoverLegacyPercentageShadow(capture,current,derived.contract,candidate,altered)).reason,
+            'SHADOW_RECOVERY_START_APPROVAL_MISMATCH');
+        const truncated=structuredClone(saved);truncated.commands.pop();
+        assert.equal((await recoverLegacyPercentageShadow(capture,current,derived.contract,candidate,truncated)).reason,
+            'SHADOW_RECOVERY_WORKSPACE_MISMATCH');
+        state=recovered.workspace;
+    }
     apply('finish');
     const receipts=state.coachingReceipts.filter(r=>r.workoutId===start.workoutId),
         pctReceipts=receipts.filter(r=>r.legacyPercentage);
@@ -383,6 +404,14 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
     assert.deepEqual(state.plans[0].weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions));
     assert.equal(calendarToday(state.plans[0],'2026-12-31').next,null);
     assert.equal(await fingerprint(current),before);
+    if(goal==='both'){
+        const recovered=await recoverLegacyPercentageShadow(capture,current,derived.contract,candidate,
+            JSON.parse(JSON.stringify(await checkpoint())));
+        assert.equal(recovered.status,'legacy_shadow_recovered',JSON.stringify(recovered));
+        assert.deepEqual(recovered.workspace,state);
+        console.log('LEGACY_PERCENTAGE_SHADOW_RECOVERY',JSON.stringify({commands:commands.length,
+            workouts:state.finishedWorkouts.length,workingSets:state.coachingReceipts.reduce((n,r)=>n+r.sets.length,0)}));
+    }
     const completion=await reviewLegacyPercentageCompletion(capture,current,derived.contract,candidate,state);
     assert.equal(completion.status,'legacy_percentage_completion_review',JSON.stringify(completion));
     assert.equal(completion.proposal.workouts,count);

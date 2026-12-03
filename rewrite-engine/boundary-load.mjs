@@ -34,7 +34,8 @@ function eligibleIntensification(source,destination,rows,role,loadingMode,scheme
         curveExposure(previousCurve)===curveExposure(nextCurve);
     const secondaryEligible=role==='secondary_strength'&&!!nextCurve&&curveExposure(nextCurve)!=='heavy'&&
         !!previousCurve&&curveExposure(previousCurve)===curveExposure(nextCurve);
-    if((role!=='primary_strength'&&!secondaryEligible)||loadingMode!=='external_load'||!['strength_accumulation','intensification','peak'].includes(destination)||
+    if((role!=='primary_strength'&&!secondaryEligible)||
+        (previousCurve&&nextCurve&&curveExposure(previousCurve)!==curveExposure(nextCurve))||loadingMode!=='external_load'||!['strength_accumulation','intensification','peak'].includes(destination)||
         !Number.isInteger(from)||(!adjacentCurve&&to<=from)||rows[0].reps[0]>prior.reps[0]||
         rows[0].reps[0]+rows[0].rir>=prior.reps[0]+prior.rir||nextCurve?.stage==='taper')return false;
     // Only reliable low/moderate-rep observations at intended effort

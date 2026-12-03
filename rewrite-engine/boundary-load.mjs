@@ -20,12 +20,27 @@ function complete(r){
         (!r.strengthScheme||s.strengthSetKind===context.rows[s.position-1].kind));
 }
 const capacity=s=>loadHundredths(s.load)*(30+s.reps+s.rir);
+const intensityRank={foundation:0,hypertrophy_accumulation:1,mixed_accumulation:2,
+    strength_accumulation:3,intensification:4,peak:5};
+const firstPrescription=r=>r.strengthScheme?.rows[0]??r.progressionContext;
+function eligibleIntensification(source,destination,rows,role,loadingMode){
+    const prior=firstPrescription(source),from=intensityRank[phase(source)],to=intensityRank[destination];
+    if(role!=='primary_strength'||loadingMode!=='external_load'||!['strength_accumulation','intensification','peak'].includes(destination)||
+        !Number.isInteger(from)||to<=from||rows[0].reps[0]>=prior.reps[0]||
+        rows[0].reps[0]+rows[0].rir>=prior.reps[0]+prior.rir)return false;
+    // Only reliable low/moderate-rep observations at intended effort
+    // can support an intensity increase. Every prior position must qualify.
+    return source.sets.every(s=>{
+        const p=source.strengthScheme?.rows[s.position-1]??source.progressionContext;
+        return s.reps>=p.reps[0]&&s.rir>=p.rir&&s.reps<=10&&s.rir<=4&&s.reps+s.rir<=12;
+    });
+}
 
 // A changed prescription starts with conservative, equipment-realizable
 // loading, not an earned increment. New positions use the weakest prior
 // working set. Recovery is a temporary lighter exposure, never a basis
 // for productive progression. No extrapolation across equipment identity.
-export function reviewBoundaryLoads({identity,context,scheme,inventory,history,asOf,restoration,loadingMode='external_load'}={}){
+export function reviewBoundaryLoads({identity,context,scheme,inventory,history,asOf,restoration,loadingMode='external_load',role}={}){
     if(!(scheme?validStrengthScheme(scheme):validProgressionContext(context))||
         !Array.isArray(history)||history.length>10000||!int(asOf,1,Number.MAX_SAFE_INTEGER)||
         !['external_load','bodyweight'].includes(loadingMode))return fail('INVALID_BOUNDARY_REQUEST');
@@ -56,14 +71,19 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     const observed=[...source.sets].sort((a,b)=>a.position-b.position);
     const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
     const rows=scheme?scheme.rows:Array.from({length:context.sets},(_,i)=>({position:i+1,reps:context.reps,rir:context.rir}));
+    const intensifying=source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode);
     const caps=rows.map((r,i)=>{
         const previous=observed[i]??weakest;
         const base=loadHundredths(previous.load);
         const ceiling=Math.floor(capacity(previous)/(30+r.reps[0]+r.rir));
         // In a larger session use the weakest verified capacity even for
         // existing positions. Recovery is deliberately <=80% of actual.
-        return Math.min(base,ceiling,rows.length>observed.length?Math.floor(capacity(weakest)/(30+r.reps[0]+r.rir)):base,
-            destination==='recovery'&&phase(source)!=='recovery'?Math.floor(base*800/1000):base);
+        // At a verified forward phase boundary allow up to 5% greater
+        // load per existing position. Additional positions cannot earn a
+        // load increase; their capacity is anchored to the weakest set.
+        const limit=intensifying&&i<observed.length?Math.floor(base*1050/1000):base;
+        return Math.min(limit,ceiling,rows.length>observed.length?Math.floor(capacity(weakest)/(30+r.reps[0]+r.rir)):limit,
+            destination==='recovery'&&phase(source)!=='recovery'?Math.floor(base*800/1000):limit);
     });
     if(loadingMode==='bodyweight'&&(stock.loads.length!==1||stock.loads[0]!==0||
         observed.some(r=>r.load!==0)||rows.some((r,i)=>(observed[i]??weakest).reps+(observed[i]??weakest).rir<r.reps[0]+r.rir)))
@@ -92,8 +112,11 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         (loadingMode==='bodyweight'?n!==0:n<=0)||
         n*100<loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)))
         return fail('BOUNDARY_LOAD_REQUIRES_CALIBRATION',{caps});
+    if(intensifying)reason=selected[0]>loadHundredths(observed[0].load)?
+        'PHASE_INTENSITY_INCREASE':'PHASE_INTENSITY_HOLD';
     return {status:'progression_review',reason,referenceId:source.receiptId,mayAutoApply:false,
-        evidence:{policyVersion:'boundary-load-v1',sourcePhase:phase(source),destination,
+        evidence:{policyVersion:'boundary-load-v2',sourcePhase:phase(source),destination,
+            intensificationEligible:intensifying,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,
             ...(source!==latest?{recoveryReceiptId:latest.receiptId}:{})},
         targets:rows.map((r,i)=>({position:i+1,load:selected[i]/100,unit:stock.unit,reps:r.reps[0],rir:r.rir,
             ...(scheme?{repRange:[...r.reps],strengthSetKind:r.kind}:{})}))};

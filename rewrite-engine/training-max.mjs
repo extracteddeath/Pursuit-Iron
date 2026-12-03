@@ -1,4 +1,4 @@
-import {validPercentageRecalibrations} from './percentage-recalibration.mjs';
+import {reviewRecoveredBlock,validPercentageRecalibrations} from './percentage-recalibration.mjs';
 import {reviewSupplementalGroup,validSupplementalGroups,requiresSupplementalBasis} from './supplemental-basis.mjs';
 import {reviewWaveRenewal} from './wave-renewal.mjs';
 import {reviewTexasGroup,validTexasGroups,texasSlots} from './texas-progression.mjs';
@@ -53,10 +53,11 @@ export function findTrainingMaxBasis(plan,blockId,identity){
 // Productive top work supplies a ceiling; deload work never supplies one.
 export function reviewTrainingMax({workspace,plan,request}={}){
     if(!plan||!validatePlanHistory(plan)||!validateCalendar(plan)||!validTrainingMaxRegistry(plan)||
-        !request||!['initialize','advance'].includes(request.action)||
+        !request||!['initialize','advance','recover'].includes(request.action)||
         !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
         !['lb','kg'].includes(request.unit)||(request.groupIdentities===undefined&&!fields.every(k=>key(request.identity?.[k])))||
         workspace?.activeWorkout)return fail('INVALID_TRAINING_MAX_REQUEST');
+    if(request.action==='recover'&&request.groupIdentities!==undefined)return fail('SHARED_GROUP_RECOVERY_REQUIRED');
     if(request.groupIdentities!==undefined)return request.groupKind==='531beg-fsl-v1'?
         reviewSupplementalGroup({workspace,plan,request}):request.groupKind===undefined||request.groupKind==='texas-v1'?
             reviewTexasGroup({workspace,plan,request}):fail('UNKNOWN_SHARED_BASIS_GROUP');
@@ -68,6 +69,14 @@ export function reviewTrainingMax({workspace,plan,request}={}){
     const prior=planWeekHistory(plan).filter(w=>w.absoluteWeek<target[0].week.absoluteWeek);
     const priorBlocks=[...new Set(prior.map(w=>w.blockId))].reverse();
     const predecessor=priorBlocks.find(id=>rows(plan,id,request.identity).some(x=>x.protocol));
+    if(request.action==='recover'){
+        if(!predecessor||request.predecessorBlockId!==predecessor||prior.at(-1)?.blockId!==predecessor)
+            return fail('IMMEDIATE_RECOVERY_PREDECESSOR_REQUIRED');
+        const old=rows(plan,predecessor,request.identity);
+        if(!validBlock(old,predecessor)||old.some(x=>x.week.status!=='completed'))
+            return fail('COMPLETED_RECOVERY_PREDECESSOR_REQUIRED');
+        return reviewRecoveredBlock({workspace,plan,request,old,target,predecessor});
+    }
     let load,evidence;
     if(request.action==='initialize'){
         if(predecessor)return fail('PRIOR_PERCENTAGE_BLOCK_REQUIRES_ADVANCEMENT_REVIEW');

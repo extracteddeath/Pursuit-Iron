@@ -7,6 +7,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
+import {compileCoachAdaptation} from './coach-adaptation.mjs';
 const preferences={split:'upper_lower',focus:['biceps','triceps']};
 const exercises=['db_curl','overhead_cable_triceps'];
 const construction=(id='h1',weeks=2)=>({kind:'explicit',preferences,input:{
@@ -21,10 +22,10 @@ const construction=(id='h1',weeks=2)=>({kind:'explicit',preferences,input:{
         maximumPreviousSetRatioPermille:null,
         minimumPreviousDoseRatios:['biceps','triceps'].map(m=>({id:'direct.'+m,permille:700}))}]}});
 const accept=(w,r)=>applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
-async function start(preset='auto_coach'){
+async function start(preset='auto_coach',initial=construction()){
     const w={revision:0,plans:[],history:[{id:'historical'}]},r=await reviewPlanOperation(w,{
         operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
-        newPlanId:'p1',preferences,configuration:continuousPreset(preset).configuration,construction:construction()});
+        newPlanId:'p1',preferences,configuration:continuousPreset(preset).configuration,construction:initial});
     assert.equal(r.status,'operation_review',JSON.stringify(r));
     const applied=await accept(w,r);
     assert.equal(applied.status,'operation_applied_for_persistence');
@@ -343,4 +344,33 @@ test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle d
         retained:30,completedWorkouts:w.finishedWorkouts.length,returnLoadRange:[Math.min(...returnLoads.flat()),Math.max(...returnLoads.flat())]}));
     console.log('HIGH_VOLUME_RECOVERY_JOURNEY',JSON.stringify({sets:[120,120,60],retained:30,
         priorSeconds:prior.audit.days.map(d=>d.seconds),recoverySeconds:rec.audit.days.map(d=>d.seconds),receipts:w.coachingReceipts.length}));
+});
+
+test('bounded coach reduction can remove multiple sets from eligible work without violating protected slots or dose floors',async()=>{
+    const high=construction();
+    high.input.athleteDoseBounds.forEach(t=>{t.preferred=12000;t.max=12000;});
+    const phase=high.input.phases[0];phase.minimumWorkingSets=24;phase.maximumWorkingSets=24;
+    phase.visits.forEach(v=>{v.requiredSets=12;v.maximumSets=12;});
+    const w=await start('auto_coach',high),plan=w.plans[0],exit=plan.weeks.at(-1);
+    exit.protectedSlotIds=['upper:db_curl'];
+    const template=structuredClone(high.input);template.phases[0].id='next';
+    const before=structuredClone(w);
+    const review=compileCoachAdaptation({plan,receipts:w.coachingReceipts,asOf:3000,
+        action:'review_volume_reduction',template});
+    assert.equal(review.status,'adaptation_compiled',JSON.stringify(review));
+    assert.equal(review.evidence.originalSets,24);
+    assert.equal(review.evidence.proposedSets,21);
+    assert.deepEqual(review.evidence.changes,[{slotId:'upper:overhead_cable_triceps',before:12,after:9}]);
+    assert.deepEqual(w,before);
+    const conflict=structuredClone(template);
+    conflict.phases[0].minimumPreviousDoseRatios.find(t=>t.id==='direct.triceps').permille=900;
+    assert.equal(compileCoachAdaptation({plan,receipts:w.coachingReceipts,asOf:3000,
+        action:'review_volume_reduction',template:conflict}).reason,'ADAPTATION_REVIEWED_DOSE_CONFLICT');
+    const alternate=structuredClone(plan);delete alternate.weeks.at(-1).protectedSlotIds;
+    const constrained=structuredClone(template);
+    constrained.athleteDoseBounds.find(t=>t.id==='direct.biceps').min=12000;
+    const redirected=compileCoachAdaptation({plan:alternate,receipts:w.coachingReceipts,asOf:3000,
+        action:'review_volume_reduction',template:constrained});
+    assert.equal(redirected.status,'adaptation_compiled',JSON.stringify(redirected));
+    assert.deepEqual(redirected.evidence.changes,review.evidence.changes);
 });

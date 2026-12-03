@@ -75,9 +75,39 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
         if(target>limit)return fail('INSUFFICIENT_VOLUME_RESOLUTION');
         const candidates=rows.filter(r=>!r.locked&&!r.strength&&r.signal>0&&r.sets>r.floor)
             .sort((a,b)=>b.signal-a.signal||b.sets-a.sets||order(a.v.id,b.v.id));
+        // Work from independently recomputed exit dose. Each removal
+        // respects reviewed minima AND explicit predecessor continuity.
+        // Round-robin passes avoid stripping a single accessory while
+        // still allowing multiple safe removals when few slots are eligible.
+        const bounds=template.athleteDoseBounds;
+        const targetIds=bounds.map(t=>t.id);
+        const exitDose=executablePredecessor(exit,template.catalog,targetIds);
+        if(exitDose.status!=='predecessor_ready')return fail('ADAPTATION_DOSE_UNRESOLVED',exitDose);
+        const actual=new Map(exitDose.predecessor.ledger.map(t=>[t.id,t.actual]));
+        const floors=new Map(bounds.map(t=>[t.id,t.min]));
+        for(const t of bounds)if(!int(t.min,0,600000)||!int(t.max,t.min,600000))
+            return fail('INVALID_ADAPTATION_DOSE_BOUNDS',t.id);
+        const continuity=phase.minimumPreviousDoseRatios??[];
+        if(!Array.isArray(continuity)||continuity.some(t=>!t||!floors.has(t.id)||!int(t.permille,0,1000))||
+            new Set(continuity.map(t=>t.id)).size!==continuity.length)return fail('INVALID_ADAPTATION_DOSE_CONTINUITY');
+        for(const t of continuity)floors.set(t.id,Math.max(floors.get(t.id),Math.ceil(actual.get(t.id)*t.permille/1000)));
+        if(candidates.reduce((n,r)=>n+r.sets-r.floor,0)<target)return fail('INSUFFICIENT_SAFE_ACCESSORY_REDUCTION');
+        for(const r of candidates){
+            const one=executablePredecessor({sessions:[{dayId:r.v.dayId,exercises:[{...r.e,sets:1}]}]},template.catalog,targetIds);
+            if(one.status!=='predecessor_ready')return fail('ADAPTATION_DOSE_UNRESOLVED',one);
+            r.removalCredits=one.predecessor.ledger;
+        }
         let removed=0;
-        for(const r of candidates){if(removed>=target)break;r.sets--;removed++;}
-        if(removed<target)return fail('INSUFFICIENT_SAFE_ACCESSORY_REDUCTION');
+        while(removed<target){
+            let progressed=false;
+            for(const r of candidates){
+                if(removed>=target)break;
+                if(r.sets<=r.floor||r.removalCredits.some(t=>actual.get(t.id)-t.actual<floors.get(t.id)))continue;
+                r.sets--;removed++;progressed=true;
+                for(const t of r.removalCredits)actual.set(t.id,actual.get(t.id)-t.actual);
+            }
+            if(!progressed)return fail('ADAPTATION_REVIEWED_DOSE_CONFLICT',{requestedRemoval:target,safeRemoval:removed});
+        }
     }
     const proposedSets=rows.reduce((n,r)=>n+r.sets,0);
     if(restoring||maintaining?proposedSets!==original:recovery?(proposedSets*100<original*50||proposedSets*100>original*75):

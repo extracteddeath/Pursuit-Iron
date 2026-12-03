@@ -1,3 +1,4 @@
+import {acceptedBelowRange} from './rep-flex.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 // Evidence-backed coaching assessment, separate from earned load/rep
@@ -46,7 +47,8 @@ function inspectWeek(plan,week,receipts){
             if(s.pain===true||s.rir===null||ex.prescription.owner==='manual'||
                 ex.prescription.percentageProtocol||ex.prescription.progressionMethod==='wave')continue;
             comparable++;
-            if(s.reps<ex.prescription.reps[0]&&s.rir<=ex.prescription.rir){
+            if(s.reps<ex.prescription.reps[0]&&s.rir<=ex.prescription.rir&&
+                !acceptedBelowRange(s,{...ex.prescription,method:ex.prescription.progressionMethod,phase:week.phase})){
                 hardMisses++;slotMisses++;
             }
         }

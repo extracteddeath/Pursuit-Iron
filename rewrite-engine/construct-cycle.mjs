@@ -70,7 +70,23 @@ export function constructCycle(input){
             if(restoringFromRecovery&&productiveBaseline){
                 predecessor=productiveBaseline.sets;previousLedger=productiveBaseline.ledger;
             }
+            const historical=input.lockedWeeks?.[where.absoluteWeek-1];
             const source=input.retentionWeeks?.[where.absoluteWeek-1];
+            if(historical){
+                if(historical.blockId!==block.id||historical.phase!==block.phase||historical.weekInBlock!==index+1||
+                    JSON.stringify(historical.sessions.map(s=>[s.dayId,s.intent??null]))!==thisOrder)
+                    return fail('LOCKED_SOURCE_TOPOLOGY_MISMATCH',where,completed);
+                const seed=executablePredecessor(historical,input.catalog,policy.targets.map(t=>t.id));
+                if(seed.status!=='predecessor_ready')return fail('LOCKED_SOURCE_DOSE_UNRESOLVED',{...where,seed},completed);
+                predecessor=seed.predecessor.workingSets;
+                previousLedger=new Map(seed.predecessor.ledger.map(t=>[t.id,t.actual]));
+                previousDayOrder=thisOrder;
+                previousVisits=new Map(seed.predecessor.visits.map(v=>[v.id,v]));
+                previousPhase=block.phase;
+                if(block.phase!=='recovery')productiveBaseline={sets:predecessor,ledger:previousLedger};
+                completed.push({...structuredClone(historical),...where,historicalSource:true});
+                continue;
+            }
             if(source){
                 if(source.blockId!==block.id||source.phase!==block.phase||
                     source.weekInBlock!==where.weekInBlock||

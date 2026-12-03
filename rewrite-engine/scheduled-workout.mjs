@@ -1,3 +1,4 @@
+import {percentageBasisHistory} from './percentage-recalibration.mjs';
 import {requiresSupplementalBasis} from './supplemental-basis.mjs';
 import {texasSlots} from './texas-progression.mjs';
 import {findTrainingMaxBasis,validTrainingMaxRegistry} from './training-max.mjs';
@@ -120,7 +121,8 @@ export function startScheduledWorkout(workspace,request){
                 temporaryRequest?.slotIds.includes(e.slotId)||
                 (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
                 return fail('PERCENTAGE_ISSUANCE_CONFLICT',e.slotId);
-            const registered=findTrainingMaxBasis(plan,protocol.blockId,identity);
+            const basisHistory=percentageBasisHistory(plan,protocol.blockId,identity);
+            const registered=basisHistory.filter(x=>x.fromWeek<=protocol.week).at(-1)?.basis;
             if(protocol.scheme==='531beg'&&requiresSupplementalBasis(plan,protocol.blockId,identity.exerciseId)&&
                 registered?.sharedGroup!=='531beg-fsl-v1')return fail('SUPPLEMENTAL_SHARED_BASIS_REQUIRED',e.slotId);
             if(protocol.scheme==='texas'&&texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3&&registered?.sharedGroup!=='texas-v1')return fail('TEXAS_SHARED_BASIS_REQUIRED',e.slotId);
@@ -129,7 +131,7 @@ export function startScheduledWorkout(workspace,request){
                 return fail('REGISTERED_TRAINING_MAX_REQUIRED',e.slotId);
             const basis=registered??b.percentageBasis;
             const reviewed=reviewProtocolLoads({protocol,basis,identity,planId:plan.id,
-                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,requireHistory:true});
+                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,requireHistory:true,...(basisHistory.length?{basisHistory}:{})});
             if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
                 return fail('PERCENTAGE_LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
             const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',

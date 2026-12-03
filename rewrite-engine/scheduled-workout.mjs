@@ -1,0 +1,156 @@
+import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
+import {validatePlanHistory} from './continuous-history.mjs';
+import {reviewProgression} from './double-progression.mjs';
+import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {fingerprint} from './plan-operations.mjs';
+
+const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
+const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
+const resolved=e=>e.status==='completed'||e.status==='skipped';
+const validWorkspace=w=>w&&int(w.revision,0,Number.MAX_SAFE_INTEGER-1)&&Array.isArray(w.plans)&&
+    Array.isArray(w.coachingReceipts??[])&&Array.isArray(w.finishedWorkouts??[])&&
+    new Set(w.plans.map(p=>p.id)).size===w.plans.length;
+const planFor=(w,id)=>w.plans.find(p=>p.id===id);
+const nextState=(w,plan)=>({...structuredClone(w),revision:w.revision+1,
+    plans:w.plans.map(p=>p.id===plan.id?plan:structuredClone(p))});
+const ready=(workspace,reason,extra={})=>({status:'training_ready',reason,workspace,...extra});
+const owned=p=>p.owner==='manual'||Object.values(p.ownership??{}).includes('user');
+function loadContext(week,e){
+    const p=e.prescription;
+    return {phase:week.phase,method:p.progressionMethod,sets:e.sets,reps:[...p.reps],rir:p.rir,
+        ...(p.repFlex?{repFlex:structuredClone(p.repFlex)}:{})};
+}
+
+// A verified issue is generated from the exact current planned session,
+// not a second program generation or an arbitrary UI-provided roster.
+// Equipment binding and calibration are explicit adapter inputs. Named
+// percentage/wave and manual-owned targets require dedicated authorities.
+export function startScheduledWorkout(workspace,request){
+    if(!validWorkspace(workspace)||!request||request.expectedWorkspaceRevision!==workspace.revision||
+        dayNumber(request.today)===null||!key(request.workoutId)||!int(request.issuedAt,1,Number.MAX_SAFE_INTEGER))
+        return fail('INVALID_OR_STALE_START_REQUEST');
+    const active=workspace.activeWorkout;
+    if(active)return fail('ACTIVE_WORKOUT_REQUIRES_RESUME');
+    if((workspace.finishedWorkouts??[]).some(w=>w.workoutId===request.workoutId)||
+        (workspace.coachingReceipts??[]).some(r=>r.workoutId===request.workoutId))
+        return fail('WORKOUT_ID_ALREADY_USED');
+    const source=planFor(workspace,request.planId);
+    if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validateCalendar(source))
+        return fail('STALE_OR_INVALID_PLAN');
+    const plan=structuredClone(source);
+    if(!plan.calendar){
+        const created=initializeCalendar(plan);
+        if(created.status!=='calendar_ready')return fail('CALENDAR_MIGRATION_REQUIRED',created);
+        plan.calendar=created.calendar;
+    }
+    const today=calendarToday(plan,request.today);
+    if(!today.issueEligible||today.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE',today);
+    const week=plan.weeks.find(w=>w.id===today.next.weekId),session=week?.sessions.find(s=>s.dayId===today.next.dayId);
+    if(!week||!session||week.status==='completed'||!session.exercises.length)return fail('PLANNED_SESSION_REQUIRED');
+    if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
+        new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
+        return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
+    const exercises=[],reviews=[];
+    for(const e of session.exercises){
+        const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
+        if(!b||!p||!Array.isArray(p.reps)||owned(p)||p.percentageProtocol||p.progressionMethod==='wave')
+            return fail('PRESCRIPTION_REQUIRES_DEDICATED_ISSUER',e.slotId);
+        const inventory=resolveLoadInventory(b.inventory);
+        if(inventory.status!=='inventory_ready'||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))
+            return fail('EQUIPMENT_BINDING_UNRESOLVED',e.slotId);
+        const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
+            equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
+        const progressionContext=loadContext(week,e);
+        const reviewed=reviewProgression({identity,prescription:{...progressionContext},
+            progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
+            inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
+            restoration:b.restoration,history:workspace.coachingReceipts??[]});
+        if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
+            return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+        if(reviewed.targets.some(t=>!inventory.loads.includes(loadHundredths(t.load))))
+            return fail('TARGET_LOAD_NOT_AVAILABLE',e.slotId);
+        const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',
+            owner:'prescription',restSeconds:p.restSeconds}));
+        exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+            progressionContext,targets,...(p.advancedTechnique?{technique:{
+                protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
+        reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null});
+    }
+    const issued=issueWorkout({workoutId:request.workoutId,planRevision:String(plan.revision),
+        planId:plan.id,weekId:week.id,dayId:session.dayId,issuedAt:request.issuedAt,
+        exercises,executionGroups:structuredClone(session.executionGroups??[]),
+        allowSupersets:plan.preferences.allowSupersets===true});
+    if(issued.status!=='session_ready')return fail('ISSUANCE_UNRESOLVED',issued.reason);
+    const entry=plan.calendar.entries.find(e=>e.id===today.next.id);
+    entry.status='issued';entry.workoutId=request.workoutId;entry.startedOn=request.today;
+    if(scheduleMode(plan.calendar)==='flexible')entry.date=request.today;
+    week.status='issued';plan.revision++;
+    if(!validateCalendar(plan))return fail('ISSUED_CALENDAR_CONFLICT');
+    const next=nextState(workspace,plan);next.activeWorkout=issued.state;
+    return ready(next,'WORKOUT_ISSUED',{reviews,recoveryAdvisory:today.recoveryAdvisory});
+}
+
+// Persist every runtime event against the workspace revision. Finishing
+// the runtime, publishing receipts and resolving the calendar are one
+// replacement value for an atomic store, never three independent writes.
+export function applyScheduledWorkoutEvent(workspace,request){
+    if(!validWorkspace(workspace)||!request||!request.event)return fail('INVALID_TRAINING_EVENT');
+    const event=request.event;
+    const finished=(workspace.finishedWorkouts??[]).find(w=>w.workoutId===event.workoutId);
+    if(finished){
+        const prior=finished.events.find(e=>e.id===event.id);
+        return prior&&JSON.stringify(prior)===JSON.stringify(event)?
+            ready(workspace,'ALREADY_APPLIED'):fail('FINISHED_WORKOUT_EVENT_CONFLICT');
+    }
+    if(!workspace.activeWorkout)return fail('ACTIVE_WORKOUT_REQUIRED');
+    const restored=restoreWorkout(workspace.activeWorkout);
+    if(restored.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_FAILED',restored.reason);
+    const prior=restored.state.events.find(e=>e.id===event.id);
+    if(prior)return JSON.stringify(prior)===JSON.stringify(event)?
+        ready(workspace,'ALREADY_APPLIED'):fail('EVENT_ID_CONFLICT');
+    if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+    const state=restored.state,source=planFor(workspace,state.issuance.planId);
+    if(!source||!validateCalendar(source))return fail('ISSUED_PLAN_MISSING');
+    const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
+    if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
+        return fail('ISSUED_CALENDAR_LINK_MISSING');
+    const applied=reduceWorkout(state,event);
+    if(applied.status!=='session_ready')return fail(applied.reason);
+    if(applied.state.status!=='finished'){
+        return ready({...structuredClone(workspace),revision:workspace.revision+1,
+            activeWorkout:applied.state},'EVENT_APPLIED');
+    }
+    if(dayNumber(request.today)===null||request.today<entry.startedOn)return fail('COMPLETION_DATE_REQUIRED');
+    const receipts=workoutReceipts(applied.state);
+    if(receipts.status!=='receipts_ready')return fail('WORKOUT_RECEIPTS_UNRESOLVED');
+    const old=workspace.coachingReceipts??[],ids=new Set(old.map(r=>r.receiptId));
+    if(receipts.receipts.some(r=>ids.has(r.receiptId)))return fail('DUPLICATE_WORKOUT_RECEIPT');
+    const plan=structuredClone(source),done=plan.calendar.entries.find(e=>e.id===entry.id);
+    done.status='completed';done.completedOn=request.today;
+    const week=plan.weeks.find(w=>w.id===entry.weekId);
+    if(!week)return fail('ISSUED_WEEK_MISSING');
+    if(plan.calendar.entries.filter(e=>e.weekId===week.id).every(resolved))week.status='completed';
+    plan.revision++;
+    if(!validateCalendar(plan))return fail('COMPLETED_CALENDAR_CONFLICT');
+    const next=nextState(workspace,plan);
+    next.activeWorkout=null;
+    next.finishedWorkouts=[...structuredClone(workspace.finishedWorkouts??[]),applied.state];
+    next.coachingReceipts=[...structuredClone(old),...receipts.receipts];
+    next.extensionReceipts=[...structuredClone(workspace.extensionReceipts??[]),...receipts.extensionReceipts];
+    return ready(next,'WORKOUT_COMPLETED',{weekCompleted:week.status==='completed',receipts:receipts.receipts});
+}
+
+export async function commitScheduledTraining(store,request,kind){
+    if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
+        !['start','event'].includes(kind))return fail('INVALID_TRAINING_STORE');
+    try{
+        const current=await store.read();
+        const result=kind==='start'?startScheduledWorkout(current,request):applyScheduledWorkoutEvent(current,request);
+        if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;
+        if(await store.compareAndSwap({revision:current.revision,fingerprint:await fingerprint(current)},result.workspace)!==true)
+            return fail('CONCURRENT_WORKSPACE_CHANGE');
+        return result;
+    }catch(e){return fail('PERSISTENCE_RESULT_UNKNOWN',String(e?.message??e));}
+}

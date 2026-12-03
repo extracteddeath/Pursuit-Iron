@@ -76,3 +76,64 @@ test('calendar review and apply are metadata-only and cannot overwrite newer his
     assert.equal(done.status,'operation_applied_for_persistence');
     assert.deepEqual(done.workspace.history,w.history);
 });
+
+test('flexible mode is default without requested dates and never generates overdue workouts',()=>{
+    const p=plan(),r=initializeCalendar(p);
+    assert.equal(r.status,'calendar_ready');assert.equal(r.calendar.mode,'flexible');
+    p.calendar=r.calendar;
+    assert.ok(p.calendar.entries.every(e=>e.date===null));
+    for(const date of ['2026-10-26','2026-11-01','2027-02-05']){
+        const v=calendarToday(p,date);
+        assert.equal(v.issueEligible,true);assert.equal(v.next.dayId,'upper');
+        assert.deepEqual(v.missed,[]);assert.deepEqual(v.due,[]);
+    }
+    assert.equal(changeCalendar(p,{action:'shift_remaining',sessionId:p.calendar.entries[0].id,
+        today:'2026-11-01',date:'2026-11-02'}).reason,'FLEXIBLE_SCHEDULE_HAS_NO_DATES');
+});
+test('flexible scheduling preserves workout order with advisory rather than mandatory recovery gaps',()=>{
+    const p=plan();p.calendar=initializeCalendar(p,{mode:'flexible',minimumGapDays:2}).calendar;
+    p.weeks[0].status='issued';
+    Object.assign(p.calendar.entries[0],{date:'2026-11-01',status:'completed',workoutId:'actual'});
+    const next=calendarToday(p,'2026-11-02');
+    assert.equal(next.next.dayId,'lower');assert.equal(next.issueEligible,true);
+    assert.equal(next.recoveryAdvisory.reason,'SHORT_RECOVERY_INTERVAL');
+    assert.equal(calendarToday(p,'2026-10-31').issueEligible,false);
+    assert.equal(changeCalendar(p,{action:'skip',sessionId:p.calendar.entries[2].id,today:'2026-11-02',
+        reason:'athlete_choice'}).reason,'FLEXIBLE_SKIP_REQUIRES_NEXT_SESSION');
+    const skipped=changeCalendar(p,{action:'skip',sessionId:next.next.id,today:'2026-11-02',reason:'athlete_choice'});
+    assert.equal(skipped.status,'calendar_ready');
+    assert.equal(skipped.calendar.entries[1].date,null);
+    assert.equal(calendarToday({...p,calendar:skipped.calendar},'2026-11-05').next.dayId,'push');
+});
+test('switching between strict and flexible affects pending dates only and retains completed history',async()=>{
+    const p=ready();p.weeks[0].status='issued';
+    Object.assign(p.calendar.entries[0],{status:'completed',workoutId:'actual'});
+    const w={revision:0,plans:[p],history:[{id:'actual'}]};
+    const req={operation:'reschedule_calendar',expectedWorkspaceRevision:0,sourcePlanId:'p',expectedPlanRevision:1,
+        targetPolicyVersion:'v1',calendar:{action:'set_mode',mode:'flexible',today:'2026-10-28'}};
+    const r=await reviewPlanOperation(w,req);assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence');
+    const current=a.workspace,q=current.plans[0];
+    assert.deepEqual(q.calendar.entries[0],p.calendar.entries[0]);
+    assert.deepEqual(q.weeks,p.weeks);
+    assert.equal(calendarToday(q,'2026-11-07').next.dayId,'lower');
+    const strict=await reviewPlanOperation(current,{...req,expectedWorkspaceRevision:1,expectedPlanRevision:2,
+        calendar:{action:'set_mode',mode:'strict',today:'2026-11-07',anchorDate:'2026-11-05',patterns:config.patterns}});
+    assert.equal(strict.status,'operation_review',JSON.stringify(strict));
+    assert.equal(strict.proposal.plan.calendar.entries[1].date,'2026-11-07');
+    assert.deepEqual(strict.proposal.plan.calendar.entries[0],p.calendar.entries[0]);
+    assert.deepEqual(strict.proposal.plan.weeks,p.weeks);
+});
+test('continuous renewal in flexible mode appends undated sessions even when an approved split changes',()=>{
+    const p=plan();p.calendar=initializeCalendar(p).calendar;
+    for(const w of p.weeks)w.status='completed';
+    for(const [i,e] of p.calendar.entries.entries())Object.assign(e,{status:'completed',
+        workoutId:'actual-'+i,date:addCalendarDays('2026-11-01',i*2)});
+    const extra=week(3,'planned','next',1);extra.sessions=[{dayId:'full',exercises:[]}];
+    const next={...p,weeks:[...p.weeks,extra]};
+    const r=extendCalendar(p,next);assert.equal(r.status,'calendar_ready');
+    assert.deepEqual(r.calendar.entries.slice(0,6),p.calendar.entries);
+    assert.equal(r.calendar.entries[6].date,null);
+    assert.equal(calendarToday({...next,calendar:r.calendar},'2026-12-01').issueEligible,true);
+});

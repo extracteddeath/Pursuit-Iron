@@ -1,3 +1,4 @@
+import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching} from './coach-assessment.mjs';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -28,10 +29,10 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
         Object.keys(strategy.weeksByPhase).length!==sequence.length||
         sequence.some(p=>!int(strategy.weeksByPhase[p],...durations[p])))
         return refuse('REVIEWED_PHASE_STRATEGY_REQUIRED');
-    const exit=plan.weeks?.at(-1);
-    if(!exit||plan.weeks.some(w=>w.status!=='completed')||!sequence.includes(exit.phase))
+    const history=plan.weeks?planWeekHistory(plan):[],exit=history.at(-1);
+    if(!exit||history.some(w=>w.status!=='completed')||!sequence.includes(exit.phase))
         return refuse('COMPLETED_PRODUCTIVE_BOUNDARY_REQUIRED');
-    const block=plan.weeks.filter(w=>w.blockId===exit.blockId);
+    const block=history.filter(w=>w.blockId===exit.blockId);
     if(block.length<strategy.weeksByPhase[exit.phase]||block.some(w=>w.phase!==exit.phase))
         return refuse('MINIMUM_PHASE_DURATION_NOT_MET');
     const assessment=assessContinuousCoaching({plan,receipts,asOf});
@@ -42,7 +43,7 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
         assessment.evidence.at(-1)?.weekId!==exit.id||
         assessment.evidence.some(e=>e.performed!==e.planned||e.comparable!==e.performed||
             e.hardMisses!==0))return refuse('PHASE_TRANSITION_EVIDENCE_REQUIRED',assessment);
-    const lastTwo=plan.weeks.slice(-2);
+    const lastTwo=history.slice(-2);
     if(!same(roster(lastTwo[0]),roster(lastTwo[1])))return refuse('PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
     const older=receipts.filter(r=>r.planId===plan.id&&r.weekId===lastTwo[0].id);
     const newer=receipts.filter(r=>r.planId===plan.id&&r.weekId===lastTwo[1].id);
@@ -63,7 +64,7 @@ export function compileCoachPhase({plan,receipts,asOf,template}={}){
     if(!template||!Array.isArray(template.phases)||template.phases.length!==1||
         !Array.isArray(template.days))return refuse('ONE_PHASE_TEMPLATE_REQUIRED');
     const phase=template.phases[0],exit=plan.weeks.at(-1);
-    if(!phase?.id||plan.weeks.some(w=>w.blockId===phase.id))return refuse('PHASE_ID_CONFLICT');
+    if(!phase?.id||planWeekHistory(plan).some(w=>w.blockId===phase.id))return refuse('PHASE_ID_CONFLICT');
     if(!same(template.days.map(d=>[d.id,d.intent??null]),exit.sessions.map(s=>[s.dayId,s.intent??null])))
         return refuse('COACH_PHASE_SPLIT_MISMATCH');
     // No template may invent or replace a strength anchor. Peak reduces

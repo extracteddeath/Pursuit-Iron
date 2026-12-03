@@ -54,7 +54,7 @@ function bySlot(w){
     for(const s of w.sessions){
         if(!key(s?.dayId)||!Array.isArray(s.exercises))return null;
         for(const e of s.exercises){
-            if(!key(e?.slotId)||result.has(e.slotId))return null;
+            if(!key(e?.slotId)||!key(e.exerciseId)||!int(e.sets,1,20)||!e.prescription||result.has(e.slotId))return null;
             result.set(e.slotId,{dayId:s.dayId,exercise:e});
         }
     }
@@ -80,6 +80,30 @@ function checkProtection(before,after){
         const next=after.sessions.find(s=>s.dayId===session.dayId);
         if(!next||!same(session.executionGroups,next.executionGroups??[]))return 'PROTECTED_GROUP_CHANGED:'+session.dayId;
     }
+    return null;
+}
+// Conservative first policy: edits cannot silently contract actual
+// straight work or direct muscle work. Recompute from executable rows,
+// not a cached volume summary. Explicit reduction review is a future path.
+function doseFor(week,catalog){
+    const slots=bySlot(week),direct=new Map();
+    if(!slots)return null;
+    let sets=0;
+    for(const {exercise} of slots.values()){
+        const ex=catalog.get(exercise.exerciseId);
+        if(!ex?.muscles)return null;
+        sets+=exercise.sets;
+        for(const [m,c] of Object.entries(ex.muscles))if(c.credit===1)
+            direct.set(m,(direct.get(m)??0)+exercise.sets);
+    }
+    return {sets,direct};
+}
+function contraction(before,after,catalog){
+    const a=doseFor(before,catalog),b=doseFor(after,catalog);
+    if(!a||!b)return {reason:'SOURCE_DOSE_NOT_RECOMPUTABLE'};
+    if(b.sets<a.sets)return {reason:'WORKING_SET_CONTRACTION',before:a.sets,after:b.sets};
+    for(const [muscle,sets] of a.direct)if((b.direct.get(muscle)??0)<sets)
+        return {reason:'DIRECT_DOSE_CONTRACTION',muscle,before:sets,after:b.direct.get(muscle)??0};
     return null;
 }
 function summarize(before,after){
@@ -127,6 +151,7 @@ export async function reviewPlanOperation(workspace,request){
                 return fail('INVALID_OR_LOCKED_SCOPE');
             scope=new Set(request.scopeWeekIds);
         }
+        const catalog=new Map(request.construction.input.catalog.map(e=>[e.id,e]));
         const proposed=[],diff=[];
         for(const [i,w] of weeks.entries()){
             const old=source?.weeks[i];
@@ -141,12 +166,14 @@ export async function reviewPlanOperation(workspace,request){
             if(old){
                 const conflict=checkProtection(old,w);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});
+                const loss=contraction(old,w,catalog);
+                if(loss)return fail('DOSE_REDUCTION_REQUIRES_REVIEW',{week:old.id,...loss});
             }
-            const next={...structuredClone(w),id:isEdit?old.id:id+':week:'+(i+1),status:'planned',
+            const next={...(isEdit?structuredClone(old):{}),...structuredClone(w),id:isEdit?old.id:id+':week:'+(i+1),status:'planned',
                 protectedSlotIds:old?protectedSlots(old):[]};
             proposed.push(next);diff.push(summarize(old,next));
         }
-        const plan={id,revision:isEdit?source.revision+1:1,policyVersion:request.targetPolicyVersion,
+        const plan={...(isEdit?structuredClone(source):{}),id,revision:isEdit?source.revision+1:1,policyVersion:request.targetPolicyVersion,
             preferences:structuredClone(preferences),weeks:proposed,
             ...(isCopy?{derivedFrom:{planId:source.id,revision:source.revision,operation:op}}:{})};
         if(isEdit&&source.policyVersion===plan.policyVersion&&
@@ -171,16 +198,19 @@ export async function applyPlanOperation(workspace,review,approval){
             await fingerprint(review.proposal)!==review.approvalFingerprint)
             return fail('EXACT_APPROVAL_REQUIRED');
         const p=review.proposal;
+        if(p.schemaVersion!==1||!operations.has(p.operation))return fail('INVALID_REVIEW_ENVELOPE');
         if(p.workspaceRevision!==workspace.revision||p.workspaceFingerprint!==await fingerprint(workspace))
             return fail('STALE_REVIEW');
         const current=workspace.plans.find(x=>x.id===p.plan.id);
         if(edits.has(p.operation)){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
+            if(current.weeks.length!==p.plan.weeks.length||!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
             const allowed=new Set(p.scopeWeekIds??[]);
             if(current.weeks.some((w,i)=>!allowed.has(w.id)&&!same(w,p.plan.weeks[i])||
                 locked.has(w.status)&&!same(w,p.plan.weeks[i])))
                 return fail('PROTECTED_WEEK_CHANGED');
+            for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i]))return fail('PROTECTED_SLOT_CHANGED');
         }else if(current)return fail('PLAN_ID_CONFLICT');
         const plans=edits.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?structuredClone(p.plan):structuredClone(x)):
             [...structuredClone(workspace.plans),structuredClone(p.plan)];

@@ -137,6 +137,11 @@ try{
                 const saves=await Promise.all([c.save(null,first),d.save(null,first)]);
                 check(saves.filter(Boolean).length===1,'shadow checkpoint race');
                 const prior=await c.read(),live=state.activeWorkout,row=live.rows[0];
+                const exposed=await c.read();
+                exposed.workspace.revision=999;exposed.checkpoint.commands.length=0;
+                const privateRead=await c.read();
+                check(privateRead.workspace.revision===state.revision&&privateRead.checkpoint.commands.length===1,
+                    'caller mutated private verified cache');
                 const event={id:'mobile-shadow-set',workoutId:live.workoutId,expectedRevision:live.revision,
                     type:'complete',at:live.lastEventAt+35000,rowId:row.id,actual:{load:row.issuedTarget.load,
                         reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:row.issuedTarget.unit}};
@@ -145,7 +150,14 @@ try{
                 check(applied.status==='training_ready',JSON.stringify(applied));state=applied.workspace;
                 commands.push({kind:'event',request:eventRequest});
                 const final=await checkpoint();
+                const bad=structuredClone(final);bad.workspaceFingerprint='0'.repeat(64);
+                let invalidRejected=false;
+                try{await c.save(prior.integrityFingerprint,bad);}catch(e){invalidRejected=e.code==='SHADOW_RECOVERY_WORKSPACE_MISMATCH';}
+                check(invalidRejected&&(await c.read()).integrityFingerprint===prior.integrityFingerprint,
+                    'invalid incremental append changed checkpoint');
+                const appendStart=performance.now();
                 check(await c.save(prior.integrityFingerprint,final),'shadow append failed');
+                const appendMs=performance.now()-appendStart;
                 check(!(await d.save(prior.integrityFingerprint,final)),'stale checkpoint accepted');
                 const after=await c.read(),saved=localStorage.getItem(LEGACY_SHADOW_CHECKPOINT_KEY);
                 check(await fingerprint(after.workspace)===final.workspaceFingerprint,'shadow workspace changed');
@@ -157,7 +169,7 @@ try{
                 try{await c.read();}catch(e){sourceRejected=e.code==='LEGACY_APP_SOURCE_STALE';}
                 localStorage.setItem('wpb:v1',raw);
                 check(sourceRejected&&localStorage.getItem(LEGACY_SHADOW_CHECKPOINT_KEY)===saved,'shadow stale source changed checkpoint');
-                recovery={contract:derived.contract,workspaceFingerprint:final.workspaceFingerprint,bytes:saved.length,commands:commands.length};
+                recovery={contract:derived.contract,workspaceFingerprint:final.workspaceFingerprint,bytes:saved.length,commands:commands.length,appendMs};
             }
             return {percentage,recovery,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
                 workingSets:plan.weeks[0].audit.workingSets,totalSets,sourceSets,percentageReferences:references.length,race:race.map(x=>x.status)};
@@ -210,7 +222,7 @@ try{
     assert.equal(reopened.journal,2);
     assert.equal(reopened.originalUnchanged,true);
     assert.equal(reopened.recoveredShadow,percentage);
-    console.log('LEGACY_MOBILE_STAGING',JSON.stringify({...initial,raw:undefined,recovery:initial.recovery?{bytes:initial.recovery.bytes,commands:initial.recovery.commands}:null,...reopened}));
+    console.log('LEGACY_MOBILE_STAGING',JSON.stringify({...initial,raw:undefined,recovery:initial.recovery?{bytes:initial.recovery.bytes,commands:initial.recovery.commands,appendMs:initial.recovery.appendMs}:null,...reopened}));
     await context.close();
     }
 }finally{

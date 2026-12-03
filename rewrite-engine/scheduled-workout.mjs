@@ -1,3 +1,4 @@
+import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
 import {validatePlanHistory} from './continuous-history.mjs';
@@ -54,15 +55,7 @@ export function startScheduledWorkout(workspace,request){
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
     let shortReview=null;
-    if(request.shortSession!==undefined){
-        const q=request.shortSession;
-        shortReview=reviewShortSession({session,protectedSlotIds:week.protectedSlotIds,
-            catalog:q.catalog,focus:plan.preferences.focus??[],maximumMinutes:q.maximumMinutes,
-            overheadSeconds:week.audit?.days?.find(d=>d.dayId===session.dayId)?.overheadSeconds??420});
-        if(shortReview.status!=='short_session_review'||q.accepted!==true||
-            JSON.stringify(q.review)!==JSON.stringify(shortReview))return fail('EXACT_SHORT_SESSION_REVIEW_REQUIRED',shortReview);
-    }
-    const exercises=[],reviews=[];
+    const exercises=[],reviews=[],timingExercises=[];
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
         if(!b||!p||!Array.isArray(p.reps)||owned(p)||p.percentageProtocol||p.progressionMethod==='wave')
@@ -83,10 +76,25 @@ export function startScheduledWorkout(workspace,request){
             return fail('TARGET_LOAD_NOT_AVAILABLE',e.slotId);
         const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',
             owner:'prescription',restSeconds:p.restSeconds}));
+        const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
+            enabled:plan.preferences.includeWarmups!==false,loadingMode:p.loadingMode??'external_load',
+            paired:(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))});
+        if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
+        const setupSeconds=warmupSetupSeconds(e,warmups.targets);
+        if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+        timingExercises.push({...e,setupSeconds});
         exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
-            progressionContext,targets,...(p.advancedTechnique?{technique:{
+            progressionContext,targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null});
+    }
+    if(request.shortSession!==undefined){
+        const q=request.shortSession;
+        shortReview=reviewShortSession({session:{...session,exercises:timingExercises},protectedSlotIds:week.protectedSlotIds,
+            catalog:q.catalog,focus:plan.preferences.focus??[],maximumMinutes:q.maximumMinutes,
+            overheadSeconds:week.audit?.days?.find(d=>d.dayId===session.dayId)?.overheadSeconds??420});
+        if(shortReview.status!=='short_session_review'||q.accepted!==true||
+            JSON.stringify(q.review)!==JSON.stringify(shortReview))return fail('EXACT_SHORT_SESSION_REVIEW_REQUIRED',shortReview);
     }
     const issued=issueWorkout({workoutId:request.workoutId,planRevision:String(plan.revision),
         planId:plan.id,weekId:week.id,dayId:session.dayId,issuedAt:request.issuedAt,
@@ -150,6 +158,7 @@ export function applyScheduledWorkoutEvent(workspace,request){
     next.finishedWorkouts=[...structuredClone(workspace.finishedWorkouts??[]),applied.state];
     next.coachingReceipts=[...structuredClone(old),...receipts.receipts];
     next.extensionReceipts=[...structuredClone(workspace.extensionReceipts??[]),...receipts.extensionReceipts];
+    next.warmupReceipts=[...structuredClone(workspace.warmupReceipts??[]),...receipts.warmupReceipts];
     return ready(next,'WORKOUT_COMPLETED',{weekCompleted:week.status==='completed',receipts:receipts.receipts});
 }
 

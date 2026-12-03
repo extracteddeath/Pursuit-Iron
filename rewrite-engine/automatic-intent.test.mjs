@@ -273,3 +273,28 @@ test('automatic distribution reserves authored and manual slots and does not man
     const novice=input();novice.athlete.experience='novice';novice.strengthExposureMode='auto';
     assert.ok(compileAutomaticIntent(novice).exposureAssignments.every(a=>a.assignments.length===0));
 });
+
+test('explicit percentage main-lift rows preserve automatic accessory construction and all authored anchors',()=>{
+    const raw=input();raw.phases=[{...raw.phases[1],weeks:4}];
+    const baseline=planAutomaticCycle(raw);
+    const percent=structuredClone(raw);percent.strengthExposureMode='auto';
+    percent.phases[0].anchors[0].percentage={scheme:'531'};
+    const result=planAutomaticCycle(percent);
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    assert.equal(baseline.status,'cycle_constructed_for_review');
+    const rows=w=>w.sessions.flatMap(s=>s.exercises);
+    for(const [i,w] of result.proposal.weeks.entries()){
+        assert.deepEqual(rows(w).map(e=>[e.slotId,e.sets]),rows(baseline.proposal.weeks[i]).map(e=>[e.slotId,e.sets]));
+        const p=rows(w).find(e=>e.slotId==='mon:barbell_bench').prescription;
+        assert.equal(p.progressionMethod,'percentage');
+        assert.equal(p.percentageProtocol.week,i+1);
+        assert.equal(p.percentageProtocol.rows.length,3);
+        assert.equal(p.strengthScheme,undefined);assert.equal(p.straightCurve,undefined);
+        assert.equal(w.audit.status,'pass');
+    }
+    percent.phases[0].anchors[0].sets=2;
+    assert.equal(compileAutomaticIntent(percent).reason,'PERCENTAGE_ANCHOR_DOSE_OR_REP_CONFLICT');
+    percent.phases[0].anchors[0].sets=3;
+    percent.progressionOverrides={'mon:barbell_bench':'double'};
+    assert.equal(compileAutomaticIntent(percent).reason,'PERCENTAGE_ANCHOR_CONFLICT');
+});

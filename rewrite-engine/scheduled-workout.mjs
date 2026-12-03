@@ -1,3 +1,4 @@
+import {findTrainingMaxBasis,validTrainingMaxRegistry} from './training-max.mjs';
 import {reviewProtocolLoads} from './percentage-prescription.mjs';
 import {reviewPeakEvent,validPeakEvent} from './peak-event.mjs';
 import {reviewSharedStrength,constrainSharedStrength} from './shared-strength.mjs';
@@ -48,7 +49,7 @@ export function startScheduledWorkout(workspace,request){
         (workspace.coachingReceipts??[]).some(r=>r.workoutId===request.workoutId))
         return fail('WORKOUT_ID_ALREADY_USED');
     const source=planFor(workspace,request.planId);
-    if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validateCalendar(source)||!validPeakEvent(source))
+    if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validateCalendar(source)||!validPeakEvent(source)||!validTrainingMaxRegistry(source))
         return fail('STALE_OR_INVALID_PLAN');
     const plan=structuredClone(source);
     if(!plan.calendar){
@@ -117,7 +118,12 @@ export function startScheduledWorkout(workspace,request){
                 temporaryRequest?.slotIds.includes(e.slotId)||
                 (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
                 return fail('PERCENTAGE_ISSUANCE_CONFLICT',e.slotId);
-            const reviewed=reviewProtocolLoads({protocol,basis:b.percentageBasis,identity,planId:plan.id,
+            const registered=findTrainingMaxBasis(plan,protocol.blockId,identity);
+            if(plan.trainingMaxBases!==undefined&&(!registered||
+                (b.percentageBasis!==undefined&&JSON.stringify(b.percentageBasis)!==JSON.stringify(registered))))
+                return fail('REGISTERED_TRAINING_MAX_REQUIRED',e.slotId);
+            const basis=registered??b.percentageBasis;
+            const reviewed=reviewProtocolLoads({protocol,basis,identity,planId:plan.id,
                 inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt});
             if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
                 return fail('PERCENTAGE_LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
@@ -130,10 +136,10 @@ export function startScheduledWorkout(workspace,request){
             if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
             timingExercises.push({...e,setupSeconds});
             exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
-                percentageProtocol:structuredClone(protocol),percentageBasis:structuredClone(b.percentageBasis),
+                percentageProtocol:structuredClone(protocol),percentageBasis:structuredClone(basis),
                 percentageInventory:structuredClone(b.inventory),targets:[...warmups.targets,...targets]});
             reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId,
-                percentageBasis:structuredClone(b.percentageBasis)});
+                percentageBasis:structuredClone(basis)});
             continue;
         }
         const progressionContext=loadContext(week,e);

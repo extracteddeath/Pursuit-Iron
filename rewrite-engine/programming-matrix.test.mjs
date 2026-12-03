@@ -163,9 +163,15 @@ for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minu
             assert.equal(row.dayId,previous.dayId,'retained slot changed day');
         }
         const actual=weeks[i+1].rosterChanges;
-        assert.deepEqual([...actual.retained].sort(),retained.map(e=>e.slotId).sort());
-        assert.deepEqual([...actual.added].sort(),added.map(e=>e.slotId).sort());
-        assert.deepEqual([...actual.removed].sort(),removed.map(e=>e.slotId).sort());
+        // The existing constructor resets its soft roster preference at
+        // block boundaries. Measure actual cross-block turnover independently
+        // without interpreting the absence of block-local metadata as zero.
+        if(weeks[i].blockId===weeks[i+1].blockId){
+            assert.ok(actual,'missing within-block roster evidence');
+            assert.deepEqual([...actual.retained].sort(),retained.map(e=>e.slotId).sort());
+            assert.deepEqual([...actual.added].sort(),added.map(e=>e.slotId).sort());
+            assert.deepEqual([...actual.removed].sort(),removed.map(e=>e.slotId).sort());
+        }else assert.equal(actual,null,'unexpected change to block-entry metadata');
         return {week:i+2,samePhase:weeks[i].blockId===weeks[i+1].blockId,oldSlots:prior.length,nextSlots:rows.length,
             retained:retained.length,added:added.length,removed:removed.length,
             newExerciseIds:[...nextExercises].filter(e=>!oldExercises.has(e)).sort(),

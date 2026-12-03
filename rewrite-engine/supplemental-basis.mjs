@@ -1,6 +1,7 @@
+import {reviewSharedBasisRecovery} from './shared-basis-recovery.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {validPercentagePrescription} from './percentage-prescription.mjs';
-import {restoreWorkout} from './session-runtime.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPercentageLoading,estimateStrengthNumerator} from './strength-loading.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
@@ -51,6 +52,7 @@ export function reviewSupplementalGroup({workspace,plan,request}){
     const previous=planWeekHistory(plan).filter(w=>w.absoluteWeek<target[0][0].week.absoluteWeek);
     const predecessor=[...new Set(previous.map(w=>w.blockId))].reverse()
         .find(id=>supplementalSlots(plan,id,ids[0].exerciseId).length);
+    const recovering=request.action==='recover';
     let load,evidence;
     if(request.action==='initialize'){
         if(predecessor)return fail('SUPPLEMENTAL_PREDECESSOR_REVIEW_REQUIRED');
@@ -92,12 +94,25 @@ export function reviewSupplementalGroup({workspace,plan,request}){
                     const t=original.targets[j],a=z.actual;
                     return z.position!==j+1||z.status!=='performed'||z.target.owner!=='prescription'||
                         !['load','reps','rir','unit','permille','amrap'].every(k=>z.issuedTarget[k]===t[k])||
-                        a.load!==t.load||a.unit!==t.unit||!int(a.reps,t.reps,100)||!int(a.rir,0,10)||
+                        a.load!==t.load||a.unit!==t.unit||!int(a.reps,recovering?1:t.reps,100)||!int(a.rir,0,10)||
                         a.pain||a.interrupted||a.nonComparable||a.techniqueBreakdown;
                 }))return fail('SUPPLEMENTAL_COMPLETE_COMPARABLE_WORK_REQUIRED',x.week.id);
+                if(recovering){
+                    const receiptId=JSON.stringify([snap.workoutId,ids[tier].slotId]);
+                    const receipt=workoutReceipts(r.state).receipts?.find(a=>a.receiptId===receiptId);
+                    const stored=(workspace.coachingReceipts??[]).filter(a=>a.receiptId===receiptId);
+                    if(!receipt||stored.length!==1||!eq(receipt,stored[0]))return fail('SHARED_RECOVERY_EXACT_RECEIPT_REQUIRED');
+                }
                 completed.push({tier,workoutId:snap.workoutId,work,protocol:x.protocol,basis});
             }
         }
+        if(recovering){
+            const reviewed=reviewSharedBasisRecovery({completed,targetProtocols:target.flat().map(x=>x.protocol),
+                inventory:request.inventory,load:request.load});
+            if(reviewed.status!=='shared_recovery_review')return fail('SHARED_RECOVERY_UNRESOLVED',reviewed);
+            load=loadHundredths(reviewed.nextLoad);
+            evidence={...reviewed,predecessorBlockId:predecessor,workoutIds:completed.map(c=>c.workoutId)};
+        }else{
         const step=loadHundredths(request.increment);
         if(!step||step>(request.unit==='lb'?1000:500)||step*100>base*5)return fail('SUPPLEMENTAL_BOUNDED_INCREMENT_REQUIRED');
         const productive=completed.filter(c=>!c.protocol.deload);
@@ -119,6 +134,7 @@ export function reviewSupplementalGroup({workspace,plan,request}){
         evidence={reason:load>base?'SUPPLEMENTAL_EARNED_SHARED_INCREMENT':'SUPPLEMENTAL_HOLD_EFFORT_CAPACITY_OR_STOCK',
             predecessorBlockId:predecessor,previousLoad:base/100,supportedTrainingMax:cap/100,
             completed:completed.map(c=>({tier:c.protocol.tier,week:c.protocol.week,workoutId:c.workoutId,sets:c.work.length}))};
+    }
     }
     const bases=ids.map(identity=>({approved:true,planId:plan.id,blockId:request.blockId,kind:'training_max',
         identity:structuredClone(identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit,

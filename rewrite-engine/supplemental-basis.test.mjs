@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compilePercentagePrescription} from './percentage-prescription.mjs';
+import {validTrainingMaxRegistry,reviewTrainingMax} from './training-max.mjs';
+import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {initializeCalendar,calendarToday} from './training-calendar.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+const tiers=['t1','t2'],days=['main','supplemental'];
+const ids=days.map(day=>({exerciseId:'barbell_bench',slotId:day+':bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'}));
+const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
+function setup(){
+    const plan={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},trainingMaxBases:[],
+        weeks:Array.from({length:8},(_,i)=>{
+            const blockId=i<4?'b1':'b2',week=i%4+1;
+            return {id:'p:week:'+(i+1),absoluteWeek:i+1,weekInBlock:week,blockId,phase:'strength_accumulation',
+                status:'planned',protectedSlotIds:[],sessions:days.map((day,j)=>{
+                    const p=compilePercentagePrescription({scheme:'531beg',tier:tiers[j],blockId,week,weeks:4,phase:'strength_accumulation'});
+                    return {dayId:day,exercises:[{slotId:ids[j].slotId,exerciseId:ids[j].exerciseId,sets:p.rows.length,
+                        activeSeconds:35,setupSeconds:405,prescription:{role:j===0?'primary_strength':'secondary_strength',
+                        reps:[5,5],rir:3,restSeconds:240,loadingMode:'external_load',progressionMethod:'percentage',
+                        progressionSelection:{source:'manual',reason:'AUTHORED_PERCENTAGE_PROTOCOL'},percentageProtocol:p}}]};
+                })};
+        })};
+    plan.calendar=initializeCalendar(plan).calendar;return {revision:0,plans:[plan]};
+}
+const dates=['2026-12-01','2026-12-03','2026-12-08','2026-12-10','2026-12-15','2026-12-17','2026-12-22','2026-12-24','2026-12-29','2026-12-31'];
+function op(w,i,extra={}){
+    return {operation:'configure_training_max',sourcePlanId:'p',targetPolicyVersion:'v1',
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
+        trainingMax:{groupKind:'531beg-fsl-v1',groupIdentities:ids,blockId:'b'+i,revision:'basis'+i,unit:'lb',
+            asOf:Date.parse(dates[i===1?0:8]+'T12:00Z'),
+            ...(i===1?{action:'initialize',load:250}:{action:'advance',predecessorBlockId:'b1',inventory,increment:5}),...extra}};
+}
+async function bind(w,i){
+    const r=await reviewPlanOperation(w,op(w,i));assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));return a.workspace;
+}
+function issue(w,i,extra={}){
+    const p=w.plans[0],today=dates[i],identity=ids[i%2];
+    return startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+        planId:p.id,sessionId:calendarToday(p,today).next.id,workoutId:'fsl-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+        equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory,...extra}]});
+}
+function finish(w,i,mode){
+    function apply(type,extra={}){
+        const s=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:dates[i],
+            event:{id:'e'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+    }
+    for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,unit:'lb',
+        reps:row.target.reps+(i<6&&(mode==='strong'||mode==='fatigue'||mode==='miss')?i%2===0?4:2:0)
+            -(mode==='miss'&&i===5?3:0),
+        rir:mode==='fatigue'&&i===5?0:row.target.rir}});
+    apply('finish');return w;
+}
+async function run(mode){
+    let w=await bind(setup(),1);
+    for(let i=0;i<8;i++){
+        const s=issue(w,i);assert.equal(s.status,'training_ready',JSON.stringify(s));w=finish(s.workspace,i,mode);
+    }
+    return w;
+}
+test('linked beginner main and FSL basis requires atomic approval and refuses independent advancement',async()=>{
+    const w=setup(),req=op(w,1).trainingMax;
+    const single={...req,identity:ids[0]};delete single.groupIdentities;
+    assert.equal(reviewTrainingMax({workspace:w,plan:w.plans[0],request:single}).reason,'SUPPLEMENTAL_SHARED_BASIS_REQUIRED');
+    assert.equal(issue(w,0).reason,'SUPPLEMENTAL_SHARED_BASIS_REQUIRED');
+    const a=await bind(w,1),bases=a.plans[0].trainingMaxBases;
+    assert.equal(bases.length,2);assert.ok(bases.every(b=>b.load===250&&b.sharedGroup==='531beg-fsl-v1'));
+    assert.equal(issue(a,0,{percentageBasis:{...bases[0],load:255}}).reason,'REGISTERED_TRAINING_MAX_REQUIRED');
+    const corrupt=structuredClone(a.plans[0]);corrupt.trainingMaxBases[1].load=255;
+    assert.equal(validTrainingMaxRegistry(corrupt),false);
+    corrupt.trainingMaxBases.pop();assert.equal(validTrainingMaxRegistry(corrupt),false);
+});
+test('complete linked beginner cycle earns one shared increment only when main and supplemental work support it',async()=>{
+    const strong=await run('strong'),normal=await run('normal'),fatigue=await run('fatigue'),failed=await run('miss');
+    const advanced=await bind(strong,2),held=await bind(normal,2),tired=await bind(fatigue,2);
+    assert.deepEqual(advanced.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[255,255]);
+    assert.deepEqual(held.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[250,250]);
+    assert.deepEqual(tired.plans[0].trainingMaxBases.slice(2).map(b=>b.load),[250,250]);
+    assert.equal((await reviewPlanOperation(failed,op(failed,2))).detail.reason,'SUPPLEMENTAL_COMPLETE_COMPARABLE_WORK_REQUIRED');
+    const partial={...strong,finishedWorkouts:strong.finishedWorkouts.filter(w=>w.workoutId!=='fsl-3')};
+    assert.equal((await reviewPlanOperation(partial,op(partial,2))).detail.reason,'SUPPLEMENTAL_EXACT_REPLAY_REQUIRED');
+    assert.deepEqual(advanced.plans[0].weeks,strong.plans[0].weeks);
+    assert.deepEqual(advanced.coachingReceipts,strong.coachingReceipts);
+    const first=issue(advanced,8);assert.equal(first.status,'training_ready',JSON.stringify(first));
+    const second=issue(finish(first.workspace,8,'normal'),9);assert.equal(second.status,'training_ready',JSON.stringify(second));
+    const main=first.workspace.activeWorkout.rows.map(r=>r.target.load),fsl=second.workspace.activeWorkout.rows.map(r=>r.target.load);
+    assert.deepEqual(main,[165,190,215]);assert.deepEqual(fsl,[165,165,165,165,165]);
+    console.log('LINKED_FSL_JOURNEY',JSON.stringify({previous:250,earned:255,held:250,main,fsl}));
+});

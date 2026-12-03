@@ -127,3 +127,45 @@ test('independent audit rejects empty scheduled days even when every weekly musc
     assert.equal(blocked.proposal,null);
     assert.deepEqual(blocked.evidence.unmetDays,[{dayId:'b',actual:0,minimum:1}]);
 });
+
+ 
+// Long-cycle replay uses the same production catalog and automatic request
+// path as the smaller matrix, rather than extrapolating a three-week sample.
+// Daily movement and clock evidence is observational until a reviewed
+// split-specific quality policy defines acceptable distribution.
+for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minute cap',()=>{
+    const raw=input({...profiles[4],minutes});
+    raw.phases.forEach((p,i)=>{p.weeks=[10,5,3][i];});
+    const started=performance.now(),r=planAutomaticCycle(raw),elapsedMs=performance.now()-started;
+    const weeks=r.proposal?.weeks??[];
+    console.log('LONG_FOCUSED_MATRIX',JSON.stringify({minutes,status:r.status,reason:r.reason,
+        detail:r.status==='cycle_constructed_for_review'?undefined:r.detail,elapsedMs:Math.round(elapsedMs),
+        weeks:weeks.map(w=>({phase:w.phase,sets:w.audit.workingSets,
+            focus:Object.fromEntries(['chest','triceps','biceps','traps','forearms'].map(m=>[m,count(w,m)])),
+            days:w.sessions.map(s=>({id:s.dayId,sets:s.exercises.reduce((n,e)=>n+e.sets,0),
+                seconds:w.audit.days.find(d=>d.dayId===s.dayId).seconds,
+                movements:[...new Set(s.exercises.map(e=>catalog.get(e.exerciseId).movementFamily))].sort()}))}))}));
+    assert.equal(r.status,'cycle_constructed_for_review',JSON.stringify(r.detail));
+    assert.equal(weeks.length,18);
+    assert.deepEqual(weeks.map(w=>w.phase),raw.phases.flatMap(p=>Array(p.weeks).fill(p.phase)));
+    for(const w of weeks){
+        assert.equal(w.audit.status,'pass');
+        assert.equal(w.prescriptionStatus,'prescribed_for_review');
+        assert.deepEqual(w.sessions.map(s=>s.dayId),raw.days.map(d=>d.id));
+        for(const s of w.sessions){
+            assert.ok(s.exercises.length>=2,s.dayId);
+            assert.ok(s.exercises.every(e=>e.sets>=2&&catalogExerciseEligible(catalog.get(e.exerciseId),
+                new Set(raw.equipment),false,new Set(raw.excludedExerciseIds))));
+        }
+        assert.equal(w.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0),w.audit.workingSets);
+        assert.ok(w.audit.days.every(d=>d.seconds<=minutes*60&&d.barbellVisits<=2&&d.visits<=12));
+        assert.ok(w.audit.ledgers.every(t=>t.actual>=t.min&&t.actual<=t.max));
+        for(const a of raw.phases.find(p=>p.id===w.blockId).anchors)
+            assert.ok(w.sessions.find(s=>s.dayId===a.dayId).exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role.endsWith('_strength')));
+    }
+    assert.ok(weeks[10].audit.workingSets>=Math.ceil(weeks[9].audit.workingSets*.65));
+    for(const muscle of ['chest','triceps','biceps','traps','forearms'])
+        assert.ok(count(weeks[10],muscle)>=Math.ceil(count(weeks[9],muscle)*.7),muscle);
+    assert.ok(weeks[17].audit.workingSets<weeks[15].audit.workingSets,'peak must taper');
+    assert.deepEqual(planAutomaticCycle(raw).proposal.weeks,weeks);
+});

@@ -45,13 +45,14 @@ export async function reviewContinuousRenewal(workspace,request){
         else return hold('PHASE_REVIEW_REQUIRED',phaseSelection);
     }
     if(!action)return hold('ATHLETE_OR_EVIDENCE_REVIEW_REQUIRED',assessment);
+    const automaticRecovery=action==='review_recovery_week'&&request.recoveryConstraints!==undefined;
     const template=request.templates?.[action];
-    if(!template)return hold('RENEWAL_TEMPLATE_REQUIRED',{action,assessment});
+    if(!template&&!automaticRecovery)return hold('RENEWAL_TEMPLATE_REQUIRED',{action,assessment});
     if(!actions.includes(action))return hold('INVALID_RENEWAL_ACTION');
     const review=await reviewPlanOperation(workspace,{operation:'advance_continuous',
         expectedWorkspaceRevision:workspace.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
         targetPolicyVersion:request.targetPolicyVersion,predecessorWeekId:exit.id,
-        coachAction:action,asOf:request.asOf,construction:template});
+        coachAction:action,asOf:request.asOf,...(automaticRecovery?{recoveryConstraints:request.recoveryConstraints}:{construction:template})});
     if(review.status!=='operation_review')return hold('RENEWAL_CONSTRUCTION_UNRESOLVED',{action,review,assessment});
     return {status:'renewal_review_ready',action,assessment,review,mayAutoApply:false};
 }

@@ -1,3 +1,4 @@
+import {prepareRetainedWeek} from './constructive-retention.mjs';
 import {constructWeek} from './construct-week.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
@@ -46,7 +47,7 @@ export function constructCycle(input){
     for(const block of input.blocks){
         let dayOrder=null,previousVisits=completed.length===0?initialVisits:null;
         for(let index=0;index<block.weeks.length;index++){
-            const policy=block.weeks[index];
+            let policy=block.weeks[index];
             const where={blockId:block.id,weekInBlock:index+1,absoluteWeek:completed.length+1};
             if(!policy||!Array.isArray(policy.days)||
                 !integer(policy.minimumWorkingSets,0,3600)||
@@ -68,6 +69,19 @@ export function constructCycle(input){
             const restoringFromRecovery=previousPhase==='recovery'&&block.phase!=='recovery';
             if(restoringFromRecovery&&productiveBaseline){
                 predecessor=productiveBaseline.sets;previousLedger=productiveBaseline.ledger;
+            }
+            const source=input.retentionWeeks?.[where.absoluteWeek-1];
+            if(source){
+                if(source.blockId!==block.id||source.phase!==block.phase||
+                    source.weekInBlock!==where.weekInBlock||
+                    JSON.stringify(source.sessions.map(s=>[s.dayId,s.intent??null]))!==thisOrder)
+                    return fail('RETENTION_SOURCE_TOPOLOGY_MISMATCH',where,completed);
+                const retained=prepareRetainedWeek({...policy,equipment:input.equipment,
+                    excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight},
+                    source,input.catalog);
+                if(retained.status!=='retention_ready')
+                    return fail('RETENTION_CONSTRAINT_REFUSED',{...where,retained},completed);
+                policy=retained.policy;
             }
             const requirements=policy.minimumPreviousDoseRatios??[];
             if(!Array.isArray(requirements)||requirements.some(v=>!v||typeof v.id!=='string'||!ratio(v.permille))||
@@ -136,6 +150,22 @@ export function constructCycle(input){
                 result.proposal.rows,input.catalog);
             if(realized.status==='unresolved')
                 return fail('PRESCRIPTION_REALIZATION_REFUSED',{...where,realized},completed);
+            if(policy.retainedRows){
+                const retained=new Map(policy.retainedRows.map(r=>[r.exercise.slotId,r]));
+                for(const session of realized.sessions)for(const [i,e] of session.exercises.entries()){
+                    const old=retained.get(e.slotId);
+                    if(!old)continue;
+                    const a=old.exercise;
+                    if(old.dayId!==session.dayId||a.exerciseId!==e.exerciseId||a.sets!==e.sets||
+                        a.activeSeconds!==e.activeSeconds||a.setupSeconds!==e.setupSeconds||
+                        a.prescription.restSeconds!==e.prescription.restSeconds||
+                        a.prescription.role!==e.prescription.role||
+                        JSON.stringify(a.prescription.advancedTechnique??null)!==JSON.stringify(e.prescription.advancedTechnique??null))
+                        return fail('RETAINED_REALIZATION_MISMATCH',{...where,slotId:e.slotId},completed);
+                    session.exercises[i]=structuredClone(a);retained.delete(e.slotId);
+                }
+                if(retained.size)return fail('RETAINED_REALIZATION_MISSING',where,completed);
+            }
             const selected=new Map(result.proposal.rows.map(row=>[row.optionId,currentOptions.get(row.optionId)]));
             const rosterChanges=previousVisits===null?null:{
                 retained:[...selected.values()].filter(identityMatches).map(o=>o.id),

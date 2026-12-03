@@ -1,3 +1,7 @@
+import {restoreWorkout} from './session-runtime.mjs';
+import {estimateStrengthNumerator} from './strength-loading.mjs';
+import {loadHundredths,loadAtOrBelow,resolveLoadInventory} from './load-inventory.mjs';
+import {nonComparable} from './load-transition.mjs';
 import {dayNumber,scheduleMode,validateCalendar} from './training-calendar.mjs';
 import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
 import {validStrengthCurve} from './strength-intensity-curve.mjs';
@@ -93,4 +97,64 @@ export function reviewPeakEvent({plan,today,forecast=[]}={}){
         remainingPeakSessions:entries.filter(e=>e.status==='planned'||e.status==='issued').length,
         forecast:structuredClone(forecast),lifts,conflicts,state,mayAutoApply:false,
         testAutomaticallyAuthorized:false};
+}
+
+// An optional submaximal test preview, never an issued workout or a
+// predicted maximum. Competition attempts need a separate authority.
+export function reviewEventStrengthTest({plan,today,asOf,finishedWorkouts,identity,inventory}={}){
+    const schedule=reviewPeakEvent({plan,today});
+    if(schedule.status!=='peak_event_review'||schedule.state!=='planned_peak_completed'||
+        schedule.event.kind!=='strength_test'||today!==schedule.event.date)
+        return fail('COMPLETED_ALIGNED_TEST_EVENT_REQUIRED');
+    if(!int(asOf,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(finishedWorkouts)||finishedWorkouts.length>20000||
+        !['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(identity?.[k])))
+        return fail('INVALID_EVENT_TEST_CONTEXT');
+    const stock=resolveLoadInventory(inventory);
+    if(stock.status!=='inventory_ready')return fail(stock.reason);
+    const lift=schedule.lifts.find(l=>l.exerciseId===identity.exerciseId);
+    if(!lift||lift.productive?.slotId!==identity.slotId||lift.taper?.slotId!==identity.slotId)
+        return fail('EXACT_TEST_LIFT_REQUIRED');
+    if(finishedWorkouts.some(w=>!key(w?.workoutId)||!int(w.finishedAt,1,asOf))||
+        new Set(finishedWorkouts.map(w=>w.workoutId)).size!==finishedWorkouts.length)
+        return fail('AMBIGUOUS_EVENT_TEST_HISTORY');
+    const snapshots=new Map(finishedWorkouts.map(w=>[w.workoutId,w]));
+    const observed=[];
+    for(const entry of [lift.productive,lift.taper]){
+        const scheduled=plan.calendar.entries.find(e=>e.id===entry.sessionId);
+        const snap=snapshots.get(scheduled?.workoutId);
+        const replay=restoreWorkout(snap);
+        if(replay.status!=='session_ready'||replay.state.status!=='finished'||
+            replay.state.finishedAt!==snap.finishedAt||replay.state.issuance.planId!==plan.id||
+            replay.state.issuance.weekId!==scheduled.weekId||replay.state.issuance.dayId!==scheduled.dayId||
+            replay.state.issuance.shortSession||replay.state.issuance.temporarySession)
+            return fail('EXACT_PEAK_WORKOUT_REPLAY_REQUIRED',entry.sessionId);
+        const work=replay.state.rows.filter(r=>r.kind==='working'&&r.identity.slotId===identity.slotId);
+        const planned=planWeekHistory(plan).find(w=>w.id===scheduled.weekId)?.sessions
+            .find(s=>s.dayId===scheduled.dayId)?.exercises.find(e=>e.slotId===identity.slotId);
+        if(!planned||work.length!==planned.sets||!work.length||work.some(r=>r.status!=='performed'||
+            !Object.keys(identity).every(k=>r.identity[k]===identity[k])||r.actual.unit!==stock.unit||
+            r.target.owner!=='prescription'||nonComparable(r.actual)||r.actual.load!==r.issuedTarget.load||
+            r.actual.reps<r.issuedTarget.reps||r.actual.rir===null||r.actual.rir<r.issuedTarget.rir))
+            return fail('SUCCESSFUL_COMPARABLE_PEAK_WORK_REQUIRED',entry.sessionId);
+        const top=work.find(r=>r.position===1).actual,estimate=estimateStrengthNumerator(top);
+        // Taper may deliberately use high reserve; do not extrapolate it.
+        if(entry===lift.productive&&estimate===null)return fail('RELIABLE_PEAK_EFFORT_REQUIRED');
+        observed.push({workoutId:snap.workoutId,finishedAt:snap.finishedAt,load:top.load,
+            reps:top.reps,rir:top.rir,estimate});
+    }
+    const [productive,taper]=observed;
+    if(productive.finishedAt>=taper.finishedAt||asOf-taper.finishedAt<plan.peakEvent.minimumRestDays*86400000)
+        return fail('EVENT_TEST_REST_WINDOW_INCOMPLETE');
+    if(finishedWorkouts.some(w=>w.finishedAt>asOf-plan.peakEvent.minimumRestDays*86400000))
+        return fail('RECENT_TRAINING_REQUIRES_TEST_REVIEW');
+    const ceiling=Math.min(loadHundredths(productive.load),Math.floor(productive.estimate/33));
+    const load=loadAtOrBelow(stock.loads,ceiling);
+    if(load===null||load<=0||load*100<loadHundredths(productive.load)*90)
+        return fail('TEST_LOAD_STOCK_REVIEW_REQUIRED');
+    return {status:'event_strength_test_review',policyVersion:'event-test-v1',planId:plan.id,
+        planRevision:plan.revision,event:structuredClone(plan.peakEvent),asOf,identity:structuredClone(identity),
+        referenceWorkouts:observed,priorEstimated1RM:productive.estimate/3000,
+        target:{load:load/100,unit:stock.unit,reps:1,rir:2},
+        mayAutoApply:false,testAutomaticallyAuthorized:false,
+        reason:'OPTIONAL_SUBMAXIMAL_SINGLE_REVIEW'};
 }

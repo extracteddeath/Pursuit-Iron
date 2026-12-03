@@ -1,3 +1,4 @@
+import {compileStrengthCurve,validStrengthCurve} from './strength-intensity-curve.mjs';
 import {availableIncrease,availableDecrease,nonComparable} from './load-transition.mjs';
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow} from './load-inventory.mjs';
 import {estimateStrengthNumerator} from './strength-loading.mjs';
@@ -10,9 +11,14 @@ const validBand=b=>Array.isArray(b)&&b.length===2&&int(b[0],1,8)&&int(b[1],b[0],
 // Optional experienced primary-lift scheme, same number of straight sets.
 // The first set has a different job from subsequent volume work. No
 // accessory contraction, no extra sets and no implicit max testing.
-export function compileTopBackoff({phase,role,sets,rir,experience}={}){
+export function compileTopBackoff({phase,role,sets,rir,experience,week,weeks,blockId}={}){
     if(!phases.has(phase)||role!=='primary_strength'||!['intermediate','advanced'].includes(experience)||
         !int(sets,2,6)||!int(rir,1,4))return null;
+    const curve=compileStrengthCurve({phase,week,weeks,blockId});
+    if(curve)return {policyVersion:'top-backoff-v2',kind:'top_backoff',phase,sets,curve,
+        rows:Array.from({length:sets},(_,i)=>({position:i+1,kind:i===0?'top':'backoff',
+            reps:i===0?[curve.topReps,curve.topReps]:[curve.backoffReps,curve.backoffReps],
+            rir:i===0?curve.topRir:curve.backoffRir,loadPermille:i===0?1000:900}))};
     const top=phase==='peak'?[1,2]:phase==='intensification'?[2,4]:[3,5];
     const backoff=phase==='peak'?[2,4]:phase==='intensification'?[3,5]:[4,6];
     return {policyVersion:'top-backoff-v1',kind:'top_backoff',phase,sets,
@@ -21,10 +27,13 @@ export function compileTopBackoff({phase,role,sets,rir,experience}={}){
             loadPermille:i===0?1000:900}))};
 }
 export function validStrengthScheme(s){
-    return !!s&&s.policyVersion==='top-backoff-v1'&&s.kind==='top_backoff'&&phases.has(s.phase)&&
+    return !!s&&['top-backoff-v1','top-backoff-v2'].includes(s.policyVersion)&&
+        (s.policyVersion==='top-backoff-v1'?s.curve===undefined:validStrengthCurve(s.curve,s.phase))&&s.kind==='top_backoff'&&phases.has(s.phase)&&
         int(s.sets,2,6)&&Array.isArray(s.rows)&&s.rows.length===s.sets&&s.rows.every((r,i)=>
             r.position===i+1&&r.kind===(i===0?'top':'backoff')&&validBand(r.reps)&&int(r.rir,1,5)&&
-            r.loadPermille===(i===0?1000:900));
+            r.loadPermille===(i===0?1000:900)&&(!s.curve||
+                (r.reps[0]===r.reps[1]&&r.reps[0]===(i===0?s.curve.topReps:s.curve.backoffReps)&&
+                    r.rir===(i===0?s.curve.topRir:s.curve.backoffRir))));
 }
 const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
 const sameIdentity=(a,b)=>fields.every(k=>typeof a?.[k]==='string'&&a[k]===b?.[k]);
@@ -84,7 +93,13 @@ function autoTopBackoff(scheme,stock,latest){
     const proposed=(top)=>scheme.rows.map((r,i)=>i===0?top:loadAtOrBelow(stock.loads,Math.floor(top*r.loadPermille/1000)));
     const supported=(ns)=>ns.every((n,i)=>n>0&&n*100<=loads[i]*110&&
         n*(30+scheme.rows[i].reps[0]+scheme.rows[i].rir)<=estimateStrengthNumerator(observed[i]));
-    const same=JSON.stringify(scheme)===JSON.stringify(prior);
+    // Ignore week metadata for genuinely identical productive targets.
+    // A taper, changed rep target, or a new curve must use boundary review.
+    const same=JSON.stringify(scheme.rows)===JSON.stringify(prior.rows);
+    if(scheme.curve&&(!prior.curve||scheme.curve.blockId!==prior.curve.blockId||
+        scheme.curve.weeks!==prior.curve.weeks||scheme.curve.week!==prior.curve.week+1||
+        scheme.curve.stage==='taper'||!same))
+        return fail('CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');
     const allReady=observed.every((r,i)=>r.reps>=scheme.rows[i].reps[0]&&r.rir>=scheme.rows[i].rir);
     const topEarned=observed[0].reps>=scheme.rows[0].reps[1];
     const misses=observed.map((r,i)=>r.reps<scheme.rows[i].reps[0]&&r.rir<=scheme.rows[i].rir);

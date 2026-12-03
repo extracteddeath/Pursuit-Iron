@@ -55,6 +55,30 @@ export function issueWorkout(input){
     }
     const pairing=compileRuntimeGroups(input,rows);
     if(pairing.status!=='groups_ready')return refuse(pairing.reason);
+    if(input.shortSession!==undefined){
+        const q=input.shortSession;
+        if(q?.status!=='short_session_review'||q.policyVersion!=='short-session-v1'||
+            !Array.isArray(q.selections)||q.selections.length!==slots.size||
+            new Set(q.selections.map(v=>v.slotId)).size!==slots.size)return refuse('INVALID_SHORT_SESSION_SELECTION');
+        let omitted=0,retained=0;
+        for(const choice of q.selections){
+            const work=rows.filter(r=>r.identity.slotId===choice.slotId&&r.kind==='working');
+            const ex=input.exercises.find(e=>e.identity.slotId===choice.slotId);
+            if(!ex||choice.plannedSets!==work.length||!int(choice.selectedSets,0,work.length)||
+                (choice.selectedSets!==0&&choice.selectedSets<Math.min(2,work.length))||
+                (choice.selectedSets!==work.length&&(choice.reason==='protected'||ex.role?.endsWith('_strength')||
+                    ex.technique||pairing.groups.some(g=>g.optionIds.includes(choice.slotId))||
+                    work.some(r=>r.issuedTarget.owner==='manual'))))return refuse('INVALID_SHORT_SESSION_SELECTION');
+            for(const row of rows.filter(r=>r.identity.slotId===choice.slotId)){
+                if((row.kind==='working'&&row.position>choice.selectedSets)||
+                    (row.kind==='warmup'&&choice.selectedSets===0)){
+                    row.status='skipped';row.completedAt=input.issuedAt;row.omissionReason='TIME_LIMIT';
+                }
+            }
+            omitted+=work.length-choice.selectedSets;retained+=choice.selectedSets;
+        }
+        if(!retained||q.omittedSets!==omitted)return refuse('INVALID_SHORT_SESSION_SELECTION');
+    }
     return ok({schemaVersion:1,workoutId:input.workoutId,planRevision:input.planRevision,
         issuedAt:input.issuedAt,lastEventAt:input.issuedAt,revision:0,status:'active',
         issuance:structuredClone(input),
@@ -118,6 +142,7 @@ export function reduceWorkout(state,event){
             break;
         case 'undo':
             if(!row||row.status==='pending')return refuse('INVALID_UNDO');
+            if(row.omissionReason==='TIME_LIMIT')return refuse('SHORT_SESSION_OMISSION_REQUIRES_REVIEW');
             if(!groupAllowsUndo(next,row))return refuse('EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');
             if(row.kind==='extension')return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             if(next.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'))return refuse('RESOLVED_EXTENSION_PROTECTS_BASE');
@@ -196,11 +221,14 @@ export function workoutReceipts(state){
                 dayId:state.issuance.dayId}:{}),
             ...(context?{progressionContext:structuredClone(context)}:{}),
             verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
+            ...(state.issuance.shortSession?{shortened:true}:{}),
             sets:group.map(r=>r.status==='performed'?{position:r.position,status:'performed',
                 load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir,
                 ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
-                ...(r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped'})});
+                ...(r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
+                    ...(r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
+                        issuedReps:r.issuedTarget.reps}:{})})});
     }
     const extensionReceipts=state.rows.filter(r=>r.kind==='extension').map(r=>({
         workoutId:state.workoutId,slotId:r.identity.slotId,identity:structuredClone(r.identity),

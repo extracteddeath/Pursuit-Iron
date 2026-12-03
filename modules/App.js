@@ -8371,20 +8371,20 @@ function IconPickerSheet({ open, current, currentColor, onPick, onPickColor, onC
         return null;
     const Preview = ICON_CHOICES[current] || Dumbbell;
     const color = ICON_COLORS[currentColor] || C.accent;
-    return (_jsx("div", { onClick: onClose, className: "wpb-backdrop wpb-b961-overlay-05", children: _jsxs("div", { onClick: e => e.stopPropagation(), style: { width: "100%", background: C.bg, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, maxHeight: "84vh", overflowY: "auto" }, children: [_jsxs("div", { className: "wpb-s956-display-flex wpb-s956-alignitems-center wpb-s956-justifycontent-space-between wpb-layout-bottom16", children: [_jsx("div", { className: "wpb-s956-fontsize-18 wpb-s956-fontweight-700", children: title }), _jsx(UiIconAction, { onClick: onClose, "aria-label": "Close", className: "wpb-sheet-close", children: _jsx(X, { size: 18 }) })] }), _jsx("div", { className: "wpb-s956-display-flex wpb-s956-justifycontent-center wpb-layout-bottom16", children: _jsx("div", { style: { width: 66, height: 66, borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "center", background: `${color}1f`, border: `1.5px solid ${color}66` }, children: _jsx(Preview, { size: 30, color: color }) }) }), onPickColor && (_jsxs(_Fragment, { children: [_jsx("div", { className: "wpb-ey8", children: "Color" }), _jsx("div", { className: "wpb-s956-display-flex wpb-s956-gap-8 wpb-s956-flexwrap-wrap wpb-s960-marginbottom-20px", children: ICON_COLOR_KEYS.map(k => {
+    return _jsx(UiSheet, { id: "icon-picker", title, onClose, className: "wpb-icon-picker-sheet", footer: _jsx(UiAction, { variant: "primary", onClick: onClose, children: "Done" }), children: [_jsx("div", { className: "wpb-s956-display-flex wpb-s956-justifycontent-center wpb-layout-bottom16", children: _jsx("div", { style: { width: 66, height: 66, borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "center", background: `${color}1f`, border: `1.5px solid ${color}66` }, children: _jsx(Preview, { size: 30, color: color }) }) }), onPickColor && (_jsxs(_Fragment, { children: [_jsx(UiOverline, { tone: "neutral", className: "wpb-icon-picker-label", children: "Color" }), _jsx("div", { className: "wpb-s956-display-flex wpb-s956-gap-8 wpb-s956-flexwrap-wrap wpb-s960-marginbottom-20px", children: ICON_COLOR_KEYS.map(k => {
                                 const hex = ICON_COLORS[k], sel = (currentColor || "") === k;
                                 return (_jsx(UiClickable, { onClick: () => onPickColor(k), "aria-label": `Color ${k}`, "aria-pressed": sel, style: {
                                         width: 34, height: 34, borderRadius: 12, cursor: "pointer", background: hex,
                                         border: sel ? `2.5px solid ${C.text}` : `1px solid ${C.border}`,
                                         display: "flex", alignItems: "center", justifyContent: "center"
                                     }, children: sel && _jsx(Check, { size: 16, color: C.accentText, strokeWidth: 3.5 }) }, k));
-                            }) })] })), Object.entries(ICON_GROUPS).map(([group, icons]) => (_jsxs("div", { className: "wpb-layout-bottom16", children: [_jsx("div", { className: "wpb-ey8", children: group }), _jsx("div", { className: "wpb-b964-layout-08", children: Object.keys(icons).map(k => {
+                            }) })] })), Object.entries(ICON_GROUPS).map(([group, icons]) => (_jsxs("div", { className: "wpb-layout-bottom16", children: [_jsx(UiOverline, { tone: "neutral", className: "wpb-icon-picker-label", children: group }), _jsx("div", { className: "wpb-b964-layout-08", children: Object.keys(icons).map(k => {
                                 const Ic = icons[k], sel = current === k;
                                 return (_jsx(UiClickable, { onClick: () => onPick(k), "aria-label": `Icon ${k}`, "aria-pressed": sel, style: {
                                         aspectRatio: "1", borderRadius: 16, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
                                         border: `1.5px solid ${sel ? color : C.border}`, background: sel ? `${color}1f` : C.card
                                     }, children: _jsx(Ic, { size: 22, color: sel ? color : C.muted }) }, k));
-                            }) })] }, group))), _jsx(UiAction, { variant: "primary", onClick: onClose, children: "Done" })] }) }));
+                            }) })] }, group)))] });
 }
 /* THE DAY, AS A LIST. The session could already add, reorder and skip exercises, but only ever from
    the card of the exercise you were standing on — one at a time, with the up/down buttons moving THAT
@@ -15987,7 +15987,7 @@ function capWords(text, n = WHATS_NEW_WORDS) {
 /* The archive view. Grouped by release rather than one long list, because the question it answers is
    "when did X change / what was in that update" — which a flat run of entries cannot answer at all. */
 function ChangelogSheet({ onClose }) {
-    return (_jsx("div", { className: "wpb-backdrop wpb-b976-changelog-backdrop", onClick: onClose, children: _jsxs("div", { onClick: e => e.stopPropagation(), style: { width: "100%", maxHeight: "88vh", display: "flex", flexDirection: "column", background: C.bg, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: "14px 18px calc(env(safe-area-inset-bottom) + 18px)" }, children: [_jsx("div", { style: { width: 40, height: 4, background: C.border, borderRadius: 999, margin: "0 auto 14px" } }), _jsxs("div", { className: "wpb-s956-display-flex wpb-s956-alignitems-center wpb-s956-gap-12 wpb-s956-marginbottom-12", children: [_jsxs("div", { className: "wpb-s956-flex-1 wpb-s956-minwidth-0", children: [_jsx("div", { className: "wpb-s956-fontsize-18 wpb-s960-fontweight-800 wpb-s957-letterspacing-0-3", children: "Changelog" }), _jsxs("div", { style: { fontSize: 14, color: C.muted, marginTop: 2 }, children: [CHANGELOG_ITEM_COUNT, " changes across ", CHANGELOG.length, " releases"] })] }), _jsx(UiClickable, { onClick: onClose, "aria-label": "Close", className: "hit pi-t-strong", style: { flexShrink: 0, border: "none", background: C.card, padding: "9px 16px", borderRadius: 12, cursor: "pointer", whiteSpace: "nowrap" }, children: "Done" })] }), _jsx("div", { className: "wpb-scroll wpb-b964-layout-25", children: CHANGELOG.map(rel => (_jsxs("div", { className: "wpb-s956-marginbottom-16", children: [_jsxs("div", { style: { position: "sticky", top: 0, zIndex: 2, background: C.bg, padding: "8px 0 8px", display: "flex", alignItems: "baseline", gap: 8 }, children: [_jsxs("span", { className: "mono", style: { fontSize: 14, fontWeight: 700, color: C.accentInk, background: C.accentDim, padding: "3px 8px", borderRadius: 8 }, children: ["v", rel.version] }), _jsxs("span", { className: "mono wpb-type-caption-faint", style: { fontWeight: 600 }, children: ["build ", rel.build] }), _jsxs("span", { className: "mono wpb-type-micro-faint", style: { marginLeft: "auto" }, children: [rel.items.length, " ", rel.items.length === 1 ? "change" : "changes"] })] }), rel.items.map(changelogEntry).map(({ Icon, title, sub }, i) => (_jsxs("div", { className: "wpb-s956-display-flex wpb-s956-gap-12 wpb-s956-marginbottom-12", children: [_jsx("div", { style: { width: 30, height: 30, borderRadius: 8, background: C.cardHi, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }, children: _jsx(Icon, { size: 15, color: C.muted }) }), _jsxs("div", { className: "wpb-s956-flex-1 wpb-s956-minwidth-0", children: [_jsx("div", { className: "wpb-s956-fontsize-14 wpb-s956-fontweight-700", children: title }), _jsx("div", { style: { fontSize: 14, color: C.muted, lineHeight: 1.45, marginTop: 1 }, children: sub })] })] }, i)))] }, rel.version))) })] }) }));
+    return (_jsx(UiSheet, { id: "changelog", title: "Changelog", onClose, closeLabel: "Close", className: "wpb-changelog-sheet", children: [_jsxs("p", { className: "wpb-type-support-muted wpb-changelog-summary", children: [CHANGELOG_ITEM_COUNT, " changes across ", CHANGELOG.length, " releases"] }), CHANGELOG.map(rel => (_jsxs("div", { className: "wpb-s956-marginbottom-16", children: [_jsxs("div", { style: { position: "sticky", top: 0, zIndex: 2, background: C.bg, padding: "8px 0 8px", display: "flex", alignItems: "baseline", gap: 8 }, children: [_jsxs("span", { className: "mono", style: { fontSize: 14, fontWeight: 700, color: C.accentInk, background: C.accentDim, padding: "3px 8px", borderRadius: 8 }, children: ["v", rel.version] }), _jsxs("span", { className: "mono wpb-type-caption-faint", style: { fontWeight: 600 }, children: ["build ", rel.build] }), _jsxs("span", { className: "mono wpb-type-micro-faint", style: { marginLeft: "auto" }, children: [rel.items.length, " ", rel.items.length === 1 ? "change" : "changes"] })] }), rel.items.map(changelogEntry).map(({ Icon, title, sub }, i) => (_jsxs("div", { className: "wpb-s956-display-flex wpb-s956-gap-12 wpb-s956-marginbottom-12", children: [_jsx("div", { style: { width: 30, height: 30, borderRadius: 8, background: C.cardHi, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }, children: _jsx(Icon, { size: 15, color: C.muted }) }), _jsxs("div", { className: "wpb-s956-flex-1 wpb-s956-minwidth-0", children: [_jsx("div", { className: "wpb-s956-fontsize-14 wpb-s956-fontweight-700", children: title }), _jsx("div", { style: { fontSize: 14, color: C.muted, lineHeight: 1.45, marginTop: 1 }, children: sub })] })] }, i)))] }, rel.version)))] }));
 }
 /* Home shows only this release. Normalize its mixed string/tuple/object entries before
    rendering, as the full archive does; every displayed note needs a valid icon and title. */
@@ -16097,12 +16097,29 @@ function ConvertProgramToCycleSheet({ program, onClose, onConfirm }) {
             setBusy(false);
         }
     };
-    return (_jsx("div", { role: "dialog", "aria-modal": "true", "aria-label": "Turn program into training cycle", onClick: busy ? undefined : onClose, className: "wpb-backdrop wpb-b961-overlay-13", children: _jsxs("div", { onClick: e => e.stopPropagation(), style: { width: "100%", maxWidth: 540, maxHeight: "92dvh", display: "flex", flexDirection: "column", background: C.bg, color: C.text, borderTopLeftRadius: 22, borderTopRightRadius: 22, border: `1px solid ${C.border}`, borderBottom: 0, overflow: "hidden", boxShadow: "0 -12px 40px rgba(0,0,0,.38)" }, children: [_jsxs("div", { style: { flexShrink: 0, padding: "14px 14px 10px 18px", display: "flex", alignItems: "center", gap: 10, borderBottom: `1px solid ${C.borderSoft}` }, children: [_jsx(Layers, { size: 19, color: C.accentInk }), _jsxs("div", { className: "wpb-s956-flex-1 wpb-s956-minwidth-0", children: [_jsx("div", { className: "wpb-s956-fontsize-18 wpb-s958-fontweight-750", children: "Turn into training cycle" }), _jsx("div", { style: { fontSize: 12, color: C.muted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: program?.name })] }), _jsx(UiIconAction, { "aria-label": "Close", disabled: busy, onClick: onClose, children: _jsx(X, { size: 20 }) })] }), _jsxs("div", { inert: busy ? "" : undefined, "aria-busy": busy, className: "wpb-scroll wpb-b965-layout-32", children: [_jsx("div", { style: { padding: "12px 13px", borderRadius: 12, background: C.accentDim, border: `1px solid ${C.accent}33`, fontSize: 14, lineHeight: 1.5, marginBottom: 16 }, children: `Your current program stays Block 1 (${currentWeeks} weeks), with its exercises, saved edits and workout history. Choose the blocks that follow.${program?.custom ? " Unedited Auto effort targets follow the block; explicit RIR edits stay fixed." : ""}` }), _jsx("label", { style: { display: "block", fontSize: 12, fontWeight: 700, color: C.muted, marginBottom: 6 }, children: "CYCLE NAME" }), _jsx(UiField, { "aria-label": "Cycle name", value: name, maxLength: 60, onChange: e => setName(e.target.value), style: { width: "100%", boxSizing: "border-box", padding: "12px 13px", borderRadius: 12, border: `1px solid ${C.border}`, background: C.card, color: C.text, fontSize: 16, fontWeight: 650, marginBottom: 18 } }), _jsx("div", { style: { fontSize: 12, fontWeight: 700, color: C.muted, marginBottom: 8 }, children: "FUTURE BLOCK PATH" }), choices.map(choice => {
-                            const later = futureFor(choice);
-                            const disabled = !later.length;
-                            const selectedChoice = choice.id === selected?.id;
-                            return (_jsxs(UiClickable, { type: "button", disabled: disabled, onClick: () => setTemplateId(choice.id), "aria-pressed": selectedChoice, style: { width: "100%", textAlign: "left", padding: "12px 13px", marginBottom: 8, borderRadius: 12, border: `1px solid ${selectedChoice ? C.accent : C.border}`, background: selectedChoice ? C.accentDim : C.card, color: C.text, opacity: disabled ? .46 : 1, cursor: disabled ? "default" : "pointer" }, children: [_jsxs("div", { className: "wpb-s956-display-flex wpb-s956-alignitems-center wpb-s956-gap-8", children: [_jsx("div", { className: "wpb-s956-flex-1 wpb-s956-fontsize-16 wpb-s958-fontweight-750", children: choice.name }), selectedChoice && _jsx(Check, { size: 17, color: C.accentInk })] }), _jsx("div", { style: { fontSize: 12, color: C.muted, lineHeight: 1.45, marginTop: 3 }, children: disabled ? "No later phase remains after your current program." : choice.blurb }), !disabled && _jsx("div", { className: "wpb-s956-display-flex wpb-s956-alignitems-center wpb-s956-gap-5 wpb-s956-flexwrap-wrap wpb-s956-margintop-8", children: later.map((block, i) => _jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 700, color: C.accentInk }, children: [i > 0 && _jsx(ChevronRight, { size: 11, color: C.faint }), block.label, ` · ${block.weeks}w`] }, `${choice.id}:${block.phase}:${i}`)) })] }, choice.id));
-                        }), templateId === "custom" && _jsx(CustomCycleComposer, { blocks: customBlocks, onChange: setCustomBlocks, minBlocks: 1, maxBlocks: 7, existingWeeks: currentWeeks, baseDays: program.config?.days || program.days?.length || 4, baseSplit: program.config?.split }), _jsx("p", { style: {fontSize:12,color:C.muted}, children: draftSaved ? "Your setup is saved on this device until the cycle is created." : "Setup could not be saved on this device. Keep this setup open until you create the cycle." }), _jsxs(UiClickable, { type: "button", onClick: () => setAdapt(v => !v), "aria-pressed": adapt, style: { width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left", padding: "12px 13px", marginTop: 8, borderRadius: 12, border: `1px solid ${adapt ? C.accent : C.border}`, background: adapt ? C.accentDim : C.card, color: C.text, cursor: "pointer" }, children: [_jsx("div", { style: { width: 34, height: 34, borderRadius: 12, background: adapt ? C.accent : C.bg2, color: adapt ? C.accentText : C.muted, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }, children: _jsx(RefreshCw, { size: 16 }) }), _jsxs("div", { className: "wpb-s956-flex-1", children: [_jsx("div", { className: "wpb-s956-fontsize-14 wpb-s958-fontweight-750", children: "Adapt exercises between blocks" }), _jsx("div", { style: { fontSize: 12, color: C.muted, lineHeight: 1.4, marginTop: 2 }, children: adapt ? "Future phases can change exercises using completed workout history." : "Keep the exercise roster by default; explicit weekly structure choices still rebuild that phase." })] }), _jsx(CheckBox, { on: adapt })] }), _jsx(CycleAdaptSplitChoice, { enabled: adaptSplit, onChange: setAdaptSplit }), error && _jsx("div", { role: "status", style: { marginTop: 12, padding: "10px 12px", borderRadius: 12, background: C.dangerDim, color: C.text, fontSize: 12, lineHeight: 1.45 }, children: error })] }), _jsxs("div", { style: { flexShrink: 0, display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.35fr)", gap: 8, padding: "10px 18px calc(10px + env(safe-area-inset-bottom))", borderTop: `1px solid ${C.borderSoft}`, background: C.bg }, children: [_jsx(UiAction, { variant: "text", type: "button", onClick: onClose, disabled: busy, children: "Cancel" }), _jsx(UiAction, { variant: "primary", type: "button", onClick: create, disabled: busy || !selected || !future.length || !customValid, className: "wpb-primary-action", children: busy ? "Building cycle…" : "Create training cycle" })] })] }) }));
+    return (_jsx(UiSheet, { id: "convert-cycle", "aria-label": "Turn program into training cycle", title: "Turn into training cycle", kicker: program?.name,
+        onClose: busy ? () => {} : onClose, className: "wpb-convert-cycle-sheet",
+        footer: _jsxs(_Fragment, { children: [_jsx(UiAction, { variant: "text", type: "button", onClick: onClose, disabled: busy, children: "Cancel" }), _jsx(UiAction, { variant: "primary", type: "button", onClick: create, disabled: busy || !selected || !future.length || !customValid, className: "wpb-primary-action", children: busy ? "Building cycle\u2026" : "Create training cycle" })] }),
+        children: _jsxs("div", { inert: busy ? "" : undefined, "aria-busy": busy, className: "wpb-ui-stack wpb-convert-cycle-body", children: [
+            _jsx(UiCard, { className: "wpb-ui-status wpb-convert-cycle-intro", children: `Your current program stays Block 1 (${currentWeeks} weeks), with its exercises, saved edits and workout history. Choose the blocks that follow.${program?.custom ? " Unedited Auto effort targets follow the block; explicit RIR edits stay fixed." : ""}` }),
+            _jsxs("div", { className: "wpb-convert-cycle-field", children: [_jsx(UiOverline, { as: "label", tone: "neutral", htmlFor: "convert-cycle-name", children: "Cycle name" }), _jsx(UiField, { id: "convert-cycle-name", value: name, maxLength: 60, onChange: e => setName(e.target.value) })] }),
+            _jsx(UiOverline, { as: "h3", tone: "neutral", children: "Future block path" }),
+            _jsx("div", { className: "wpb-ui-list wpb-convert-cycle-choices", children: choices.map(choice => {
+                const later = futureFor(choice);
+                const disabled = !later.length;
+                const selectedChoice = choice.id === selected?.id;
+                return _jsx(UiListItem, { disabled, onClick: () => setTemplateId(choice.id), "aria-pressed": selectedChoice, headline: choice.name,
+                    supporting: disabled ? "No later phase remains after your current program." : _jsxs(_Fragment, { children: [choice.blurb, _jsx("span", { className: "wpb-convert-cycle-path", children: later.map((block, i) => _jsxs("span", { className: "wpb-convert-cycle-step", children: [i > 0 && _jsx(ChevronRight, { size: 12, "aria-hidden": true }), block.label, ` \u00b7 ${block.weeks}w`] }, `${choice.id}:${block.phase}:${i}`)) })] }),
+                    trailing: selectedChoice ? _jsx(Check, { size: 18, "aria-hidden": true, className: "wpb-convert-cycle-check" }) : null }, choice.id);
+            }) }),
+            templateId === "custom" && _jsx(CustomCycleComposer, { blocks: customBlocks, onChange: setCustomBlocks, minBlocks: 1, maxBlocks: 7, existingWeeks: currentWeeks, baseDays: program.config?.days || program.days?.length || 4, baseSplit: program.config?.split }),
+            _jsx("p", { className: "wpb-type-support-muted wpb-convert-cycle-draft", children: draftSaved ? "Your setup is saved on this device until the cycle is created." : "Setup could not be saved on this device. Keep this setup open until you create the cycle." }),
+            _jsx("div", { className: "wpb-ui-list", children: _jsx(UiListItem, { onClick: () => setAdapt(v => !v), "aria-pressed": adapt, leading: _jsx(RefreshCw, { size: 20, "aria-hidden": true }), headline: "Adapt exercises between blocks",
+                supporting: adapt ? "Future phases can change exercises using completed workout history." : "Keep the exercise roster by default; explicit weekly structure choices still rebuild that phase.",
+                trailing: _jsx(CheckBox, { on: adapt }) }) }),
+            _jsx(CycleAdaptSplitChoice, { enabled: adaptSplit, onChange: setAdaptSplit }),
+            error && _jsx(UiStatus, { role: "status", className: "wpb-convert-cycle-error", children: error })
+        ] }) }));
 }
 // M161: one visible entry per cycle; phase identity is separate from cycle identity.
 
@@ -16359,14 +16376,14 @@ function Home({ section = "today", onOpenPlanTab = null, onOptimize, onImportPro
                         return true;
                     };
                     const hits = TEMPLATES.filter(t => matchFacets(t) && (!q || (t.name + " " + t.desc + " " + t.tag + " " + templateIntent(t)).toLowerCase().includes(q)));
-                                        return createPortal(_jsx("div", { onClick: () => setBrowseOpen(false), className: "wpb-backdrop wpb-b961-overlay-14", children: _jsxs("div", { ref: sheetDragRef, onClick: e => e.stopPropagation(), className: "wpb-template-sheet", children: [_jsxs("div", { className: "wpb-s960-padding-12px-18px-10px", children: [_jsxs("div", { className: "wpb-s956-display-flex wpb-s956-alignitems-center wpb-s956-justifycontent-space-between wpb-s956-marginbottom-12", children: [_jsx("div", { className: "wpb-s956-fontsize-18 wpb-s956-fontweight-700", children: "Program templates" }), _jsx(UiSheetClose, { chrome: "dialog", onClick: () => setBrowseOpen(false), className: "wpb-close-quiet", iconSize: 22 })] }), _jsxs("div", { className: "wpb-template-search", children: [_jsx(Search, { size: 16, color: C.faint }), _jsx(UiField, { value: tplQuery, onChange: e => setTplQuery(e.target.value), placeholder: "Search templates\u2026", "aria-label": "Search program templates", className: "wpb-template-search-input" }), tplQuery && _jsx(UiIconAction, { "aria-label": "Clear search", onClick: () => setTplQuery(""), className: "wpb-quiet-faint", children: _jsx(X, { size: 15 }) })] }), gyms.length > 1 && (_jsxs("div", { className: "wpb-hscroll wpb-b964-layout-31", children: [_jsx("span", { className: "wpb-template-gym-label", children: "Building for" }), gyms.map(g => {
+                                        return createPortal(_jsx(UiSheet, { id: "program-templates", title: "Program templates", onClose: () => setBrowseOpen(false), portal: false, sheetDragRef, className: "wpb-template-sheet-modal", bodyClassName: "wpb-template-sheet", toolbar: _jsxs(_Fragment, { children: [_jsx(UiSearchField, { className: "wpb-template-search", value: tplQuery, onChange: e => setTplQuery(e.target.value), placeholder: "Search templates\u2026", "aria-label": "Search program templates", clearLabel: "Clear search", onClear: () => setTplQuery("") }), gyms.length > 1 && (_jsxs("div", { className: "wpb-hscroll wpb-b964-layout-31", children: [_jsx("span", { className: "wpb-template-gym-label", children: "Building for" }), gyms.map(g => {
                                                     const on = g.id === activeGymId;
                                                     return (_jsx(UiChoice, { kind: "chip", selected: on, onClick: () => onSetGym && onSetGym(g.id), className: "wpb-template-gym-choice", children: g.name }, g.id));
                                                 })] })), _jsxs("div", { className: "wpb-s956-display-flex wpb-s956-alignitems-center wpb-s956-gap-6 wpb-s956-margintop-8", children: [_jsx("div", { className: "wpb-hscroll wpb-b976-template-scroller", children: TEMPLATE_FILTER_GROUPS.flatMap(g => g.chips.map(ch => {
                                                         const on = g.facet === "quick" ? tplFilters.quick : tplFilters[g.facet].includes(ch);
                                                         const label = g.label ? g.label(ch) : ch;
                                                         return _jsx(UiChoice, { selected: on, onClick: () => toggleFilter(g.facet, ch), className: "wpb-template-filter", children: label }, g.facet + ch);
-                                                    })) }), filtersActive && (_jsx(UiAction, { variant: "text", onClick: () => setTplFilters({ exp: [], setting: [], days: [], quick: false, emphasis: [] }), className: "wpb-template-filter-clear", children: "Clear" }))] })] }), _jsxs("div", { className: "wpb-scroll wpb-b965-layout-34", children: [hits.length === 0 && _jsxs("div", { className: "wpb-template-empty", children: ["No templates match", filtersActive ? " those filters" : " that search", "."] }), TEMPLATE_CATS.map(cat => {
+                                                    })) }), filtersActive && (_jsx(UiAction, { variant: "text", onClick: () => setTplFilters({ exp: [], setting: [], days: [], quick: false, emphasis: [] }), className: "wpb-template-filter-clear", children: "Clear" }))] })] }), children: [_jsxs("div", { className: "wpb-template-list", children: [hits.length === 0 && _jsxs("div", { className: "wpb-template-empty", children: ["No templates match", filtersActive ? " those filters" : " that search", "."] }), TEMPLATE_CATS.map(cat => {
                                             /* Featured first, inside each category. The home carousel shows 12 curated templates
                                                in featuredRank order; this sheet showed all 65 in library order, so the moment the
                                                carousel collapsed for a settled lifter those 12 lost every bit of the prominence they
@@ -16378,7 +16395,7 @@ function Home({ section = "today", onOpenPlanTab = null, onOptimize, onImportPro
                                             if (!list.length)
                                                 return null;
                                             return (_jsxs("div", { className: "wpb-s956-marginbottom-16", children: [_jsxs("div", { className: "wpb-template-category", children: [cat, " \u00B7 ", list.length] }), list.map(t => (_jsxs(UiCard, { as: "button", type: "button", onClick: () => { setBrowseOpen(false); onTemplate(t); }, className: "pressable wpb-template-card wpb-template-row", children: [_jsxs("div", { className: "wpb-s956-flex-1 wpb-s956-minwidth-0", children: [_jsx("div", { className: "wpb-eya", children: t.tag }), _jsx("div", { className: "wpb-s956-fontsize-16 wpb-s956-fontweight-700 wpb-s956-margintop-2", children: t.name }), _jsx("div", { className: "wpb-type-helper", children: t.desc })] }), _jsx("div", { className: "wpb-template-row-icon", children: _jsx(Zap, { size: 16 }) })] }, t.id)))] }, cat));
-                                        })] })] }) }), document.querySelector("#root .wpb") || document.body);
+                                        })] })] }), document.querySelector("#root .wpb") || document.body);
                 })() }), progOpts && (() => {
                 const p = saved.find(program => program.id === progOpts.id);
                 if (!p) return null;
@@ -16896,45 +16913,13 @@ function AchievementDetailSheet({ m, onClose }) {
             : v >= 1000
               ? `${Math.round(v / 1000)}k`
               : String(Math.round(v));
-    return _jsx("div", {
-        onClick: onClose,
-        className: "wpb-backdrop wpb-profile-achievement-backdrop",
-        "aria-labelledby": "profile-achievement-detail-title",
-        children: _jsxs("div", {
-            ref: sheetDragRef,
-            "data-sheet-drag": true,
-            onClick: (e) => e.stopPropagation(),
-            className: "wpb-achievement-sheet",
-            children: [
-                _jsxs("div", {
-                    className: "wpb-profile-detail-head",
-                    children: [
-                        _jsx("div", {
-                            className: "wpb-achievement-icon",
-                            "data-earned": m.done ? "1" : "0",
-                            children: m.icon
-                        }),
-                        _jsxs("div", {
-                            className: "wpb-profile-copy",
-                            children: [
-                                _jsx(UiOverline, { tone: "neutral", className: "wpb-profile-eyebrow", children: m.cat }),
-                                _jsx("div", {
-                                    className: "wpb-profile-detail-title",
-                                    id: "profile-achievement-detail-title",
-                                    "data-dialog-title": true,
-                                    children: m.label
-                                }),
-                                _jsx("div", { className: "wpb-profile-detail-description", children: m.desc })
-                            ]
-                        }),
-                        _jsx(UiIconAction, { onClick: onClose,
-                            "aria-label": "Close",
-                            className: "wpb-sheet-close wpb-profile-detail-close",
-                            children: _jsx(X, { size: 16 })
-                        })
-                    ]
-                }),
-                m.done
+    return _jsx(UiSheet, { id: "achievement-detail", titleId: "profile-achievement-detail-title", title: m.label, kicker: m.cat, onClose, closeLabel: "Close",
+        sheetDragRef, className: "wpb-profile-achievement-backdrop", panelClassName: "wpb-achievement-sheet", children: [
+            _jsxs("div", { className: "wpb-profile-detail-head", children: [
+                _jsx("div", { className: "wpb-achievement-icon", "data-earned": m.done ? "1" : "0", children: m.icon }),
+                _jsx("p", { className: "wpb-profile-detail-description", children: m.desc })
+            ] }),
+            m.done
                     ? _jsxs("div", {
                           className: "wpb-achievement-earned",
                           children: [_jsx(Check, { size: 16, strokeWidth: 3 }), " Earned"]
@@ -16968,9 +16953,7 @@ function AchievementDetailSheet({ m, onClose }) {
                               })
                           ]
                       })
-            ]
-        })
-    });
+        ] });
 }
 
 /* B892: Presentation-only Profile preferences. No history or training prescription mutation. */

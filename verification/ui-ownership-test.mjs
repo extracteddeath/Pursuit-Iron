@@ -826,7 +826,7 @@ assert.equal((b956Workout.match(/className: "wpb-s956-/g)||[]).length,56,"Workou
 const b957NewOwners=["wpb-s957-letterspacing-0-3","wpb-s957-padding-0-2px","wpb-s957-gap-2","wpb-s957-gap-16","wpb-s957-padding-3-5px-0","wpb-s957-height-100","wpb-s957-padding-14px-16px-6px","wpb-s957-margintop-4","wpb-s957-lineheight-1-5","wpb-s957-texttransform-capitalize"];
 assert.equal(b957NewOwners.length,10);
 for(const cls of b957NewOwners)assert.ok(css.includes("."+cls+","),"Missing B957 CSS owner "+cls);
-assert.equal((app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,11,"Home shared owner adoption (B1091: the cycle card and its six utilities moved to Plan)");
+assert.equal((app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,9,"Home shared owner adoption (B1091: the cycle card and its six utilities moved to Plan; B1097: the template sheet header became UiSheet's)");
 const b1012Home=app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0];
 // B1091: those two utilities belonged to the Auto Coach card, which now lives on Plan as its cycle card.
 assert.ok(!b1012Home.includes('pi-t-muted wpb-s956-overflow-hidden') && app.includes('UiClickable, { type: "button", className: "wpb-plan-block-head'),
@@ -841,14 +841,16 @@ assert.equal((app.split("function TrainingHeatmap(")[1].split(String.fromCharCod
 assert.equal((app.split("function GalleryView(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,6,"GalleryView shared owner regression");
 assert.equal((app.split("function BlockReviewView(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,12,"BlockReviewView shared owner regression");
 assert.equal((app.split("function LegacyProgramsCard(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,1,"LegacyProgramsCard shared owner regression");
-assert.equal((app.split("function ChangelogSheet(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,7,"ChangelogSheet shared owner regression");
+assert.ok(app.split("function ChangelogSheet(")[1].split(String.fromCharCode(10)+"function ")[0].includes("_jsx(UiSheet,"),"ChangelogSheet is the shared UiSheet");
 // B958 cross-screen shared presentation ownership: 80 literal JSX objects retired.
 // B1028: AddSheet moved chips, rows and actions onto UiChoice/UiListItem/UiAction (10 → 9 utilities).
 // B1031: MilestonesCard removed — Progress no longer repeats Profile's achievements.
-const b958Names=["PlanView","NextWorkoutView","Home","SettingsView","ProgressDetail","CompareView","StrengthComparisonCard","RecoveryTrendCard","MuscleRecoveryCard","ProfileMiniForm","ConvertProgramToCycleSheet","VolumeCard","AddSheet","SwapSheet"];
+const b958Names=["PlanView","NextWorkoutView","Home","SettingsView","ProgressDetail","CompareView","StrengthComparisonCard","RecoveryTrendCard","MuscleRecoveryCard","ProfileMiniForm","VolumeCard","AddSheet","SwapSheet"];
+// B1097: ConvertProgramToCycleSheet is a UiSheet of shared rows; it owns no s95x utilities.
+assert.ok(!/wpb-s95\d-/.test(app.split("function ConvertProgramToCycleSheet(")[1].split(String.fromCharCode(10)+"function ")[0]),"Cycle conversion stays on shared owners");
 // B1030: PlanView dropped the phase archive and Up next card (11 → 9 utilities).
 // B1091: PlanView 9 -> 4: the native session cards own their layout in CSS rather than s95x utilities.
-const b958Counts=[1,6,2,2,1,1,8,7,3,4,5,3,9,13];
+const b958Counts=[1,6,2,2,1,1,8,7,3,4,3,9,13];
 for(let i=0;i<b958Names.length;i++){
   const name=b958Names[i], source=name==="VolumeCard"?programVolume:app;
   const actual=name==="VolumeCard"?"ProgramVolumeCard":name;
@@ -1047,8 +1049,8 @@ assert.ok(!app.includes('.wpb-profile-level-mark{')&&!app.includes('.wpb-profile
 function presentationFunction(name){const start=app.indexOf('function '+name+'(');return app.slice(start,app.indexOf('\nfunction ',start+12));}
 const achievementDetails=presentationFunction('AchievementDetailSheet');
 assert.equal((achievementDetails.match(/style:\s*\{/g)||[]).length,1,'Only the canonical detail progress width remains inline');
-assert.ok(achievementDetails.includes('data-dialog-title')&&achievementDetails.includes('profile-achievement-detail-title'),
-    'Achievement detail is named through the existing backdrop accessibility owner');
+assert.ok(achievementDetails.includes('_jsx(UiSheet')&&achievementDetails.includes('profile-achievement-detail-title'),
+    'Achievement detail is a shared UiSheet named by its stable title id');
 const strengthTrend=presentationFunction('StrengthScoreTrend');
 assert.equal((strengthTrend.match(/style:\s*\{/g)||[]).length,6,'Trend uses only six data-derived ink properties');
 assert.equal((strengthTrend.match(/"--pi-profile-trend-ink":/g)||[]).length,6,'Trend typography and geometry cannot return to JSX');

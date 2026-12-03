@@ -9,7 +9,8 @@ const owners=[...css.matchAll(/#root \.wpb \.(wpb-b965-layout-\d{2}),#root \.\1\
 // B1030: layout-04 was the Plan phase-archive icon tile, removed with the archive.
 // B1031: layout-29 belonged to the removed Progress milestones card.
 // B1091: layout-02/03 (Plan week card and session status cell) retired by the native session cards.
-assert.equal(owners.length,39,'B965 must have 39 exact CSS layout owners');
+// B1097: layout-32/34 (cycle conversion and template sheet bodies) retired by UiSheet's body.
+assert.equal(owners.length,37,'B965 must have 37 exact CSS layout owners');
 for(const [,name,body] of owners){
  assert.ok(!body.includes('!important'),'Static CSS migration must not add priority owners');
  assert.ok(uiModules.includes(name),'Every retired layout must have a JSX class owner');

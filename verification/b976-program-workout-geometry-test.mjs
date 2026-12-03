@@ -7,7 +7,7 @@ const names = [
   'schedule-trigger','schedule-day','reorder-backdrop','swap-search-icon',
   'swap-results','swap-chevron','restore-backdrop','trace-trigger',
   'previous-set-action','coach-chevron','injury-backdrop','pr-value',
-  'session-exit','changelog-backdrop','template-scroller' // B1031: milestone-item went with Progress' milestones copy
+  'session-exit','template-scroller' // B1031: milestone-item went with Progress' milestones copy; B1097: ChangelogSheet moved onto UiSheet, retiring changelog-backdrop
 ];
 const scope = css.slice(css.indexOf('/* B976 —'));
 const baseOwners = scope.split('@media(prefers-reduced-motion:reduce)')[0];

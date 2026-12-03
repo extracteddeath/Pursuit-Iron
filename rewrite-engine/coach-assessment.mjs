@@ -1,3 +1,4 @@
+import {loadHundredths} from './load-inventory.mjs';
 // Evidence-backed coaching assessment, separate from earned load/rep
 // progression. Only completed, identity-linked planned work is evaluated.
 // These versioned conservative thresholds are policy defaults, not measured
@@ -34,13 +35,14 @@ function inspectWeek(plan,week,receipts){
                 !['performed','skipped'].includes(s.status))return null;
             positions.add(s.position);
             if(s.status==='skipped')continue;
-            if(!int(s.reps,1,100)||!(s.rir===null||int(s.rir,0,10)))return null;
+            if(loadHundredths(s.load)===null||!int(s.reps,1,100)||!(s.rir===null||int(s.rir,0,10)))return null;
             performed++;
             if(s.pain===true)pain++;
             if(s.interrupted===true||s.nonComparable===true||s.techniqueBreakdown===true){
                 interrupted++;continue;
             }
-            if(s.pain===true||s.rir===null)continue;
+            if(s.pain===true||s.rir===null||ex.prescription.owner==='manual'||
+                ex.prescription.percentageProtocol||ex.prescription.progressionMethod==='wave')continue;
             comparable++;
             if(s.reps<ex.prescription.reps[0]&&s.rir<=ex.prescription.rir){
                 hardMisses++;slotMisses++;

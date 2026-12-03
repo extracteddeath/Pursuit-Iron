@@ -39,13 +39,20 @@ export function validPercentageRecalibrations(plan){
             h.filter(x=>x.basis.revision===b.revision).length!==1)return false;
         const old=loadHundredths(prior.load),next=loadHundredths(b.load);
         if(!old||!next||next*100<old*85||next*100>old*95)return false;
+        if(r.interruption!==undefined){
+            const q=r.interruption;
+            if(!q||!int(q.days,21,90)||!int(q.latestTrainingAt,1,b.approvedAt)||
+                Math.floor((b.approvedAt-q.latestTrainingAt)/86400000)!==q.days||
+                !q.inventory||next*100>old*(q.days>=42?85:90))return false;
+        }
         if(base.sharedGroup!==undefined){
             if(base.sharedGroup!=='531beg-fsl-v1')return false;
             const members=(plan.trainingMaxBases??[]).filter(x=>x.blockId===r.blockId&&x.sharedGroup===base.sharedGroup&&
                 fields.filter(k=>k!=='slotId').every(k=>x.identity[k]===base.identity[k]));
             if(members.length!==2||members.some(m=>!plan.percentageRecalibrations.some(z=>z.blockId===r.blockId&&
                 z.slotId===m.identity.slotId&&z.fromWeek===r.fromWeek&&z.previousRevision===r.previousRevision&&
-                z.basis?.load===b.load&&z.basis.revision===b.revision&&z.basis.approvedAt===b.approvedAt)))return false;
+                z.basis?.load===b.load&&z.basis.revision===b.revision&&z.basis.approvedAt===b.approvedAt&&
+                eq(z.interruption,r.interruption))))return false;
         }
     }
     return true;
@@ -58,6 +65,26 @@ function reviewSlotRecalibration({workspace,plan,request},shared=false){
         !fields.every(k=>key(request.identity?.[k]))||!int(request.fromWeek,2,12)||
         !int(request.asOf,1,Number.MAX_SAFE_INTEGER)||!validPercentageRecalibrations(plan))
         return fail('INVALID_PERCENTAGE_RECALIBRATION');
+    if(request.cause!==undefined&&request.cause!=='interruption')return fail('UNKNOWN_RECALIBRATION_CAUSE');
+    const returning=request.cause==='interruption';
+    let interruption;
+    if(returning){
+        const performed=(workspace.coachingReceipts??[]).filter(r=>r?.sets?.some(s=>s.status==='performed'));
+        if(!performed.length||performed.some(r=>!int(r.completedAt,1,request.asOf)))return fail('INTERRUPTION_HISTORY_REQUIRED');
+        const latestTrainingAt=performed.reduce((n,r)=>Math.max(n,r.completedAt),0);
+        const days=Math.floor((request.asOf-latestTrainingAt)/86400000);
+        if(!int(days,21,90))return fail('INTERRUPTION_GAP_REVIEW_REQUIRED');
+        const latest=performed.filter(r=>r.completedAt===latestTrainingAt);
+        if(latest.some(a=>{
+            const matches=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===a.workoutId);
+            if(matches.length!==1)return true;
+            const replay=restoreWorkout(matches[0]);
+            return replay.status!=='session_ready'||replay.state.status!=='finished'||
+                replay.state.finishedAt!==matches[0].finishedAt||
+                !workoutReceipts(replay.state).receipts?.some(r=>eq(r,a));
+        }))return fail('INTERRUPTION_LATEST_REPLAY_REQUIRED');
+        interruption={days,latestTrainingAt,inventory:structuredClone(request.inventory)};
+    }
     const id=request.identity,history=percentageBasisHistory(plan,request.blockId,id),base=history.at(-1)?.basis;
     if(!base||(shared?base.sharedGroup!=='531beg-fsl-v1':base.sharedGroup!==undefined)||history.some(x=>x.basis.revision===request.revision)||
         history.at(-1).fromWeek>=request.fromWeek||request.asOf<=base.approvedAt)
@@ -75,7 +102,7 @@ function reviewSlotRecalibration({workspace,plan,request},shared=false){
     const snap=snapshots.find(w=>w.workoutId===entry?.workoutId),r=restoreWorkout(snap);
     if(entry?.status!=='completed'||r.status!=='session_ready'||r.state.status!=='finished'||
         r.state.finishedAt!==snap.finishedAt||!int(snap.finishedAt,base.approvedAt,request.asOf)||
-        request.asOf-snap.finishedAt>42*86400000||r.state.issuance.planId!==plan.id||
+        request.asOf-snap.finishedAt>(returning?90:42)*86400000||r.state.issuance.planId!==plan.id||
         r.state.issuance.weekId!==prior.week.id||r.state.issuance.dayId!==prior.session.dayId||
         r.state.issuance.shortSession||r.state.issuance.temporarySession)
         return fail('EXACT_FAILED_WORKOUT_REPLAY_REQUIRED');
@@ -93,9 +120,11 @@ function reviewSlotRecalibration({workspace,plan,request},shared=false){
         z.actual.nonComparable||z.actual.techniqueBreakdown))return fail('CLEAN_COMPLETED_REASSESSMENT_REQUIRED');
     const hard=work.filter(z=>z.actual.reps<z.issuedTarget.reps&&z.actual.rir<=1||
         z.actual.rir+2<=z.issuedTarget.rir);
-    if(!hard.length&&(!shared||work.some(z=>z.actual.reps<z.issuedTarget.reps||z.actual.rir<z.issuedTarget.rir)))return fail('ACTUAL_EFFORT_SHORTFALL_REQUIRED');
+    if(returning&&work.some(z=>z.actual.reps<z.issuedTarget.reps||z.actual.rir<z.issuedTarget.rir))
+        return fail('INTERRUPTION_CLEAN_BASELINE_REQUIRED');
+    if(!returning&&!hard.length&&(!shared||work.some(z=>z.actual.reps<z.issuedTarget.reps||z.actual.rir<z.issuedTarget.rir)))return fail('ACTUAL_EFFORT_SHORTFALL_REQUIRED');
     const old=loadHundredths(base.load),next=loadHundredths(request.load);
-    if(!next||next*100<old*85||next*100>old*95)return fail('BOUNDED_RECALIBRATION_LOAD_REQUIRED');
+    if(!next||next*100<old*85||next*100>old*(returning?(interruption.days>=42?85:90):95))return fail('BOUNDED_RECALIBRATION_LOAD_REQUIRED');
     const basis={...structuredClone(base),revision:request.revision,approvedAt:request.asOf,load:next/100};
     const forecasts=[];
     for(const x of all.slice(request.fromWeek-1)){
@@ -116,7 +145,7 @@ function reviewSlotRecalibration({workspace,plan,request},shared=false){
             loadHundredths(t.load)*(30+t.reps+t.rir)>n);
     }))return fail('RECALIBRATION_NEXT_EXPOSURE_CAPACITY_REQUIRED');
     const record={policyVersion:'percentage-recalibration-v1',blockId:request.blockId,slotId:id.slotId,
-        fromWeek:request.fromWeek,previousRevision:base.revision,receiptId,basis};
+        fromWeek:request.fromWeek,previousRevision:base.revision,receiptId,basis,...(returning?{interruption}:{})};
     return {status:'percentage_recalibration_review',record,previousLoad:base.load,
         evidence:{workoutId:snap.workoutId,hardPositions:hard.map(z=>z.position),forecasts},mayAutoApply:false};
 }
@@ -139,7 +168,7 @@ export function reviewPercentageRecalibration(input={}){
     const reviewed=ids.map(identity=>reviewSlotRecalibration({workspace,plan,request:{...request,identity}},true));
     const rejected=reviewed.find(r=>r.status!=='percentage_recalibration_review');
     if(rejected)return fail('SHARED_RECALIBRATION_MEMBER_UNRESOLVED',rejected);
-    if(!reviewed.some(r=>r.evidence.hardPositions.length))return fail('ACTUAL_SHARED_EFFORT_SHORTFALL_REQUIRED');
+    if(request.cause!=='interruption'&&!reviewed.some(r=>r.evidence.hardPositions.length))return fail('ACTUAL_SHARED_EFFORT_SHORTFALL_REQUIRED');
     const records=reviewed.map(r=>r.record);
     if(records.some(r=>r.previousRevision!==records[0].previousRevision||r.basis.load!==records[0].basis.load)||
         !validPercentageRecalibrations({...plan,percentageRecalibrations:[...(plan.percentageRecalibrations??[]),...records]}))

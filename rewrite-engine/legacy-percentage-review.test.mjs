@@ -504,6 +504,8 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
         nativePlan.calendar=initializeCalendar(nativePlan).calendar;
         let native={revision:0,plans:[nativePlan],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
         const nativeWeekly=[],nativeMain=[],nativeWarmups=[];
+        const earnedSlot=preview.proposal.lifts.find(l=>!l.failedEffort).identity.slotId;
+        let extraProductiveReps=0;
         const nativeCount=nativePlan.weeks.reduce((n,w)=>n+w.sessions.length,0);
         for(let i=0;i<nativeCount;i++){
             const date=addCalendarDays('2027-01-02',Math.floor(i/4)*7+[0,1,3,5][i%4]);
@@ -536,8 +538,14 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 assert.equal(applied.status,'training_ready',JSON.stringify({i,reason:applied.reason,detail:applied.detail}));
                 native=applied.workspace;
             };
-            for(const row of [...native.activeWorkout.rows])apply('complete',{rowId:row.id,
-                actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:row.issuedTarget.unit}});
+            for(const row of [...native.activeWorkout.rows]){
+                // One lift deliberately exceeds the AMRAP minimum at
+                // prescribed reserve; other lifts perform only targets.
+                const extra=row.kind==='working'&&row.identity.slotId===earnedSlot&&row.issuedTarget.amrap===true?5:0;
+                extraProductiveReps+=extra;
+                apply('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,
+                    reps:row.issuedTarget.reps+extra,rir:row.issuedTarget.rir,unit:row.issuedTarget.unit}});
+            }
             apply('finish');
             const receipts=native.coachingReceipts.filter(r=>r.workoutId==='native-renewal-'+i);
             assert.equal(receipts.length,session.exercises.length);
@@ -548,6 +556,7 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 native.warmupReceipts.filter(r=>r.workoutId==='native-renewal-'+i).length;
         }
         assert.deepEqual(nativeWeekly,constructed.proposal.weeks.map(w=>w.workingSets));
+        assert.equal(extraProductiveReps,15);
         assert.deepEqual(nativeWarmups,constructed.proposal.weeks.map(w=>w.knownWarmups));
         assert.equal(native.finishedWorkouts.length,nativeCount);
         assert.ok(native.plans[0].weeks.every(w=>w.status==='completed'));
@@ -574,8 +583,11 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 unit:lift.unit,increment:5};
             const reviewed=reviewTrainingMax({workspace:native,plan:nextWave,request:req});
             assert.equal(reviewed.status,'training_max_review',JSON.stringify(reviewed));
-            assert.equal(reviewed.evidence.reason,'TRAINING_MAX_HOLD_CAPACITY');
-            assert.equal(reviewed.basis.load,lift.proposedBasis);
+            const earned=lift.identity.slotId===earnedSlot;
+            assert.equal(reviewed.evidence.reason,earned?'TRAINING_MAX_EARNED_INCREMENT':'TRAINING_MAX_HOLD_CAPACITY');
+            assert.equal(reviewed.basis.load,lift.proposedBasis+(earned?5:0));
+            assert.equal(reviewTrainingMax({workspace:native,plan:nextWave,request:{...req,increment:20}}).reason,
+                'BOUNDED_TRAINING_MAX_INCREMENT_REQUIRED');
             assert.equal(reviewed.mayAutoApply,false);
             assert.equal(reviewed.evidence.samples.length,4);
             assert.equal(reviewed.evidence.samples[3].estimated1RM,null);

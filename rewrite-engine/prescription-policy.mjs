@@ -1,3 +1,4 @@
+import {compileStrengthCurve} from './strength-intensity-curve.mjs';
 import {compileTopBackoff} from './strength-scheme.mjs';
 import {compileRepFlex} from './rep-flex.mjs';
 import {normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
@@ -76,6 +77,22 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             prescription.progressionMethod=selection.method;
             prescription.progressionSelection=structuredClone(selection);
             prescription.loadingMode=visit.loadingMode;
+        }
+        if(visit.strengthStyle==='straight_curve'&&visit.role==='primary_strength'&&
+            ['intermediate','advanced'].includes(visit.strengthExperience)&&
+            ['double','linear'].includes(prescription.progressionMethod)&&
+            prescription.progressionSelection?.source!=='manual'){
+            const curve=compileStrengthCurve({phase,week,weeks,blockId});
+            if(curve){
+                const ex=definitions.get(visit.exerciseId);
+                if(curve.topReps<ex.practicalReps[0]||curve.topReps>ex.practicalReps[1])
+                    return {status:'unresolved',reason:'STRAIGHT_CURVE_CATALOG_RANGE',optionId:row.optionId};
+                prescription.straightCurve=curve;
+                prescription.reps=[curve.topReps,curve.topReps];
+                prescription.rir=curve.topRir;
+                prescription.repSource='weekly_strength_curve';
+                delete prescription.repFlex;
+            }
         }
         if(visit.strengthStyle==='top_backoff'){
             const scheme=compileTopBackoff({phase,role:visit.role,sets:row.sets,rir:prescription.rir,

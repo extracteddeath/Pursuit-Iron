@@ -57,7 +57,6 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
         !['lb','kg'].includes(request.unit)||(request.groupIdentities===undefined&&!fields.every(k=>key(request.identity?.[k])))||
         workspace?.activeWorkout)return fail('INVALID_TRAINING_MAX_REQUEST');
-    if(request.action==='recover'&&request.groupIdentities!==undefined)return fail('SHARED_GROUP_RECOVERY_REQUIRED');
     if(request.groupIdentities!==undefined)return request.groupKind==='531beg-fsl-v1'?
         reviewSupplementalGroup({workspace,plan,request}):request.groupKind===undefined||request.groupKind==='texas-v1'?
             reviewTexasGroup({workspace,plan,request}):fail('UNKNOWN_SHARED_BASIS_GROUP');

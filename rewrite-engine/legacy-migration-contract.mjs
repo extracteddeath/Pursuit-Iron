@@ -21,6 +21,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
     try{
         if(!key(request.newPlanId)||!key(request.targetPolicyVersion)||
             !['lower','upper','exact_only'].includes(request.engineRirResolution)||
+            (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
             !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
             typeof request.preferences.includeWarmups!=='boolean')
             return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
@@ -102,6 +103,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             ...(request.scopeAbsoluteWeeks?{scopeAbsoluteWeeks:structuredClone(request.scopeAbsoluteWeeks)}:{}),
             newPlanId:request.newPlanId,targetPolicyVersion:request.targetPolicyVersion,
             preferences:structuredClone(request.preferences),engineRirResolution:request.engineRirResolution,
+            ...(request.manualRirMode!==undefined?{manualRirMode:request.manualRirMode}:{}),
             ...(request.pairTransitionSeconds!==undefined?{pairTransitionSeconds:request.pairTransitionSeconds}:{}),
             catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};
         const evidence={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,normalizationFingerprint:n.reviewFingerprint,

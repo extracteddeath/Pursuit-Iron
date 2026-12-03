@@ -18,12 +18,14 @@ const order=(a,b)=>a<b?-1:a>b?1:0;
 // not Optimize: every saved movement, order, set count, rep band, rest,
 // role and method is retained. A separately reviewed scalar RIR is the
 // only allowed prescription representation change. Advanced protocols,
-// pairs and manual ranged RIR are explicitly out of this first boundary.
+// unsupported pairs and advanced protocols remain explicit boundaries.
+// User-owned RIR ranges can retain their full band for manual issuance.
 export async function reviewLegacyMigrationCandidate(capture,current,request={}){
     try{
         if(!key(request.newPlanId)||!key(request.targetPolicyVersion)||
             !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
             !['lower','upper','exact_only'].includes(request.engineRirResolution)||
+            (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
             !Array.isArray(request.catalog)||!Array.isArray(request.equipment)||
             !Array.isArray(request.excludedExerciseIds)||typeof request.allowBodyweight!=='boolean'||
             !Array.isArray(request.weekContracts))return fail('REVIEWED_MIGRATION_CONTRACT_REQUIRED');
@@ -68,10 +70,14 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED'].includes(b)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId,blockers:row.blockers});
                     const [lo,hi]=row.rirRange;
-                    if(lo!==hi&&(row.ownership.rir==='user'||request.engineRirResolution==='exact_only'))
+                    const manualRange=lo!==hi&&row.ownership.rir==='user';
+                    if(manualRange&&request.manualRirMode!=='preserve_range'||
+                        lo!==hi&&!manualRange&&request.engineRirResolution==='exact_only')
                         return fail('LEGACY_RIR_RANGE_REQUIRES_EXACT_REPRESENTATION',{week:w.absoluteWeek,slot:row.slotId});
-                    const rir=request.engineRirResolution==='upper'?hi:lo;
-                    if(lo!==hi)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'rir',before:[lo,hi],after:rir});
+                    // The scalar is a compatibility anchor only; no manual
+                    // target may be issued from it without explicit consent.
+                    const rir=manualRange?hi:request.engineRirResolution==='upper'?hi:lo;
+                    if(lo!==hi&&!manualRange)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'rir',before:[lo,hi],after:rir});
                     if(!modes.has(t.loadingConvention)||(row.displayLoadingMode!==null&&row.displayLoadingMode!==t.loadingConvention)||
                         !int(t.activeSeconds,1,600)||!int(t.setupSeconds,0,7200))
                         return fail('LEGACY_LOADING_OR_TIMING_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId});
@@ -88,7 +94,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         return fail('LEGACY_CONTEXT_NOT_REPRESENTABLE',{week:w.absoluteWeek,slot:row.slotId});
                     const prescription={role:row.role,reps:structuredClone(row.reps),rir,restSeconds:row.restSeconds,
                         progressionMethod:row.progressionStyle,loadingMode,ownership:structuredClone(row.ownership),
-                        legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1'};
+                        legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1',
+                        ...(manualRange?{manualRirRange:[lo,hi]}:{})};
                     if(row.protected)protectedSlotIds.push(row.slotId);
                     const e={slotId:row.slotId,exerciseId:row.exerciseId,sets:row.sets,prescription,
                         activeSeconds:t.activeSeconds,setupSeconds:t.setupSeconds};

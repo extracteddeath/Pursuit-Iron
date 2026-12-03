@@ -144,7 +144,7 @@ export function startScheduledWorkout(workspace,request){
             reviews.push({slotId:e.slotId,reason:'MANUAL_TARGETS_PRESERVED',referenceId:null});
             continue;
         }
-        if(b.manualPrescription!==undefined)return fail('MANUAL_PRESCRIPTION_NOT_OWNED',e.slotId);
+        if(b.manualPrescription!==undefined||p.manualRirRange!==undefined)return fail('MANUAL_PRESCRIPTION_NOT_OWNED',e.slotId);
         if(p.percentageProtocol){
             const protocol=p.percentageProtocol;
             if(protocol.blockId!==week.blockId||protocol.week!==week.weekInBlock||protocol.phase!==week.phase||

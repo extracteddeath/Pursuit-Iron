@@ -348,19 +348,28 @@ test('a generated legacy program with an explicitly saved compatible pair conver
     console.log('LEGACY_PAIR_MIGRATION',JSON.stringify({sets:w.audit.workingSets,clock:d.clock.find(d=>d.dayId===dayId),groups:session.executionGroups}));
 });
 
-test('migrated user-owned ordinary prescription requires exact manual target consent and never earns automatic progression',async()=>{
+for(const ranged of [false,true])test('migrated user-owned '+(ranged?'RIR range':'ordinary prescription')+' requires exact manual target consent and never earns automatic progression',async()=>{
     const {current}=await ordinaryFixture(),p=current.program,day=p.days[0],slot=day.id+':0';
     const original=getNextShellCell(p,day,0,2);
     p.overrides[slot]=markUserPrescriptionOverride(p.overrides[slot],'sets',original.sets);
+    if(ranged)p.overrides[slot]=markUserPrescriptionOverride(p.overrides[slot],'rir','1–3');
     const capture=await captureLegacyProgram(current);
     assert.equal(capture.status,'legacy_capture_ready');
     assert.equal(capture.packet.weeks[1].sessions[0].exercises[0].protected,true);
     const d=await deriveLegacyMigrationContract(capture,current,{currentWeekIndex:1,newPlanId:'manual-migrated',
-        targetPolicyVersion:'rewrite-v1',preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper'});
+        targetPolicyVersion:'rewrite-v1',preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper',
+        ...(ranged?{manualRirMode:'preserve_range'}:{})});
     assert.equal(d.status,'legacy_contract_ready',JSON.stringify(d.detail));
     const r=await reviewLegacyMigrationCandidate(capture,current,d.contract);
     assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
     const plan=structuredClone(r.proposal.plan),week=plan.weeks[0],session=week.sessions[0],exercise=session.exercises[0];
+    if(ranged){
+        assert.equal(exercise.prescription.ownership.rir,'user');
+        assert.deepEqual(exercise.prescription.manualRirRange,[1,3]);
+        assert.ok(!r.proposal.representationChanges.some(c=>c.field==='rir'&&c.slotId===slot));
+        const missingMode=structuredClone(d.contract);delete missingMode.manualRirMode;
+        assert.equal((await reviewLegacyMigrationCandidate(capture,current,missingMode)).reason,'LEGACY_RIR_RANGE_REQUIRES_EXACT_REPRESENTATION');
+    }
     assert.equal(exercise.prescription.ownership.sets,'user');
     assert.equal(exercise.sets,original.sets);
     assert.ok(week.protectedSlotIds.includes(slot));
@@ -373,10 +382,19 @@ test('migrated user-owned ordinary prescription requires exact manual target con
     const b=start.equipment[0],identity={exerciseId:exercise.exerciseId,slotId:slot,gymId:b.gymId,
         equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
     const targets=Array.from({length:exercise.sets},(_,i)=>({position:i+1,load:i===0?45:40,
-        unit:'lb',reps:exercise.prescription.reps[0],rir:exercise.prescription.rir}));
+        unit:'lb',reps:exercise.prescription.reps[0],rir:ranged?2:exercise.prescription.rir}));
     const review=reviewManualPrescriptionIssuance({workspaceRevision:w.revision,plan,week,session,exercise,identity,
         inventory:b.inventory,targets,issuedAt});
     assert.equal(review.status,'manual_issuance_review',JSON.stringify(review));
+    if(ranged){
+        assert.equal(review.context.rir,2);
+        const outside=targets.map(t=>({...t,rir:4}));
+        assert.equal(reviewManualPrescriptionIssuance({workspaceRevision:w.revision,plan,week,session,exercise,identity,
+            inventory:b.inventory,targets:outside,issuedAt}).reason,'MANUAL_RIR_RANGE_TARGET_REQUIRED');
+        const mixed=targets.map((t,i)=>({...t,rir:i===0?1:2}));
+        assert.equal(reviewManualPrescriptionIssuance({workspaceRevision:w.revision,plan,week,session,exercise,identity,
+            inventory:b.inventory,targets:mixed,issuedAt}).reason,'MANUAL_EXACT_TARGETS_REQUIRED');
+    }
     assert.equal(startScheduledWorkout(w,start).reason,'EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED');
     b.manualPrescription={accepted:true,targets,review};
     const invalid=structuredClone(start);invalid.equipment[0].manualPrescription.targets[0].load=20;
@@ -388,7 +406,7 @@ test('migrated user-owned ordinary prescription requires exact manual target con
     let state=issued.workspace;
     const manual=state.activeWorkout.rows.filter(row=>row.identity.slotId===slot);
     assert.deepEqual(manual.map(row=>row.issuedTarget.load),targets.map(t=>t.load));
-    assert.ok(manual.every(row=>row.issuedTarget.owner==='manual'));
+    assert.ok(manual.every(row=>row.issuedTarget.owner==='manual'&&row.issuedTarget.rir===(ranged?2:exercise.prescription.rir)));
     assert.ok(state.activeWorkout.rows.filter(row=>row.identity.slotId!==slot).every(row=>row.issuedTarget.owner==='prescription'));
     for(const row of [...state.activeWorkout.rows]){
         const live=state.activeWorkout,event={id:live.workoutId+':'+(live.revision+1),workoutId:live.workoutId,
@@ -402,7 +420,8 @@ test('migrated user-owned ordinary prescription requires exact manual target con
     assert.equal(done.status,'training_ready',JSON.stringify(done));
     const receipt=done.workspace.coachingReceipts.find(x=>x.identity.slotId===slot);
     assert.ok(receipt.sets.every(s=>s.nonComparable===true));
+    if(ranged){assert.equal(receipt.progressionContext.rir,2);assert.deepEqual(done.workspace.plans[0].weeks[0].sessions[0].exercises[0].prescription.manualRirRange,[1,3]);}
     assert.deepEqual(receipt.sets.map(s=>s.load),targets.map(t=>t.load));
     assert.deepEqual(done.workspace.plans[0].weeks[0].sessions,plan.weeks[0].sessions);
-    console.log('LEGACY_MANUAL_ISSUANCE',JSON.stringify({slot,sets:receipt.sets.length,loads:receipt.sets.map(s=>s.load)}));
+    console.log('LEGACY_MANUAL_ISSUANCE',JSON.stringify({slot,ranged,sets:receipt.sets.length,loads:receipt.sets.map(s=>s.load),issuedRir:receipt.progressionContext.rir}));
 });

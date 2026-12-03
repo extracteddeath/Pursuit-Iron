@@ -17,11 +17,20 @@ export function reviewManualPrescriptionIssuance({workspaceRevision,plan,week,se
         p.strengthScheme||p.straightCurve||p.repFlex||
         (session?.executionGroups??[]).some(g=>g.optionIds.includes(exercise.slotId)))
         return fail('MANUAL_PRESCRIPTION_CONTEXT_UNSUPPORTED');
-    const context={phase:week.phase,method:p.progressionMethod,sets:exercise.sets,reps:p.reps,rir:p.rir};
+    const band=p.manualRirRange;
+    if(band!==undefined&&(!Array.isArray(band)||band.length!==2||!int(band[0],0,10)||
+        !int(band[1],band[0]+1,10)||p.ownership?.rir!=='user'||!int(p.rir,band[0],band[1])))
+        return fail('INVALID_OWNED_RIR_RANGE');
+    // The original range remains in the plan. Select one explicit effort
+    // for this ordinary exposure; mixed per-set effort needs another issuer.
+    const selectedRir=band===undefined?p.rir:targets?.[0]?.rir;
+    if(band!==undefined&&!int(selectedRir,band[0],band[1]))
+        return fail('MANUAL_RIR_RANGE_TARGET_REQUIRED');
+    const context={phase:week.phase,method:p.progressionMethod,sets:exercise.sets,reps:p.reps,rir:selectedRir};
     if(!validProgressionContext(context)||!int(p.restSeconds,0,900)||
         !Array.isArray(targets)||targets.length!==exercise.sets||
         targets.some((t,i)=>!t||Object.keys(t).length!==keys.length||keys.some(k=>!Object.hasOwn(t,k))||
-            t.position!==i+1||t.rir!==p.rir||
+            t.position!==i+1||t.rir!==selectedRir||
             (p.loadingMode==='bodyweight'?t.load!==0:!(loadHundredths(t.load)>0))))
         return fail('MANUAL_EXACT_TARGETS_REQUIRED');
     const loadingMode=p.loadingMode??'external_load';

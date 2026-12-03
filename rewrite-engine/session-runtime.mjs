@@ -1,3 +1,4 @@
+import {validStrengthScheme} from './strength-scheme.mjs';
 import {validIssuedBridge} from './rep-flex.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
@@ -43,6 +44,15 @@ export function issueWorkout(input){
                 target:structuredClone(t),status:'pending',actual:null,completedAt:null});
         }
         if(position<1||position>20)return refuse('INVALID_WORKING_SET_COUNT');
+        const scheme=exercise.strengthScheme,working=exercise.targets.filter(t=>t.kind==='working');
+        if(scheme!==undefined&&(!validStrengthScheme(scheme)||scheme.sets!==position||
+            exercise.role!=='primary_strength'||exercise.progressionContext!==undefined||exercise.technique!==undefined||
+            working.some((t,i)=>t.strengthSetKind!==scheme.rows[i].kind||t.rir!==scheme.rows[i].rir||
+                t.reps<scheme.rows[i].reps[0]||t.reps>scheme.rows[i].reps[1]||t.repBridge!==undefined||
+                JSON.stringify(t.repRange)!==JSON.stringify(scheme.rows[i].reps)||
+                (i>0&&loadHundredths(t.load)>Math.floor(loadHundredths(working[0].load)*.9)))))
+            return refuse('INVALID_ISSUED_STRENGTH_SCHEME');
+        if(scheme===undefined&&working.some(t=>t.strengthSetKind!==undefined))return refuse('STRENGTH_SCHEME_REQUIRED');
         const context=exercise.progressionContext;
         if(exercise.targets.some(t=>t.repBridge!==undefined&&(t.kind!=='working'||
             t.owner!=='prescription'||exercise.technique!==undefined||t.amrap===true||t.percentage===true||
@@ -214,17 +224,20 @@ export function workoutReceipts(state){
     const receipts=[];
     for(const group of grouped.values()){
         const context=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.progressionContext;
+        const scheme=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.strengthScheme;
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
             receiptId:JSON.stringify([state.workoutId,group[0].identity.slotId]),
             workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
             ...(state.issuance.planId?{planId:state.issuance.planId,weekId:state.issuance.weekId,
                 dayId:state.issuance.dayId}:{}),
             ...(context?{progressionContext:structuredClone(context)}:{}),
+            ...(scheme?{strengthScheme:structuredClone(scheme)}:{}),
             verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
             ...(state.issuance.shortSession?.omittedSets>0?{timeLimitedSession:true}:{}),
             ...(group.some(r=>r.omissionReason==='TIME_LIMIT')?{shortened:true}:{}),
             sets:group.map(r=>r.status==='performed'?{position:r.position,status:'performed',
                 load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir,
+                ...(scheme?{strengthSetKind:r.issuedTarget.strengthSetKind,issuedReps:r.issuedTarget.reps,issuedRir:r.issuedTarget.rir}:{}),
                 ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
                 ...(r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',

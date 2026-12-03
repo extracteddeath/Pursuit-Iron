@@ -1,3 +1,4 @@
+import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 import {validateLivePolicy,reviewLiveAdjustment} from './live-adjustment.mjs';
 import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension} from './technique-runtime.mjs';
@@ -38,10 +39,12 @@ export function issueWorkout(input){
         }
         if(position<1||position>20)return refuse('INVALID_WORKING_SET_COUNT');
     }
+    const pairing=compileRuntimeGroups(input,rows);
+    if(pairing.status!=='groups_ready')return refuse(pairing.reason);
     return ok({schemaVersion:1,workoutId:input.workoutId,planRevision:input.planRevision,
         issuedAt:input.issuedAt,lastEventAt:input.issuedAt,revision:0,status:'active',
         issuance:structuredClone(input),
-        rows,timer:null,events:[],finishedAt:null},'ISSUED');
+        rows,executionGroups:pairing.groups,timer:null,events:[],finishedAt:null},'ISSUED');
 }
 export function restRemainingSeconds(state,now){
     if(!state?.timer||!int(now,state.lastEventAt,Number.MAX_SAFE_INTEGER))return null;
@@ -62,10 +65,12 @@ export function reduceWorkout(state,event){
         return refuse('INVALID_EVENT_TIME_OR_LIMIT');
     const next=structuredClone(state);
     const row=next.rows.find(r=>r.id===event.rowId);
+    const group=row?groupFor(next,row.id):null;
     switch(event.type){
         case 'complete':{
             if(!row||row.status!=='pending'||!validActual(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_COMPLETION');
+            if(!groupAllowsResolve(next,row))return refuse('EXECUTION_GROUP_ORDER_REQUIRED');
             if(row.kind==='extension'&&!extensionCanComplete(next,row,event.actual))
                 return refuse('EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
             if(row.kind!=='extension'&&next.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
@@ -87,15 +92,19 @@ export function reduceWorkout(state,event){
                 }
                 seconds=next.rows.find(r=>r.id===row.baseRowId).target.restSeconds;
             }
-            next.timer=seconds?{sourceRowId:row.id,startedAt:event.at,deadline:event.at+seconds*1000}:null;
+            next.timer=group?groupRestTimer(next,group,event.at):seconds?{sourceRowId:row.id,startedAt:event.at,deadline:event.at+seconds*1000}:null;
             break;
         }
         case 'skip':
             if(!row||row.status!=='pending')return refuse('INVALID_SKIP');
             if(row.kind==='extension')return refuse('USE_STOP_EXTENSIONS');
-            row.status='skipped';row.completedAt=event.at;break;
+            if(!groupAllowsResolve(next,row))return refuse('EXECUTION_GROUP_ORDER_REQUIRED');
+            row.status='skipped';row.completedAt=event.at;
+            if(group&&next.timer?.executionGroupId===group.id)next.timer=groupRestTimer(next,group,event.at);
+            break;
         case 'undo':
             if(!row||row.status==='pending')return refuse('INVALID_UNDO');
+            if(!groupAllowsUndo(next,row))return refuse('EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');
             if(row.kind==='extension')return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             if(next.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'))return refuse('RESOLVED_EXTENSION_PROTECTS_BASE');
             if(row.kind==='working'&&next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id))return refuse('EXTENSION_EXPOSURE_PROTECTS_WORK');
@@ -103,6 +112,7 @@ export function reduceWorkout(state,event){
             delete row.extensionResolution;
             row.status='pending';row.actual=null;row.completedAt=null;
             if(next.timer?.sourceRowId===row.id)next.timer=null;
+            else if(group&&next.timer?.executionGroupId===group.id)next.timer=groupRestTimer(next,group,event.at);
             break;
         case 'edit_actual':
             if(!row||row.status!=='performed'||!validActual(event.actual)||
@@ -113,6 +123,8 @@ export function reduceWorkout(state,event){
             if(!row||row.kind==='extension'||row.status!=='pending'||!validActual(event.target)||
                 event.target.unit!==row.issuedTarget.unit||!int(event.target.restSeconds,0,900))
                 return refuse('INVALID_PENDING_EDIT');
+            if(group?.kind==='superset'&&event.target.restSeconds!==row.issuedTarget.restSeconds)
+                return refuse('SUPERSET_REST_CHANGE_REQUIRES_REVIEW');
             row.target={...row.target,...structuredClone(event.target),owner:'manual',kind:row.kind};
             delete row.acceptedLiveAdvice;break;
         case 'accept_live_advice':{

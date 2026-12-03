@@ -33,7 +33,7 @@ function simulate(performance){
         const top=w.activeWorkout.rows[0].target,actual=performance(top,i);
         trace.push({week:i+1,load:top.load,reps:top.reps,rir:top.rir,actualRir:actual.rir,actualReps:actual.reps,
             demand:top.load*(30+top.reps+top.rir)/30,actualEstimate:top.load*(30+actual.reps+actual.rir)/30,
-            reason:start.reviews[0].reason});
+            reason:start.reviews[0].reason,strengthTrend:start.reviews[0].strengthTrend??null});
         const apply=(type,extra={})=>{
             const s=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
                 event:{id:'e'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,
@@ -110,4 +110,16 @@ test('same lift on two weekly days retains distinct heavy/light performance stre
     assert.deepEqual(trace.map(x=>[x.day,x.weight,x.reps]),[['heavy',225,5],['light',195,7],['heavy',240,3],['light',205,5]]);
     assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions));
     console.log('WEEKLY_EXPOSURE_ISSUANCE',JSON.stringify(trace));
+});
+
+test('a single favorable logged workout is moderated by actual preceding workout evidence at issuance',()=>{
+    const trace=simulate((t,i)=>({reps:t.reps+(i===2?2:0),rir:i===2?4:t.rir}));
+    const next=trace[3],trend=next.strengthTrend;
+    assert.equal(next.reason,'STRENGTH_TREND_LIMITED_INCREASE',JSON.stringify(next));
+    assert.equal(trend.sampleCount,3);
+    assert.equal(trend.limited,true);
+    assert.ok(next.load<trend.originalLoads[0]);
+    assert.ok(next.load>=trace[2].load);
+    assert.ok(next.demand<=next.actualEstimate+.001);
+    console.log('ACTUAL_STRENGTH_TREND_OUTLIER',JSON.stringify({previous:trace[2],next}));
 });

@@ -348,3 +348,33 @@ test('approved lighter strength session retains original intent, actual receipts
     assert.equal(startScheduledWorkout(bad,badReq).reason,'TEMPORARY_RETURN_UNRESOLVED');
     console.log('TEMPORARY_STRENGTH_JOURNEY',JSON.stringify({original:40,temporary:37.5,reviewedReturn:40,sets:3}));
 });
+
+test('prolonged interruption returns both split days to bounded actual loads with explicit approval and no fabricated history',()=>{
+    let w=setup();
+    for(const [day,id] of [['2026-12-01','before-upper'],['2026-12-03','before-lower']]){
+        const started=startScheduledWorkout(w,startReq(w,day,id));
+        assert.equal(started.status,'training_ready',JSON.stringify(started));w=complete(started.workspace).result.workspace;
+    }
+    const before=structuredClone(w),trace=[];
+    for(const [day,id] of [['2027-01-04','return-upper'],['2027-01-06','return-lower']]){
+        const req=startReq(w,day,id);
+        const review=startScheduledWorkout(w,req);
+        assert.equal(review.reason,'INTERRUPTION_RETURN_REVIEW_REQUIRED',JSON.stringify(review));
+        req.interruptionReturn={accepted:true,review:review.detail};
+        const tamper=structuredClone(req);tamper.interruptionReturn.review.adjustments[0].targets[0].load=42.5;
+        assert.equal(startScheduledWorkout(w,tamper).reason,'INTERRUPTION_RETURN_REVIEW_REQUIRED');
+        const started=startScheduledWorkout(w,req);
+        assert.equal(started.status,'training_ready',JSON.stringify(started));
+        const loads=started.workspace.activeWorkout.rows.map(r=>r.issuedTarget.load);
+        assert.deepEqual(loads,[35,35,35]);trace.push(loads);
+        assert.equal(started.reviews[0].reason,'APPROVED_INTERRUPTION_RETURN');
+        w=complete(started.workspace).result.workspace;
+    }
+    assert.deepEqual(w.coachingReceipts.slice(0,2),before.coachingReceipts);
+    assert.ok(w.coachingReceipts.slice(2).every(r=>r.interruptionReturn&&r.sets.every(s=>s.load===35)));
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),before.plans[0].weeks.map(x=>x.sessions));
+    const missing={...before,finishedWorkouts:[]};
+    assert.equal(startScheduledWorkout(missing,startReq(missing,'2027-01-04','missing')).detail.reason,'INTERRUPTION_LATEST_REPLAY_REQUIRED');
+    assert.equal(startScheduledWorkout(before,startReq(before,'2027-04-15','late')).detail.reason,'LONG_INTERRUPTION_REPLAN_REQUIRED');
+    console.log('INTERRUPTION_RETURN_JOURNEY',JSON.stringify({previous:40,trace,receipts:w.coachingReceipts.length}));
+});

@@ -85,7 +85,13 @@ export function startScheduledWorkout(workspace,request){
         ].includes(reviewed.reason)){
             reviewed=reviewBoundaryLoads({identity,context:progressionContext,scheme:p.strengthScheme,
                 inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,
-                restoration:b.restoration,loadingMode:p.loadingMode??'external_load'});
+                restoration:b.restoration,loadingMode:p.loadingMode??'external_load',role:p.role});
+        }else if(reviewed.reason==='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD'&&p.role==='primary_strength'){
+            const transition=reviewBoundaryLoads({identity,context:progressionContext,
+                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,
+                loadingMode:p.loadingMode??'external_load',role:p.role});
+            if(transition.status==='progression_review'&&transition.evidence.intensificationEligible)
+                reviewed=transition;
         }
         if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
             return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});

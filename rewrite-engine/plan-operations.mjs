@@ -1,3 +1,4 @@
+import {reviewTrainingMax,validTrainingMaxRegistry} from './training-max.mjs';
 import {configurePeakEvent,validPeakEvent,reviewPeakEvent} from './peak-event.mjs';
 import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconcileCalendarWeeks} from './training-calendar.mjs';
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
@@ -29,11 +30,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max']);
 const edits=new Set(['optimize','refresh']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max']);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
 function validateWorkspace(w){
@@ -45,7 +46,7 @@ function validateWorkspace(w){
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         ids.add(p.id);
-        if(!validatePlanHistory(p)||!validateCalendar(p)||!validPeakEvent(p))return false;
+        if(!validatePlanHistory(p)||!validateCalendar(p)||!validPeakEvent(p)||!validTrainingMaxRegistry(p))return false;
     }
     return true;
 }
@@ -138,6 +139,15 @@ export async function reviewPlanOperation(workspace,request){
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        if(op==='configure_training_max'){
+            if(request.targetPolicyVersion!==source.policyVersion)return fail('TRAINING_MAX_CANNOT_UPGRADE_ENGINE');
+            const reviewed=reviewTrainingMax({workspace,plan:source,request:request.trainingMax});
+            if(reviewed.status!=='training_max_review')return fail('TRAINING_MAX_REVIEW_UNRESOLVED',reviewed);
+            const next={...structuredClone(source),revision:source.revision+1,
+                trainingMaxBases:[...structuredClone(source.trainingMaxBases??[]),reviewed.basis]};
+            return await envelopeReview(workspace,request,source,next,[{kind:'training_max',basis:reviewed.basis}],
+                null,{trainingMax:reviewed,request:structuredClone(request.trainingMax)});
+        }
         if(op==='configure_peak_event'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('EVENT_CHANGE_CANNOT_UPGRADE_ENGINE');
             if(workspace.activeWorkout&&workspace.activeWorkout.status!=='finished')return fail('ACTIVE_WORKOUT_LOCK');
@@ -349,7 +359,13 @@ export async function applyPlanOperation(workspace,review,approval){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
             if(!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
-            if(calendarUpdates.has(p.operation)){
+            if(p.operation==='configure_training_max'){
+                const reviewed=reviewTrainingMax({workspace,plan:current,request:p.transition?.request});
+                if(reviewed.status!=='training_max_review'||!same(reviewed,p.transition.trainingMax)||
+                    !same(p.plan,{...structuredClone(current),revision:current.revision+1,
+                        trainingMaxBases:[...structuredClone(current.trainingMaxBases??[]),reviewed.basis]}))
+                    return fail('TRAINING_MAX_REVIEW_CHANGED');
+            }else if(calendarUpdates.has(p.operation)){
                 const {calendar:oldCalendar,revision:oldRevision,...oldPlan}=current;
                 const {calendar:newCalendar,revision:newRevision,...newPlan}=p.plan;
                 const reconciled=reconcileCalendarWeeks({...structuredClone(current),calendar:newCalendar});

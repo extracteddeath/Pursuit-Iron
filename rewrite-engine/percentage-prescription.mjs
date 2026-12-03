@@ -26,23 +26,26 @@ const additional={
 // V2 owns the exact loading shape, not automatic weekly basis creep or
 // failure-stage advancement. A fixed reviewed basis avoids compounding an
 // unearned increase. Named whole-program constraints remain separate.
-function compileAdditional({scheme,tier,blockId,week,weeks,phase,dayType}){
+function compileAdditional({scheme,tier,blockId,week,weeks,phase,dayType,stage}){
     const spec=Object.hasOwn(additional,scheme)?additional[scheme]:null;
     if(!spec||!key(blockId)||!int(weeks,1,12)||!int(week,1,weeks)||
         !['t1','t2'].includes(tier)||(tier==='t2'&&!spec.t2)||
         (scheme==='gvt'?!['hypertrophy_accumulation','mixed_accumulation'].includes(phase):
             !['strength_accumulation','intensification','mixed_accumulation'].includes(phase))||
         (scheme==='texas'?(!Object.hasOwn(spec.days,dayType)||tier!=='t1'):dayType!==undefined))return null;
-    const table=tier==='t2'?spec.t2:spec.days?spec.days[dayType]:spec.waves?spec.waves[(week-1)%spec.waves.length]:spec.rows;
-    return {policyVersion:'percentage-prescription-v2',scheme,tier,blockId,week,weeks,phase,
+    if(stage!==undefined&&(scheme!=='gzclp'||tier!=='t1'||weeks!==1||!int(stage,1,3)))return null;
+    const staged=stage===undefined?null:Array.from({length:[5,6,10][stage-1]},(_,i)=>[1000,4-stage,i===[5,6,10][stage-1]-1]);
+    const table=staged??(tier==='t2'?spec.t2:spec.days?spec.days[dayType]:spec.waves?spec.waves[(week-1)%spec.waves.length]:spec.rows);
+    return {policyVersion:stage===undefined?'percentage-prescription-v2':'percentage-prescription-v3',scheme,tier,blockId,week,weeks,phase,
+        ...(stage!==undefined?{stage}:{}),
         ...(dayType!==undefined?{dayType}:{}),basisKind:spec.basisKind,deload:false,
         rows:table.map(([permille,reps,amrap=false],i)=>({position:i+1,permille,reps,
             rir:dayType==='tx_recovery'?4:amrap?1:2,amrap}))};
 }
-export function compilePercentagePrescription({scheme,tier='t1',blockId,week,weeks,phase,dayType}={}){
+export function compilePercentagePrescription({scheme,tier='t1',blockId,week,weeks,phase,dayType,stage}={}){
     if(!['531','531beg'].includes(scheme))
-        return compileAdditional({scheme,tier,blockId,week,weeks,phase,dayType});
-    if(dayType!==undefined)return null;
+        return compileAdditional({scheme,tier,blockId,week,weeks,phase,dayType,stage});
+    if(dayType!==undefined||stage!==undefined)return null;
     if(!['531','531beg'].includes(scheme)||!['t1','t2'].includes(tier)||
         (tier==='t2'&&scheme!=='531beg')||!key(blockId)||weeks!==4||!int(week,1,4)||
         phase!=='strength_accumulation')return null;
@@ -72,7 +75,7 @@ export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,hi
     if(matching.some(r=>!int(r.completedAt,1,asOf)||!key(r.receiptId)||r.unit!==basis.unit||
         r.verified!==true||r.completed!==true||!validPercentagePrescription(r.percentageProtocol)||
         r.percentageProtocol.scheme!==protocol.scheme||r.percentageProtocol.tier!==protocol.tier||
-        r.percentageProtocol.dayType!==protocol.dayType||r.percentageProtocol.weeks!==protocol.weeks||
+        r.percentageProtocol.stage!==protocol.stage||r.percentageProtocol.dayType!==protocol.dayType||r.percentageProtocol.weeks!==protocol.weeks||
         JSON.stringify(r.percentageBasis)!==JSON.stringify(basis)))
         return fail('PERCENTAGE_BASIS_OR_HISTORY_CHANGED');
     const ordered=[...matching].sort((a,b)=>a.percentageProtocol.week-b.percentageProtocol.week);
@@ -87,7 +90,7 @@ export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,hi
         latest.sets.some(s=>{const t=latest.percentageProtocol.rows[s.position-1];
             return !t||s.status!=='performed'||s.pain||s.interrupted||s.techniqueBreakdown||
                 s.percentageEdited||s.percentageAdverse||!int(s.reps,t.reps,100)||
-                (protocol.policyVersion==='percentage-prescription-v2'&&(!int(s.rir,t.rir,10)||s.load!==s.issuedLoad));
+                (protocol.policyVersion!=='percentage-prescription-v1'&&(!int(s.rir,t.rir,10)||s.load!==s.issuedLoad));
         })))return fail('PERCENTAGE_EXPOSURE_REVIEW_REQUIRED');
     const review=reviewPercentageLoading({basis,inventory,rows:protocol.rows});
     if(review.status!=='progression_review')return review;

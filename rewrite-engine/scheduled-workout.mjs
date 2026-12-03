@@ -1,3 +1,4 @@
+import {reviewInterruptionReturn} from './interruption-return.mjs';
 import {percentageBasisHistory} from './percentage-recalibration.mjs';
 import {requiresSupplementalBasis} from './supplemental-basis.mjs';
 import {texasSlots} from './texas-progression.mjs';
@@ -67,6 +68,15 @@ export function startScheduledWorkout(workspace,request){
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
+    const interruption=reviewInterruptionReturn({workspace,plan,session,week,sessionId:today.next.id,
+        equipment:request.equipment,asOf:request.issuedAt});
+    if(interruption.status==='interruption_unresolved')return fail('INTERRUPTION_REPLAN_REQUIRED',interruption);
+    const returning=interruption.status==='interruption_review';
+    if(returning&&(request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined))
+        return fail('INTERRUPTION_RETURN_CONFLICT');
+    if(returning&&(request.interruptionReturn?.accepted!==true||
+        JSON.stringify(request.interruptionReturn.review)!==JSON.stringify(interruption)))
+        return fail('INTERRUPTION_RETURN_REVIEW_REQUIRED',interruption);
     let peakEvent=null;
     if(plan.peakEvent&&week.absoluteWeek<=Math.max(...plan.weeks.filter(w=>w.blockId===plan.peakEvent.blockId).map(w=>w.absoluteWeek))){
         const forecast=scheduleMode(plan.calendar)==='flexible'?
@@ -155,6 +165,22 @@ export function startScheduledWorkout(workspace,request){
             return fail('STRENGTH_CURVE_WEEK_MISMATCH',e.slotId);
         if(curve&&p.role!=='primary_strength'&&!(p.role==='secondary_strength'&&
             ['moderate','light'].includes(curve.exposure)))return fail('STRENGTH_CURVE_ROLE_MISMATCH',e.slotId);
+        const returnAdjustment=returning?interruption.adjustments.find(a=>a.slotId===e.slotId):null;
+        if(returnAdjustment){
+            const targets=returnAdjustment.targets.map(({position,...t})=>({...t,kind:'working',
+                owner:'prescription',restSeconds:p.restSeconds}));
+            const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
+                enabled:plan.preferences.includeWarmups!==false,loadingMode:p.loadingMode??'external_load',paired:false});
+            if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
+            const setupSeconds=warmupSetupSeconds(e,warmups.targets);
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            timingExercises.push({...e,setupSeconds});
+            exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                progressionContext,interruptionReturn:structuredClone(returnAdjustment),
+                targets:[...warmups.targets,...targets]});
+            reviews.push({slotId:e.slotId,reason:'APPROVED_INTERRUPTION_RETURN',referenceId:returnAdjustment.referenceId});
+            continue;
+        }
         const returnHistory=temporaryReturnHistory({identity,unit:inventory.unit,
             history:workspace.coachingReceipts??[],asOf:request.issuedAt});
         if(returnHistory.status==='temporary_load_unresolved')return fail('TEMPORARY_RETURN_UNRESOLVED',{slotId:e.slotId,review:returnHistory});
@@ -279,7 +305,8 @@ export function startScheduledWorkout(workspace,request){
         ...(shortReview?{shortSession:shortReview}:{}),
         ...(readiness?{readiness:structuredClone(readiness)}:{}),
         ...(temporaryReviews.length?{temporarySession:true}:{}),
-        ...(peakEvent?{peakEvent:structuredClone(peakEvent)}:{})});
+        ...(peakEvent?{peakEvent:structuredClone(peakEvent)}:{}),
+        ...(returning?{interruptionReturn:structuredClone(interruption)}:{})});
     if(issued.status!=='session_ready')return fail('ISSUANCE_UNRESOLVED',issued.reason);
     const entry=plan.calendar.entries.find(e=>e.id===today.next.id);
     entry.status='issued';entry.workoutId=request.workoutId;entry.startedOn=request.today;

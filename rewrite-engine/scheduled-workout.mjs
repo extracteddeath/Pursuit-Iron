@@ -140,7 +140,8 @@ export function startScheduledWorkout(workspace,request){
             if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
             timingExercises.push({...e,setupSeconds});
             exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
-                progressionContext:reviewed.context,targets:[...warmups.targets,...targets]});
+                progressionContext:reviewed.context,...(reviewed.manualEffort?{manualEffort:structuredClone(reviewed.manualEffort)}:{}),
+                targets:[...warmups.targets,...targets]});
             reviews.push({slotId:e.slotId,reason:'MANUAL_TARGETS_PRESERVED',referenceId:null});
             continue;
         }

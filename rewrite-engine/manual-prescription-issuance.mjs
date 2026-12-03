@@ -21,16 +21,17 @@ export function reviewManualPrescriptionIssuance({workspaceRevision,plan,week,se
     if(band!==undefined&&(!Array.isArray(band)||band.length!==2||!int(band[0],0,10)||
         !int(band[1],band[0]+1,10)||p.ownership?.rir!=='user'||!int(p.rir,band[0],band[1])))
         return fail('INVALID_OWNED_RIR_RANGE');
-    // The original range remains in the plan. Select one explicit effort
-    // for this ordinary exposure; mixed per-set effort needs another issuer.
-    const selectedRir=band===undefined?p.rir:targets?.[0]?.rir;
-    if(band!==undefined&&!int(selectedRir,band[0],band[1]))
+    // Preserve the exact reviewed positional efforts. The scalar context
+    // is a compatibility anchor, not an assertion of uniform effort.
+    if(band!==undefined&&(!Array.isArray(targets)||targets.some(t=>!int(t?.rir,band[0],band[1]))))
         return fail('MANUAL_RIR_RANGE_TARGET_REQUIRED');
+    const selectedRir=band===undefined?p.rir:Math.max(...targets.map(t=>t.rir));
+    const mixed=band!==undefined&&new Set(targets.map(t=>t.rir)).size>1;
     const context={phase:week.phase,method:p.progressionMethod,sets:exercise.sets,reps:p.reps,rir:selectedRir};
     if(!validProgressionContext(context)||!int(p.restSeconds,0,900)||
         !Array.isArray(targets)||targets.length!==exercise.sets||
         targets.some((t,i)=>!t||Object.keys(t).length!==keys.length||keys.some(k=>!Object.hasOwn(t,k))||
-            t.position!==i+1||t.rir!==selectedRir||
+            t.position!==i+1||(band===undefined&&t.rir!==selectedRir)||
             (p.loadingMode==='bodyweight'?t.load!==0:!(loadHundredths(t.load)>0))))
         return fail('MANUAL_EXACT_TARGETS_REQUIRED');
     const loadingMode=p.loadingMode??'external_load';
@@ -42,5 +43,6 @@ export function reviewManualPrescriptionIssuance({workspaceRevision,plan,week,se
         workspaceRevision,planId:plan.id,planRevision:plan.revision,weekId:week.id,dayId:session.dayId,
         issuedAt,identity:structuredClone(identity),prescription:structuredClone(p),
         context:structuredClone(context),inventory:structuredClone(inventory),
+        ...(mixed?{manualEffort:{schemaVersion:1,range:[...band],rirByPosition:targets.map(t=>t.rir)}}:{}),
         targets:structuredClone(reviewed.targets),mayAutoApply:false};
 }

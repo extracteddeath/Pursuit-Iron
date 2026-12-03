@@ -68,6 +68,15 @@ export function issueWorkout(input){
             return refuse('INVALID_ISSUED_STRENGTH_SCHEME');
         if(scheme===undefined&&working.some(t=>t.strengthSetKind!==undefined))return refuse('STRENGTH_SCHEME_REQUIRED');
         const context=exercise.progressionContext;
+        const effort=exercise.manualEffort;
+        if(effort!==undefined&&(!effort||effort.schemaVersion!==1||!validProgressionContext(context)||
+            !Array.isArray(effort.range)||effort.range.length!==2||!int(effort.range[0],0,10)||
+            !int(effort.range[1],effort.range[0]+1,10)||!Array.isArray(effort.rirByPosition)||
+            effort.rirByPosition.length!==position||new Set(effort.rirByPosition).size<2||
+            context.rir!==Math.max(...effort.rirByPosition)||context.repFlex||context.straightCurve||context.phase==='recovery'||
+            scheme||exercise.percentageProtocol||exercise.technique||exercise.temporaryLoad||exercise.interruptionReturn||exercise.livePolicy||
+            working.some((t,i)=>t.owner!=='manual'||t.repBridge||!int(effort.rirByPosition[i],effort.range[0],effort.range[1])||
+                t.rir!==effort.rirByPosition[i])))return refuse('INVALID_MANUAL_EFFORT_ISSUANCE');
         if(exercise.interruptionReturn!==undefined){
             const q=exercise.interruptionReturn;
             if(!input.interruptionReturn||(!context&&!scheme)||exercise.percentageProtocol||exercise.temporaryLoad||exercise.technique||
@@ -86,7 +95,7 @@ export function issueWorkout(input){
             t.failure===true||!validIssuedBridge(t.repBridge,context,t.load,t.reps))))
             return refuse('INVALID_ISSUED_REP_BRIDGE');
         if(context!==undefined&&(!validProgressionContext(context)||context.sets!==position||
-            exercise.targets.filter(t=>t.kind==='working').some(t=>t.rir!==context.rir||
+            exercise.targets.filter(t=>t.kind==='working').some(t=>(effort===undefined&&t.rir!==context.rir)||
                 ((t.reps<context.reps[0]||t.reps>context.reps[1])&&!t.repBridge))))
             return refuse('INVALID_ISSUED_PROGRESSION_CONTEXT');
     }
@@ -105,6 +114,8 @@ export function issueWorkout(input){
         return refuse('INVALID_TEMPORARY_SESSION');
     const pairing=compileRuntimeGroups(input,rows);
     if(pairing.status!=='groups_ready')return refuse(pairing.reason);
+    if(input.exercises.some(e=>e.manualEffort&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
+        return refuse('MANUAL_EFFORT_GROUP_NOT_SUPPORTED');
     if(input.exercises.some(e=>e.temporaryLoad&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
         return refuse('TEMPORARY_GROUP_NOT_SUPPORTED');
     if(input.shortSession!==undefined){
@@ -266,6 +277,7 @@ export function workoutReceipts(state){
     const receipts=[];
     for(const group of grouped.values()){
         const context=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.progressionContext;
+        const manualEffort=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.manualEffort;
         const scheme=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.strengthScheme;
         const percentage=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId);
         const temporaryLoad=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.temporaryLoad;
@@ -276,6 +288,7 @@ export function workoutReceipts(state){
             ...(state.issuance.planId?{planId:state.issuance.planId,weekId:state.issuance.weekId,
                 dayId:state.issuance.dayId}:{}),
             ...(context?{progressionContext:structuredClone(context)}:{}),
+            ...(manualEffort?{manualEffort:structuredClone(manualEffort)}:{}),
             ...(scheme?{strengthScheme:structuredClone(scheme)}:{}),
             ...(percentage?.percentageProtocol?{percentageProtocol:structuredClone(percentage.percentageProtocol),
                 percentageBasis:structuredClone(percentage.percentageBasis)}:{}),
@@ -292,9 +305,10 @@ export function workoutReceipts(state){
                     ...(r.target.owner==='manual'||r.actual.load!==r.issuedTarget.load?{percentageEdited:true}:{}),
                     ...(r.actual.nonComparable===true?{percentageAdverse:true}:{})}:{}),
                 ...(scheme?{strengthSetKind:r.issuedTarget.strengthSetKind,issuedReps:r.issuedTarget.reps,issuedRir:r.issuedTarget.rir}:{}),
+                ...(manualEffort?{issuedRir:r.issuedTarget.rir}:{}),
                 ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
-                ...(r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
+                ...(manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
                     ...(r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:{})})});
     }

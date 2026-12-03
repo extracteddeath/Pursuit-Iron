@@ -21,7 +21,9 @@ export function trainingModeView(plan,assessment){
     if(!validContinuous(plan.continuous))return {status:'mode_unresolved',reason:'INVALID_CONTINUOUS_CONFIGURATION'};
     const c=plan.continuous,defaults=continuousPreset(c.preset).configuration.permissions;
     const customized=COACH_PERMISSIONS.some(k=>defaults[k]!==c.permissions[k]);
-    const coaching=assessment?.status==='coach_assessment_ready'?{
+    const coaching=assessment?.status==='coach_assessment_ready'&&assessment.planId===plan.id&&
+        assessment.planRevision===plan.revision&&validContinuous(assessment.configuration)&&
+        assessment.configuration.preset===c.preset&&COACH_PERMISSIONS.every(k=>assessment.configuration.permissions[k]===c.permissions[k])?{
         state:assessment.state,reason:assessment.reason,
         recommendations:structuredClone(assessment.recommendations),
         mayAutoApply:false

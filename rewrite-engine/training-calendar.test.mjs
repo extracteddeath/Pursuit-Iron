@@ -137,3 +137,17 @@ test('continuous renewal in flexible mode appends undated sessions even when an 
     assert.equal(r.calendar.entries[6].date,null);
     assert.equal(calendarToday({...next,calendar:r.calendar},'2026-12-01').issueEligible,true);
 });
+
+test('strict skip restoration keeps original missed date and shifts future work with stable identities',()=>{
+    const p=ready(),id=p.calendar.entries[0].id;
+    const skip=changeCalendar(p,{action:'skip',sessionId:id,today:'2026-10-28',reason:'work_schedule'});
+    p.calendar=skip.calendar;
+    const restored=changeCalendar(p,{action:'restore_skipped',sessionId:id,today:'2026-10-29',date:'2026-10-29'});
+    assert.equal(restored.status,'calendar_ready',JSON.stringify(restored));
+    assert.deepEqual(restored.calendar.entries.map(e=>e.date),['2026-10-29','2026-10-31','2026-11-02','2026-11-05','2026-11-07','2026-11-09']);
+    assert.deepEqual(restored.calendar.entries[0].recoveredSkips,[{date:'2026-10-26',skipReason:'work_schedule',resolvedOn:'2026-10-28',reopenedOn:'2026-10-29'}]);
+    assert.deepEqual(restored.calendar.entries.map(e=>e.id),p.calendar.entries.map(e=>e.id));
+    const later=structuredClone(p);later.weeks[0].status='issued';
+    Object.assign(later.calendar.entries[1],{status:'completed',workoutId:'later',completedOn:'2026-10-28'});
+    assert.equal(changeCalendar(later,{action:'restore_skipped',sessionId:id,today:'2026-10-29',date:'2026-10-29'}).reason,'SKIP_RESTORE_REQUIRES_UNPERFORMED_TAIL');
+});

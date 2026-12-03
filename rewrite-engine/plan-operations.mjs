@@ -171,7 +171,15 @@ export async function reviewPlanOperation(workspace,request){
             constructionInput=compiled.input;adaptation=compiled.evidence;
         }
         delete constructionInput.predecessorWeek;
-        if(op==='advance_continuous')constructionInput.predecessorWeek=source.weeks.at(-1);
+        if(op==='advance_continuous'){
+            const exit=source.weeks.at(-1),first=constructionInput.phases?.[0];
+            if(exit.phase==='recovery'){
+                if(first?.phase==='recovery')return fail('CONSECUTIVE_RECOVERY_REQUIRES_SEPARATE_REVIEW');
+                const baseline=source.weeks.findLast(w=>w.status==='completed'&&w.phase!=='recovery');
+                if(!baseline)return fail('PRODUCTIVE_PREDECESSOR_REQUIRED');
+                constructionInput.predecessorWeek=baseline;
+            }else constructionInput.predecessorWeek=exit;
+        }
         const result=request.construction.kind==='automatic'?
             planAutomaticCycle(constructionInput):planCycle(constructionInput);
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);
@@ -195,9 +203,10 @@ export async function reviewPlanOperation(workspace,request){
             // Preserve protected choices from the exit week on the entry
             // week. New-phase changes to protected rows need separate review.
             for(const w of appended){
-                const conflict=checkProtection(source.weeks.at(-1),w);
+                const prior=source.weeks.at(-1),baseline=constructionInput.predecessorWeek;
+                const conflict=checkProtection(prior,w)||checkProtection(baseline,w);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
-                w.protectedSlotIds=protectedSlots(source.weeks.at(-1));
+                w.protectedSlotIds=[...new Set([...protectedSlots(prior),...protectedSlots(baseline)])].sort(order);
             }
             return await envelopeReview(workspace,request,source,{...structuredClone(source),
                 revision:source.revision+1,policyVersion:request.targetPolicyVersion,

@@ -51,6 +51,7 @@ test('scheduled top/backoff issuer preserves exact targets through runtime and r
             status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
                 slotId:identity.slotId,exerciseId:identity.exerciseId,sets:4,activeSeconds:35,setupSeconds:405,
                 prescription:{role:'primary_strength',reps:[3,6],rir:2,restSeconds:240,progressionMethod:'double',strengthScheme:scheme}}]}]}]};
+    plan.weeks.push({...structuredClone(plan.weeks[0]),id:'p:week:2',absoluteWeek:2,weekInBlock:2});
     plan.calendar=initializeCalendar(plan).calendar;
     const w={revision:0,plans:[plan]},today='2026-12-01';
     const req={expectedWorkspaceRevision:0,expectedPlanRevision:1,planId:'p',sessionId:calendarToday(plan,today).next.id,
@@ -68,12 +69,23 @@ test('scheduled top/backoff issuer preserves exact targets through runtime and r
         assert.equal(r.status,'training_ready',JSON.stringify(r));a=r.workspace;
     };
     for(const row of a.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
-        load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+        load:row.target.load,reps:row.target.repRange[1],rir:row.target.rir,unit:'lb'}});
     assert.deepEqual(restoreWorkout(a.activeWorkout).state,a.activeWorkout);
     apply('finish');
     const receipt=a.coachingReceipts[0];assert.deepEqual(receipt.strengthScheme,scheme);
     assert.deepEqual(receipt.sets.map(r=>r.strengthSetKind),['top','backoff','backoff','backoff']);
     assert.equal(receipt.plannedWorkingSets,4);assert.deepEqual(a.plans[0].weeks[0].sessions,plan.weeks[0].sessions);
+    const nextPlan=a.plans[0],nextDay='2026-12-08';
+    const request={...req,expectedWorkspaceRevision:a.revision,expectedPlanRevision:nextPlan.revision,
+        sessionId:calendarToday(nextPlan,nextDay).next.id,workoutId:'strength-2',today:nextDay,issuedAt:20000,
+        equipment:[{...req.equipment[0]}]};
+    delete request.equipment[0].strengthBasis;
+    const next=startScheduledWorkout(a,request);
+    assert.equal(next.status,'training_ready',JSON.stringify(next));
+    assert.equal(next.reviews[0].reason,'TOP_BACKOFF_EARNED_INCREMENT');
+    assert.deepEqual(next.workspace.activeWorkout.rows.map(r=>[r.target.load,r.target.reps,r.target.rir]),
+        [[230,3,2],[205,4,3],[205,4,3],[205,4,3]]);
+
 });
 
 function exposure(overrides={}){

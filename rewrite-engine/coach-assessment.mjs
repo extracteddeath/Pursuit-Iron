@@ -24,7 +24,7 @@ function inspectWeek(plan,week,receipts){
         expected.set(id,e);
     }
     if(!expected.size)return null;
-    let performed=0,planned=0,comparable=0,hardMisses=0,pain=0,interrupted=0,timeLimited=false;
+    let performed=0,planned=0,comparable=0,hardMisses=0,pain=0,interrupted=0,timeLimited=false,temporarySession=false;
     for(const r of receipts){
         const id=identity(r.weekId,r.dayId,r.identity?.slotId),ex=expected.get(id);
         if(!ex||seen.has(id)||r.planId!==plan.id||r.identity.exerciseId!==ex.exerciseId||
@@ -33,6 +33,7 @@ function inspectWeek(plan,week,receipts){
             !Array.isArray(r.sets)||r.sets.length!==ex.sets)return null;
         seen.add(id);planned+=ex.sets;
         if(r.timeLimitedSession===true||r.shortened===true)timeLimited=true;
+        if(r.temporarySession===true||r.temporaryLoad!==undefined)temporarySession=true;
         const positions=new Set();let slotMisses=0;
         for(const s of r.sets){
             if(!int(s?.position,1,ex.sets)||positions.has(s.position)||
@@ -61,7 +62,7 @@ function inspectWeek(plan,week,receipts){
             hardMisses:slotMisses,receiptId:r.receiptId});
     }
     if(seen.size!==expected.size)return null;
-    return {weekId:week.id,planned,performed,comparable,hardMisses,pain,interrupted,timeLimited,signals};
+    return {weekId:week.id,planned,performed,comparable,hardMisses,pain,interrupted,timeLimited,temporarySession,signals};
 }
 export function assessContinuousCoaching({plan,receipts,asOf}={}){
     if(!validContinuous(plan?.continuous)||!key(plan.id)||!int(plan.revision,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(plan.weeks)||
@@ -85,6 +86,7 @@ export function assessContinuousCoaching({plan,receipts,asOf}={}){
     }
     if(evidence.some(e=>e.pain>0))return result(plan,'athlete_review','PAIN_REPORTED',evidence,
         [{kind:'review_discomfort',authority:'athlete',reason:'PAIN_REPORTED'}]);
+    if(evidence.some(e=>e.temporarySession))return result(plan,'collecting_evidence','TEMPORARY_TRAINING_NOT_PHASE_EVIDENCE',evidence);
     if(evidence.some(e=>e.timeLimited))return result(plan,'collecting_evidence','TIME_LIMITED_TRAINING_NOT_RECOVERY_EVIDENCE',evidence);
     if(evidence.some(e=>e.interrupted>0||e.performed*100<e.planned*80||
         e.comparable*100<e.performed*80))
@@ -128,7 +130,7 @@ export function reviewRecoveryExit({plan,receipts,asOf}={}){
         return fail('RECOVERY_RECEIPT_CHRONOLOGY_CONFLICT');
     if(after.pain>0)return result(plan,'athlete_review','PAIN_REPORTED',[after],
         [{kind:'review_discomfort',authority:'athlete',reason:'PAIN_REPORTED'}]);
-    if(after.timeLimited||after.interrupted>0||after.performed*100<after.planned*80||
+    if(after.temporarySession||after.timeLimited||after.interrupted>0||after.performed*100<after.planned*80||
         after.comparable*100<after.performed*80||after.hardMisses>0)
         return result(plan,'athlete_review','RECOVERY_EXIT_EVIDENCE_INSUFFICIENT',[after],
             [{kind:'review_training',authority:'athlete',reason:'RECOVERY_EXIT_EVIDENCE_INSUFFICIENT'}]);

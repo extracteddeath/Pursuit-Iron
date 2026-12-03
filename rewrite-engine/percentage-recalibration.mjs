@@ -27,9 +27,9 @@ export function validPercentageRecalibrations(plan){
         if(!r||r.policyVersion!=='percentage-recalibration-v1'||!key(r.blockId)||!key(r.slotId)||
             !int(r.fromWeek,2,12)||!key(r.receiptId)||!key(r.previousRevision)||!r.basis)return false;
         const b=r.basis,base=(plan.trainingMaxBases??[]).find(x=>x.blockId===r.blockId&&x.identity.slotId===r.slotId);
-        if(!base||base.sharedGroup!==undefined||!same(b.identity,base.identity)||b.planId!==plan.id||
+        if(!base||!same(b.identity,base.identity)||b.planId!==plan.id||
             b.blockId!==r.blockId||b.kind!==base.kind||b.unit!==base.unit||b.approved!==true||
-            b.sharedGroup!==undefined||!key(b.revision)||!int(b.approvedAt,1,Number.MAX_SAFE_INTEGER))return false;
+            b.sharedGroup!==base.sharedGroup||!key(b.revision)||!int(b.approvedAt,1,Number.MAX_SAFE_INTEGER))return false;
         const k=JSON.stringify([r.blockId,r.slotId,r.fromWeek]);
         if(keys.has(k))return false;keys.add(k);
         const all=slots(plan,r.blockId,base.identity),h=percentageBasisHistory(plan,r.blockId,base.identity);
@@ -39,19 +39,27 @@ export function validPercentageRecalibrations(plan){
             h.filter(x=>x.basis.revision===b.revision).length!==1)return false;
         const old=loadHundredths(prior.load),next=loadHundredths(b.load);
         if(!old||!next||next*100<old*85||next*100>old*95)return false;
+        if(base.sharedGroup!==undefined){
+            if(base.sharedGroup!=='531beg-fsl-v1')return false;
+            const members=(plan.trainingMaxBases??[]).filter(x=>x.blockId===r.blockId&&x.sharedGroup===base.sharedGroup&&
+                fields.filter(k=>k!=='slotId').every(k=>x.identity[k]===base.identity[k]));
+            if(members.length!==2||members.some(m=>!plan.percentageRecalibrations.some(z=>z.blockId===r.blockId&&
+                z.slotId===m.identity.slotId&&z.fromWeek===r.fromWeek&&z.previousRevision===r.previousRevision&&
+                z.basis?.load===b.load&&z.basis.revision===b.revision&&z.basis.approvedAt===b.approvedAt)))return false;
+        }
     }
     return true;
 }
 // Explicit mid-block recovery for an individually owned percentage slot.
 // Acknowledges only a replayed completed hard miss/effort shortfall; never
 // deletes a receipt, skips a week, or interprets pain/skips as a rep miss.
-export function reviewPercentageRecalibration({workspace,plan,request}={}){
+function reviewSlotRecalibration({workspace,plan,request},shared=false){
     if(!workspace||!plan||workspace.activeWorkout||!request||!key(request.blockId)||!key(request.revision)||
         !fields.every(k=>key(request.identity?.[k]))||!int(request.fromWeek,2,12)||
         !int(request.asOf,1,Number.MAX_SAFE_INTEGER)||!validPercentageRecalibrations(plan))
         return fail('INVALID_PERCENTAGE_RECALIBRATION');
     const id=request.identity,history=percentageBasisHistory(plan,request.blockId,id),base=history.at(-1)?.basis;
-    if(!base||base.sharedGroup!==undefined||history.some(x=>x.basis.revision===request.revision)||
+    if(!base||(shared?base.sharedGroup!=='531beg-fsl-v1':base.sharedGroup!==undefined)||history.some(x=>x.basis.revision===request.revision)||
         history.at(-1).fromWeek>=request.fromWeek||request.asOf<=base.approvedAt)
         return fail('INDIVIDUAL_REGISTERED_BASIS_REQUIRED');
     const all=slots(plan,request.blockId,id),prior=all[request.fromWeek-2],target=all[request.fromWeek-1];
@@ -85,7 +93,7 @@ export function reviewPercentageRecalibration({workspace,plan,request}={}){
         z.actual.nonComparable||z.actual.techniqueBreakdown))return fail('CLEAN_COMPLETED_REASSESSMENT_REQUIRED');
     const hard=work.filter(z=>z.actual.reps<z.issuedTarget.reps&&z.actual.rir<=1||
         z.actual.rir+2<=z.issuedTarget.rir);
-    if(!hard.length)return fail('ACTUAL_EFFORT_SHORTFALL_REQUIRED');
+    if(!hard.length&&(!shared||work.some(z=>z.actual.reps<z.issuedTarget.reps||z.actual.rir<z.issuedTarget.rir)))return fail('ACTUAL_EFFORT_SHORTFALL_REQUIRED');
     const old=loadHundredths(base.load),next=loadHundredths(request.load);
     if(!next||next*100<old*85||next*100>old*95)return fail('BOUNDED_RECALIBRATION_LOAD_REQUIRED');
     const basis={...structuredClone(base),revision:request.revision,approvedAt:request.asOf,load:next/100};
@@ -104,13 +112,40 @@ export function reviewPercentageRecalibration({workspace,plan,request}={}){
     // still exceed the failed session's observed capacity.
     if(first.targets.some((t,i)=>{
         const z=work[i],n=z&&estimateStrengthNumerator(z.actual);
-        return !z||(n===null?t.load>z.actual.load||t.reps>z.actual.reps:
+        return !z||(n===null?t.load>z.actual.load||t.reps>z.actual.reps||t.rir>z.actual.rir:
             loadHundredths(t.load)*(30+t.reps+t.rir)>n);
     }))return fail('RECALIBRATION_NEXT_EXPOSURE_CAPACITY_REQUIRED');
     const record={policyVersion:'percentage-recalibration-v1',blockId:request.blockId,slotId:id.slotId,
         fromWeek:request.fromWeek,previousRevision:base.revision,receiptId,basis};
     return {status:'percentage_recalibration_review',record,previousLoad:base.load,
         evidence:{workoutId:snap.workoutId,hardPositions:hard.map(z=>z.position),forecasts},mayAutoApply:false};
+}
+
+// Shared review uses the same exact per-slot replay and stock checks.
+// A clean companion is allowed only when another member has a hard
+// shortfall; every member must consent to the same effective-week change.
+export function reviewPercentageRecalibration(input={}){
+    const {workspace,plan,request}=input;
+    if(request?.groupIdentities===undefined)return reviewSlotRecalibration(input);
+    if(!workspace||!plan||workspace.activeWorkout||request.groupKind!=='531beg-fsl-v1'||
+        !Array.isArray(request.groupIdentities)||request.groupIdentities.length!==2||
+        request.groupIdentities.some(id=>!fields.every(k=>key(id?.[k])))||
+        !validPercentageRecalibrations(plan))return fail('INVALID_SHARED_RECALIBRATION');
+    const ids=request.groupIdentities;
+    const members=(plan.trainingMaxBases??[]).filter(b=>b.blockId===request.blockId&&
+        b.sharedGroup===request.groupKind&&fields.filter(k=>k!=='slotId').every(k=>b.identity[k]===ids[0][k]));
+    if(members.length!==2||new Set(ids.map(i=>i.slotId)).size!==2||
+        ids.some(id=>!members.some(b=>same(b.identity,id))))return fail('EXACT_SHARED_RECALIBRATION_GROUP_REQUIRED');
+    const reviewed=ids.map(identity=>reviewSlotRecalibration({workspace,plan,request:{...request,identity}},true));
+    const rejected=reviewed.find(r=>r.status!=='percentage_recalibration_review');
+    if(rejected)return fail('SHARED_RECALIBRATION_MEMBER_UNRESOLVED',rejected);
+    if(!reviewed.some(r=>r.evidence.hardPositions.length))return fail('ACTUAL_SHARED_EFFORT_SHORTFALL_REQUIRED');
+    const records=reviewed.map(r=>r.record);
+    if(records.some(r=>r.previousRevision!==records[0].previousRevision||r.basis.load!==records[0].basis.load)||
+        !validPercentageRecalibrations({...plan,percentageRecalibrations:[...(plan.percentageRecalibrations??[]),...records]}))
+        return fail('SHARED_RECALIBRATION_TIMELINE_INVALID');
+    return {status:'percentage_recalibration_review',records,previousLoad:reviewed[0].previousLoad,
+        evidence:{members:reviewed.map(r=>({slotId:r.record.slotId,...r.evidence}))},mayAutoApply:false};
 }
 
 // A recovery renewal is deliberately separate from ordinary advancement.

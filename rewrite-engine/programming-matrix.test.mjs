@@ -92,7 +92,7 @@ for(const c of compactProfiles)test('constrained automatic programming: '+c.id,(
         assert.equal(w.prescriptionStatus,'prescribed_for_review');
         assert.deepEqual(w.sessions.map(d=>d.dayId),raw.days.map(d=>d.id));
         for(const day of w.sessions){
-            assert.ok(day.exercises.length>0);
+            assert.ok(day.exercises.length>=(c.split==='full_body'?3:2),day.dayId+' has insufficient productive visits');
             assert.ok(day.exercises.every(e=>e.sets>=2&&catalogExerciseEligible(catalog.get(e.exerciseId),
                 new Set(raw.equipment),false,new Set(raw.excludedExerciseIds))));
         }

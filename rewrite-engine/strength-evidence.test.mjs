@@ -36,7 +36,7 @@ test('recent difficulty is not overwritten by older better performance; limited 
     assert.equal(evidence(partial).sampleCount,1);
     const stale=structuredClone(history);stale[0].completedAt=day;
     assert.equal(evidence(stale).sampleCount,2);
-    const recovery=structuredClone(history);recovery[1].progressionContext.phase='recovery';
+    const recovery=structuredClone(history);recovery[1].progressionContext={...recovery[1].progressionContext,phase:'recovery'};
     assert.equal(evidence(recovery).sampleCount,1);
     const other={...history[1],identity:{...identity,slotId:'light:bench'}};
     assert.equal(evidence([history[0],other,history[2]]).sampleCount,2);

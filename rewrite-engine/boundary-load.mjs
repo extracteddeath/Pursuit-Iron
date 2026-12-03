@@ -1,3 +1,4 @@
+import {curveExposure} from './strength-intensity-curve.mjs';
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow} from './load-inventory.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {validStrengthScheme} from './strength-scheme.mjs';
@@ -29,8 +30,11 @@ function eligibleIntensification(source,destination,rows,role,loadingMode,scheme
         nextCurve=scheme?.curve??context?.straightCurve;
     const adjacentCurve=!!previousCurve&&!!nextCurve&&phase(source)===destination&&
         previousCurve.blockId===nextCurve.blockId&&previousCurve.weeks===nextCurve.weeks&&
-        nextCurve.week===previousCurve.week+1&&nextCurve.stage!=='taper';
-    if(role!=='primary_strength'||loadingMode!=='external_load'||!['strength_accumulation','intensification','peak'].includes(destination)||
+        nextCurve.week===previousCurve.week+1&&nextCurve.stage!=='taper'&&
+        curveExposure(previousCurve)===curveExposure(nextCurve);
+    const secondaryEligible=role==='secondary_strength'&&!!nextCurve&&curveExposure(nextCurve)!=='heavy'&&
+        !!previousCurve&&curveExposure(previousCurve)===curveExposure(nextCurve);
+    if((role!=='primary_strength'&&!secondaryEligible)||loadingMode!=='external_load'||!['strength_accumulation','intensification','peak'].includes(destination)||
         !Number.isInteger(from)||(!adjacentCurve&&to<=from)||rows[0].reps[0]>prior.reps[0]||
         rows[0].reps[0]+rows[0].rir>=prior.reps[0]+prior.rir||nextCurve?.stage==='taper')return false;
     // Only reliable low/moderate-rep observations at intended effort
@@ -85,7 +89,8 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     // retains separate backoff rep targets and capacity constraints.
     const referenceReps=scheme?observed[0].reps:Math.min(...observed.map(r=>r.reps));
     const curve=scheme?.curve??context?.straightCurve;
-    if(curve&&role!=='primary_strength')return fail('STRENGTH_CURVE_PRIMARY_ROLE_REQUIRED');
+    if(curve&&role!=='primary_strength'&&!(role==='secondary_strength'&&curveExposure(curve)!=='heavy'))
+        return fail('STRENGTH_CURVE_ROLE_MISMATCH');
     const targetReps=rows.map((r,i)=>intensifying&&(!scheme||i===0)?
         Math.max(r.reps[0],Math.min(r.reps[1],referenceReps-1)):r.reps[0]);
     const caps=rows.map((r,i)=>{

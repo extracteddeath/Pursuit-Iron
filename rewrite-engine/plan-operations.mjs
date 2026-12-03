@@ -1,3 +1,4 @@
+import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
@@ -161,14 +162,23 @@ export async function reviewPlanOperation(workspace,request){
         const preferences=existing?source.preferences:request.preferences;
         if(!preferences||typeof preferences!=='object'||
             !same(preferences,request.construction.preferences))return fail('PREFERENCE_SNAPSHOT_MISMATCH');
-        let constructionInput={...request.construction.input},adaptation=null;
+        let constructionInput={...request.construction.input},adaptation=null,phaseSelection=null;
         if(request.coachAction!==undefined){
-            if(op!=='advance_continuous'||request.construction.kind!=='explicit'||request.userDirectedChanges?.length)
+            if(op!=='advance_continuous'||request.userDirectedChanges?.length)
                 return fail('INVALID_COACH_ACTION_SCOPE');
-            const compiled=compileCoachAdaptation({plan:source,receipts:workspace.coachingReceipts,
-                asOf:request.asOf,action:request.coachAction,template:constructionInput});
-            if(compiled.status!=='adaptation_compiled')return fail('COACH_ADAPTATION_UNRESOLVED',compiled);
-            constructionInput=compiled.input;adaptation=compiled.evidence;
+            const context={plan:source,receipts:workspace.coachingReceipts,
+                asOf:request.asOf,template:constructionInput};
+            if(request.coachAction==='review_next_phase'){
+                if(request.construction.kind!=='automatic')return fail('AUTOMATIC_PHASE_TEMPLATE_REQUIRED');
+                const compiled=compileCoachPhase(context);
+                if(compiled.status!=='phase_compiled')return fail('COACH_PHASE_UNRESOLVED',compiled);
+                constructionInput=compiled.input;phaseSelection=compiled.evidence;
+            }else{
+                if(request.construction.kind!=='explicit')return fail('EXPLICIT_ADAPTATION_TEMPLATE_REQUIRED');
+                const compiled=compileCoachAdaptation({...context,action:request.coachAction});
+                if(compiled.status!=='adaptation_compiled')return fail('COACH_ADAPTATION_UNRESOLVED',compiled);
+                constructionInput=compiled.input;adaptation=compiled.evidence;
+            }
         }
         delete constructionInput.predecessorWeek;
         if(op==='advance_continuous'){
@@ -198,6 +208,12 @@ export async function reviewPlanOperation(workspace,request){
             if(adaptation){
                 if(appended.some(w=>w.audit.workingSets!==adaptation.proposedSets))return fail('ADAPTATION_DOSE_MISMATCH');
                 transition.adaptation=adaptation;
+                transition.observedAdaptationCertified=true;
+            }
+            if(phaseSelection){
+                const checked=auditCoachPhase(appended,phaseSelection,source.weeks.at(-1));
+                if(checked.status!=='phase_audit_pass')return fail('COACH_PHASE_AUDIT_UNRESOLVED',checked);
+                transition.phaseSelection=phaseSelection;
                 transition.observedAdaptationCertified=true;
             }
             // Preserve protected choices from the exit week on the entry

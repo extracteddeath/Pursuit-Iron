@@ -1,3 +1,4 @@
+import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -94,4 +95,46 @@ test('legacy Endless migration and preset switching change metadata only',async(
     const next=(await accept(migrated,switched)).workspace;
     assert.deepEqual(next.plans[0].weeks,p.weeks);
     assert.equal(next.plans[0].continuous.preset,'auto_coach');
+});
+
+test('continuous training crosses 104 weeks repeatedly without losing or renumbering history',async()=>{
+    const w=empty(),initial=construction('long-start');
+    initial.input.phases[0].weeks=100;
+    const r=await reviewPlanOperation(w,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:config('auto_coach'),
+        construction:initial});
+    assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
+    let current=completed((await accept(w,r)).workspace);
+    const first=structuredClone(current.plans[0].weeks);
+    const c=construction('next-six');c.input.phases[0].weeks=6;
+    const next=await reviewPlanOperation(current,advance(current,{construction:c}));
+    assert.equal(next.status,'operation_review',JSON.stringify(next.detail));
+    assert.equal(next.proposal.plan.weeks.length,6);
+    assert.equal(next.proposal.plan.weeks[0].absoluteWeek,101);
+    assert.deepEqual(next.proposal.plan.archivedBlocks[0].weeks,first);
+    assert.deepEqual(next.proposal.transition.archive,{archivedThisAppend:[{blockId:'long-start',
+        firstWeek:1,lastWeek:100}],totalWeeks:106});
+    current=completed((await accept(current,next)).workspace);
+    const all=structuredClone(planWeekHistory(current.plans[0]));
+    const further=construction('third');further.input.phases[0].weeks=104;
+    const renewal=await reviewPlanOperation(current,advance(current,{construction:further}));
+    assert.equal(renewal.status,'operation_review',JSON.stringify(renewal.detail));
+    const applied=await accept(current,renewal);
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    const p=applied.workspace.plans[0];
+    assert.equal(p.weeks.length,104);assert.equal(p.weeks[0].absoluteWeek,107);
+    assert.equal(p.weeks.at(-1).absoluteWeek,210);
+    assert.deepEqual(planWeekHistory(p).slice(0,106),all);
+    assert.equal(p.archivedBlocks.length,2);assert.ok(validatePlanHistory(p));
+    assert.deepEqual(applied.workspace.history,w.history);
+    assert.equal(new Set(planWeekHistory(p).map(x=>x.id)).size,210);
+    const duplicateBlock=await reviewPlanOperation(completed(applied.workspace),
+        advance(applied.workspace,{construction:construction('long-start')}));
+    assert.equal(duplicateBlock.reason,'CONTINUOUS_BLOCK_ID_CONFLICT');
+    const corrupted=structuredClone(p);corrupted.archivedBlocks[0].weeks[0].status='issued';
+    assert.equal(validatePlanHistory(corrupted),false);
+    const configured=await reviewPlanOperation(applied.workspace,update(applied.workspace,'configure_continuous',
+        {configuration:config('guided')}));
+    assert.equal(configured.status,'operation_review');
+    assert.deepEqual(configured.proposal.plan.archivedBlocks,p.archivedBlocks);
 });

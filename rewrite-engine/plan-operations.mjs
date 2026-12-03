@@ -181,7 +181,8 @@ export async function reviewPlanOperation(workspace,request){
             if(!calendar.changes.length)return {status:'operation_unchanged',reason:'CALENDAR_UNCHANGED',proposal:null};
             const next=reconcileCalendarWeeks({...structuredClone(source),
                 revision:source.revision+1,calendar:calendar.calendar});
-            return await envelopeReview(workspace,request,source,next,calendar.changes);
+            return await envelopeReview(workspace,request,source,next,calendar.changes,null,
+                request.calendar?.action==='restore_skipped'?{calendarRequest:structuredClone(request.calendar)}:null);
         }
         if(op==='configure_continuous'||op==='migrate_continuous'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('METADATA_CHANGE_CANNOT_UPGRADE_ENGINE');
@@ -387,7 +388,11 @@ export async function applyPlanOperation(workspace,review,approval){
                 const reconciled=reconcileCalendarWeeks({...structuredClone(current),calendar:newCalendar});
                 const {calendar:ignoredCalendar,revision:ignoredRevision,...expectedPlan}=reconciled;
                 if(!same(expectedPlan,newPlan)||!validateCalendar(p.plan))return fail('CALENDAR_METADATA_ONLY');
-                if(p.operation==='reschedule_calendar'&&(!oldCalendar||!newCalendar||
+                if(p.operation==='reschedule_calendar'&&p.transition?.calendarRequest?.action==='restore_skipped'){
+                    const replay=changeCalendar(current,p.transition.calendarRequest);
+                    if(replay.status!=='calendar_ready'||!same(replay.calendar,newCalendar)||!same(replay.changes,p.diff))
+                        return fail('SKIP_RESTORE_REVIEW_CHANGED');
+                }else if(p.operation==='reschedule_calendar'&&(!oldCalendar||!newCalendar||
                     oldCalendar.entries.some((e,i)=>e.status!=='planned'&&!same(e,newCalendar.entries[i]))))
                     return fail('LOCKED_CALENDAR_ENTRY_CHANGED');
             }else if(continuousUpdates.has(p.operation)){

@@ -99,3 +99,60 @@ test('preference snapshot and topology cannot silently change during optimizatio
     const t=construction();t.input.phases[0].id='different-block';
     assert.equal((await reviewPlanOperation(w,edit(w,{construction:t}))).reason,'UNAUTHORIZED_PLAN_TOPOLOGY_CHANGE');
 });
+
+function replacementWithGrowth(){
+    const c=construction(5);
+    const p=c.input.phases[0];
+    p.visits=[{...p.visits[0],id:'upper:replacement',exerciseId:'cable_pushdown',
+        requiredSets:0,minimumVisitSets:2,maximumSets:5}];
+    return c;
+}
+test('constructive optimize reserves manually protected rows absent from candidate roster and allocates remaining dose',async()=>{
+    const w=await created(),p=w.plans[0];
+    for(const week of p.weeks){
+        week.protectedSlotIds=['upper:extension'];
+        week.sessions[0].exercises[0].prescription.owner='manual';
+        week.sessions[0].exercises[0].prescription.reps=[11,14];
+    }
+    const before=structuredClone(w),c=replacementWithGrowth();
+    // Use a real alternate cable movement distinct from the protected slot.
+    const alternate=EXERCISES.find(e=>e.id!== 'overhead_cable_triceps'&&e.muscles.triceps?.credit===1&&
+        e.equipment.every(x=>x==='cable')&&!e.flags.compound);
+    assert.ok(alternate);
+    c.input.phases[0].visits[0].exerciseId=alternate.id;
+    const r=await reviewPlanOperation(w,edit(w,{retentionMode:'constructive',construction:c}));
+    assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
+    for(const [i,week] of r.proposal.plan.weeks.entries()){
+        assert.equal(week.audit.workingSets,5);
+        assert.equal(week.sessions[0].exercises.length,2);
+        assert.deepEqual(week.sessions[0].exercises.find(e=>e.slotId==='upper:extension'),
+            p.weeks[i].sessions[0].exercises[0]);
+    }
+    const applied=await accept(w,r);
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    assert.deepEqual(w,before);
+});
+test('constructive refresh uses immutable preceding week rather than regenerating it to a new volume',async()=>{
+    const w=await created(),p=w.plans[0];
+    p.weeks[0].status='completed';p.weeks[0].actualReceipt={id:'history-immutable'};
+    const c=construction(4);c.input.phases[0].minimumPreviousDoseRatios=[{id:'direct.triceps',permille:1000}];
+    const r=await reviewPlanOperation(w,edit(w,{operation:'refresh',retentionMode:'constructive',
+        scopeWeekIds:[p.weeks[1].id],construction:c}));
+    assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
+    assert.deepEqual(r.proposal.plan.weeks[0],p.weeks[0]);
+    assert.equal(r.proposal.plan.weeks[1].doseContinuity[0].previous,3000);
+    assert.equal(r.proposal.plan.weeks[1].audit.workingSets,4);
+    assert.equal((await accept(w,r)).status,'operation_applied_for_persistence');
+});
+test('constructive constraints never drop protected work to satisfy incompatible reviewed caps',async()=>{
+    const w=await created();w.plans[0].weeks[0].protectedSlotIds=['upper:extension'];
+    const c=construction(2);
+    const r=await reviewPlanOperation(w,edit(w,{retentionMode:'constructive',construction:c}));
+    assert.equal(r.reason,'CONSTRUCTION_UNRESOLVED');
+    assert.equal(r.detail.reason,'RETENTION_CONSTRAINT_REFUSED');
+    assert.equal(r.detail.detail.retained.reason,'SOURCE_DOSE_EXCEEDS_CAP');
+    const blocked=construction();blocked.input.excludedExerciseIds=['overhead_cable_triceps'];
+    const bad=await reviewPlanOperation(w,edit(w,{retentionMode:'constructive',construction:blocked}));
+    assert.equal(bad.reason,'CONSTRUCTION_UNRESOLVED');
+    assert.equal(bad.detail.detail.retained.reason,'RETAINED_CONTRACT_REFUSED');
+});

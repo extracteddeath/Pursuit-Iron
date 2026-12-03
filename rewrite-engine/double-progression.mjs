@@ -163,7 +163,7 @@ function reviewPositional(request,h,positions,inventory){
         baselines.set(b.position,load);
     }
     const targets=[],evidence=[];
-    const sameSetCount=h.plannedWorkingSets===p.sets;
+    const sameSetCount=h.plannedWorkingSets===p.sets&&[...positions.values()].every(r=>r.status==='performed');
     for(let i=1;i<=p.sets;i++){
         const observed=positions.get(i);
         if(observed?.status!=='performed'){

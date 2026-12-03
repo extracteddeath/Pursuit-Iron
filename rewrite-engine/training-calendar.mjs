@@ -58,6 +58,11 @@ export function validateCalendar(plan){
             (['issued','completed'].includes(e.status)&&n===null)||
             (e.status==='skipped'&&e.date!==null&&n===null)||
             (e.status==='skipped'&&(!key(e.skipReason)||dayNumber(e.resolvedOn)===null))||
+            (e.recoveredSkips!==undefined&&(!Array.isArray(e.recoveredSkips)||!int(e.recoveredSkips.length,1,32)||
+                e.recoveredSkips.some((h,j)=>!h||!key(h.skipReason)||dayNumber(h.resolvedOn)===null||
+                    dayNumber(h.reopenedOn)===null||h.reopenedOn<h.resolvedOn||
+                    (h.date!==null&&(dayNumber(h.date)===null||h.date>h.resolvedOn))||
+                    (j>0&&h.resolvedOn<e.recoveredSkips[j-1].reopenedOn))))||
             (['issued','completed'].includes(e.status)&&!key(e.workoutId))||
             (x.weekStatus==='completed'&&!['completed','skipped'].includes(e.status))||
             (x.weekStatus==='planned'&&['issued','completed'].includes(e.status)))return false;
@@ -109,10 +114,12 @@ export function changeCalendar(plan,request){
     if(request.action==='set_mode')return switchCalendarMode(plan,request);
     const strict=scheduleMode(calendar)==='strict';
     const i=entries.findIndex(e=>e.id===request.sessionId),entry=entries[i];
+    if(request.action==='restore_skipped')return restoreSkippedSession(plan,request);
     if(!entry||entry.status!=='planned')return fail('SESSION_NOT_EDITABLE');
     const week=plan.weeks.find(w=>w.id===entry.weekId);
     if(!week||week.status==='completed'||entries.some(e=>e.weekId===week.id&&e.status==='issued'))return fail('WEEK_LOCKED');
     if(request.action==='skip'){
+        if(entry.recoveredSkips?.at(-1)?.reopenedOn>request.today)return fail('SKIP_BEFORE_REOPEN_DATE');
         if(!key(request.reason))return fail('SKIP_REASON_REQUIRED');
         if(strict&&entry.date>request.today)return fail('FUTURE_SKIP_REQUIRES_SEPARATE_REVIEW');
         if(!strict&&entries.find(e=>['planned','issued'].includes(e.status))?.id!==entry.id)
@@ -136,6 +143,47 @@ export function changeCalendar(plan,request){
         e.date=date;
     }
     if(!validateCalendar({...plan,calendar}))return fail('SCHEDULE_ORDER_OR_RECOVERY_CONFLICT');
+    return {status:'calendar_ready',calendar,changes};
+}
+// Reopen an unperformed skip, not a completed workout. This is an
+// explicitly reviewed schedule correction with an append-only skip record.
+// Once any later workout has been issued, require a different recovery
+// strategy; never reorder actual training history.
+export function restoreSkippedSession(plan,request){
+    if(!plan.calendar||!validateCalendar(plan)||dayNumber(request?.today)===null)
+        return fail('INVALID_SKIP_RESTORE');
+    const calendar=structuredClone(plan.calendar),entries=calendar.entries;
+    const i=entries.findIndex(e=>e.id===request.sessionId),e=entries[i];
+    if(!e||e.status!=='skipped'||e.workoutId!==undefined||request.today<e.resolvedOn||
+        !plan.weeks.some(w=>w.id===e.weekId)||entries.some(x=>x.status==='issued')||
+        entries.slice(0,i).some(x=>x.status==='planned')||
+        entries.slice(i+1).some(x=>x.status==='completed'||x.status==='issued'))
+        return fail('SKIP_RESTORE_REQUIRES_UNPERFORMED_TAIL');
+    if((e.recoveredSkips??[]).length>=32)return fail('SKIP_RESTORE_HISTORY_LIMIT');
+    const oldDate=e.date,strict=scheduleMode(calendar)==='strict';
+    if(strict&&(dayNumber(request.date)===null||request.date<request.today))
+        return fail('SKIP_RESTORE_DATE_REQUIRED');
+    const record={date:oldDate,skipReason:e.skipReason,resolvedOn:e.resolvedOn,reopenedOn:request.today};
+    e.recoveredSkips=[...(e.recoveredSkips??[]),record];e.status='planned';
+    delete e.skipReason;delete e.resolvedOn;
+    e.date=strict?request.date:null;
+    const changes=[{id:e.id,from:oldDate,to:e.date,status:'planned',restoredSkip:record}];
+    if(strict){
+        // Restore at the requested date and shift future planned work
+        // forward only as much as necessary, preserving existing spacing.
+        const pending=entries.slice(i+1).filter(x=>x.status==='planned');
+        const delta=oldDate===null?0:Math.max(0,dayNumber(e.date)-dayNumber(oldDate));
+        let prior=dayNumber(e.date);
+        for(const x of pending){
+            const n=Math.max(dayNumber(x.date)+delta,prior+calendar.minimumGapDays,dayNumber(request.today));
+            const date=addCalendarDays(x.date,n-dayNumber(x.date));
+            if(!date)return fail('SKIP_RESTORE_DATE_OVERFLOW');
+            if(date!==x.date)changes.push({id:x.id,from:x.date,to:date});
+            x.date=date;prior=n;
+        }
+    }
+    const next=reconcileCalendarWeeks({...plan,calendar});
+    if(!validateCalendar(next))return fail('SKIP_RESTORE_SCHEDULE_CONFLICT');
     return {status:'calendar_ready',calendar,changes};
 }
 // Switch only future, unissued dates. History, skips, plan prescriptions,
@@ -208,6 +256,7 @@ export function reconcileCalendarWeeks(plan){
         const rows=next.calendar.entries.filter(e=>e.weekId===week.id);
         if(rows.length&&rows.every(e=>e.status==='completed'||e.status==='skipped'))week.status='completed';
         else if(rows.some(e=>e.status==='issued'||e.status==='completed'))week.status='issued';
+        else if(rows.some(e=>e.status==='planned'&&e.recoveredSkips?.length))week.status='planned';
     }
     return next;
 }

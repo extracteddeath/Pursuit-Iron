@@ -78,6 +78,7 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     if(matching.length>1&&matching[0].completedAt===matching[1].completedAt)
         return refused('AMBIGUOUS_LATEST_RECEIPT');
     if(matching[0]?.temporaryLoad!==undefined)return refused('TEMPORARY_RETURN_REVIEW_REQUIRED',matching[0].receiptId);
+    if(matching[0]?.percentageProtocol!==undefined)return refused('PERCENTAGE_TRANSITION_REVIEW_REQUIRED',matching[0].receiptId);
     const continuity=reviewPhaseLoadContinuity(request,matching,inventory);
     if(continuity)return continuity;
     const h=matching[0];

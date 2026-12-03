@@ -125,7 +125,7 @@ export function automaticVisits(input,phase){
     if(!contexts||typeof contexts!=='object'||Array.isArray(contexts))
         return fail('INVALID_PROGRESSION_CONTEXTS');
     let selectionFailure=null;
-    function visit(ex,day,sets,maximumSets,anchorRole){
+    function visit(ex,day,sets,maximumSets,anchorRole,exposure){
         const role=anchorRole??(ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation');
         const prescription=visitPrescription(ex,role,phase.phase);
         if(!prescription)return null;
@@ -137,7 +137,7 @@ export function automaticVisits(input,phase){
         const quickLoadChanges=!ex.flags.barbell&&!ex.flags.bodyweight&&
             [...ex.equipment,...(ex.equipmentAlternatives??[]).flat()].some(e=>
                 ['dumbbell','machine','cable','smith','leg_press'].includes(e));
-        const selection=selectProgressionMethod({exercise:ex,role,phase:phase.phase,
+        let selection=selectProgressionMethod({exercise:ex,role,phase:phase.phase,
             experience:input.athlete.experience,loadingMode,quickLoadChanges,
             requestedMethod:requested,manualMethod,reps:prescription.reps,blockWeeks:phase.weeks,
             effortEvidenceReady:context?.effortEvidenceReady===true,
@@ -146,12 +146,25 @@ export function automaticVisits(input,phase){
             if(anchor||manualMethod!==undefined)selectionFailure={slotId,selection};
             return null;
         }
+        if(exposure!==undefined){
+            if(input.athlete.experience==='novice'||loadingMode!=='external_load'||selection.source!=='auto'||
+                !['double','linear','dynamic'].includes(selection.method)){
+                selectionFailure={slotId,reason:'EXPOSURE_CONFLICTS_WITH_PROGRESSION_OR_EXPERIENCE'};
+                return null;
+            }
+            // Intentional straight-set loading on moderate/light exposures
+            // (including an incline variant) rather than independent dynamic
+            // set loading. Never override an explicitly selected method.
+            if(selection.method==='dynamic')selection={...selection,method:'double',reason:'EXPLICIT_WEEKLY_EXPOSURE'};
+        }
         return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
             requiredSets:sets,minimumVisitSets:anchor?sets:2,maximumSets,role,
-            ...(anchor&&input.strengthStyle==='top_backoff'?{strengthStyle:'top_backoff',strengthExperience:input.athlete.experience}:{}),
+            ...(anchor&&input.strengthStyle==='top_backoff'&&(exposure===undefined||exposure==='heavy')?{strengthStyle:'top_backoff',strengthExperience:input.athlete.experience}:{}),
              ...(role==='primary_strength'&&input.strengthStyle==='straight_curve'&&
                 input.athlete.experience!=='novice'&&selection.source==='auto'&&loadingMode==='external_load'&&
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
+            ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
+                strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
             exclusiveGroup:ex.movementFamily,preference:quality(ex),
             setupSeconds:anchor?405:ex.flags.compound?165:45,
             activeSeconds:ex.flags.unilateral?70:35,
@@ -163,7 +176,11 @@ export function automaticVisits(input,phase){
             return fail('REQUIRED_LIFT_UNAVAILABLE',a);
         const role=a.role??'primary_strength';
         if(!['primary_strength','secondary_strength'].includes(role))return fail('INVALID_ANCHOR_ROLE',a);
-        const row=visit(ex,day,a.sets,a.sets,role),group=JSON.stringify([day.id,ex.movementFamily]);
+        if(a.exposure!==undefined&&(!['heavy','moderate','light'].includes(a.exposure)||
+            !['strength_accumulation','intensification','peak'].includes(phase.phase)||phase.weeks<2||
+            (role==='secondary_strength'&&a.exposure==='heavy')))
+            return fail('INVALID_STRENGTH_EXPOSURE',a);
+        const row=visit(ex,day,a.sets,a.sets,role,a.exposure),group=JSON.stringify([day.id,ex.movementFamily]);
         if(!row)return selectionFailure?fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure):fail('ANCHOR_PRESCRIPTION_UNAVAILABLE',a);
         if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);
         exact.set(row.id,row);anchorGroups.add(group);

@@ -1,3 +1,4 @@
+import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
 import {reviewBoundaryLoads} from './boundary-load.mjs';
 import {reviewTopBackoff} from './strength-scheme.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
@@ -99,6 +100,17 @@ export function startScheduledWorkout(workspace,request){
             if(transition.status==='progression_review'&&transition.evidence.intensificationEligible)
                 reviewed=transition;
         }
+        if(reviewed.status==='progression_review'&&reviewed.referenceId&&
+            (curve||p.strengthScheme||p.progressionMethod==='e1rm')&&b.strengthBasis===undefined&&
+            b.restoration?.approved!==true&&week.phase!=='recovery'&&curve?.stage!=='taper'){
+            const evidence=reviewStrengthEvidence({identity,unit:inventory.unit,
+                history:workspace.coachingReceipts??[],asOf:request.issuedAt,
+                scheme:p.strengthScheme,progressionContext});
+            if(evidence.status==='evidence_unresolved')return fail('STRENGTH_EVIDENCE_REVIEW_REQUIRED',evidence);
+            reviewed=constrainStrengthIncrease(reviewed,evidence,inventory,p.strengthScheme);
+            if(reviewed.status==='progression_review'&&evidence.status==='evidence_limited')
+                reviewed={...reviewed,evidence:{...reviewed.evidence,strengthTrend:evidence}};
+        }
         if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
             return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
         if(reviewed.targets.some(t=>!inventory.loads.includes(loadHundredths(t.load))))
@@ -115,7 +127,8 @@ export function startScheduledWorkout(workspace,request){
         exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
             ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
-        reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null});
+        reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
+            ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{})});
     }
     if(request.shortSession!==undefined){
         const q=request.shortSession;

@@ -11,7 +11,7 @@ const request=(method,reps=8,rir=2)=>({identity:{...identity},
         verified:true,completed:true,plannedWorkingSets:3,
         sets:[1,2,3].map(position=>({position,status:'performed',load:155,reps,rir}))}]});
 test('linear progression earns the next physical load on complete in-range work, unlike double',()=>{
-    const r=request('linear'),before=structuredClone(r);
+    const r=request('linear',8,4),before=structuredClone(r);
     const result=reviewProgression(r);
     assert.equal(result.reason,'LINEAR_COMPLETE_EXPOSURE');
     assert.deepEqual(result.targets.map(t=>[t.load,t.reps]),[[160,8],[160,8],[160,8]]);

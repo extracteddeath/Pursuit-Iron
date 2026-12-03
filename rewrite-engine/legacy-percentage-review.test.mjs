@@ -4,7 +4,7 @@ import {generateNextProgramForShell,EXERCISES} from '../modules/engine-api.js';
 import {config,ids} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram} from './legacy-capture.mjs';
 import {reviewLegacyPercentageMigration} from './legacy-percentage-review.mjs';
-import {percentagePlanFor} from '../modules/training-domain/prescriptions.js';
+import {percentagePlanFor,parseRIRNum} from '../modules/training-domain/prescriptions.js';
 import {shellDayForWeek,markUserPrescriptionOverride} from '../modules/next-engine/shell-projection.js';
 import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPercentageInventory} from './legacy-percentage-inventory.mjs';
@@ -64,8 +64,12 @@ test('percentage occurrence review binds exact inventory and original week, neve
         makeId:ids('percentage-inventory')});
     const p=built.program;p.config.percentScheme='531';p.trainingMaxUnit='lb';
     p.trainingMax=Object.fromEntries(p.days.map(d=>[d.exercises[d.primaryIndex],200]));
+    // Force the previously failing representation case in a real saved
+    // engine-owned cell: incumbent RIR midpoint is 2.5, not 2 or 3.
+    const primary=p.days[0],primarySlot=primary.id+':'+primary.primaryIndex;
+    p.nextWeekPrescriptions[primarySlot][3].rir='2-3';
     const current={program:p,legacyExercises:EXERCISES,history:[]},capture=await captureLegacyProgram(current);
-    assert.equal(capture.status,'legacy_capture_ready');
+    assert.equal(capture.status,'legacy_capture_ready',JSON.stringify(capture));
     const session=capture.packet.weeks[2].sessions[0],day=p.days.find(d=>d.id===session.dayId),
         row=session.exercises[day.primaryIndex],saved=p.nextEngine.request,
         settings=saved.schedule.days.find(d=>d.day===session.sourceDay);
@@ -75,14 +79,23 @@ test('percentage occurrence review binds exact inventory and original week, neve
         equipment:{gymId:'fixture-gym',machineInstanceId:'fixture-machine',attachmentId:'none',loadingMode:mode},
         inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}};
     const before=await fingerprint(current),r=await reviewLegacyPercentageInventory(capture,current,request);
-    assert.equal(r.status,'legacy_percentage_inventory_review',JSON.stringify(r.detail));
+    assert.equal(r.status,'legacy_percentage_inventory_review',JSON.stringify(r));
     assert.equal(r.proposal.source.weekIndex,3);assert.equal(r.proposal.setBudget,row.sets);
     const raw=percentageProtocolFor({scheme:'531',tm:200,weekIndex:3,weeksTotal:4,dayType:day.type,tier:'t1',snapLoad:v=>Math.floor((v+1e-7)/5)*5});
     const expected=adaptPercentageSetBudget(raw,row.sets);
     assert.deepEqual(r.proposal.targets.map(t=>[t.load,t.reps,t.amrap]),expected.sets.map(t=>[t.weight,parseInt(t.reps),!!t.amrap]));
     assert.equal(r.proposal.mayAuthorizeLoad,false);assert.equal(r.proposal.mayAutoApply,false);
+    assert.ok(r.proposal.targets.some(t=>!t.amrap),'fixture needs a non-AMRAP target');
+    assert.ok(r.proposal.targets.some(t=>t.amrap),'fixture needs final rep-out');
+    for(const t of r.proposal.targets){
+        assert.equal(t.rir,t.amrap?0:parseRIRNum(row.resolvedCell.rir));
+        assert.deepEqual(t.rirRange,t.amrap?[0,0]:[2,3]);
+        assert.equal(t.rir,t.amrap?0:2.5);
+    }
+    assert.ok(r.proposal.requiredReviews.includes('FRACTIONAL_LEGACY_RIR_REVIEW_REQUIRED'));
+    assert.ok(r.proposal.requiredReviews.includes('LEGACY_AMRAP_EFFORT_REVIEW_REQUIRED'));
     const other=await reviewLegacyPercentageInventory(capture,current,{...request,inventory:{kind:'exact',unit:'lb',loads:[100,120,140,160,180]}});
-    assert.equal(other.status,'legacy_percentage_inventory_review',JSON.stringify(other.detail));
+    assert.equal(other.status,'legacy_percentage_inventory_review',JSON.stringify(other));
     assert.notEqual(other.reviewFingerprint,r.reviewFingerprint);
     assert.ok(other.proposal.targets.every(t=>[100,120,140,160,180].includes(t.load)&&t.load<=t.rawLoad));
     assert.equal((await reviewLegacyPercentageInventory(capture,current,{...request,inventory:{kind:'exact',unit:'kg',loads:[50,100]}})).reason,'EXACT_SAME_UNIT_INVENTORY_REQUIRED');
@@ -94,9 +107,9 @@ test('percentage occurrence review binds exact inventory and original week, neve
     const changed=structuredClone(current);changed.program.config.percentScheme='madcow';
     const cc=await captureLegacyProgram(changed);
     const creep=await reviewLegacyPercentageInventory(cc,changed,request);
-    assert.equal(creep.status,'legacy_percentage_inventory_review',JSON.stringify(creep.detail));
+    assert.equal(creep.status,'legacy_percentage_inventory_review',JSON.stringify(creep));
     assert.equal(creep.proposal.legacyWeekScalingRetained,true);
     assert.equal((await reviewLegacyPercentageInventory(capture,changed,request)).reason,'LEGACY_SCOPE_NOT_READY');
     console.log('LEGACY_PERCENTAGE_INVENTORY',JSON.stringify({week:3,sets:row.sets,loads:r.proposal.targets.map(t=>t.load),
-        otherLoads:other.proposal.targets.map(t=>t.load),creep:creep.proposal.legacyWeekScalingRetained}));
+        otherLoads:other.proposal.targets.map(t=>t.load),effort:r.proposal.targets.map(t=>t.rir),reviews:r.proposal.requiredReviews,creep:creep.proposal.legacyWeekScalingRetained}));
 });

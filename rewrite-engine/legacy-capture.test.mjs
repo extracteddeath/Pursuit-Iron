@@ -74,6 +74,36 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     const me=await reviewLegacyLoadEvidence(mc,missingSnapshot,{asOf});
     assert.ok(me.proposal.unresolved.some(x=>x.recordId===logged[0].id&&x.legacyExerciseId===id&&x.reason==='HISTORICAL_PRESCRIPTION_SNAPSHOT_REQUIRED'));
     assert.equal(me.proposal.observations.length,observations.length-1);
+    // Preserve explicit positions through warmup/subset removal and A/B
+    // machine switches; missing historical metadata cannot borrow defaults.
+    const scoped=structuredClone(historyInput),record=scoped.history[0],perf=record.perf[id];
+    record.gymId='gym-original';perf.machineInstanceId='A';perf.loadingMode='machine_stack';perf.attachmentId='none';
+    perf.sets=perf.sets.map((s,i)=>({...s,workingSetIndex:i,machineInstanceId:i===1?'B':'A'}));
+    perf.sets.unshift({warm:true,done:true,w:20,r:10});
+    perf.sets.push({sub:true,done:true,w:20,r:10});
+    const sc=await captureLegacyProgram(scoped);
+    const se=await reviewLegacyLoadEvidence(sc,scoped,{asOf});
+    const sr=se.proposal.observations.find(x=>x.recordId===record.id&&x.legacyExerciseId===id);
+    assert.equal(sr.sets.length,oldTarget.sets);
+    assert.deepEqual(sr.sets.map(s=>s.position),Array.from({length:oldTarget.sets},(_,i)=>i+1));
+    assert.equal(sr.sets[0].equipment.machineInstanceId,'A');
+    assert.equal(sr.sets[1].equipment.machineInstanceId,'B');
+    assert.equal(sr.equipmentScope,null);
+    assert.ok(sr.blockers.includes('MIXED_HISTORICAL_EQUIPMENT_SCOPE'));
+    assert.ok(!sr.blockers.includes('COMPLETE_POSITIONAL_HISTORY_REQUIRED'));
+    assert.equal(sr.mayAuthorizeLoad,false);
+    const sparse=structuredClone(scoped);sparse.history[0].perf[id].sets[2].done=false;
+    const sp=await captureLegacyProgram(sparse);
+    const spe=await reviewLegacyLoadEvidence(sp,sparse,{asOf});
+    const spr=spe.proposal.observations.find(x=>x.recordId===record.id&&x.legacyExerciseId===id);
+    assert.ok(!spr.sets.some(s=>s.position===2));
+    assert.ok(spr.blockers.includes('COMPLETE_POSITIONAL_HISTORY_REQUIRED'));
+    const conflict=structuredClone(scoped);conflict.history[0].perf[id].sets[1].gymId='different-gym';
+    const cf=await captureLegacyProgram(conflict);
+    const ce=await reviewLegacyLoadEvidence(cf,conflict,{asOf});
+    const cr=ce.proposal.observations.find(x=>x.recordId===record.id&&x.legacyExerciseId===id);
+    assert.equal(cr.sets[0].equipment.gymId,null);
+    assert.ok(cr.blockers.includes('HISTORICAL_EQUIPMENT_IDENTITY_REQUIRED'));
     console.log('LEGACY_LOAD_EVIDENCE',JSON.stringify({records:logged.length,observations:observations.length,
         sets:observations.reduce((n,x)=>n+x.sets.length,0),unresolved:evidence.proposal.unresolved.length}));
 

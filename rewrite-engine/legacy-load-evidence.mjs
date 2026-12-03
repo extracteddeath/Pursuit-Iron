@@ -6,6 +6,12 @@ const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const fail=(reason,detail=null)=>({status:'legacy_load_evidence_unresolved',reason,detail,proposal:null});
 const methods=new Set(['double','dynamic','linear','ladder','wave','e1rm']);
+const physicalId=s=>key(s)&&!['__legacy_machine__','__unknown_gym__'].includes(s);
+const modes=new Set(['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','bodyweight']);
+const explicit=(values,valid)=>{
+    const present=values.filter(v=>v!==undefined&&v!==null);
+    return present.length&&present.every(v=>valid(v)&&v===present[0])?present[0]:null;
+};
 const range=(s,min,max)=>{
     if(typeof s!=='string'||!/^\s*\d+\s*(?:[-–—]\s*\d+\s*)?$/.test(s))return null;
     const n=s.match(/\d+/g).map(Number),r=[n[0],n[1]??n[0]];
@@ -42,25 +48,48 @@ export async function reviewLegacyLoadEvidence(capture,current,{asOf}={}){
                 const reps=range(snapshot.reps,1,100),rirRange=range(snapshot.rir,0,10);
                 if(!reps||!rirRange||!methods.has(snapshot.progressionStyle))
                     blockers.push('HISTORICAL_PROGRESSION_CONTEXT_REQUIRED');
-                if(!Array.isArray(perf.sets)||perf.sets.length!==snapshot.sets)
-                    blockers.push('COMPLETE_POSITIONAL_HISTORY_REQUIRED');
-                const sets=[];
-                for(const [i,s] of (Array.isArray(perf.sets)?perf.sets:[]).entries()){
-                    if(s?.done!==true||loadHundredths(s.w)===null||!int(s.r,1,100)){
+                const working=(Array.isArray(perf.sets)?perf.sets:[]).filter(s=>s&&!s.warm&&!s.sub);
+                const positioned=working.some(s=>s.workingSetIndex!==undefined);
+                const positions=new Set(),sets=[];
+                for(const [i,s] of working.entries()){
+                    const index=positioned?s.workingSetIndex:i;
+                    if(!int(index,0,snapshot.sets-1)||positions.has(index)){
+                        blockers.push('AMBIGUOUS_WORKING_SET_POSITION');continue;
+                    }
+                    positions.add(index);
+                    if(s.done!==true||loadHundredths(s.w)===null||!int(s.r,1,100)){
                         blockers.push('UNVERIFIED_WORKING_SET');continue;
                     }
                     const rir=s.rirReported===true&&int(s.rir,0,10)?s.rir:null;
                     if(rir===null)blockers.push('REPORTED_EFFORT_REQUIRED');
                     if(s.pain||s.interrupted||s.nonComparable||s.techniqueBreakdown)
                         blockers.push('NONCOMPARABLE_WORKING_SET');
-                    sets.push({position:i+1,load:s.w,reps:s.r,rir,unit:r.unit});
+                    // Set-level machine switches are legitimate: a
+                    // performance default applies only when not stamped.
+                    // Gym or canonical exercise conflicts cannot be guessed.
+                    const gymId=explicit([r.gymId,perf.gymId,s.gymId],physicalId);
+                    const machineInstanceId=physicalId(s.machineInstanceId??perf.machineInstanceId)?
+                        (s.machineInstanceId??perf.machineInstanceId):null;
+                    const loadingMode=explicit([s.loadingMode,perf.loadingMode,snapshot.loadingMode],v=>modes.has(v));
+                    const attachmentId=explicit([s.attachmentId,perf.attachmentId,snapshot.attachmentId],physicalId);
+                    const movementMatches=s.exerciseId==null||s.exerciseId===legacyId||s.exerciseId===snapshot.exerciseId;
+                    if(!gymId||!machineInstanceId||!loadingMode||!attachmentId||!movementMatches)
+                        blockers.push('HISTORICAL_EQUIPMENT_IDENTITY_REQUIRED');
+                    sets.push({position:index+1,load:s.w,reps:s.r,rir,unit:r.unit,
+                        equipment:{gymId,machineInstanceId,loadingMode,attachmentId,movementMatches}});
                 }
+                if(positions.size!==snapshot.sets||sets.length!==snapshot.sets)
+                    blockers.push('COMPLETE_POSITIONAL_HISTORY_REQUIRED');
+                sets.sort((a,b)=>a.position-b.position);
+                const scopes=new Set(sets.map(s=>JSON.stringify(s.equipment)));
+                if(scopes.size>1)blockers.push('MIXED_HISTORICAL_EQUIPMENT_SCOPE');
                 // Never substitute the current gym, equipment variant or
                 // catalog-default loading convention for an observed one.
                 // Preserve all original context separately in capture.source.
                 observations.push({recordId:r.id,programId:r.programId,dayId:r.dayId,weekIndex:r.weekIndex,
                     recordedAt:r.date,legacyExerciseId:legacyId,exerciseId:snapshot.exerciseId,
                     originalPrescription:structuredClone(snapshot),reps,rirRange,unit:r.unit,sets,
+                    equipmentScope:scopes.size===1?sets[0].equipment:null,
                     blockers:[...new Set(blockers)],requiredReviews:['HISTORICAL_EQUIPMENT_IDENTITY','ISSUED_RECEIPT_EQUIVALENCE'],
                     mayAuthorizeLoad:false});
             }

@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compilePercentagePrescription} from './percentage-prescription.mjs';
+import {reviewPercentageRecalibration} from './percentage-recalibration.mjs';
+import {validTrainingMaxRegistry} from './training-max.mjs';
+import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {initializeCalendar,calendarToday} from './training-calendar.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
+const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
+const basis={approved:true,planId:'p',blockId:'s',kind:'training_max',identity,revision:'tm1',approvedAt:1,load:250,unit:'lb'};
+const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22'];
+function setup(){
+    const p={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},trainingMaxBases:[basis],
+        weeks:[1,2,3,4].map(week=>({id:'p:week:'+week,absoluteWeek:week,weekInBlock:week,blockId:'s',
+            phase:'strength_accumulation',status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
+                slotId:identity.slotId,exerciseId:identity.exerciseId,sets:3,activeSeconds:35,setupSeconds:405,
+                prescription:{role:'primary_strength',reps:[1,5],rir:2,restSeconds:240,loadingMode:'external_load',
+                    progressionMethod:'percentage',progressionSelection:{source:'manual',reason:'AUTHORED_PERCENTAGE_PROTOCOL'},
+                    percentageProtocol:compilePercentagePrescription({scheme:'531',blockId:'s',week,weeks:4,phase:'strength_accumulation'})}}]}]}))};
+    p.calendar=initializeCalendar(p).calendar;return {revision:0,plans:[p]};
+}
+function issue(w,i,extra={}){
+    const p=w.plans[0],today=dates[i];
+    return startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+        planId:p.id,sessionId:calendarToday(p,today).next.id,workoutId:'recal-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+        equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory,...extra}]});
+}
+function finish(w,i,mode){
+    const today=dates[i];
+    function apply(type,extra={}){
+        const s=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+            event:{id:'e'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+    }
+    for(const row of w.activeWorkout.rows){
+        const fail=row.position===3&&mode!=='normal';
+        apply('complete',{rowId:row.id,actual:{load:row.target.load,unit:'lb',reps:fail?3:row.target.reps,
+            rir:fail?0:row.target.rir,...(fail&&mode==='pain'?{pain:true}:{})}});
+    }
+    apply('finish');return w;
+}
+const op=(w,extra={})=>({operation:'recalibrate_percentage',sourcePlanId:'p',targetPolicyVersion:'v1',
+    expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
+    recalibration:{identity,blockId:'s',fromWeek:2,revision:'tm2',load:220,inventory,
+        asOf:Date.parse(dates[1]+'T12:00Z'),...extra}});
+const review=(w,extra={})=>reviewPercentageRecalibration({workspace:w,plan:w.plans[0],request:op(w,extra).recalibration});
+test('actual failed percentage exposure can resume after exact reviewed bounded recalibration',async()=>{
+    const first=issue(setup(),0);assert.equal(first.status,'training_ready',JSON.stringify(first));
+    const failed=finish(first.workspace,0,'miss');
+    assert.equal(issue(failed,1).detail.reviewed.reason,'PERCENTAGE_EXPOSURE_REVIEW_REQUIRED');
+    assert.equal(review(failed,{load:240}).reason,'BOUNDED_RECALIBRATION_LOAD_REQUIRED');
+    assert.equal(review(failed,{load:230}).reason,'RECALIBRATION_NEXT_EXPOSURE_CAPACITY_REQUIRED');
+    const r=await reviewPlanOperation(failed,op(failed));assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const a=await applyPlanOperation(failed,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));
+    let w=a.workspace;
+    assert.deepEqual(w.plans[0].trainingMaxBases,failed.plans[0].trainingMaxBases);
+    assert.deepEqual(w.plans[0].weeks,failed.plans[0].weeks);
+    assert.deepEqual(w.coachingReceipts,failed.coachingReceipts);
+    assert.equal(w.plans[0].percentageRecalibrations[0].basis.load,220);
+    assert.equal(issue(w,1,{percentageBasis:basis}).reason,'REGISTERED_TRAINING_MAX_REQUIRED');
+    const traces=[];
+    for(let i=1;i<4;i++){
+        const s=issue(w,i);assert.equal(s.status,'training_ready',JSON.stringify(s));
+        traces.push(s.workspace.activeWorkout.rows.map(z=>z.target.load));
+        w=finish(s.workspace,i,'normal');
+    }
+    assert.deepEqual(traces,[[150,175,195],[165,185,205],[85,110,130]]);
+    assert.deepEqual(w.coachingReceipts.map(r=>r.percentageBasis.load),[250,220,220,220]);
+    assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),failed.plans[0].weeks.map(w=>w.sessions));
+    console.log('PERCENTAGE_RECALIBRATION_JOURNEY',JSON.stringify({previous:250,reduced:220,traces}));
+});
+test('recalibration refuses clean success, adverse work, missing replay, edited history and invalid timeline',async()=>{
+    const first=issue(setup(),0);
+    const clean=finish(first.workspace,0,'normal'),pain=finish(first.workspace,0,'pain'),failed=finish(first.workspace,0,'miss');
+    assert.equal(review(clean).reason,'ACTUAL_EFFORT_SHORTFALL_REQUIRED');
+    assert.equal(review(pain).reason,'CLEAN_COMPLETED_REASSESSMENT_REQUIRED');
+    assert.equal(review({...failed,finishedWorkouts:[]}).reason,'EXACT_FAILED_WORKOUT_REPLAY_REQUIRED');
+    const edited=structuredClone(failed);edited.coachingReceipts[0].sets[2].reps=5;
+    assert.equal(review(edited).reason,'EXACT_FAILED_RECEIPT_REQUIRED');
+    const r=await reviewPlanOperation(failed,op(failed));
+    const a=await applyPlanOperation(failed,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence');
+    const corrupt=structuredClone(a.workspace.plans[0]);corrupt.percentageRecalibrations[0].basis.load=300;
+    assert.equal(validTrainingMaxRegistry(corrupt),false);
+    assert.equal(review(a.workspace).reason,'INDIVIDUAL_REGISTERED_BASIS_REQUIRED');
+});

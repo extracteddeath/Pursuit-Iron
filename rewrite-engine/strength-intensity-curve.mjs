@@ -5,7 +5,7 @@ const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const ranges={
     strength_accumulation:{top:[5,3],backoff:[6,4],rir:[3,2]},
     intensification:{top:[4,2],backoff:[5,3],rir:[3,2]},
-    peak:{top:[2,1],backoff:[4,2],rir:[3,2]}
+    peak:{top:[2,1],backoff:[3,2],rir:[2,2]}
 };
 const lerp=(a,b,i,n)=>n===1?b:Math.round((a*(n-1-i)+b*i)/(n-1));
 export function compileStrengthCurve({phase,week,weeks,blockId}={}){

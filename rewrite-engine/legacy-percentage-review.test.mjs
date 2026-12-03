@@ -12,6 +12,7 @@ import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining} from './scheduled-workout.mjs';
 import {reviewPercentageShadowStart,acceptPercentageShadowStart} from './legacy-percentage-shadow.mjs';
 import {reviewLegacyPercentageCompletion} from './legacy-percentage-completion.mjs';
+import {reviewLegacy531Renewal} from './legacy-531-renewal.mjs';
 import {recoverLegacyPercentageShadow} from './legacy-percentage-recovery.mjs';
 import {initializeCalendar,calendarToday,addCalendarDays} from './training-calendar.mjs';
 import {reviewLegacyPercentageInventory,reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
@@ -429,6 +430,39 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
     assert.ok(completion.proposal.blockers.includes('ADAPTED_PERCENTAGE_BUDGET_REVIEW_REQUIRED'));
     console.log('LEGACY_PERCENTAGE_COMPLETION',JSON.stringify({goal,workouts:completion.proposal.workouts,
         successful:completion.proposal.occurrences.filter(o=>o.successful).length,blockers:completion.proposal.blockers}));
+    const renewalRequest={nextPlanId:'new-native-531',nextBlockId:'fresh-531-block',basisRevision:'initial-native-basis',
+        asOf:Date.parse('2027-01-01T15:00:00Z'),
+        choices:plan.weeks.at(-1).sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.legacyPercentageReference).map(e=>{
+            const r=e.prescription.legacyPercentageReference.reference;
+            return {sourceSlotId:e.slotId,nextSlotId:'native-'+e.slotId,load:r.savedBasis.load,unit:r.savedBasis.unit};
+        }))};
+    const renew=request=>reviewLegacy531Renewal(capture,current,derived.contract,candidate,state,request);
+    if(goal==='hypertrophy'){
+        assert.equal((await renew(renewalRequest)).reason,'COMPLETE_TERMINAL_531_STRENGTH_WAVE_REQUIRED');
+    }else{
+        const failed=completion.proposal.occurrences.find(o=>!o.successful);
+        assert.equal((await renew(renewalRequest)).reason,'FAILED_LEGACY_EFFORT_REQUIRES_REDUCED_BASIS');
+        const adjusted=structuredClone(renewalRequest);
+        adjusted.choices.find(c=>c.sourceSlotId===failed.source.slotId).load-=5;
+        const increased=structuredClone(adjusted);increased.choices[0].load=205;
+        assert.equal((await renew(increased)).reason,'EXPLICIT_NON_INCREASING_LEGACY_BASIS_REQUIRED');
+        const preview=await renew(adjusted);
+        assert.equal(preview.status,'legacy_531_renewal_review',JSON.stringify(preview));
+        assert.equal(preview.proposal.mayAutoApply,false);
+        assert.equal(preview.proposal.mayActivate,false);
+        assert.equal(preview.proposal.lifts.length,adjusted.choices.length);
+        for(const lift of preview.proposal.lifts){
+            assert.equal(lift.weeks.length,4);
+            assert.deepEqual(lift.weeks.map(w=>w.protocol.week),[1,2,3,4]);
+            assert.equal(lift.weeks[3].protocol.deload,true);
+            assert.ok(lift.weeks[3].targets.every(t=>!t.amrap));
+            assert.ok(lift.weeks[2].targets.at(-1).load>lift.weeks[0].targets.at(-1).load);
+            assert.equal(lift.proposedBasis,lift.previousBasis.load-(lift.failedEffort?5:0));
+        }
+        console.log('LEGACY_531_RENEWAL_PREVIEW',JSON.stringify({lifts:preview.proposal.lifts.map(l=>({
+            sourceSlotId:l.sourceSlotId,basis:l.proposedBasis,failedEffort:l.failedEffort,
+            weeklyTopLoads:l.weeks.map(w=>Math.max(...w.targets.map(t=>t.load)))})),activationBlocked:true}));
+    }
     const tampered=structuredClone(state);
     tampered.coachingReceipts.find(r=>r.legacyPercentage).sets[0].load+=5;
     assert.equal((await reviewLegacyPercentageCompletion(capture,current,derived.contract,candidate,tampered)).reason,

@@ -1,5 +1,5 @@
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
-import {reviewPercentageShadowStart,acceptPercentageShadowStart} from './legacy-percentage-shadow.mjs';
+import {replayApprovedPercentageShadowStart} from './legacy-percentage-shadow.mjs';
 import {applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 import {initializeCalendar} from './training-calendar.mjs';
 import {fingerprint} from './plan-operations.mjs';
@@ -50,11 +50,10 @@ export async function replayLegacyShadowSuffix(capture,current,contract,candidat
         for(const [index,command] of commands.entries()){
             let result;
             if(command?.kind==='start'&&hash(command.approvalFingerprint)){
-                const reviewed=await reviewPercentageShadowStart(capture,current,contract,candidate,workspace,command.request);
-                if(reviewed.status!=='legacy_percentage_shadow_review'||reviewed.approvalFingerprint!==command.approvalFingerprint)
-                    return fail('SHADOW_RECOVERY_START_APPROVAL_MISMATCH',{index,reason:reviewed.reason});
-                result=await acceptPercentageShadowStart(capture,current,contract,candidate,workspace,command.request,
-                    reviewed,{accepted:true,fingerprint:command.approvalFingerprint});
+                result=await replayApprovedPercentageShadowStart(capture,current,contract,candidate,workspace,
+                    command.request,command.approvalFingerprint);
+                if(result.reason==='SHADOW_APPROVAL_STALE')
+                    return fail('SHADOW_RECOVERY_START_APPROVAL_MISMATCH',{index,reason:result.detail?.reason});
             }else if(command?.kind==='event'){
                 result=applyScheduledWorkoutEvent(workspace,command.request);
             }else return fail('INVALID_SHADOW_RECOVERY_COMMAND',index);

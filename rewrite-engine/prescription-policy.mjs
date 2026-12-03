@@ -1,3 +1,4 @@
+import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {compileStrengthCurve} from './strength-intensity-curve.mjs';
 import {compileTopBackoff} from './strength-scheme.mjs';
 import {compileRepFlex} from './rep-flex.mjs';
@@ -77,6 +78,23 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             prescription.progressionMethod=selection.method;
             prescription.progressionSelection=structuredClone(selection);
             prescription.loadingMode=visit.loadingMode;
+        }
+        if(visit.percentage!==undefined){
+            const p=compilePercentagePrescription({...visit.percentage,phase,week,weeks,blockId});
+            const ex=definitions.get(visit.exerciseId);
+            if(!p||p.rows.length!==row.sets||!ex.flags.barbell||
+                (p.tier==='t2'?visit.role!=='secondary_strength':visit.role!=='primary_strength')||
+                visit.progressionSelection?.source!=='auto'||visit.loadingMode!=='external_load'||
+                visit.techniqueType!==undefined||visit.strengthStyle!==undefined||
+                p.rows.some(t=>t.reps<ex.practicalReps[0]||t.reps>ex.practicalReps[1]))
+                return {status:'unresolved',reason:'PERCENTAGE_PRESCRIPTION_CONFLICT',optionId:row.optionId};
+            prescription.percentageProtocol=p;
+            prescription.progressionMethod='percentage';
+            prescription.progressionSelection={status:'method_selected',method:'percentage',source:'manual',reason:'AUTHORED_PERCENTAGE_PROTOCOL'};
+            prescription.reps=[Math.min(...p.rows.map(t=>t.reps)),Math.max(...p.rows.map(t=>t.reps))];
+            prescription.rir=Math.min(...p.rows.map(t=>t.rir));
+            prescription.repSource='authored_percentage_protocol';
+            delete prescription.repFlex;
         }
         if(visit.strengthStyle==='straight_curve'&&(visit.role==='primary_strength'||
             (visit.role==='secondary_strength'&&['moderate','light'].includes(visit.exposure)))&&

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {generateNextProgramForShell,EXERCISES,STORE_VERSION} from '../modules/engine-api.js';
 import {config,ids} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram} from './legacy-capture.mjs';
+import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
+import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyStage,commitLegacyStage,discardLegacyStage} from './legacy-migration-staging.mjs';
@@ -203,4 +205,64 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.deepEqual(skipCapture.packet.source.input.history,[]);
     console.log('LEGACY_SHADOW_WORKOUTS',JSON.stringify({sessions:w.finishedWorkouts.length,sets:issuedSets,
         receipts:w.coachingReceipts.length,weekStatus:w.plans[0].weeks[0].status}));
+});
+
+test('saved equal-set noninterfering supersets preserve exact identities and explicit recovery schedule',async()=>{
+    const row=(slotId,exerciseId)=>({slotId,exerciseId,sets:3,restSeconds:90,role:'hypertrophy_isolation',supersetGroup:'d:pair:0'});
+    const session={dayId:'d',rows:[row('d:0','db_curl'),row('d:1','overhead_cable_triceps')]};
+    const args={session,catalog:EXERCISE_MAP,transitionSeconds:10,authorized:true};
+    const r=reviewLegacyPairs(args);
+    assert.equal(r.status,'legacy_pairs_ready',JSON.stringify(r));
+    assert.deepEqual(r.pairs[0].optionIds,['d:0','d:1']);
+    assert.equal(r.legacySavings,135);assert.equal(r.rewriteSavings,240);
+    assert.equal(r.executionGroups[0].schedule.recoverySecondsA,90);
+    assert.equal(r.executionGroups[0].schedule.recoverySecondsB,90);
+    assert.equal(reviewLegacyPairs({...args,authorized:false}).reason,'LEGACY_PAIR_REVIEW_REQUIRED');
+    const uneven=structuredClone(session);uneven.rows[1].sets=2;
+    assert.equal(reviewLegacyPairs({...args,session:uneven}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
+    const protectedPair=structuredClone(session);protectedPair.rows[0].protected=true;
+    assert.equal(reviewLegacyPairs({...args,session:protectedPair}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
+    const overlapping=structuredClone(session);overlapping.rows[1].exerciseId='db_curl';
+    assert.equal(reviewLegacyPairs({...args,session:overlapping}).reason,'SUPERSET_MUSCLE_INTERFERENCE');
+});
+test('a generated legacy program with an explicitly saved compatible pair converts through the audited candidate',async()=>{
+    let fixture=null;
+    for(let seed=7010;seed<7022&&!fixture;seed++){
+        const generated=generateNextProgramForShell({legacyExercises:EXERCISES,seed,
+            config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
+            makeId:ids('paired-migration-'+seed)});
+        const program=generated.program,current={program,legacyExercises:EXERCISES,history:[]};
+        const before=await captureLegacyProgram(current);
+        assert.equal(before.status,'legacy_capture_ready');
+        outer:for(const s of before.packet.weeks[1].sessions)for(let i=0;i<s.exercises.length-1;i++){
+            const [a,b]=s.exercises.slice(i,i+2);
+            const rows=[a,b].map(e=>({slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets,
+                restSeconds:e.projectedPrescription.prescription.restSeconds,role:e.resolvedCell.role,
+                protected:e.protected,technique:e.resolvedCell.tech,effortProfile:e.resolvedCell.effortProfile,supersetGroup:s.dayId+':pair:'+i}));
+            const p=reviewLegacyPairs({session:{dayId:s.dayId,rows},catalog:EXERCISE_MAP,transitionSeconds:10,authorized:true});
+            if(p.status!=='legacy_pairs_ready')continue;
+            program.config.noSupersets=false;program.nextEngine.request.restrictions.allowSupersets=true;
+            program.ss={[s.dayId+':'+i]:true};
+            const first=program.nextWeekPrescriptions?.[s.dayId+':0']?.[2];
+            if(first&&Object.hasOwn(first,'supersetLinks'))first.supersetLinks=[i];
+            fixture={current,expected:p,dayId:s.dayId};break outer;
+        }
+    }
+    assert.ok(fixture,'generated fixture needs compatible adjacent isolation visits');
+    const {current,expected,dayId}=fixture,capture=await captureLegacyProgram(current);
+    assert.equal(capture.status,'legacy_capture_ready',JSON.stringify(capture));
+    const intent={currentWeekIndex:1,newPlanId:'paired-migrated',targetPolicyVersion:'rewrite-v1',
+        preferences:{includeWarmups:false,allowSupersets:true,split:current.program.config.split},engineRirResolution:'upper',pairTransitionSeconds:10};
+    const d=await deriveLegacyMigrationContract(capture,current,intent);
+    assert.equal(d.status,'legacy_contract_ready',JSON.stringify(d.detail));
+    const r=await reviewLegacyMigrationCandidate(capture,current,d.contract);
+    assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
+    const w=r.proposal.plan.weeks[0],session=w.sessions.find(s=>s.dayId===dayId);
+    assert.equal(w.audit.workingSets,capture.packet.weeks[1].workingSets);
+    assert.deepEqual(session.executionGroups,expected.executionGroups);
+    assert.deepEqual(session.exercises.map(e=>[e.slotId,e.exerciseId,e.sets]),
+        capture.packet.weeks[1].sessions.find(s=>s.dayId===dayId).exercises.map(e=>[e.slotId,e.exerciseId,e.sets]));
+    assert.equal(w.audit.days.find(d=>d.dayId===dayId).seconds,d.clock.find(d=>d.dayId===dayId).seconds);
+    assert.equal((await deriveLegacyMigrationContract(capture,current,{...intent,preferences:{...intent.preferences,allowSupersets:false}})).reason,'LEGACY_PAIR_CONTRACT_UNRESOLVED');
+    console.log('LEGACY_PAIR_MIGRATION',JSON.stringify({sets:w.audit.workingSets,clock:d.clock.find(d=>d.dayId===dayId),groups:session.executionGroups}));
 });

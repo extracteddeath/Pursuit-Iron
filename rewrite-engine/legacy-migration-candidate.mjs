@@ -4,6 +4,7 @@ import {constructWeek} from './construct-week.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {validatePlanHistory} from './continuous-history.mjs';
 import {fingerprint} from './plan-operations.mjs';
+import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {createExerciseMap} from '../modules/next-engine/exercise-db.js';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -46,19 +47,25 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                 contract.rows.length!==w.sessions.flatMap(s=>s.rows).length||
                 new Set(contract.rows.map(r=>r.slotId)).size!==contract.rows.length)
                 return fail('EXACT_WEEK_TIMING_CONTRACT_REQUIRED',w.absoluteWeek);
-            const sessions=[],visits=[],protectedSlotIds=[];
+            const sessions=[],visits=[],protectedSlotIds=[],pairs=[];
             for(const s of w.sessions){
                 const day=contract.days.find(d=>d.id===s.dayId),prior=original.sessions.find(d=>d.dayId===s.dayId);
                 if(!Number.isFinite(prior.maximumMinutes)||prior.maximumMinutes<=0||
                     !int(day.maximumSeconds,1,14400)||day.maximumSeconds>prior.maximumMinutes*60)
                     return fail('LEGACY_SESSION_CAP_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId});
+                const paired=reviewLegacyPairs({session:s,catalog,transitionSeconds:request.pairTransitionSeconds,
+                    authorized:request.preferences.allowSupersets===true&&program.nextEngine.request.restrictions.allowSupersets===true&&!program.config.noSupersets});
+                if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
+                pairs.push(...paired.pairs);
+                if(paired.pairs.length)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,field:'supersetTiming',
+                    legacySavings:paired.legacySavings,rewriteSavings:paired.rewriteSavings,transitionSeconds:request.pairTransitionSeconds});
                 const exercises=[];
                 for(const row of s.rows){
                     const t=contract.rows.find(x=>x.slotId===row.slotId),old=oldCatalog.get(row.exerciseId),ex=catalog.get(row.exerciseId);
                     if(!t||!old||!ex||!equal(Object.entries(old.muscles).sort(([a],[b])=>order(a,b)),
                         Object.entries(ex.muscles).sort(([a],[b])=>order(a,b))))
                         return fail('LEGACY_CATALOG_DOSE_IDENTITY_MISMATCH',{week:w.absoluteWeek,slot:row.slotId});
-                    if(row.blockers.some(b=>b!=='RIR_RANGE_REVIEW_REQUIRED'))
+                    if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED'].includes(b)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId,blockers:row.blockers});
                     const [lo,hi]=row.rirRange;
                     if(lo!==hi&&(row.ownership.rir==='user'||request.engineRirResolution==='exact_only'))
@@ -81,11 +88,12 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         activeSeconds:t.activeSeconds,setupSeconds:t.setupSeconds};
                     exercises.push(e);
                     visits.push({id:e.slotId,exerciseId:e.exerciseId,dayId:s.dayId,
-                        requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
+                        role:row.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
                         activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:prescription.restSeconds});
                 }
-                sessions.push({dayId:s.dayId,intent:s.intent,exercises});
+                sessions.push({dayId:s.dayId,intent:s.intent,exercises,...(paired.pairs.length?{executionGroups:paired.executionGroups}:{})});
             }
+            if(!equal(pairs,contract.pairs??[]))return fail('LEGACY_PAIR_CONTRACT_MISMATCH',w.absoluteWeek);
             const targetIds=Object.keys(original.muscleLedger).sort(order).flatMap(m=>['direct.'+m,'fractional.'+m]);
             const baseline=executablePredecessor({sessions},request.catalog,targetIds);
             if(baseline.status!=='predecessor_ready'||baseline.predecessor.workingSets!==original.workingSets)
@@ -99,7 +107,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             const targets=baseline.predecessor.ledger.map(t=>({id:t.id,min:t.actual,preferred:t.actual,max:t.actual,weight:1}));
             const adapted=catalogWeekContract({catalog:request.catalog,equipment:request.equipment,
                 excludedExerciseIds:request.excludedExerciseIds,allowBodyweight:request.allowBodyweight,
-                days:contract.days,visits,targets,recoveryBudgets:contract.recoveryBudgets,muscleWindowBudgets:contract.muscleWindowBudgets});
+                days:contract.days,visits,targets,allowSupersets:request.preferences.allowSupersets===true,pairs,
+                recoveryBudgets:contract.recoveryBudgets,muscleWindowBudgets:contract.muscleWindowBudgets});
             if(adapted.status!=='ready_for_construction')return fail('LEGACY_BASELINE_CONTRACT_REFUSED',{week:w.absoluteWeek,adapted});
             const built=constructWeek(adapted.contract);
             if(built.status!=='constructed_for_review'||built.proposal.audit.status!=='pass'||

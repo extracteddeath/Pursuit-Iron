@@ -3,6 +3,7 @@ import {reviewLegacyPrescriptions} from './legacy-prescription-review.mjs';
 import {createExerciseMap,EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {fingerprint} from './plan-operations.mjs';
+import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_contract_unresolved',reason,detail,contract:null});
 const key=s=>typeof s==='string'&&s.length>0;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -51,7 +52,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
         const weekContracts=[],clock=[];
         for(const w of n.proposal.weeks){
             const program=programs.find(p=>p.id===w.programId),r=program.nextEngine.request;
-            const original=p.weeks[w.absoluteWeek-1],days=[],rows=[];
+            const original=p.weeks[w.absoluteWeek-1],days=[],rows=[],pairs=[];
             for(const s of w.sessions){
                 const prior=original.sessions.find(x=>x.dayId===s.dayId),
                     saved=r.schedule.days.find(d=>d.day===prior?.sourceDay);
@@ -66,6 +67,10 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     return fail('LEGACY_DAY_CONSTRAINT_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId});
                 days.push({id:s.dayId,intent:s.intent,maximumSeconds,overheadSeconds:420,
                     maxVisits:s.rows.length,maxBarbellVisits:Math.min(cap,s.rows.length),equipmentOverride:structuredClone(dayEquipment)});
+                const paired=reviewLegacyPairs({session:s,catalog:defs,transitionSeconds:request.pairTransitionSeconds,
+                    authorized:request.preferences.allowSupersets===true&&r.restrictions.allowSupersets===true&&!program.config.noSupersets});
+                if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
+                pairs.push(...paired.pairs);
                 let seconds=420;
                 for(const e of s.rows){
                     // The old resolver's explicit inventory override wins
@@ -76,24 +81,28 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                         (EXERCISE_MAP.has(e.exerciseId)?resolveLoadingMode(e.exerciseId,dayEquipment,r.equipment.loading):null);
                     if(!modes.has(loadingConvention))
                         return fail('LEGACY_LOADING_CONVENTION_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId});
-                    if(e.blockers.some(x=>x!=='RIR_RANGE_REVIEW_REQUIRED'))
+                    if(e.blockers.some(x=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED'].includes(x)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:e.slotId,blockers:e.blockers});
                     const setupSeconds=setup(e.role),activeSeconds=35;
                     rows.push({slotId:e.slotId,activeSeconds,setupSeconds,loadingConvention});
                     seconds+=setupSeconds+e.sets*activeSeconds+(e.sets-1)*e.restSeconds;
                 }
-                if(Math.round(seconds/60)!==s.estimatedMinutes)
-                    return fail('LEGACY_CLOCK_REPLAY_MISMATCH',{week:w.absoluteWeek,day:s.dayId,seconds,legacyMinutes:s.estimatedMinutes});
+                const legacySeconds=seconds-paired.legacySavings;
+                if(Math.round(legacySeconds/60)!==s.estimatedMinutes)
+                    return fail('LEGACY_CLOCK_REPLAY_MISMATCH',{week:w.absoluteWeek,day:s.dayId,seconds:legacySeconds,legacyMinutes:s.estimatedMinutes});
+                seconds-=paired.rewriteSavings;
                 if(seconds>maximumSeconds)
                     return fail('LEGACY_EXACT_CLOCK_EXCEEDS_CAP',{week:w.absoluteWeek,day:s.dayId,seconds,maximumSeconds});
-                clock.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,seconds,legacyMinutes:s.estimatedMinutes,maximumSeconds});
+                clock.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,seconds,legacyMinutes:s.estimatedMinutes,maximumSeconds,
+                    ...(paired.pairs.length?{legacySeconds,pairClockDifferenceSeconds:seconds-legacySeconds}:{})});
             }
-            weekContracts.push({absoluteWeek:w.absoluteWeek,days,rows});
+            weekContracts.push({absoluteWeek:w.absoluteWeek,days,rows,...(pairs.length?{pairs}:{})});
         }
         const contract={currentWeekIndex:request.currentWeekIndex,
             ...(request.scopeAbsoluteWeeks?{scopeAbsoluteWeeks:structuredClone(request.scopeAbsoluteWeeks)}:{}),
             newPlanId:request.newPlanId,targetPolicyVersion:request.targetPolicyVersion,
             preferences:structuredClone(request.preferences),engineRirResolution:request.engineRirResolution,
+            ...(request.pairTransitionSeconds!==undefined?{pairTransitionSeconds:request.pairTransitionSeconds}:{}),
             catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};
         const evidence={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,normalizationFingerprint:n.reviewFingerprint,
             contract,clock};

@@ -70,11 +70,12 @@ export function issueWorkout(input){
         const context=exercise.progressionContext;
         if(exercise.interruptionReturn!==undefined){
             const q=exercise.interruptionReturn;
-            if(!input.interruptionReturn||!context||scheme||exercise.percentageProtocol||exercise.temporaryLoad||exercise.technique||
+            if(!input.interruptionReturn||(!context&&!scheme)||exercise.percentageProtocol||exercise.temporaryLoad||exercise.technique||
                 q.slotId!==exercise.identity.slotId||!key(q.referenceId)||!int(q.days,21,90)||
                 q.reductionPermille!==(q.days>=42?850:900)||
                 JSON.stringify(input.interruptionReturn.adjustments?.find(a=>a.slotId===q.slotId))!==JSON.stringify(q)||
-                JSON.stringify(working.map((t,i)=>({position:i+1,load:t.load,unit:t.unit,reps:t.reps,rir:t.rir})))!==JSON.stringify(q.targets)||
+                JSON.stringify(working.map((t,i)=>({position:i+1,load:t.load,unit:t.unit,reps:t.reps,rir:t.rir,
+                    ...(scheme?{repRange:[...t.repRange],strengthSetKind:t.strengthSetKind}:{})})))!==JSON.stringify(q.targets)||
                 working.some(t=>t.owner!=='prescription'||t.repBridge||t.load<=0))return refuse('INVALID_INTERRUPTION_RETURN_ISSUANCE');
         }
         if(context?.straightCurve&&exercise.role!=='primary_strength'&&

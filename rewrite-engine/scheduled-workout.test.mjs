@@ -1,3 +1,4 @@
+import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
@@ -108,4 +109,64 @@ test('concurrent starts cannot create two active sessions in an atomic adapter',
     assert.equal(results.filter(r=>r.status==='training_ready').length,1);
     assert.equal(results.filter(r=>r.reason==='CONCURRENT_WORKSPACE_CHANGE').length,1);
     assert.equal(current.revision,1);assert.ok(current.activeWorkout);
+});
+
+function busyPlan(){
+    const w=setup(),p=w.plans[0];p.preferences.focus=['biceps'];
+    for(const wk of p.weeks){
+        const a=exercise('upper:bench','barbell_bench');
+        a.prescription.role='primary_strength';a.prescription.restSeconds=240;
+        const b=exercise('upper:curl','db_curl');b.sets=4;
+        const c=exercise('upper:pushdown','cable_pushdown');c.sets=4;
+        wk.sessions[0].exercises=[a,b,c];
+    }
+    const catalog=[{id:'barbell_bench',muscles:{chest:{credit:1}}},
+        {id:'db_curl',muscles:{biceps:{credit:1}}},
+        {id:'cable_pushdown',muscles:{triceps:{credit:1}}}];
+    return {w,catalog};
+}
+test('short sessions prioritize protected strength and focused direct work under 20, 30 and 45 minute caps',()=>{
+    const {w,catalog}=busyPlan(),session=w.plans[0].weeks[0].sessions[0],before=structuredClone(session);
+    const review=maximumMinutes=>reviewShortSession({session,catalog,focus:['biceps'],maximumMinutes});
+    assert.deepEqual(review(20).selections.map(x=>x.selectedSets),[3,0,0]);
+    const thirty=review(30);
+    assert.deepEqual(thirty.selections.map(x=>x.selectedSets),[3,4,2]);
+    assert.equal(thirty.estimatedSeconds,1710);
+    assert.equal(thirty.omittedSets,2);
+    assert.deepEqual(review(45).selections.map(x=>x.selectedSets),[3,4,4]);
+    assert.deepEqual(session,before);
+    const blocked=reviewShortSession({session,catalog,focus:[],maximumMinutes:20,protectedSlotIds:['upper:curl']});
+    assert.equal(blocked.reason,'PROTECTED_WORK_EXCEEDS_TIME_BUDGET');
+});
+test('shortened issuance preserves full plan, records explicit omissions and restores full next workout without regression',()=>{
+    const {w,catalog}=busyPlan(),p=w.plans[0],session=p.weeks[0].sessions[0];
+    const preview=reviewShortSession({session,catalog,focus:p.preferences.focus,maximumMinutes:30});
+    const req=startReq(w);req.shortSession={catalog,maximumMinutes:30,accepted:true,review:preview};
+    const tampered=structuredClone(req);tampered.shortSession.review.selections[2].selectedSets=3;
+    assert.equal(startScheduledWorkout(w,tampered).reason,'EXACT_SHORT_SESSION_REVIEW_REQUIRED');
+    const started=startScheduledWorkout(w,req);
+    assert.equal(started.status,'training_ready',JSON.stringify(started));
+    let a=started.workspace;
+    assert.deepEqual(a.plans[0].weeks[0].sessions,p.weeks[0].sessions);
+    const omitted=a.activeWorkout.rows.filter(row=>row.omissionReason==='TIME_LIMIT');
+    assert.equal(omitted.length,2);
+    assert.equal(applyScheduledWorkoutEvent(a,event(a,'undo',{rowId:omitted[0].id})).reason,'SHORT_SESSION_OMISSION_REQUIRES_REVIEW');
+    for(const row of a.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const r=applyScheduledWorkoutEvent(a,event(a,'complete',{rowId:row.id,
+            actual:{load:40,reps:12,rir:2,unit:'lb'}}));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));a=r.workspace;
+    }
+    const completed=applyScheduledWorkoutEvent(a,event(a,'finish'));
+    assert.equal(completed.status,'training_ready',JSON.stringify(completed));
+    a=completed.workspace;
+    const receipt=a.coachingReceipts.find(r=>r.identity.slotId==='upper:pushdown');
+    assert.equal(receipt.plannedWorkingSets,4);assert.equal(receipt.shortened,true);
+    assert.equal(receipt.sets.filter(r=>r.status==='performed').length,2);
+    assert.ok(receipt.sets.slice(2).every(r=>r.omissionReason==='TIME_LIMIT'&&r.issuedLoad===40));
+    a=complete(startScheduledWorkout(a,startReq(a,'2026-12-03','lower')).workspace).result.workspace;
+    const next=startScheduledWorkout(a,startReq(a,'2026-12-06','next-upper'));
+    assert.equal(next.status,'training_ready',JSON.stringify(next));
+    const target=next.workspace.activeWorkout.rows.filter(r=>r.identity.slotId==='upper:pushdown');
+    assert.equal(target.length,4);assert.ok(target.every(r=>r.status==='pending'&&r.issuedTarget.load===40));
+    assert.equal(next.reviews.find(r=>r.slotId==='upper:pushdown').reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
 });

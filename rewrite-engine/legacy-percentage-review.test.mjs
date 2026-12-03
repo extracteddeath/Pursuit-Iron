@@ -241,6 +241,7 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
     const count=shadowPlan.weeks.reduce((n,w)=>n+w.sessions.length,0),weekly=[],observed=[];
     let ordinary=0,percentageSets=0,warmupCount=0,percentageWarmups=0,maxSeconds=0;
     let eligiblePercentageSlots=0;
+    let deliberatelyMissedTarget=false;
     for(let i=0;i<count;i++){
     // Deliberately irregular flexible training dates; calendar numbering
     // must never become the source percentage-wave index.
@@ -321,8 +322,10 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
             assert.equal(x.issuedTarget.load,t.load);assert.equal(x.issuedTarget.reps,t.reps);
             assert.equal(x.issuedTarget.amrap,t.amrap);percentageSets++;
         }else ordinary++;
+        const miss=goal==='both'&&!deliberatelyMissedTarget&&x.kind==='working'&&pct&&x.issuedTarget.reps>1;
+        if(miss)deliberatelyMissedTarget=true;
         apply('complete',{rowId:x.id,actual:{load:x.issuedTarget.load,
-            reps:x.issuedTarget.reps,rir:x.issuedTarget.rir,unit:x.issuedTarget.unit}});
+            reps:x.issuedTarget.reps-(miss?1:0),rir:x.issuedTarget.rir,unit:x.issuedTarget.unit}});
     }
     apply('finish');
     const receipts=state.coachingReceipts.filter(r=>r.workoutId===start.workoutId),
@@ -367,6 +370,14 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
     assert.equal(completion.proposal.mayAdvanceBasis,false);
     assert.equal(completion.proposal.mayAutoApply,false);
     assert.ok(completion.proposal.blockers.includes('SHADOW_NOT_PRODUCTION_EVIDENCE'));
+    assert.equal(deliberatelyMissedTarget,goal==='both');
+    assert.equal(completion.proposal.occurrences.filter(o=>!o.successful).length,goal==='both'?1:0);
+    assert.equal(completion.proposal.blockers.includes('UNSUCCESSFUL_PERCENTAGE_EFFORT_REVIEW_REQUIRED'),goal==='both');
+    assert.ok(completion.proposal.blockers.includes('EXPLICIT_PROTOCOL_RENEWAL_REQUIRED'));
+    assert.ok(completion.proposal.blockers.includes('PARTIAL_LEGACY_HISTORY_NOT_REPLAYED'));
+    assert.ok(completion.proposal.blockers.includes('ADAPTED_PERCENTAGE_BUDGET_REVIEW_REQUIRED'));
+    console.log('LEGACY_PERCENTAGE_COMPLETION',JSON.stringify({goal,workouts:completion.proposal.workouts,
+        successful:completion.proposal.occurrences.filter(o=>o.successful).length,blockers:completion.proposal.blockers}));
     const tampered=structuredClone(state);
     tampered.coachingReceipts.find(r=>r.legacyPercentage).sets[0].load+=5;
     assert.equal((await reviewLegacyPercentageCompletion(capture,current,derived.contract,candidate,tampered)).reason,

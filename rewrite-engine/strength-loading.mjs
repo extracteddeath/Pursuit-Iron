@@ -1,3 +1,4 @@
+import {availableIncrease,availableDecrease} from './load-transition.mjs';
 import {loadHundredths,loadAtOrBelow,nextLoadAbove,resolveLoadInventory} from './load-inventory.mjs';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -36,14 +37,14 @@ export function reviewEstimatedStrength(request,receipt,positions,inventory){
     const weakest=Math.min(...estimates);
     const desired=Math.floor(weakest/(30+p.reps[0]+p.rir));
     let selected=baseline,reason='E1RM_HOLD_VERIFIED_LOAD';
-    const next=nextLoadAbove(inventory.loads,baseline);
+    const next=availableIncrease(inventory.loads,baseline,observed,p.reps[0],p.rir).load;
     const completeAtEffort=observed.every(r=>r.reps>=p.reps[0]&&r.rir>=p.rir);
-    const hardMisses=observed.filter(r=>r.reps<p.reps[0]&&r.rir<p.rir);
+    const hardMisses=observed.filter(r=>r.reps<p.reps[0]&&r.rir<=p.rir);
     if(completeAtEffort&&next!==null&&next<=desired&&next*100<=baseline*110){
         selected=next;reason='E1RM_EARNED_AVAILABLE_INCREMENT';
     }else if(hardMisses.length>=Math.ceil(p.sets/2)&&desired<baseline){
-        const lower=loadAtOrBelow(inventory.loads,baseline-1);
-        if(lower===null)return refuse('HARD_MISS_AT_MINIMUM_LOAD',receipt.receiptId);
+        const step=availableDecrease(inventory.loads,baseline),lower=step.load;
+        if(lower===null)return refuse(step.reason,receipt.receiptId);
         selected=lower;reason='E1RM_VERIFIED_HARD_MISS';
     }
     return make(reason,Array.from({length:p.sets},(_,i)=>({

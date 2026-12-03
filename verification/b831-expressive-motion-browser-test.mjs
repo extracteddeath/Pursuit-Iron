@@ -559,9 +559,10 @@ try {
                 const r52=await page.evaluate(()=>{
                     const root=document.querySelector('.wpb-settings');
                     const picker=root.querySelector('.wpb-theme-picker');
-                    const card=root.querySelector('.wpb-settings-card');
+                    // B1097: settings groups are segmented lists; each row segment carries the card surface.
+                    const card=root.querySelector('.wpb-settings-card>*');
                     const units=[...root.querySelectorAll('.wpb-settings-row')]
-                        .find(el=>el.textContent.includes('Weight unit'))?.parentElement;
+                        .find(el=>el.textContent.includes('Weight unit'));
                     const seg=root.querySelector('.wpb-experience-segmented[data-pi-m3-track]');
                     const color=e=>getComputedStyle(e).backgroundColor;
                     const painted=(el,pseudo)=>getComputedStyle(el,pseudo).backgroundColor;
@@ -1124,12 +1125,12 @@ try {
                         return ctx.getImageData(0,0,1,1).data[3];
                     };
                     return {cards:cards.length,rows:rows.length,
-                        list:bg(cards[0]),rail:bg(seg),jump:bg(picker),
-                        listAlpha:cards[0]?alpha(cards[0]):0,
+                        list:bg(cards[0]?.firstElementChild) /* B1097: segments carry the surface */,rail:bg(seg),jump:bg(picker),
+                        listAlpha:cards[0]?alpha(cards[0].firstElementChild):0,
                         railAlpha:seg?alpha(seg):0,
-                        listImage:cs(cards[0])?.backgroundImage,
+                        listImage:cs(cards[0]?.firstElementChild)?.backgroundImage,
                         railImage:cs(seg)?.backgroundImage,
-                        radius:parseFloat(cs(cards[0])?.borderTopLeftRadius||0),
+                        radius:parseFloat(cs(cards[0]?.firstElementChild)?.borderTopLeftRadius||0),
                         rowMinimum:rows.length?Math.min(...rows.map(el=>el.getBoundingClientRect().height)):0,
                         segmentHeight:seg?.getBoundingClientRect().height||0,
                         segmentButtonHeights:[...(seg?.querySelectorAll('button')||[])].map(x=>x.getBoundingClientRect().height),

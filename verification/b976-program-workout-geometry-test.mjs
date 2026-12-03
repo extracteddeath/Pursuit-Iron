@@ -4,8 +4,9 @@ import fs from 'node:fs';
 const app = fs.readFileSync('modules/App.js','utf8');
 const css = fs.readFileSync('app.css','utf8');
 const names = [
-  'schedule-trigger','schedule-day','reorder-backdrop','swap-search-icon',
-  'swap-results','swap-chevron','restore-backdrop','trace-trigger',
+  'schedule-trigger','schedule-day','reorder-backdrop',
+  // B1097: swap-search-icon and swap-results retired; the Swap sheet is a UiSheet whose body scrolls.
+  'swap-chevron','restore-backdrop','trace-trigger',
   'previous-set-action','coach-chevron','injury-backdrop','pr-value',
   'session-exit','template-scroller' // B1031: milestone-item went with Progress' milestones copy; B1097: ChangelogSheet moved onto UiSheet, retiring changelog-backdrop
 ];
@@ -38,8 +39,6 @@ assert.ok(baseStyle('session-exit').includes('min-height:48px'),
   'Session exit must have a real 48px touch area');
 assert.ok(baseStyle('schedule-trigger').includes('min-height:48px'),
   'Schedule editor must have a usable action area');
-assert.ok(baseStyle('swap-results').includes('min-height:0;overflow-y:auto'),
-  'Exercise search scroll must not be trapped beneath the keyboard');
 assert.ok(scope.includes('@media(prefers-reduced-motion:reduce)'));
 assert.ok(scope.includes('@media(forced-colors:active)'));
-console.log('PASS B976: 16 program/workout CSS geometry owners preserve actions, scrolling and responsive targets.');
+console.log('PASS B976: 14 program/workout CSS geometry owners preserve actions, scrolling and responsive targets.');

@@ -228,3 +228,32 @@ export const UiSegmented = forwardRef(function UiSegmented({ label, options, val
             onClick: () => onChange(key), children: text
         }, String(key))) });
 });
+/* Compose Material 3 1.5 WavyCircularProgressIndicator. The active arc is a sine-modulated
+   circle; the flat track resumes after a small gap, so the two never touch. The svg starts at
+   3 o'clock; owners rotate it -90deg to start at the top. Paths are memoised per geometry. */
+const wavyRingPaths = new Map();
+function wavyRingPath(radius, amplitude, waves) {
+    const key = `${radius}:${amplitude}:${waves}`;
+    let d = wavyRingPaths.get(key);
+    if (!d) {
+        const steps = 240, points = [];
+        for (let i = 0; i <= steps; i += 1) {
+            const angle = (i / steps) * Math.PI * 2;
+            const r = radius + amplitude * Math.sin(waves * angle);
+            points.push(`${(32 + r * Math.cos(angle)).toFixed(2)} ${(32 + r * Math.sin(angle)).toFixed(2)}`);
+        }
+        d = `M${points.join(" L")}`;
+        wavyRingPaths.set(key, d);
+    }
+    return d;
+}
+export const UiWavyRing = forwardRef(function UiWavyRing({ value = 0, className = "", ...props }, ref) {
+    const v = Math.max(0, Math.min(100, Number(value) || 0));
+    const gap = v > 0 && v < 100 ? 4 : 0;
+    return _jsxs("svg", { ...props, ref, viewBox: "0 0 64 64", className: `wpb-ui-wavy-ring ${className}`.trim(), children: [
+        v < 100 && _jsx("circle", { cx: 32, cy: 32, r: 27, pathLength: 100, className: "wpb-ui-wavy-ring-track",
+            strokeDasharray: `${Math.max(0, 100 - v - gap * 2)} 100`, strokeDashoffset: -(v + gap) }),
+        v > 0 && _jsx("path", { d: wavyRingPath(27, 1, 10), pathLength: 100, className: "wpb-ui-wavy-ring-fill",
+            strokeDasharray: `${v} 100` })
+    ] });
+});

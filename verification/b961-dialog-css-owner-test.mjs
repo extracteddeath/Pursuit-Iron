@@ -11,7 +11,8 @@ const styles=[...css.matchAll(/#root \.wpb \.wpb-backdrop\.wpb-b961-overlay-(\d{
 // B1097: Switch-and-rebuild, Start again and Leave workout confirms join them, retiring overlay-03, -04 and -12;
 // the icon picker and Program templates sheets moved onto UiSheet, retiring overlay-14 and one overlay-05 call site.
 // The cycle-conversion sheet moved onto UiSheet, retiring overlay-13.
-assert.equal(owners.length,14,'14 modal call sites are class-owned');
+// The exercise info, Add exercise, Swap and What's new sheets moved onto UiSheet, retiring overlay-05/07/15.
+assert.equal(owners.length,10,'10 modal call sites are class-owned');
 assert.equal(new Set(owners).size,styles.length,'one CSS owner for each overlay variant');
 for(const [_,number,rule] of styles){
  assert.ok(owners.includes(number),'orphan overlay rule '+number);

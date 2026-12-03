@@ -13,4 +13,15 @@ assert.match(css,/\.wpb-library-section\{position:sticky;top:var\(--wpb-library-
 assert.match(css,/\.wpb-library-results>\.wpb-library-row\{[^}]*margin-bottom:2px;[^}]*border-radius:6px/,'Library segments are 2px apart with small inner corners');
 assert.match(css,/\.wpb-plan-session-list\{display:flex;flex-direction:column;gap:2px;/,'Plan sessions are connected segments');
 assert.match(css,/\.wpb-page-shell\[data-scrolled="1"\]>\.wpb-root-header \.wpb-screen-title,/,'Root titles collapse once content scrolls');
-console.log('PASS B1097 native lists and collapsing app bar');
+const prim=fs.readFileSync(new URL('../modules/ui-primitives.js',import.meta.url),'utf8');
+// Settings groups are segmented lists, not one divided card.
+assert.match(css,/\.wpb \.wpb-settings-card\.wpb-ui-card\{display:flex;flex-direction:column;gap:2px;/,'Settings groups are segmented lists');
+assert.ok(!css.includes('.wpb .wpb-settings-card>:is(button,.wpb-settings-row)+.wpb-settings-row{border-top'),'Settings rows no longer draw dividers');
+// Material 3 1.5: WavyCircularProgressIndicator and MaterialShapes.
+assert.ok(prim.includes('export const UiWavyRing')&&app.includes('_jsx(UiWavyRing, { value: sscore ? sscore.overall : 0 })'),'Strength score uses the shared wavy ring');
+assert.match(css,/\.wpb-profile-avatar\{--wpb-cookie-9:url\("data:image\/svg\+xml,/,'Profile avatar wears the Cookie9Sided shape');
+// Remaining hand-built sheets moved onto UiSheet.
+for(const id of ['exercise-info','add-exercise','swap-exercise','whats-new'])
+  assert.ok(app.includes(`_jsx(UiSheet, { id: "${id}"`),'UiSheet owns '+id);
+for(const n of ['05','07','15']) assert.ok(!app.includes('wpb-b961-overlay-'+n),'overlay-'+n+' retired');
+console.log('PASS B1097 native lists, segmented settings, wavy ring, cookie avatar, shared sheets');

@@ -809,7 +809,7 @@ for (const cls of ["wpb-layout-grow-min","wpb-layout-heading-18-gap6","wpb-layou
 }
 const b955Program=app.slice(app.indexOf("function ProgramView("),app.indexOf("\nfunction ",app.indexOf("function ProgramView(")+1));
 const b955Workout=app.slice(app.indexOf("function WorkoutSession("),app.indexOf("\nfunction ",app.indexOf("function WorkoutSession(")+1));
-assert.equal((b955Program.match(/className: "wpb-layout-/g)||[]).length,18,"Program static styles must be shared");
+assert.equal((b955Program.match(/className: "wpb-layout-/g)||[]).length,17,"Program static styles must be shared (B1097: the exercise info sheet header became UiSheet's)");
 assert.equal((b955Workout.match(/className: "wpb-layout-/g)||[]).length,49,"Workout static styles must be shared");
 // B956/B960: 46 reusable static CSS owners with scoped Program/Workout call-site contracts; B960 only increases use.
 const b956Classes=[ "wpb-s956-display-flex", "wpb-s956-flexdirection-column", "wpb-s956-gap-6", "wpb-s956-alignitems-flex-start", "wpb-s956-fontweight-600", "wpb-s956-fontsize-14", "wpb-s956-justifycontent-space-between", "wpb-s956-gap-12", "wpb-s956-fontweight-700", "wpb-s956-alignitems-center", "wpb-s956-marginbottom-6", "wpb-s956-gap-8", "wpb-s956-flexwrap-wrap", "wpb-s956-overflow-hidden", "wpb-s956-flex-1", "wpb-s956-minwidth-0", "wpb-s956-textoverflow-ellipsis", "wpb-s956-whitespace-nowrap", "wpb-s956-marginbottom-12", "wpb-s956-gap-4", "wpb-s956-margintop-8", "wpb-s956-flexshrink-0", "wpb-s956-textalign-right", "wpb-s956-margintop-2", "wpb-s956-margintop-6", "wpb-s956-display-grid", "wpb-s956-marginbottom-4", "wpb-s956-fontsize-16", "wpb-s956-margintop-12", "wpb-s956-fontsize-18", "wpb-s956-marginbottom-2", "wpb-s956-marginbottom-8", "wpb-s956-marginbottom-14", "wpb-s956-gap-7", "wpb-s956-alignitems-baseline", "wpb-s956-justifycontent-center", "wpb-s956-textalign-center", "wpb-s956-alignitems-flex-end", "wpb-s956-width-30", "wpb-s956-flex-0-0-30px", "wpb-s956-display-block", "wpb-s956-gap-5", "wpb-s956-gap-10", "wpb-s956-padding-3px-0", "wpb-s956-marginbottom-16" ];
@@ -819,7 +819,7 @@ for(const cls of b956Classes)assert.ok(css.includes("."+cls+","),"Missing B956 C
 const b956Program=app.split("function ProgramView(")[1].split(String.fromCharCode(10)+"function ")[0];
 const b956Workout=app.split("function WorkoutSession(")[1].split(String.fromCharCode(10)+"function ")[0];
 // Dedicated phase guidance now lives on Plan.
-assert.equal((b956Program.match(/className: "wpb-s956-/g)||[]).length,36,"Program CSS ownership regression");
+assert.equal((b956Program.match(/className: "wpb-s956-/g)||[]).length,34,"Program CSS ownership regression (B1097: the exercise info sheet header became UiSheet's)");
 // B1056: the Coach body owns its own grid instead of three utility classes.
 assert.equal((b956Workout.match(/className: "wpb-s956-/g)||[]).length,56,"Workout CSS ownership regression");
 // B957/B960: keep these shared classes and all migrated destinations; B960 adds reuse without removing B957 ownership.
@@ -845,12 +845,15 @@ assert.ok(app.split("function ChangelogSheet(")[1].split(String.fromCharCode(10)
 // B958 cross-screen shared presentation ownership: 80 literal JSX objects retired.
 // B1028: AddSheet moved chips, rows and actions onto UiChoice/UiListItem/UiAction (10 → 9 utilities).
 // B1031: MilestonesCard removed — Progress no longer repeats Profile's achievements.
-const b958Names=["PlanView","NextWorkoutView","Home","SettingsView","ProgressDetail","CompareView","StrengthComparisonCard","RecoveryTrendCard","MuscleRecoveryCard","ProfileMiniForm","VolumeCard","AddSheet","SwapSheet"];
+const b958Names=["PlanView","NextWorkoutView","Home","SettingsView","ProgressDetail","CompareView","StrengthComparisonCard","RecoveryTrendCard","MuscleRecoveryCard","ProfileMiniForm","VolumeCard","SwapSheet"];
+// B1097: AddSheet is a UiSheet of shared fields, chips and rows; it owns no s95x utilities.
+assert.ok(!/wpb-s95\d-/.test(app.split("function AddSheet(")[1].split(String.fromCharCode(10)+"function ")[0]),"Add exercise stays on shared owners");
 // B1097: ConvertProgramToCycleSheet is a UiSheet of shared rows; it owns no s95x utilities.
 assert.ok(!/wpb-s95\d-/.test(app.split("function ConvertProgramToCycleSheet(")[1].split(String.fromCharCode(10)+"function ")[0]),"Cycle conversion stays on shared owners");
 // B1030: PlanView dropped the phase archive and Up next card (11 → 9 utilities).
 // B1091: PlanView 9 -> 4: the native session cards own their layout in CSS rather than s95x utilities.
-const b958Counts=[1,6,2,2,1,1,8,7,3,4,3,9,13];
+// B1097: SwapSheet 13 -> 9 (its header and search moved onto UiSheet and UiSearchField).
+const b958Counts=[1,6,2,2,1,1,8,7,3,4,3,9];
 for(let i=0;i<b958Names.length;i++){
   const name=b958Names[i], source=name==="VolumeCard"?programVolume:app;
   const actual=name==="VolumeCard"?"ProgramVolumeCard":name;

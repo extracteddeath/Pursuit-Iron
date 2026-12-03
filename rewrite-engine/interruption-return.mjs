@@ -20,9 +20,13 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
     const performed=receipts.filter(r=>r?.sets?.some(s=>s.status==='performed'));
     if(!performed.length)return {status:'interruption_not_required'};
     if(performed.some(r=>!int(r.completedAt,1,asOf)||!key(r.workoutId)))return fail('INVALID_INTERRUPTION_CHRONOLOGY');
-    const latestTime=Math.max(...performed.map(r=>r.completedAt));
+    const latestTime=performed.reduce((n,r)=>Math.max(n,r.completedAt),0);
     const gap=Math.floor((asOf-latestTime)/DAY);
-    if(gap<21)return {status:'interruption_not_required'};
+    // A recent return session may leave other slots untouched. Review
+    // their own stale history until each has a fresh actual exposure.
+    const recentReturn=performed.filter(r=>r.interruptionReturn&&asOf-r.completedAt<=21*DAY)
+        .sort((a,b)=>b.completedAt-a.completedAt)[0];
+    if(gap<21&&!recentReturn)return {status:'interruption_not_required'};
     if(new Set(snapshots.map(s=>s.workoutId)).size!==snapshots.length||
         new Set(receipts.map(r=>r.receiptId)).size!==receipts.length)return fail('AMBIGUOUS_INTERRUPTION_HISTORY');
     const byId=new Map(snapshots.map(s=>[s.workoutId,s])),cache=new Map();
@@ -40,7 +44,7 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
     };
     if(!performed.filter(r=>r.completedAt===latestTime).every(verify))return fail('INTERRUPTION_LATEST_REPLAY_REQUIRED');
     if(gap>90)return fail('LONG_INTERRUPTION_REPLAN_REQUIRED',{days:gap});
-    const reduction=gap>=42?850:900;
+    if(recentReturn&&!verify(recentReturn))return fail('INTERRUPTION_RETURN_REPLAY_REQUIRED');
     const adjustments=[];
     for(const e of session.exercises){
         const p=e.prescription,b=equipment.find(x=>x.slotId===e.slotId);
@@ -52,7 +56,10 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
         const matches=receipts.filter(r=>same(r?.identity,identity)&&r.unit===stock.unit)
             .sort((a,b)=>b.completedAt-a.completedAt);
         if(!matches.length)return fail('INTERRUPTION_NEW_SLOT_CALIBRATION_REQUIRED',e.slotId);
-        const r=matches[0];
+        const r=matches[0],slotGap=Math.floor((asOf-r.completedAt)/DAY);
+        if(gap<21&&slotGap<21)continue;
+        if(slotGap>90)return fail('LONG_INTERRUPTION_REPLAN_REQUIRED',{slotId:e.slotId,days:slotGap});
+        const reduction=slotGap>=42?850:900;
         if(matches[1]?.completedAt===r.completedAt||!verify(r)||r.verified!==true||r.completed!==true||
             !int(r.completedAt,1,asOf)||r.shortened||r.temporarySession||r.timeLimitedSession||
             r.percentageProtocol||r.strengthScheme||r.temporaryLoad||
@@ -74,12 +81,13 @@ export function reviewInterruptionReturn({workspace,plan,session,sessionId,week,
             return fail('INTERRUPTION_CLEAN_BASELINE_REQUIRED',e.slotId);
         const targets=rows.map(s=>({position:s.position,load:loadAtOrBelow(stock.loads,
             Math.floor(loadHundredths(s.load)*reduction/1000))/100,unit:stock.unit,reps:p.reps[0],rir:p.rir}));
-        if(targets.some((t,i)=>!t.load||t.load*100<rows[i].load*(gap>=42?75:80)||t.load>=rows[i].load)||
+        if(targets.some((t,i)=>!t.load||t.load*100<rows[i].load*(slotGap>=42?75:80)||t.load>=rows[i].load)||
             (p.progressionMethod!=='dynamic'&&new Set(targets.map(t=>t.load)).size!==1))
             return fail('INTERRUPTION_STOCK_STEP_UNAVAILABLE',e.slotId);
-        adjustments.push({slotId:e.slotId,referenceId:r.receiptId,targets});
+        adjustments.push({slotId:e.slotId,referenceId:r.receiptId,days:slotGap,reductionPermille:reduction,targets});
     }
+    if(!adjustments.length)return {status:'interruption_not_required'};
     return {status:'interruption_review',policyVersion:'interruption-return-v1',
         workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,sessionId,asOf,
-        days:gap,reductionPermille:reduction,adjustments,mayAutoApply:false};
+        days:gap,adjustments,mayAutoApply:false};
 }

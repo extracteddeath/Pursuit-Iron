@@ -64,19 +64,27 @@ export function validPercentagePrescription(p){
 // Basis is explicit athlete approval for exact plan/block/lift/equipment.
 // It is not automatically inferred from e1RM or rounded to a stock plate.
 // A later session cannot silently change the block's basis.
-export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,history=[],asOf,requireHistory=false}={}){
+export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,history=[],asOf,requireHistory=false,basisHistory}={}){
     if(!validPercentagePrescription(protocol)||!key(planId)||!int(asOf,1,Number.MAX_SAFE_INTEGER)||
         !Array.isArray(history)||history.length>10000||!fields.every(k=>key(identity?.[k]))||
         !basis||basis.approved!==true||basis.planId!==planId||basis.blockId!==protocol.blockId||
         basis.kind!==protocol.basisKind||!same(basis.identity,identity)||!key(basis.revision)||
         !int(basis.approvedAt,1,asOf)||!loadHundredths(basis.load))
         return fail('EXACT_APPROVED_TRAINING_MAX_REQUIRED');
+    const timeline=basisHistory??[{fromWeek:1,basis}];
+    if(!Array.isArray(timeline)||!timeline.length||timeline[0].fromWeek!==1||
+        timeline.some((x,i)=>!x?.basis||!int(x.fromWeek,1,protocol.weeks)||
+            (i>0&&(x.fromWeek<=timeline[i-1].fromWeek||!key(x.receiptId)))||
+            x.basis.planId!==planId||x.basis.blockId!==protocol.blockId||!same(x.basis.identity,identity)||
+            x.basis.kind!==basis.kind||x.basis.unit!==basis.unit)||
+        JSON.stringify(timeline.filter(x=>x.fromWeek<=protocol.week).at(-1)?.basis)!==JSON.stringify(basis))
+        return fail('INVALID_PERCENTAGE_BASIS_HISTORY');
     const matching=history.filter(r=>r?.planId===planId&&r.percentageProtocol?.blockId===protocol.blockId&&same(r.identity,identity));
     if(matching.some(r=>!int(r.completedAt,1,asOf)||!key(r.receiptId)||r.unit!==basis.unit||
         r.verified!==true||r.completed!==true||!validPercentagePrescription(r.percentageProtocol)||
         r.percentageProtocol.scheme!==protocol.scheme||r.percentageProtocol.tier!==protocol.tier||
         r.percentageProtocol.stage!==protocol.stage||r.percentageProtocol.dayType!==protocol.dayType||r.percentageProtocol.weeks!==protocol.weeks||
-        JSON.stringify(r.percentageBasis)!==JSON.stringify(basis)))
+        JSON.stringify(r.percentageBasis)!==JSON.stringify(timeline.filter(x=>x.fromWeek<=r.percentageProtocol.week).at(-1)?.basis)))
         return fail('PERCENTAGE_BASIS_OR_HISTORY_CHANGED');
     const ordered=[...matching].sort((a,b)=>a.percentageProtocol.week-b.percentageProtocol.week);
     if(new Set(matching.map(r=>r.receiptId)).size!==matching.length||
@@ -84,7 +92,8 @@ export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,hi
         return fail('PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
     const latest=ordered.at(-1);
     if(requireHistory&&ordered.length!==protocol.week-1)return fail('PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
-    if(latest&&(latest.percentageProtocol.week!==protocol.week-1||
+    const acknowledged=latest&&timeline.some(x=>x.fromWeek===protocol.week&&x.receiptId===latest.receiptId);
+    if(latest&&!acknowledged&&(latest.percentageProtocol.week!==protocol.week-1||
         !Array.isArray(latest.sets)||latest.sets.length!==latest.percentageProtocol.rows.length||
         new Set(latest.sets.map(s=>s.position)).size!==latest.sets.length||
         latest.sets.some(s=>{const t=latest.percentageProtocol.rows[s.position-1];

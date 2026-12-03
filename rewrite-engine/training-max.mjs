@@ -1,3 +1,4 @@
+import {validPercentageRecalibrations} from './percentage-recalibration.mjs';
 import {reviewSupplementalGroup,validSupplementalGroups,requiresSupplementalBasis} from './supplemental-basis.mjs';
 import {reviewWaveRenewal} from './wave-renewal.mjs';
 import {reviewTexasGroup,validTexasGroups,texasSlots} from './texas-progression.mjs';
@@ -29,7 +30,7 @@ function validBlock(r,blockId){
         x.protocol.weeks===r.length&&x.protocol.basisKind===r[0].protocol.basisKind);
 }
 export function validTrainingMaxRegistry(plan){
-    if(plan.trainingMaxBases===undefined)return true;
+    if(plan.trainingMaxBases===undefined)return plan.percentageRecalibrations===undefined;
     if(!Array.isArray(plan.trainingMaxBases)||plan.trainingMaxBases.length>2000)return false;
     const keys=new Set();
     for(const b of plan.trainingMaxBases){
@@ -42,7 +43,7 @@ export function validTrainingMaxRegistry(plan){
             (b.sharedGroup!==undefined&&!['texas-v1','531beg-fsl-v1'].includes(b.sharedGroup)))return false;
         keys.add(k);
     }
-    return validTexasGroups(plan)&&validSupplementalGroups(plan);
+    return validTexasGroups(plan)&&validSupplementalGroups(plan)&&validPercentageRecalibrations(plan);
 }
 export function findTrainingMaxBasis(plan,blockId,identity){
     return (plan.trainingMaxBases??[]).find(b=>b.blockId===blockId&&b.identity.slotId===identity.slotId);

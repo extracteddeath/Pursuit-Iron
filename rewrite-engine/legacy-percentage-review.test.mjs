@@ -7,6 +7,9 @@ import {reviewLegacyPercentageMigration} from './legacy-percentage-review.mjs';
 import {percentagePlanFor} from '../modules/training-domain/prescriptions.js';
 import {shellDayForWeek,markUserPrescriptionOverride} from '../modules/next-engine/shell-projection.js';
 import {fingerprint} from './plan-operations.mjs';
+import {reviewLegacyPercentageInventory} from './legacy-percentage-inventory.mjs';
+import {resolveLoadingMode} from '../modules/next-engine/loading.js';
+import {percentageProtocolFor,adaptPercentageSetBudget} from '../modules/next-engine/percentage-protocols.js';
 
 test('saved percentage review uses actual legacy workout targets and protects a partial block',async()=>{
     const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed:7010,
@@ -53,4 +56,47 @@ test('saved percentage review uses actual legacy workout targets and protects a 
     assert.ok(mr.proposal.blockers.some(b=>b.issues.includes('MANUAL_PERCENTAGE_OVERRIDE_REQUIRES_REVIEW')));
     console.log('LEGACY_PERCENTAGE_REVIEW',JSON.stringify({weeks:r.proposal.weeks.length,
         rows:r.proposal.blockers.length,issues:[...new Set(r.proposal.blockers.flatMap(b=>b.issues))]}));
+});
+
+test('percentage occurrence review binds exact inventory and original week, never ambient gym or inferred basis',async()=>{
+    const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed:7010,
+        config:{...config,goal:'hypertrophy',weeks:4,deload:false,noSupersets:true,noBodyweight:true,progressionStyle:'double'},
+        makeId:ids('percentage-inventory')});
+    const p=built.program;p.config.percentScheme='531';p.trainingMaxUnit='lb';
+    p.trainingMax=Object.fromEntries(p.days.map(d=>[d.exercises[d.primaryIndex],200]));
+    const current={program:p,legacyExercises:EXERCISES,history:[]},capture=await captureLegacyProgram(current);
+    assert.equal(capture.status,'legacy_capture_ready');
+    const session=capture.packet.weeks[2].sessions[0],day=p.days.find(d=>d.id===session.dayId),
+        row=session.exercises[day.primaryIndex],saved=p.nextEngine.request,
+        settings=saved.schedule.days.find(d=>d.day===session.sourceDay);
+    const mode=saved.equipment.loading?.exerciseOverrides?.[row.exerciseId]?.mode??p.nextEngine.displayLoadingModes?.[row.exerciseId]??
+        resolveLoadingMode(row.exerciseId,settings.equipmentOverride??saved.equipment.available,saved.equipment.loading);
+    const request={currentWeekIndex:1,absoluteWeek:3,dayId:session.dayId,slotId:row.slotId,
+        equipment:{gymId:'fixture-gym',machineInstanceId:'fixture-machine',attachmentId:'none',loadingMode:mode},
+        inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}};
+    const before=await fingerprint(current),r=await reviewLegacyPercentageInventory(capture,current,request);
+    assert.equal(r.status,'legacy_percentage_inventory_review',JSON.stringify(r.detail));
+    assert.equal(r.proposal.source.weekIndex,3);assert.equal(r.proposal.setBudget,row.sets);
+    const raw=percentageProtocolFor({scheme:'531',tm:200,weekIndex:3,weeksTotal:4,dayType:day.type,tier:'t1',snapLoad:v=>Math.floor((v+1e-7)/5)*5});
+    const expected=adaptPercentageSetBudget(raw,row.sets);
+    assert.deepEqual(r.proposal.targets.map(t=>[t.load,t.reps,t.amrap]),expected.sets.map(t=>[t.weight,parseInt(t.reps),!!t.amrap]));
+    assert.equal(r.proposal.mayAuthorizeLoad,false);assert.equal(r.proposal.mayAutoApply,false);
+    const other=await reviewLegacyPercentageInventory(capture,current,{...request,inventory:{kind:'exact',unit:'lb',loads:[100,120,140,160,180]}});
+    assert.equal(other.status,'legacy_percentage_inventory_review',JSON.stringify(other.detail));
+    assert.notEqual(other.reviewFingerprint,r.reviewFingerprint);
+    assert.ok(other.proposal.targets.every(t=>[100,120,140,160,180].includes(t.load)&&t.load<=t.rawLoad));
+    assert.equal((await reviewLegacyPercentageInventory(capture,current,{...request,inventory:{kind:'exact',unit:'kg',loads:[50,100]}})).reason,'EXACT_SAME_UNIT_INVENTORY_REQUIRED');
+    assert.equal((await reviewLegacyPercentageInventory(capture,current,{...request,equipment:{...request.equipment,loadingMode:'bodyweight'}})).reason,'EXACT_LEGACY_LOADING_CONVENTION_REQUIRED');
+    assert.equal((await reviewLegacyPercentageInventory(capture,current,{...request,absoluteWeek:1})).reason,'ELIGIBLE_PERCENTAGE_OCCURRENCE_REQUIRED');
+    assert.equal((await reviewLegacyPercentageInventory(capture,current,{...request,inventory:{kind:'exact',unit:'lb',loads:[400]}})).reason,'PERCENTAGE_LOAD_UNAVAILABLE');
+    assert.deepEqual(await reviewLegacyPercentageInventory(capture,current,request),r);
+    assert.equal(await fingerprint(current),before);
+    const changed=structuredClone(current);changed.program.config.percentScheme='madcow';
+    const cc=await captureLegacyProgram(changed);
+    const creep=await reviewLegacyPercentageInventory(cc,changed,request);
+    assert.equal(creep.status,'legacy_percentage_inventory_review',JSON.stringify(creep.detail));
+    assert.equal(creep.proposal.legacyWeekScalingRetained,true);
+    assert.equal((await reviewLegacyPercentageInventory(capture,changed,request)).reason,'LEGACY_SCOPE_NOT_READY');
+    console.log('LEGACY_PERCENTAGE_INVENTORY',JSON.stringify({week:3,sets:row.sets,loads:r.proposal.targets.map(t=>t.load),
+        otherLoads:other.proposal.targets.map(t=>t.load),creep:creep.proposal.legacyWeekScalingRetained}));
 });

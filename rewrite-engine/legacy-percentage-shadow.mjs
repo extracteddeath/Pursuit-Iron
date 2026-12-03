@@ -28,12 +28,20 @@ export async function reviewPercentageShadowStart(capture,current,contract,candi
         if(!today.issueEligible||today.next?.id!==request.sessionId||!session)
             return fail('LEGACY_PERCENTAGE_SHADOW_SESSION_NOT_ELIGIBLE');
         const equipment=structuredClone(request.equipment);
-        if(!Array.isArray(equipment)||equipment.length!==session.exercises.length)return fail('SHADOW_EQUIPMENT_REQUIRED');
+        if(!Array.isArray(equipment)||equipment.length!==session.exercises.length||
+            equipment.some(b=>!b||!session.exercises.some(e=>e.slotId===b.slotId))||
+            new Set(equipment.map(b=>b.slotId)).size!==equipment.length)
+            return fail('SHADOW_EQUIPMENT_REQUIRED');
         for(const e of session.exercises){
             const o=e.prescription.legacyPercentageReference;
             if(!o)continue;
             const b=equipment.find(b=>b.slotId===e.slotId);
             if(!b||!Array.isArray(b.rirByPosition))return fail('SHADOW_EFFORT_CHOICES_REQUIRED',e.slotId);
+            const r=o.reference;
+            if(b.gymId!==r.equipment.gymId||b.equipmentInstanceId!==r.equipment.machineInstanceId||
+                b.attachmentId!==r.equipment.attachmentId||!eq(b.inventory,r.inventory)||
+                b.manualPrescription!==undefined||b.percentageBasis!==undefined||b.legacyPercentageApproval!==undefined)
+                return fail('LEGACY_PERCENTAGE_SHADOW_BINDING_MISMATCH',e.slotId);
             const compiled=compileReviewedLegacyPercentage({reference:o.reference,referenceFingerprint:o.referenceFingerprint,
                 role:e.prescription.role,rirByPosition:b.rirByPosition,occurrence:{workoutId:request.workoutId,
                     planRevision:String(plan.revision),issuedAt:request.issuedAt,shadowDestination:{

@@ -128,7 +128,30 @@ async function envelopeReview(workspace,request,source,plan,diff,scope=null,tran
     return {status:'operation_review',proposal:envelope,approvalFingerprint:await fingerprint(envelope),
         mayAutoApply:false};
 }
+// Ordinary reviews retain the fast single-pass path. If an edit/copy
+// cannot preserve the source by ordinary generation, try constructive
+// retention once with the exact same preferences, caps and approval rules.
+// Non-suffix scopes remain verify-only; never expand the requested scope.
 export async function reviewPlanOperation(workspace,request){
+    const ordinary=await reviewPlanOperationOnce(workspace,request);
+    if(request?.retentionMode!==undefined||ordinary.status!=='operation_unresolved'||
+        !['PROTECTED_PROGRAMMING_CHANGED','OUTSIDE_SCOPE_OR_PREDECESSOR_DIFFERS','DOSE_REDUCTION_REQUIRES_REVIEW'].includes(ordinary.reason)||
+        (!edits.has(request?.operation)&&!copies.has(request?.operation)))return ordinary;
+    if(edits.has(request.operation)){
+        const source=workspace.plans.find(p=>p.id===request.sourcePlanId);
+        const scope=new Set(request.scopeWeekIds);
+        const first=source?.weeks.findIndex(w=>scope.has(w.id))??-1;
+        if(first<0||source.weeks.slice(first).some(w=>!scope.has(w.id)||w.status!=='planned'))return ordinary;
+    }
+    const retained=await reviewPlanOperationOnce(workspace,{...request,retentionMode:'constructive'});
+    // A failed alternative never weakens the original refusal. Preserve
+    // its stable reason for existing consumers and expose the second cause.
+    if(retained.status==='operation_unresolved')return {...ordinary,
+        retentionAttempt:{reason:retained.reason,detail:retained.detail}};
+    return retained;
+}
+
+async function reviewPlanOperationOnce(workspace,request){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
             request.expectedWorkspaceRevision!==workspace.revision||

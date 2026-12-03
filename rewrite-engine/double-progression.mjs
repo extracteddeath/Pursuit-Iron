@@ -1,3 +1,4 @@
+import {availableIncrease,availableDecrease,nonComparable} from './load-transition.mjs';
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
 import {reviewEstimatedStrength} from './strength-loading.mjs';
 
@@ -61,6 +62,10 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     }
     // History is a typed receipt; a malformed compatible newest receipt
     // cannot be bypassed to award progression from older, better results.
+    const sameEquipment=request.history.filter(h=>h&&validIdentity(h.identity)&&
+        sameIdentity(h.identity,request.identity)&&h.unit===inventory.unit);
+    if(sameEquipment.some(h=>!int(h.completedAt,1,Number.MAX_SAFE_INTEGER)))
+        return refused('INVALID_COMPATIBLE_RECEIPT_TIME');
     const matching=request.history.filter(h=>h&&validIdentity(h.identity)&&
         sameIdentity(h.identity,request.identity)&&h.unit===inventory.unit&&
         int(h.completedAt,1,request.asOf));
@@ -92,6 +97,7 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     if(positions.size!==h.plannedWorkingSets)return refused('INCOMPLETE_RECEIPT');
     const performed=[...positions.values()].filter(r=>r.status==='performed');
     if(!performed.length)return refused('NO_PERFORMED_WORK');
+    if(performed.some(nonComparable))return refused('NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED',h.receiptId);
     if(p.method==='dynamic')return reviewPositional(request,h,positions,inventory);
     if(p.method==='e1rm')return reviewEstimatedStrength(request,h,positions,inventory);
     const uniqueLoads=new Set(performed.map(r=>loadHundredths(r.load)));
@@ -100,21 +106,23 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     if(!inventory.loads.includes(baseline))return refused('VERIFIED_LOAD_NOT_AVAILABLE');
     const allComplete=performed.length===h.plannedWorkingSets&&h.plannedWorkingSets===p.sets;
     const earned=allComplete&&performed.every(r=>r.reps>=(p.method==='linear'?minReps:maxReps)&&r.rir!==null&&r.rir>=p.rir);
+    let blockedIncrease=null;
     if(earned){
-        const next=nextLoadAbove(inventory.loads,baseline);
+        const step=availableIncrease(inventory.loads,baseline,performed,minReps,p.rir);
+        const next=step.load;blockedIncrease=step.reason;
         if(next!==null)return review(p.method==='linear'?'LINEAR_COMPLETE_EXPOSURE':'ALL_SETS_EARNED_NEXT_INCREMENT',
             rows(Array(p.sets).fill(next),Array(p.sets).fill(minReps)),h.receiptId);
     }
     // A reduction requires explicit difficult below-range performance,
     // not merely an incomplete session or absent RIR. One available
     // step down at most; do not jump to theoretical loads or max reps.
-    const hardMisses=performed.filter(r=>r.reps<minReps&&r.rir!==null&&r.rir<p.rir);
+    const hardMisses=performed.filter(r=>r.reps<minReps&&r.rir!==null&&r.rir<=p.rir);
     if(hardMisses.length>=Math.ceil(p.sets/2)){
         if(bodyweight)return refused('BODYWEIGHT_REGRESSION_REVIEW_REQUIRED',h.receiptId);
-        const lower=loadAtOrBelow(inventory.loads,baseline-1);
+        const step=availableDecrease(inventory.loads,baseline),lower=step.load;
         if(lower!==null)return review('REPEATED_VERIFIED_HARD_MISS',
             rows(Array(p.sets).fill(lower),Array(p.sets).fill(minReps)),h.receiptId);
-        return refused('HARD_MISS_AT_MINIMUM_LOAD',h.receiptId);
+        return refused(step.reason,h.receiptId);
     }
     if(p.method==='ladder'){
         // A ladder advances a common rung only when every required row
@@ -124,7 +132,7 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         const advance=allComplete&&performed.every(r=>r.rir!==null&&r.rir>p.rir&&r.reps>=rung);
         const target=advance?Math.min(maxReps,rung+1):rung;
         const reason=earned&&bodyweight?'BODYWEIGHT_LADDER_COMPLETE':
-            earned?'EQUIPMENT_MAXIMUM_REACHED':advance?'LADDER_NEXT_RUNG':'LADDER_REPEAT_RUNG';
+            earned?blockedIncrease:advance?'LADDER_NEXT_RUNG':'LADDER_REPEAT_RUNG';
         return review(reason,rows(Array(p.sets).fill(baseline),Array(p.sets).fill(target)),h.receiptId);
     }
     const repTargets=Array.from({length:p.sets},(_,i)=>{
@@ -133,7 +141,7 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         const canAdvance=observed.rir!==null&&observed.rir>p.rir&&observed.reps>=minReps;
         return clamp(observed.reps+(canAdvance?1:0),minReps,maxReps);
     });
-    return review(earned?'EQUIPMENT_MAXIMUM_REACHED':allComplete?'HOLD_VERIFIED_LOAD':'HOLD_INCOMPLETE_EXPOSURE',
+    return review(earned?blockedIncrease:allComplete?'HOLD_VERIFIED_LOAD':'HOLD_INCOMPLETE_EXPOSURE',
         rows(Array(p.sets).fill(baseline),repTargets),h.receiptId);
 }
 
@@ -170,13 +178,13 @@ function reviewPositional(request,h,positions,inventory){
             {position:i,receiptId:h.receiptId});
         let load=baseline,reps=clamp(observed.reps,minReps,maxReps),reason='HOLD_VERIFIED_POSITION';
         if(sameSetCount&&observed.reps>=maxReps&&observed.rir!==null&&observed.rir>=p.rir){
-            const next=nextLoadAbove(inventory.loads,baseline);
+            const step=availableIncrease(inventory.loads,baseline,[observed],minReps,p.rir),next=step.load;
             if(next!==null){
                 load=next;reps=minReps;reason='POSITION_EARNED_INCREMENT';
-            }else reason='EQUIPMENT_MAXIMUM_REACHED';
-        }else if(observed.reps<minReps&&observed.rir!==null&&observed.rir<p.rir){
-            const next=loadAtOrBelow(inventory.loads,baseline-1);
-            if(next===null)return refused('HARD_MISS_AT_MINIMUM_LOAD',{position:i,receiptId:h.receiptId});
+            }else reason=step.reason;
+        }else if(observed.reps<minReps&&observed.rir!==null&&observed.rir<=p.rir){
+            const step=availableDecrease(inventory.loads,baseline),next=step.load;
+            if(next===null)return refused(step.reason,{position:i,receiptId:h.receiptId});
             load=next;reps=minReps;reason='VERIFIED_POSITION_HARD_MISS';
         }else if(observed.rir!==null&&observed.rir>p.rir&&observed.reps>=minReps){
             reps=clamp(observed.reps+1,minReps,maxReps);reason='POSITION_EARNED_REP';

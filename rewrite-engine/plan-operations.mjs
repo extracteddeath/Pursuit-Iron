@@ -1,3 +1,4 @@
+import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
@@ -160,7 +161,15 @@ export async function reviewPlanOperation(workspace,request){
         const preferences=existing?source.preferences:request.preferences;
         if(!preferences||typeof preferences!=='object'||
             !same(preferences,request.construction.preferences))return fail('PREFERENCE_SNAPSHOT_MISMATCH');
-        const constructionInput={...request.construction.input};
+        let constructionInput={...request.construction.input},adaptation=null;
+        if(request.coachAction!==undefined){
+            if(op!=='advance_continuous'||request.construction.kind!=='explicit'||request.userDirectedChanges?.length)
+                return fail('INVALID_COACH_ACTION_SCOPE');
+            const compiled=compileCoachAdaptation({plan:source,receipts:workspace.coachingReceipts,
+                asOf:request.asOf,action:request.coachAction,template:constructionInput});
+            if(compiled.status!=='adaptation_compiled')return fail('COACH_ADAPTATION_UNRESOLVED',compiled);
+            constructionInput=compiled.input;adaptation=compiled.evidence;
+        }
         delete constructionInput.predecessorWeek;
         if(op==='advance_continuous')constructionInput.predecessorWeek=source.weeks.at(-1);
         const result=request.construction.kind==='automatic'?
@@ -178,6 +187,11 @@ export async function reviewPlanOperation(workspace,request){
             const transition=reviewContinuousTransition({configuration:source.continuous,
                 previous:source.weeks.at(-1),weeks:appended,userDirectedChanges:request.userDirectedChanges??[]});
             if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
+            if(adaptation){
+                if(appended.some(w=>w.audit.workingSets!==adaptation.proposedSets))return fail('ADAPTATION_DOSE_MISMATCH');
+                transition.adaptation=adaptation;
+                transition.observedAdaptationCertified=true;
+            }
             // Preserve protected choices from the exit week on the entry
             // week. New-phase changes to protected rows need separate review.
             for(const w of appended){
@@ -187,7 +201,7 @@ export async function reviewPlanOperation(workspace,request){
             }
             return await envelopeReview(workspace,request,source,{...structuredClone(source),
                 revision:source.revision+1,policyVersion:request.targetPolicyVersion,
-                weeks:[...structuredClone(source.weeks),...appended]},appended.map(w=>summarize(null,w)),null,transition);
+                weeks:[...structuredClone(source.weeks),...appended]},appended.map(w=>summarize(source.weeks.at(-1),w)),null,transition);
         }
         if(op==='create_program'&&new Set(weeks.map(w=>w.blockId)).size!==1)
             return fail('PROGRAM_REQUIRES_ONE_BLOCK');

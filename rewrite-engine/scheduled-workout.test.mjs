@@ -219,3 +219,79 @@ test('issued warmups are accounted for in shortened-session review, logged separ
     assert.ok(bench.sets.every(r=>r.load===40&&r.reps===12));
     assert.deepEqual(done.workspace.plans[0].weeks[0].sessions,p.weeks[0].sessions);
 });
+
+function readinessFixture(mode='review'){
+    const w=setup(),p=w.plans[0];
+    p.preferences={includeWarmups:false,readinessMode:mode,readinessBudgets:[
+        {dimension:'systemic',hours:24,maximumPoints:20},
+        {dimension:'axial',hours:36,maximumPoints:35}]};
+    for(const wk of p.weeks){
+        for(const [i,s] of wk.sessions.entries()){
+            const e=exercise(s.dayId+':press',i===0?'barbell_bench':'incline_db_press');
+            e.prescription={role:i===0?'primary_strength':'secondary_strength',reps:[5,8],rir:3,
+                restSeconds:180,progressionMethod:'double'};
+            s.exercises=[e];
+        }
+    }
+    const catalog=[{id:'barbell_bench',muscles:{chest:{credit:1},triceps:{credit:.5}},
+        fatigue:{systemic:4,axial:1}},
+        {id:'incline_db_press',muscles:{chest:{credit:1},triceps:{credit:.5}},
+        fatigue:{systemic:3,axial:0}}];
+    return {w,catalog};
+}
+function readinessRequest(w,catalog,today,id,at){
+    return {...startReq(w,today,id),issuedAt:Date.parse(at),readiness:{catalog}};
+}
+function finishHard(w){
+    for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const r=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{
+            load:row.issuedTarget.load,reps:5,rir:0,unit:'lb'}}));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(w,event(w,'finish'));
+    assert.equal(done.status,'training_ready',JSON.stringify(done));return done.workspace;
+}
+test('optional actual-work readiness review detects compressed training and preserves all sets after explicit approval',()=>{
+    const {w,catalog}=readinessFixture(),p=w.plans[0];
+    const first=startScheduledWorkout(w,readinessRequest(w,catalog,'2026-12-01','r1','2026-12-01T15:00:00Z'));
+    assert.equal(first.status,'training_ready',JSON.stringify(first));assert.equal(first.readiness.reviewRequired,false);
+    const a=finishHard(first.workspace);
+    const req=readinessRequest(a,catalog,'2026-12-02','r2','2026-12-02T03:00:00Z');
+    const refused=startScheduledWorkout(a,req);
+    assert.equal(refused.reason,'SESSION_READINESS_REVIEW_REQUIRED');
+    const review=refused.detail;
+    assert.equal(review.historyComplete,true);assert.deepEqual(review.reviewedWorkoutIds,['r1']);
+    assert.deepEqual(review.stress[0],{dimension:'systemic',hours:24,plannedPoints:9,
+        recentPoints:12,combinedPoints:21,maximumPoints:20});
+    assert.ok(review.signals.some(s=>s.kind==='recent_overlapping_hard_work'&&s.hardSets===3));
+    assert.equal(a.activeWorkout,null);
+    const tampered=structuredClone(review);tampered.signals=[];
+    assert.equal(startScheduledWorkout(a,{...req,readiness:{catalog,accepted:true,review:tampered}}).reason,
+        'SESSION_READINESS_REVIEW_REQUIRED');
+    const approved=startScheduledWorkout(a,{...req,readiness:{catalog,accepted:true,review}});
+    assert.equal(approved.status,'training_ready',JSON.stringify(approved));
+    assert.deepEqual(approved.workspace.activeWorkout.issuance.readiness,review);
+    assert.equal(approved.workspace.activeWorkout.rows.length,3);
+    assert.deepEqual(approved.workspace.plans[0].weeks.map(w=>w.sessions),p.weeks.map(w=>w.sessions));
+    assert.equal(approved.workspace.coachingReceipts.length,1);
+    console.log('COMPRESSED_READINESS_REVIEW',JSON.stringify(review));
+});
+test('flexible gaps do not trigger permanent reductions, advisory mode permits training, and unreplayed recent work is explicit',()=>{
+    const {w,catalog}=readinessFixture('advisory');
+    const a=finishHard(startScheduledWorkout(w,readinessRequest(w,catalog,'2026-12-01','r1','2026-12-01T15:00:00Z')).workspace);
+    const req=readinessRequest(a,catalog,'2026-12-02','r2','2026-12-02T03:00:00Z');
+    const issued=startScheduledWorkout(a,req);
+    assert.equal(issued.status,'training_ready');assert.equal(issued.readiness.reviewRequired,true);
+    const long=startScheduledWorkout(a,readinessRequest(a,catalog,'2026-12-12','r3','2026-12-12T15:00:00Z'));
+    assert.equal(long.status,'training_ready');assert.equal(long.readiness.reviewRequired,false);
+    assert.equal(long.workspace.activeWorkout.rows.length,3);
+    const noReplay={...a,finishedWorkouts:[]};
+    const missing=startScheduledWorkout(noReplay,req);
+    assert.equal(missing.status,'training_ready');assert.equal(missing.readiness.historyComplete,false);
+    assert.ok(missing.readiness.signals.some(s=>s.kind==='unreplayed_recent_history'));
+    const corrupt=structuredClone(a);corrupt.finishedWorkouts[0].events[0].id='';
+    assert.equal(startScheduledWorkout(corrupt,req).reason,'READINESS_EVIDENCE_UNRESOLVED');
+    const off=structuredClone(a);off.plans[0].preferences.readinessMode='off';
+    const unrestricted=startScheduledWorkout(off,{...req,readiness:undefined});
+    assert.equal(unrestricted.status,'training_ready');assert.equal(unrestricted.readiness,undefined);
+});

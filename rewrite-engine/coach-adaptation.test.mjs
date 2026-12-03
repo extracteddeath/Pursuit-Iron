@@ -232,7 +232,7 @@ test('automatic recovery derives roster from actual completed work, constructs a
     console.log('AUTOMATIC_RECOVERY_CONSTRUCTION_JOURNEY',JSON.stringify({sets:[8,8,4],first,second,recovery}));
 });
 
-test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle dose and bounded duration',async()=>{
+for(const reviewed of [false,true])test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle dose and bounded duration'+(reviewed?' with saved reviewed targets':''),async()=>{
     const definitions=new Map(EXERCISES.map(e=>[e.id,e]));
     const rosters=[
         ['upper',['barbell_bench','chest_supported_row','neutral_pulldown','cable_lateral_raise','db_curl','cable_triceps']],
@@ -265,6 +265,13 @@ test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle d
         targetPolicyVersion:'rewrite-v1',newPlanId:'high',preferences:prefs,configuration:continuousPreset('auto_coach').configuration,
         construction:{kind:'explicit',preferences:prefs,input},calendar:{}});
     assert.equal(r.status,'operation_review',JSON.stringify(r));let w=(await accept(empty,r)).workspace;
+    // Simulate a persisted plan with reviewed targets. The explicit
+    // deterministic roster fixture precedes the automatic preference editor.
+    const reviewedDoseBounds=athleteDoseBounds.filter(t=>['direct.chest','direct.biceps','direct.triceps'].includes(t.id))
+        .map(({id,min,preferred,max})=>({id,min,preferred,max}));
+    if(reviewed)w.plans[0].preferences.reviewedDoseBounds=structuredClone(reviewedDoseBounds);
+    const renewalBounds=athleteDoseBounds.map(t=>reviewed&&reviewedDoseBounds.some(b=>b.id===t.id)?
+        {...t,min:0,preferred:0,max:t.max+4000}:t);
     const dates=['2026-12-01','2026-12-02','2026-12-04','2026-12-05','2026-12-06',
         '2026-12-08','2026-12-09','2026-12-11','2026-12-12','2026-12-13',
         '2026-12-15','2026-12-16','2026-12-18','2026-12-19','2026-12-20','2026-12-22','2026-12-23','2026-12-25','2026-12-26','2026-12-27'];
@@ -295,7 +302,14 @@ test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle d
     const request={planId:'high',expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
         targetPolicyVersion:'rewrite-v1',asOf:Date.parse(dates[10]+'T12:00Z'),
         recoveryConstraints:{blockId:'recovery',catalog:EXERCISES,equipment:input.equipment,
-            allowBodyweight:false,excludedExerciseIds:input.excludedExerciseIds,days,athleteDoseBounds}};
+            allowBodyweight:false,excludedExerciseIds:input.excludedExerciseIds,days,athleteDoseBounds:renewalBounds}};
+    if(reviewed){
+        const missingTarget=structuredClone(request);
+        missingTarget.recoveryConstraints.athleteDoseBounds=renewalBounds.filter(t=>t.id!==reviewedDoseBounds[0].id);
+        const blocked=await reviewContinuousRenewal(w,missingTarget);
+        assert.equal(blocked.status,'renewal_unresolved',JSON.stringify(blocked));
+        assert.equal(blocked.detail.review.detail.detail.reason,'SAVED_REVIEWED_DOSE_TARGET_REQUIRED');
+    }
     const d=await reviewContinuousRenewal(w,request);assert.equal(d.status,'renewal_review_ready',JSON.stringify(d.detail));
     const rec=d.review.proposal.plan.weeks.at(-1),prior=w.plans[0].weeks.at(-1);
     assert.equal(rec.audit.workingSets,60);assert.equal(rec.audit.status,'pass');
@@ -303,6 +317,14 @@ test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle d
         prior.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId])));
     assert.ok(rec.sessions.every(s=>s.exercises.length===6&&s.exercises.every(e=>e.sets===2&&e.prescription.rir===5)));
     for(const t of rec.audit.ledgers)assert.equal(t.actual,direct.get(t.id)/2);
+    if(reviewed){
+        assert.deepEqual(d.review.proposal.plan.preferences.reviewedDoseBounds,reviewedDoseBounds);
+        for(const t of reviewedDoseBounds){
+            const ledger=rec.audit.ledgers.find(x=>x.id===t.id);
+            assert.equal(ledger.min,Math.ceil(t.min/2));
+            assert.equal(ledger.max,t.max);
+        }
+    }
     assert.ok(rec.audit.days.every((d,i)=>d.seconds<prior.audit.days[i].seconds&&d.seconds<=7200));
     const applied=await accept(w,d.review);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
     w=applied.workspace;assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
@@ -313,7 +335,14 @@ test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle d
     const restoreRequest={planId:'high',expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
         targetPolicyVersion:'rewrite-v1',asOf:Date.parse(dates[15]+'T12:00Z'),
         restorationConstraints:{blockId:'restored',weeks:2,catalog:EXERCISES,equipment:input.equipment,
-            allowBodyweight:false,excludedExerciseIds:input.excludedExerciseIds,days,athleteDoseBounds}};
+            allowBodyweight:false,excludedExerciseIds:input.excludedExerciseIds,days,athleteDoseBounds:renewalBounds}};
+    if(reviewed){
+        const missingTarget=structuredClone(restoreRequest);
+        missingTarget.restorationConstraints.athleteDoseBounds=renewalBounds.filter(t=>t.id!==reviewedDoseBounds[0].id);
+        const blocked=await reviewContinuousRenewal(w,missingTarget);
+        assert.notEqual(blocked.status,'renewal_review_ready');
+        assert.equal(blocked.detail.review.detail.detail.reason,'SAVED_REVIEWED_DOSE_TARGET_REQUIRED');
+    }
     const restored=await reviewContinuousRenewal(w,restoreRequest);
     assert.equal(restored.status,'renewal_review_ready',JSON.stringify(restored.detail));
     assert.equal(restored.action,'review_productive_restoration');
@@ -325,6 +354,11 @@ test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle d
         assert.deepEqual(week.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])),
             prior.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])));
         for(const t of week.audit.ledgers)assert.equal(t.actual,direct.get(t.id));
+        if(reviewed)for(const t of reviewedDoseBounds){
+            const ledger=week.audit.ledgers.find(x=>x.id===t.id);
+            assert.equal(ledger.min,t.min);
+            assert.equal(ledger.max,t.max);
+        }
         assert.ok(week.audit.days.every(d=>d.seconds<=7200));
     }
     const incomplete={...w,finishedWorkouts:w.finishedWorkouts.slice(0,-1)};
@@ -339,8 +373,9 @@ test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle d
     for(let i=15;i<20;i++)returnLoads.push(train(i,false));
     assert.equal(w.plans[0].weeks[3].status,'completed');
     assert.equal(w.finishedWorkouts.length,20);
+    if(reviewed)assert.deepEqual(w.plans[0].preferences.reviewedDoseBounds,reviewedDoseBounds);
     assert.ok(returnLoads.every(a=>a.length===24));
-    console.log('HIGH_VOLUME_RESTORATION_JOURNEY',JSON.stringify({sets:preview.weeks.map(x=>x.audit.workingSets),
+    console.log('HIGH_VOLUME_RESTORATION_JOURNEY',JSON.stringify({reviewed,sets:preview.weeks.map(x=>x.audit.workingSets),
         retained:30,completedWorkouts:w.finishedWorkouts.length,returnLoadRange:[Math.min(...returnLoads.flat()),Math.max(...returnLoads.flat())]}));
     console.log('HIGH_VOLUME_RECOVERY_JOURNEY',JSON.stringify({sets:[120,120,60],retained:30,
         priorSeconds:prior.audit.days.map(d=>d.seconds),recoverySeconds:rec.audit.days.map(d=>d.seconds),receipts:w.coachingReceipts.length}));

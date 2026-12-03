@@ -145,3 +145,37 @@ test('failed final exposure can bind reduced next block only with exact history 
     assert.equal(reviewTrainingMax({workspace:clean,plan:clean.plans[0],request:req}).reason,'RECOVERY_FAILURE_OR_RECALIBRATION_REQUIRED');
     console.log('RECOVERY_FINAL_MISS_JOURNEY',JSON.stringify({initial:250,next:225,loads:[110,140,165,195,225]}));
 });
+
+test('flexible missed percentage session can be restored without manufacturing performance or jumping weeks',async()=>{
+    let w=setup();
+    const initial=issue(w,0);assert.equal(initial.status,'training_ready',JSON.stringify(initial));
+    w=finish(initial.workspace,0,'normal');
+    const skippedId=calendarToday(w.plans[0],dates[1]).next.id;
+    const calOp=(w,calendar)=>({operation:'reschedule_calendar',sourcePlanId:'p',targetPolicyVersion:'v1',
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,calendar});
+    async function apply(w,request){
+        const r=await reviewPlanOperation(w,request);assert.equal(r.status,'operation_review',JSON.stringify(r));
+        const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+        assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));return a.workspace;
+    }
+    const performed=structuredClone(w.coachingReceipts),sessions=w.plans[0].weeks.map(x=>x.sessions);
+    w=await apply(w,calOp(w,{action:'skip',sessionId:skippedId,today:dates[1],reason:'work_schedule'}));
+    assert.equal(w.plans[0].weeks[1].status,'completed');
+    assert.equal(issue(w,2).detail.reviewed.reason,'PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
+    assert.deepEqual(w.coachingReceipts,performed);
+    w=await apply(w,calOp(w,{action:'restore_skipped',sessionId:skippedId,today:dates[2]}));
+    assert.equal(w.plans[0].weeks[1].status,'planned');
+    assert.equal(calendarToday(w.plans[0],dates[1]).issueEligible,false);
+    assert.equal(calendarToday(w.plans[0],dates[2]).next.id,skippedId);
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),sessions);
+    assert.deepEqual(w.coachingReceipts,performed);
+    const restored=issue(w,2);assert.equal(restored.status,'training_ready',JSON.stringify(restored));
+    const loads=restored.workspace.activeWorkout.rows.map(z=>z.target.load);
+    assert.deepEqual(loads,[175,200,225]);
+    w=finish(restored.workspace,2,'normal');
+    assert.deepEqual(w.coachingReceipts.map(x=>x.percentageProtocol.week),[1,2]);
+    assert.equal(w.plans[0].calendar.entries[1].recoveredSkips[0].skipReason,'work_schedule');
+    const next=issue(w,3);assert.equal(next.status,'training_ready',JSON.stringify(next));
+    assert.deepEqual(next.workspace.activeWorkout.rows.map(z=>z.target.load),[185,210,235]);
+    console.log('RESTORED_SKIP_PERCENTAGE_JOURNEY',JSON.stringify({restored:loads,next:[185,210,235],receipts:w.coachingReceipts.length}));
+});

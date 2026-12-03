@@ -1,3 +1,4 @@
+import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar} from './training-calendar.mjs';
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
@@ -27,10 +28,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar']);
 const edits=new Set(['optimize','refresh']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
-const updates=new Set([...edits,...continuousUpdates]);
+const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates]);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
 function validateWorkspace(w){
@@ -42,7 +44,7 @@ function validateWorkspace(w){
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         ids.add(p.id);
-        if(!validatePlanHistory(p))return false;
+        if(!validatePlanHistory(p)||!validateCalendar(p))return false;
     }
     return true;
 }
@@ -135,6 +137,18 @@ export async function reviewPlanOperation(workspace,request){
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        if(calendarUpdates.has(op)){
+            if(request.targetPolicyVersion!==source.policyVersion)return fail('CALENDAR_CHANGE_CANNOT_UPGRADE_ENGINE');
+            if(workspace.activeWorkout&&workspace.activeWorkout.status!=='finished'&&
+                (!workspace.activeWorkout.planId||workspace.activeWorkout.planId===source.id))
+                return fail('ACTIVE_WORKOUT_LOCK');
+            const calendar=op==='configure_calendar'?initializeCalendar(source,request.calendar):
+                changeCalendar(source,request.calendar);
+            if(calendar.status!=='calendar_ready')return fail('CALENDAR_REVIEW_UNRESOLVED',calendar);
+            if(!calendar.changes.length)return {status:'operation_unchanged',reason:'CALENDAR_UNCHANGED',proposal:null};
+            return await envelopeReview(workspace,request,source,{...structuredClone(source),
+                revision:source.revision+1,calendar:calendar.calendar},calendar.changes);
+        }
         if(op==='configure_continuous'||op==='migrate_continuous'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('METADATA_CHANGE_CANNOT_UPGRADE_ENGINE');
             const reviewed=op==='migrate_continuous'?reviewLegacyContinuous(source,request):
@@ -239,9 +253,13 @@ export async function reviewPlanOperation(workspace,request){
             const rolling=appendContinuousWeeks(source,appended);
             if(rolling.status!=='history_ready')return fail('CONTINUOUS_HISTORY_UNRESOLVED',rolling);
             transition.archive={archivedThisAppend:rolling.archivedThisAppend,totalWeeks:rolling.totalWeeks};
-            return await envelopeReview(workspace,request,source,{...structuredClone(source),
+            const next={...structuredClone(source),
                 revision:source.revision+1,policyVersion:request.targetPolicyVersion,
-                weeks:rolling.weeks,...(rolling.archivedBlocks.length?{archivedBlocks:rolling.archivedBlocks}:{})},
+                weeks:rolling.weeks,...(rolling.archivedBlocks.length?{archivedBlocks:rolling.archivedBlocks}:{})};
+            const calendar=extendCalendar(source,next);
+            if(calendar.status!=='calendar_ready')return fail('CONTINUOUS_CALENDAR_UNRESOLVED',calendar);
+            if(calendar.calendar!==undefined){next.calendar=calendar.calendar;transition.calendarChanges=calendar.changes;}
+            return await envelopeReview(workspace,request,source,next,
                 appended.map(w=>summarize(source.weeks.at(-1),w)),null,transition);
         }
         if(op==='create_program'&&new Set(weeks.map(w=>w.blockId)).size!==1)
@@ -286,6 +304,12 @@ export async function reviewPlanOperation(workspace,request){
             ...(op==='create_continuous'?{continuous:structuredClone(request.configuration)}:
                 isCopy&&source.continuous?{continuous:structuredClone(source.continuous)}:{}),
             ...(isCopy?{derivedFrom:{planId:source.id,revision:source.revision,operation:op}}:{})};
+        if(!isEdit&&request.calendar!==undefined){
+            const calendar=initializeCalendar(plan,request.calendar);
+            if(calendar.status!=='calendar_ready')return fail('CALENDAR_REVIEW_UNRESOLVED',calendar);
+            plan.calendar=calendar.calendar;
+        }
+        if(!validateCalendar(plan))return fail('PLAN_CALENDAR_CONFLICT');
         if(isEdit&&source.policyVersion===plan.policyVersion&&
             proposed.every((w,i)=>same(executable(w),executable(source.weeks[i]))))
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
@@ -311,20 +335,29 @@ export async function applyPlanOperation(workspace,review,approval){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
             if(!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
-            if(continuousUpdates.has(p.operation)){
+            if(calendarUpdates.has(p.operation)){
+                const {calendar:oldCalendar,revision:oldRevision,...oldPlan}=current;
+                const {calendar:newCalendar,revision:newRevision,...newPlan}=p.plan;
+                if(!same(oldPlan,newPlan)||!validateCalendar(p.plan))return fail('CALENDAR_METADATA_ONLY');
+                if(p.operation==='reschedule_calendar'&&(!oldCalendar||!newCalendar||
+                    oldCalendar.entries.some((e,i)=>e.status!=='planned'&&!same(e,newCalendar.entries[i]))))
+                    return fail('LOCKED_CALENDAR_ENTRY_CHANGED');
+            }else if(continuousUpdates.has(p.operation)){
                 if(!validContinuous(p.plan.continuous)||!validatePlanHistory(p.plan))return fail('INVALID_CONTINUOUS_HISTORY');
                 if(p.operation==='advance_continuous'){
                     const old=planWeekHistory(current),next=planWeekHistory(p.plan);
                     if(!same(current.continuous,p.plan.continuous)||current.weeks.some(w=>w.status!=='completed')||
                         next.length<=old.length||next.slice(old.length).some(w=>w.status!=='planned'))return fail('INVALID_CONTINUOUS_APPEND');
                     if(old.some((w,i)=>!same(w,next[i])))return fail('PROTECTED_WEEK_CHANGED');
+                    const calendar=extendCalendar(current,p.plan);
+                    if(calendar.status!=='calendar_ready'||!same(calendar.calendar??null,p.plan.calendar??null))return fail('CALENDAR_APPEND_MISMATCH');
                     const expected=appendContinuousWeeks(current,next.slice(old.length));
                     if(expected.status!=='history_ready'||!same(expected.weeks,p.plan.weeks)||
                         !same(expected.archivedBlocks,p.plan.archivedBlocks??[]))return fail('ARCHIVE_LAYOUT_MISMATCH');
                 }else if(!same(current.weeks,p.plan.weeks)||!same(current.archivedBlocks??[],p.plan.archivedBlocks??[])||
-                    current.policyVersion!==p.plan.policyVersion)return fail('METADATA_CHANGE_ONLY');
+                    current.policyVersion!==p.plan.policyVersion||!same(current.calendar??null,p.plan.calendar??null))return fail('METADATA_CHANGE_ONLY');
             }else{
-                if(current.weeks.length!==p.plan.weeks.length||!same(current.archivedBlocks??[],p.plan.archivedBlocks??[]))
+                if(current.weeks.length!==p.plan.weeks.length||!same(current.archivedBlocks??[],p.plan.archivedBlocks??[])||!same(current.calendar??null,p.plan.calendar??null))
                     return fail('PROTECTED_PLAN_CHANGED');
                 const allowed=new Set(p.scopeWeekIds??[]);
                 if(current.weeks.some((w,i)=>!allowed.has(w.id)&&!same(w,p.plan.weeks[i])||

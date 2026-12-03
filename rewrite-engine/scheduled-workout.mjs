@@ -1,3 +1,4 @@
+import {reviewSessionReadiness} from './session-readiness.mjs';
 import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
 import {reviewBoundaryLoads} from './boundary-load.mjs';
 import {reviewTopBackoff} from './strength-scheme.mjs';
@@ -58,6 +59,19 @@ export function startScheduledWorkout(workspace,request){
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
+    const readinessMode=plan.preferences.readinessMode??'off';
+    if(!['off','advisory','review'].includes(readinessMode))return fail('INVALID_READINESS_MODE');
+    let readiness=null;
+    if(readinessMode!=='off'){
+        readiness=reviewSessionReadiness({session,catalog:request.readiness?.catalog,
+            budgets:plan.preferences.readinessBudgets,finishedWorkouts:workspace.finishedWorkouts??[],
+            coachingReceipts:workspace.coachingReceipts??[],asOf:request.issuedAt,
+            workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,sessionId:today.next.id});
+        if(readiness.status!=='readiness_ready')return fail('READINESS_EVIDENCE_UNRESOLVED',readiness);
+        if(readinessMode==='review'&&readiness.reviewRequired&&
+            (request.readiness?.accepted!==true||JSON.stringify(request.readiness.review)!==JSON.stringify(readiness)))
+            return fail('SESSION_READINESS_REVIEW_REQUIRED',readiness);
+    }
     let shortReview=null;
     const exercises=[],reviews=[],timingExercises=[];
     for(const e of session.exercises){
@@ -142,7 +156,8 @@ export function startScheduledWorkout(workspace,request){
         planId:plan.id,weekId:week.id,dayId:session.dayId,issuedAt:request.issuedAt,
         exercises,executionGroups:structuredClone(session.executionGroups??[]),
         allowSupersets:plan.preferences.allowSupersets===true,
-        ...(shortReview?{shortSession:shortReview}:{})});
+        ...(shortReview?{shortSession:shortReview}:{}),
+        ...(readiness?{readiness:structuredClone(readiness)}:{})});
     if(issued.status!=='session_ready')return fail('ISSUANCE_UNRESOLVED',issued.reason);
     const entry=plan.calendar.entries.find(e=>e.id===today.next.id);
     entry.status='issued';entry.workoutId=request.workoutId;entry.startedOn=request.today;
@@ -150,7 +165,7 @@ export function startScheduledWorkout(workspace,request){
     week.status='issued';plan.revision++;
     if(!validateCalendar(plan))return fail('ISSUED_CALENDAR_CONFLICT');
     const next=nextState(workspace,plan);next.activeWorkout=issued.state;
-    return ready(next,'WORKOUT_ISSUED',{reviews,recoveryAdvisory:today.recoveryAdvisory});
+    return ready(next,'WORKOUT_ISSUED',{reviews,recoveryAdvisory:today.recoveryAdvisory,...(readiness?{readiness}:{})});
 }
 
 // Persist every runtime event against the workspace revision. Finishing

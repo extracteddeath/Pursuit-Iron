@@ -1,0 +1,122 @@
+import {assessContinuousCoaching} from './coach-assessment.mjs';
+import {visitPrescription} from './prescription-policy.mjs';
+import {executablePredecessor} from './catalog-contract.mjs';
+
+const fail=(reason,detail=null)=>({status:'adaptation_unresolved',reason,detail});
+const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+const key=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(s);
+const order=(a,b)=>a<b?-1:a>b?1:0;
+const protectedRow=(e,week)=>week.protectedSlotIds?.includes(e.slotId)||e.userOwned===true||
+    e.protected===true||e.prescription?.owner==='manual'||
+    e.prescription?.progressionSelection?.source==='manual'||
+    Object.values(e.prescription?.ownership??{}).includes('user');
+const supported=new Set(['review_recovery_week','review_volume_reduction']);
+
+// Generate a constrained candidate from the actual executable exit roster.
+// The supplied template provides reviewed equipment, day limits and athlete
+// bounds, not the desired set counts. The coach determines those counts.
+// No mutation, no synthetic history, no arbitrary replacement exercises.
+export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
+    if(!supported.has(action)||!template||!Array.isArray(template.catalog)||
+        !Array.isArray(template.athleteDoseBounds)||!Array.isArray(template.phases)||
+        template.phases.length!==1)return fail('INVALID_ADAPTATION_TEMPLATE');
+    const assessment=assessContinuousCoaching({plan,receipts,asOf});
+    if(assessment.status!=='coach_assessment_ready'||!assessment.recommendations.some(r=>
+        r.kind===action&&r.authority==='coach'))return fail('COACH_ACTION_NOT_SUPPORTED_BY_EVIDENCE',assessment);
+    const exit=plan.weeks.at(-1),recovery=action==='review_recovery_week';
+    if(!exit||exit.status!=='completed'||exit.phase==='recovery'||assessment.evidence.at(-1)?.weekId!==exit.id)
+        return fail('PRODUCTIVE_EXIT_REQUIRED');
+    if(!plan.continuous.permissions.volume)return fail('COACH_VOLUME_PERMISSION_REQUIRED');
+    const phase=template.phases[0],targetPhase=recovery?'recovery':exit.phase;
+    if(!key(phase.id)||plan.weeks.some(w=>w.blockId===phase.id)||
+        !int(phase.weeks,1,recovery?1:6)||!Array.isArray(phase.days)||
+        !Array.isArray(phase.visits))return fail('INVALID_ADAPTATION_PHASE');
+    if(JSON.stringify(phase.days.map(d=>[d.id,d.intent??null]))!==
+        JSON.stringify(exit.sessions.map(d=>[d.dayId,d.intent??null])))
+        return fail('ADAPTATION_SPLIT_MISMATCH');
+    if(exit.sessions.some(s=>s.executionGroups?.length)||phase.pairs?.length)
+        return fail('PAIRED_ADAPTATION_REQUIRES_REVIEW');
+    const catalog=new Map(template.catalog.map(e=>[e.id,e]));
+    const source=exit.sessions.flatMap(s=>s.exercises.map(e=>({dayId:s.dayId,e})));
+    const visits=new Map(phase.visits.map(v=>[v.id,v]));
+    const observations=new Map();
+    for(const ev of assessment.evidence)for(const s of ev.signals)
+        observations.set(s.slotId,(observations.get(s.slotId)??0)+s.hardMisses);
+    const rows=[];
+    for(const {dayId,e} of source){
+        const v=visits.get(e.slotId),p=e.prescription,ex=catalog.get(e.exerciseId);
+        if(!v||!ex||v.exerciseId!==e.exerciseId||v.dayId!==dayId||v.role!==p.role||
+            !int(e.sets,1,20)||!int(v.maximumSets,e.sets,20)||
+            !int(v.minimumVisitSets,1,e.sets)||v.setupSeconds!==e.setupSeconds||
+            v.activeSeconds!==e.activeSeconds||v.restSeconds!==p.restSeconds)
+            return fail('ADAPTATION_ROSTER_TEMPLATE_MISMATCH',e.slotId);
+        if(p.advancedTechnique||v.techniqueType!==undefined||['wave','e1rm'].includes(p.progressionMethod))
+            return fail('ADVANCED_PRESCRIPTION_ADAPTATION_REQUIRES_REVIEW',e.slotId);
+        const proposed=visitPrescription(ex,p.role,targetPhase);
+        if(!proposed||proposed.restSeconds!==p.restSeconds)
+            return fail('ADAPTATION_PRESCRIPTION_UNAVAILABLE',e.slotId);
+        const locked=protectedRow(e,exit);
+        if(locked&&recovery)return fail('PROTECTED_RECOVERY_PRESCRIPTION',e.slotId);
+        const floor=Math.min(e.sets,Math.max(2,v.minimumVisitSets>2?2:v.minimumVisitSets));
+        rows.push({v,e,locked,floor,sets:e.sets,signal:observations.get(e.slotId)??0,
+            strength:p.role==='primary_strength'||p.role==='secondary_strength'});
+    }
+    const original=rows.reduce((n,r)=>n+r.sets,0);
+    if(!original)return fail('EMPTY_ADAPTATION_ROSTER');
+    if(recovery){
+        for(const r of rows)r.sets=Math.max(r.floor,Math.ceil(r.e.sets*.5));
+    }else{
+        // Target about 10% less straight work, with a maximum 20% loss.
+        // Only affected unprotected accessory visits lose sets. Never
+        // remove an exercise or create a new one-set accessory.
+        const target=Math.max(1,Math.ceil(original*.10)),limit=Math.floor(original*.20);
+        if(target>limit)return fail('INSUFFICIENT_VOLUME_RESOLUTION');
+        const candidates=rows.filter(r=>!r.locked&&!r.strength&&r.signal>0&&r.sets>r.floor)
+            .sort((a,b)=>b.signal-a.signal||b.sets-a.sets||order(a.v.id,b.v.id));
+        let removed=0;
+        for(const r of candidates){if(removed>=target)break;r.sets--;removed++;}
+        if(removed<target)return fail('INSUFFICIENT_SAFE_ACCESSORY_REDUCTION');
+    }
+    const proposedSets=rows.reduce((n,r)=>n+r.sets,0);
+    if(recovery?(proposedSets*100<original*50||proposedSets*100>original*75):
+        (proposedSets*100<original*80||proposedSets*100>original*90))
+        return fail('ADAPTATION_OUTSIDE_BOUNDED_DOSE',{original,proposedSets});
+    // Recompute per-target direct/fractional/region credit for the exact
+    // candidate. Keep original reviewed hard ceilings; normal reductions
+    // cannot violate reviewed productive minima. Recovery uses half minima.
+    const week={sessions:exit.sessions.map(s=>({...s,exercises:s.exercises.map(e=>({
+        ...e,sets:rows.find(r=>r.e.slotId===e.slotId).sets}))}))};
+    const bounds=template.athleteDoseBounds;
+    const actual=executablePredecessor(week,template.catalog,bounds.map(t=>t.id));
+    if(actual.status!=='predecessor_ready')return fail('ADAPTATION_DOSE_UNRESOLVED',actual);
+    const dose=new Map(actual.predecessor.ledger.map(t=>[t.id,t.actual]));
+    for(const t of bounds){
+        if(!int(t.min,0,600000)||!int(t.max,t.min,600000)||
+            dose.get(t.id)>(t.max)||dose.get(t.id)<(recovery?Math.ceil(t.min*.5):t.min))
+            return fail('ADAPTATION_REVIEWED_DOSE_CONFLICT',{targetId:t.id,actual:dose.get(t.id)});
+    }
+    const nextVisits=rows.map(({v,e,sets})=>{
+        const copy={...structuredClone(v),requiredSets:sets,minimumVisitSets:sets,maximumSets:sets};
+        // Preserve the original selected progression authority. No
+        // evidence-driven method change is part of a dose adjustment.
+        delete copy.progressionSelection;delete copy.loadingMode;
+        if(e.prescription.progressionSelection!==undefined){
+            copy.progressionSelection=structuredClone(e.prescription.progressionSelection);
+            copy.loadingMode=e.prescription.loadingMode;
+        }
+        return copy;
+    });
+    const input={...structuredClone(template),policyVersion:'explicit-phase-curves-v1',
+        athleteDoseBounds:bounds.map(t=>({...t,min:recovery?Math.ceil(t.min*.5):t.min,
+            preferred:dose.get(t.id)})),
+        phases:[{...structuredClone(phase),phase:targetPhase,visits:nextVisits,
+            doseCurve:{entryPermille:1000,exitPermille:1000},targetCurves:{},
+            minimumWorkingSets:proposedSets,maximumWorkingSets:proposedSets,
+            minimumPreviousSetRatioPermille:recovery?500:800,
+            maximumPreviousSetRatioPermille:1000,
+            minimumPreviousDoseRatios:recovery?[]:structuredClone(phase.minimumPreviousDoseRatios??[]),
+            automaticTechniques:false,retainPreviousVisits:true,allowSplitChangeFromPrevious:false}]};
+    return {status:'adaptation_compiled',input,evidence:{action,assessment,originalSets:original,
+        proposedSets,changes:rows.filter(r=>r.sets!==r.e.sets).map(r=>({slotId:r.e.slotId,
+            before:r.e.sets,after:r.sets})),policyVersion:'coach-adaptation-v1'}};
+}

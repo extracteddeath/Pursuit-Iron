@@ -54,7 +54,7 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
         reason='RESTORE_VERIFIED_PRODUCTIVE_LOAD';
     }else if(current.straightCurve){
         const old=latest.progressionContext.straightCurve,next=current.straightCurve;
-        if(!old||old.blockId!==next.blockId||old.weeks!==next.weeks||next.week!==old.week+1||
+        if(!old||old.blockId!==next.blockId||old.weeks!==next.weeks||next.week!==old.week+1||old.exposure!==next.exposure||
             next.stage==='taper'||!equal(current,latest.progressionContext)||
             latest.sets.some(s=>s.status==='performed'&&s.rir!==null&&s.rir<current.rir))
             return fail('CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');

@@ -5,6 +5,7 @@ import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {chooseFamiliarPeak} from './construct-cycle.mjs';
 import {catalogExerciseEligible,catalogWeekContract} from './catalog-contract.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
+import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 import {performance} from 'node:perf_hooks';
 
 const equipment=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
@@ -391,4 +392,70 @@ test('workload balancing respects overlapping muscle-window ceilings without cha
     assert.equal(limited.proposal.audit.workingSets,8);
     assert.equal(auditConstructedWeek(strict,limited.proposal.rows).status,'pass');
     assert.deepEqual(constructWeek(strict),limited);
+});
+
+test('focused 18-week cycle creation and operation parity with immutable prefix and protected prescription',async()=>{
+    const raw=input({...profiles[4],minutes:120});
+    raw.phases.forEach((p,i)=>{p.weeks=[10,5,3][i];});
+    const preferences={split:'ulppl',volumeApproach:'high_volume',allowTricepsOnLower:true,
+        focus:['chest','triceps','biceps','traps','forearms']};
+    const construction={kind:'automatic',preferences,input:raw};
+    const empty={revision:0,plans:[],history:[{id:'prior-external-history'}]};
+    const review=(w,operation,extra={})=>reviewPlanOperation(w,{operation,
+        expectedWorkspaceRevision:w.revision,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'focused',preferences,construction,...extra});
+    const accept=(w,r)=>applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    const start=performance.now(),created=await review(empty,'create_cycle');
+    assert.equal(created.status,'operation_review',JSON.stringify(created));
+    const applied=await accept(empty,created);assert.equal(applied.status,'operation_applied_for_persistence');
+    const w=applied.workspace,p=w.plans[0],base=p.weeks.map(x=>x.sessions);
+    assert.equal(p.weeks.length,18);
+    const dose=p.weeks.map(x=>x.audit.workingSets);
+    assert.ok(dose[9]>=130&&dose[10]>=Math.ceil(dose[9]*.65));
+    const source={sourcePlanId:p.id,expectedPlanRevision:p.revision};
+    const timing={createMs:Math.round(performance.now()-start)};
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const t=performance.now(),copy=['restart','duplicate'].includes(operation);
+        const r=await review(w,operation,{...source,newPlanId:operation+'-copy',
+            scopeWeekIds:p.weeks.map(x=>x.id),targetPolicyVersion:copy?'rewrite-v1':'rewrite-v2'});
+        assert.equal(r.status,'operation_review',JSON.stringify(r));
+        assert.deepEqual(r.proposal.plan.weeks.map(x=>x.sessions),base);
+        assert.deepEqual(r.proposal.plan.weeks.map(x=>x.audit.workingSets),dose);
+        const done=await accept(w,r);assert.equal(done.status,'operation_applied_for_persistence');
+        assert.deepEqual(done.workspace.history,w.history);
+        if(copy)assert.deepEqual(done.workspace.plans[0],p);
+        else assert.equal((await review(done.workspace,operation,{...source,
+            expectedPlanRevision:done.workspace.plans[0].revision,
+            scopeWeekIds:p.weeks.map(x=>x.id),targetPolicyVersion:'rewrite-v2'})).status,'operation_unchanged');
+        timing[operation+'Ms']=Math.round(performance.now()-t);
+    }
+    // Real planned suffix after completed work. The protected source row
+    // differs from the generated RIR but must be preserved exactly.
+    const historical=structuredClone(w),hp=historical.plans[0];
+    hp.weeks.slice(0,17).forEach((week,i)=>{week.status='completed';week.actualReceipt={id:'locked-'+i};});
+    const last=hp.weeks[17],manual=last.sessions.flatMap(s=>s.exercises).find(e=>e.prescription.role==='hypertrophy_isolation');
+    assert.ok(manual);manual.prescription.rir=manual.prescription.rir===4?3:4;
+    last.protectedSlotIds=[manual.slotId];
+    const snapshot=structuredClone(historical),scopeWeekIds=[last.id],t=performance.now();
+    const optimize=await review(historical,'optimize',{...source,scopeWeekIds,targetPolicyVersion:'rewrite-v2'});
+    const refresh=await review(historical,'refresh',{...source,scopeWeekIds,targetPolicyVersion:'rewrite-v2'});
+    console.log('LONG_OPERATION_MATRIX',JSON.stringify({dose,timing,protectedSuffixMs:Math.round(performance.now()-t),
+        optimize:optimize.status,refresh:refresh.status,
+        optimizeReason:optimize.reason,refreshReason:refresh.reason,
+        retentionAttempt:optimize.retentionAttempt}));
+    for(const r of [optimize,refresh]){
+        assert.equal(r.status,'operation_review',JSON.stringify(r));
+        const proposed=r.proposal.plan.weeks.at(-1);
+        assert.deepEqual(r.proposal.plan.weeks.slice(0,17),hp.weeks.slice(0,17));
+        assert.deepEqual(proposed.sessions.flatMap(s=>s.exercises).find(e=>e.slotId===manual.slotId),manual);
+        assert.ok(proposed.audit.workingSets>=last.audit.workingSets);
+        for(const m of ['chest','triceps','biceps','traps','forearms'])assert.ok(count(proposed,m)>=count(last,m),m);
+        assert.equal(proposed.audit.status,'pass');
+        assert.ok(proposed.audit.days.every(d=>d.seconds<=7200));
+        assert.ok(proposed.sessions.every(s=>s.exercises.every(e=>e.sets>=2)));
+        const done=await accept(historical,r);assert.equal(done.status,'operation_applied_for_persistence');
+        assert.deepEqual(done.workspace.history,historical.history);
+    }
+    assert.deepEqual(optimize.proposal.plan,refresh.proposal.plan);
+    assert.deepEqual(historical,snapshot);
 });

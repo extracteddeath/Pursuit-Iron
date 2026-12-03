@@ -1,0 +1,68 @@
+// Logical rolling history. Archived blocks retain the exact original weeks;
+// no renumbering, aggregation, or deletion. A persistence adapter can later
+// store these immutable segments separately. This module performs no I/O.
+const fail=(reason,detail=null)=>({status:'history_unresolved',reason,detail});
+const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
+const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+export const ACTIVE_WEEK_LIMIT=104;
+
+export function planWeekHistory(plan){
+    return [...(plan.archivedBlocks??[]).flatMap(b=>b.weeks),...plan.weeks];
+}
+export function validatePlanHistory(plan){
+    if(!Array.isArray(plan?.weeks)||!int(plan.weeks.length,1,ACTIVE_WEEK_LIMIT)||
+        (plan.archivedBlocks!==undefined&&!Array.isArray(plan.archivedBlocks)))return false;
+    const archives=plan.archivedBlocks??[],blockIds=new Set(),weekIds=new Set();
+    if(archives.length&&!plan.continuous)return false;
+    let ordinal=0;
+    function valid(w){
+        if(!w||!key(w.id)||weekIds.has(w.id)||w.absoluteWeek!==++ordinal||
+            !['planned','issued','completed'].includes(w.status)||!Array.isArray(w.sessions)||
+            !Array.isArray(w.protectedSlotIds)||w.protectedSlotIds.some(id=>!key(id))||
+            new Set(w.protectedSlotIds).size!==w.protectedSlotIds.length||
+            !key(w.blockId)||!key(w.phase)||!int(w.weekInBlock,1,104))return false;
+        weekIds.add(w.id);return true;
+    }
+    for(const b of archives){
+        if(!b||!key(b.blockId)||blockIds.has(b.blockId)||!Array.isArray(b.weeks)||
+            !int(b.weeks.length,1,104))return false;
+        blockIds.add(b.blockId);
+        if(b.weeks.some((w,i)=>!valid(w)||w.status!=='completed'||w.blockId!==b.blockId||
+            w.weekInBlock!==i+1||w.phase!==b.weeks[0].phase))return false;
+    }
+    let block=null,inBlock=0,phase=null;
+    for(const w of plan.weeks){
+        if(!valid(w))return false;
+        if(w.blockId!==block){
+            if(blockIds.has(w.blockId))return false;
+            block=w.blockId;phase=w.phase;inBlock=0;blockIds.add(block);
+        }
+        if(w.weekInBlock!==++inBlock||w.phase!==phase)return false;
+    }
+    return true;
+}
+export function appendContinuousWeeks(plan,appended){
+    if(!plan?.continuous||!validatePlanHistory(plan)||!Array.isArray(appended)||
+        !int(appended.length,1,ACTIVE_WEEK_LIMIT)||plan.weeks.some(w=>w.status!=='completed'))
+        return fail('INVALID_APPEND_HISTORY');
+    const past=planWeekHistory(plan),ids=new Set(past.map(w=>w.id)),
+        blocks=new Set(past.map(w=>w.blockId));
+    if(appended.some((w,i)=>!w||w.absoluteWeek!==past.length+i+1||w.status!=='planned'||
+        ids.has(w.id)||blocks.has(w.blockId)))return fail('APPEND_IDENTITY_CONFLICT');
+    const archives=structuredClone(plan.archivedBlocks??[]),active=structuredClone(plan.weeks);
+    // Move entire completed prefix blocks. The newly generated block(s)
+    // remain active. Never split a block or archive issued/planned work.
+    while(active.length+appended.length>ACTIVE_WEEK_LIMIT){
+        const first=active[0]?.blockId;
+        if(!first)return fail('ACTIVE_WINDOW_CAPACITY_UNRESOLVED');
+        let n=0;while(n<active.length&&active[n].blockId===first)n++;
+        const weeks=active.splice(0,n);
+        archives.push({blockId:first,weeks});
+    }
+    const next={...plan,archivedBlocks:archives,weeks:[...active,...structuredClone(appended)]};
+    if(!validatePlanHistory(next))return fail('APPENDED_HISTORY_INVALID');
+    return {status:'history_ready',weeks:next.weeks,archivedBlocks:next.archivedBlocks,
+        archivedThisAppend:archives.slice((plan.archivedBlocks??[]).length).map(b=>({
+            blockId:b.blockId,firstWeek:b.weeks[0].absoluteWeek,lastWeek:b.weeks.at(-1).absoluteWeek})),
+        totalWeeks:past.length+appended.length};
+}

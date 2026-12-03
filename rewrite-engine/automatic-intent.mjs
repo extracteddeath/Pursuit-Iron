@@ -110,9 +110,18 @@ export function automaticVisits(input,phase){
     const byDay=new Map(days.map(d=>[d.id,d]));
     if(byId.size!==catalog.length||byDay.size!==days.length)return fail('DUPLICATE_IDENTITY');
     const excluded=new Set(input.excludedExerciseIds);
+    // A once-weekly PPL split has only one leg and one push day.
+    // Core isolation can also follow pulling work; shoulder flexion
+    // isolation is not another vertical press. Preserve the same
+    // muscle bounds, visit caps, exercise exclusions and set ceilings.
+    const compactPpl=input.split==='ppl'&&days.length===3;
+    const family=ex=>compactPpl&&ex.movementFamily==='vertical_press'&&
+        !ex.flags.compound&&['front-raise','cable-front-raise'].includes(ex.id)?
+        'shoulder_flexion_isolation':ex.movementFamily;
     const exact=new Map(),anchorGroups=new Set();
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
-        input.allowBodyweight,excluded)&&matching(ex,day.intent,input.allowTricepsOnLower);
+        input.allowBodyweight,excluded)&&(matching(ex,day.intent,input.allowTricepsOnLower)||
+            (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&ex.muscles.core?.credit===1));
     const overrides=input.progressionOverrides??{};
     if(!overrides||typeof overrides!=='object'||Array.isArray(overrides)||
         Object.entries(overrides).some(([slot,method])=>!id(slot)||
@@ -169,7 +178,7 @@ export function automaticVisits(input,phase){
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
-            exclusiveGroup:ex.movementFamily,preference:quality(ex),
+            exclusiveGroup:family(ex),preference:quality(ex),
             setupSeconds:anchor?405:ex.flags.compound?165:45,
             activeSeconds:ex.flags.unilateral?70:35,
             restSeconds:prescription.restSeconds};
@@ -184,7 +193,7 @@ export function automaticVisits(input,phase){
             !['strength_accumulation','intensification','peak'].includes(phase.phase)||phase.weeks<2||
             (role==='secondary_strength'&&a.exposure==='heavy')))
             return fail('INVALID_STRENGTH_EXPOSURE',a);
-        const row=visit(ex,day,a.sets,a.sets,role,a.exposure),group=JSON.stringify([day.id,ex.movementFamily]);
+        const row=visit(ex,day,a.sets,a.sets,role,a.exposure),group=JSON.stringify([day.id,family(ex)]);
         if(!row)return selectionFailure?fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure):fail('ANCHOR_PRESCRIPTION_UNAVAILABLE',a);
         if(a.percentage!==undefined){
             const spec=a.percentage;
@@ -207,11 +216,11 @@ export function automaticVisits(input,phase){
         const groups=new Map();
         for(const ex of catalog){
             if(!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
-                !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,ex.movementFamily])))continue;
+                !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex)])))continue;
             const row=visit(ex,day,0,phase.maximumAccessorySets??4);
             if(!row)continue;
-            const rows=groups.get(ex.movementFamily)??[];
-            rows.push(row);groups.set(ex.movementFamily,rows);
+            const group=family(ex),rows=groups.get(group)??[];
+            rows.push(row);groups.set(group,rows);
         }
         for(const rows of groups.values()){
             rows.sort((a,b)=>b.preference-a.preference||order(a.id,b.id));

@@ -229,3 +229,47 @@ test('a third exposure is an authored choice, not an automatic change in split o
     raw.phases[0].anchors.pop();
     assert.equal(compileAutomaticIntent(raw).contract.phases[0].visits.filter(v=>v.requiredSets>0).length,2);
 });
+
+test('automatic exposure distribution maintains all 18 weeks, exact lifts, strength and accessory sets',()=>{
+    const raw=input(),baseline=planAutomaticCycle(raw);
+    const auto={...raw,strengthExposureMode:'auto',strengthStyle:'top_backoff'};
+    const result=planAutomaticCycle(auto);
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    assert.equal(baseline.status,'cycle_constructed_for_review');
+    const expected=[['mon:barbell_bench','heavy'],['sat:back_squat','light'],
+        ['thu:incline_db_press','moderate'],['tue:back_squat','heavy']];
+    for(const block of result.exposureAssignments.slice(1))
+        assert.deepEqual(block.assignments.map(a=>[a.slotId,a.exposure]),expected);
+    for(const [i,w] of result.proposal.weeks.entries()){
+        const rows=w=>w.sessions.flatMap(s=>s.exercises);
+        assert.equal(w.audit.status,'pass');
+        assert.deepEqual(rows(w).map(e=>[e.slotId,e.sets]),rows(baseline.proposal.weeks[i]).map(e=>[e.slotId,e.sets]));
+        assert.ok(rows(w).every(e=>e.sets>=2));
+        if(i<10)continue;
+        for(const [slot,exposure] of expected){
+            const p=rows(w).find(e=>e.slotId===slot).prescription;
+            assert.equal(p.strengthScheme?.curve?.exposure??p.straightCurve?.exposure??'heavy',exposure);
+            assert.ok(p.strengthScheme?.curve||p.straightCurve);
+        }
+    }
+    const shuffled={...auto,phases:auto.phases.map(p=>({...p,anchors:[...p.anchors].reverse()}))};
+    assert.deepEqual(compileAutomaticIntent(shuffled).exposureAssignments,result.exposureAssignments);
+    console.log('AUTOMATIC_EXPOSURE_ASSIGNMENTS',JSON.stringify(result.exposureAssignments));
+});
+test('automatic distribution reserves authored and manual slots and does not manufacture extra exposures',()=>{
+    const raw=input();raw.strengthExposureMode='auto';raw.strengthStyle='top_backoff';
+    raw.progressionOverrides={'mon:barbell_bench':'linear'};
+    raw.phases[1].anchors=raw.phases[1].anchors.map(a=>a.dayId==='sat'?{...a,exposure:'moderate'}:a);
+    const r=compileAutomaticIntent(raw);assert.equal(r.status,'automatic_intent_compiled',JSON.stringify(r.detail));
+    const anchors=r.contract.phases[1].visits.filter(v=>v.requiredSets>0);
+    assert.equal(anchors.length,4);
+    const byId=new Map(anchors.map(a=>[a.id,a]));
+    assert.equal(byId.get('mon:barbell_bench').progressionSelection.method,'linear');
+    assert.equal(byId.get('mon:barbell_bench').strengthStyle,undefined);
+    assert.equal(byId.get('sat:back_squat').exposure,'moderate');
+    assert.equal(byId.get('thu:incline_db_press').exposure,'moderate');
+    assert.equal(byId.get('tue:back_squat').exposure,'heavy');
+    assert.equal(compileAutomaticIntent({...raw,strengthExposureMode:'invalid'}).reason,'INVALID_STRENGTH_EXPOSURE_MODE');
+    const novice=input();novice.athlete.experience='novice';novice.strengthExposureMode='auto';
+    assert.ok(compileAutomaticIntent(novice).exposureAssignments.every(a=>a.assignments.length===0));
+});

@@ -1,3 +1,4 @@
+import {requiresSupplementalBasis} from './supplemental-basis.mjs';
 import {texasSlots} from './texas-progression.mjs';
 import {findTrainingMaxBasis,validTrainingMaxRegistry} from './training-max.mjs';
 import {reviewProtocolLoads} from './percentage-prescription.mjs';
@@ -120,6 +121,8 @@ export function startScheduledWorkout(workspace,request){
                 (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
                 return fail('PERCENTAGE_ISSUANCE_CONFLICT',e.slotId);
             const registered=findTrainingMaxBasis(plan,protocol.blockId,identity);
+            if(protocol.scheme==='531beg'&&requiresSupplementalBasis(plan,protocol.blockId,identity.exerciseId)&&
+                registered?.sharedGroup!=='531beg-fsl-v1')return fail('SUPPLEMENTAL_SHARED_BASIS_REQUIRED',e.slotId);
             if(protocol.scheme==='texas'&&texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3&&registered?.sharedGroup!=='texas-v1')return fail('TEXAS_SHARED_BASIS_REQUIRED',e.slotId);
             if(plan.trainingMaxBases!==undefined&&(!registered||
                 (b.percentageBasis!==undefined&&JSON.stringify(b.percentageBasis)!==JSON.stringify(registered))))

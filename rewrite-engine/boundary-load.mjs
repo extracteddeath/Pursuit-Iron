@@ -70,7 +70,17 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         return fail('BODYWEIGHT_BOUNDARY_CAPACITY_REVIEW_REQUIRED');
     let selected;
     if(scheme){
-        const top=loadAtOrBelow(stock.loads,Math.min(caps[0],...caps.slice(1).map(n=>Math.floor(n*1000/900))));
+        // Search actual stock, including downward rounding of backoffs.
+        // Inverting a continuous 90% ratio first would incorrectly lower
+        // 225 to 220 when 225 * .9 already snaps to a permitted 200.
+        let lo=0,hi=stock.loads.length-1,top=null;
+        while(lo<=hi){
+            const mid=Math.floor((lo+hi)/2),candidate=stock.loads[mid];
+            const backoff=loadAtOrBelow(stock.loads,Math.floor(candidate*900/1000));
+            if(candidate<=caps[0]&&(backoff===null||caps.slice(1).every(n=>backoff<=n))){
+                top=candidate;lo=mid+1;
+            }else hi=mid-1;
+        }
         selected=rows.map((r,i)=>i===0?top:top===null?null:loadAtOrBelow(stock.loads,Math.floor(top*r.loadPermille/1000)));
         if(selected.slice(1).some(n=>n>=top))return fail('BOUNDARY_BACKOFF_UNAVAILABLE');
     }else if(context.method==='dynamic'){

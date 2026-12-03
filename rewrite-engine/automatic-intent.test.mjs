@@ -298,3 +298,43 @@ test('explicit percentage main-lift rows preserve automatic accessory constructi
     percent.progressionOverrides={'mon:barbell_bench':'double'};
     assert.equal(compileAutomaticIntent(percent).reason,'PERCENTAGE_ANCHOR_CONFLICT');
 });
+
+test('explicit reviewed muscle bounds retain focused chest dose without changing default policy or weakening time limits',()=>{
+    const raw=input();
+    raw.athlete.volumeApproach='balanced';
+    const baseline=referenceAthleteBounds(raw.athlete);
+    assert.equal(baseline.status,'bounds_ready');
+    raw.athlete.reviewedDoseBounds=[
+        {id:'direct.chest',min:16000,preferred:18000,max:20000},
+        {id:'fractional.chest',min:16000,preferred:18000,max:20000}];
+    const snapshot=structuredClone(raw.athlete),bounds=referenceAthleteBounds(raw.athlete);
+    assert.equal(bounds.status,'bounds_ready');
+    assert.deepEqual(bounds.bounds.filter(t=>!t.id.endsWith('.chest')),baseline.bounds.filter(t=>!t.id.endsWith('.chest')));
+    assert.equal(bounds.bounds.find(t=>t.id==='direct.chest').weight,baseline.bounds.find(t=>t.id==='direct.chest').weight);
+    const result=planAutomaticCycle(raw);
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    const weeks=result.proposal.weeks;
+    assert.equal(weeks.length,18);
+    const definitions=new Map(raw.catalog.map(e=>[e.id,e]));
+    const direct=w=>w.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+(definitions.get(e.exerciseId).muscles.chest?.credit===1?e.sets:0),0);
+    assert.ok(direct(weeks[9])>=16);
+    assert.ok(direct(weeks[14])>=14);
+    for(const w of weeks){
+        assert.equal(w.audit.status,'pass');
+        const chest=w.audit.ledgers.find(t=>t.id==='direct.chest');
+        assert.equal(chest.actual,direct(w)*1000);
+        assert.ok(chest.actual>=chest.min&&chest.actual<=chest.max);
+        assert.ok(w.audit.days.every(d=>d.seconds<=7200));
+        assert.ok(w.sessions.every(s=>s.exercises.every(e=>e.sets>=2)));
+    }
+    assert.deepEqual(raw.athlete,snapshot);
+    assert.deepEqual(result.assumptions.reviewedDoseBounds,snapshot.reviewedDoseBounds);
+    assert.deepEqual(planAutomaticCycle(raw),result);
+    const invalid=structuredClone(raw.athlete);invalid.reviewedDoseBounds[0].id='direct.unknown';
+    assert.equal(referenceAthleteBounds(invalid).reason,'INVALID_REVIEWED_ATHLETE_DOSE_BOUNDS');
+    const conflict=structuredClone(raw.athlete);conflict.reviewedDoseBounds[1]={id:'fractional.chest',min:6000,preferred:8000,max:10000};
+    assert.equal(referenceAthleteBounds(conflict).reason,'REVIEWED_DIRECT_FRACTIONAL_CONFLICT');
+    const impossible={...raw,days:raw.days.map(d=>({...d,maximumSeconds:600}))};
+    assert.notEqual(planAutomaticCycle(impossible).status,'cycle_constructed_for_review');
+    console.log('REVIEWED_CHEST_DOSE',JSON.stringify(weeks.map(w=>({phase:w.phase,sets:w.audit.workingSets,chest:direct(w)}))));
+});

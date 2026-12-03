@@ -68,9 +68,32 @@ export function referenceAthleteBounds(athlete){
                     Math.round(preferred*.55),max,weight));
         }
     }
-    return {status:'bounds_ready',bounds,source:'reference-athlete-v1',
+    // Optional reviewed athlete-specific bounds in integer milli-sets.
+    // These are explicit policy inputs, not inferred physiological limits.
+    // Preserve default priority weights; an override cannot silently change
+    // the relative priority of a muscle or the hard equipment/time limits.
+    const overrides=athlete.reviewedDoseBounds??[];
+    if(!Array.isArray(overrides)||overrides.length>bounds.length||
+        new Set(overrides.map(t=>t?.id)).size!==overrides.length||
+        overrides.some(t=>!t||!bounds.some(b=>b.id===t.id)||
+            !int(t.max,0,600000)||!int(t.min,0,t.max)||!int(t.preferred,t.min,t.max)))
+        return fail('INVALID_REVIEWED_ATHLETE_DOSE_BOUNDS');
+    const reviewed=new Map(overrides.map(t=>[t.id,t]));
+    const merged=bounds.map(b=>{
+        const t=reviewed.get(b.id);
+        return t?{...b,min:t.min,preferred:t.preferred,max:t.max}:b;
+    });
+    // Direct dose is a subset of fractional dose. Reject incompatible
+    // hard bounds instead of lowering an explicitly reviewed minimum.
+    for(const muscle of MUSCLES){
+        const direct=merged.find(t=>t.id==='direct.'+muscle);
+        const fractional=merged.find(t=>t.id==='fractional.'+muscle);
+        if(direct.min>fractional.max)return fail('REVIEWED_DIRECT_FRACTIONAL_CONFLICT',muscle);
+    }
+    return {status:'bounds_ready',bounds:merged,source:'reference-athlete-v1',
         assumptions:{experience:athlete.experience,volumeApproach:athlete.volumeApproach,
-            empiricalIndividualLimits:false}};
+            empiricalIndividualLimits:false,
+            ...(overrides.length?{reviewedDoseBounds:structuredClone(overrides)}:{})}};
 }
 
 function splitMatches(split,intents){

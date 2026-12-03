@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compileTopBackoff,reviewTopBackoff} from './strength-scheme.mjs';
+import {realizePrescriptionRows} from './prescription-policy.mjs';
+import {issueWorkout,reduceWorkout,workoutReceipts,restoreWorkout} from './session-runtime.mjs';
+import {initializeCalendar,calendarToday} from './training-calendar.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+
+const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
+const inventory={kind:'grid',unit:'lb',minimum:45,maximum:350,increment:5};
+const scheme=compileTopBackoff({phase:'strength_accumulation',role:'primary_strength',sets:4,rir:2,experience:'advanced'});
+const basis={identity,unit:'lb',load:225,approved:true,referenceReceiptId:null};
+test('experienced primary strength set roles preserve dose and change by phase',()=>{
+    assert.deepEqual(scheme.rows.map(r=>[r.kind,r.reps,r.rir]),[
+        ['top',[3,5],2],...Array.from({length:3},()=>['backoff',[4,6],3])]);
+    assert.equal(compileTopBackoff({phase:'strength_accumulation',role:'primary_strength',sets:4,rir:2,experience:'novice'}),null);
+    assert.equal(compileTopBackoff({phase:'hypertrophy_accumulation',role:'primary_strength',sets:4,rir:2,experience:'advanced'}),null);
+    const peak=compileTopBackoff({phase:'peak',role:'primary_strength',sets:3,rir:2,experience:'advanced'});
+    assert.deepEqual(peak.rows.map(r=>r.reps),[[1,2],[2,4],[2,4]]);
+});
+test('explicit top-set basis and bounded observed capacity control actual equipment loading',()=>{
+    const r=reviewTopBackoff({scheme,inventory,identity,basis,asOf:3000});
+    assert.equal(r.status,'progression_review');
+    assert.deepEqual(r.targets.map(t=>[t.load,t.reps,t.rir]),[[225,3,2],[200,4,3],[200,4,3],[200,4,3]]);
+    assert.equal(reviewTopBackoff({scheme,inventory,identity,basis:{...basis,approved:false},asOf:3000}).reason,'APPROVED_TOP_SET_BASIS_REQUIRED');
+    const receipt={identity,unit:'lb',verified:true,completed:true,completedAt:1000,receiptId:'last',
+        sets:[{position:1,status:'performed',load:225,reps:5,rir:2}]};
+    const next={scheme,inventory,identity,basis:{...basis,load:235,referenceReceiptId:'last'},history:[receipt],asOf:3000};
+    assert.equal(reviewTopBackoff(next).status,'progression_review');
+    assert.equal(reviewTopBackoff({...next,basis:{...next.basis,load:260}}).reason,'TOP_SET_CAPACITY_REVIEW_REQUIRED');
+    assert.equal(reviewTopBackoff({...next,basis:{...next.basis,referenceReceiptId:null}}).reason,'APPROVED_TOP_SET_BASIS_REQUIRED');
+});
+test('realizer attaches strength scheme without adding sets or changing accessories',()=>{
+    const catalog=[{id:'barbell_bench',flags:{barbell:true},practicalReps:[1,15],preferredReps:{strength:[3,6]}},
+        {id:'db_curl',flags:{barbell:false},practicalReps:[6,20],preferredReps:{hypertrophy:[10,15]}}];
+    const policy={days:[{id:'upper'}],visits:[
+        {id:'upper:bench',dayId:'upper',exerciseId:'barbell_bench',role:'primary_strength',restSeconds:240,
+            activeSeconds:35,setupSeconds:405,strengthStyle:'top_backoff',strengthExperience:'advanced'},
+        {id:'upper:curl',dayId:'upper',exerciseId:'db_curl',role:'hypertrophy_isolation',restSeconds:90,
+            activeSeconds:35,setupSeconds:45}]};
+    const r=realizePrescriptionRows(policy,'strength_accumulation',1,3,
+        [{optionId:'upper:bench',sets:4},{optionId:'upper:curl',sets:3}],catalog);
+    assert.equal(r.status,'prescribed_for_review',JSON.stringify(r));
+    const [bench,curl]=r.sessions[0].exercises;
+    assert.equal(bench.sets,4);assert.equal(bench.prescription.strengthScheme.rows.length,4);
+    assert.equal(curl.sets,3);assert.equal(curl.prescription.strengthScheme,undefined);
+});
+test('scheduled top/backoff issuer preserves exact targets through runtime and receipt publication',()=>{
+    const plan={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
+        weeks:[{id:'p:week:1',absoluteWeek:1,weekInBlock:1,blockId:'s',phase:'strength_accumulation',
+            status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
+                slotId:identity.slotId,exerciseId:identity.exerciseId,sets:4,activeSeconds:35,setupSeconds:405,
+                prescription:{role:'primary_strength',reps:[3,6],rir:2,restSeconds:240,progressionMethod:'double',strengthScheme:scheme}}]}]}]};
+    plan.calendar=initializeCalendar(plan).calendar;
+    const w={revision:0,plans:[plan]},today='2026-12-01';
+    const req={expectedWorkspaceRevision:0,expectedPlanRevision:1,planId:'p',sessionId:calendarToday(plan,today).next.id,
+        workoutId:'strength-1',today,issuedAt:1000,equipment:[{slotId:identity.slotId,gymId:'g',
+            equipmentInstanceId:'bar',attachmentId:'none',inventory,strengthBasis:basis}]};
+    const issued=startScheduledWorkout(w,req);
+    assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    let a=issued.workspace;
+    assert.deepEqual(a.activeWorkout.rows.map(r=>[r.target.load,r.target.reps,r.target.rir]),[[225,3,2],[200,4,3],[200,4,3],[200,4,3]]);
+    const invalid=structuredClone(a.activeWorkout.issuance);invalid.exercises[0].targets[1].load=225;
+    assert.equal(issueWorkout(invalid).reason,'INVALID_ISSUED_STRENGTH_SCHEME');
+    const apply=(type,extra={})=>{
+        const s=a.activeWorkout,r=applyScheduledWorkoutEvent(a,{expectedWorkspaceRevision:a.revision,today,
+            event:{id:'event-'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));a=r.workspace;
+    };
+    for(const row of a.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
+        load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+    assert.deepEqual(restoreWorkout(a.activeWorkout).state,a.activeWorkout);
+    apply('finish');
+    const receipt=a.coachingReceipts[0];assert.deepEqual(receipt.strengthScheme,scheme);
+    assert.deepEqual(receipt.sets.map(r=>r.strengthSetKind),['top','backoff','backoff','backoff']);
+    assert.equal(receipt.plannedWorkingSets,4);assert.deepEqual(a.plans[0].weeks[0].sessions,plan.weeks[0].sessions);
+});

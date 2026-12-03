@@ -21,6 +21,12 @@ export async function reviewLegacyPercentageInventory(capture,current,request={}
     try{
         const scope=await reviewLegacyMigrationScope(capture,current,request);
         if(scope.status!=='legacy_migration_scope_review')return fail('LEGACY_SCOPE_NOT_READY',scope);
+        return await reviewOccurrence(capture,scope,request);
+    }catch(error){return fail('LEGACY_PERCENTAGE_INVENTORY_FAILED',String(error?.message??error));}
+}
+
+// Internal only: all callers must first verify the entire capture/scope.
+async function reviewOccurrence(capture,scope,request){
         const w=scope.proposal.eligible.find(x=>x.absoluteWeek===request.absoluteWeek);
         const source=capture.packet.source,cycle=capture.status==='legacy_cycle_capture_ready';
         const program=w&&(cycle?source.programs.find(p=>p.id===w.programId):source.program);
@@ -96,5 +102,70 @@ export async function reviewLegacyPercentageInventory(capture,current,request={}
             legacyWeekScalingRetained:raw.sets.some(t=>Math.abs(t.weight-basis*t.pct)>1e-7),
             referenceOnly:true,mayAuthorizeLoad:false,mayAutoApply:false};
         return {status:'legacy_percentage_inventory_review',proposal,reviewFingerprint:await fingerprint(proposal),mayAutoApply:false};
-    }catch(error){return fail('LEGACY_PERCENTAGE_INVENTORY_FAILED',String(error?.message??error));}
+}
+
+// One source verification for the complete future suffix, plus a final
+// freshness check. No caller-provided week renumbering or subset of lifts.
+// This manifest is prospective evidence, not a scheduled plan or approval.
+export async function reviewLegacyPercentageSuffix(capture,current,request={}){
+    try{
+        if(typeof request.newPlanId!=='string'||!/^[A-Za-z0-9_.:-]{1,80}$/.test(request.newPlanId)||
+            !Array.isArray(request.bindings)||request.bindings.length>20000)
+            return fail('EXACT_PERCENTAGE_SUFFIX_BINDINGS_REQUIRED');
+        const scope=await reviewLegacyMigrationScope(capture,current,request);
+        if(scope.status!=='legacy_migration_scope_review')return fail('LEGACY_SCOPE_NOT_READY',scope);
+        const p=capture.packet,cycle=capture.status==='legacy_cycle_capture_ready',
+            programs=cycle?p.source.programs:[p.source.program];
+        const occurrenceKey=(w,d,s)=>JSON.stringify([w,d,s]);
+        const bindings=new Map();
+        for(const b of request.bindings){
+            if(!b||!int(b.absoluteWeek,1,104)||!key(b.dayId)||!key(b.slotId)||
+                !b.equipment||!b.inventory)return fail('INVALID_PERCENTAGE_SUFFIX_BINDING');
+            const k=occurrenceKey(b.absoluteWeek,b.dayId,b.slotId);
+            if(bindings.has(k))return fail('DUPLICATE_PERCENTAGE_SUFFIX_BINDING',k);
+            bindings.set(k,b);
+        }
+        const mapping=[],occurrences=[],used=new Set();
+        let previousBlock=null,blockOrdinal=0,weekInBlock=0,ordinaryWorkingSets=0,percentageWorkingSets=0;
+        for(const [i,w] of scope.proposal.eligible.entries()){
+            const sourceWeek=p.weeks[w.absoluteWeek-1],program=programs.find(x=>x.id===w.programId);
+            if(!program)return fail('LEGACY_PERCENTAGE_PROGRAM_UNRESOLVED',w.programId);
+            const blockKey=JSON.stringify([w.programId,w.phase]);
+            if(blockKey!==previousBlock){previousBlock=blockKey;blockOrdinal++;weekInBlock=0;}
+            const destination={weekId:request.newPlanId+':week:'+(i+1),blockId:request.newPlanId+':block:'+blockOrdinal,
+                absoluteWeek:i+1,weekInBlock:++weekInBlock};
+            mapping.push({...destination,legacyProgramId:w.programId,legacyWeekIndex:w.weekIndex,
+                legacyAbsoluteWeek:w.absoluteWeek,phase:w.phase,workingSets:sourceWeek.workingSets});
+            let counted=0;
+            for(const s of sourceWeek.sessions){
+                const authored=program.days.find(d=>d.id===s.dayId),day=authored&&shellDayForWeek(program,authored,w.weekIndex);
+                if(!day||day.exercises.length!==s.exercises.length)return fail('LEGACY_PERCENTAGE_ROSTER_UNRESOLVED',s.dayId);
+                for(const row of s.exercises){
+                    counted+=row.sets;
+                    const tier=program.config.percentScheme&&tierOf(day,row.projectedPrescription.shellSlot);
+                    if(!tier){ordinaryWorkingSets+=row.sets;continue;}
+                    const k=occurrenceKey(w.absoluteWeek,s.dayId,row.slotId),binding=bindings.get(k);
+                    if(!binding)return fail('MISSING_PERCENTAGE_SUFFIX_BINDING',{absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId});
+                    const reviewed=await reviewOccurrence(capture,scope,{...binding,absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId});
+                    if(reviewed.status!=='legacy_percentage_inventory_review')
+                        return fail('PERCENTAGE_SUFFIX_OCCURRENCE_UNRESOLVED',{absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId,reviewed});
+                    if(reviewed.proposal.setBudget!==row.sets)return fail('PERCENTAGE_SUFFIX_DOSE_MISMATCH',k);
+                    used.add(k);percentageWorkingSets+=row.sets;
+                    occurrences.push({destination:{...destination,dayId:s.dayId,slotId:row.slotId,exerciseId:row.exerciseId},
+                        reference:reviewed.proposal,referenceFingerprint:reviewed.reviewFingerprint});
+                }
+            }
+            if(counted!==sourceWeek.workingSets)return fail('PERCENTAGE_SUFFIX_DOSE_MISMATCH',w.absoluteWeek);
+        }
+        if(used.size!==bindings.size)return fail('UNEXPECTED_PERCENTAGE_SUFFIX_BINDING');
+        if(!occurrences.length)return fail('NO_PERCENTAGE_SUFFIX_OCCURRENCES');
+        const refreshed=await reviewLegacyMigrationScope(capture,current,request);
+        if(refreshed.status!=='legacy_migration_scope_review'||refreshed.scopeFingerprint!==scope.scopeFingerprint)
+            return fail('PERCENTAGE_SUFFIX_SOURCE_CHANGED');
+        const proposal={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,scopeFingerprint:scope.scopeFingerprint,
+            newPlanId:request.newPlanId,protectedThrough:scope.proposal.protectedThrough,mapping,occurrences,
+            ordinaryWorkingSets,percentageWorkingSets,totalWorkingSets:ordinaryWorkingSets+percentageWorkingSets,
+            activationBlocked:true,mayAuthorizeLoad:false,mayAutoApply:false};
+        return {status:'legacy_percentage_suffix_review',proposal,reviewFingerprint:await fingerprint(proposal),mayAutoApply:false};
+    }catch(error){return fail('LEGACY_PERCENTAGE_SUFFIX_FAILED',String(error?.message??error));}
 }

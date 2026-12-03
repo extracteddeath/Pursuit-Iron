@@ -7,7 +7,7 @@ import {reviewLegacyPercentageMigration} from './legacy-percentage-review.mjs';
 import {percentagePlanFor,parseRIRNum} from '../modules/training-domain/prescriptions.js';
 import {shellDayForWeek,markUserPrescriptionOverride} from '../modules/next-engine/shell-projection.js';
 import {fingerprint} from './plan-operations.mjs';
-import {reviewLegacyPercentageInventory} from './legacy-percentage-inventory.mjs';
+import {reviewLegacyPercentageInventory,reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 import {reviewLegacyPercentageIssuance,acceptLegacyPercentageIssuance} from './legacy-percentage-issuance.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
@@ -157,4 +157,56 @@ test('percentage occurrence review binds exact inventory and original week, neve
         sourceWeek:receipt.legacyPercentage.reference.source.weekIndex,loads:receipt.sets.map(t=>t.load),rir:choices.rirByPosition}));
     console.log('LEGACY_PERCENTAGE_INVENTORY',JSON.stringify({week:3,sets:row.sets,loads:r.proposal.targets.map(t=>t.load),
         otherLoads:other.proposal.targets.map(t=>t.load),effort:r.proposal.targets.map(t=>t.rir),reviews:r.proposal.requiredReviews,creep:creep.proposal.legacyWeekScalingRetained}));
+});
+
+test('percentage suffix manifest binds every original wave occurrence to deterministic destination chronology',async()=>{
+    const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed:7010,
+        config:{...config,goal:'hypertrophy',weeks:4,deload:false,noSupersets:true,noBodyweight:true,progressionStyle:'double'},
+        makeId:ids('percentage-suffix')});
+    const p=built.program;p.config.percentScheme='531';p.trainingMaxUnit='lb';
+    p.trainingMax=Object.fromEntries(p.days.map(d=>[d.exercises[d.primaryIndex],200]));
+    const current={program:p,legacyExercises:EXERCISES,history:[]},capture=await captureLegacyProgram(current);
+    assert.equal(capture.status,'legacy_capture_ready');
+    const bindings=[];
+    for(const [index,w] of capture.packet.weeks.entries()){
+        if(index===0)continue;
+        for(const s of w.sessions){
+            const day=shellDayForWeek(p,p.days.find(d=>d.id===s.dayId),index+1);
+            const row=s.exercises[day.primaryIndex],saved=p.nextEngine.request;
+            const settings=saved.schedule.days.find(d=>d.day===s.sourceDay);
+            const loadingMode=saved.equipment.loading?.exerciseOverrides?.[row.exerciseId]?.mode??p.nextEngine.displayLoadingModes?.[row.exerciseId]??
+                resolveLoadingMode(row.exerciseId,settings.equipmentOverride??saved.equipment.available,saved.equipment.loading);
+            bindings.push({absoluteWeek:index+1,dayId:s.dayId,slotId:row.slotId,
+                equipment:{gymId:'fixture-gym',machineInstanceId:'fixture-'+row.exerciseId,attachmentId:'none',loadingMode},
+                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}});
+        }
+    }
+    const request={currentWeekIndex:1,newPlanId:'percentage-future',bindings};
+    const before=await fingerprint(current),r=await reviewLegacyPercentageSuffix(capture,current,request);
+    assert.equal(r.status,'legacy_percentage_suffix_review',JSON.stringify(r));
+    assert.equal(r.proposal.activationBlocked,true);assert.equal(r.proposal.mayAuthorizeLoad,false);
+    assert.deepEqual(r.proposal.mapping.map(m=>[m.absoluteWeek,m.legacyAbsoluteWeek,m.legacyWeekIndex]),[[1,2,2],[2,3,3],[3,4,4]]);
+    assert.equal(r.proposal.occurrences.length,12);
+    assert.equal(r.proposal.totalWorkingSets,capture.packet.weeks.slice(1).reduce((n,w)=>n+w.workingSets,0));
+    assert.equal(r.proposal.percentageWorkingSets,r.proposal.occurrences.reduce((n,o)=>n+o.reference.setBudget,0));
+    assert.ok(r.proposal.ordinaryWorkingSets>0);
+    for(const o of r.proposal.occurrences){
+        const m=r.proposal.mapping.find(m=>m.weekId===o.destination.weekId);
+        assert.equal(o.reference.source.weekIndex,m.legacyWeekIndex);
+        assert.equal(o.reference.source.slotId,o.destination.slotId);
+        const b=bindings.find(b=>b.absoluteWeek===m.legacyAbsoluteWeek&&b.slotId===o.destination.slotId);
+        const single=await reviewLegacyPercentageInventory(capture,current,{...b,currentWeekIndex:1});
+        assert.equal(single.reviewFingerprint,o.referenceFingerprint);
+        assert.deepEqual(single.proposal,o.reference);
+    }
+    assert.equal((await reviewLegacyPercentageSuffix(capture,current,{...request,bindings:bindings.slice(1)})).reason,'MISSING_PERCENTAGE_SUFFIX_BINDING');
+    assert.equal((await reviewLegacyPercentageSuffix(capture,current,{...request,bindings:[...bindings,bindings[0]]})).reason,'DUPLICATE_PERCENTAGE_SUFFIX_BINDING');
+    assert.equal((await reviewLegacyPercentageSuffix(capture,current,{...request,bindings:[...bindings,{...bindings[0],absoluteWeek:1}]})).reason,'UNEXPECTED_PERCENTAGE_SUFFIX_BINDING');
+    const altered=structuredClone(bindings);altered[0].inventory.unit='kg';
+    assert.equal((await reviewLegacyPercentageSuffix(capture,current,{...request,bindings:altered})).reason,'PERCENTAGE_SUFFIX_OCCURRENCE_UNRESOLVED');
+    assert.deepEqual(await reviewLegacyPercentageSuffix(capture,current,{...request,bindings:[...bindings].reverse()}),r);
+    assert.equal(await fingerprint(current),before);
+    console.log('LEGACY_PERCENTAGE_SUFFIX',JSON.stringify({weeks:r.proposal.mapping.map(m=>[m.absoluteWeek,m.legacyWeekIndex]),
+        occurrences:r.proposal.occurrences.length,percentageSets:r.proposal.percentageWorkingSets,ordinarySets:r.proposal.ordinaryWorkingSets,
+        totalSets:r.proposal.totalWorkingSets}));
 });

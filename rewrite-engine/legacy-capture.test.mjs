@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateNextCycleForShell,generateNextProgramForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
-import {markUserPrescriptionOverride,getNextShellCell} from '../modules/next-engine/shell-projection.js';
+import {markUserPrescriptionOverride,getNextShellCell,snapshotIssuedShellRoster} from '../modules/next-engine/shell-projection.js';
 import {config,ids,completedHistory} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram,verifyLegacyCapture,captureLegacyCycle,verifyLegacyCycleCapture} from './legacy-capture.mjs';
 import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
@@ -45,6 +45,8 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     // Real incumbent-generated completed performance snapshots. A later
     // manual change to the current program cannot rewrite prior targets.
     const logged=completedHistory(program).slice(0,2);
+    const legacyById=Object.fromEntries(EXERCISES.map(e=>[e.id,e]));
+    for(const r of logged)r.issuedRoster=snapshotIssuedShellRoster(program,program.days.find(d=>d.id===r.dayId),r.weekIndex,legacyById);
     const id=Object.keys(logged[0].perf)[0],oldTarget=structuredClone(logged[0].perf[id].prescription);
     const later=structuredClone(program);
     later.overrides[slot]=markUserPrescriptionOverride(later.overrides[slot],'sets',old.sets);
@@ -59,6 +61,27 @@ test('legacy capture preserves executable weeks, ownership, partial history and 
     const observation=observations.find(x=>x.recordId===logged[0].id&&x.legacyExerciseId===id);
     assert.deepEqual(observation.originalPrescription,oldTarget);
     assert.equal(observation.sets.length,oldTarget.sets);
+    assert.equal(observation.issuedStatus,'matched');
+    assert.equal(observation.issuedSlot.slotId,slot);
+    assert.deepEqual(observation.issuedSlot.prescription,oldTarget);
+    assert.ok(observations.every(x=>x.issuedStatus==='matched'));
+    const issuedChanged=structuredClone(historyInput);
+    issuedChanged.history[0].issuedRoster.slots[0].prescription.sets=oldTarget.sets+1;
+    const ic=await captureLegacyProgram(issuedChanged);
+    const ie=await reviewLegacyLoadEvidence(ic,issuedChanged,{asOf});
+    const ir=ie.proposal.observations.find(x=>x.recordId===logged[0].id&&x.legacyExerciseId===id);
+    assert.equal(ir.issuedStatus,'prescription_mismatch');
+    assert.equal(ir.issuedSlot,null);
+    assert.ok(ir.blockers.includes('ISSUED_ROSTER_EQUIVALENCE_REQUIRED'));
+    const absent=structuredClone(historyInput);delete absent.history[0].issuedRoster;
+    const ac=await captureLegacyProgram(absent);
+    const ae=await reviewLegacyLoadEvidence(ac,absent,{asOf});
+    assert.equal(ae.proposal.observations.find(x=>x.recordId===logged[0].id&&x.legacyExerciseId===id).issuedStatus,'missing');
+    const duplicate=structuredClone(historyInput);
+    duplicate.history[0].issuedRoster.slots.push(structuredClone(duplicate.history[0].issuedRoster.slots[0]));
+    const dc=await captureLegacyProgram(duplicate);
+    const de=await reviewLegacyLoadEvidence(dc,duplicate,{asOf});
+    assert.equal(de.proposal.observations.find(x=>x.recordId===logged[0].id&&x.legacyExerciseId===id).issuedStatus,'ambiguous');
     assert.ok(observations.every(x=>!x.mayAuthorizeLoad));
     assert.deepEqual(await reviewLegacyLoadEvidence(hc,historyInput,{asOf}),evidence);
     const changedHistory=structuredClone(historyInput);

@@ -1,6 +1,7 @@
 import {verifyLegacyCapture,verifyLegacyCycleCapture} from './legacy-capture.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {loadHundredths} from './load-inventory.mjs';
+import {validIssuedRoster} from '../modules/next-engine/workout-history-adapter.js';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
@@ -33,18 +34,43 @@ export async function reviewLegacyLoadEvidence(capture,current,{asOf}={}){
         const records=source.history.filter(r=>programIds.has(r?.programId));
         if(records.some(r=>!key(r.id))||new Set(records.map(r=>r.id)).size!==records.length)
             return fail('AMBIGUOUS_LEGACY_HISTORY_ID');
+        const programs=new Map((cycle?source.programs:[source.program]).map(p=>[p.id,p]));
         const observations=[],unresolved=[];
         for(const r of records){
             if(!int(r.date,1,asOf)||!['lb','kg'].includes(r.unit)||
                 !r.perf||typeof r.perf!=='object'||Array.isArray(r.perf)||!Object.keys(r.perf).length){
                 unresolved.push({recordId:r.id,reason:'HISTORICAL_RECORD_CONTEXT_REQUIRED'});continue;
             }
+            const issued=r.issuedRoster;
+            const rosterValid=issued!=null&&validIssuedRoster(programs.get(r.programId),r,r.dayId);
             for(const [legacyId,perf] of Object.entries(r.perf)){
                 const snapshot=perf?.prescription,blockers=[];
                 if(!key(legacyId)||!snapshot||snapshot.schemaVersion!==1||!key(snapshot.exerciseId)||
                     !key(snapshot.engineVersion)||!int(snapshot.sets,1,20)){
                     unresolved.push({recordId:r.id,legacyExerciseId:legacyId,reason:'HISTORICAL_PRESCRIPTION_SNAPSHOT_REQUIRED'});continue;
                 }
+                // The original issued roster establishes slot provenance;
+                // neither today's roster nor a unique exercise name can.
+                let issuedSlot=null,issuedStatus='missing';
+                if(issued!=null){
+                    if(!rosterValid)issuedStatus='invalid';
+                    else{
+                        const matches=issued.slots.map((s,i)=>({s,i})).filter(({s})=>s.legacyId===legacyId);
+                        if(matches.length!==1)issuedStatus='ambiguous';
+                        else{
+                            const {s,i}=matches[0],q=s.prescription;
+                            const fields=['schemaVersion','exerciseId','engineVersion','sets','reps','rir','rest','role','tech','progressionStyle','effortProfile'];
+                            const equivalent=fields.every(k=>JSON.stringify(q[k]??null)===JSON.stringify(snapshot[k]??null));
+                            issuedStatus=equivalent?'matched':'prescription_mismatch';
+                            if(equivalent)issuedSlot={slotId:r.dayId+':'+i,position:i,
+                                prescription:structuredClone(q)};
+                        }
+                    }
+                }
+                if(issuedStatus!=='matched')blockers.push('ISSUED_ROSTER_EQUIVALENCE_REQUIRED');
+                if(snapshot.setTargets!==undefined||snapshot.mixedLoadReceipt!==undefined||snapshot.mixedLoadStatus!==undefined||
+                    snapshot.tech||snapshot.effortProfile||['wave','e1rm'].includes(snapshot.progressionStyle))
+                    blockers.push('ADVANCED_ISSUED_TARGET_REPLAY_REQUIRED');
                 const reps=range(snapshot.reps,1,100),rirRange=range(snapshot.rir,0,10);
                 if(!reps||!rirRange||!methods.has(snapshot.progressionStyle))
                     blockers.push('HISTORICAL_PROGRESSION_CONTEXT_REQUIRED');
@@ -90,6 +116,7 @@ export async function reviewLegacyLoadEvidence(capture,current,{asOf}={}){
                     recordedAt:r.date,legacyExerciseId:legacyId,exerciseId:snapshot.exerciseId,
                     originalPrescription:structuredClone(snapshot),reps,rirRange,unit:r.unit,sets,
                     equipmentScope:scopes.size===1?sets[0].equipment:null,
+                    issuedStatus,issuedSlot,
                     blockers:[...new Set(blockers)],requiredReviews:['HISTORICAL_EQUIPMENT_IDENTITY','ISSUED_RECEIPT_EQUIVALENCE'],
                     mayAuthorizeLoad:false});
             }

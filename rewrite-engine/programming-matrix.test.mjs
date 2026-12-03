@@ -7,6 +7,7 @@ import {catalogExerciseEligible,catalogWeekContract} from './catalog-contract.mj
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 import {performance} from 'node:perf_hooks';
+import {focusedCycleFixture} from './benchmark-fixture.mjs';
 
 const equipment=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
 const profiles=[
@@ -136,8 +137,7 @@ test('independent audit rejects empty scheduled days even when every weekly musc
 // Daily movement and clock evidence is observational until a reviewed
 // split-specific quality policy defines acceptable distribution.
 for(const minutes of [90,120])test('focused ULPPL 10/5/3 cycle: '+minutes+' minute cap',()=>{
-    const raw=input({...profiles[4],minutes});
-    raw.phases.forEach((p,i)=>{p.weeks=[10,5,3][i];});
+    const raw=focusedCycleFixture(minutes).input;
     const started=performance.now(),r=planAutomaticCycle(raw),elapsedMs=performance.now()-started;
     const weeks=r.proposal?.weeks??[];
     console.log('LONG_FOCUSED_MATRIX',JSON.stringify({minutes,status:r.status,reason:r.reason,
@@ -395,10 +395,7 @@ test('workload balancing respects overlapping muscle-window ceilings without cha
 });
 
 test('focused 18-week cycle creation and operation parity with immutable prefix and protected prescription',async()=>{
-    const raw=input({...profiles[4],minutes:120});
-    raw.phases.forEach((p,i)=>{p.weeks=[10,5,3][i];});
-    const preferences={split:'ulppl',volumeApproach:'high_volume',allowTricepsOnLower:true,
-        focus:['chest','triceps','biceps','traps','forearms']};
+    const {input:raw,preferences}=focusedCycleFixture(120);
     const construction={kind:'automatic',preferences,input:raw};
     const empty={revision:0,plans:[],history:[{id:'prior-external-history'}]};
     const review=(w,operation,extra={})=>reviewPlanOperation(w,{operation,

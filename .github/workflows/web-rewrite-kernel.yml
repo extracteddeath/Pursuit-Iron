@@ -16,3 +16,5 @@ jobs:
         with:
           node-version: '22'
       - run: node --test rewrite-engine/*.test.mjs
+      - name: Repeatable isolated engine benchmark
+        run: node rewrite-engine/benchmark.mjs

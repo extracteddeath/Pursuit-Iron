@@ -34,8 +34,8 @@ function finish(w,i,mode){
         assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
     }
     for(const row of w.activeWorkout.rows){
-        const fail=row.position===3&&mode!=='normal';
-        apply('complete',{rowId:row.id,actual:{load:row.target.load,unit:'lb',reps:fail?3:row.target.reps,
+        const fail=row.position===3&&['miss','pain'].includes(mode);
+        apply('complete',{rowId:row.id,actual:{load:row.target.load,unit:'lb',reps:fail?3:row.target.reps+(mode==='strong'&&row.position===3?1:0),
             rir:fail?0:row.target.rir,...(fail&&mode==='pain'?{pain:true}:{})}});
     }
     apply('finish');return w;
@@ -98,7 +98,9 @@ function recoveryPlan(scheme){
         return x;
     });
     p.trainingMaxBases=[{...basis,kind:scheme==='531'?'training_max':'working_weight'}];
-    p.calendar=initializeCalendar(p).calendar;return w;
+    delete p.calendar;
+    const calendar=initializeCalendar(p);assert.equal(calendar.status,'calendar_ready',JSON.stringify(calendar));
+    p.calendar=calendar.calendar;return w;
 }
 const recoverOp=(w,load,i)=>({operation:'configure_training_max',sourcePlanId:'p',targetPolicyVersion:'v1',
     expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
@@ -116,7 +118,7 @@ test('recalibrated completed block can carry its reduced reference into next blo
     const r=await reviewPlanOperation(w,op(w));
     const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
     assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));w=a.workspace;
-    for(let i=1;i<4;i++){const s=issue(w,i);assert.equal(s.status,'training_ready',JSON.stringify(s));w=finish(s.workspace,i,'normal');}
+    for(let i=1;i<4;i++){const s=issue(w,i);assert.equal(s.status,'training_ready',JSON.stringify(s));w=finish(s.workspace,i,i===2?'strong':'normal');}
     const req=recoverOp(w,225,4).trainingMax;
     assert.equal(reviewTrainingMax({workspace:w,plan:w.plans[0],request:req}).reason,'RECOVERY_BOUNDED_BASIS_REQUIRED');
     const next=await recover(w,220,4);

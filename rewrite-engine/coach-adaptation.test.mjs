@@ -1,3 +1,4 @@
+import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -133,4 +134,45 @@ test('ordinary renewal after recovery cannot use recovery dose as productive con
     c.input.phases[0].phase='recovery';
     assert.equal((await reviewPlanOperation(w,req(w,undefined,{coachAction:undefined,construction:c}))).reason,
         'CONSECUTIVE_RECOVERY_REQUIRES_SEPARATE_REVIEW');
+});
+
+const renewalRequest=w=>({expectedWorkspaceRevision:w.revision,planId:'p1',
+    expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',asOf:3000,
+    templates:{review_recovery_week:construction('auto-recovery',1),
+        review_volume_reduction:construction('auto-volume',2),
+        review_productive_restoration:construction('auto-return',2),
+        review_maintain_structure:construction('auto-maintain',2)}});
+test('renewal prioritizes recovery and returns exact reviewed proposal without automatic changes',async()=>{
+    const w=await start(),before=structuredClone(w);
+    const decision=await reviewContinuousRenewal(w,renewalRequest(w));
+    assert.equal(decision.status,'renewal_review_ready',JSON.stringify(decision.detail));
+    assert.equal(decision.action,'review_recovery_week');
+    assert.equal(decision.review.proposal.plan.weeks.at(-1).phase,'recovery');
+    assert.equal(decision.mayAutoApply,false);
+    assert.deepEqual(w,before);
+    const no=renewalRequest(w);delete no.templates.review_recovery_week;
+    const blocked=await reviewContinuousRenewal(w,no);
+    assert.equal(blocked.reason,'RENEWAL_TEMPLATE_REQUIRED');
+    assert.equal(blocked.detail.action,'review_recovery_week');
+});
+test('renewal maintains exact workload under Guided when observations support it',async()=>{
+    const w=await start('guided');
+    for(const r of w.coachingReceipts)for(const s of r.sets){s.reps=15;s.rir=2;}
+    const d=await reviewContinuousRenewal(w,renewalRequest(w));
+    assert.equal(d.status,'renewal_review_ready',JSON.stringify(d.detail));
+    assert.equal(d.action,'review_maintain_structure');
+    assert.ok(d.review.proposal.plan.weeks.slice(2).every(w=>w.audit.workingSets===8));
+    assert.deepEqual(d.review.proposal.transition.changes,[]);
+    const missing=structuredClone(w);missing.coachingReceipts.pop();
+    assert.equal((await reviewContinuousRenewal(missing,renewalRequest(missing))).reason,'ATHLETE_OR_EVIDENCE_REVIEW_REQUIRED');
+});
+test('renewal blocks unfinished or active training and selects restoration after completed recovery',async()=>{
+    const w=await start();w.plans[0].weeks[1].status='issued';
+    assert.equal((await reviewContinuousRenewal(w,renewalRequest(w))).reason,'TRAINING_BOUNDARY_NOT_COMPLETED');
+    w.plans[0].weeks[1].status='completed';w.activeWorkout={planId:'p1',status:'active'};
+    assert.equal((await reviewContinuousRenewal(w,renewalRequest(w))).reason,'ACTIVE_WORKOUT_LOCK');
+    const after=await recovered(),d=await reviewContinuousRenewal(after,renewalRequest(after));
+    assert.equal(d.status,'renewal_review_ready',JSON.stringify(d.detail));
+    assert.equal(d.action,'review_productive_restoration');
+    assert.equal(d.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
 });

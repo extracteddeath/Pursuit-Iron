@@ -103,18 +103,20 @@ export function constructWeek(input){
     return withEvidence(first);
 }
 
-// Bounded, dose-neutral redistribution after construction. Only identical
-// exercises with identical ledger credits may exchange ordinary sets across
-// eligible days. Hard claims, paired rows and technique extensions are not moved.
-// No set, target, time ceiling or required visit is relaxed.
+// Bounded, dose-neutral redistribution after construction. Identical
+// exercises preserve all non-window ledgers; explicit ceiling-only muscle
+// windows may redistribute within their declared limits. Hard claims, pairs
+// and technique extensions are not moved.
 function balanceWorkload(input,model,result){
     if(model.days.length<2||!model.days.every(d=>d.balanceWorkload))return result;
-    const {days,options,pairs}=model;
+    const {days,options,pairs,targets}=model;
+    const windowCaps=new Map(targets.filter(t=>t.id.startsWith('window.')&&t.min===0&&t.preferred===0).map(t=>[t.id,t.max]));
+    const windowActual=new Map(result.proposal.audit.ledgers.filter(t=>windowCaps.has(t.id)).map(t=>[t.id,t.actual]));
     const paired=new Set(pairs.flatMap(p=>p.optionIds));
     const eligible=options.filter(o=>!o.requiredSets&&!o.balanceProtected&&!paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length);
     const groups=new Map();
     for(const o of eligible){
-        const key=JSON.stringify([o.exerciseId,o.credits,o.balanceContext]);
+        const key=JSON.stringify([o.exerciseId,o.credits.filter(([id])=>!windowCaps.has(id)),o.balanceContext]);
         const group=groups.get(key)??[];group.push(o);groups.set(key,group);
     }
     const counts=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));
@@ -136,7 +138,11 @@ function balanceWorkload(input,model,result){
                 if(!b&&(dest.active.size>=dest.maxVisits||
                     (to.exclusiveGroup&&[...dest.active].some(id=>byId.get(id).exclusiveGroup===to.exclusiveGroup))||
                     (to.barbell&&[...dest.active].filter(id=>byId.get(id).barbell).length>=dest.maxBarbellVisits)))continue;
+                const windowDelta=new Map();
+                for(const [id,credit] of from.credits)if(windowCaps.has(id))windowDelta.set(id,-credit);
+                for(const [id,credit] of to.credits)if(windowCaps.has(id))windowDelta.set(id,(windowDelta.get(id)??0)+credit);
                 for(let k=1;k<=Math.min(a,to.maximumSets-b);k++){
+                    if([...windowDelta].some(([id,delta])=>windowActual.get(id)+delta*k>windowCaps.get(id)||windowActual.get(id)+delta*k<0))continue;
                     const after=a-k,next=b+k;
                     if((after&&after<from.minimumVisitSets)||next<to.minimumVisitSets||
                         (!after&&source.active.size<=source.minVisits))continue;
@@ -150,12 +156,13 @@ function balanceWorkload(input,model,result){
                     if(gain<=1e-9)continue;
                     const churn=(!after&&from.retained?1:0)+(!b?1:0);
                     if(!best||gain>best.gain+1e-9||(Math.abs(gain-best.gain)<=1e-9&&churn<best.churn))
-                        best={from,to,after,next,source,dest,s,t,gain,churn};
+                        best={from,to,after,next,source,dest,s,t,gain,churn,windowDelta,k};
                 }
             }
         }
         if(!best)break;
-        const {from,to,after,next,source,dest,s,t}=best;
+        const {from,to,after,next,source,dest,s,t,windowDelta,k}=best;
+        for(const [id,delta] of windowDelta)windowActual.set(id,windowActual.get(id)+delta*k);
         counts.set(from.id,after);counts.set(to.id,next);
         if(!after)source.active.delete(from.id);dest.active.add(to.id);
         source.seconds=s;dest.seconds=t;
@@ -165,7 +172,8 @@ function balanceWorkload(input,model,result){
     const audit=auditConstructedWeek(input,rows);
     const before=result.proposal.audit;
     if(audit.status!=='pass'||audit.workingSets!==before.workingSets||
-        audit.ledgers.some((t,i)=>t.id!==before.ledgers[i].id||t.actual!==before.ledgers[i].actual))return result;
+        audit.ledgers.some((t,i)=>t.id!==before.ledgers[i].id||
+            (windowCaps.has(t.id)?t.actual!==windowActual.get(t.id):t.actual!==before.ledgers[i].actual)))return result;
     return {...result,proposal:{rows,audit},evidence:{...result.evidence,
         workloadBalance:{moves,beforeSeconds:start,afterSeconds:audit.days.map(d=>d.seconds)}}};
 }

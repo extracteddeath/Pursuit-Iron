@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+const preferences={split:'upper_lower',focus:['triceps'],allowSupersets:false};
+const workspace=()=>({revision:0,plans:[],history:[{id:'history-1',actual:100}],activeWorkout:{id:'issued-1'}});
+function construction(sets=3){
+    const visits=[{id:'upper:extension',exerciseId:'overhead_cable_triceps',dayId:'upper',
+        requiredSets:sets,minimumVisitSets:sets,maximumSets:sets,setupSeconds:45,
+        activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}];
+    const input={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,
+        equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],
+        athleteDoseBounds:[{id:'direct.triceps',min:sets*1000,preferred:sets*1000,max:sets*1000,weight:3}],
+        phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:2,
+            doseCurve:{entryPermille:1000,exitPermille:1000},
+            days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
+            visits,minimumWorkingSets:sets,maximumWorkingSets:sets,
+            minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]};
+    return {kind:'explicit',preferences:structuredClone(preferences),input};
+}
+const request=(w,operation='create_program',extra={})=>({operation,
+    expectedWorkspaceRevision:w.revision,targetPolicyVersion:'rewrite-v1',
+    newPlanId:'p1',preferences,construction:construction(),...extra});
+const accept=(w,r)=>applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+async function created(){
+    const w=workspace(),r=await reviewPlanOperation(w,request(w));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence');
+    return applied.workspace;
+}
+const edit=(w,extra={})=>request(w,'optimize',{sourcePlanId:'p1',expectedPlanRevision:w.plans[0].revision,
+    scopeWeekIds:w.plans[0].weeks.map(x=>x.id),...extra});
+test('create uses exact reviewed executable bytes and leaves source workspace untouched',async()=>{
+    const w=workspace(),before=structuredClone(w),r=await reviewPlanOperation(w,request(w));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    assert.equal(r.mayAutoApply,false);
+    assert.equal(r.approvalFingerprint.length,64);
+    assert.equal(r.proposal.plan.weeks.length,2);
+    assert.equal(r.proposal.diff[0].proposedSets,3);
+    assert.equal((await applyPlanOperation(w,r,{accepted:false,fingerprint:r.approvalFingerprint})).reason,'EXACT_APPROVAL_REQUIRED');
+    const tampered=structuredClone(r);tampered.proposal.plan.weeks[0].sessions[0].exercises[0].sets=1;
+    assert.equal((await accept(w,tampered)).reason,'EXACT_APPROVAL_REQUIRED');
+    const applied=await accept(w,r);
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    assert.deepEqual(applied.workspace.plans[0],r.proposal.plan);
+    assert.deepEqual(applied.workspace.history,w.history);
+    assert.deepEqual(applied.workspace.activeWorkout,w.activeWorkout);
+    assert.deepEqual(w,before);
+    assert.equal((await accept(applied.workspace,r)).reason,'STALE_REVIEW');
+});
+test('optimize rejects contraction and protected slot changes, converges on same-policy no-op',async()=>{
+    const w=await created();
+    assert.equal((await reviewPlanOperation(w,edit(w))).status,'operation_unchanged');
+    const reduced=await reviewPlanOperation(w,edit(w,{construction:construction(2)}));
+    assert.equal(reduced.reason,'DOSE_REDUCTION_REQUIRES_REVIEW');
+    assert.equal(reduced.detail.before,3);
+    assert.equal(reduced.detail.after,2);
+    const protectedW=structuredClone(w);protectedW.plans[0].weeks[0].protectedSlotIds=['upper:extension'];
+    const protectedR=await reviewPlanOperation(protectedW,edit(protectedW,{construction:construction(4)}));
+    assert.equal(protectedR.reason,'PROTECTED_PROGRAMMING_CHANGED');
+    const grown=await reviewPlanOperation(w,edit(w,{construction:construction(4)}));
+    assert.equal(grown.status,'operation_review');
+    assert.equal(grown.proposal.diff[0].proposedSets,4);
+    const next=(await accept(w,grown)).workspace;
+    assert.equal(next.plans[0].revision,2);
+    assert.equal((await reviewPlanOperation(next,edit(next,{construction:construction(4)}))).status,'operation_unchanged');
+});
+test('refresh locks issued and completed weeks, refuses mismatched predecessors, preserves metadata',async()=>{
+    const w=await created();w.plans[0].weeks[0].status='completed';
+    w.plans[0].weeks[0].actualReceipt={id:'locked-actual'};
+    w.plans[0].name='Original plan';
+    const scope=[w.plans[0].weeks[1].id];
+    const r=await reviewPlanOperation(w,edit(w,{operation:'refresh',scopeWeekIds:scope,targetPolicyVersion:'rewrite-v2'}));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    assert.deepEqual(r.proposal.plan.weeks[0],w.plans[0].weeks[0]);
+    assert.equal(r.proposal.plan.name,'Original plan');
+    const changed=await reviewPlanOperation(w,edit(w,{operation:'refresh',scopeWeekIds:scope,construction:construction(4)}));
+    assert.equal(changed.reason,'OUTSIDE_SCOPE_OR_PREDECESSOR_DIFFERS');
+    assert.equal((await reviewPlanOperation(w,edit(w))).reason,'INVALID_OR_LOCKED_SCOPE');
+    const stale=structuredClone(w);stale.history.push({id:'new-history'});
+    assert.equal((await accept(stale,r)).reason,'STALE_REVIEW');
+});
+test('restart and duplicate use distinct IDs and keep source completed weeks and history unchanged',async()=>{
+    const w=await created();w.plans[0].weeks[0].status='completed';
+    for(const operation of ['restart','duplicate']){
+        const r=await reviewPlanOperation(w,request(w,operation,{sourcePlanId:'p1',expectedPlanRevision:1,newPlanId:operation+'-p2'}));
+        assert.equal(r.status,'operation_review',JSON.stringify(r));
+        const next=(await accept(w,r)).workspace;
+        assert.deepEqual(next.plans[0],w.plans[0]);
+        assert.deepEqual(next.history,w.history);
+        assert.ok(next.plans[1].weeks.every(x=>x.status==='planned'));
+        assert.ok(next.plans[1].weeks.every(x=>!w.plans[0].weeks.some(y=>y.id===x.id)));
+    }
+});
+test('preference snapshot and topology cannot silently change during optimization',async()=>{
+    const w=await created(),c=construction();
+    c.preferences={...preferences,allowSupersets:true};
+    assert.equal((await reviewPlanOperation(w,edit(w,{construction:c}))).reason,'PREFERENCE_SNAPSHOT_MISMATCH');
+    const t=construction();t.input.phases[0].id='different-block';
+    assert.equal((await reviewPlanOperation(w,edit(w,{construction:t}))).reason,'UNAUTHORIZED_PLAN_TOPOLOGY_CHANGE');
+});

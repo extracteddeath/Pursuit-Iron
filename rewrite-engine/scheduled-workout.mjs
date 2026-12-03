@@ -1,3 +1,4 @@
+import {reviewTopBackoff} from './strength-scheme.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
@@ -66,7 +67,8 @@ export function startScheduledWorkout(workspace,request){
         const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
             equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
         const progressionContext=loadContext(week,e);
-        const reviewed=reviewProgression({identity,prescription:{...progressionContext},
+        const reviewed=p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
+            inventory:b.inventory,basis:b.strengthBasis,history:workspace.coachingReceipts??[],asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
             restoration:b.restoration,history:workspace.coachingReceipts??[]});
@@ -84,7 +86,7 @@ export function startScheduledWorkout(workspace,request){
         if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
         timingExercises.push({...e,setupSeconds});
         exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
-            progressionContext,targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
+            ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null});
     }

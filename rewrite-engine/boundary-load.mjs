@@ -1,0 +1,87 @@
+import {resolveLoadInventory,loadHundredths,loadAtOrBelow} from './load-inventory.mjs';
+import {validProgressionContext} from './phase-load-continuity.mjs';
+import {validStrengthScheme} from './strength-scheme.mjs';
+import {nonComparable} from './load-transition.mjs';
+
+const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+const key=s=>typeof s==='string'&&s.length>0;
+const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
+const same=(a,b)=>fields.every(k=>key(a?.[k])&&a[k]===b?.[k]);
+const fail=(reason,detail=null)=>({status:'boundary_load_unresolved',reason,detail});
+const phase=r=>r?.strengthScheme?.phase??r?.progressionContext?.phase;
+function complete(r){
+    const context=r?.strengthScheme??r?.progressionContext;
+    if(!r||r.verified!==true||r.completed!==true||!key(r.receiptId)||r.shortened||
+        !(r.strengthScheme?validStrengthScheme(context):validProgressionContext(context))||
+        r.plannedWorkingSets!==context.sets||!Array.isArray(r.sets)||r.sets.length!==context.sets||
+        new Set(r.sets.map(s=>s.position)).size!==context.sets)return false;
+    return r.sets.every(s=>int(s.position,1,context.sets)&&s.status==='performed'&&!nonComparable(s)&&
+        loadHundredths(s.load)!==null&&int(s.reps,1,30)&&int(s.rir,0,10)&&s.reps+s.rir<=30&&
+        (!r.strengthScheme||s.strengthSetKind===context.rows[s.position-1].kind));
+}
+const capacity=s=>loadHundredths(s.load)*(30+s.reps+s.rir);
+
+// A changed prescription starts with conservative, equipment-realizable
+// loading, not an earned increment. New positions use the weakest prior
+// working set. Recovery is a temporary lighter exposure, never a basis
+// for productive progression. No extrapolation across equipment identity.
+export function reviewBoundaryLoads({identity,context,scheme,inventory,history,asOf,restoration,loadingMode='external_load'}={}){
+    if(!(scheme?validStrengthScheme(scheme):validProgressionContext(context))||
+        !Array.isArray(history)||history.length>10000||!int(asOf,1,Number.MAX_SAFE_INTEGER)||
+        !['external_load','bodyweight'].includes(loadingMode))return fail('INVALID_BOUNDARY_REQUEST');
+    const stock=resolveLoadInventory(inventory);
+    if(stock.status!=='inventory_ready')return fail(stock.reason);
+    const matches=history.filter(r=>same(r?.identity,identity)&&r.unit===stock.unit);
+    if(matches.some(r=>!int(r.completedAt,1,asOf)))return fail('INVALID_BOUNDARY_HISTORY_TIME');
+    matches.sort((a,b)=>b.completedAt-a.completedAt);
+    const latest=matches[0],destination=scheme?.phase??context.phase;
+    if(!latest||!complete(latest)||matches.some((r,i)=>i&&r.completedAt===matches[i-1].completedAt))
+        return fail('COMPLETE_BOUNDARY_EXPOSURE_REQUIRED');
+    let source=latest,reason='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD';
+    if(destination==='recovery'){
+        if(scheme||context.rir<4)return fail('RECOVERY_PRESCRIPTION_NOT_SUPPORTED');
+        reason='RECOVERY_TEMPORARY_LOAD';
+    }else if(phase(latest)==='recovery'){
+        source=matches.find(r=>phase(r)!=='recovery');
+        if(!complete(source)||restoration?.approved!==true||restoration.recoveryReceiptId!==latest.receiptId||
+            restoration.productiveReceiptId!==source.receiptId||latest.sets.some(s=>
+                s.reps<latest.progressionContext.reps[0]||s.rir<latest.progressionContext.rir))
+            return fail('REVIEWED_PRODUCTIVE_RESTORATION_REQUIRED');
+        reason='RESTORE_PRODUCTIVE_BOUNDARY_LOAD';
+    }else{
+        const prior=latest.strengthScheme??latest.progressionContext;
+        if(JSON.stringify(prior)===JSON.stringify(scheme??context))
+            return fail('UNCHANGED_PRESCRIPTION_USE_PROGRESSION');
+    }
+    const observed=[...source.sets].sort((a,b)=>a.position-b.position);
+    const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
+    const rows=scheme?scheme.rows:Array.from({length:context.sets},(_,i)=>({position:i+1,reps:context.reps,rir:context.rir}));
+    const caps=rows.map((r,i)=>{
+        const previous=observed[i]??weakest;
+        const base=loadHundredths(previous.load);
+        const ceiling=Math.floor(capacity(previous)/(30+r.reps[0]+r.rir));
+        // In a larger session use the weakest verified capacity even for
+        // existing positions. Recovery is deliberately <=80% of actual.
+        return Math.min(base,ceiling,rows.length>observed.length?Math.floor(capacity(weakest)/(30+r.reps[0]+r.rir)):base,
+            destination==='recovery'?Math.floor(base*800/1000):base);
+    });
+    let selected;
+    if(scheme){
+        const top=loadAtOrBelow(stock.loads,Math.min(caps[0],...caps.slice(1).map(n=>Math.floor(n*1000/900))));
+        selected=rows.map((r,i)=>i===0?top:top===null?null:loadAtOrBelow(stock.loads,Math.floor(top*r.loadPermille/1000)));
+        if(selected.slice(1).some(n=>n>=top))return fail('BOUNDARY_BACKOFF_UNAVAILABLE');
+    }else if(context.method==='dynamic'){
+        selected=caps.map(n=>loadAtOrBelow(stock.loads,n));
+    }else{
+        selected=rows.map(()=>loadAtOrBelow(stock.loads,Math.min(...caps)));
+    }
+    if(selected.some((n,i)=>n===null||n>caps[i]||
+        (loadingMode==='bodyweight'?n!==0:n<=0)||
+        n*100<loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)))
+        return fail('BOUNDARY_LOAD_REQUIRES_CALIBRATION',{caps});
+    return {status:'progression_review',reason,referenceId:source.receiptId,mayAutoApply:false,
+        evidence:{policyVersion:'boundary-load-v1',sourcePhase:phase(source),destination,
+            ...(source!==latest?{recoveryReceiptId:latest.receiptId}:{})},
+        targets:rows.map((r,i)=>({position:i+1,load:selected[i]/100,unit:stock.unit,reps:r.reps[0],rir:r.rir,
+            ...(scheme?{repRange:[...r.reps],strengthSetKind:r.kind}:{})}))};
+}

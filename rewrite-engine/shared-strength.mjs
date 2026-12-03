@@ -97,7 +97,10 @@ export function constrainSharedStrength(review,evidence,stock,baseline,scheme){
     const targets=review.targets.map((t,i)=>({...t,load:(scheme&&i>0?
         loadAtOrBelow(stock.loads,Math.min(loadHundredths(t.load),Math.floor(selected*900/1000))):
         Math.min(loadHundredths(t.load),selected))/100}));
-    if(targets.some((t,i)=>t.load<=0||t.load>review.targets[i].load)||
+    if(targets.some((t,i)=>{const prior=baseline.sets.find(r=>r.position===i+1&&r.status==='performed');
+        return t.load<=0||t.load>review.targets[i].load||!prior||
+            t.load<Math.min(prior.load,review.targets[i].load);
+    })||
         (scheme&&targets.slice(1).some(t=>t.load>=targets[0].load)))return review;
     return {...review,reason:'SHARED_STRENGTH_LIMITED_INCREASE',targets,
         evidence:{...review.evidence,sharedStrength:{...evidence,limited:true,originalLoads:review.targets.map(t=>t.load)}}};

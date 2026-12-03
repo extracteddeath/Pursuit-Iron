@@ -1,3 +1,4 @@
+import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
 import {validatePlanHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
@@ -52,6 +53,15 @@ export function startScheduledWorkout(workspace,request){
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
+    let shortReview=null;
+    if(request.shortSession!==undefined){
+        const q=request.shortSession;
+        shortReview=reviewShortSession({session,protectedSlotIds:week.protectedSlotIds,
+            catalog:q.catalog,focus:plan.preferences.focus??[],maximumMinutes:q.maximumMinutes,
+            overheadSeconds:week.audit?.days?.find(d=>d.dayId===session.dayId)?.overheadSeconds??420});
+        if(shortReview.status!=='short_session_review'||q.accepted!==true||
+            JSON.stringify(q.review)!==JSON.stringify(shortReview))return fail('EXACT_SHORT_SESSION_REVIEW_REQUIRED',shortReview);
+    }
     const exercises=[],reviews=[];
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
@@ -81,7 +91,8 @@ export function startScheduledWorkout(workspace,request){
     const issued=issueWorkout({workoutId:request.workoutId,planRevision:String(plan.revision),
         planId:plan.id,weekId:week.id,dayId:session.dayId,issuedAt:request.issuedAt,
         exercises,executionGroups:structuredClone(session.executionGroups??[]),
-        allowSupersets:plan.preferences.allowSupersets===true});
+        allowSupersets:plan.preferences.allowSupersets===true,
+        ...(shortReview?{shortSession:shortReview}:{})});
     if(issued.status!=='session_ready')return fail('ISSUANCE_UNRESOLVED',issued.reason);
     const entry=plan.calendar.entries.find(e=>e.id===today.next.id);
     entry.status='issued';entry.workoutId=request.workoutId;entry.startedOn=request.today;

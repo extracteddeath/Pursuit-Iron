@@ -33,7 +33,7 @@ function inspectWeek(plan,week,receipts){
             !Array.isArray(r.sets)||r.sets.length!==ex.sets)return null;
         seen.add(id);planned+=ex.sets;
         if(r.timeLimitedSession===true||r.shortened===true)timeLimited=true;
-        if(r.temporarySession===true||r.temporaryLoad!==undefined)temporarySession=true;
+        if(r.temporarySession===true||r.temporaryLoad!==undefined||r.percentageProtocol!==undefined)temporarySession=true;
         const positions=new Set();let slotMisses=0;
         for(const s of r.sets){
             if(!int(s?.position,1,ex.sets)||positions.has(s.position)||

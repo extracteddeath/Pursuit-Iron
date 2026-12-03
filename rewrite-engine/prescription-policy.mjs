@@ -51,7 +51,7 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1){
  * exact timing and prescription inputs. Does not authorize issuance.
  * A legacy numeric fixture without prescription metadata remains a
  * numeric-only review; mixed metadata cannot be represented as complete. */
-export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog){
+export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blockId){
     const visits=new Map(policy.visits.map(v=>[v.id,v]));
     const definitions=new Map(catalog.map(e=>[e.id,e]));
     const selected=rows.map(r=>({row:r,visit:visits.get(r.optionId)}));
@@ -79,7 +79,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog){
         }
         if(visit.strengthStyle==='top_backoff'){
             const scheme=compileTopBackoff({phase,role:visit.role,sets:row.sets,rir:prescription.rir,
-                experience:visit.strengthExperience});
+                experience:visit.strengthExperience,week,weeks,blockId});
             if(scheme){
                 if(scheme.rows.some(r=>r.reps[0]<definitions.get(visit.exerciseId).practicalReps[0]||
                     r.reps[1]>definitions.get(visit.exerciseId).practicalReps[1]))

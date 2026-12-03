@@ -9,6 +9,8 @@ import {markUserPrescriptionOverride,getNextShellCell} from '../modules/next-eng
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {issueWorkout} from './session-runtime.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
+import {compileTechnique} from './technique-policy.mjs';
+import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
 import {workingSetRirRange} from '../modules/next-engine/realizer-prescriptions.js';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
@@ -491,4 +493,42 @@ test('saved engine-owned progressive effort profile preserves original ownership
     assert.equal(issued.status,'training_ready',JSON.stringify(issued));
     assert.deepEqual(issued.workspace.activeWorkout.rows.filter(x=>x.identity.slotId===e.slotId).map(x=>x.issuedTarget.rir),targets.map(t=>t.rir));
     console.log('LEGACY_EFFORT_PROFILE',JSON.stringify({sets:exercise.sets,ranges:profile.ranges,issuedRir:targets.map(t=>t.rir)}));
+});
+
+test('reviewed legacy drop-set conversion retains all straight sets and explicitly accounts for changed extension protocol',async()=>{
+    const {current}=await ordinaryFixture(),p=current.program,original=await captureLegacyProgram(current);
+    let chosen=null;
+    for(const s of original.packet.weeks[1].sessions){
+        const e=s.exercises.find(x=>x.sets>=2&&!x.protected&&compileTechnique(EXERCISE_MAP.get(x.exerciseId),
+            x.resolvedCell.role,'hypertrophy_accumulation','intermediate','drop_set').status==='technique_compiled');
+        if(e){chosen={s,e};break;}
+    }
+    assert.ok(chosen);
+    const {s,e}=chosen,cell=p.nextWeekPrescriptions[e.slotId][2];
+    cell.rir=[2,2];cell.tech='Drop set';
+    const capture=await captureLegacyProgram(current);
+    assert.equal(capture.status,'legacy_capture_ready');
+    const intent={currentWeekIndex:1,newPlanId:'technique-migrated',targetPolicyVersion:'rewrite-v1',
+        preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper'};
+    assert.equal((await deriveLegacyMigrationContract(capture,current,intent)).reason,'LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED');
+    const d=await deriveLegacyMigrationContract(capture,current,{...intent,techniqueMigrationMode:'reviewed_replacement'});
+    assert.equal(d.status,'legacy_contract_ready',JSON.stringify(d.detail));
+    const r=await reviewLegacyMigrationCandidate(capture,current,d.contract);
+    assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
+    const week=r.proposal.plan.weeks[0],row=week.sessions.find(x=>x.dayId===s.dayId).exercises.find(x=>x.slotId===e.slotId);
+    assert.equal(row.sets,e.sets);
+    assert.equal(week.audit.workingSets,original.packet.weeks[1].workingSets);
+    assert.ok(week.protectedSlotIds.includes(e.slotId));
+    const diff=r.proposal.representationChanges.find(c=>c.field==='advancedTechnique'&&c.slotId===e.slotId);
+    assert.equal(diff.before.type,'drop_set');
+    assert.deepEqual(diff.before.drops.map(x=>x.restSeconds),[15,15]);
+    assert.deepEqual(diff.after.stages.map(x=>x.restBeforeSeconds),[10,10]);
+    assert.equal(diff.legacySeconds,60);assert.equal(diff.rewriteSeconds,90);
+    assert.equal(diff.after.additionalWorkingSets,0);
+    const clock=d.clock.find(x=>x.dayId===s.dayId);
+    assert.equal(clock.techniqueClockDifferenceSeconds,30);
+    assert.equal(week.audit.days.find(x=>x.dayId===s.dayId).seconds,clock.seconds);
+    assert.equal(reviewLegacyTechnique({technique:'Drop set',sourceTechnique:diff.before,protected:true,sets:3},
+        {mode:'reviewed_replacement'}).status,'legacy_technique_unresolved');
+    console.log('LEGACY_TECHNIQUE_REPLACEMENT',JSON.stringify({sets:week.audit.workingSets,type:diff.after.type,clock}));
 });

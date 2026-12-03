@@ -6,6 +6,7 @@ import {validatePlanHistory} from './continuous-history.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {reviewLegacyEffortRow} from './legacy-effort-profile.mjs';
+import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
 import {createExerciseMap} from '../modules/next-engine/exercise-db.js';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -28,6 +29,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             !['lower','upper','exact_only'].includes(request.engineRirResolution)||
             (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
             (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
+            (request.techniqueMigrationMode!==undefined&&request.techniqueMigrationMode!=='reviewed_replacement')||
             !Array.isArray(request.catalog)||!Array.isArray(request.equipment)||
             !Array.isArray(request.excludedExerciseIds)||typeof request.allowBodyweight!=='boolean'||
             !Array.isArray(request.weekContracts))return fail('REVIEWED_MIGRATION_CONTRACT_REQUIRED');
@@ -72,7 +74,11 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     const effort=reviewLegacyEffortRow(row,request.effortProfileMode);
                     if(effort.status!=='legacy_effort_ready'||(effort.profile&&w.phase==='recovery'))
                         return fail('LEGACY_EFFORT_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,slot:row.slotId,effort});
-                    if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[])].includes(b)))
+                    const technique=reviewLegacyTechnique(row,{mode:request.techniqueMigrationMode,exercise:ex,
+                        phase:w.phase,experience:program.nextEngine.request.athlete?.experience,
+                        rir:request.engineRirResolution==='upper'?row.rirRange[1]:row.rirRange[0]});
+                    if(technique.status!=='legacy_technique_ready')return fail('LEGACY_TECHNIQUE_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,slot:row.slotId,technique});
+                    if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[])].includes(b)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId,blockers:row.blockers});
                     const [lo,hi]=row.rirRange;
                     const manualRange=lo!==hi&&row.ownership.rir==='user';
@@ -101,14 +107,23 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         progressionMethod:row.progressionStyle,loadingMode,ownership:structuredClone(row.ownership),
                         legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1',
                         ...(manualRange?{manualRirRange:[lo,hi]}:{}),
-                        ...(effort.profile?{legacyEffortProfile:effort.profile}: {})};
-                    if(row.protected||effort.profile)protectedSlotIds.push(row.slotId);
+                        ...(effort.profile?{legacyEffortProfile:effort.profile}: {}),
+                        ...(technique.protocol?{advancedTechnique:technique.protocol}: {})};
+                    if(row.protected||effort.profile||technique.protocol)protectedSlotIds.push(row.slotId);
+                    if(technique.protocol){
+                        if(loadingMode!=='external_load')return fail('LEGACY_TECHNIQUE_LOADING_UNSUPPORTED',row.slotId);
+                        changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'advancedTechnique',
+                            before:technique.original,originalCue:technique.originalCue,after:technique.protocol,
+                            legacySeconds:technique.legacySeconds,rewriteSeconds:technique.rewriteSeconds});
+                    }
                     const e={slotId:row.slotId,exerciseId:row.exerciseId,sets:row.sets,prescription,
                         activeSeconds:t.activeSeconds,setupSeconds:t.setupSeconds};
                     exercises.push(e);
                     visits.push({id:e.slotId,exerciseId:e.exerciseId,dayId:s.dayId,
                         role:row.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
-                        activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:prescription.restSeconds});
+                        activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:prescription.restSeconds,
+                        ...(technique.protocol?{techniqueType:technique.protocol.type,techniquePhase:w.phase,
+                            techniqueExperience:program.nextEngine.request.athlete.experience}:{})});
                 }
                 sessions.push({dayId:s.dayId,intent:s.intent,exercises,...(paired.pairs.length?{executionGroups:paired.executionGroups}:{})});
             }

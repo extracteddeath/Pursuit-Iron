@@ -42,7 +42,7 @@ export function normalizeLegacyPrescription(row,program){
     const result={slotId:row.slotId,exerciseId:row.exerciseId,legacyExerciseId:row.legacyExerciseId,
         sets:row.sets,reps,rirRange:rir,restSeconds:rest,role:c.role,
         progressionStyle:c.progressionStyle,effortProfile:c.effortProfile??null,
-        technique:structuredClone(c.tech??null),supersetGroup:p.supersetGroup??null,
+        technique:structuredClone(c.tech??null),sourceTechnique:structuredClone(p.advancedTechnique??null),supersetGroup:p.supersetGroup??null,
         displayLoadingMode:displayed,ownership:structuredClone(c.ownership??{}),
         protected:row.protected===true,blockers,
         sourceFingerprintRequired:true};

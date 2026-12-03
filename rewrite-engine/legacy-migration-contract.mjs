@@ -5,6 +5,7 @@ import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {reviewLegacyEffortRow} from './legacy-effort-profile.mjs';
+import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_contract_unresolved',reason,detail,contract:null});
 const key=s=>typeof s==='string'&&s.length>0;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -24,6 +25,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             !['lower','upper','exact_only'].includes(request.engineRirResolution)||
             (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
             (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
+            (request.techniqueMigrationMode!==undefined&&request.techniqueMigrationMode!=='reviewed_replacement')||
             !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
             typeof request.preferences.includeWarmups!=='boolean')
             return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
@@ -74,7 +76,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     authorized:request.preferences.allowSupersets===true&&r.restrictions.allowSupersets===true&&!program.config.noSupersets});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
-                let seconds=420;
+                let seconds=420,techniqueLegacy=0,techniqueRewrite=0;
                 for(const e of s.rows){
                     // The old resolver's explicit inventory override wins
                     // over the display mapping, then its canonical setup.
@@ -87,20 +89,25 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     const effort=reviewLegacyEffortRow(e,request.effortProfileMode);
                     if(effort.status!=='legacy_effort_ready')
                         return fail('LEGACY_EFFORT_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,effort});
-                    if(e.blockers.some(x=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[])].includes(x)))
+                    const technique=reviewLegacyTechnique(e,{mode:request.techniqueMigrationMode,exercise:defs.get(e.exerciseId),
+                        phase:w.phase,experience:r.athlete?.experience,rir:request.engineRirResolution==='upper'?e.rirRange[1]:e.rirRange[0]});
+                    if(technique.status!=='legacy_technique_ready')return fail('LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,technique});
+                    if(technique.protocol){techniqueLegacy+=technique.legacySeconds;techniqueRewrite+=technique.rewriteSeconds;}
+                    if(e.blockers.some(x=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[])].includes(x)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:e.slotId,blockers:e.blockers});
                     const setupSeconds=setup(e.role),activeSeconds=35;
                     rows.push({slotId:e.slotId,activeSeconds,setupSeconds,loadingConvention});
                     seconds+=setupSeconds+e.sets*activeSeconds+(e.sets-1)*e.restSeconds;
                 }
-                const legacySeconds=seconds-paired.legacySavings;
+                const legacySeconds=seconds-paired.legacySavings+techniqueLegacy;
                 if(Math.round(legacySeconds/60)!==s.estimatedMinutes)
                     return fail('LEGACY_CLOCK_REPLAY_MISMATCH',{week:w.absoluteWeek,day:s.dayId,seconds:legacySeconds,legacyMinutes:s.estimatedMinutes});
-                seconds-=paired.rewriteSavings;
+                seconds+=techniqueRewrite-paired.rewriteSavings;
                 if(seconds>maximumSeconds)
                     return fail('LEGACY_EXACT_CLOCK_EXCEEDS_CAP',{week:w.absoluteWeek,day:s.dayId,seconds,maximumSeconds});
                 clock.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,seconds,legacyMinutes:s.estimatedMinutes,maximumSeconds,
-                    ...(paired.pairs.length?{legacySeconds,pairClockDifferenceSeconds:seconds-legacySeconds}:{})});
+                    ...(paired.pairs.length?{legacySeconds,pairClockDifferenceSeconds:paired.legacySavings-paired.rewriteSavings}:{}),
+                    ...(techniqueLegacy?{legacySeconds,techniqueClockDifferenceSeconds:techniqueRewrite-techniqueLegacy}:{})});
             }
             weekContracts.push({absoluteWeek:w.absoluteWeek,days,rows,...(pairs.length?{pairs}:{})});
         }
@@ -110,6 +117,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             preferences:structuredClone(request.preferences),engineRirResolution:request.engineRirResolution,
             ...(request.manualRirMode!==undefined?{manualRirMode:request.manualRirMode}:{}),
             ...(request.effortProfileMode!==undefined?{effortProfileMode:request.effortProfileMode}:{}),
+            ...(request.techniqueMigrationMode!==undefined?{techniqueMigrationMode:request.techniqueMigrationMode}:{}),
             ...(request.pairTransitionSeconds!==undefined?{pairTransitionSeconds:request.pairTransitionSeconds}:{}),
             catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};
         const evidence={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,normalizationFingerprint:n.reviewFingerprint,

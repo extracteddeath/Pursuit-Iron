@@ -34,6 +34,16 @@ export async function captureLegacyProgram({program,legacyExercises,history=[],i
                 locks.push({kind,weekIndex:record.weekIndex,dayId:record.dayId});
             }
         }
+        // Scheduled skips are immutable scheduling decisions, not
+        // performed training or load evidence. Preserve their week scope.
+        if(program.skips!==undefined&&!Array.isArray(program.skips))
+            return fail('UNMAPPED_LEGACY_SCHEDULE_SKIP');
+        for(const s of program.skips??[]){
+            if(s?.programId!==program.id||!int(s.week,1,totalWeeks)||!key(s.dayId)||
+                !program.days.some(d=>d.id===s.dayId)||!Number.isFinite(s.at))
+                return fail('UNMAPPED_LEGACY_SCHEDULE_SKIP');
+            locks.push({kind:'scheduled_skip',weekIndex:s.week,dayId:s.dayId});
+        }
         for(let index=1;index<=totalWeeks;index++){
             const view=captureShellVolumeSnapshot(program,index,legacyExercises);
             if(!view||view.missing||view.sessions.length!==program.days.length)

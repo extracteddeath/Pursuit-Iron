@@ -111,7 +111,7 @@ export function automaticVisits(input,phase){
     if(byId.size!==catalog.length||byDay.size!==days.length)return fail('DUPLICATE_IDENTITY');
     const excluded=new Set(input.excludedExerciseIds);
     // A once-weekly PPL split has only one leg and one push day.
-    // Core isolation can also follow pulling work; shoulder flexion
+    // Core and lateral-delt isolation can also follow pulling work; shoulder flexion
     // isolation is not another vertical press. Preserve the same
     // muscle bounds, visit caps, exercise exclusions and set ceilings.
     const compactPpl=input.split==='ppl'&&days.length===3;
@@ -121,7 +121,8 @@ export function automaticVisits(input,phase){
     const exact=new Map(),anchorGroups=new Set();
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&(matching(ex,day.intent,input.allowTricepsOnLower)||
-            (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&ex.muscles.core?.credit===1));
+            (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
+                (ex.muscles.core?.credit===1||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1))));
     const overrides=input.progressionOverrides??{};
     if(!overrides||typeof overrides!=='object'||Array.isArray(overrides)||
         Object.entries(overrides).some(([slot,method])=>!id(slot)||

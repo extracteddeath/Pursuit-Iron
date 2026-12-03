@@ -102,7 +102,64 @@ try{
             const references=plan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.legacyPercentageReference)));
             check(totalSets===sourceSets,'staged working volume mismatch');
             check(!percentage||(plan.legacyPercentageMigration?.activationBlocked===true&&references.length===bindings.length&&references.length>0),'missing inactive percentage references');
-            return {percentage,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
+            let recovery=null;
+            if(percentage){
+                const {openLegacyShadowCheckpointStore,LEGACY_SHADOW_CHECKPOINT_KEY}=await import('/rewrite-engine/legacy-shadow-checkpoint-store.mjs');
+                const {initializeCalendar,calendarToday}=await import('/rewrite-engine/training-calendar.mjs');
+                const {reviewPercentageShadowStart,acceptPercentageShadowStart}=await import('/rewrite-engine/legacy-percentage-shadow.mjs');
+                const {applyScheduledWorkoutEvent}=await import('/rewrite-engine/scheduled-workout.mjs');
+                const candidate={status:'legacy_candidate_review',proposal:stage.candidate,approvalFingerprint:stage.candidateFingerprint};
+                const shadowPlan=structuredClone(plan);shadowPlan.calendar=initializeCalendar(shadowPlan).calendar;
+                let state={revision:0,legacyPercentageShadow:true,plans:[shadowPlan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+                const today='2026-12-01',next=calendarToday(shadowPlan,today).next;
+                const session=shadowPlan.weeks[0].sessions.find(s=>s.dayId===next.dayId);
+                const start={expectedWorkspaceRevision:0,expectedPlanRevision:shadowPlan.revision,planId:plan.id,
+                    sessionId:next.id,workoutId:'mobile-shadow',today,issuedAt:Date.parse(today+'T15:00:00Z'),
+                    equipment:session.exercises.map(e=>{
+                        const pct=e.prescription.legacyPercentageReference?.reference;
+                        return pct?{slotId:e.slotId,gymId:pct.equipment.gymId,equipmentInstanceId:pct.equipment.machineInstanceId,
+                            attachmentId:pct.equipment.attachmentId,inventory:pct.inventory,
+                            rirByPosition:pct.targets.map(t=>t.amrap?2:t.rirRange[1])}:
+                            {slotId:e.slotId,gymId:'browser-gym',equipmentInstanceId:'browser-'+e.exerciseId,attachmentId:'none',
+                                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:40};
+                    })};
+                const reviewed=await reviewPercentageShadowStart(capture,source.input,derived.contract,candidate,state,start);
+                check(reviewed.status==='legacy_percentage_shadow_review',JSON.stringify(reviewed));
+                const started=await acceptPercentageShadowStart(capture,source.input,derived.contract,candidate,state,start,reviewed,
+                    {accepted:true,fingerprint:reviewed.approvalFingerprint});
+                check(started.status==='training_ready',JSON.stringify(started));state=started.workspace;
+                const commands=[{kind:'start',request:start,approvalFingerprint:reviewed.approvalFingerprint}];
+                const checkpoint=async()=>({schemaVersion:1,candidateFingerprint:candidate.approvalFingerprint,
+                    commands:structuredClone(commands),workspaceFingerprint:await fingerprint(state)});
+                const opts={...args,contract:derived.contract,candidate};
+                const c=await openLegacyShadowCheckpointStore(opts),d=await openLegacyShadowCheckpointStore(opts);
+                const first=await checkpoint();
+                const saves=await Promise.all([c.save(null,first),d.save(null,first)]);
+                check(saves.filter(Boolean).length===1,'shadow checkpoint race');
+                const prior=await c.read(),live=state.activeWorkout,row=live.rows[0];
+                const event={id:'mobile-shadow-set',workoutId:live.workoutId,expectedRevision:live.revision,
+                    type:'complete',at:live.lastEventAt+35000,rowId:row.id,actual:{load:row.issuedTarget.load,
+                        reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:row.issuedTarget.unit}};
+                const eventRequest={expectedWorkspaceRevision:state.revision,today,event};
+                const applied=applyScheduledWorkoutEvent(state,eventRequest);
+                check(applied.status==='training_ready',JSON.stringify(applied));state=applied.workspace;
+                commands.push({kind:'event',request:eventRequest});
+                const final=await checkpoint();
+                check(await c.save(prior.integrityFingerprint,final),'shadow append failed');
+                check(!(await d.save(prior.integrityFingerprint,final)),'stale checkpoint accepted');
+                const after=await c.read(),saved=localStorage.getItem(LEGACY_SHADOW_CHECKPOINT_KEY);
+                check(await fingerprint(after.workspace)===final.workspaceFingerprint,'shadow workspace changed');
+                let prefixRejected=false;
+                try{await c.save(after.integrityFingerprint,first);}catch(e){prefixRejected=e.code==='SHADOW_CHECKPOINT_PREFIX_CHANGED';}
+                check(prefixRejected,'shadow checkpoint rollback accepted');
+                localStorage.setItem('wpb:v1',JSON.stringify({...JSON.parse(raw),savedAt:1002}));
+                let sourceRejected=false;
+                try{await c.read();}catch(e){sourceRejected=e.code==='LEGACY_APP_SOURCE_STALE';}
+                localStorage.setItem('wpb:v1',raw);
+                check(sourceRejected&&localStorage.getItem(LEGACY_SHADOW_CHECKPOINT_KEY)===saved,'shadow stale source changed checkpoint');
+                recovery={contract:derived.contract,workspaceFingerprint:final.workspaceFingerprint,bytes:saved.length,commands:commands.length};
+            }
+            return {percentage,recovery,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
                 workingSets:plan.weeks[0].audit.workingSets,totalSets,sourceSets,percentageReferences:references.length,race:race.map(x=>x.status)};
         }finally{owner.release();}
     },percentage);
@@ -120,13 +177,30 @@ try{
             const store=await openLegacyBrowserStagingStore({storage:localStorage,locks:navigator.locks,ownership:owner,sourceReview});
             const w=await store.read(),stage=w.legacyMigrationStaging[0];
             if(w.revision!==1||await fingerprint(stage)!==initial.stageFingerprint)throw Error('cold reload mismatch');
+            let recoveredShadow=false;
+            if(initial.recovery){
+                const {openLegacyShadowCheckpointStore,LEGACY_SHADOW_CHECKPOINT_KEY}=await import('/rewrite-engine/legacy-shadow-checkpoint-store.mjs');
+                const candidate={status:'legacy_candidate_review',proposal:stage.candidate,approvalFingerprint:stage.candidateFingerprint};
+                const shadow=await openLegacyShadowCheckpointStore({storage:localStorage,locks:navigator.locks,ownership:owner,
+                    sourceReview,contract:initial.recovery.contract,candidate});
+                const loaded=await shadow.read(),saved=localStorage.getItem(LEGACY_SHADOW_CHECKPOINT_KEY);
+                if(await fingerprint(loaded.workspace)!==initial.recovery.workspaceFingerprint||
+                    loaded.checkpoint.commands.length!==initial.recovery.commands||!loaded.workspace.activeWorkout)
+                    throw Error('cold shadow checkpoint mismatch');
+                const corrupted=JSON.parse(saved);corrupted.state.checkpoint.commands.pop();
+                localStorage.setItem(LEGACY_SHADOW_CHECKPOINT_KEY,JSON.stringify(corrupted));
+                let rejected=false;try{await shadow.read();}catch(e){rejected=e.code==='SHADOW_CHECKPOINT_INTEGRITY_CONFLICT';}
+                localStorage.setItem(LEGACY_SHADOW_CHECKPOINT_KEY,saved);
+                if(!rejected)throw Error('corrupted shadow checkpoint accepted');
+                recoveredShadow=true;
+            }
             const discard=await discardLegacyStage(store,{accepted:true,stageId:stage.id,operationId:'mobile-discard',
                 expectedWorkspaceRevision:w.revision,stageFingerprint:initial.stageFingerprint});
             if(discard.status!=='legacy_stage_discarded')throw Error(JSON.stringify(discard));
             const after=await store.read();
             if(localStorage.getItem('wpb:v1')!==initial.raw||after.plans.length||after.legacyMigrationStaging.length)throw Error('discard changed original');
             return {revision:after.revision,journal:after.legacyMigrationJournal.length,stageCount:after.legacyMigrationStaging.length,
-                originalUnchanged:true,stageBytes:localStorage.getItem(LEGACY_STAGE_KEY).length};
+                originalUnchanged:true,recoveredShadow,stageBytes:localStorage.getItem(LEGACY_STAGE_KEY).length};
         }finally{owner.release();}
     },initial);
     if(!percentage)assert.equal(initial.workingSets,71);
@@ -135,7 +209,8 @@ try{
     assert.equal(reopened.revision,2);
     assert.equal(reopened.journal,2);
     assert.equal(reopened.originalUnchanged,true);
-    console.log('LEGACY_MOBILE_STAGING',JSON.stringify({...initial,raw:undefined,...reopened}));
+    assert.equal(reopened.recoveredShadow,percentage);
+    console.log('LEGACY_MOBILE_STAGING',JSON.stringify({...initial,raw:undefined,recovery:initial.recovery?{bytes:initial.recovery.bytes,commands:initial.recovery.commands}:null,...reopened}));
     await context.close();
     }
 }finally{

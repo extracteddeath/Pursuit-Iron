@@ -230,3 +230,81 @@ test('automatic recovery derives roster from actual completed work, constructs a
     assert.equal(w.plans[0].weeks.at(-1).status,'completed');
     console.log('AUTOMATIC_RECOVERY_CONSTRUCTION_JOURNEY',JSON.stringify({sets:[8,8,4],first,second,recovery}));
 });
+
+test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle dose and bounded duration',async()=>{
+    const definitions=new Map(EXERCISES.map(e=>[e.id,e]));
+    const rosters=[
+        ['upper',['barbell_bench','chest_supported_row','neutral_pulldown','cable_lateral_raise','db_curl','cable_triceps']],
+        ['lower',['back_squat','leg_press','seated_leg_curl','leg_extension','db_calf_raise','overhead_cable_triceps']],
+        ['push',['incline_db_press','machine_press','cable_fly','db_lateral_raise','cable_triceps','overhead_cable_triceps']],
+        ['pull',['neutral_pulldown','chest_supported_row','rear_delt_fly','db_rear_delt_raise','preacher_curl','cable_curl']],
+        ['legs',['back_squat','hack_squat','seated_leg_curl','hip_thrust','leg_extension','db_calf_raise']]
+    ];
+    const days=rosters.map(([id])=>({id,intent:id,maximumSeconds:7200,overheadSeconds:420,maxVisits:8,maxBarbellVisits:2}));
+    const visits=rosters.flatMap(([dayId,exercises])=>exercises.map(exerciseId=>{
+        const ex=definitions.get(exerciseId);assert.ok(ex,exerciseId);
+        const role=['barbell_bench','back_squat'].includes(exerciseId)?'primary_strength':
+            exerciseId==='incline_db_press'?'secondary_strength':ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
+        return {id:dayId+':'+exerciseId,dayId,exerciseId,role,requiredSets:4,minimumVisitSets:2,maximumSets:4,
+            setupSeconds:role==='primary_strength'?405:role==='secondary_strength'?165:45,activeSeconds:35,
+            restSeconds:role==='primary_strength'?240:role==='secondary_strength'?180:role==='hypertrophy_compound'?150:90};
+    }));
+    const direct=new Map();
+    for(const v of visits)for(const [m,c] of Object.entries(definitions.get(v.exerciseId).muscles))
+        if(c.credit===1)direct.set('direct.'+m,(direct.get('direct.'+m)??0)+4000);
+    const athleteDoseBounds=[...direct].map(([id,dose])=>({id,min:dose,preferred:dose,max:dose,weight:1}));
+    const input={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,
+        equipment:['barbell','rack','bench','dumbbell','cable','machine','leg_press'],
+        allowBodyweight:false,excludedExerciseIds:['barbell_ohp','conventional_deadlift'],athleteDoseBounds,
+        phases:[{id:'productive',phase:'hypertrophy_accumulation',weeks:2,days,visits,
+            doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:120,maximumWorkingSets:120,
+            minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000}]};
+    const prefs={split:'ulppl',volumeApproach:'high_volume',focus:['chest','biceps','triceps']},empty={revision:0,plans:[]};
+    const r=await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'high',preferences:prefs,configuration:continuousPreset('auto_coach').configuration,
+        construction:{kind:'explicit',preferences:prefs,input},calendar:{}});
+    assert.equal(r.status,'operation_review',JSON.stringify(r));let w=(await accept(empty,r)).workspace;
+    const dates=['2026-12-01','2026-12-02','2026-12-04','2026-12-05','2026-12-06',
+        '2026-12-08','2026-12-09','2026-12-11','2026-12-12','2026-12-13',
+        '2026-12-15','2026-12-16','2026-12-18','2026-12-19','2026-12-20'];
+    function train(i,miss){
+        const p=w.plans[0],today=dates[i],next=calendarToday(p,today).next;
+        const session=p.weeks.find(x=>x.id===next.weekId).sessions.find(s=>s.dayId===next.dayId);
+        const start=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:next.id,workoutId:'high-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,
+                attachmentId:'none',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:100}))});
+        assert.equal(start.status,'training_ready',JSON.stringify(start));w=start.workspace;
+        function apply(type,extra={}){
+            const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+                event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,
+                    at:a.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+        }
+        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,unit:'lb',
+            reps:miss&&row.kind==='working'?Math.max(1,row.target.reps-1):row.target.reps,
+            rir:miss&&row.kind==='working'?0:row.target.rir}});
+        apply('finish');
+    }
+    for(let i=0;i<10;i++)train(i,true);
+    const before=structuredClone(w);
+    const request={planId:'high',expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
+        targetPolicyVersion:'rewrite-v1',asOf:Date.parse(dates[10]+'T12:00Z'),
+        recoveryConstraints:{blockId:'recovery',catalog:EXERCISES,equipment:input.equipment,
+            allowBodyweight:false,excludedExerciseIds:input.excludedExerciseIds,days,athleteDoseBounds}};
+    const d=await reviewContinuousRenewal(w,request);assert.equal(d.status,'renewal_review_ready',JSON.stringify(d.detail));
+    const rec=d.review.proposal.plan.weeks.at(-1),prior=w.plans[0].weeks.at(-1);
+    assert.equal(rec.audit.workingSets,60);assert.equal(rec.audit.status,'pass');
+    assert.deepEqual(rec.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId])),
+        prior.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId])));
+    assert.ok(rec.sessions.every(s=>s.exercises.length===6&&s.exercises.every(e=>e.sets===2&&e.prescription.rir===5)));
+    for(const t of rec.audit.ledgers)assert.equal(t.actual,direct.get(t.id)/2);
+    assert.ok(rec.audit.days.every((d,i)=>d.seconds<prior.audit.days[i].seconds&&d.seconds<=7200));
+    const applied=await accept(w,d.review);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    w=applied.workspace;assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    assert.deepEqual(w.plans[0].weeks.slice(0,2),before.plans[0].weeks);
+    for(let i=10;i<15;i++)train(i,false);
+    assert.equal(w.plans[0].weeks.at(-1).status,'completed');assert.equal(w.finishedWorkouts.length,15);
+    console.log('HIGH_VOLUME_RECOVERY_JOURNEY',JSON.stringify({sets:[120,120,60],retained:30,
+        priorSeconds:prior.audit.days.map(d=>d.seconds),recoverySeconds:rec.audit.days.map(d=>d.seconds),receipts:w.coachingReceipts.length}));
+});

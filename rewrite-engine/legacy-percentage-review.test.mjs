@@ -11,6 +11,7 @@ import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining} from './scheduled-workout.mjs';
 import {reviewPercentageShadowStart,acceptPercentageShadowStart} from './legacy-percentage-shadow.mjs';
+import {reviewLegacyPercentageCompletion} from './legacy-percentage-completion.mjs';
 import {initializeCalendar,calendarToday,addCalendarDays} from './training-calendar.mjs';
 import {reviewLegacyPercentageInventory,reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 import {reviewLegacyPercentageIssuance,acceptLegacyPercentageIssuance} from './legacy-percentage-issuance.mjs';
@@ -356,6 +357,23 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
     assert.ok(state.plans[0].calendar.entries.every(e=>e.status==='completed'));
     assert.deepEqual(state.plans[0].weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions));
     assert.equal(calendarToday(state.plans[0],'2026-12-31').next,null);
+    assert.equal(await fingerprint(current),before);
+    const completion=await reviewLegacyPercentageCompletion(capture,current,derived.contract,candidate,state);
+    assert.equal(completion.status,'legacy_percentage_completion_review',JSON.stringify(completion));
+    assert.equal(completion.proposal.workouts,count);
+    assert.equal(completion.proposal.workingSets,r.proposal.totalWorkingSets);
+    assert.equal(completion.proposal.warmupSets,warmupCount);
+    assert.equal(completion.proposal.occurrences.length,r.proposal.occurrences.length);
+    assert.equal(completion.proposal.mayAdvanceBasis,false);
+    assert.equal(completion.proposal.mayAutoApply,false);
+    assert.ok(completion.proposal.blockers.includes('SHADOW_NOT_PRODUCTION_EVIDENCE'));
+    const tampered=structuredClone(state);
+    tampered.coachingReceipts.find(r=>r.legacyPercentage).sets[0].load+=5;
+    assert.equal((await reviewLegacyPercentageCompletion(capture,current,derived.contract,candidate,tampered)).reason,
+        'SHADOW_PERSISTED_RECEIPT_MISMATCH');
+    const incomplete=structuredClone(state);incomplete.finishedWorkouts.pop();
+    assert.equal((await reviewLegacyPercentageCompletion(capture,current,derived.contract,candidate,incomplete)).reason,
+        'COMPLETE_SUFFIX_REPLAY_REQUIRED');
     assert.equal(await fingerprint(current),before);
     console.log('LEGACY_PERCENTAGE_SCHEDULED_SHADOW',JSON.stringify({goal,workouts:count,weekly,ordinary,percentageSets,warmupCount,percentageWarmups,eligiblePercentageSlots,maxSeconds,observed}));
     console.log('LEGACY_PERCENTAGE_CANDIDATE',JSON.stringify({weeks:plan.weeks.length,

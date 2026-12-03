@@ -1,3 +1,4 @@
+import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 import {validateLivePolicy,reviewLiveAdjustment} from './live-adjustment.mjs';
@@ -41,6 +42,10 @@ export function issueWorkout(input){
                 target:structuredClone(t),status:'pending',actual:null,completedAt:null});
         }
         if(position<1||position>20)return refuse('INVALID_WORKING_SET_COUNT');
+        const context=exercise.progressionContext;
+        if(context!==undefined&&(!validProgressionContext(context)||context.sets!==position||
+            exercise.targets.filter(t=>t.kind==='working').some(t=>t.reps<context.reps[0]||
+                t.reps>context.reps[1]||t.rir!==context.rir)))return refuse('INVALID_ISSUED_PROGRESSION_CONTEXT');
     }
     const pairing=compileRuntimeGroups(input,rows);
     if(pairing.status!=='groups_ready')return refuse(pairing.reason);
@@ -177,11 +182,13 @@ export function workoutReceipts(state){
     }
     const receipts=[];
     for(const group of grouped.values()){
+        const context=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.progressionContext;
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
             receiptId:JSON.stringify([state.workoutId,group[0].identity.slotId]),
             workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
             ...(state.issuance.planId?{planId:state.issuance.planId,weekId:state.issuance.weekId,
                 dayId:state.issuance.dayId}:{}),
+            ...(context?{progressionContext:structuredClone(context)}:{}),
             verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
             sets:group.map(r=>r.status==='performed'?{position:r.position,status:'performed',
                 load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir,

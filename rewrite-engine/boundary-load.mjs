@@ -12,7 +12,7 @@ const fail=(reason,detail=null)=>({status:'boundary_load_unresolved',reason,deta
 const phase=r=>r?.strengthScheme?.phase??r?.progressionContext?.phase;
 function complete(r){
     const context=r?.strengthScheme??r?.progressionContext;
-    if(!r||r.verified!==true||r.completed!==true||!key(r.receiptId)||r.shortened||
+    if(!r||r.verified!==true||r.completed!==true||!key(r.receiptId)||r.shortened||r.temporaryLoad!==undefined||
         !(r.strengthScheme?validStrengthScheme(context):validProgressionContext(context))||
         r.plannedWorkingSets!==context.sets||!Array.isArray(r.sets)||r.sets.length!==context.sets||
         new Set(r.sets.map(s=>s.position)).size!==context.sets)return false;

@@ -163,3 +163,23 @@ test('top/backoff style preserves full 18-week high-volume cycle dose, roster an
         phase:w.phase,sets:w.audit.workingSets,focused:Object.fromEntries(focused.map(m=>[m,direct(w,m)])),
         maxSeconds:Math.max(...w.audit.days.map(d=>d.seconds))}))));
 });
+
+test('straight-curve option preserves full high-volume cycle dose and honors explicit progression overrides',()=>{
+    const raw=input(),baseline=planAutomaticCycle(raw),result=planAutomaticCycle({...raw,strengthStyle:'straight_curve',
+        progressionOverrides:{'tue:back_squat':'linear'}});
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    assert.equal(baseline.status,'cycle_constructed_for_review');
+    const getRows=w=>w.sessions.flatMap(s=>s.exercises);
+    const weeks=result.proposal.weeks,bench=w=>getRows(w).find(e=>e.slotId==='mon:barbell_bench').prescription;
+    assert.deepEqual(weeks.slice(10,15).map(w=>bench(w).reps[0]),[5,5,4,4,3]);
+    assert.deepEqual(weeks.slice(15).map(w=>bench(w).reps[0]),[2,1,1]);
+    assert.deepEqual(weeks.slice(15).map(w=>bench(w).rir),[2,2,4]);
+    for(const [i,w] of weeks.entries()){
+        assert.equal(w.audit.status,'pass');
+        assert.deepEqual(getRows(w).map(e=>[e.slotId,e.sets]),getRows(baseline.proposal.weeks[i]).map(e=>[e.slotId,e.sets]));
+        assert.ok(getRows(w).every(e=>e.sets>=2));
+        const squat=getRows(w).find(e=>e.slotId==='tue:back_squat').prescription;
+        assert.equal(squat.progressionMethod,'linear');assert.equal(squat.straightCurve,undefined);
+        assert.ok(getRows(w).filter(e=>e.prescription.straightCurve).every(e=>e.prescription.role==='primary_strength'));
+    }
+});

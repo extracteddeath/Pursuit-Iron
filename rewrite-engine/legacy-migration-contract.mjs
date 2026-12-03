@@ -1,0 +1,102 @@
+import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
+import {reviewLegacyPrescriptions} from './legacy-prescription-review.mjs';
+import {createExerciseMap,EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
+import {resolveLoadingMode} from '../modules/next-engine/loading.js';
+import {fingerprint} from './plan-operations.mjs';
+const fail=(reason,detail=null)=>({status:'legacy_contract_unresolved',reason,detail,contract:null});
+const key=s=>typeof s==='string'&&s.length>0;
+const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+const modes=new Set(['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','bodyweight']);
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const sorted=a=>[...new Set(a)].sort();
+
+// Reproduce the incumbent's ordinary clock exactly from its documented
+// estimator, rather than inventing a faster session during migration.
+// Seven minutes overhead, 35 seconds per working set, 45 setup plus
+// role-dependent preparation allowance, exact between-set rest.
+const setup=role=>45+(role==='primary_strength'?360:
+    ['secondary_strength','hypertrophy_compound'].includes(role)?120:0);
+export async function deriveLegacyMigrationContract(capture,current,request={}){
+    try{
+        if(!key(request.newPlanId)||!key(request.targetPolicyVersion)||
+            !['lower','upper','exact_only'].includes(request.engineRirResolution)||
+            !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
+            typeof request.preferences.includeWarmups!=='boolean')
+            return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
+        const n=await reviewLegacyPrescriptions(capture,current,request);
+        if(n.status!=='legacy_prescription_review_ready')return fail('LEGACY_PRESCRIPTIONS_NOT_READY',n);
+        const p=capture.packet,cycle=capture.status==='legacy_cycle_capture_ready';
+        const programs=cycle?p.source.programs:[p.source.program],used=new Set(n.proposal.weeks.map(w=>w.programId));
+        const requests=programs.filter(p=>used.has(p.id)).map(p=>p.nextEngine?.request);
+        if(requests.some(r=>!r||!Array.isArray(r.equipment?.available)||!r.equipment.available.every(key)||
+            !['allow','exclude'].includes(r.equipment.bodyweight)||!Array.isArray(r.preferences?.avoidedExercises)||
+            !r.preferences.avoidedExercises.every(key)||!Array.isArray(r.schedule?.days)||
+            !int(r.restrictions?.maxBarbellMovementsPerDay,0,12)))
+            return fail('SAVED_LEGACY_CONSTRAINTS_REQUIRED');
+        const allowBodyweight=requests[0].equipment.bodyweight==='allow',
+            excludedExerciseIds=sorted(requests[0].preferences.avoidedExercises);
+        // Different block-local exclusions/bodyweight choices need a
+        // per-block eligibility contract; do not flatten them silently.
+        if(requests.some(r=>(r.equipment.bodyweight==='allow')!==allowBodyweight||
+            !same(sorted(r.preferences.avoidedExercises),excludedExerciseIds)))
+            return fail('LEGACY_BLOCK_ELIGIBILITY_CONFLICT');
+        const equipment=sorted(requests.flatMap(r=>r.equipment.available)),defs=new Map();
+        for(const r of requests){
+            for(const [id,def] of createExerciseMap(r.customExercises)){
+                const prior=defs.get(id);
+                if(prior&&!same(prior,def))return fail('LEGACY_BLOCK_CATALOG_CONFLICT',id);
+                defs.set(id,def);
+            }
+        }
+        const weekContracts=[],clock=[];
+        for(const w of n.proposal.weeks){
+            const program=programs.find(p=>p.id===w.programId),r=program.nextEngine.request;
+            const original=p.weeks[w.absoluteWeek-1],days=[],rows=[];
+            for(const s of w.sessions){
+                const prior=original.sessions.find(x=>x.dayId===s.dayId),
+                    saved=r.schedule.days.find(d=>d.day===prior?.sourceDay);
+                if(!saved||!Number.isFinite(saved.maxMinutes)||!Number.isFinite(prior.maximumMinutes)||
+                    !int(saved.maxMinutes*60,1,14400)||!int(prior.maximumMinutes*60,1,14400)||
+                    !int(s.rows.length,1,30))
+                    return fail('LEGACY_DAY_CONSTRAINT_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId});
+                const maximumSeconds=Math.min(saved.maxMinutes,prior.maximumMinutes)*60,
+                    cap=saved.maxBarbellMovements??r.restrictions.maxBarbellMovementsPerDay,
+                    dayEquipment=saved.equipmentOverride??r.equipment.available;
+                if(!int(cap,0,12)||!Array.isArray(dayEquipment)||!dayEquipment.every(key))
+                    return fail('LEGACY_DAY_CONSTRAINT_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId});
+                days.push({id:s.dayId,intent:s.intent,maximumSeconds,overheadSeconds:420,
+                    maxVisits:s.rows.length,maxBarbellVisits:Math.min(cap,s.rows.length),equipmentOverride:structuredClone(dayEquipment)});
+                let seconds=420;
+                for(const e of s.rows){
+                    // The old resolver's explicit inventory override wins
+                    // over the display mapping, then its canonical setup.
+                    // Custom movements without a saved convention cannot
+                    // borrow a standard exercise's loading mode.
+                    const loadingConvention=e.displayLoadingMode??
+                        (EXERCISE_MAP.has(e.exerciseId)?resolveLoadingMode(e.exerciseId,dayEquipment,r.equipment.loading):null);
+                    if(!modes.has(loadingConvention))
+                        return fail('LEGACY_LOADING_CONVENTION_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId});
+                    if(e.blockers.some(x=>x!=='RIR_RANGE_REVIEW_REQUIRED'))
+                        return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:e.slotId,blockers:e.blockers});
+                    const setupSeconds=setup(e.role),activeSeconds=35;
+                    rows.push({slotId:e.slotId,activeSeconds,setupSeconds,loadingConvention});
+                    seconds+=setupSeconds+e.sets*activeSeconds+(e.sets-1)*e.restSeconds;
+                }
+                if(Math.round(seconds/60)!==s.estimatedMinutes)
+                    return fail('LEGACY_CLOCK_REPLAY_MISMATCH',{week:w.absoluteWeek,day:s.dayId,seconds,legacyMinutes:s.estimatedMinutes});
+                if(seconds>maximumSeconds)
+                    return fail('LEGACY_EXACT_CLOCK_EXCEEDS_CAP',{week:w.absoluteWeek,day:s.dayId,seconds,maximumSeconds});
+                clock.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,seconds,legacyMinutes:s.estimatedMinutes,maximumSeconds});
+            }
+            weekContracts.push({absoluteWeek:w.absoluteWeek,days,rows});
+        }
+        const contract={currentWeekIndex:request.currentWeekIndex,
+            ...(request.scopeAbsoluteWeeks?{scopeAbsoluteWeeks:structuredClone(request.scopeAbsoluteWeeks)}:{}),
+            newPlanId:request.newPlanId,targetPolicyVersion:request.targetPolicyVersion,
+            preferences:structuredClone(request.preferences),engineRirResolution:request.engineRirResolution,
+            catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};
+        const evidence={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,normalizationFingerprint:n.reviewFingerprint,
+            contract,clock};
+        return {status:'legacy_contract_ready',contract,clock,contractFingerprint:await fingerprint(evidence),mayAutoApply:false};
+    }catch(error){return fail('LEGACY_CONTRACT_FAILED',String(error?.message??error));}
+}

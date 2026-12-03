@@ -57,7 +57,7 @@ export async function captureLegacyProgram({program,legacyExercises,history=[],i
                         resolvedCell:structuredClone(cell),projectedPrescription:structuredClone(row)});
                 }
                 sessions.push({dayId:day.id,intent:session.intent,estimatedMinutes:session.estimatedMinutes,
-                    maximumMinutes:session.maxMinutes??null,exercises});
+                    maximumMinutes:session.maxMinutes??null,sourceDay:session.day??null,exercises});
             }
             const weekLocks=locks.filter(x=>x.weekIndex===index);
             weeks.push({weekIndex:index,phase:index>program.config.weeks?'recovery':program.nextEngine.program.phase,

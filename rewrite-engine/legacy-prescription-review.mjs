@@ -35,7 +35,8 @@ export function normalizeLegacyPrescription(row,program){
     if(p.supersetGroup)blockers.push('PAIR_CONTEXT_REVIEW_REQUIRED');
     if(program.config?.percentScheme)blockers.push('PERCENTAGE_CONTEXT_REVIEW_REQUIRED');
     if(!methods.has(c.progressionStyle))blockers.push('PROGRESSION_CONTEXT_REVIEW_REQUIRED');
-    const displayed=program.nextEngine?.displayLoadingModes?.[row.exerciseId]??null;
+    const displayed=program.nextEngine?.request?.equipment?.loading?.exerciseOverrides?.[row.exerciseId]?.mode??
+        program.nextEngine?.displayLoadingModes?.[row.exerciseId]??null;
     // Identity-specific overrides remain in the original source packet;
     // no conversion to external-load units or implied dumbbell total.
     const result={slotId:row.slotId,exerciseId:row.exerciseId,legacyExerciseId:row.legacyExerciseId,

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateNextProgramForShell,EXERCISES} from '../modules/engine-api.js';
-import {EXERCISES as CATALOG} from '../modules/next-engine/exercise-db.js';
 import {config,ids} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram} from './legacy-capture.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
+import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyStage,commitLegacyStage,discardLegacyStage} from './legacy-migration-staging.mjs';
 import {fingerprint} from './plan-operations.mjs';
 
@@ -16,15 +16,11 @@ export async function ordinaryFixture(){
     const current={program,legacyExercises:EXERCISES,history:[]};
     const capture=await captureLegacyProgram(current);
     assert.equal(capture.status,'legacy_capture_ready',JSON.stringify(capture.detail));
-    const request={currentWeekIndex:1,newPlanId:'migrated',targetPolicyVersion:'rewrite-v1',
-        preferences:{includeWarmups:false,split:program.config.split},engineRirResolution:'upper',
-        catalog:CATALOG,equipment:['barbell','rack','bench','dumbbell','cable','machine','smith','inclinebench','leg_press','bands','pullup','dip'],
-        excludedExerciseIds:[],allowBodyweight:false,
-        weekContracts:capture.packet.weeks.slice(1).map(w=>({absoluteWeek:w.weekIndex,
-            days:w.sessions.map(s=>({id:s.dayId,intent:s.intent,maximumSeconds:s.maximumMinutes*60,
-                overheadSeconds:0,maxVisits:30,maxBarbellVisits:30})),
-            rows:w.sessions.flatMap(s=>s.exercises.map(e=>({slotId:e.slotId,activeSeconds:30,setupSeconds:45,
-                loadingConvention:program.nextEngine.displayLoadingModes?.[e.exerciseId]??'machine_stack'})))}))};
+    const derived=await deriveLegacyMigrationContract(capture,current,{currentWeekIndex:1,newPlanId:'migrated',
+        targetPolicyVersion:'rewrite-v1',preferences:{includeWarmups:false,split:program.config.split},engineRirResolution:'upper'});
+    assert.equal(derived.status,'legacy_contract_ready',JSON.stringify(derived.detail));
+    const request=derived.contract;
+    for(const d of derived.clock)assert.equal(Math.round(d.seconds/60),d.legacyMinutes);
     return {current,capture,request};
 }
 
@@ -34,6 +30,12 @@ test('exact legacy future baseline is reconstructed and independently audited wi
     assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
     const w=r.proposal.plan.weeks[0],old=capture.packet.weeks[1];
     assert.equal(w.audit.status,'pass');assert.equal(w.audit.workingSets,old.workingSets);
+    for(const day of w.audit.days){
+        assert.equal(Math.round(day.seconds/60),old.sessions.find(s=>s.dayId===day.dayId).estimatedMinutes);
+        assert.ok(day.seconds<=request.weekContracts[0].days.find(d=>d.id===day.dayId).maximumSeconds);
+    }
+    assert.ok(request.weekContracts[0].days.every(d=>d.maxBarbellVisits<=current.program.config.barbellCap));
+    assert.deepEqual(request.excludedExerciseIds,[...new Set(current.program.nextEngine.request.preferences.avoidedExercises)].sort());
     assert.deepEqual(w.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])),
         old.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])));
     assert.equal(r.proposal.mapping[0].legacyWeekIndex,2);

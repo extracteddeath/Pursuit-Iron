@@ -1,3 +1,4 @@
+import {availableIncrease,availableDecrease,nonComparable} from './load-transition.mjs';
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow} from './load-inventory.mjs';
 import {estimateStrengthNumerator} from './strength-loading.mjs';
 
@@ -36,7 +37,9 @@ export function reviewTopBackoff({scheme,inventory,identity,basis,history=[],asO
     if(matches.some(r=>!int(r.completedAt,1,asOf)))return fail('INVALID_STRENGTH_HISTORY_TIME');
     matches.sort((a,b)=>b.completedAt-a.completedAt);
     if(matches.length>1&&matches[0].completedAt===matches[1].completedAt)return fail('AMBIGUOUS_STRENGTH_HISTORY');
-    const latest=matches[0],top=loadHundredths(basis?.load);
+    const latest=matches[0];
+    if(basis===undefined&&latest?.strengthScheme)return autoTopBackoff(scheme,stock,latest);
+    const top=loadHundredths(basis?.load);
     // Calibration and later changes must be reviewed; never infer a new
     // top-set load from a mixed-load exposure's heaviest set.
     if(!basis||basis.approved!==true||!sameIdentity(basis.identity,identity)||basis.unit!==stock.unit||
@@ -61,4 +64,48 @@ export function reviewTopBackoff({scheme,inventory,identity,basis,history=[],asO
     }
     return {status:'progression_review',reason:'REVIEWED_TOP_BACKOFF_LOADS',targets,
         referenceId:latest?.receiptId??null,mayAutoApply:false};
+}
+
+function autoTopBackoff(scheme,stock,latest){
+    const prior=latest.strengthScheme;
+    if(latest.verified!==true||latest.completed!==true||!validStrengthScheme(prior)||
+        latest.plannedWorkingSets!==prior.sets||!Array.isArray(latest.sets)||latest.sets.length!==prior.sets||
+        new Set(latest.sets.map(r=>r.position)).size!==prior.sets||
+        latest.sets.some(r=>!int(r.position,1,prior.sets)||r.status!=='performed'||nonComparable(r)||
+            r.strengthSetKind!==prior.rows[r.position-1].kind||estimateStrengthNumerator(r)===null))
+        return fail('COMPLETE_COMPARABLE_STRENGTH_EXPOSURE_REQUIRED');
+    const observed=[...latest.sets].sort((a,b)=>a.position-b.position);
+    if(prior.sets!==scheme.sets||prior.phase!==scheme.phase)
+        return fail('CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED');
+    const loads=observed.map(r=>loadHundredths(r.load)),baseline=loads[0];
+    if(loads.some(n=>!stock.loads.includes(n))||
+        loads.slice(1).some(n=>n>=baseline||n>Math.floor(baseline*900/1000)))
+        return fail('STRENGTH_EXPOSURE_LOAD_REVIEW_REQUIRED');
+    const proposed=(top)=>scheme.rows.map((r,i)=>i===0?top:loadAtOrBelow(stock.loads,Math.floor(top*r.loadPermille/1000)));
+    const supported=(ns)=>ns.every((n,i)=>n>0&&n*100<=loads[i]*110&&
+        n*(30+scheme.rows[i].reps[0]+scheme.rows[i].rir)<=estimateStrengthNumerator(observed[i]));
+    const same=JSON.stringify(scheme)===JSON.stringify(prior);
+    const allReady=observed.every((r,i)=>r.reps>=scheme.rows[i].reps[0]&&r.rir>=scheme.rows[i].rir);
+    const topEarned=observed[0].reps>=scheme.rows[0].reps[1];
+    const misses=observed.map((r,i)=>r.reps<scheme.rows[i].reps[0]&&r.rir<=scheme.rows[i].rir);
+    let selected=[...loads],reason=same?'TOP_BACKOFF_HOLD':'TOP_BACKOFF_EFFORT_CHANGE_HOLD';
+    if(same&&allReady&&topEarned){
+        const step=availableIncrease(stock.loads,baseline,[observed[0]],scheme.rows[0].reps[0],scheme.rows[0].rir);
+        if(step.load!==null&&supported(proposed(step.load))){
+            selected=proposed(step.load);reason='TOP_BACKOFF_EARNED_INCREMENT';
+        }else reason='TOP_BACKOFF_INCREMENT_NOT_SUPPORTED';
+    }else if(same&&(misses[0]||misses.slice(1).filter(Boolean).length>=Math.ceil((scheme.sets-1)/2))){
+        const step=availableDecrease(stock.loads,baseline),lower=step.load;
+        if(lower===null)return fail(step.reason);
+        const reduced=proposed(lower);
+        if(reduced.some((n,i)=>!n||n>loads[i]||n*100<loads[i]*80))
+            return fail('BACKOFF_DECREASE_REVIEW_REQUIRED');
+        selected=reduced;reason='TOP_BACKOFF_VERIFIED_HARD_MISS';
+    }else if(!same&&!supported(loads))return fail('CHANGED_STRENGTH_EFFORT_CAPACITY_REVIEW_REQUIRED');
+    const targets=scheme.rows.map((r,i)=>({position:i+1,load:selected[i]/100,unit:stock.unit,
+        reps:selected[i]!==loads[i]||!same?r.reps[0]:Math.max(r.reps[0],Math.min(r.reps[1],
+            observed[i].reps+(observed[i].rir>r.rir?1:0))),
+        rir:r.rir,repRange:[...r.reps],strengthSetKind:r.kind}));
+    return {status:'progression_review',reason,targets,referenceId:latest.receiptId,
+        evidence:{priorTop:baseline/100,selectedTop:selected[0]/100,allReady,topEarned,hardMisses:misses.filter(Boolean).length},mayAutoApply:false};
 }

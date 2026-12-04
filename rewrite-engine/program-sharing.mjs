@@ -1,7 +1,7 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
-import {normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
+import {compilePairSchedule,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 import {initializeCalendar,validateCalendar} from './training-calendar.mjs';
 import {validatePlanHistory} from './continuous-history.mjs';
 
@@ -91,7 +91,14 @@ export async function exportSharedWeek(plan,weekId,title='Shared program'){
             }
             for(const g of session.executionGroups??[]){
                 if(g.optionIds?.some(id=>!indices.has(id)))return fail('SHARED_GROUP_REVIEW_REQUIRED',session.dayId);
-                groups.push({kind:g.kind,indices:g.optionIds.map(id=>indices.get(id)),
+                const positions=g.optionIds.map(id=>indices.get(id));
+                if(g.kind==='superset'){
+                    const [a,b]=positions.map(i=>exercises[i]);
+                    const schedule=a&&b&&a.sets===b.sets?compilePairSchedule(a,b,a.sets,g.schedule?.transitionSeconds):null;
+                    if(!schedule||schedule.savedSeconds<=0||Object.entries(schedule).some(([k,v])=>g.schedule?.[k]!==v))
+                        return fail('SHARED_GROUP_REVIEW_REQUIRED',session.dayId);
+                }else if(g.schedule!=null)return fail('SHARED_GROUP_REVIEW_REQUIRED',session.dayId);
+                groups.push({kind:g.kind,indices:positions,
                     ...(g.kind==='superset'?{transitionSeconds:g.schedule?.transitionSeconds}:{})});
             }
             sessions.push({exercises,groups});
@@ -102,7 +109,8 @@ export async function exportSharedWeek(plan,weekId,title='Shared program'){
         const hash=await digest(bytes),code=prefix+bytesToBase64(bytes)+'.'+hash;
         const text=[title,week.phase.replaceAll('_',' ')+' — saved week snapshot',
             ...sessions.flatMap((d,i)=>['','Day '+(i+1),...d.exercises.map(e=>
-                EXERCISES.find(x=>x.id===e.exerciseId).name+' — '+e.sets+' × '+e.reps.join('–')+' @ '+e.rir+' RIR · '+e.restSeconds+'s rest')])].join('\n');
+                EXERCISES.find(x=>x.id===e.exerciseId).name+' — '+e.sets+' × '+e.reps.join('–')+' @ '+e.rir+' RIR · '+e.restSeconds+'s rest'),
+                ...d.groups.map(g=>(g.kind==='superset'?'Superset':'Ordered sequence')+' · exercises '+g.indices.map(i=>i+1).join(' → '))])].join('\n');
         return {status:'program_share_ready',code,text,payload,sourceFingerprint:hash,
             includesActualHistory:false,includesGymIdentity:false,includesTrainingMax:false,mayAutoApply:false};
     }catch{return fail('SHARE_EXPORT_FAILED');}

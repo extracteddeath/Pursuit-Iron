@@ -57,7 +57,8 @@ export async function decodeLegacySharedWeek(input){
         const p=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
         if(!p||Object.keys(p).some(k=>!['n','w','d','c'].includes(k))||
             typeof p.n!=='string'||!p.n.trim()||p.n.length>60||!int(p.w,1,104)||
-            !Array.isArray(p.d)||!int(p.d.length,1,14)||!Array.isArray(p.c)||p.c.length!==4)
+            !Array.isArray(p.d)||!int(p.d.length,1,14)||!Array.isArray(p.c)||p.c.length!==4||!['hypertrophy','strength','both'].includes(p.c[0])||
+            !['none','beginner','novice','intermediate','advanced'].includes(p.c[1])||typeof p.c[2]!=='string'||!/^s\d+p?$/.test(p.c[2])||![0,1].includes(p.c[3]))
             return fail('INVALID_PI2_PROGRAM');
         const days=[];
         for(const [di,d] of p.d.entries()){
@@ -67,7 +68,7 @@ export async function decodeLegacySharedWeek(input){
             for(const [si,s] of d[1].entries()){
                 if(!Array.isArray(s)||!int(s.length,4,6)||typeof s[0]!=='string'||!s[0]||s[0].length>160||
                     !int(s[1],1,20)||typeof s[2]!=='string'||!/^\d{1,2}(-\d{1,2})?$/.test(s[2])||
-                    typeof s[3]!=='string'||s[3]!==''&&(!Number.isInteger(Number(s[3]))||!int(Number(s[3]),0,5))||
+                    typeof s[3]!=='string'||s[3]!==''&&!/^[0-5]$/.test(s[3])||
                     s[4]!=null&&!int(s[4],1,900)||s[5]!==undefined&&s[5]!==1||used.has(s[0])||
                     s[5]===1&&(si===d[1].length-1||d[1][si-1]?.[5]===1))
                     return fail('PI2_SLOT_REVIEW_REQUIRED',{dayIndex:di,slotIndex:si});
@@ -88,7 +89,7 @@ export async function decodeLegacySharedWeek(input){
 export async function convertLegacySharedWeek(code,{phase,resolutions}={}){
     const source=await decodeLegacySharedWeek(code);
     if(source.status!=='legacy_share_decoded')return source;
-    if(!Array.isArray(resolutions)||resolutions.length!==source.days.reduce((n,d)=>n+d.slots.length,0))
+    if(!Array.isArray(resolutions)||resolutions.some(r=>!r||typeof r!=='object'||Array.isArray(r))||resolutions.length!==source.days.reduce((n,d)=>n+d.slots.length,0))
         return fail('EXACT_PI2_SLOT_RESOLUTIONS_REQUIRED');
     const keys=new Set(resolutions.map(r=>JSON.stringify([r?.dayIndex,r?.slotIndex])));
     if(keys.size!==resolutions.length)return fail('DUPLICATE_PI2_SLOT_RESOLUTION');

@@ -463,3 +463,39 @@ test('observed adaptation cannot bypass saved reviewed dose through a missing or
     assert.equal(recovery.input.athleteDoseBounds.find(t=>t.id==='direct.biceps').min,2000);
     assert.deepEqual(w,before);
 });
+
+
+test('reviewed coach adaptations preserve source effort context rather than accepting template overrides',async()=>{
+    const context={experience:'novice',volumeApproach:'high_volume'},initial=construction();
+    initial.input.phases[0].visits.forEach(v=>v.effortContext=structuredClone(context));
+    const w=await start('auto_coach',initial),before=structuredClone(w);
+    for(const action of ['review_volume_reduction','review_recovery_week']){
+        const c=construction('guarded-'+action,action==='review_recovery_week'?1:2);
+        c.input.phases[0].visits.forEach(v=>v.effortContext={experience:'advanced',volumeApproach:'minimalist'});
+        const r=await reviewPlanOperation(w,req(w,action,{construction:c}));
+        assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
+        for(const week of r.proposal.plan.weeks.slice(2))for(const session of week.sessions)for(const e of session.exercises){
+            assert.deepEqual(e.prescription.effortContext,context);
+            assert.ok(e.prescription.rir>=(action==='review_recovery_week'?5:2));
+        }
+        if(action==='review_recovery_week'){
+            const applied=await accept(w,r),next=applied.workspace,p=next.plans[0],recovery=p.weeks.at(-1);
+            recovery.status='completed';
+            for(const session of recovery.sessions)for(const e of session.exercises)
+                next.coachingReceipts.push({planId:p.id,weekId:recovery.id,dayId:session.dayId,
+                    identity:{slotId:e.slotId,exerciseId:e.exerciseId},receiptId:recovery.id+':'+e.slotId,
+                    verified:true,completed:true,completedAt:2000,plannedWorkingSets:e.sets,
+                    sets:Array.from({length:e.sets},(_,i)=>({position:i+1,status:'performed',
+                        load:35,reps:e.prescription.reps[0],rir:5}))});
+            const restored=await reviewPlanOperation(next,req(next,'review_productive_restoration',{
+                construction:construction('guarded-restored',2)}));
+            assert.equal(restored.status,'operation_review',JSON.stringify(restored.detail));
+            assert.deepEqual(restored.proposal.plan.weeks.map(x=>x.audit.workingSets),[8,8,4,8,8]);
+            assert.ok(restored.proposal.plan.weeks.slice(3).every(x=>x.sessions[0].exercises.every(e=>
+                e.prescription.rir>=2&&e.prescription.effortContext?.experience==='novice')));
+        }
+    }
+    assert.deepEqual(w,before);
+    console.log('COACH_EFFORT_CONTEXT_CONTINUITY',JSON.stringify({context,actions:['reduction','recovery','restoration'],
+        restoredSets:8,minimumProductiveRir:2}));
+});

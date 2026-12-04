@@ -159,6 +159,27 @@ test('actual Auto Coach construction restores productive muscle continuity after
         assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
         const selection=r.proposal.transition.phaseSelection;
         assert.equal(selection.nextPhase,phase);
+        if(blockId==='h3'){
+            const evidence=selection.rosterEvidence;
+            assert.equal(evidence.kind,'planned_peak_taper');
+            assert.ok(evidence.shared*100>=evidence.currentSlots*90);
+            assert.ok(evidence.currentSets<evidence.previousSets);
+            const changed=structuredClone(w.plans[0]);
+            const last=changed.weeks.at(-1);
+            // Substitute three formerly familiar accessory slots while
+            // keeping their set counts and all anchors unchanged. Rebuilt
+            // simulated receipts still match, but familiarity must fail.
+            const previousSlots=new Set(changed.weeks.at(-2).sessions.flatMap(s=>s.exercises.map(e=>e.slotId)));
+            const candidates=last.sessions.flatMap(s=>s.exercises).filter(e=>
+                !e.prescription.role.endsWith('_strength')&&previousSlots.has(e.slotId));
+            for(const [j,e] of candidates.slice(0,3).entries())e.slotId='unfamiliar:'+j;
+            assert.equal(selectCoachPhase({plan:changed,receipts:receipts(changed),asOf:3000}).reason,
+                'PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
+            const unaudited=structuredClone(w.plans[0]);
+            delete unaudited.weeks.at(-1).audit;
+            assert.equal(selectCoachPhase({plan:unaudited,receipts:receipts(unaudited),asOf:3000}).reason,
+                'PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
+        }
         const baseline=w.plans[0].weeks.find(x=>x.id===selection.productiveDoseBaselineWeekId);
         assert.ok(baseline);
         const appended=r.proposal.plan.weeks.slice(w.plans[0].weeks.length);
@@ -193,7 +214,8 @@ test('actual Auto Coach construction restores productive muscle continuity after
         assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,w.plans[0].weeks.length),w.plans[0].weeks);
         assert.deepEqual(applied.workspace.coachingReceipts,w.coachingReceipts);
         traces.push({phase,exitSets:previous.audit.workingSets,baselineSets:baseline.audit.workingSets,
-            newSets:appended.map(x=>x.audit.workingSets),roster:{source:oldIds.size,entry:newIds.size,retained},
+            newSets:appended.map(x=>x.audit.workingSets),exitRosterEvidence:selection.rosterEvidence,
+            roster:{source:oldIds.size,entry:newIds.size,retained},
             entryContinuity:appended[0].doseContinuity,entryDose:appended[0].audit.ledgers
                 .filter(x=>x.id.startsWith('direct.')).map(x=>({id:x.id,actual:x.actual}))});
         w=applied.workspace;

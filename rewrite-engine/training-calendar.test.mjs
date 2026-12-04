@@ -151,3 +151,53 @@ test('strict skip restoration keeps original missed date and shifts future work 
     Object.assign(later.calendar.entries[1],{status:'completed',workoutId:'later',completedOn:'2026-10-28'});
     assert.equal(changeCalendar(later,{action:'restore_skipped',sessionId:id,today:'2026-10-29',date:'2026-10-29'}).reason,'SKIP_RESTORE_REQUIRES_UNPERFORMED_TAIL');
 });
+
+
+test('explicit availability redistributes missed sessions without compressing spacing or changing prescriptions',async()=>{
+    const p=ready(),before=structuredClone(p),w={revision:0,plans:[p],history:[{id:'historical'}]};
+    const request={operation:'reschedule_calendar',expectedWorkspaceRevision:0,sourcePlanId:p.id,
+        expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+        calendar:{action:'redistribute_available',sessionId:p.calendar.entries[0].id,
+            today:'2026-10-28',horizonEnd:'2026-11-05',
+            availableDates:['2026-11-04','2026-10-28','2026-10-29','2026-11-01']}};
+    const r=await reviewPlanOperation(w,request);
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const proposed=r.proposal.plan;
+    assert.deepEqual(proposed.calendar.entries.map(e=>e.date),
+        ['2026-10-28','2026-11-01','2026-11-04','2026-11-07','2026-11-09','2026-11-11']);
+    assert.deepEqual(proposed.calendar.entries.map(e=>e.id),p.calendar.entries.map(e=>e.id));
+    assert.deepEqual(proposed.weeks,p.weeks);
+    assert.equal(r.proposal.transition.redistribution.confirmedSessions,3);
+    assert.equal(r.proposal.transition.redistribution.provisionalSessions,3);
+    assert.equal(r.proposal.transition.redistribution.catchUpWorkAdded,false);
+    assert.equal(r.mayAutoApply,false);
+    assert.deepEqual(p,before);
+    const accepted=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(accepted.status,'operation_applied_for_persistence',JSON.stringify(accepted));
+    assert.deepEqual(accepted.workspace.history,w.history);
+    assert.equal(calendarToday(accepted.workspace.plans[0],'2026-10-28').issueEligible,true);
+    assert.equal((await applyPlanOperation(accepted.workspace,r,{accepted:true,fingerprint:r.approvalFingerprint})).reason,'STALE_REVIEW');
+    const duplicate=structuredClone(request.calendar);duplicate.availableDates.push('2026-10-28');
+    assert.equal(changeCalendar(p,duplicate).reason,'INVALID_AVAILABILITY_HORIZON');
+    const outOfOrder={...request.calendar,sessionId:p.calendar.entries[1].id};
+    assert.equal(changeCalendar(p,outOfOrder).reason,'NEXT_PENDING_SESSION_REQUIRED');
+    const noDates=changeCalendar(p,{...request.calendar,availableDates:[]});
+    assert.equal(noDates.status,'calendar_ready');
+    assert.equal(noDates.calendar.entries[0].date,'2026-11-06');
+    assert.equal(noDates.redistribution.confirmedSessions,0);
+    const issued=structuredClone(p);issued.weeks[0].status='issued';
+    Object.assign(issued.calendar.entries[0],{status:'issued',workoutId:'active'});
+    assert.equal(changeCalendar(issued,request.calendar).reason,'ISSUED_SESSION_LOCK');
+});
+test('redistribution respects actual completion date rather than earlier nominal start date',()=>{
+    const p=ready();p.weeks[0].status='issued';
+    Object.assign(p.calendar.entries[0],{status:'completed',workoutId:'actual',completedOn:'2026-10-28'});
+    const result=changeCalendar(p,{action:'redistribute_available',sessionId:p.calendar.entries[1].id,
+        today:'2026-10-28',horizonEnd:'2026-11-01',
+        availableDates:['2026-10-28','2026-10-29','2026-11-01']});
+    assert.equal(result.status,'calendar_ready',JSON.stringify(result));
+    assert.deepEqual(result.calendar.entries[0],p.calendar.entries[0]);
+    assert.equal(result.calendar.entries[1].date,'2026-10-29');
+    assert.equal(result.calendar.entries[2].date,'2026-11-01');
+    assert.equal(result.redistribution.confirmedSessions,2);
+});

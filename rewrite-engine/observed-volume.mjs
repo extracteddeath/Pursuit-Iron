@@ -18,7 +18,7 @@ const eligible=r=>validProgressionContext(r.progressionContext)&&r.progressionCo
     !r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
     r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&s.rir!==null);
 
-export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={}){
+function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},internal=false){
     const plan=workspace?.plans?.find(p=>p.id===planId);
     if(!plan||!int(asOf,1,Number.MAX_SAFE_INTEGER)||!int(maximumWeeks,4,12)||
         !Array.isArray(catalog)||!catalog.length||new Set(catalog.map(e=>e.id)).size!==catalog.length||
@@ -116,9 +116,81 @@ export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks
     return {status:'volume_observation_ready',policyVersion:'observed-dose-v1',planId,planRevision:plan.revision,
         weeks,comparableWeeks:comparable.length,slots,observations,dosePeriod:'completed_training_week_not_calendar_week',
         individualRecoveryLimitMeasured:false,
-        automaticDoseChange:false,mayAutoApply:false};
+        automaticDoseChange:false,mayAutoApply:false,...(internal?{comparableReceipts:comparable}: {})};
 }
 
+
+export function reviewObservedVolume(input){return observeVolume(input);}
+
+// Compare equal numbers of actual working sets at the same exercise,
+// equipment, prescription and effort context. The extra set's own work
+// is recorded in the ordinary dose/PR ledger, but cannot alone certify
+// improved performance from this experiment.
+export function reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf}={}){
+    const p=workspace?.plans?.find(x=>x.id===planId);
+    const unresolved=(reason,detail=null)=>({status:'volume_experiment_outcome_unresolved',reason,detail,mayAutoApply:false});
+    if(!p)return unresolved('PLAN_REQUIRED');
+    const history=planWeekHistory(p),first=history.findLast(w=>w.volumeExperiment);
+    if(!first)return {status:'no_volume_experiment',mayAutoApply:false};
+    const m=first.volumeExperiment,i=history.indexOf(first),baseline=history.slice(i-4,i),followup=history.slice(i,i+4);
+    if(m.policyVersion!=='volume-experiment-v1'||!Array.isArray(m.baselineWeekIds)||baseline.length!==4||
+        !eq(m.baselineWeekIds,baseline.map(w=>w.id))||m.baselineWeekId!==baseline.at(-1).id||
+        typeof m.target!=='string'||!m.target.startsWith('direct.')||
+        !int(m.baselineMilliSets,1000,600000)||m.proposedMilliSets!==m.baselineMilliSets+1000||
+        !int(m.beforeSets,2,5)||m.afterSets!==m.beforeSets+1)
+        return unresolved('INVALID_EXPERIMENT_PROVENANCE');
+    const completed=followup.filter(w=>w.status==='completed').length;
+    const base={experimentWeekId:first.id,target:m.target,selectedSlotId:m.slotId,
+        baselineWeekIds:m.baselineWeekIds,completedFollowupWeeks:completed,requiredFollowupWeeks:4,
+        baselineMilliSets:m.baselineMilliSets,proposedMilliSets:m.proposedMilliSets,
+        measuredCausality:false,mayAutoApply:false};
+    if(followup.some(w=>w.phase!==first.phase))return {...base,status:'volume_experiment_review',outcome:'phase_changed'};
+    if(completed<4)return {...base,status:'volume_experiment_review',outcome:'collecting_followup'};
+    // Evaluate the fixed four-week follow-up, even if training continued.
+    // Use a read-only plan prefix so unrelated later phases never rewrite
+    // the evidence window. Retain the original completed receipts.
+    const endIndex=i+4,window=history.slice(i-4,endIndex),prefix=history.slice(0,endIndex);
+    const bounded={...workspace,plans:workspace.plans.map(plan=>plan.id===planId?
+        {...plan,archivedBlocks:[],weeks:prefix}:plan)};
+    const evidence=observeVolume({workspace:bounded,planId,catalog,asOf,maximumWeeks:8},true);
+    if(evidence.status!=='volume_observation_ready'||evidence.comparableWeeks!==8||
+        !eq(evidence.weeks.map(w=>w.weekId),window.map(w=>w.id)))
+        return {...base,status:'volume_experiment_review',outcome:'insufficient_comparable_followup',reason:evidence.reason??'COMPARABILITY_CHANGED'};
+    const doses=evidence.weeks.map(w=>w.directAndFractional[m.target]??0);
+    if(doses.slice(0,4).some(n=>n!==m.baselineMilliSets)||doses.slice(4).some(n=>n!==m.proposedMilliSets))
+        return {...base,status:'volume_experiment_review',outcome:'dose_changed',observedMilliSets:doses};
+    const groups=evidence.comparableReceipts,original=groups[3],slots=[];
+    for(const r of original){
+        const key=identity(r),count=r.plannedWorkingSets;
+        const direct=executablePredecessor({sessions:[{dayId:r.dayId,exercises:[{
+            slotId:r.identity.slotId,exerciseId:r.identity.exerciseId,sets:1}]}]},catalog,[m.target]);
+        if(direct.status!=='predecessor_ready')return unresolved('EXPERIMENT_CREDIT_UNRESOLVED');
+        if(direct.predecessor.ledger[0].actual!==1000)continue;
+        const selected=r.identity.slotId===m.slotId&&r.dayId===m.dayId;
+        const matches=groups.map(g=>g.find(x=>identity(x)===key));
+        if(matches.some((x,j)=>!x||x.plannedWorkingSets!==count+(selected&&j>=4?1:0))||
+            (selected&&(count!==m.beforeSets||r.identity.exerciseId!==m.exerciseId)))
+            return {...base,status:'volume_experiment_review',outcome:'programming_changed'};
+        const matched=matches.map(x=>({...x,plannedWorkingSets:count,
+            progressionContext:{...x.progressionContext,sets:count},sets:x.sets.filter(s=>s.position<=count)}));
+        // Compare each follow-up exposure with the last pre-experiment
+        // exposure; use the existing independent-metric comparator.
+        const outcomes=matched.slice(4).map(x=>{
+            const review=reviewPerformanceReceipts([matched[3],x]);
+            return review.status==='performance_review'?Object.values(review.plateaus).find(v=>v.receiptId===x.receiptId):null;
+        });
+        if(outcomes.some(x=>!x))return unresolved('EXPERIMENT_PERFORMANCE_UNRESOLVED');
+        slots.push({slotId:r.identity.slotId,dayId:r.dayId,exerciseId:r.identity.exerciseId,
+            matchedWorkingSets:count,selected,gains:outcomes.map(x=>x.gains??[]),
+            declines:outcomes.map(x=>x.declines??[])});
+    }
+    if(!slots.some(x=>x.selected))return unresolved('EXPERIMENT_SLOT_NOT_FOUND');
+    const sustained=slots.some(x=>x.gains.slice(-2).every(g=>g.length>0));
+    const declines=slots.some(x=>x.declines.some(d=>d.length>0));
+    return {...base,status:'volume_experiment_review',observedMilliSets:doses,slots,
+        outcome:declines?'mixed_or_declining_performance':sustained?'matched_performance_improved':'no_sustained_matched_improvement',
+        recommendation:'REVIEW_WITH_ATHLETE_BEFORE_FURTHER_DOSE_CHANGE'};
+}
 
 // A narrow, explicitly requested one-set experiment, not an inferred
 // optimal dose. Full construction and exact approval are still required.
@@ -129,6 +201,13 @@ export function reviewVolumeExperiment({workspace,planId,catalog,asOf,target,fee
         !p.weeks?.length||p.weeks.some(w=>w.status!=='completed')||
         !['hypertrophy_accumulation','mixed_accumulation'].includes(p.weeks.at(-1).phase))
         return refused('COMPLETED_PRODUCTIVE_BOUNDARY_AND_PERMISSION_REQUIRED');
+    const existing=planWeekHistory(p).findLast(w=>w.volumeExperiment);
+    if(existing){
+        const outcome=reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf});
+        if(outcome.status!=='volume_experiment_review'||!['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome.outcome)||
+            feedback?.reviewedExperimentWeekId!==existing.id)
+            return refused('PRIOR_VOLUME_EXPERIMENT_REVIEW_REQUIRED',outcome);
+    }
     if(!feedback||feedback.target!==target||feedback.weekId!==p.weeks.at(-1).id||
         feedback.recovery!=='adequate'||feedback.discomfort!=='none'||feedback.availableTime!==true||
         feedback.wantsDoseExperiment!==true)return refused('EXPLICIT_CURRENT_ATHLETE_FEEDBACK_REQUIRED');
@@ -154,6 +233,6 @@ export function reviewVolumeExperiment({workspace,planId,catalog,asOf,target,fee
     candidates.sort((a,b)=>a.before-b.before||(a.slotId<b.slotId?-1:a.slotId>b.slotId?1:0));
     return {status:'volume_experiment_review',policyVersion:'volume-experiment-v1',target,
         planId,planRevision:p.revision,workspaceRevision:workspace.revision,
-        baselineWeekId:exit.id,observation,feedback:structuredClone(feedback),candidates,
+        baselineWeekId:exit.id,baselineWeekIds:evidence.weeks.slice(-4).map(w=>w.weekId),observation,feedback:structuredClone(feedback),candidates,
         maximumAdditionalWorkingSets:1,requiresConstructionAudit:true,mayAutoApply:false};
 }

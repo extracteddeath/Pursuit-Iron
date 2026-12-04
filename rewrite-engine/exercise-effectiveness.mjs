@@ -185,8 +185,13 @@ export function openAmplifierSuspensions(plan){
     const active=new Map();
     for(const week of planWeekHistory(plan)){
         const a=week.amplifierSuspension,b=week.amplifierRestoration;
-        if(a?.policyVersion==='amplifier-suspension-v1')
-            active.set(JSON.stringify([a.dayId,a.exerciseId]),{...a,suspensionWeekId:week.id});
+        if(a?.policyVersion==='amplifier-suspension-v1'){
+            const key=JSON.stringify([a.dayId,a.exerciseId]),prior=active.get(key);
+            // A multi-week suspension is one decision, not a new decision
+            // every week. Preserve the first suspended week's identity.
+            if(!prior||prior.sourceWeekId!==a.sourceWeekId)
+                active.set(key,{...a,suspensionWeekId:week.id});
+        }
         if(b?.policyVersion==='amplifier-restoration-v1'){
             const key=JSON.stringify([b.dayId,b.exerciseId]),prior=active.get(key);
             if(prior?.suspensionWeekId===b.suspensionWeekId)active.delete(key);

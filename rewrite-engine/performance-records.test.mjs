@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewPerformanceReceipts,reviewFinishedPerformance} from './performance-records.mjs';
+import {reviewPerformanceReceipts,reviewFinishedPerformance,reviewPRNotifications} from './performance-records.mjs';
 import {issueWorkout,reduceWorkout} from './session-runtime.mjs';
 const identity={exerciseId:'bench',slotId:'upper:bench',gymId:'gym',equipmentInstanceId:'rack',attachmentId:'none'};
 function receipt(n,rows,extra={}){
@@ -157,4 +157,24 @@ test('identical slot IDs on different days and plans cannot merge plateau stream
     assert.equal(Object.keys(result.plateaus).length,4);
     assert.ok(Object.values(result.plateaus).every(x=>x.status==='insufficient_comparable_history'&&x.exposures===1));
     assert.equal(Object.keys(result.records).length,1);
+});
+
+test('PR notification grouping preserves independent metrics and suppresses incomplete scope coverage',()=>{
+    const prior=receipt(1,a),latest=receipt(2,[[235,9],[205,9],[205,8]]);
+    const result=review(prior,latest);
+    const input={events:result.events,workoutId:latest.workoutId};
+    const clean=reviewPRNotifications(input);
+    assert.equal(clean.notifications.length,1);
+    assert.equal(clean.notifications[0].metrics.length,result.events.length);
+    assert.ok(clean.notifications[0].metrics.length>1);
+    assert.deepEqual(reviewPRNotifications(input),clean);
+    const partial=reviewPRNotifications({...input,unmatchedReceipts:[prior]});
+    assert.equal(partial.notifications.length,0);
+    assert.deepEqual(partial.withheldEventIds,result.events.map(e=>e.id));
+    const different=receipt(3,a,{identity:{...identity,attachmentId:'another'}});
+    assert.deepEqual(reviewPRNotifications({...input,unmatchedReceipts:[different]}).notifications,clean.notifications);
+    const unknown=reviewPRNotifications({...input,unmatchedReceipts:[{}]});
+    assert.equal(unknown.notifications.length,0);
+    assert.equal(unknown.coverage,'unknown_legacy_scope');
+    assert.equal(reviewPRNotifications({...input,workoutId:'unrelated'}).notifications.length,0);
 });

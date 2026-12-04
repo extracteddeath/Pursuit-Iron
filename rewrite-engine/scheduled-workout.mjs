@@ -17,6 +17,7 @@ import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
 import {validatePlanHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
+import {constrainAmplifierProgression} from './amplifier-progression.mjs';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
@@ -318,6 +319,15 @@ function startWorkout(workspace,request,shadow){
             }
             reviewed={...reviewed,evidence:{...reviewed.evidence,sharedStrength:reviewed.evidence?.sharedStrength??{...shared,limited:false}}};
         }
+        if(!accessoryBoundary&&!p.strengthScheme&&!curve&&!owned(p)&&
+            p.progressionSelection?.source!=='manual'&&!e.userOwned&&!e.protected&&
+            !week.protectedSlotIds?.includes(e.slotId)&&
+            returnHistory.status==='ordinary_history'){
+            reviewed=constrainAmplifierProgression({workspace,reviewed,identity,unit:inventory.unit,
+                context:progressionContext,inventory});
+            if(reviewed.status!=='progression_review')
+                return fail('AMPLIFIER_PROGRESSION_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+        }
         if(returnHistory.status==='temporary_return_review'){
             // Prior normal performance can be reconsidered, but a temporary
             // exposure cannot award an increase. Explicit approval includes
@@ -378,6 +388,7 @@ function startWorkout(workspace,request,shadow){
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
             ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{}),
+            ...(reviewed.evidence?.amplifierGuard?{amplifierGuard:structuredClone(reviewed.evidence.amplifierGuard)}:{}),
             ...(reviewed.evidence?.sharedStrength?{sharedStrength:structuredClone(reviewed.evidence.sharedStrength)}:{})});
     }
     if(temporaryRequest!==undefined){

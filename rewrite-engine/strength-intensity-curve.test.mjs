@@ -204,11 +204,21 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
                 assert.equal(review.reason,'POST_PEAK_'+kind+'_RESTORATION_APPROVAL_REQUIRED',JSON.stringify(review));
                 assert.equal(review.detail.sourcePlanId,source.id);
                 assert.equal(review.detail.destinationPlanId,destination.id);
-                crossReq.equipment[j].restoration.sourcePlanId=source.id;
+                crossReq.equipment[j].restoration={approved:true,...structuredClone(review.detail)};
             }
             const wrongSource=structuredClone(crossReq);
             wrongSource.equipment[0].restoration.sourcePlanId='unrelated-plan';
             assert.equal(startScheduledWorkout(cross,wrongSource).reason,'POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED');
+            for(const field of ['destinationPlanId','destinationPlanRevision','destinationWeekId','destinationDayId',
+                'sourcePlanRevision','destinationContext','destinationScheme','inventory']){
+                const wrong=structuredClone(crossReq);
+                wrong.equipment[0].restoration[field]='stale-or-different';
+                assert.equal(startScheduledWorkout(cross,wrong).reason,'POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED',field);
+            }
+            const revised=structuredClone(cross);
+            revised.plans[1].revision++;
+            const revisedRequest={...crossReq,expectedPlanRevision:revised.plans[1].revision};
+            assert.equal(startScheduledWorkout(revised,revisedRequest).reason,'POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED');
             const missingSource={...cross,plans:[destination]};
             assert.equal(startScheduledWorkout(missingSource,crossReq).reason,'CROSS_PLAN_PEAK_HISTORY_REVIEW_REQUIRED');
             const accepted=startScheduledWorkout(cross,crossReq);

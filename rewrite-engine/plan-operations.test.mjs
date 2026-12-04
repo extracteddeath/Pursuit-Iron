@@ -196,3 +196,38 @@ test('default constructive fallback is equivalent across optimize refresh restar
     assert.equal(nonsuffix.status,'operation_unresolved');
     assert.equal(nonsuffix.retentionAttempt,undefined);
 });
+
+test('optimize reconstructs authored amplifier context rather than silently stripping it',async()=>{
+    const w=workspace(),c=construction();
+    const v=c.input.phases[0].visits[0];
+    Object.assign(v,{techniqueType:'lengthened_partials',techniquePhase:'hypertrophy_accumulation',
+        techniqueExperience:'advanced',techniqueSource:'authored'});
+    const created=await reviewPlanOperation(w,request(w,'create_program',{construction:c}));
+    assert.equal(created.status,'operation_review',JSON.stringify(created));
+    assert.equal(created.proposal.diff[0].amplifiers.after,1);
+    const original=(await accept(w,created)).workspace;
+    const next=await reviewPlanOperation(original,edit(original,{targetPolicyVersion:'rewrite-v2'}));
+    assert.equal(next.status,'operation_review',JSON.stringify(next));
+    for(const [i,week] of next.proposal.plan.weeks.entries()){
+        assert.deepEqual(week.sessions[0].exercises[0].prescription.advancedTechnique,
+            original.plans[0].weeks[i].sessions[0].exercises[0].prescription.advancedTechnique);
+        assert.equal(next.proposal.diff[i].amplifiers.before,1);
+        assert.equal(next.proposal.diff[i].amplifiers.after,1);
+        assert.deepEqual(next.proposal.diff[i].amplifiers.removed,[]);
+    }
+});
+test('automatic amplifier removal is visible in a reviewed plan diff',async()=>{
+    const w=workspace(),c=construction();
+    Object.assign(c.input.phases[0].visits[0],{techniqueType:'lengthened_partials',
+        techniquePhase:'hypertrophy_accumulation',techniqueExperience:'advanced',techniqueSource:'automatic'});
+    const created=await reviewPlanOperation(w,request(w,'create_program',{construction:c}));
+    assert.equal(created.status,'operation_review',JSON.stringify(created));
+    const original=(await accept(w,created)).workspace;
+    const next=await reviewPlanOperation(original,edit(original,{targetPolicyVersion:'rewrite-v2'}));
+    assert.equal(next.status,'operation_review',JSON.stringify(next));
+    const d=next.proposal.diff[0].amplifiers;
+    assert.equal(d.before,1);assert.equal(d.after,0);
+    assert.deepEqual(d.removed,[{slotId:'upper:extension',type:'lengthened_partials',
+        source:'automatic',reason:'NOT_SELECTED_IN_PROPOSED_PROGRAM'}]);
+    assert.equal(next.mayAutoApply,false);
+});

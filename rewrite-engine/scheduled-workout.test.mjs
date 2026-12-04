@@ -1543,6 +1543,46 @@ test('approved between-set equipment switch preserves actuals and timer, publish
     const backup=await createEncryptedWorkspaceBackup(done,'equipment switch backup test');
     assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));
     assert.equal((await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,'equipment switch backup test')).status,'workspace_restore_review');
+    // Branch from the same earlier state: A actual, B actual, then
+    // back to A without borrowing history or re-calibrating.
+    const bRow=applied.workspace.activeWorkout.rows[1];
+    const bLogged=applyScheduledWorkoutEvent(applied.workspace,event(applied.workspace,'complete',{rowId:bRow.id,
+        actual:{load:25,reps:12,rir:2,unit:'lb'}})).workspace;
+    const backRequest={expectedWorkspaceRevision:bLogged.revision,expectedRevision:bLogged.activeWorkout.revision,
+        slotId:'upper:curl',equipmentInstanceId:'A',attachmentId:'none',allowPartial:true};
+    const back=reviewScheduledEquipmentSwitch(bLogged,backRequest);
+    assert.equal(back.status,'equipment_switch_review',JSON.stringify(back));
+    assert.equal(back.progressionReason,'HOLD_CURRENT_WORKOUT_EQUIPMENT_LOAD');
+    assert.deepEqual(back.currentActualRowIds,[first]);assert.equal(back.targets.length,1);
+    assert.equal(back.targets[0].target.load,40);
+    assert.equal(reviewScheduledEquipmentSwitch(bLogged,{...backRequest,calibrationLoad:100}).reason,'CURRENT_EQUIPMENT_ACTUALS_TAKE_PRECEDENCE');
+    const returned=applyScheduledWorkoutEvent(bLogged,event(bLogged,'switch_equipment',{review:back,approved:true}));
+    assert.equal(returned.status,'training_ready',JSON.stringify(returned));
+    assert.deepEqual(returned.workspace.activeWorkout.rows.map(r=>r.identity.equipmentInstanceId),['A','B','A']);
+    assert.deepEqual(restoreWorkout(returned.workspace.activeWorkout).state,returned.workspace.activeWorkout);
+    const completed=completeLast(returned.workspace);
+    function completeLast(w){
+        const row=w.activeWorkout.rows.find(r=>r.status==='pending');
+        const r=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{load:40,reps:12,rir:2,unit:'lb'}}));
+        assert.equal(r.status,'training_ready');
+        const finished=applyScheduledWorkoutEvent(r.workspace,event(r.workspace,'finish'));
+        assert.equal(finished.status,'training_ready',JSON.stringify(finished));
+        return finished.workspace;
+    }
+    assert.equal(validEquipmentReceiptPartition(completed.coachingReceipts),true);
+    assert.deepEqual(completed.coachingReceipts.map(r=>r.sets.filter(s=>s.status==='performed').map(s=>s.position)),[[1,3],[2]]);
+    // Start the next session on A and switch to B using the prior mixed
+    // receipt partition. No increase from an incomplete machine exposure.
+    const nextA=startReq(done,'2026-12-08','next-switch');nextA.equipment=[binding(done,'A')];
+    const issuedA=startScheduledWorkout(done,nextA);assert.equal(issuedA.status,'training_ready',JSON.stringify(issuedA));
+    const aw=issuedA.workspace,reviewB=reviewScheduledEquipmentSwitch(aw,{expectedWorkspaceRevision:aw.revision,
+        expectedRevision:aw.activeWorkout.revision,slotId:'upper:curl',equipmentInstanceId:'B',attachmentId:'none'});
+    assert.equal(reviewB.status,'equipment_switch_review',JSON.stringify(reviewB));
+    assert.equal(reviewB.progressionReason,'HOLD_AFTER_MIXED_EQUIPMENT_EXPOSURE');
+    assert.equal(reviewB.historyPartition.length,2);assert.ok(reviewB.targets.every(t=>t.target.load===25));
+    const switchedB=applyScheduledWorkoutEvent(aw,event(aw,'switch_equipment',{review:reviewB,approved:true}));
+    assert.equal(switchedB.status,'training_ready',JSON.stringify(switchedB));
+    assert.deepEqual(restoreWorkout(switchedB.workspace.activeWorkout).state,switchedB.workspace.activeWorkout);
     for(const [id,load] of [['A',40],['B',25]]){
         const next=startReq(done,'2026-12-08','next-'+id);next.equipment=[binding(done,id)];
         const issued=startScheduledWorkout(done,next);assert.equal(issued.status,'training_ready',JSON.stringify(issued));

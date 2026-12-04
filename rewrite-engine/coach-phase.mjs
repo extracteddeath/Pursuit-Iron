@@ -34,6 +34,9 @@ function comparableRoster(a,b){
         familiarSets=total(after.filter(r=>x.has(r.id)));
     if(a.phase!=='peak'||b.phase!=='peak'||a.blockId!==b.blockId||
         b.weekInBlock!==a.weekInBlock+1||b.absoluteWeek!==a.absoluteWeek+1)return ordinary;
+    // A flat, identical roster remains ordinary comparability, not a
+    // claimed taper exception (including historical unaudited plans).
+    if(shared===x.size&&shared===y.size&&currentSets===priorSets)return ordinary;
     // A genuine taper is classified by its actual dose reduction even when
     // the roster also meets the ordinary overlap threshold.
     if(

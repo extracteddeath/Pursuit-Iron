@@ -123,6 +123,22 @@ export async function runBrowserWorkspacePilot(){
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(w,await store.read()),'mixed equipment active workout survives cold reopen');
         check((await controller.event(switchCommand)).reason==='ALREADY_APPLIED','switch retry is idempotent');
+        const switchUndoRequest={expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision,
+            slotId:first.identity.slotId,sourceEventId:switchCommand.event.id};
+        const switchUndo=await controller.reviewEquipmentSwitchUndo(switchUndoRequest);
+        check(switchUndo.status==='equipment_switch_undo_review',JSON.stringify(switchUndo));
+        const switchUndoCommand=command('undo_equipment_switch',{review:switchUndo,approved:true});
+        const reversed=await controller.event(switchUndoCommand);
+        check(reversed.status==='training_ready',JSON.stringify(reversed));w=await store.read();
+        check(same(w.activeWorkout.timer,switchTimer),'switch undo preserves exact timer');
+        check(w.activeWorkout.rows.every(r=>r.identity.equipmentInstanceId==='cable-a'),'switch undo restores physical scope');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(w,await store.read()),'equipment undo survives cold reopen');
+        check((await controller.event(switchUndoCommand)).reason==='ALREADY_APPLIED','equipment undo retry is idempotent');
+        const again=await controller.reviewEquipmentSwitch({...switchRequest,expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision});
+        check(again.status==='equipment_switch_review',JSON.stringify(again));
+        const reapplied=await controller.event(command('switch_equipment',{review:again,approved:true}));
+        check(reapplied.status==='training_ready',JSON.stringify(reapplied));w=await store.read();
         for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
             const done=await controller.event(command('complete',{rowId:row.id,
                 actual:{load:row.issuedTarget.load,unit:'lb',reps:12,rir:2}}));
@@ -190,7 +206,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,mixedEquipment:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

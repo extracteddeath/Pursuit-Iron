@@ -88,7 +88,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
             return fail('ADAPTATION_ROSTER_TEMPLATE_MISMATCH',e.slotId);
         if(p.advancedTechnique||v.techniqueType!==undefined||['wave','e1rm'].includes(p.progressionMethod))
             return fail('ADVANCED_PRESCRIPTION_ADAPTATION_REQUIRES_REVIEW',e.slotId);
-        const proposed=visitPrescription(ex,p.role,targetPhase);
+        const proposed=visitPrescription(ex,p.role,targetPhase,1,phase.weeks,p.effortContext);
         if(!proposed||proposed.restSeconds!==p.restSeconds)
             return fail('ADAPTATION_PRESCRIPTION_UNAVAILABLE',e.slotId);
         const locked=protectedRow(e,exit);
@@ -163,7 +163,8 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
         const copy={...structuredClone(v),requiredSets:sets,minimumVisitSets:sets,maximumSets:sets};
         // Preserve the original selected progression authority. No
         // evidence-driven method change is part of a dose adjustment.
-        delete copy.progressionSelection;delete copy.loadingMode;
+        delete copy.progressionSelection;delete copy.loadingMode;delete copy.effortContext;
+        if(e.prescription.effortContext!==undefined)copy.effortContext=structuredClone(e.prescription.effortContext);
         if(e.prescription.progressionSelection!==undefined){
             copy.progressionSelection=structuredClone(e.prescription.progressionSelection);
             copy.loadingMode=e.prescription.loadingMode;

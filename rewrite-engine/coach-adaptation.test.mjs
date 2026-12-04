@@ -1,3 +1,4 @@
+import {restoreWorkout} from './session-runtime.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentOutcome} from './observed-volume.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
@@ -181,14 +182,15 @@ test('renewal blocks unfinished or active training and selects restoration after
     assert.equal(d.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
 });
 
-test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads',async()=>{
+for(const reviewedRest of [false,true])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(reviewedRest?' with reviewed rest and timer replay':''),async()=>{
     const raw=construction(),initial={revision:0,plans:[]};
+    if(reviewedRest)Object.assign(raw.input.phases[0].visits[0],{restSeconds:120,reviewedRestSeconds:120});
     const create=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:0,
         targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,
         construction:raw,calendar:{}});
     assert.equal(create.status,'operation_review',JSON.stringify(create));
     let w=(await accept(initial,create)).workspace;
-    const dates=['2026-12-01','2026-12-08','2026-12-15'];
+    const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22'];
     function start(i){
         const p=w.plans[0],today=dates[i],session=p.weeks.find(x=>x.id===calendarToday(p,today).next.weekId).sessions[0];
         return startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
@@ -205,8 +207,20 @@ test('automatic recovery derives roster from actual completed work, constructs a
                 event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
             assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
         }
-        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
-            load:row.target.load,reps:miss?6:row.target.reps,rir:miss?0:row.target.rir,unit:'lb'}});
+        const rows=w.activeWorkout.rows;
+        if(reviewedRest)assert.ok(rows.filter(r=>r.identity.slotId==='upper:db_curl').every(r=>r.target.restSeconds===120));
+        for(const [index,row] of rows.entries()){
+            apply('complete',{rowId:row.id,actual:{
+                load:row.target.load,reps:miss?6:row.target.reps,rir:miss?0:row.target.rir,unit:'lb'}});
+            if(reviewedRest&&index===0){
+                const timer=w.activeWorkout.timer;
+                assert.equal(timer.deadline-timer.startedAt,120000);
+                const reopened=JSON.parse(JSON.stringify(w)),replay=restoreWorkout(reopened.activeWorkout);
+                assert.equal(replay.status,'session_ready',JSON.stringify(replay));
+                assert.deepEqual(replay.state.timer,timer);
+                w=reopened;
+            }
+        }
         apply('finish');return trace;
     }
     const first=finish(0,true),second=finish(1,true),before=structuredClone(w);
@@ -230,6 +244,22 @@ test('automatic recovery derives roster from actual completed work, constructs a
     const recovery=finish(2,false);
     assert.equal(recovery.length,4);assert.ok(recovery.every(v=>v<=second[0]*.8));
     assert.equal(w.plans[0].weeks.at(-1).status,'completed');
+    if(reviewedRest){
+        assert.equal(rec.sessions[0].exercises[0].prescription.restSeconds,120);
+        const restoration=await reviewContinuousRenewal(w,{planId:'p1',expectedWorkspaceRevision:w.revision,
+            expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',
+            asOf:Date.parse(dates[3]+'T12:00Z'),
+            restorationConstraints:{...request.recoveryConstraints,blockId:'auto-restoration',weeks:1}});
+        assert.equal(restoration.status,'renewal_review_ready',JSON.stringify(restoration));
+        assert.equal(restoration.action,'review_productive_restoration');
+        const restored=restoration.review.proposal.plan.weeks.at(-1);
+        assert.equal(restored.audit.workingSets,8);
+        assert.equal(restored.sessions[0].exercises[0].prescription.restSeconds,120);
+        const appliedRestore=await accept(w,restoration.review);
+        assert.equal(appliedRestore.status,'operation_applied_for_persistence',JSON.stringify(appliedRestore));
+        w=appliedRestore.workspace;finish(3,false);
+        assert.equal(w.plans[0].weeks.at(-1).status,'completed');
+    }
     console.log('AUTOMATIC_RECOVERY_CONSTRUCTION_JOURNEY',JSON.stringify({sets:[8,8,4],first,second,recovery}));
 });
 

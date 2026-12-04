@@ -501,8 +501,10 @@ function startWorkout(workspace,request,shadow){
             !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))&&
             targets.every(t=>t.load>0&&!t.repBridge&&!t.failure&&!t.amrap);
         exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
-            ...(['primary_strength','secondary_strength'].includes(p.role)&&!p.strengthScheme&&!progressionContext.straightCurve&&
-                progressionContext.method==='double'&&!temporaryLoad?{warmupsEnabled:plan.preferences.includeWarmups!==false&&
+            ...(['primary_strength','secondary_strength'].includes(p.role)&&!temporaryLoad&&
+                (!p.strengthScheme&&!progressionContext.straightCurve&&progressionContext.method==='double'||
+                    p.role==='primary_strength'&&p.strengthScheme?.phase==='strength_accumulation'&&
+                    (!p.strengthScheme.curve||p.strengthScheme.curve.week===1))?{warmupsEnabled:plan.preferences.includeWarmups!==false&&
                     (p.loadingMode??'external_load')==='external_load'}:{}),
             ...(liveEligible?{livePolicy:{enabled:plan.preferences.liveAdjustmentEnabled===true,
                 ...(plan.preferences.adaptiveRestEnabled===true?{adaptiveRest:true}:{}),role:p.role,method:progressionContext.method,

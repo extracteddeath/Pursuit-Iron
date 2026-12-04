@@ -47,8 +47,10 @@ function issueWorkoutWithPolicy(input,replaying){
             !['lb','kg'].includes(exercise.unit)||!Array.isArray(exercise.targets)||
             !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
         if(exercise.warmupsEnabled!==undefined&&(typeof exercise.warmupsEnabled!=='boolean'||
-            !['primary_strength','secondary_strength'].includes(exercise.role)||exercise.progressionContext?.method!=='double'||
-            exercise.progressionContext?.straightCurve||exercise.strengthScheme||exercise.percentageProtocol||
+            !['primary_strength','secondary_strength'].includes(exercise.role)||
+            !(exercise.progressionContext?.method==='double'&&!exercise.progressionContext.straightCurve||
+                exercise.role==='primary_strength'&&validStrengthScheme(exercise.strengthScheme)&&exercise.strengthScheme.phase==='strength_accumulation'&&
+                (!exercise.strengthScheme.curve||exercise.strengthScheme.curve.week===1))||exercise.percentageProtocol||
             exercise.warmupsEnabled===false&&exercise.targets.some(t=>t.kind==='warmup')))
             return refuse('INVALID_ISSUED_WARMUP_POLICY');
         if(!validateLivePolicy(exercise.livePolicy,exercise.unit))return refuse('INVALID_LIVE_POLICY');

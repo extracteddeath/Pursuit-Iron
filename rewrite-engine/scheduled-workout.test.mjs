@@ -3,7 +3,7 @@ import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance} from './scheduled-workout.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
 
 const exercise=(slotId,exerciseId)=>({slotId,exerciseId,sets:3,activeSeconds:35,setupSeconds:45,
@@ -406,4 +406,31 @@ test('elapsed-time muscle readiness uses actual direct and fractional work witho
     assert.ok(!delayed.readiness.signals.some(s=>s.kind==='combined_muscle_workload'));
     const invalid=structuredClone(a);invalid.plans[0].preferences.readinessMuscleBudgets[0].muscle='typo';
     assert.equal(startScheduledWorkout(invalid,req).reason,'READINESS_EVIDENCE_UNRESOLVED');
+});
+
+test('completed scheduled workouts emit new performance records once and expose replayed history',()=>{
+    let w=setup();
+    const start=(date,id)=>{
+        const r=startScheduledWorkout(w,startReq(w,date,id));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+    };
+    start('2026-12-01','record-first');
+    const first=complete(w);w=first.result.workspace;
+    assert.equal(first.result.performance.status,'performance_review');
+    assert.deepEqual(first.result.performance.events,[]);
+    start('2026-12-03','other-movement');w=complete(w).result.workspace;
+    start('2026-12-05','record-second');
+    const finish=complete(w);w=finish.result.workspace;
+    assert.equal(finish.result.performance.status,'performance_review');
+    assert.ok(finish.result.performance.events.some(e=>e.metric==='heaviestLoad'));
+    assert.ok(finish.result.performance.events.some(e=>e.metric==='totalLoadVolume'));
+    assert.ok(finish.result.performance.events.every(e=>e.workoutId==='record-second'));
+    const repeat=applyScheduledWorkoutEvent(w,finish.finish);
+    assert.equal(repeat.reason,'ALREADY_APPLIED');assert.equal(repeat.performance,undefined);
+    const historical=reviewScheduledPerformance(w);
+    assert.equal(historical.status,'performance_review');
+    assert.deepEqual(historical.historyCoverage,{replayedWorkouts:3,unmatchedReceipts:0,scope:'available_replay_history'});
+    assert.deepEqual(reviewScheduledPerformance(JSON.parse(JSON.stringify(w))),historical);
+    const damaged=structuredClone(w);damaged.finishedWorkouts[0].events[0].id='';
+    assert.equal(reviewScheduledPerformance(damaged).status,'performance_unresolved');
 });

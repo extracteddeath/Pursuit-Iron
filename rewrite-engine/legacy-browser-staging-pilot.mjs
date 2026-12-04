@@ -59,6 +59,7 @@ try{
                     {id:'A',label:'A',active:true,loading:{increment:5}},{id:'B',label:'B',active:true}]}}};
             const raw=JSON.stringify({v:13,unit:'lb',bodyweight:'195',sex:'male',birth:'1990-12-02',birthEst:true,
                 bwLog:[{date:Date.parse('2026-11-15T12:00Z'),w:90.718474,unit:'kg'},{date:Date.parse('2026-11-22T12:00Z'),w:190,unit:'lb'}],
+                measurements:{waist:[{date:Date.parse('2026-11-15T12:00Z'),v:30,unit:'lb'},{date:Date.parse('2026-11-22T12:00Z'),v:80,unit:'cm'}],arms:[{date:Date.parse('2026-11-15T12:00Z'),v:35}]},
                 gyms:[old],activeGymId:'home',history:[{id:'historic',gymId:'home',date:100,unit:'lb',perf:{'machine-press':{sets:[
                 {w:40,r:10,done:true},{w:25,r:12,done:true,machineInstanceId:'A'}]}}}],injuryLog:[{id:'old-injury',part:'biceps',region:'elbow',
                 level:'sharp',impact:'reduce',side:'right',at:100,adjustments:[{action:'skip',at:200}]}]});
@@ -82,7 +83,10 @@ try{
                 check(ir.status==='captured_injury_import_review',JSON.stringify(ir));
                 const i=await commitCapturedLegacyInjuries(store,localStorage,owner,{capture,operationId:'injuries',review:ir,approval:{accepted:true,fingerprint:ir.approvalFingerprint}});
                 check(i.status==='legacy_injury_import_ready',JSON.stringify(i));
-                const pq={operationId:'profile',expectedWorkspaceRevision:2,at:Date.parse('2026-12-04T12:00Z'),missingWeightUnits:[]};
+                const pq={operationId:'profile',expectedWorkspaceRevision:2,at:Date.parse('2026-12-04T12:00Z'),missingWeightUnits:[],
+                    missingMeasurementUnits:[{site:'arms',observedAt:Date.parse('2026-11-15T12:00Z'),unit:'cm'}]};
+                const ambiguous=await reviewLegacyProfileImport(await store.read(),localStorage,owner,capture,{...pq,missingMeasurementUnits:[]});
+                check(ambiguous.reason==='LEGACY_MEASUREMENT_UNIT_REQUIRES_REVIEW','missing historical unit requires review');
                 const pr=await reviewLegacyProfileImport(await store.read(),localStorage,owner,capture,pq);
                 check(pr.status==='legacy_profile_import_review',JSON.stringify(pr));
                 const pi=await commitLegacyProfileImport(store,localStorage,owner,{capture,request:pq,review:pr,approval:{accepted:true,fingerprint:pr.approvalFingerprint}});
@@ -93,6 +97,9 @@ try{
                 const trend=await controller.bodyWeightTrend({displayUnit:'lb'});
                 check(trend.summary.changeAbs===-10,'mixed-unit weight trend');
                 check((await controller.historicalBodyWeight({at:Date.parse('2026-11-22T12:00Z')})).bodyWeight.value===190,'historical observed weight, not current override');
+                const waist=await controller.bodyMeasurementTrend({site:'waist',displayUnit:'cm'});
+                check(waist.rows.length===2&&Math.abs(waist.summary.change-3.8)<1e-9&&profile.bodyMeasurements.length===3,'mixed-unit circumference trend after cold reopen');
+                check((await controller.bodyMeasurementTrend({site:'arms',displayUnit:'cm'})).rows[0].value===35,'reviewed missing historical measurement unit');
                 check(w.revision===3&&w.gymRegistry.gyms[0].stocks.find(s=>s.id==='bar:smith').inventory.barWeight===0,'persisted gym');
                 check(w.injuryEvents[0].report.impact==='reduce'&&w.legacyInjuryImports[0].source[0].adjustments.length===1,'persisted injury history');
                 const historical=await reviewCapturedLegacyMachineHistory(w,localStorage,owner,capture,{gymId:'home',exerciseId:'machine_press',legacyExerciseId:'machine-press',equipmentInstanceId:'B'});
@@ -101,12 +108,12 @@ try{
                 const backup=await createEncryptedWorkspaceBackup(w,password);
                 check(backup.status==='encrypted_backup_ready',JSON.stringify(backup));
                 const restored=await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,password);
-                check(restored.status==='workspace_restore_review',JSON.stringify(restored));
-                return {revision:w.revision,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,
+                check(restored.status==='workspace_restore_review'&&restored.proposal.after.bodyMeasurements===3,JSON.stringify(restored));
+                return {revision:w.revision,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
                     legacyUnchanged:localStorage.getItem('wpb:v1')===raw&&localStorage.getItem('wpb:live')===null};
             }finally{store?.close();owner.release();}
         });
-        assert.equal(result.revision,3);assert.equal(result.profileImported,true);assert.equal(result.legacyUnchanged,true);
+        assert.equal(result.revision,3);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
         console.log('REWRITE_LEGACY_SETTINGS_IMPORT',JSON.stringify(result));await context.close();
     }
     for(const percentage of [false,true]){

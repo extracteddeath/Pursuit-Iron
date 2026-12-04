@@ -501,6 +501,9 @@ function startWorkout(workspace,request,shadow){
             !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))&&
             targets.every(t=>t.load>0&&!t.repBridge&&!t.failure&&!t.amrap);
         exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+            ...(['primary_strength','secondary_strength'].includes(p.role)&&!p.strengthScheme&&!progressionContext.straightCurve&&
+                progressionContext.method==='double'&&!temporaryLoad?{warmupsEnabled:plan.preferences.includeWarmups!==false&&
+                    (p.loadingMode??'external_load')==='external_load'}:{}),
             ...(liveEligible?{livePolicy:{enabled:plan.preferences.liveAdjustmentEnabled===true,
                 ...(plan.preferences.adaptiveRestEnabled===true?{adaptiveRest:true}:{}),role:p.role,method:progressionContext.method,
                 reps:[...p.reps],rir:p.rir,inventory:structuredClone(b.inventory)}}:{}),
@@ -577,7 +580,7 @@ export function reviewScheduledEquipmentSwitch(workspace,request){
     const sameScope=x=>['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>x?.[k]===identity[k]);
     const local=state.rows.some(r=>r.kind==='working'&&r.status==='performed'&&sameScope(r.identity));
     if(local)return reviewUnstartedEquipmentSwitch(state,{expectedRevision:request.expectedRevision,slotId:request.slotId,
-        identity,inventory,calibrationLoad:request.calibrationLoad,allowPartial:request.allowPartial===true,allowWarmups:request.allowWarmups===true,allowRampResize:request.allowRampResize===true});
+        identity,inventory,calibrationLoad:request.calibrationLoad,allowPartial:request.allowPartial===true,allowWarmups:request.allowWarmups===true,allowRampResize:request.allowRampResize===true,allowWarmupRestart:request.allowWarmupRestart===true});
     const all=(workspace.coachingReceipts??[]).filter(r=>sameScope(r.identity));
     if(all.some(r=>r.unit!==inventory.unit||!int(r.completedAt,1,state.issuance.issuedAt)))
         return fail('EXISTING_EQUIPMENT_UNIT_OR_TIME_REVIEW_REQUIRED');
@@ -600,7 +603,7 @@ export function reviewScheduledEquipmentSwitch(workspace,request){
             snapshot.events.some(e=>e.type==='recover_clock'))return fail('EXISTING_EQUIPMENT_HISTORY_REQUIRES_SPECIALIZED_REVIEW');
     }
     return reviewUnstartedEquipmentSwitch(state,{expectedRevision:request.expectedRevision,slotId:request.slotId,
-        identity,inventory,calibrationLoad:request.calibrationLoad,allowPartial:request.allowPartial===true,allowWarmups:request.allowWarmups===true,allowRampResize:request.allowRampResize===true,...(latest?{historyReceipt:latest}:{}) ,...(historyPartition?{historyPartition}:{})});
+        identity,inventory,calibrationLoad:request.calibrationLoad,allowPartial:request.allowPartial===true,allowWarmups:request.allowWarmups===true,allowRampResize:request.allowRampResize===true,allowWarmupRestart:request.allowWarmupRestart===true,...(latest?{historyReceipt:latest}:{}) ,...(historyPartition?{historyPartition}:{})});
 }
 export function reviewScheduledEquipmentSwitchUndo(workspace,request){
     if(workspace?.gymRegistry===undefined||request?.expectedWorkspaceRevision!==workspace.revision)
@@ -647,7 +650,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
         const q=event.review;
         const reviewed=reviewScheduledEquipmentSwitch(workspace,{expectedWorkspaceRevision:workspace.revision,
             expectedRevision:state.revision,slotId:q?.slotId,equipmentInstanceId:q?.identity?.equipmentInstanceId,
-            attachmentId:q?.identity?.attachmentId,calibrationLoad:q?.calibrationLoad,allowPartial:q?.partial===true,allowWarmups:q?.warmupAware===true,allowRampResize:q?.rampReplacement!==undefined});
+            attachmentId:q?.identity?.attachmentId,calibrationLoad:q?.calibrationLoad,allowPartial:q?.partial===true,allowWarmups:q?.warmupAware===true,allowRampResize:q?.rampReplacement!==undefined,allowWarmupRestart:q?.warmupRestart===true});
         if(reviewed.status!=='equipment_switch_review'||event.approved!==true||JSON.stringify(reviewed)!==JSON.stringify(q))
             return fail(reviewed.reason??'EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED',reviewed);
     }

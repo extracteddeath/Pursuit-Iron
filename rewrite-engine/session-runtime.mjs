@@ -46,6 +46,11 @@ function issueWorkoutWithPolicy(input,replaying){
         if(!validIdentity(exercise?.identity)||slots.has(exercise.identity.slotId)||
             !['lb','kg'].includes(exercise.unit)||!Array.isArray(exercise.targets)||
             !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
+        if(exercise.warmupsEnabled!==undefined&&(typeof exercise.warmupsEnabled!=='boolean'||
+            !['primary_strength','secondary_strength'].includes(exercise.role)||exercise.progressionContext?.method!=='double'||
+            exercise.progressionContext?.straightCurve||exercise.strengthScheme||exercise.percentageProtocol||
+            exercise.warmupsEnabled===false&&exercise.targets.some(t=>t.kind==='warmup')))
+            return refuse('INVALID_ISSUED_WARMUP_POLICY');
         if(!validateLivePolicy(exercise.livePolicy,exercise.unit))return refuse('INVALID_LIVE_POLICY');
         if(!validateIssuedTechnique(exercise.technique,exercise.unit))return refuse('INVALID_ISSUED_TECHNIQUE');
         const hold=exercise.amplifierHold;
@@ -319,7 +324,7 @@ export function reduceWorkout(state,event){
             break;
         case 'undo':
             if(!row||row.status==='pending')return refuse('INVALID_UNDO');
-            if(effectiveEquipmentSwitches(next.events,row.identity.slotId)?.some(e=>e.review?.partial===true&&e.review.preservedRowIds.includes(row.id)))
+            if(effectiveEquipmentSwitches(next.events,row.identity.slotId)?.some(e=>e.review?.preservedRowIds?.includes(row.id)||e.review?.preservedWarmupRowIds?.includes(row.id)))
                 return refuse('PRE_SWITCH_ACTUAL_UNDO_REQUIRES_EQUIPMENT_REVIEW');
             if(row.omissionReason==='TIME_LIMIT')return refuse('SHORT_SESSION_OMISSION_REQUIRES_REVIEW');
             if(!groupAllowsUndo(next,row))return refuse('EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');

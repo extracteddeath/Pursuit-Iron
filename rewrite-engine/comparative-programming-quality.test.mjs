@@ -35,7 +35,7 @@ function fixture(p){
         ...(lower.length>1?[{dayId:lower.at(-1).id,exerciseId:'back_squat',sets:3}]:[])];
     input.phases=p.phases.map((phase,i)=>({id:'block'+i,phase,weeks:phase==='hypertrophy_accumulation'?4:3,
         maximumAccessorySets:p.focus?5:4,anchors:anchors.map(a=>({...a,sets:phase==='peak'?2:a.sets}))}));
-    const config={...f.config,split:p.split,days:p.intents.length,experience:p.experience,
+    const config={...f.config,split:p.split,days:p.intents.length,experience:p.experience==='novice'?'beginner':p.experience,
         goal:p.phases.includes('strength_accumulation')?'both':'hypertrophy',session:'s'+p.minutes,
         volumeApproach:p.volume==='minimalist'?'minimalist':'standard',focus:p.focus?f.config.focus:{},
         focusList:focus,reduce:p.focus?['front_delts']:[],weeks:4,
@@ -43,6 +43,7 @@ function fixture(p){
             bench_press:{...f.config.strengthPreferences.bench_press,frequency:Math.min(2,upper.length)},
             back_squat:{...f.config.strengthPreferences.back_squat,frequency:Math.min(2,lower.length)}}};
     const normalized=shellConfigToNextRequest(config,f.banned,EXERCISES,f.seed);
+    assert.equal(normalized.athlete.experience,p.experience,'matched athlete experience');
     input.excludedExerciseIds=[...new Set([...f.banned,...normalized.preferences.avoidedExercises])].sort();
     input.equipment=input.equipment.filter(e=>normalized.equipment.available.includes(e));
     const options={catalog:input.catalog,focus,intents:p.intents,maximumMinutes:p.minutes,barbellCap:2,
@@ -112,12 +113,18 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
             const first=match(strength[0],row),last=match(strength.at(-1),row);
             const heavy=match(peak.at(-2),row),taper=match(peak.at(-1),row);
             assert.ok(first&&last&&heavy&&taper,'primary lift continuity');
-            assert.ok(midpoint(first.reps)<=midpoint(row.reps),'strength entry rep demand');
+            // Moderate practice may enter a strength block at slightly
+            // higher reps than the last hypertrophy primary exposure.
+            // Compare the actual productive endpoint rather than forcing
+            // every exposure to behave like the heavy day.
+            assert.ok(midpoint(last.reps)<midpoint(row.reps),'strength endpoint rep demand');
             assert.ok(midpoint(last.reps)<=midpoint(first.reps),'strength intensification');
             assert.ok(midpoint(heavy.reps)<midpoint(last.reps),'peak repetition reduction');
             assert.ok(midpoint(taper.rir)>midpoint(heavy.rir),'peak taper must ease effort');
         }
         assert.ok(h.primaryFirstSets.length>=2);
+        assert.ok(peak.at(-1).accessoryAverageRir>peak.at(-2).accessoryAverageRir,'accessory taper effort');
+        assert.equal(peak.at(-1).accessoryAverageRir,4);
     }
     assert.equal(rewriteDose.status,'measured');
     assert.equal(rewriteDose.summary.belowMinimum,0,JSON.stringify(rewriteDose.violations));

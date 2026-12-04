@@ -1,3 +1,4 @@
+import {readTrainingProfile,commitProfileEvent,projectBodyWeightTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
@@ -98,6 +99,31 @@ export function createBrowserTrainingController(store){
         async restoreBackup(request){return restoreWorkspaceBackup(store,clone(request));},
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
         async saveNote(request){return commitTrainingNote(store,clone(request));},
+        async readTrainingProfile(asOf){return readTrainingProfile(await store.read(),asOf);},
+        async saveProfileEvent(request){return commitProfileEvent(store,clone(request));},
+        async bodyWeightTrend(options){return projectBodyWeightTrend(await store.read(),clone(options));},
+        async historicalBodyWeight(request){return reviewHistoricalBodyWeight(await store.read(),clone(request));},
+        async savedStrengthStandards(request){
+            const w=await store.read(),r=savedStrengthOptions(w,clone(request));
+            if(r.status!=='saved_strength_options_ready')return r;
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            if(performance.status!=='performance_review')return performance;
+            if(performance.strengthEvidence.some(e=>e.completedAt>request.asOf))return refused('STRENGTH_PROFILE_TIME_PRECEDES_HISTORY');
+            const view=projectStrengthStandards(performance,r.options);
+            return {...view,profileProvenance:r.provenance};
+        },
+        async savedStrengthAttribution(request,historical){
+            const w=await store.read(),r=savedStrengthOptions(w,clone(request));
+            if(r.status!=='saved_strength_options_ready')return r;
+            if(historical?.at>=request.asOf)return refused('HISTORICAL_SCORE_MUST_PRECEDE_CURRENT_PROFILE');
+            const weight=reviewHistoricalBodyWeight(w,clone(historical));
+            if(weight.status!=='historical_bodyweight_ready')return weight;
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            if(performance.status!=='performance_review')return performance;
+            if(performance.strengthEvidence.some(e=>e.completedAt>request.asOf))return refused('STRENGTH_PROFILE_TIME_PRECEDES_HISTORY');
+            const view=projectStrengthScoreAttribution(performance,r.options,{at:weight.at,bodyWeight:weight.bodyWeight});
+            return {...view,profileProvenance:r.provenance,historicalWeightProvenance:weight};
+        },
         async strengthStandardsTrend(options){return projectStrengthStandardsTrend(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true}),clone(options));},
         async strengthScoreAttribution(options,historical){return projectStrengthScoreAttribution(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true}),clone(options),clone(historical));},
         async strengthStandards(options){return projectStrengthStandards(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true}),clone(options));},

@@ -1,3 +1,4 @@
+import {trainingProfileIndex} from './training-profile.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
@@ -29,12 +30,14 @@ const summary=w=>({revision:w.revision,plans:w.plans.length,
     injuryReports:(w.injuryEvents??[]).filter(e=>e.action==='report').length,
     activeInjuries:[...injuryJournalIndex(w.injuryEvents).latest.values()].filter(e=>e.action==='report').length,
     legacyInjuryImports:(w.legacyInjuryImports??[]).length,legacyGymImported:!!w.legacyGymImport,
+    bodyWeightMeasurements:trainingProfileIndex(w.profileEvents).weights.length,profileConfigured:trainingProfileIndex(w.profileEvents).profileEventId!==null,
     injuryAdjustments:(w.injuryAdjustmentJournal??[]).length,gyms:w.gymRegistry?.gyms.length??0,activeWorkout:!!w.activeWorkout});
 async function inspect(w){
     if(!validateWorkspace(w)||w.legacyPercentageShadow===true)return fail('INVALID_BACKUP_WORKSPACE');
     if(w.activeWorkout)return fail('ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
     for(const name of ['finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','trainingNotes','history'])
         if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
+    if(trainingProfileIndex(w.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_TRAINING_PROFILE_HISTORY');
     if(injuryJournalIndex(w.injuryEvents).status!=='injury_index_ready')return fail('INVALID_INJURY_HISTORY');
     if(!verifyInjuryAdjustmentHistory(w))return fail('INVALID_INJURY_ADJUSTMENT_HISTORY');
     if(!validGymWorkspace(w))return fail('INVALID_GYM_REGISTRY_HISTORY');
@@ -89,6 +92,7 @@ async function decrypt(backup,password){
 }
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
+    if(trainingProfileIndex(current.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_CURRENT_TRAINING_PROFILE_HISTORY');
     if(injuryJournalIndex(current.injuryEvents).status!=='injury_index_ready')return fail('INVALID_CURRENT_INJURY_HISTORY');
     if(!verifyInjuryAdjustmentHistory(current))return fail('INVALID_CURRENT_INJURY_ADJUSTMENT_HISTORY');
     if(!validGymWorkspace(current))return fail('INVALID_CURRENT_GYM_REGISTRY_HISTORY');

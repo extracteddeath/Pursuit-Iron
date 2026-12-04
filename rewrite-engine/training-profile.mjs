@@ -114,3 +114,16 @@ export async function commitProfileEvent(store,request){
         return retry.status==='profile_already_applied'?retry:fail('CONCURRENT_WORKSPACE_CHANGE');
     }catch{return fail('PROFILE_PERSISTENCE_RESULT_UNKNOWN');}
 }
+
+// A saved benchmark uses the actual explicit profile, not a synthetic
+// demographic default. The caller supplies the selected exercise scopes.
+export function savedStrengthOptions(workspace,{asOf,selections={},equivalentScopes=[],displayUnit='lb'}={}){
+    const view=readTrainingProfile(workspace,asOf);
+    if(view.status!=='training_profile_ready')return view;
+    if(!view.bodyWeight||view.settings.reference===null)return fail('STRENGTH_PROFILE_DETAILS_REQUIRED');
+    if(view.settings.birthDate!==null&&view.age===null)return fail('STRENGTH_PROFILE_AGE_REVIEW_REQUIRED');
+    return {status:'saved_strength_options_ready',options:{bodyWeight:clone(view.bodyWeight),
+        reference:view.settings.reference,...(view.age!==null?{age:view.age}:{}),
+        selections:clone(selections),equivalentScopes:clone(equivalentScopes),displayUnit},
+        provenance:{profileEventId:view.profileEventId,bodyWeightSource:view.bodyWeightSource,ageEstimated:view.ageEstimated,asOf}};
+}

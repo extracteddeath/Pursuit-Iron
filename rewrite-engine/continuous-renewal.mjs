@@ -2,7 +2,7 @@ import {validContinuous} from './continuous-policy.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
-import {reviewObservedVolume,reviewVolumeExperiment} from './observed-volume.mjs';
+import {reviewObservedVolume,reviewVolumeExperiment,reviewVolumeExperimentOutcome} from './observed-volume.mjs';
 
 const hold=(reason,detail=null)=>({status:'renewal_waiting',reason,detail,review:null,mayAutoApply:false});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -53,6 +53,7 @@ export async function reviewContinuousRenewal(workspace,request){
     if(!actions.includes(action))return hold('INVALID_RENEWAL_ACTION');
     const catalog=(automaticRecovery?request.recoveryConstraints?.catalog:automaticRestoration?request.restorationConstraints?.catalog:template?.input?.catalog);
     const volumeEvidence=Array.isArray(catalog)?reviewObservedVolume({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
+    const experimentOutcome=Array.isArray(catalog)?reviewVolumeExperimentOutcome({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
     const volumeExperiment=request.volumeExperiment!==undefined&&Array.isArray(catalog)?
         (assessment.state==='maintain'&&action==='review_maintain_structure'?
             reviewVolumeExperiment({workspace,planId:plan.id,catalog,asOf:request.asOf,
@@ -74,5 +75,6 @@ export async function reviewContinuousRenewal(workspace,request){
             coachAction:'review_maintain_structure',asOf:request.asOf,
             construction:experimentTemplate,volumeExperiment:structuredClone(request.volumeExperiment)}):null;
     return {status:'renewal_review_ready',action,assessment,review,...(volumeEvidence?{volumeEvidence}:{}),
-        ...(volumeExperiment?{volumeExperiment}:{}),...(experimentReview?{experimentReview}:{}),mayAutoApply:false};
+        ...(volumeExperiment?{volumeExperiment}:{}),...(experimentReview?{experimentReview}:{}),
+        ...(experimentOutcome&&experimentOutcome.status!=='no_volume_experiment'?{experimentOutcome}:{}),mayAutoApply:false};
 }

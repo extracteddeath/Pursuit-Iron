@@ -35,6 +35,14 @@ export function issueWorkout(input){
             !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
         if(!validateLivePolicy(exercise.livePolicy,exercise.unit))return refuse('INVALID_LIVE_POLICY');
         if(!validateIssuedTechnique(exercise.technique,exercise.unit))return refuse('INVALID_ISSUED_TECHNIQUE');
+        const hold=exercise.amplifierHold;
+        if(hold!==undefined&&(!hold||hold.policyVersion!=='amplifier-exposure-hold-v1'||
+            !['myo_reps','drop_set','lengthened_partials'].includes(hold.type)||
+            !key(hold.receiptId)||hold.reason!=='ADVERSE_PREVIOUS_EXTENSION'||exercise.technique!==undefined||
+            exercise.livePolicy||exercise.temporaryLoad||exercise.interruptionReturn||
+            exercise.targets.some(t=>t.owner!=='prescription')))
+            return refuse('INVALID_AMPLIFIER_EXPOSURE_HOLD');
+
         slots.add(exercise.identity.slotId);
         let position=0,workingSeen=false;
         for(const [index,t] of exercise.targets.entries()){

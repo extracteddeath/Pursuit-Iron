@@ -260,7 +260,20 @@ async function reviewPlanOperationOnce(workspace,request){
         const reviewed=preferences.reviewedDoseBounds??[];
         if(!Array.isArray(reviewed))return fail('INVALID_REVIEWED_DOSE_PREFERENCES');
         const strengthContinuity=preferences.reviewedStrengthContinuity??null;
+        // The normalized preference snapshot may predate effort provenance.
+        // For existing plans the executable automatic prescriptions are an
+        // additional authority; a caller cannot use the same preference
+        // object while quietly changing the experience/volume input.
+        const contexts=source?planWeekHistory(source).flatMap(w=>w.sessions.flatMap(s=>s.exercises
+            .filter(e=>!manual(e)&&!w.protectedSlotIds.includes(e.slotId)&&e.prescription.effortContext!==undefined)
+            .map(e=>e.prescription.effortContext))):[];
+        const effortContext=contexts[0];
         if(request.construction.kind==='automatic'){
+            const proposed={experience:constructionInput.athlete?.experience,volumeApproach:constructionInput.athlete?.volumeApproach};
+            if((['novice','intermediate','advanced'].includes(preferences.experience)&&preferences.experience!==proposed.experience)||
+                (['minimalist','balanced','high_volume'].includes(preferences.volumeApproach)&&preferences.volumeApproach!==proposed.volumeApproach)||
+                contexts.some(c=>!same(c,proposed)))
+                return fail('AUTOMATIC_EFFORT_PREFERENCE_MISMATCH');
             if(!same(reviewed,constructionInput.athlete?.reviewedDoseBounds??[]))
                 return fail('REVIEWED_DOSE_PREFERENCE_MISMATCH');
             if(!same(strengthContinuity,constructionInput.reviewedStrengthContinuity??null))
@@ -335,6 +348,13 @@ async function reviewPlanOperationOnce(workspace,request){
         const weeks=result.proposal.weeks;
         if(weeks.some(w=>(!w.historicalSource&&(w.prescriptionStatus!=='prescribed_for_review'||w.audit.status!=='pass'))||!bySlot(w)))
             return fail('EXECUTABLE_AUDIT_REQUIRED');
+        if(effortContext&&request.coachAction===undefined&&request.construction.kind==='explicit'){
+            // Explicit templates may preserve the context, but may not
+            // silently remove it from automatic, non-protected work.
+            if(contexts.some(c=>!same(c,effortContext))||weeks.some(w=>!w.historicalSource&&w.sessions.some(s=>
+                s.exercises.some(e=>!manual(e)&&!same(e.prescription.effortContext??null,effortContext)))))
+                return fail('AUTOMATIC_EFFORT_PREFERENCE_MISMATCH');
+        }
         if(op==='advance_continuous'){
             const priorWeeks=planWeekHistory(source),offset=priorWeeks.length;
             if(weeks.some(w=>priorWeeks.some(old=>old.blockId===w.blockId)))

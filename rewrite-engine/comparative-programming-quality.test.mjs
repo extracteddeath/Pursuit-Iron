@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {measureProgramming} from './programming-quality.mjs';
+import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {planAutomaticCycle} from './automatic-intent.mjs';
+import {commonIntentFixture} from './benchmark-fixture.mjs';
+import {generateNextCycleForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
+import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
+import {performance} from 'node:perf_hooks';
+
+const api={EXERCISES,shellConfigToNextRequest};
+const profiles=[
+    {id:'full3-novice-60',split:'full_body',intents:['full','full','full'],minutes:60,experience:'novice',volume:'minimalist',phases:['foundation','hypertrophy_accumulation']},
+    {id:'ul4-intermediate-60',split:'upper_lower',intents:['upper','lower','upper','lower'],minutes:60,experience:'intermediate',volume:'balanced',phases:['hypertrophy_accumulation','strength_accumulation']},
+    {id:'ppl3-intermediate-120',split:'ppl',intents:['push','pull','legs'],minutes:120,experience:'intermediate',volume:'balanced',phases:['hypertrophy_accumulation']},
+    {id:'ppl6-intermediate-90',split:'ppl',intents:['push','pull','legs','push','pull','legs'],minutes:90,experience:'intermediate',volume:'balanced',phases:['hypertrophy_accumulation','strength_accumulation']},
+    {id:'ulppl5-focused-90',split:'ulppl',intents:['upper','lower','push','pull','legs'],minutes:90,experience:'advanced',volume:'balanced',focus:true,phases:['hypertrophy_accumulation','strength_accumulation','peak']},
+    {id:'pplul5-focused-120',split:'pplul',intents:['push','pull','legs','upper','lower'],minutes:120,experience:'advanced',volume:'balanced',focus:true,phases:['hypertrophy_accumulation','strength_accumulation','peak']},
+    {id:'ulppl5-high-volume-120',split:'ulppl',intents:['upper','lower','push','pull','legs'],minutes:120,experience:'advanced',volume:'high_volume',focus:true,phases:['hypertrophy_accumulation','strength_accumulation','peak']},
+];
+function fixture(p){
+    const f=commonIntentFixture(api,p.minutes===120?120:90),input=f.input;
+    const focus=p.focus?f.focus:[];
+    input.athlete={experience:p.experience,volumeApproach:p.volume,
+        musclePriorities:p.focus?input.athlete.musclePriorities:{}};
+    input.split=p.split;input.allowTricepsOnLower=!!p.focus;
+    input.days=p.intents.map((intent,i)=>({id:'d'+(i+1),intent,maximumSeconds:p.minutes*60,
+        overheadSeconds:420,maxVisits:12,maxBarbellVisits:2}));
+    const upper=input.days.filter(d=>['full','upper','push'].includes(d.intent));
+    const lower=input.days.filter(d=>['full','lower','legs'].includes(d.intent));
+    const anchors=[{dayId:upper[0].id,exerciseId:'barbell_bench',sets:3},
+        {dayId:lower[0].id,exerciseId:'back_squat',sets:3},
+        ...(upper.length>1?[{dayId:upper[1].id,exerciseId:'incline_db_press',sets:3,role:'secondary_strength'}]:[]),
+        ...(lower.length>1?[{dayId:lower.at(-1).id,exerciseId:'back_squat',sets:3}]:[])];
+    input.phases=p.phases.map((phase,i)=>({id:'block'+i,phase,weeks:phase==='hypertrophy_accumulation'?4:3,
+        maximumAccessorySets:p.focus?5:4,anchors:anchors.map(a=>({...a,sets:phase==='peak'?2:a.sets}))}));
+    const config={...f.config,split:p.split,days:p.intents.length,experience:p.experience,
+        goal:p.phases.includes('strength_accumulation')?'both':'hypertrophy',session:'s'+p.minutes,
+        volumeApproach:p.volume==='minimalist'?'minimalist':'standard',focus:p.focus?f.config.focus:{},
+        focusList:focus,reduce:p.focus?['front_delts']:[],weeks:4,
+        strengthPreferences:{...f.config.strengthPreferences,
+            bench_press:{...f.config.strengthPreferences.bench_press,frequency:Math.min(2,upper.length)},
+            back_squat:{...f.config.strengthPreferences.back_squat,frequency:Math.min(2,lower.length)}}};
+    const normalized=shellConfigToNextRequest(config,f.banned,EXERCISES,f.seed);
+    input.excludedExerciseIds=[...new Set([...f.banned,...normalized.preferences.avoidedExercises])].sort();
+    input.equipment=input.equipment.filter(e=>normalized.equipment.available.includes(e));
+    const options={catalog:input.catalog,focus,intents:p.intents,maximumMinutes:p.minutes,barbellCap:2,
+        excluded:input.excludedExerciseIds,equipment:input.equipment,eligible:catalogExerciseEligible,
+        anchorsByPhase:Object.fromEntries(input.phases.map(ph=>[ph.phase,ph.anchors.map(a=>({
+            day:input.days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets}))]))};
+    return {input,config,banned:f.banned,seed:f.seed,options,
+        blocks:input.phases.map(ph=>({phase:ph.phase,weeks:ph.weeks,split:p.split,days:p.intents.length}))};
+}
+for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
+    const f=fixture(p),start=performance.now(),r=planAutomaticCycle(f.input),rewriteMs=performance.now()-start;
+    const rewriteWeeks=r.proposal?.weeks.map(w=>({phase:w.phase,days:w.sessions.map(s=>({
+        intent:s.intent,minutes:w.audit.days.find(d=>d.dayId===s.dayId).seconds/60,
+        exercises:s.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.prescription.role}))}))}));
+    let incumbent,incumbentMs;
+    try{
+        let seq=0;const t=performance.now();
+        const b=generateNextCycleForShell({legacyExercises:EXERCISES,config:f.config,banned:f.banned,seed:f.seed,
+            templateId:'custom',blocks:f.blocks,adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:()=> 'quality-'+(++seq)});
+        incumbentMs=performance.now()-t;
+        const weeks=b.blocks.flatMap(p=>Array.from({length:p.config.weeks},(_,i)=>{
+            const snap=captureShellVolumeSnapshot(p,i+1,EXERCISES);
+            if(!snap||snap.missing)throw new Error('UNRESOLVED_INCUMBENT_PROJECTION');
+            return {phase:p.nextEngine.program.phase,days:snap.sessions.map(s=>({intent:s.intent,minutes:s.estimatedMinutes,
+                exercises:s.exercises.filter(e=>e.sets>0).map(e=>({id:e.exerciseId,sets:e.sets,role:e.role}))}))};
+        }));
+        incumbent={status:'generated',...measureProgramming(weeks,f.options)};
+    }catch(error){incumbent={status:'unresolved',reason:String(error?.message??error)};}
+    const rewrite=rewriteWeeks?{status:'generated',...measureProgramming(rewriteWeeks,f.options)}:{status:r.status,reason:r.reason,detail:r.detail};
+    console.log('COMPARATIVE_PROGRAMMING_QUALITY',JSON.stringify({id:p.id,volume:{rewrite:p.volume,incumbent:f.config.volumeApproach},
+        comparableVolumeIntent:p.volume!=='high_volume',rewriteMs,incumbentMs,
+        rewrite,incumbent,limitations:['engine-specific time estimates','anchor claims are rewrite policy targets',
+            'distinct volume bands and prescription policies','no clinical or longitudinal outcome inference']}));
+    assert.equal(rewrite.status,'generated',JSON.stringify(rewrite));
+    assert.equal(rewrite.summary.weekCount,f.input.phases.reduce((n,p)=>n+p.weeks,0));
+    for(const k of ['singleSetAccessoryVisits','invalidSetRows','unknownVisits','duplicateVisits','excludedVisits',
+        'unavailableVisits','barbellCapViolations','timeCapViolations','emptySessions','scheduleMismatchWeeks','missingAnchorClaims'])
+        assert.equal(rewrite.summary[k],0,p.id+': '+k);
+    assert.deepEqual(rewrite.weeks.map(w=>w.phase),f.input.phases.flatMap(p=>Array(p.weeks).fill(p.phase)));
+    assert.deepEqual(planAutomaticCycle(f.input).proposal.weeks,r.proposal.weeks);
+});

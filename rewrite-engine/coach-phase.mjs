@@ -62,13 +62,33 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
     const lastTwo=history.slice(-2);
     if(!comparableRoster(lastTwo[0],lastTwo[1]))return refuse('PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
     const nextPhase=sequence[(sequence.indexOf(exit.phase)+1)%sequence.length];
-    const requiredAnchors=anchors(exit);
+    const exitAnchors=anchors(exit);
+    let requiredAnchors=exitAnchors,productiveAnchorWeekId=exit.id;
+    // Peak temporarily reduces the dose of strength exposures. Renewals
+    // must not carry that reduced set budget into the next cycle, where
+    // another peak would compound the reduction. Only a matching prior
+    // productive roster is a valid restoration source.
+    if(exit.phase==='peak'&&nextPhase!=='peak'){
+        const priorPhase=sequence[(sequence.indexOf('peak')+sequence.length-1)%sequence.length];
+        const firstPeak=history.findIndex(w=>w.blockId===exit.blockId);
+        const baseline=history.slice(0,firstPeak).findLast(w=>w.phase!=='recovery');
+        const anchorKey=a=>JSON.stringify([a.dayId,a.exerciseId,a.slotId,a.role]);
+        const baselineAnchors=baseline?anchors(baseline):[];
+        if(!baseline||baseline.phase!==priorPhase||!same(schedule(baseline),schedule(exit))||
+            baselineAnchors.length!==exitAnchors.length||
+            new Set(baselineAnchors.map(anchorKey)).size!==baselineAnchors.length||
+            exitAnchors.some(a=>!baselineAnchors.some(b=>anchorKey(b)===anchorKey(a)&&
+                int(b.sets,1,8)&&b.sets>=a.sets)))
+            return refuse('PRE_PEAK_ANCHOR_BASELINE_REQUIRED');
+        requiredAnchors=exitAnchors.map(a=>({...a,sets:baselineAnchors.find(b=>anchorKey(b)===anchorKey(a)).sets}));
+        productiveAnchorWeekId=baseline.id;
+    }
     if(['strength_accumulation','intensification','peak'].includes(nextPhase)&&
         !requiredAnchors.some(a=>a.role==='primary_strength'))
         return refuse('REVIEWED_STRENGTH_ANCHORS_REQUIRED');
     return {status:'phase_selection_ready',policyVersion:'coach-phase-rotation-v1',
         fromPhase:exit.phase,nextPhase,weeks:strategy.weeksByPhase[nextPhase],
-        sourceWeekId:exit.id,productiveWeeks,requiredAnchors,assessment,mayAutoApply:false};
+        sourceWeekId:exit.id,productiveWeeks,requiredAnchors,productiveAnchorWeekId,assessment,mayAutoApply:false};
 }
 export function compileCoachPhase({plan,receipts,asOf,template}={}){
     const selection=selectCoachPhase({plan,receipts,asOf});

@@ -652,7 +652,7 @@ test('redistributed missed sessions issue and complete the original programmed w
 });
 
 
-test('exercise alternatives preserve dose, use exact equipment performance and do not transfer loads',()=>{
+test('exercise alternatives preserve dose, use exact equipment performance and do not transfer loads',async()=>{
     let w=setup();const p=w.plans[0];
     p.weeks=[1,2,3].map(week);
     for(const q of p.weeks.slice(0,2))q.sessions[0].exercises[0].exerciseId='cable_curl';

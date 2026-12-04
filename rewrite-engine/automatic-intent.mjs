@@ -274,6 +274,11 @@ export function compileAutomaticIntent(input){
         return fail('INVALID_OR_UNSUPPORTED_SPLIT');
     if(input.strengthExposureMode!==undefined&&!['auto','manual'].includes(input.strengthExposureMode))
         return fail('INVALID_STRENGTH_EXPOSURE_MODE');
+    const continuity=input.reviewedStrengthContinuity;
+    if(continuity!==undefined&&(!continuity||typeof continuity!=='object'||Array.isArray(continuity)||
+        Object.keys(continuity).some(k=>!['focusDirectPermille'].includes(k))||
+        !int(continuity.focusDirectPermille,700,900)))
+        return fail('INVALID_REVIEWED_STRENGTH_CONTINUITY');
     const phases=[],exposureAssignments=[];
     for(const p of input.phases){
         if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
@@ -286,7 +291,8 @@ export function compileAutomaticIntent(input){
         const phaseCurve=p.weeks===1?curve(base.entryPermille):base;
         const recovery=p.phase==='recovery'||p.phase==='peak';
         const doseContinuity=athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
-            .map(t=>({id:t.id,permille:recovery?500:700}));
+            .map(t=>({id:t.id,permille:recovery?500:p.phase==='strength_accumulation'?
+                (continuity?.focusDirectPermille??700):700}));
         phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map(d=>({...d,minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
             visits:options.visits,doseCurve:phaseCurve,
             minimumWorkingSets:0,maximumWorkingSets:3600,
@@ -300,7 +306,8 @@ export function compileAutomaticIntent(input){
                 musclePriorities:input.athlete.musclePriorities
             }:p.automaticTechniques});
     }
-    return {status:'automatic_intent_compiled',assumptions:athlete.assumptions,
+    return {status:'automatic_intent_compiled',assumptions:{...athlete.assumptions,
+        ...(continuity?{reviewedStrengthContinuity:structuredClone(continuity)}:{})},
         ...(input.strengthExposureMode==='auto'?{exposureAssignments}:{}),
         contract:{...input,policyVersion:'explicit-phase-curves-v1',
             athleteDoseBounds:athlete.bounds,phases}};

@@ -979,6 +979,10 @@ test('clocked scheduled training persists exact clock anchors in the event CAS a
     assert.equal((await commitScheduledTraining(store,first,'event')).status,'training_ready');
     const afterFirst=structuredClone(current);
     assert.equal(current.workoutClockAnchor.revision,1);
+    const bypass=event(current,'complete',{rowId:current.activeWorkout.rows[1].id,
+        actual:{load:40,reps:10,rir:2,unit:'lb'}});
+    assert.equal(applyScheduledWorkoutEvent(current,bypass).reason,'CLOCKED_EVENT_REQUIRES_CLOCK_AUTHORITY');
+    assert.deepEqual(current,afterFirst);
     assert.equal((await commitScheduledTraining(store,first,'event')).reason,'ALREADY_APPLIED');
     assert.equal(writes,2);
     const rollback=sample(31000,wall-3600000);
@@ -1034,6 +1038,7 @@ for(const mode of ['reboot','legacy'])test('explicit clock recovery resumes '+mo
     assert.equal(review.remainingMs,90000);
     assert.equal(review.measuredElapsedTime,false);
     const q={...event(current,'recover_clock',{at:review.at,recovery:review,approved:true}),clockSample:sample};
+    assert.equal(applyScheduledWorkoutEvent(current,q).reason,'CLOCKED_EVENT_REQUIRES_CLOCK_AUTHORITY');
     assert.equal((await commitScheduledTraining(store,{...q,event:{...q.event,approved:false}},'event')).reason,
         'EXACT_APPROVED_CLOCK_RECOVERY_REQUIRED');
     assert.equal((await commitScheduledTraining(store,{...q,event:{...q.event,recovery:{...review,remainingMs:1000}}},'event')).reason,

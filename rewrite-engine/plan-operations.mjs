@@ -363,24 +363,33 @@ async function reviewPlanOperationOnce(workspace,request){
         }
         let swapEvidence=null;
         if(op==='swap_exercise'){
-            const q=request.exerciseSwap;
+            const q=request.exerciseSwap,ids=q?.weekIds??[q?.weekId];
             if(request.targetPolicyVersion!==source.policyVersion||request.construction.kind!=='explicit'||
                 request.retentionMode!==undefined||request.coachAction!==undefined||
-                !q||!same(request.scopeWeekIds??null,[q.weekId])||
+                !q||(q.weekIds!==undefined&&q.weekId!==undefined)||
+                !Array.isArray(ids)||!ids.length||ids.length>104||ids.some(id=>!key(id))||
+                new Set(ids).size!==ids.length||!same(request.scopeWeekIds??null,ids)||
                 !key(q.exerciseId)||workspace.activeWorkout&&workspace.activeWorkout.status!=='finished')
                 return fail('INVALID_SWAP_SCOPE_OR_ACTIVE_WORKOUT');
-            const old=source.weeks.find(w=>w.id===q.weekId);
-            const day=constructionInput.phases?.find(p=>p.id===old?.blockId)?.days?.find(d=>d.id===q.dayId);
-            if(!day||old?.constructionLimits?.schemaVersion!==1||!old.constructionLimits.swapPolicy||old.audit?.status!=='pass')
-                return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
-            swapEvidence=reviewExerciseAlternatives({workspace,planId:source.id,weekId:q.weekId,dayId:q.dayId,
-                slotId:q.slotId,catalog:constructionInput.catalog,
-                equipment:day.equipmentOverride??constructionInput.equipment,
-                allowBodyweight:constructionInput.allowBodyweight,excludedExerciseIds:constructionInput.excludedExerciseIds,
-                bindings:q.bindings??[],asOf:q.asOf});
-            const chosen=swapEvidence.candidates?.find(c=>c.exerciseId===q.exerciseId);
-            if(swapEvidence.status!=='swap_review_ready'||!chosen||chosen.history.status==='discomfort_review')
-                return fail('ELIGIBLE_SWAP_REVIEW_REQUIRED',swapEvidence);
+            const reviews=[];
+            for(const weekId of ids){
+                const old=source.weeks.find(w=>w.id===weekId);
+                const day=constructionInput.phases?.find(p=>p.id===old?.blockId)?.days?.find(d=>d.id===q.dayId);
+                if(!day||old?.constructionLimits?.schemaVersion!==1||!old.constructionLimits.swapPolicy||old.audit?.status!=='pass')
+                    return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED',weekId);
+                const evidence=reviewExerciseAlternatives({workspace,planId:source.id,weekId,dayId:q.dayId,
+                    slotId:q.slotId,catalog:constructionInput.catalog,
+                    equipment:day.equipmentOverride??constructionInput.equipment,
+                    allowBodyweight:constructionInput.allowBodyweight,excludedExerciseIds:constructionInput.excludedExerciseIds,
+                    bindings:q.bindings??[],asOf:q.asOf});
+                const chosen=evidence.candidates?.find(c=>c.exerciseId===q.exerciseId);
+                if(evidence.status!=='swap_review_ready'||!chosen||chosen.history.status==='discomfort_review')
+                    return fail('ELIGIBLE_SWAP_REVIEW_REQUIRED',evidence);
+                if(reviews.length&&reviews[0].sourceExerciseId!==evidence.sourceExerciseId)
+                    return fail('SWAP_SOURCE_EXERCISE_MISMATCH',weekId);
+                reviews.push(evidence);
+            }
+            swapEvidence=q.weekIds===undefined?reviews[0]:{status:'swap_review_ready',weekIds:[...ids],reviews};
         }else if(request.exerciseSwap!==undefined)return fail('INVALID_SWAP_SCOPE');
         delete constructionInput.predecessorWeek;
         delete constructionInput.retentionWeeks;delete constructionInput.lockedWeeks;
@@ -547,7 +556,7 @@ async function reviewPlanOperationOnce(workspace,request){
             if(swapEvidence){
                 const q=request.exerciseSwap,a=bySlot(old),b=bySlot(next);
                 const selected=a.get(q.slotId),replacement=b.get(q.slotId);
-                if(old.id!==q.weekId||!selected||!replacement||selected.dayId!==q.dayId||
+                if(!(q.weekIds??[q.weekId]).includes(old.id)||!selected||!replacement||selected.dayId!==q.dayId||
                     replacement.exercise.exerciseId!==q.exerciseId||
                     !same({...selected,exercise:{...selected.exercise,exerciseId:q.exerciseId}},replacement)||
                     a.size!==b.size||[...a].some(([id,row])=>id!==q.slotId&&(!b.has(id)||!same(row,b.get(id))))||

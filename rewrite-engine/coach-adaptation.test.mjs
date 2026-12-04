@@ -542,3 +542,51 @@ test('approved recovery suspends amplifiers and restores the same productive pro
     const refused=await reviewPlanOperation(ambiguous,req(ambiguous,'review_recovery_week'));
     assert.equal(refused.detail.reason,'AMPLIFIER_ADAPTATION_CONTEXT_REQUIRED');
 });
+
+test('one-set dose experiment appends an audited executable week after four actual stalled exposures',async()=>{
+    const c=construction('h1',1);
+    c.input.phases=Array.from({length:4},(_,i)=>({...structuredClone(c.input.phases[0]),id:'h'+(i+1)}));
+    const initial={revision:0,plans:[]},made=await reviewPlanOperation(initial,{
+        operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,construction:c,calendar:{}});
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    let w=(await accept(initial,made)).workspace;
+    for(let i=0;i<4;i++){
+        const today='2026-12-'+String(1+i*7).padStart(2,'0'),p=w.plans[0],session=calendarToday(p,today).next;
+        const started=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:session.id,workoutId:'experiment-'+i,today,
+            issuedAt:Date.parse(today+'T15:00Z'),equipment:exercises.map(e=>({
+                slotId:'upper:'+e,gymId:'g',equipmentInstanceId:e,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
+        assert.equal(started.status,'training_ready',JSON.stringify(started));w=started.workspace;
+        const apply=(type,extra={})=>{
+            const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+                event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+        };
+        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
+            load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+        apply('finish');
+    }
+    const next=construction('experiment-next',1);
+    next.input.phases[0].visits[0].maximumSets=5;
+    const request=req(w,'review_maintain_structure',{asOf:Date.parse('2026-12-25T12:00Z'),construction:next,
+        volumeExperiment:{target:'direct.biceps',selectedSlotId:'upper:db_curl',
+            feedback:{target:'direct.biceps',weekId:w.plans[0].weeks.at(-1).id,recovery:'adequate',
+                discomfort:'none',availableTime:true,wantsDoseExperiment:true}}});
+    const before=structuredClone(w),r=await reviewPlanOperation(w,request);
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    assert.equal(r.mayAutoApply,false);
+    const proposed=r.proposal.plan.weeks.at(-1);
+    assert.equal(proposed.audit.workingSets,9);
+    assert.deepEqual(proposed.sessions[0].exercises.map(e=>e.sets),[5,4]);
+    assert.deepEqual(r.proposal.transition.adaptation.changes,[{slotId:'upper:db_curl',before:4,after:5}]);
+    assert.deepEqual(w,before);
+    assert.equal((await accept(w,r)).status,'operation_applied_for_persistence');
+    const capped=structuredClone(request);capped.construction.input.athleteDoseBounds[0].max=4000;
+    assert.equal((await reviewPlanOperation(w,capped)).detail.reason,'ADAPTATION_REVIEWED_DOSE_CONFLICT');
+    const noConsent=structuredClone(request);noConsent.volumeExperiment.feedback.wantsDoseExperiment=false;
+    assert.equal((await reviewPlanOperation(w,noConsent)).reason,'VOLUME_EXPERIMENT_EVIDENCE_REQUIRED');
+    const stale=structuredClone(w);stale.revision++;
+    assert.equal((await accept(stale,r)).reason,'STALE_REVIEW');
+});

@@ -10,7 +10,8 @@ const allowedRow=r=>r?.kind==='working'&&r.target?.owner==='prescription'&&!r.ta
     r.target?.authored!==true&&r.target?.advancedTechnique===undefined;
 export function validateLivePolicy(p,unit){
     if(p===undefined)return true;
-    if(!p||typeof p.enabled!=='boolean'||!roles.has(p.role)||!methods.has(p.method)||
+    if(!p||typeof p.enabled!=='boolean'||(p.adaptiveRest!==undefined&&typeof p.adaptiveRest!=='boolean')||
+        !roles.has(p.role)||!methods.has(p.method)||
         !Array.isArray(p.reps)||p.reps.length!==2||!int(p.reps[0],1,100)||
         !int(p.reps[1],p.reps[0],100)||!int(p.rir,0,10))return false;
     const inventory=resolveLoadInventory(p.inventory);
@@ -72,4 +73,54 @@ export function reviewLiveAdjustment(state,slotId){
     // Exact reproducible identity, including observations and revision.
     // Not a cryptographic proof or an authorization token.
     return {status:'live_review',reason:action,advice:{...advice,id:JSON.stringify(advice)}};
+}
+
+
+// Rest advice uses observed set performance, not a claim that the athlete
+// actually rested for the prescribed countdown. The extra interval is a
+// conservative optional experiment; it never changes a plan or load.
+export function reviewAdaptiveRest(state,slotId,asOf){
+    const holdRest=reason=>({status:'rest_hold',reason,advice:null});
+    if(state?.status!=='active'||!Array.isArray(state.rows)||
+        !int(asOf,state.lastEventAt,Number.MAX_SAFE_INTEGER))return holdRest('ACTIVE_SESSION_TIME_REQUIRED');
+    const ex=state.issuance?.exercises?.find(e=>e.identity.slotId===slotId),p=ex?.livePolicy;
+    if(p?.adaptiveRest!==true||!validateLivePolicy(p,ex.unit))return holdRest('ADAPTIVE_REST_NOT_ENABLED');
+    if(ex.technique||ex.strengthScheme||ex.percentageProtocol||ex.temporaryLoad||ex.interruptionReturn||
+        state.issuance.shortSession||state.issuance.temporarySession||
+        (state.executionGroups??[]).some(g=>g.optionIds.includes(slotId))||
+        state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
+        return holdRest('STRUCTURED_OR_TEMPORARY_REST_PROTECTED');
+    const work=state.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working');
+    const pending=work.find(r=>r.status==='pending');
+    if(!allowedRow(pending)||pending.position<3||
+        work.some(r=>r.position<pending.position&&r.status!=='performed')||
+        work.some(r=>r.position>pending.position&&r.status!=='pending'))
+        return holdRest('COMPARABLE_SET_SEQUENCE_REQUIRED');
+    const source=work.find(r=>r.position===pending.position-1);
+    const prior=work.find(r=>r.position===pending.position-2);
+    const base=loadHundredths(pending.target.load);
+    const comparable=r=>allowedRow(r)&&r.status==='performed'&&
+        r.actual?.unit===pending.target.unit&&loadHundredths(r.actual.load)===base&&
+        loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&
+        !r.actual.pain&&!r.actual.interrupted&&!r.actual.nonComparable&&!r.actual.techniqueBreakdown;
+    if(base===null||base<=0||![prior,source].every(comparable))
+        return holdRest('COMPARABLE_SAME_LOAD_OBSERVATIONS_REQUIRED');
+    if(![prior,source].every(r=>r.actual.reps<p.reps[0]&&r.actual.rir<=p.rir))
+        return holdRest('REPEATED_HARD_MISSES_REQUIRED');
+    const t=state.timer,seconds=source.target.restSeconds;
+    if(!t||t.sourceRowId!==source.id||t.startedAt!==source.completedAt||
+        t.deadline!==source.completedAt+seconds*1000||asOf>=t.deadline)
+        return holdRest('UNMODIFIED_ACTIVE_REST_REQUIRED');
+    const maximum=p.role==='hypertrophy_compound'?300:180;
+    if(!int(seconds,1,maximum-1))return holdRest('REST_LIMIT_REACHED');
+    const extraSeconds=Math.min(30,maximum-seconds);
+    const evidence=[prior,source].map(r=>({rowId:r.id,position:r.position,
+        load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir,unit:r.actual.unit}));
+    const advice={action:'review_longer_rest',slotId,rowId:pending.id,sourceRowId:source.id,
+        startedAt:t.startedAt,previousDeadline:t.deadline,deadline:t.deadline+extraSeconds*1000,
+        extraSeconds,plannedRestSeconds:seconds,proposedRestSeconds:seconds+extraSeconds,
+        evidence,sessionRevision:state.revision,observedRestDuration:false,
+        policyVersion:'adaptive-rest-v1'};
+    return {status:'rest_review',reason:'REPEATED_SAME_LOAD_HARD_MISSES',
+        advice:{...advice,id:JSON.stringify(advice)}};
 }

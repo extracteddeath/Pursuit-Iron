@@ -24,14 +24,17 @@ export function reviewUnstartedEquipmentSwitch(state,request){
         ['strength_accumulation','hypertrophy_accumulation','mixed_accumulation','foundation'].includes(ex.progressionContext.phase);
     if(!ex||!working.length||(!ordinary&&!straightStrength)||
         !['double','dynamic'].includes(ex.progressionContext?.method)||
-        ex.progressionContext.sets!==working.length||ex.technique||ex.strengthScheme||ex.percentageProtocol||
-        ex.legacyPercentage||ex.livePolicy||ex.manualEffort||ex.temporaryLoad||ex.interruptionReturn||
+        ex.progressionContext.sets!==working.length||ex.strengthScheme||ex.percentageProtocol||
+        ex.legacyPercentage||ex.manualEffort||ex.temporaryLoad||ex.interruptionReturn||
         ex.amplifierHold||ex.amplifierReentry||state.issuance.shortSession||state.issuance.temporarySession||
         state.issuance.interruptionReturn||state.executionGroups?.some(g=>g.optionIds.includes(request.slotId)))
         return fail('SPECIALIZED_EQUIPMENT_SWITCH_REVIEW_REQUIRED');
     // Strength slots with warmups are eligible only before the first
     // warmup or working set. Keep the original number of row identities;
     // changed ramp length requires a separate insertion/omission review.
+    if(ex.technique&&(request.allowTechnique!==true||!ordinary||rows.some(r=>r.status!=='pending')||request.historyReceipt!==undefined))
+        return fail('UNSTARTED_NEW_EQUIPMENT_TECHNIQUE_REVIEW_REQUIRED');
+    if(ex.livePolicy&&request.allowLiveCoaching!==true)return fail('EQUIPMENT_LIVE_POLICY_REVIEW_REQUIRED');
     const completedWarmups=warmups.filter(r=>r.status!=='pending'),pendingWarmups=warmups.filter(r=>r.status==='pending');
     const restartingWarmups=completedWarmups.length>0;
     if((warmups.length||straightStrength)&&(request.allowWarmups!==true||working.some(r=>r.status!=='pending')||
@@ -114,6 +117,8 @@ export function reviewUnstartedEquipmentSwitch(state,request){
         ...(partial?{partial:true,preservedRowIds:resolved.map(r=>r.id)}:{}),
         ...(straightStrength||warmups.length?{warmupAware:true}:{}),
         ...(restartingWarmups?{warmupRestart:true,preservedWarmupRowIds:completedWarmups.map(r=>r.id)}:{}),
+        ...(ex.technique?{techniqueInventory:structuredClone(request.inventory)}:{}),
+        ...(ex.livePolicy?{liveInventory:structuredClone(request.inventory)}:{}),
         ...(rampReplacement?{rampReplacement}:{}),
         from:structuredClone(from),identity:structuredClone(to),inventory:structuredClone(request.inventory),
         ...(evidence?evidence:{calibrationLoad:load/100}),targets,mayAutoApply:false};
@@ -123,7 +128,7 @@ export function applyUnstartedEquipmentSwitch(state,event){
     if(event.approved!==true||q?.status!=='equipment_switch_review')
         return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const fresh=reviewUnstartedEquipmentSwitch(state,{expectedRevision:state.revision,slotId:q.slotId,
-        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt,historyPartition:q.historyPartition,allowPartial:q.partial===true,allowWarmups:q.warmupAware===true,allowRampResize:q.rampReplacement!==undefined,allowWarmupRestart:q.warmupRestart===true});
+        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt,historyPartition:q.historyPartition,allowPartial:q.partial===true,allowWarmups:q.warmupAware===true,allowRampResize:q.rampReplacement!==undefined,allowWarmupRestart:q.warmupRestart===true,allowTechnique:q.techniqueInventory!==undefined,allowLiveCoaching:q.liveInventory!==undefined});
     if(fresh.status!=='equipment_switch_review')return fresh;
     if(!same(fresh,q))return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const next=structuredClone(state);
@@ -232,4 +237,13 @@ export function applyEquipmentSwitchUndo(state,event){
 export function equipmentActualDependency(state,row){
     return effectiveEquipmentSwitches(state.events,row.identity.slotId)?.some(e=>
         e.review?.currentActualRowIds?.includes(row.id))===true;
+}
+
+// Only the equipment inventory changes, never the authored protocol or
+// coaching permission. Reversal restores the prior event-derived stock.
+export function effectiveEquipmentInventory(state,slotId,kind){
+    const stack=effectiveEquipmentSwitches(state.events,slotId);
+    if(!stack)return null;
+    const key=kind==='technique'?'techniqueInventory':'liveInventory';
+    return stack.at(-1)?.review?.[key];
 }

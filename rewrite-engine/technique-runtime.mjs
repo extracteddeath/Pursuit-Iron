@@ -1,3 +1,4 @@
+import {effectiveEquipmentInventory} from './equipment-switch.mjs';
 import {reviewTechniqueLoads} from './technique-policy.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 
@@ -25,7 +26,10 @@ export function validateIssuedTechnique(config,unit){
     return inventory.status==='inventory_ready'&&inventory.unit===unit;
 }
 export function techniqueFor(state,slotId){
-    return state.issuance.exercises.find(e=>e.identity.slotId===slotId)?.technique;
+    const config=state.issuance.exercises.find(e=>e.identity.slotId===slotId)?.technique;
+    if(!config)return undefined;
+    const inventory=effectiveEquipmentInventory(state,slotId,'technique');
+    return inventory===null?undefined:inventory===undefined?config:{...config,inventory};
 }
 export function extensionRows(state,base){
     const config=techniqueFor(state,base.identity.slotId);
@@ -36,7 +40,7 @@ export function extensionRows(state,base){
     // Extensions are optional, so keep the ordinary rest and skip the
     // entire protocol when any base exposure is unsuitable.
     const checkedWork=state.issuance.amplifierTriggerPolicy==='all-working-sets-v2'?work:[base];
-    if(work.some(r=>r.status!=='performed')||checkedWork.some(r=>r.actual?.pain===true||
+    if(work.some(r=>r.status!=='performed'||['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].some(k=>r.identity[k]!==base.identity[k]))||checkedWork.some(r=>r.actual?.pain===true||
         r.actual?.interrupted===true||r.actual?.nonComparable===true||
         r.actual?.techniqueBreakdown===true))
         return {reason:'BASE_EXPOSURE_NOT_ELIGIBLE',rows:[]};

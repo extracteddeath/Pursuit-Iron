@@ -6,10 +6,11 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export const isOwned=e=>e.userOwned===true||e.protected===true||
     e.prescription?.owner==='manual'||e.prescription?.progressionSelection?.source==='manual'||
     Object.values(e.prescription?.ownership??{}).includes('user');
+export const authoredTechnique=e=>!!e.prescription?.advancedTechnique&&e.prescription?.techniqueContext?.source!=='automatic';
 export function retainedIds(week){
     const ids=new Set(week.protectedSlotIds??[]);
     for(const s of week.sessions){
-        for(const e of s.exercises)if(isOwned(e)||e.prescription?.role?.endsWith('_strength'))ids.add(e.slotId);
+        for(const e of s.exercises)if(isOwned(e)||authoredTechnique(e)||e.prescription?.role?.endsWith('_strength'))ids.add(e.slotId);
         for(const g of s.executionGroups??[])for(const id of g.optionIds)ids.add(id);
     }
     return ids;
@@ -44,14 +45,23 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
             return fail('RETAINED_SLOT_IDENTITY_CONFLICT',e.slotId);
         if(prior&&(prior.requiredSets>e.sets||prior.maximumSets<e.sets||prior.minimumVisitSets>e.sets))
             return fail('RETAINED_SET_BOUND_CONFLICT',e.slotId);
-        if(p.advancedTechnique&&(!prior||prior.techniqueType!==p.advancedTechnique.type))
+        const context=p.techniqueContext;
+        const recovered=p.advancedTechnique&&context&&context.phase===source.phase&&
+            ['intermediate','advanced'].includes(context.experience)&&['manual','authored','automatic'].includes(context.source);
+        if(p.advancedTechnique&&prior?.techniqueType!==p.advancedTechnique.type&&!recovered)
             return fail('RETAINED_TECHNIQUE_CONTEXT_REQUIRED',e.slotId);
+        if(p.advancedTechnique&&prior?.techniqueType!==undefined&&prior.techniqueType!==p.advancedTechnique.type)
+            return fail('RETAINED_TECHNIQUE_CHANGE',e.slotId);
         if(!p.advancedTechnique&&prior?.techniqueType!==undefined)
             return fail('RETAINED_TECHNIQUE_CHANGE',e.slotId);
         const fixed={...prior,id:e.slotId,exerciseId:e.exerciseId,dayId:s.dayId,
             role:p.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
             activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:p.restSeconds,
-            retained:true,exclusiveGroup:prior?.exclusiveGroup??ex.movementFamily};
+            retained:true,protected:true,exclusiveGroup:prior?.exclusiveGroup??ex.movementFamily};
+        if(recovered){
+            fixed.techniqueType=p.advancedTechnique.type;fixed.techniquePhase=context.phase;
+            fixed.techniqueExperience=context.experience;fixed.techniqueSource=context.source;
+        }
         if(p.progressionSelection){fixed.progressionSelection=structuredClone(p.progressionSelection);fixed.loadingMode=p.loadingMode;}
         else{delete fixed.progressionSelection;delete fixed.loadingMode;}
         visits.set(e.slotId,fixed);rows.set(e.slotId,{dayId:s.dayId,exercise:structuredClone(e)});
@@ -92,7 +102,7 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         }
     }
     const next={...policy,visits:[...visits.values()],targets,pairs,
-        automaticTechniques:false,retainedRows:[...rows.values()]};
+        automaticTechniques:policy.automaticTechniques,retainedRows:[...rows.values()]};
     const audited=catalogWeekContract({...next,catalog,equipment:policy.equipment,
         excludedExerciseIds:policy.excludedExerciseIds,allowBodyweight:policy.allowBodyweight});
     if(audited.status!=='ready_for_construction')return fail('RETAINED_CONTRACT_REFUSED',audited);

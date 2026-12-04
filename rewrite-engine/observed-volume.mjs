@@ -269,8 +269,11 @@ export function reviewVolumeExperiment({workspace,planId,catalog,asOf,target,fee
             feedback?.reviewedExperimentWeekId===existing.id&&
             (measured.includes(outcome.outcome)||
                 (inconclusive.includes(outcome.outcome)&&feedback.priorExperimentDisposition==='close_without_conclusion'));
-        const recorded=(p.volumeExperimentDecisions??[]).some(d=>d.experimentWeekId===existing.id&&
-            eq(d.outcome,outcome));
+        const recorded=outcome.status==='volume_experiment_review'&&
+            (p.volumeExperimentDecisions??[]).some(d=>d.policyVersion==='volume-decision-v1'&&
+                d.experimentWeekId===existing.id&&eq(d.outcome,outcome)&&
+                (d.disposition==='retain_current_dose'&&measured.includes(outcome.outcome)||
+                    d.disposition==='close_without_conclusion'&&inconclusive.includes(outcome.outcome)));
         const reversed=planWeekHistory(p).some(w=>w.status==='completed'&&
             w.volumeExperimentResolution?.experimentWeekId===existing.id&&
             w.volumeExperimentResolution.disposition==='reverse'&&
@@ -324,6 +327,8 @@ export function reviewVolumeExperimentReversal({workspace,planId,catalog,asOf,ta
     if(outcome.status!=='volume_experiment_review'||
         !['no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome.outcome))
         return refused('REVERSAL_OUTCOME_REVIEW_REQUIRED',outcome);
+    if((p.volumeExperimentDecisions??[]).some(d=>d.experimentWeekId===first.id&&eq(d.outcome,outcome)))
+        return refused('EXPERIMENT_ALREADY_RESOLVED');
     const m=first.volumeExperiment;
     if(target!==m.target||feedback?.target!==target||feedback?.weekId!==exit.id||
         feedback?.reviewedExperimentWeekId!==first.id||feedback?.wantsDoseReversal!==true)

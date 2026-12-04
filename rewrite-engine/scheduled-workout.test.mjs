@@ -1409,7 +1409,10 @@ test('registered gym inventory binds actual scheduled issuance and cannot be byp
 test('new physical machine and gym require independent load calibration while the original scope retains actual progression',async()=>{
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding}=await import('./gym-registry.mjs');
     const initial=setup();initial.plans[0].weeks.forEach(w=>{w.sessions=w.sessions.filter(s=>s.dayId==='upper');});
-    initial.plans[0].calendar=initializeCalendar(initial.plans[0],{}).calendar;
+    delete initial.plans[0].calendar;
+    const calendar=initializeCalendar(initial.plans[0],{});
+    assert.equal(calendar.status,'calendar_ready',JSON.stringify(calendar));
+    initial.plans[0].calendar=calendar.calendar;
     const gym=id=>({id,label:id,active:true,equipment:['dumbbell'],stocks:[{id:'rack',label:'rack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
         movements:[{exerciseId:'db_curl',defaultId:'A',variants:['A','B'].map(id=>({id,label:id,active:true,stockId:'rack',attachments:['none'],defaultAttachmentId:'none'}))}]});
     const request={operationId:'gyms',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym('g'),gym('other')]};

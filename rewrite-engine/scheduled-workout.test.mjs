@@ -9,7 +9,7 @@ import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery} from './scheduled-workout.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
 
 const exercise=(slotId,exerciseId)=>({slotId,exerciseId,sets:3,activeSeconds:35,setupSeconds:45,
@@ -1009,4 +1009,49 @@ test('clocked scheduled training persists exact clock anchors in the event CAS a
     assert.equal(current.coachingReceipts[0].sets[1].reps,11);
     assert.equal((await commitScheduledTraining(store,finish,'event')).reason,'ALREADY_APPLIED');
     assert.equal(writes,5);
+});
+
+for(const mode of ['reboot','legacy'])test('explicit clock recovery resumes '+mode+' workout without fabricating elapsed rest',async()=>{
+    let current=setup(),writes=0;
+    const store={read:async()=>JSON.parse(JSON.stringify(current)),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=JSON.parse(JSON.stringify(next));writes++;return true;
+    }};
+    const req=startReq(current),wall=req.issuedAt;
+    const started=await commitScheduledTraining(store,{...req,...(mode==='reboot'?{
+        clockSample:{wallMs:wall,elapsedMs:10000,timebaseId:'boot-a'}}:{})},'start');
+    assert.equal(started.status,'training_ready');
+    const first=event(current,'complete',{rowId:current.activeWorkout.rows[0].id,
+        actual:{load:40,reps:10,rir:2,unit:'lb'}});
+    const logged=await commitScheduledTraining(store,{...first,...(mode==='reboot'?{
+        clockSample:{wallMs:wall+1000,elapsedMs:11000,timebaseId:'boot-a'}}:{})},'event');
+    assert.equal(logged.status,'training_ready');
+    const before=structuredClone(current);
+    const sample={wallMs:wall+3600000,elapsedMs:2000,timebaseId:'boot-b'};
+    const review=reviewScheduledClockRecovery(current,sample,'restart_remaining');
+    assert.equal(review.status,'workout_clock_recovery_review',JSON.stringify(review));
+    assert.equal(review.reason,mode==='reboot'?'CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED':'LEGACY_CLOCK_ANCHOR_MISSING');
+    assert.equal(review.remainingMs,90000);
+    assert.equal(review.measuredElapsedTime,false);
+    const q={...event(current,'recover_clock',{at:review.at,recovery:review,approved:true}),clockSample:sample};
+    assert.equal((await commitScheduledTraining(store,{...q,event:{...q.event,approved:false}},'event')).reason,
+        'EXACT_APPROVED_CLOCK_RECOVERY_REQUIRED');
+    assert.equal((await commitScheduledTraining(store,{...q,event:{...q.event,recovery:{...review,remainingMs:1000}}},'event')).reason,
+        'EXACT_APPROVED_CLOCK_RECOVERY_REQUIRED');
+    assert.deepEqual(current,before);
+    const recovered=await commitScheduledTraining(store,q,'event');
+    assert.equal(recovered.status,'training_ready',JSON.stringify(recovered));
+    assert.deepEqual(current.activeWorkout.rows,before.activeWorkout.rows);
+    assert.deepEqual(current.plans,before.plans);
+    assert.equal(current.activeWorkout.timer.deadline,review.at+90000);
+    assert.equal(reviewScheduledWorkoutClock(current,{...sample,elapsedMs:12000}).remainingSeconds,80);
+    assert.equal((await commitScheduledTraining(store,q,'event')).reason,'ALREADY_APPLIED');
+    assert.equal(writes,3);
+    assert.equal(reviewScheduledClockRecovery(current,sample,'restart_remaining').reason,'CLOCK_CONTINUITY_ALREADY_AVAILABLE');
+    const nextSample={...sample,elapsedMs:92000,wallMs:sample.wallMs+90000};
+    const read=reviewScheduledWorkoutClock(current,nextSample);
+    const next={...event(current,'complete',{at:read.logicalNow,rowId:current.activeWorkout.rows[1].id,
+        actual:{load:40,reps:11,rir:2,unit:'lb'}}),clockSample:nextSample};
+    assert.equal((await commitScheduledTraining(store,next,'event')).status,'training_ready');
+    assert.deepEqual(current.activeWorkout.rows[0],before.activeWorkout.rows[0]);
 });

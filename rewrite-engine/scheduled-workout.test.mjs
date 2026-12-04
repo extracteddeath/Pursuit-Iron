@@ -1,4 +1,4 @@
-import {reviewLiveAdjustment} from './live-adjustment.mjs';
+import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
@@ -465,4 +465,42 @@ test('opted-in scheduled workouts expose exact live adjustment advice and preser
     const owned=setup();owned.plans[0].preferences.liveAdjustmentEnabled=true;
     owned.plans[0].weeks[0].protectedSlotIds=['upper:curl'];
     assert.equal(startScheduledWorkout(owned,startReq(owned)).workspace.activeWorkout.issuance.exercises[0].livePolicy,undefined);
+});
+
+test('adaptive rest is independently opted in, replayable and changes only the exact active countdown',()=>{
+    const w=setup();w.plans[0].preferences.adaptiveRestEnabled=true;
+    const started=startScheduledWorkout(w,startReq(w));
+    assert.equal(started.status,'training_ready',JSON.stringify(started));
+    let a=started.workspace;
+    const slot=a.activeWorkout.rows[0].identity.slotId;
+    assert.equal(a.activeWorkout.issuance.exercises[0].livePolicy.enabled,false);
+    assert.equal(a.activeWorkout.issuance.exercises[0].livePolicy.adaptiveRest,true);
+    for(let i=0;i<2;i++){
+        const row=a.activeWorkout.rows[i],logged=applyScheduledWorkoutEvent(a,event(a,'complete',{rowId:row.id,
+            actual:{load:row.target.load,reps:6,rir:0,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready');a=logged.workspace;
+        if(i===0)assert.equal(reviewAdaptiveRest(a.activeWorkout,slot,a.activeWorkout.lastEventAt).status,'rest_hold');
+    }
+    const state=a.activeWorkout,timer=structuredClone(state.timer),pending=state.rows[2];
+    assert.equal(reviewLiveAdjustment(state,slot).status,'live_hold');
+    const advice=reviewAdaptiveRest(state,slot,state.lastEventAt);
+    assert.equal(advice.status,'rest_review',JSON.stringify(advice));
+    assert.equal(advice.advice.extraSeconds,30);
+    assert.equal(advice.advice.observedRestDuration,false);
+    assert.equal(reviewAdaptiveRest(state,slot,timer.deadline).status,'rest_hold');
+    const bad=applyScheduledWorkoutEvent(a,event(a,'accept_rest_advice',{rowId:pending.id,adviceId:'obsolete'}));
+    assert.equal(bad.reason,'REST_ADVICE_STALE_OR_UNAVAILABLE');
+    const req=event(a,'accept_rest_advice',{rowId:pending.id,adviceId:advice.advice.id});
+    const accepted=applyScheduledWorkoutEvent(a,req);
+    assert.equal(accepted.status,'training_ready',JSON.stringify(accepted));
+    const next=accepted.workspace.activeWorkout;
+    assert.equal(next.timer.deadline,timer.deadline+30000);
+    assert.deepEqual(next.rows[2].target,pending.target);
+    assert.deepEqual(next.rows[2].issuedTarget,pending.issuedTarget);
+    assert.equal(reviewAdaptiveRest(next,slot,next.lastEventAt).status,'rest_hold');
+    assert.equal(applyScheduledWorkoutEvent(accepted.workspace,req).reason,'ALREADY_APPLIED');
+    assert.equal(reviewAdaptiveRest({...state,timer:null},slot,state.lastEventAt).status,'rest_hold');
+    const compromised=structuredClone(state);
+    compromised.rows[1].actual.techniqueBreakdown=true;
+    assert.equal(reviewAdaptiveRest(compromised,slot,state.lastEventAt).status,'rest_hold');
 });

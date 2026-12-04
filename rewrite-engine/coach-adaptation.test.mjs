@@ -1021,3 +1021,53 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     assert.equal((await accept(w,reviewed)).status,'operation_applied_for_persistence');
 
 });
+
+test('actual adverse automatic extension holds next issued progression and extension without rewriting plan',async()=>{
+    const initial=construction(),empty={revision:0,plans:[]};
+    Object.assign(initial.input.phases[0].visits[1],{techniqueType:'lengthened_partials',
+        techniquePhase:'hypertrophy_accumulation',techniqueExperience:'advanced',techniqueSource:'automatic'});
+    const made=await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,
+        construction:initial,calendar:{}});
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    let w=(await accept(empty,made)).workspace;
+    const slot='upper:overhead_cable_triceps';
+    for(const [i,today] of ['2026-12-01','2026-12-08'].entries()){
+        const p=w.plans[0],entry=calendarToday(p,today).next,week=p.weeks.find(x=>x.id===entry.weekId),session=week.sessions[0];
+        const planned=structuredClone(week.sessions),issued=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,
+            expectedPlanRevision:p.revision,planId:p.id,sessionId:entry.id,workoutId:'adverse-next-'+i,today,
+            issuedAt:Date.parse(today+'T15:00Z'),equipment:session.exercises.map(e=>({
+                slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
+        assert.equal(issued.status,'training_ready',JSON.stringify(issued));w=issued.workspace;
+        const exercise=w.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===slot);
+        if(i===0)assert.equal(exercise.technique.protocol.type,'lengthened_partials');
+        else{
+            const review=issued.reviews.find(r=>r.slotId===slot);
+            assert.equal(review.amplifierGuard.exposure.adverse,true);
+            assert.equal(exercise.technique,undefined);
+            assert.equal(exercise.amplifierHold.reason,'ADVERSE_PREVIOUS_EXTENSION');
+            assert.equal(exercise.amplifierHold.receiptId,review.amplifierGuard.receiptId);
+            assert.equal(exercise.targets.filter(t=>t.kind==='working').length,4);
+            assert.ok(exercise.targets.filter(t=>t.kind==='working').every(t=>t.load<=50));
+            assert.deepEqual(w.plans[0].weeks.find(x=>x.id===entry.weekId).sessions,planned);
+            assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(w.activeWorkout))).state.issuance,w.activeWorkout.issuance);
+        }
+        function apply(type,extra={}){
+            const a=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+                event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result));w=result.workspace;
+        }
+        while(w.activeWorkout.rows.some(r=>r.status==='pending')){
+            const row=w.activeWorkout.rows.find(r=>r.status==='pending');
+            apply('complete',{rowId:row.id,actual:{load:row.target.load,
+                reps:row.kind==='extension'?1:row.target.reps,rir:row.kind==='working'?Math.min(2,row.target.rir):0,
+                unit:row.target.unit,...(row.kind==='extension'?{techniqueBreakdown:true}:{})}});
+        }
+        apply('finish');
+    }
+    assert.equal(w.extensionReceipts.length,1);
+    assert.equal(w.extensionReceipts[0].actual.techniqueBreakdown,true);
+    assert.equal(w.finishedWorkouts.length,2);
+    assert.equal(w.coachingReceipts.filter(r=>r.identity.slotId===slot).length,2);
+});

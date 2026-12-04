@@ -76,6 +76,8 @@ export function reviewRestAlert(state,anchor,sample){
         return {status:'rest_alert_unresolved',reason:projected.reason,alert:null};
     if(!state.timer)return {status:'rest_alert_idle',alert:null};
     const t=state.timer,id=JSON.stringify([state.workoutId,timerIdentity(state),t.nextRowId??null]);
+    // An acknowledgement is scoped to this exact alert generation,
+    // never to the exercise alone. OS delivery is an external effect.
     const deadlineElapsedMs=Math.max(0,anchor.elapsedMs+(t.deadline-anchor.lastEventAt));
     if(!int(deadlineElapsedMs,0,Number.MAX_SAFE_INTEGER))return {status:'rest_alert_unresolved',reason:'REST_ALERT_CLOCK_RANGE',alert:null};
     return {status:projected.remainingSeconds===0?'rest_alert_due':'rest_alert_pending',
@@ -88,13 +90,20 @@ export function reviewRestAlert(state,anchor,sample){
 // Reconcile a single OS alarm slot against the latest replayed intent.
 // Unknown clock continuity cancels stale scheduling. The platform must
 // use the stable alert identity as an idempotency/replacement key.
-export function reconcileRestAlert(review,previous){
+export function reconcileRestAlert(review,previous,acknowledgedId){
     const current=review?.alert;
     if(!['rest_alert_pending','rest_alert_due','rest_alert_idle','rest_alert_unresolved'].includes(review?.status))
         return {status:'rest_alert_reconciliation_unresolved'};
     const same=previous&&current&&previous.id===current.id&&previous.timebaseId===current.timebaseId;
     return {status:'rest_alert_reconciliation',cancelAlertId:previous&&!same?previous.id:null,
         schedule:review.status==='rest_alert_pending'&&!same?structuredClone(current):null,
-        dueAlert:review.status==='rest_alert_due'?structuredClone(current):null,
+        dueAlert:review.status==='rest_alert_due'&&current.id!==acknowledgedId?structuredClone(current):null,
         activeAlert:current?structuredClone(current):null};
+}
+
+export function acknowledgeRestAlert(review,alertId,previousId){
+    if(review?.status!=='rest_alert_due'||review.alert?.id!==alertId)
+        return {status:'rest_alert_ack_unresolved',reason:'STALE_OR_EARLY_REST_ALERT'};
+    if(previousId===alertId)return {status:'rest_alert_ack_ready',reason:'ALREADY_ACKNOWLEDGED',acknowledgedId:alertId};
+    return {status:'rest_alert_ack_ready',reason:'REST_ALERT_ACKNOWLEDGED',acknowledgedId:alertId};
 }

@@ -1,3 +1,4 @@
+import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
 import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
 import {reviewInterruptionReturn} from './interruption-return.mjs';
@@ -132,6 +133,13 @@ function startWorkout(workspace,request,shadow){
     let shortReview=null;
     const temporaryReviews=[];
     const exercises=[],reviews=[],timingExercises=[];
+    // Reuse the same annotated evidence once per issuance, not once per
+    // lift. Actual receipts remain the authority for ordinary baselines.
+    let clockStrengthHistory;
+    const strengthHistory=()=>{
+        clockStrengthHistory??=reviewClockTrainingHistory(workspace.coachingReceipts??[],workspace.finishedWorkouts??[]);
+        return clockStrengthHistory;
+    };
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
         if(!b||!p||!Array.isArray(p.reps)||p.progressionMethod==='wave'||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
@@ -294,8 +302,11 @@ function startWorkout(workspace,request,shadow){
         if(reviewed.status==='progression_review'&&reviewed.referenceId&&
             (curve||p.strengthScheme||p.progressionMethod==='e1rm')&&b.strengthBasis===undefined&&
             b.restoration?.approved!==true&&progressionContext.phase!=='recovery'&&curve?.stage!=='taper'){
+            const clock=strengthHistory();
+            if(clock.status!=='clock_evidence_ready')return fail('STRENGTH_CLOCK_EVIDENCE_REQUIRED',clock);
+            const annotated=new Map(clock.history.map(r=>[r.receiptId,r]));
             const evidence=reviewStrengthEvidence({identity,unit:inventory.unit,
-                history,asOf:request.issuedAt,
+                history:history.map(r=>annotated.get(r.receiptId)??r),asOf:request.issuedAt,
                 scheme:p.strengthScheme,progressionContext});
             if(evidence.status==='evidence_unresolved')return fail('STRENGTH_EVIDENCE_REVIEW_REQUIRED',evidence);
             reviewed=constrainStrengthIncrease(reviewed,evidence,inventory,p.strengthScheme);
@@ -307,7 +318,9 @@ function startWorkout(workspace,request,shadow){
         if(reviewed.targets.some(t=>!inventory.loads.includes(loadHundredths(t.load))))
             return fail('TARGET_LOAD_NOT_AVAILABLE',e.slotId);
         if(sharedStrengthMode!=='off'&&p.role?.endsWith('_strength')){
-            const shared=reviewSharedStrength({identity,unit:inventory.unit,history:workspace.coachingReceipts??[],
+            const clock=strengthHistory();
+            if(clock.status!=='clock_evidence_ready')return fail('STRENGTH_CLOCK_EVIDENCE_REQUIRED',clock);
+            const shared=reviewSharedStrength({identity,unit:inventory.unit,history:clock.history,
                 asOf:request.issuedAt,catalog:request.sharedStrength?.catalog??[]});
             if(shared.status!=='shared_strength_ready')return fail('SHARED_STRENGTH_REVIEW_REQUIRED',{slotId:e.slotId,shared});
             if(sharedStrengthMode==='guard'&&returnHistory.status==='ordinary_history'&&
@@ -329,6 +342,15 @@ function startWorkout(workspace,request,shadow){
                 context:progressionContext,inventory});
             if(reviewed.status!=='progression_review')
                 return fail('AMPLIFIER_PROGRESSION_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+        }
+        if(!accessoryBoundary&&(p.strengthScheme||curve||p.progressionMethod==='e1rm')&&
+            !owned(p)&&p.progressionSelection?.source!=='manual'&&!e.userOwned&&!e.protected&&
+            !week.protectedSlotIds?.includes(e.slotId)&&returnHistory.status==='ordinary_history'&&
+            b.strengthBasis===undefined&&b.restoration?.approved!==true&&progressionContext.phase!=='recovery'&&curve?.stage!=='taper'){
+            const clock=strengthHistory();
+            if(clock.status!=='clock_evidence_ready')return fail('STRENGTH_CLOCK_EVIDENCE_REQUIRED',clock);
+            reviewed=constrainClockStrengthProgression(reviewed,clock.history,inventory,p.strengthScheme);
+            if(reviewed.status!=='progression_review')return fail('STRENGTH_CLOCK_CAPACITY_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
         }
         if(returnHistory.status==='temporary_return_review'){
             // Prior normal performance can be reconsidered, but a temporary
@@ -398,6 +420,7 @@ function startWorkout(workspace,request,shadow){
             ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
+            ...(reviewed.evidence?.clockStrengthGuard?{clockStrengthGuard:structuredClone(reviewed.evidence.clockStrengthGuard)}:{}),
             ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{}),
             ...(reviewed.evidence?.amplifierGuard?{amplifierGuard:structuredClone(reviewed.evidence.amplifierGuard)}:{}),
             ...(amplifierHold?{amplifierHold:structuredClone(amplifierHold)}:{}),

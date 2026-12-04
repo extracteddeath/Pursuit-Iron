@@ -504,3 +504,44 @@ test('adaptive rest is independently opted in, replayable and changes only the e
     compromised.rows[1].actual.techniqueBreakdown=true;
     assert.equal(reviewAdaptiveRest(compromised,slot,state.lastEventAt).status,'rest_hold');
 });
+
+test('finished straight-set history corrections append an audit event and rebuild records atomically',async()=>{
+    let w=setup();
+    for(const [date,id] of [['2026-12-01','history-first'],['2026-12-03','history-other'],['2026-12-05','history-second']]){
+        const r=startScheduledWorkout(w,startReq(w,date,id));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));
+        w=complete(r.workspace).result.workspace;
+    }
+    const before=structuredClone(w),snapshot=w.finishedWorkouts[0],row=snapshot.rows[0];
+    const req={expectedWorkspaceRevision:w.revision,event:{id:'correct-history-first',workoutId:snapshot.workoutId,
+        type:'correct_finished_actual',expectedRevision:snapshot.revision,at:Date.parse('2026-12-06T15:00Z'),
+        rowId:row.id,before:structuredClone(row.actual),actual:{...row.actual,load:50}}};
+    assert.ok(reviewScheduledPerformance(w).events.some(e=>e.workoutId==='history-second'&&e.metric==='heaviestLoad'));
+    const stale=structuredClone(req);stale.event.before.load=999;
+    assert.equal(applyScheduledWorkoutEvent(w,stale).reason,'STALE_OR_INVALID_HISTORY_CORRECTION');
+    const changed=applyScheduledWorkoutEvent(w,req);
+    assert.equal(changed.status,'training_ready',JSON.stringify(changed));
+    assert.equal(changed.reason,'HISTORY_ACTUAL_CORRECTED');
+    const next=changed.workspace,corrected=next.finishedWorkouts[0];
+    assert.deepEqual(w,before);assert.deepEqual(next.plans,w.plans);
+    assert.deepEqual(next.finishedWorkouts.slice(1),w.finishedWorkouts.slice(1));
+    assert.equal(corrected.finishedAt,snapshot.finishedAt);
+    assert.deepEqual(corrected.events.slice(0,-1),snapshot.events);
+    assert.deepEqual(corrected.rows[0].issuedTarget,row.issuedTarget);
+    assert.equal(corrected.rows[0].actual.load,50);
+    assert.equal(next.coachingReceipts[0].sets[0].load,50);
+    assert.equal(changed.correction.notifyNewPR,false);
+    assert.deepEqual(changed.correction.affectedLaterWorkouts,['history-second']);
+    assert.ok(!changed.performance.events.some(e=>e.workoutId==='history-second'&&e.metric==='heaviestLoad'));
+    assert.deepEqual(reviewScheduledPerformance(JSON.parse(JSON.stringify(next))),changed.performance);
+    assert.equal(applyScheduledWorkoutEvent(next,req).reason,'ALREADY_APPLIED');
+    const active=startScheduledWorkout(w,startReq(w,'2026-12-07','active-lock')).workspace;
+    assert.equal(applyScheduledWorkoutEvent(active,{...req,expectedWorkspaceRevision:active.revision}).reason,'ACTIVE_WORKOUT_LOCK');
+    let saved=w;
+    const store={read:async()=>saved,compareAndSwap:async(expected,replacement)=>{
+        assert.equal(expected.revision,w.revision);assert.equal(expected.fingerprint,await fingerprint(w));
+        saved=replacement;return true;
+    }};
+    const committed=await commitScheduledTraining(store,req,'event');
+    assert.equal(committed.status,'training_ready');assert.deepEqual(saved,next);
+});

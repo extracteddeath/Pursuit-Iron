@@ -259,10 +259,13 @@ async function reviewPlanOperationOnce(workspace,request){
         // the exact reviewed snapshot before any search or phase adaptation.
         const reviewed=preferences.reviewedDoseBounds??[];
         if(!Array.isArray(reviewed))return fail('INVALID_REVIEWED_DOSE_PREFERENCES');
+        const strengthContinuity=preferences.reviewedStrengthContinuity??null;
         if(request.construction.kind==='automatic'){
             if(!same(reviewed,constructionInput.athlete?.reviewedDoseBounds??[]))
                 return fail('REVIEWED_DOSE_PREFERENCE_MISMATCH');
-        }else if(reviewed.length&&request.coachAction===undefined){
+            if(!same(strengthContinuity,constructionInput.reviewedStrengthContinuity??null))
+                return fail('REVIEWED_STRENGTH_CONTINUITY_PREFERENCE_MISMATCH');
+        }else if((reviewed.length||strengthContinuity!==null)&&request.coachAction===undefined){
             // An explicit template cannot silently bypass the saved dose
             // policy. Evidence-driven coach adaptations have separate
             // reviewed constraints and protection gates.

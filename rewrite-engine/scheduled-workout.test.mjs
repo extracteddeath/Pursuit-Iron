@@ -551,7 +551,9 @@ test('finished straight-set history corrections append an audit event and rebuil
 test('observed muscle dose uses replayed four-week history and distinguishes progress from stalled performance',()=>{
     for(const progressing of [true,false]){
         let w=setup();const p=w.plans[0];
-        p.weeks=[1,2,3,4].map(week);p.calendar=initializeCalendar(p,{}).calendar;
+        p.weeks=[1,2,3,4].map(week);delete p.calendar;
+        const calendar=initializeCalendar(p,{});
+        assert.equal(calendar.status,'calendar_ready',JSON.stringify(calendar));p.calendar=calendar.calendar;
         for(let i=0;i<8;i++){
             const date='2026-12-'+String(1+i*3).padStart(2,'0');
             const started=startScheduledWorkout(w,startReq(w,date,'dose-'+i));

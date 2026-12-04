@@ -1655,6 +1655,26 @@ test('straight strength equipment switch recomputes untouched warmup ramp withou
     const q={operationId:'gyms-warmup',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
     const gr=await reviewGymRegistryUpdate(initial,q);
     const registered=(await applyGymRegistryUpdate(initial,{request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+    // Distinguish an enabled ramp with no lighter stock from an explicit
+    // warmup opt-out, even when both originally contain zero warmup rows.
+    for(const enabled of [true,false]){
+        const seed=structuredClone(registered);seed.plans[0].preferences.includeWarmups=enabled;
+        const r=startReq(seed);r.equipment=[{...reviewGymBinding(seed,{slotId:'upper:bench',exerciseId:'barbell_bench'}).binding,
+            calibrationLoad:20}];
+        const initialZero=startScheduledWorkout(seed,r);assert.equal(initialZero.status,'training_ready',JSON.stringify(initialZero));
+        const zw=initialZero.workspace,zs=zw.activeWorkout;
+        assert.equal(zs.issuance.exercises[0].warmupsEnabled,enabled);
+        assert.ok(zs.rows.every(row=>row.kind==='working'));
+        const preview=reviewScheduledEquipmentSwitch(zw,{expectedWorkspaceRevision:zw.revision,expectedRevision:zs.revision,
+            slotId:'upper:bench',equipmentInstanceId:'B',attachmentId:'none',calibrationLoad:50,
+            allowWarmups:true,allowRampResize:true});
+        assert.equal(preview.status,'equipment_switch_review',JSON.stringify(preview));
+        assert.equal(preview.rampReplacement?.addedRows.length??0,enabled?3:0);
+        const change=applyScheduledWorkoutEvent(zw,event(zw,'switch_equipment',{review:preview,approved:true}));
+        assert.equal(change.status,'training_ready',JSON.stringify(change));
+        assert.equal(change.workspace.activeWorkout.rows.filter(row=>row.kind==='warmup').length,enabled?3:0);
+        assert.deepEqual(restoreWorkout(change.workspace.activeWorkout).state,change.workspace.activeWorkout);
+    }
     const start=startReq(registered);start.equipment=[{...reviewGymBinding(registered,{slotId:'upper:bench',exerciseId:'barbell_bench'}).binding,calibrationLoad:40}];
     const issued=startScheduledWorkout(registered,start);assert.equal(issued.status,'training_ready',JSON.stringify(issued));
     const w=issued.workspace,original=w.activeWorkout;

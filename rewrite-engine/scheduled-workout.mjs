@@ -430,8 +430,10 @@ export function applyScheduledWorkoutEvent(workspace,request){
     const finished=(workspace.finishedWorkouts??[]).find(w=>w.workoutId===event.workoutId);
     if(finished){
         const prior=finished.events.find(e=>e.id===event.id);
-        return prior&&JSON.stringify(prior)===JSON.stringify(event)?
+        if(prior)return JSON.stringify(prior)===JSON.stringify(event)?
             ready(workspace,'ALREADY_APPLIED'):fail('FINISHED_WORKOUT_EVENT_CONFLICT');
+        if(event.type==='correct_finished_actual')return correctFinishedWorkout(workspace,request,finished);
+        return fail('FINISHED_WORKOUT_EVENT_CONFLICT');
     }
     if(!workspace.activeWorkout)return fail('ACTIVE_WORKOUT_REQUIRED');
     const restored=restoreWorkout(workspace.activeWorkout);
@@ -482,6 +484,51 @@ export function applyScheduledWorkoutEvent(workspace,request){
     }:performance;
     return ready(next,'WORKOUT_COMPLETED',{weekCompleted:week.status==='completed',
         receipts:receipts.receipts,performance:performanceUpdate});
+}
+
+// Corrections update one finished snapshot and its receipts atomically.
+// Existing issued targets, actuals of other workouts, and calendar entries
+// are historical facts; they are never retroactively reissued.
+function correctFinishedWorkout(workspace,request,snapshot){
+    if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
+    if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+    const replay=restoreWorkout(snapshot);
+    if(replay.status!=='session_ready'||replay.state.status!=='finished')
+        return fail('FINISHED_WORKOUT_REPLAY_REQUIRED');
+    const before=workoutReceipts(replay.state);
+    const stored=(workspace.coachingReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId);
+    if(before.status!=='receipts_ready'||stored.length!==before.receipts.length||
+        before.receipts.some(r=>!stored.some(s=>JSON.stringify(s)===JSON.stringify(r))))
+        return fail('HISTORY_RECEIPT_RECONCILIATION_REQUIRED');
+    const corrected=reduceWorkout(replay.state,request.event);
+    if(corrected.status!=='session_ready')return fail(corrected.reason);
+    const after=workoutReceipts(corrected.state);
+    if(after.status!=='receipts_ready')return fail('CORRECTED_RECEIPTS_UNRESOLVED');
+    const replacements=new Map(after.receipts.map(r=>[r.receiptId,r]));
+    if(replacements.size!==stored.length||stored.some(r=>!replacements.has(r.receiptId)))
+        return fail('CORRECTION_RECEIPT_IDENTITY_CONFLICT');
+    // Explicit percentage training-max bases and recalibrations may
+    // depend on this movement's earlier history. Do not silently change
+    // the evidence behind an approved basis; specialized review follows.
+    const edited=replay.state.rows.find(r=>r.id===request.event.rowId);
+    if(workspace.plans.some(p=>(p.trainingMaxBases??[]).some(b=>
+        b.identity?.exerciseId===edited.identity.exerciseId&&b.identity?.gymId===edited.identity.gymId&&
+        b.identity?.equipmentInstanceId===edited.identity.equipmentInstanceId&&
+        b.identity?.attachmentId===edited.identity.attachmentId)))
+        return fail('HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
+    const next={...structuredClone(workspace),revision:workspace.revision+1,
+        finishedWorkouts:workspace.finishedWorkouts.map(w=>w.workoutId===snapshot.workoutId?
+            corrected.state:structuredClone(w)),
+        coachingReceipts:(workspace.coachingReceipts??[]).map(r=>r.workoutId===snapshot.workoutId?
+            replacements.get(r.receiptId):structuredClone(r))};
+    const performance=reviewScheduledPerformance(next);
+    const affectedLaterWorkouts=next.finishedWorkouts.filter(w=>w.finishedAt>snapshot.finishedAt&&
+        w.issuance.exercises.some(e=>e.identity.exerciseId===edited.identity.exerciseId&&
+            e.identity.gymId===edited.identity.gymId&&e.identity.equipmentInstanceId===edited.identity.equipmentInstanceId&&
+            e.identity.attachmentId===edited.identity.attachmentId)).map(w=>w.workoutId);
+    return ready(next,'HISTORY_ACTUAL_CORRECTED',{performance,
+        correction:{workoutId:snapshot.workoutId,rowId:edited.id,affectedLaterWorkouts,
+            priorIssuancePreserved:true,notifyNewPR:false}});
 }
 
 // Explicit history read also supports a reopened application. Do not

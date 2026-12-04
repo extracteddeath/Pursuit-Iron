@@ -1,4 +1,5 @@
-import {reviewObservedVolume} from './observed-volume.mjs';
+import {reviewObservedVolume,reviewVolumeExperiment} from './observed-volume.mjs';
+import {continuousPreset} from './continuous-policy.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
@@ -577,6 +578,23 @@ test('observed muscle dose uses replayed four-week history and distinguishes pro
         assert.equal(biceps.status,progressing?'observed_progress':'review_stalled_performance');
         assert.equal(r.individualRecoveryLimitMeasured,false);assert.equal(r.automaticDoseChange,false);
         assert.deepEqual(w,before);
+        const coach=structuredClone(w);
+        coach.plans[0].continuous=continuousPreset('auto_coach').configuration;
+        const experiment={...args,workspace:coach,target:'direct.biceps',
+            feedback:{target:'direct.biceps',weekId:coach.plans[0].weeks.at(-1).id,
+                recovery:'adequate',discomfort:'none',availableTime:true,wantsDoseExperiment:true}};
+        const reviewed=reviewVolumeExperiment(experiment);
+        if(progressing)assert.equal(reviewed.reason,'STABLE_STALLED_DOSE_REQUIRED');
+        else{
+            assert.equal(reviewed.status,'volume_experiment_review',JSON.stringify(reviewed));
+            assert.deepEqual(reviewed.candidates,[{slotId:'upper:curl',dayId:'upper',exerciseId:'db_curl',before:3,after:4}]);
+            assert.equal(reviewed.requiresConstructionAudit,true);
+            assert.equal(reviewed.mayAutoApply,false);
+            const protectedCoach=structuredClone(coach);
+            protectedCoach.plans[0].weeks.at(-1).protectedSlotIds=['upper:curl'];
+            assert.equal(reviewVolumeExperiment({...experiment,workspace:protectedCoach}).reason,'NO_UNPROTECTED_ISOLATION_EXPERIMENT_SLOT');
+        }
+        assert.equal(reviewVolumeExperiment({...experiment,feedback:{...experiment.feedback,recovery:'unknown'}}).reason,'EXPLICIT_CURRENT_ATHLETE_FEEDBACK_REQUIRED');
         const damaged=structuredClone(w);damaged.coachingReceipts[0].sets[0].load=999;
         assert.equal(reviewObservedVolume({...args,workspace:damaged}).reason,'LOCAL_RECEIPT_RECONCILIATION_REQUIRED');
         const missing=structuredClone(w);missing.finishedWorkouts.pop();

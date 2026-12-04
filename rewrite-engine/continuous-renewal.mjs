@@ -2,6 +2,7 @@ import {validContinuous} from './continuous-policy.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
+import {reviewObservedVolume} from './observed-volume.mjs';
 
 const hold=(reason,detail=null)=>({status:'renewal_waiting',reason,detail,review:null,mayAutoApply:false});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -50,10 +51,12 @@ export async function reviewContinuousRenewal(workspace,request){
     const template=request.templates?.[action];
     if(!template&&!automaticRecovery&&!automaticRestoration)return hold('RENEWAL_TEMPLATE_REQUIRED',{action,assessment});
     if(!actions.includes(action))return hold('INVALID_RENEWAL_ACTION');
+    const catalog=(automaticRecovery?request.recoveryConstraints?.catalog:automaticRestoration?request.restorationConstraints?.catalog:template?.input?.catalog);
+    const volumeEvidence=Array.isArray(catalog)?reviewObservedVolume({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
     const review=await reviewPlanOperation(workspace,{operation:'advance_continuous',
         expectedWorkspaceRevision:workspace.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
         targetPolicyVersion:request.targetPolicyVersion,predecessorWeekId:exit.id,
         coachAction:action,asOf:request.asOf,...(automaticRecovery?{recoveryConstraints:request.recoveryConstraints}:automaticRestoration?{restorationConstraints:request.restorationConstraints}:{construction:template})});
     if(review.status!=='operation_review')return hold('RENEWAL_CONSTRUCTION_UNRESOLVED',{action,review,assessment});
-    return {status:'renewal_review_ready',action,assessment,review,mayAutoApply:false};
+    return {status:'renewal_review_ready',action,assessment,review,...(volumeEvidence?{volumeEvidence}:{}),mayAutoApply:false};
 }

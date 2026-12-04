@@ -18,7 +18,7 @@ const supported=new Set(['review_recovery_week','review_volume_reduction','revie
 // The supplied template provides reviewed equipment, day limits and athlete
 // bounds, not the desired set counts. The coach determines those counts.
 // No mutation, no synthetic history, no arbitrary replacement exercises.
-export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
+export function compileCoachAdaptation({plan,receipts,asOf,action,template,volumeExperiment}={}){
     if(!supported.has(action)||!template||!Array.isArray(template.catalog)||
         !Array.isArray(template.athleteDoseBounds)||!Array.isArray(template.phases)||
         template.phases.length!==1)return fail('INVALID_ADAPTATION_TEMPLATE');
@@ -29,7 +29,13 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
     const history=planWeekHistory(plan),boundary=history.at(-1),exit=restoring?history.at(-2):boundary,recovery=action==='review_recovery_week';
     if(!exit||exit.status!=='completed'||exit.phase==='recovery'||assessment.evidence.at(-1)?.weekId!==boundary.id)
         return fail('PRODUCTIVE_EXIT_REQUIRED');
-    if(!maintaining&&!plan.continuous.permissions.volume)return fail('COACH_VOLUME_PERMISSION_REQUIRED');
+    const experiment=volumeExperiment!==undefined;
+    if((!maintaining||experiment)&&!plan.continuous.permissions.volume)return fail('COACH_VOLUME_PERMISSION_REQUIRED');
+    if(experiment&&(!maintaining||volumeExperiment.status!=='volume_experiment_review'||
+        volumeExperiment.planId!==plan.id||volumeExperiment.planRevision!==plan.revision||
+        volumeExperiment.baselineWeekId!==exit.id||!volumeExperiment.selectedSlotId||
+        !volumeExperiment.candidates.some(c=>c.slotId===volumeExperiment.selectedSlotId)))
+        return fail('INVALID_VOLUME_EXPERIMENT_CONTEXT');
     // An explicit coaching template must not silently weaken the saved
     // reviewed dose policy. The productive source's audited phase-local
     // floor (including continuity) is the authority for same-phase renewal.
@@ -65,6 +71,18 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
         bounds=[...next.values()];
     }
     const phase=template.phases[0],targetPhase=recovery?'recovery':exit.phase;
+    if(experiment){
+        if(phase.weeks!==1||exit.audit?.status!=='pass'||!Array.isArray(exit.audit.ledgers)||
+            !Array.isArray(exit.audit.days))return fail('AUDITED_SINGLE_WEEK_EXPERIMENT_REQUIRED');
+        // The original audited dose bounds cannot be relaxed, including
+        // recovery/window ledgers, which are checked after construction.
+        const sourceBounds=new Map(exit.audit.ledgers.map(t=>[t.id,t]));
+        bounds=bounds.map(t=>{const old=sourceBounds.get(t.id);return old?
+            {...t,min:Math.max(t.min,old.min),max:Math.min(t.max,old.max),
+                preferred:Math.max(Math.max(t.min,old.min),Math.min(t.preferred,t.max,old.max))}:t;});
+        if(bounds.some(t=>t.min>t.max)||!bounds.some(t=>t.id===volumeExperiment.target))
+            return fail('EXPERIMENT_REVIEWED_DOSE_CONFLICT');
+    }
     if(!key(phase.id)||history.some(w=>w.blockId===phase.id)||
         !int(phase.weeks,1,recovery?1:6)||!Array.isArray(phase.days)||
         !Array.isArray(phase.visits))return fail('INVALID_ADAPTATION_PHASE');
@@ -121,7 +139,12 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
     }
     const original=rows.reduce((n,r)=>n+r.sets,0);
     if(!original)return fail('EMPTY_ADAPTATION_ROSTER');
-    if(recovery){
+    if(experiment){
+        const selected=rows.find(r=>r.e.slotId===volumeExperiment.selectedSlotId);
+        if(!selected||selected.locked||selected.strength||selected.technique||selected.sets>=selected.v.maximumSets)
+            return fail('EXPERIMENT_SLOT_CAP_OR_PROTECTION');
+        selected.sets++;
+    }else if(recovery){
         for(const r of rows)r.sets=Math.max(r.floor,Math.ceil(r.e.sets*.5));
     }else if(!restoring&&!maintaining){
         // Target about 10% less straight work, with a maximum 20% loss.
@@ -165,7 +188,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
         }
     }
     const proposedSets=rows.reduce((n,r)=>n+r.sets,0);
-    if(restoring||maintaining?proposedSets!==original:recovery?(proposedSets*100<original*50||proposedSets*100>original*75):
+    if(experiment?proposedSets!==original+1:restoring||maintaining?proposedSets!==original:recovery?(proposedSets*100<original*50||proposedSets*100>original*75):
         (proposedSets*100<original*80||proposedSets*100>original*90))
         return fail('ADAPTATION_OUTSIDE_BOUNDED_DOSE',{original,proposedSets});
     // Recompute per-target direct/fractional/region credit for the exact
@@ -202,11 +225,11 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
             doseCurve:{entryPermille:1000,exitPermille:1000},targetCurves:{},
             minimumWorkingSets:proposedSets,maximumWorkingSets:proposedSets,
             minimumPreviousSetRatioPermille:restoring||maintaining?1000:recovery?500:800,
-            maximumPreviousSetRatioPermille:1000,
+            maximumPreviousSetRatioPermille:experiment?Math.ceil(proposedSets*1000/original):1000,
             minimumPreviousDoseRatios:recovery?[]:structuredClone(phase.minimumPreviousDoseRatios??[]),
             automaticTechniques:false,retainPreviousVisits:true,allowSplitChangeFromPrevious:false}]};
     return {status:'adaptation_compiled',input,evidence:{action,assessment,originalSets:original,
-        proposedSets,techniqueChanges,...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:boundary.id,
+        proposedSets,techniqueChanges,...(experiment?{volumeExperiment:structuredClone(volumeExperiment)}:{}),...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:boundary.id,
             recoverySets:boundary.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0)}:{}),
         changes:rows.map(r=>({slotId:r.e.slotId,before:restoring?
             boundary.sessions.flatMap(s=>s.exercises).find(e=>e.slotId===r.e.slotId)?.sets??0:r.e.sets,after:r.sets}))

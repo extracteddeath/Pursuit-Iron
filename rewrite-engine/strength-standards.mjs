@@ -144,3 +144,94 @@ export function projectStrengthStandards(performance,options={}){
         normativePercentile:false,competitionStandard:false,estimatedSnapshot:true,
         weighting:evidence===undefined?'selected_snapshot_70_pattern_30_lift':'replayed_maturity_70_pattern_30_lift',mayAutoApply:false};
 }
+
+// Fixed selected roster and current replay-derived maturity weights.
+// Recompute all prior bests without future observations. Current body
+// mass/reference are fixed across the line; this is training-only change,
+// not a historical bodyweight-adjusted score or a population percentile.
+export function projectStrengthStandardsTrend(performance,options={}){
+    const view=projectStrengthStandards(performance,options);
+    if(view.status!=='strength_standards_ready')return view;
+    if(!Array.isArray(performance.strengthEvidence))return fail('REPLAYED_STRENGTH_EVIDENCE_REQUIRED');
+    if(!view.selected.length)return {status:'strength_standards_trend_ready',points:[],
+        reason:'SELECT_STRENGTH_SCOPES',fixedBodyweight:true,mayAutoApply:false};
+    const selected=new Map(view.selected.map(r=>[r.scope,r]));
+    const evidence=performance.strengthEvidence.filter(r=>selected.has(r.scope))
+        .sort((a,b)=>a.completedAt-b.completedAt||a.workoutId.localeCompare(b.workoutId)||a.scope.localeCompare(b.scope));
+    const patternWeights=new Map(view.patterns.map(r=>[r.pattern,r.maturityWeight]));
+    const factor=(options.reference==='female'?.72:1)*ageFactor(options.age);
+    const body=convert(options.bodyWeight.value,options.bodyWeight.unit,view.displayUnit);
+    const ladders=new Map(view.selected.map(r=>[r.scope,STANDARDS[r.referenceId].map(x=>x*factor*body)]));
+    const best=new Map(),points=[];
+    let i=0;
+    while(i<evidence.length){
+        const at=evidence[i].completedAt,workoutIds=new Set();
+        do{
+            const r=evidence[i++];workoutIds.add(r.workoutId);
+            best.set(r.scope,Math.max(best.get(r.scope)??0,r.estimated1RM));
+        }while(i<evidence.length&&evidence[i].completedAt===at);
+        if(best.size!==selected.size)continue; // no invented missing lifts
+        const rows=[...selected.values()].map(row=>{
+            const source=convert(best.get(row.scope)/100,row.identity.unit,view.displayUnit);
+            const load=source*(row.equivalentMultiplier??1),ladder=ladders.get(row.scope);
+            const index=ladder.filter(t=>load>=t).length,low=index?ladder[index-1]:0;
+            const within=index===5?1:Math.max(0,Math.min(1,(load-low)/(ladder[index]-low)));
+            return {...row,levelIndex:index,within};
+        });
+        const byPattern=new Map();
+        for(const r of rows){
+            const previous=byPattern.get(r.pattern);
+            if(!previous||previous.crossExerciseEstimate&&!r.crossExerciseEstimate||
+                previous.crossExerciseEstimate===r.crossExerciseEstimate&&continuous(r)>continuous(previous))
+                byPattern.set(r.pattern,r);
+        }
+        const patterns=[...byPattern.values()].map(r=>({pattern:r.pattern,scope:r.scope,score:percent(continuous(r)),
+            maturityWeight:patternWeights.get(r.pattern)}));
+        const overall=Math.round(.7*weightedMean(patterns,r=>r.score,r=>r.maturityWeight)+
+            .3*weightedMean(rows,r=>continuous(r)*20,r=>r.maturityWeight));
+        points.push({at,workoutIds:[...workoutIds],overall,patterns:patterns.map(({maturityWeight,...r})=>r)});
+    }
+    return {status:'strength_standards_trend_ready',policyVersion:'fixed-selected-strength-trend-v1',
+        fixedBodyweight:true,fixedMaturityWeights:true,fixedSelection:true,
+        bodyWeight:structuredClone(options.bodyWeight),reference:options.reference,age:options.age??null,
+        historyCoverage:view.historyCoverage,points,mayAutoApply:false};
+}
+
+// Explicit historical bodyweight comparison: hold historical lifts
+// constant, change only bodyweight, then compare current observed bests.
+// The date, mass and exact unit come from the caller's reviewed log.
+export function projectStrengthScoreAttribution(performance,options={},historical={}){
+    const now=projectStrengthStandards(performance,options);
+    if(now.status!=='strength_standards_ready')return now;
+    if(!Array.isArray(performance.strengthEvidence)||!Number.isSafeInteger(historical.at)||historical.at<=0||
+        !historical.bodyWeight||!unitOK(historical.bodyWeight.unit)||
+        typeof historical.bodyWeight.value!=='number'||!Number.isFinite(historical.bodyWeight.value)||historical.bodyWeight.value<=0)
+        return fail('EXACT_HISTORICAL_BODYWEIGHT_EVIDENCE_REQUIRED');
+    if(!now.selected.length)return fail('SELECT_STRENGTH_SCOPES');
+    const selected=new Set(now.selected.map(r=>r.scope)),oldRecords={};
+    const evidence=performance.strengthEvidence.filter(r=>selected.has(r.scope)&&r.completedAt<=historical.at)
+        .sort((a,b)=>a.completedAt-b.completedAt||a.workoutId.localeCompare(b.workoutId));
+    for(const r of evidence){
+        const prior=oldRecords[r.scope]?.estimated1RM;
+        if(!prior||r.estimated1RM>prior.value)oldRecords[r.scope]={estimated1RM:{value:r.estimated1RM,workoutId:r.workoutId,completedAt:r.completedAt}};
+    }
+    if(Object.keys(oldRecords).length!==selected.size)return fail('HISTORICAL_SELECTED_SCOPE_COVERAGE_REQUIRED');
+    // Use current maturity weights for the decomposition, as in the
+    // fixed-roster trend. Reuse snapshot projections without weighting
+    // evidence, then compose with the same selected-scope weights.
+    const compose=view=>{
+        const liftWeights=new Map(now.selected.map(r=>[r.scope,r.maturityWeight]));
+        const patternWeights=new Map(now.patterns.map(r=>[r.pattern,r.maturityWeight]));
+        return Math.round(.7*weightedMean(view.patterns,r=>r.score,r=>patternWeights.get(r.pattern))+
+            .3*weightedMean(view.selected,r=>continuous(r)*20,r=>liftWeights.get(r.scope)));
+    };
+    const past={status:'performance_review',records:oldRecords};
+    const then=projectStrengthStandards(past,{...options,bodyWeight:historical.bodyWeight});
+    const counter=projectStrengthStandards(past,options);
+    if(then.status!=='strength_standards_ready'||counter.status!=='strength_standards_ready')return fail('HISTORICAL_STRENGTH_PROJECTION_REQUIRED');
+    const before=compose(then),sameLiftsNewMass=compose(counter),after=now.overall;
+    return {status:'strength_score_attribution_ready',at:historical.at,scoreThen:before,scoreNow:after,
+        total:after-before,fromBodyweight:sameLiftsNewMass-before,fromTraining:after-sameLiftsNewMass,
+        bodyWeightThen:structuredClone(historical.bodyWeight),bodyWeightNow:structuredClone(options.bodyWeight),
+        fixedSelection:true,fixedMaturityWeights:true,causalClaim:false,mayAutoApply:false};
+}

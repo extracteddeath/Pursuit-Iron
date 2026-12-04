@@ -269,7 +269,13 @@ export function reviewVolumeExperiment({workspace,planId,catalog,asOf,target,fee
             feedback?.reviewedExperimentWeekId===existing.id&&
             (measured.includes(outcome.outcome)||
                 (inconclusive.includes(outcome.outcome)&&feedback.priorExperimentDisposition==='close_without_conclusion'));
-        if(!reviewed)return refused('PRIOR_VOLUME_EXPERIMENT_REVIEW_REQUIRED',outcome);
+        const recorded=(p.volumeExperimentDecisions??[]).some(d=>d.experimentWeekId===existing.id&&
+            eq(d.outcome,outcome));
+        const reversed=planWeekHistory(p).some(w=>w.status==='completed'&&
+            w.volumeExperimentResolution?.experimentWeekId===existing.id&&
+            w.volumeExperimentResolution.disposition==='reverse'&&
+            w.volumeExperimentResolution.outcome===outcome.outcome);
+        if(!reviewed&&!recorded&&!reversed)return refused('PRIOR_VOLUME_EXPERIMENT_REVIEW_REQUIRED',outcome);
     }
     if(!feedback||feedback.target!==target||feedback.weekId!==p.weeks.at(-1).id||
         feedback.recovery!=='adequate'||feedback.discomfort!=='none'||feedback.availableTime!==true||
@@ -335,4 +341,38 @@ export function reviewVolumeExperimentReversal({workspace,planId,catalog,asOf,ta
         experimentWeekId:first.id,outcome,feedback:structuredClone(feedback),
         candidates:[{slotId:e.slotId,dayId:day.dayId,exerciseId:e.exerciseId,before:e.sets,after:m.beforeSets}],
         maximumRemovedWorkingSets:1,requiresConstructionAudit:true,mayAutoApply:false};
+}
+
+
+const measuredOutcomes=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance'];
+const inconclusiveOutcomes=['phase_changed','insufficient_comparable_followup','dose_changed','programming_changed'];
+
+// Acknowledgement only: does not issue work, change dose, or promise
+// that a measured improvement was caused by the extra set.
+export function reviewVolumeExperimentDecision({workspace,planId,catalog,asOf,decision}={}){
+    const refused=(reason,detail=null)=>({status:'volume_decision_unresolved',reason,detail,mayAutoApply:false});
+    const p=workspace?.plans?.find(x=>x.id===planId);
+    if(!p?.continuous||workspace.activeWorkout&&workspace.activeWorkout.status!=='finished')
+        return refused('CONTINUOUS_PLAN_AND_NO_ACTIVE_WORKOUT_REQUIRED');
+    const history=planWeekHistory(p),first=history.findLast(w=>w.volumeExperiment);
+    if(!first||decision?.experimentWeekId!==first.id||decision.confirmed!==true)
+        return refused('EXPLICIT_CURRENT_EXPERIMENT_DECISION_REQUIRED');
+    const outcome=reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf});
+    if(outcome.status!=='volume_experiment_review')return refused('EXPERIMENT_OUTCOME_REQUIRED',outcome);
+    if((p.volumeExperimentDecisions??[]).some(d=>d.experimentWeekId===first.id&&eq(d.outcome,outcome))||
+        history.some(w=>w.volumeExperimentResolution?.experimentWeekId===first.id))
+        return refused('EXPERIMENT_ALREADY_RESOLVED');
+    if(decision.disposition==='close_without_conclusion'){
+        if(!inconclusiveOutcomes.includes(outcome.outcome))return refused('INCONCLUSIVE_OUTCOME_REQUIRED');
+    }else if(decision.disposition==='retain_current_dose'){
+        const exit=history.at(-1),m=first.volumeExperiment;
+        const e=exit.sessions?.find(s=>s.dayId===m.dayId)?.exercises.find(x=>x.slotId===m.slotId);
+        if(!measuredOutcomes.includes(outcome.outcome)||exit.status!=='completed'||exit.phase!==first.phase||
+            decision.weekId!==exit.id||decision.recovery!=='adequate'||decision.discomfort!=='none'||
+            !e||e.exerciseId!==m.exerciseId||e.sets!==m.afterSets)
+            return refused('CURRENT_TOLERATED_EXPERIMENT_DOSE_REQUIRED');
+    }else return refused('INVALID_EXPERIMENT_DISPOSITION');
+    return {status:'volume_decision_review',record:{policyVersion:'volume-decision-v1',
+        experimentWeekId:first.id,disposition:decision.disposition,reviewedAt:asOf,
+        outcome:structuredClone(outcome),feedback:structuredClone(decision)},mayAutoApply:false};
 }

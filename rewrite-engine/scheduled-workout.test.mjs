@@ -581,5 +581,20 @@ test('observed muscle dose uses replayed four-week history and distinguishes pro
         assert.equal(reviewObservedVolume({...args,workspace:damaged}).reason,'LOCAL_RECEIPT_RECONCILIATION_REQUIRED');
         const missing=structuredClone(w);missing.finishedWorkouts.pop();
         assert.equal(reviewObservedVolume({...args,workspace:missing}).reason,'COMPLETE_CHRONOLOGICAL_REPLAY_REQUIRED');
+        // Explicitly noncomparable actuals still count as logged straight
+        // work, but must not produce a personalized volume recommendation.
+        const snap=w.finishedWorkouts.at(-1),row=snap.rows[0];
+        const correction=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,
+            event:{id:'correct-dose-evidence',workoutId:snap.workoutId,type:'correct_finished_actual',
+                expectedRevision:snap.revision,at:args.asOf,rowId:row.id,before:row.actual,
+                actual:{...row.actual,nonComparable:true}}});
+        assert.equal(correction.status,'training_ready',JSON.stringify(correction));
+        const limited=reviewObservedVolume({...args,workspace:correction.workspace});
+        assert.equal(limited.status,'volume_observation_ready');
+        assert.equal(limited.comparableWeeks,0);
+        const observed=limited.observations.find(x=>x.target==='direct.biceps');
+        assert.deepEqual(observed.observedDirectMilliSets,[3000,3000,3000,3000]);
+        assert.deepEqual(observed.comparableDirectMilliSets,[]);
+        assert.equal(observed.status,'collecting_evidence');
     }
 });

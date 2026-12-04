@@ -1,3 +1,4 @@
+import {timerIdentity} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
 import {validReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {validTemporaryLoad} from './temporary-load.mjs';
@@ -227,6 +228,24 @@ export function reduceWorkout(state,event){
         return ok(next,'HISTORY_ACTUAL_CORRECTED');
     }
     switch(event.type){
+        case 'recover_clock': {
+            const q=event.recovery;
+            const t=next.timer,remaining=t?Math.max(0,t.deadline-state.lastEventAt):0;
+            if(event.approved!==true||q?.status!=='workout_clock_recovery_review'||
+                q.policyVersion!=='clock-recovery-v1'||q.workoutId!==state.workoutId||q.revision!==state.revision||
+                q.previousEventAt!==state.lastEventAt||q.at!==event.at||q.timerIdentity!==timerIdentity(state)||
+                q.remainingMs!==remaining||!int(remaining,0,900000)||q.measuredElapsedTime!==false||
+                !['LEGACY_CLOCK_ANCHOR_MISSING','CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED','MONOTONIC_CLOCK_ROLLBACK'].includes(q.reason)||
+                !['restart_remaining','dismiss_countdown'].includes(q.choice)||
+                !int(q.sample?.wallMs,1,Number.MAX_SAFE_INTEGER-900000)||
+                event.at!==Math.max(state.lastEventAt,q.sample.wallMs))
+                return refuse('INVALID_CLOCK_RECOVERY_EVENT');
+            if(q.choice==='dismiss_countdown'&&next.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
+                return refuse('PENDING_EXTENSION_REST_REQUIRES_RESTART');
+            next.timer=q.choice==='restart_remaining'&&t&&remaining>0?
+                {...t,startedAt:event.at,deadline:event.at+remaining}:null;
+            break;
+        }
         case 'complete':{
             if(!row||row.status!=='pending'||!validActual(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_COMPLETION');

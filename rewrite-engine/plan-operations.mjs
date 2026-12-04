@@ -9,6 +9,7 @@ import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './conti
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {reviewVolumeExperiment} from './observed-volume.mjs';
+import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
@@ -37,8 +38,8 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave']);
-const edits=new Set(['optimize','refresh']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','swap_exercise']);
+const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
 const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave']);
@@ -169,7 +170,7 @@ async function envelopeReview(workspace,request,source,plan,diff,scope=null,tran
 // Non-suffix scopes remain verify-only; never expand the requested scope.
 export async function reviewPlanOperation(workspace,request){
     const ordinary=await reviewPlanOperationOnce(workspace,request);
-    if(request?.retentionMode!==undefined||ordinary.status!=='operation_unresolved'||
+    if(request?.operation==='swap_exercise'||request?.retentionMode!==undefined||ordinary.status!=='operation_unresolved'||
         !['PROTECTED_PROGRAMMING_CHANGED','OUTSIDE_SCOPE_OR_PREDECESSOR_DIFFERS','DOSE_REDUCTION_REQUIRES_REVIEW'].includes(ordinary.reason)||
         (!edits.has(request?.operation)&&!copies.has(request?.operation)))return ordinary;
     if(edits.has(request.operation)){
@@ -350,6 +351,27 @@ async function reviewPlanOperationOnce(workspace,request){
                 constructionInput=compiled.input;adaptation=compiled.evidence;
             }
         }
+        let swapEvidence=null;
+        if(op==='swap_exercise'){
+            const q=request.exerciseSwap;
+            if(request.targetPolicyVersion!==source.policyVersion||request.construction.kind!=='explicit'||
+                request.retentionMode!==undefined||request.coachAction!==undefined||
+                !q||!same(request.scopeWeekIds??null,[q.weekId])||
+                !key(q.exerciseId)||workspace.activeWorkout&&workspace.activeWorkout.status!=='finished')
+                return fail('INVALID_SWAP_SCOPE_OR_ACTIVE_WORKOUT');
+            const old=source.weeks.find(w=>w.id===q.weekId);
+            const day=constructionInput.phases?.find(p=>p.id===old?.blockId)?.days?.find(d=>d.id===q.dayId);
+            if(!day||old?.constructionLimits?.schemaVersion!==1||old.audit?.status!=='pass')
+                return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+            swapEvidence=reviewExerciseAlternatives({workspace,planId:source.id,weekId:q.weekId,dayId:q.dayId,
+                slotId:q.slotId,catalog:constructionInput.catalog,
+                equipment:day.equipmentOverride??constructionInput.equipment,
+                allowBodyweight:constructionInput.allowBodyweight,excludedExerciseIds:constructionInput.excludedExerciseIds,
+                bindings:q.bindings??[],asOf:q.asOf});
+            const chosen=swapEvidence.candidates?.find(c=>c.exerciseId===q.exerciseId);
+            if(swapEvidence.status!=='swap_review_ready'||!chosen||chosen.history.status==='discomfort_review')
+                return fail('ELIGIBLE_SWAP_REVIEW_REQUIRED',swapEvidence);
+        }else if(request.exerciseSwap!==undefined)return fail('INVALID_SWAP_SCOPE');
         delete constructionInput.predecessorWeek;
         delete constructionInput.retentionWeeks;delete constructionInput.lockedWeeks;
         delete constructionInput.retainProtectedPredecessor;
@@ -499,6 +521,26 @@ async function reviewPlanOperationOnce(workspace,request){
             }
             const next={...(isEdit?structuredClone(old):{}),...structuredClone(w),id:isEdit?old.id:id+':week:'+(i+1),status:'planned',
                 protectedSlotIds:old?protectedSlots(old):[]};
+            if(swapEvidence){
+                const q=request.exerciseSwap,a=bySlot(old),b=bySlot(next);
+                const selected=a.get(q.slotId),replacement=b.get(q.slotId);
+                if(old.id!==q.weekId||!selected||!replacement||selected.dayId!==q.dayId||
+                    replacement.exercise.exerciseId!==q.exerciseId||
+                    !same({...selected,exercise:{...selected.exercise,exerciseId:q.exerciseId}},replacement)||
+                    a.size!==b.size||[...a].some(([id,row])=>id!==q.slotId&&(!b.has(id)||!same(row,b.get(id))))||
+                    !same(old.sessions.map(s=>[s.dayId,s.exercises.map(e=>e.slotId),s.executionGroups??[]]),
+                        next.sessions.map(s=>[s.dayId,s.exercises.map(e=>e.slotId),s.executionGroups??[]])))
+                    return fail('SWAP_CHANGED_UNRELATED_PROGRAMMING');
+                if(!same(old.constructionLimits,next.constructionLimits))return fail('SWAP_CONSTRAINT_CHANGE');
+                const prior=old.audit.ledgers,after=new Map(next.audit.ledgers.map(t=>[t.id,t]));
+                if(prior.length!==after.size||prior.some(t=>!after.has(t.id)||
+                    after.get(t.id).min!==t.min||after.get(t.id).max!==t.max||
+                    after.get(t.id).preferred!==t.preferred))
+                    return fail('SWAP_LEDGER_CONSTRAINT_CHANGE');
+                // The athlete explicitly chose this exercise. A later
+                // automatic edit must not replace it without review.
+                next.protectedSlotIds=[...new Set([...next.protectedSlotIds,q.slotId])].sort(order);
+            }
             proposed.push(next);diff.push(summarize(old,next));
         }
         const plan={...(isEdit?structuredClone(source):{}),id,revision:isEdit?source.revision+1:1,policyVersion:request.targetPolicyVersion,
@@ -517,7 +559,8 @@ async function reviewPlanOperationOnce(workspace,request){
         if(isEdit&&source.policyVersion===plan.policyVersion&&
             proposed.every((w,i)=>same(executable(w),executable(source.weeks[i]))))
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
-        return await envelopeReview(workspace,request,source,plan,diff,scope);
+        return await envelopeReview(workspace,request,source,plan,diff,scope,swapEvidence?
+            {exerciseSwap:swapEvidence,swapRequest:structuredClone(request)}:null);
     }catch(e){return fail('OPERATION_CONTRACT_INVALID',String(e?.message??e));}
 }
 
@@ -601,6 +644,11 @@ export async function applyPlanOperation(workspace,review,approval){
                 }else if(!same(current.weeks,p.plan.weeks)||!same(current.archivedBlocks??[],p.plan.archivedBlocks??[])||
                     current.policyVersion!==p.plan.policyVersion||!same(current.calendar??null,p.plan.calendar??null))return fail('METADATA_CHANGE_ONLY');
             }else{
+                if(p.operation==='swap_exercise'){
+                    const rebuilt=await reviewPlanOperation(workspace,p.transition?.swapRequest);
+                    if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                        return fail('SWAP_REVIEW_CHANGED');
+                }
                 if(current.weeks.length!==p.plan.weeks.length||!same(current.archivedBlocks??[],p.plan.archivedBlocks??[])||!same(current.calendar??null,p.plan.calendar??null))
                     return fail('PROTECTED_PLAN_CHANGED');
                 const allowed=new Set(p.scopeWeekIds??[]);

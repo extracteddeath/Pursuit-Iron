@@ -1540,6 +1540,21 @@ test('approved between-set equipment switch preserves actuals and timer, publish
     assert.deepEqual(receipts.map(r=>r.sets.filter(s=>s.status==='performed').map(s=>[s.position,s.load])),[[[1,40]],[[2,25],[3,25]]]);
     assert.equal(reviewScheduledPerformance(done).status,'performance_review');
     assert.equal(reviewFinishedReceiptRepair(done,done.finishedWorkouts[0].workoutId).status,'receipt_repair_not_needed');
+    function correction(w,workout,rowId,load){
+        const row=workout.rows.find(r=>r.id===rowId);
+        return {expectedWorkspaceRevision:w.revision,event:{id:'equipment-correction:'+rowId,
+            type:'correct_finished_actual',workoutId:workout.workoutId,expectedRevision:workout.revision,
+            at:workout.lastEventAt+1000,rowId,before:structuredClone(row.actual),actual:{...row.actual,load}}};
+    }
+    const originalSnapshot=done.finishedWorkouts[0],changedRow=originalSnapshot.rows[2];
+    const fixed=applyScheduledWorkoutEvent(done,correction(done,originalSnapshot,changedRow.id,22.5));
+    assert.equal(fixed.status,'training_ready',JSON.stringify(fixed));
+    assert.deepEqual(fixed.workspace.coachingReceipts[0].sets,receipts[0].sets);
+    assert.equal(fixed.workspace.coachingReceipts[1].sets[2].load,22.5);
+    assert.equal(fixed.workspace.coachingReceipts[1].sets[0].omissionReason,'OTHER_EQUIPMENT');
+    assert.equal(fixed.correction.notifyNewPR,false);
+    assert.equal(reviewFinishedReceiptRepair(fixed.workspace,originalSnapshot.workoutId).status,'receipt_repair_not_needed');
+    assert.deepEqual(restoreWorkout(fixed.workspace.finishedWorkouts[0]).state,fixed.workspace.finishedWorkouts[0]);
     const backup=await createEncryptedWorkspaceBackup(done,'equipment switch backup test');
     assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));
     assert.equal((await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,'equipment switch backup test')).status,'workspace_restore_review');
@@ -1597,6 +1612,8 @@ test('approved between-set equipment switch preserves actuals and timer, publish
     }
     assert.equal(validEquipmentReceiptPartition(completed.coachingReceipts),true);
     assert.deepEqual(completed.coachingReceipts.map(r=>r.sets.filter(s=>s.status==='performed').map(s=>s.position)),[[1,3],[2]]);
+    assert.equal(applyScheduledWorkoutEvent(completed,correction(completed,completed.finishedWorkouts[0],first,30)).reason,
+        'EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
     // Start the next session on A and switch to B using the prior mixed
     // receipt partition. No increase from an incomplete machine exposure.
     const nextA=startReq(done,'2026-12-08','next-switch');nextA.equipment=[binding(done,'A')];
@@ -1609,6 +1626,9 @@ test('approved between-set equipment switch preserves actuals and timer, publish
     const switchedB=applyScheduledWorkoutEvent(aw,event(aw,'switch_equipment',{review:reviewB,approved:true}));
     assert.equal(switchedB.status,'training_ready',JSON.stringify(switchedB));
     assert.deepEqual(restoreWorkout(switchedB.workspace.activeWorkout).state,switchedB.workspace.activeWorkout);
+    const future=complete(switchedB.workspace).result.workspace;
+    assert.equal(applyScheduledWorkoutEvent(future,correction(future,originalSnapshot,first,37.5)).reason,
+        'HISTORY_EQUIPMENT_SWITCH_DECISION_REASSESSMENT_REQUIRED');
     for(const [id,load] of [['A',40],['B',25]]){
         const next=startReq(done,'2026-12-08','next-'+id);next.equipment=[binding(done,id)];
         const issued=startScheduledWorkout(done,next);assert.equal(issued.status,'training_ready',JSON.stringify(issued));

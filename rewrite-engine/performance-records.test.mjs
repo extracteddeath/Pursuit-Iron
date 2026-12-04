@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reviewPerformanceReceipts,reviewFinishedPerformance} from './performance-records.mjs';
+import {issueWorkout,reduceWorkout} from './session-runtime.mjs';
 const identity={exerciseId:'bench',slotId:'upper:bench',gymId:'gym',equipmentInstanceId:'rack',attachmentId:'none'};
 function receipt(n,rows,extra={}){
     return {identity:{...identity},unit:'lb',receiptId:'r'+n,workoutId:'w'+n,completedAt:n*1000,
@@ -63,4 +64,35 @@ test('multiple exercise slots aggregate session work; replaying the same history
     const r=review(first,second,third);
     assert.ok(r.events.some(e=>e.metric==='totalLoadVolume'&&e.workoutId==='w2'));
     assert.deepEqual(review(third,first,second),r);
+});
+
+test('replayed completed workout actuals, not warmups, edited targets or snapshot summaries, award records',()=>{
+    const make=(n,work)=>{
+        const context={phase:'hypertrophy_accumulation',method:'double',sets:work.length,reps:[6,10],rir:2};
+        let result=issueWorkout({workoutId:'actual:'+n,planRevision:'p',issuedAt:n*100000,
+            exercises:[{identity,unit:'lb',progressionContext:context,targets:[
+                {kind:'warmup',load:100,reps:5,rir:4,unit:'lb',restSeconds:30,owner:'prescription'},
+                ...work.map(()=>({kind:'working',load:225,reps:8,rir:2,unit:'lb',restSeconds:90,owner:'prescription'}))]}]});
+        assert.equal(result.status,'session_ready',JSON.stringify(result));let state=result.state;
+        const apply=(type,extra={})=>{
+            result=reduceWorkout(state,{id:'e'+(state.revision+1),workoutId:state.workoutId,type,
+                expectedRevision:state.revision,at:state.lastEventAt+1000,...extra});
+            assert.equal(result.status,'session_ready',JSON.stringify(result));state=result.state;
+        };
+        for(const [i,row] of state.rows.entries()){
+            const [load,reps]=i===0?[500,5]:work[i-1];
+            apply('complete',{rowId:row.id,actual:{load,reps,rir:i===0?4:2,unit:'lb'}});
+        }
+        apply('finish');return state;
+    };
+    const before=make(1,a),after=make(2,[...a,[205,8]]);
+    const review=reviewFinishedPerformance([before,after]);
+    assert.equal(review.status,'performance_review');
+    assert.equal(plateau(review).status,'progressing');
+    const records=Object.values(review.records)[0];
+    assert.equal(records.heaviestLoad.value,22500);
+    assert.equal(records.totalLoadVolume.value,672000);
+    assert.ok(review.events.some(e=>e.metric==='totalLoadVolume'));
+    const corrupt=structuredClone(after);corrupt.rows[1].actual.load=900;
+    assert.deepEqual(reviewFinishedPerformance([before,corrupt]),review);
 });

@@ -301,3 +301,34 @@ test('unversioned experimental strict completed workout is recovered without fab
     assert.deepEqual(recovered.state,s);
     assert.equal(workoutReceipts(recovered.state).extensionReceipts.length,0);
 });
+
+test('ambiguous unversioned active replay never invents pending extensions or chooses a corrupt projection',()=>{
+    let s=start('myo_reps');
+    s=complete(s,0,{...actual(90),techniqueBreakdown:true});
+    s=complete(s,1,actual(90));s=complete(s,2,actual(90));
+    const saved=structuredClone(s);
+    delete saved.issuance.amplifierTriggerPolicy;
+    const reopened=restoreWorkout(saved);
+    assert.equal(reopened.status,'session_ready',JSON.stringify(reopened));
+    assert.deepEqual(reopened.state,s);
+    assert.equal(reopened.state.rows.length,3);
+    assert.equal(restRemainingSeconds(reopened.state,s.lastEventAt),90);
+    const corrupt=structuredClone(saved);corrupt.timer.deadline++;
+    assert.equal(restoreWorkout(corrupt).reason,'AMBIGUOUS_AMPLIFIER_TRIGGER_REPLAY');
+    // If no old extension has been derived, the active log can migrate
+    // without altering execution state and enforce the stricter rule.
+    let early=start('myo_reps');
+    early=complete(early,0,{...actual(90),techniqueBreakdown:true});
+    const unversioned=structuredClone(early);delete unversioned.issuance.amplifierTriggerPolicy;
+    assert.deepEqual(restoreWorkout(unversioned).state,early);
+    // Completed legacy extension history is independently reproducible,
+    // not inferred from mutable summaries.
+    let healthy=base('myo_reps');
+    const old=structuredClone(healthy);delete old.issuance.amplifierTriggerPolicy;
+    old.events[0].actual.pain=true;old.rows[0].actual.pain=true;
+    const retained=restoreWorkout(old);
+    assert.equal(retained.status,'session_ready',JSON.stringify(retained));
+    assert.equal(retained.state.issuance.amplifierTriggerPolicy,undefined);
+    assert.equal(retained.state.rows.length,6);
+    assert.deepEqual(retained.state.timer,old.timer);
+});

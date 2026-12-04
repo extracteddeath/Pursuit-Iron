@@ -509,3 +509,31 @@ test('reviewed dose preferences survive restricted-catalog cycle creation, refre
     console.log('RESTRICTED_REVIEWED_DOSE',JSON.stringify({excluded:raw.excludedExerciseIds.length,
         weeks:weeks.map(x=>({sets:x.audit.workingSets,chest:count(x,'chest')}))}));
 });
+
+
+// Reviewed experiment, not a universal volume recommendation. Compare
+// exact matched high-volume intent against the existing automatic policy.
+for(const minutes of [90,120])test('higher focus continuity experiment: '+minutes,()=>{
+    const raw=focusedCycleFixture(minutes).input;
+    const base=planAutomaticCycle(raw);
+    const candidate=planAutomaticCycle({...raw,reviewedStrengthContinuity:{focusDirectPermille:800}});
+    assert.equal(base.status,'cycle_constructed_for_review');
+    assert.equal(candidate.status,'cycle_constructed_for_review',JSON.stringify(candidate.detail));
+    const a=base.proposal.weeks,b=candidate.proposal.weeks;
+    assert.deepEqual(a.slice(0,10),b.slice(0,10));
+    const muscles=['chest','triceps','biceps','traps','forearms'];
+    const describe=weeks=>({sets:weeks.map(w=>w.audit.workingSets),
+        entryFocus:Object.fromEntries(muscles.map(m=>[m,count(weeks[10],m)])),
+        previousFocus:Object.fromEntries(muscles.map(m=>[m,count(weeks[9],m)])),
+        entrySeconds:weeks[10].audit.days.map(d=>d.seconds)});
+    for(const muscle of muscles)assert.ok(count(b[10],muscle)>=Math.ceil(count(b[9],muscle)*.8),muscle);
+    for(const w of b){
+        assert.equal(w.audit.status,'pass');
+        assert.ok(w.audit.days.every(d=>d.seconds<=minutes*60&&d.barbellVisits<=2));
+        assert.ok(w.sessions.every(s=>s.exercises.every(e=>e.sets>=2)));
+    }
+    assert.ok(b[17].audit.workingSets<b[15].audit.workingSets);
+    assert.deepEqual(planAutomaticCycle({...raw,reviewedStrengthContinuity:{focusDirectPermille:800}}).proposal.weeks,b);
+    assert.equal(planAutomaticCycle({...raw,reviewedStrengthContinuity:{focusDirectPermille:1100}}).reason,'INVALID_REVIEWED_STRENGTH_CONTINUITY');
+    console.log('HIGH_VOLUME_CONTINUITY_EXPERIMENT',JSON.stringify({minutes,baseline:describe(a),candidate:describe(b)}));
+});

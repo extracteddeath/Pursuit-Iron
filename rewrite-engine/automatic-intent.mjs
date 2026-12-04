@@ -196,6 +196,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
         const automaticExposurePending=input.strengthExposureMode==='auto'&&exposure===undefined&&
             ['strength_accumulation','intensification','peak'].includes(phase.phase)&&phase.weeks>=2;
         return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
+            effortContext:{experience:input.athlete.experience,volumeApproach:input.athlete.volumeApproach},
             requiredSets:sets,minimumVisitSets:anchor?sets:2,maximumSets,role,
             balanceProtected:manualMethod!==undefined||Object.hasOwn(contexts,slotId),
             ...(anchor&&!automaticExposurePending&&selection.source==='auto'&&['double','linear','dynamic'].includes(selection.method)&&input.strengthStyle==='top_backoff'&&(exposure===undefined||exposure==='heavy')?{strengthStyle:'top_backoff',strengthExperience:input.athlete.experience}:{}),

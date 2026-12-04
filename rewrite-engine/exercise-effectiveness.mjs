@@ -8,6 +8,39 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const identity=r=>JSON.stringify([r.dayId,r.identity.slotId,r.identity.exerciseId,
     r.identity.gymId,r.identity.equipmentInstanceId,r.identity.attachmentId,r.unit]);
 const adverse=r=>r.sets.some(s=>s.pain===true);
+// Extract from the replayed runtime, not an athlete-entered amplifier
+// count. A prescribed but unexecuted protocol is not a full exposure.
+export function amplifierExposure(state,receipt){
+    const slot=receipt.identity.slotId;
+    const issued=state.issuance.exercises.find(e=>e.identity.slotId===slot);
+    const protocol=issued?.technique?.protocol;
+    const work=state.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot);
+    const extensions=state.rows.filter(r=>r.kind==='extension'&&r.identity.slotId===slot);
+    const performed=extensions.filter(r=>r.status==='performed');
+    const pain=performed.some(r=>r.actual?.pain===true);
+    const adverse=performed.some(r=>r.actual?.pain||r.actual?.techniqueBreakdown||
+        r.actual?.interrupted||r.actual?.nonComparable||r.actual?.reps<r.issuedTarget.repRange[0]);
+    const status=!protocol?'straight_only':adverse?'adverse':performed.length===protocol.stages.length?
+        'completed':performed.length?'partial':'not_performed';
+    return {type:protocol?.type??null,status,performedStages:performed.length,
+        plannedStages:protocol?.stages.length??0,pain,adverse,
+        resolution:work.at(-1)?.extensionResolution??null};
+}
+export function reviewAmplifierEffectiveness(exposures,flag,performance,feedback){
+    const latest=exposures.at(-1);
+    if(!latest)return {status:'insufficient_evidence',mayAutoApply:false};
+    const adverse=exposures.some(e=>e.adverse);
+    const changed=exposures.some(e=>e.type!==latest.type||e.status!==latest.status);
+    const recommendation=adverse||flag==='review_discomfort'?'review_suspend_extension':
+        ['review_stalled_high_fatigue','review_reported_fatigue','review_preference'].includes(flag)?
+            'review_recovery_before_extension':
+        changed?'hold_extension_changes_until_comparable':
+        latest.type&&latest.status!=='completed'?'review_incomplete_extension':
+        performance?.status==='plateau_candidate'?'review_plateau_before_extension':
+        latest.type?'maintain_reviewed_protocol':'no_extension_indicated';
+    return {status:'amplifier_review',recommendation,exposures:structuredClone(exposures),
+        adverse,changed,reportedFatigue:feedback.fatigue,mayAutoApply:false,measuredHypertrophy:false};
+}
 // Local advisory evidence only. Never infer measured growth or alter a
 // program from subjective reports. Keep machine, attachment, day and slot
 // identities separate; do not combine across phases or interrupted weeks.
@@ -30,7 +63,7 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf}={}){
         exerciseFeedbackIndex(events).status!=='feedback_index_ready')return fail('INVALID_LOCAL_EVIDENCE');
     const feedback=exerciseFeedbackIndex(events.filter(e=>e.at<=asOf));
     const byId=new Map(snapshots.map(s=>[s.workoutId,s])),receiptMap=new Map(stored.map(r=>[r.receiptId,r]));
-    const streams=new Map(),weekOrder=new Map(weeks.map((w,i)=>[w.id,i]));
+    const streams=new Map(),amplifiers=new Map(),weekOrder=new Map(weeks.map((w,i)=>[w.id,i]));
     for(const week of weeks){
         for(const session of week.sessions){
             const entry=plan.calendar?.entries?.find(e=>e.weekId===week.id&&e.dayId===session.dayId);
@@ -47,6 +80,7 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf}={}){
                     !session.exercises.some(e=>e.slotId===r.identity.slotId&&e.exerciseId===r.identity.exerciseId&&e.sets===r.plannedWorkingSets)))
                 return fail('EXACT_RECEIPT_REPLAY_REQUIRED');
             for(const r of result.receipts){
+                amplifiers.set(r.receiptId,amplifierExposure(replay.state,r));
                 const k=identity(r),series=streams.get(k)??[];
                 const previous=series.at(-1);
                 if(previous&&previous.completedAt>=r.completedAt)return fail('AMBIGUOUS_EXPOSURE_CHRONOLOGY');
@@ -62,7 +96,15 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf}={}){
         const latest=series.at(-1);
         if(latest.weekId!==exit.id)continue;
         const summary=summarizeExerciseFeedback(feedback,series,asOf);
-        const performance=reviewPerformanceReceipts(series);
+        const exposures=series.map(r=>amplifiers.get(r.receiptId));
+        // Objective straight-set comparisons must not span changed or
+        // adverse extension exposure. Start a fresh comparable window.
+        let first=exposures.length-1;
+        const last=exposures.at(-1);
+        while(first>0&&!last.adverse&&!exposures[first-1].adverse&&
+            exposures[first-1].type===last.type&&exposures[first-1].status===last.status)first--;
+        const comparable=last.adverse||['partial','not_performed'].includes(last.status)?[]:series.slice(first);
+        const performance=reviewPerformanceReceipts(comparable);
         if(performance.status!=='performance_review')return fail('PERFORMANCE_EVIDENCE_UNRESOLVED');
         const plateau=Object.values(performance.plateaus).find(p=>p.receiptId===latest.receiptId);
         const lastTwo=series.slice(-2);
@@ -70,14 +112,15 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf}={}){
             const report=summarizeExerciseFeedback(feedback,[r],asOf);
             return report.stimulus.low===1&&report.fatigue.high===1;
         });
-        const flag=series.some(adverse)||summary.discomfort.limiting>0?'review_discomfort':
+        const flag=series.some(adverse)||exposures.some(e=>e.pain)||summary.discomfort.limiting>0?'review_discomfort':
             summary.preference.avoid>=2?'review_preference':
             repeated&&plateau?.status==='plateau_candidate'?'review_stalled_high_fatigue':
             repeated?'review_reported_fatigue':
             plateau?.status==='plateau_candidate'?'review_plateau':'no_specific_review_signal';
         exercises.push({identity:structuredClone(latest.identity),dayId:latest.dayId,unit:latest.unit,
             exposures:series.length,receiptIds:series.map(r=>r.receiptId),feedback:summary,
-            performance:plateau??{status:'insufficient_comparable_history'},flag,mayAutoApply:false});
+            performance:plateau??{status:'insufficient_comparable_history'},flag,
+            amplifier:reviewAmplifierEffectiveness(exposures,flag,plateau,summary),mayAutoApply:false});
     }
     return {status:'effectiveness_review',policyVersion:'exercise-effectiveness-v1',planId,phase:exit.phase,
         weekIds:weeks.map(w=>w.id),exercises,measuredMuscleGrowth:false,mayAutoApply:false};

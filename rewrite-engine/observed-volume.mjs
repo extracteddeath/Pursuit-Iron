@@ -2,20 +2,19 @@ import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts} from './performance-records.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
+import {validProgressionContext} from './phase-load-continuity.mjs';
 
 // Observations, not estimates of individual MEV/MRV. Completed working
 // sets and a catalog credit model can be measured/recomputed offline.
 // Comparable performance is a separate signal, never proof of causality.
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
-const key=v=>typeof v==='string'&&v.length>0;
 const fail=(reason,detail=null)=>({status:'volume_observation_unresolved',reason,detail,mayAutoApply:false});
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const phases=new Set(['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','foundation','maintenance']);
-const slotKey=r=>JSON.stringify([r.dayId,r.identity.slotId]);
 const identity=r=>JSON.stringify([r.dayId,r.identity.slotId,r.identity.exerciseId,r.identity.gymId,
     r.identity.equipmentInstanceId,r.identity.attachmentId,r.unit,r.progressionContext?.method,
     r.progressionContext?.phase,r.progressionContext?.reps,r.progressionContext?.rir,r.progressionContext?.repFlex??null]);
-const eligible=r=>!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&
+const eligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&
     !r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
     r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&s.rir!==null);
 
@@ -42,7 +41,6 @@ export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks
     const muscles=[...new Set(catalog.flatMap(e=>Object.keys(e.muscles??{})))].sort();
     const targets=[...new Set([...muscles,'lats','upper_back'].map(m=>'direct.'+m)),
         ...muscles.map(m=>'fractional.'+m)];
-    const defs=new Map(catalog.map(e=>[e.id,e]));
     const weeks=[],all=[],seen=new Set();let priorEnd=0;
     for(const w of selected){
         const receipts=[],rows=[],workoutIds=[];
@@ -86,11 +84,18 @@ export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks
     const slots=latest.map(r=>({slotId:r.identity.slotId,dayId:r.dayId,exerciseId:r.identity.exerciseId,
         status:byReceipt.get(r.receiptId)?.status??'insufficient_comparable_history',
         gains:byReceipt.get(r.receiptId)?.gains??[],declines:byReceipt.get(r.receiptId)?.declines??[]}));
-    const observations=targets.filter(x=>x.startsWith('direct.')).map(target=>{
+    const directTargets=targets.filter(x=>x.startsWith('direct.'));
+    // One credit calculation per slot rather than per muscle × slot.
+    const creditBySlot=new Map();
+    for(const slot of slots){
+        const dose=executablePredecessor({sessions:[{dayId:slot.dayId,exercises:[{
+            slotId:slot.slotId,exerciseId:slot.exerciseId,sets:1}]}]},catalog,directTargets);
+        if(dose.status!=='predecessor_ready')return fail('SLOT_CREDIT_RECOMPUTATION_REQUIRED',slot.slotId);
+        creditBySlot.set(JSON.stringify([slot.dayId,slot.slotId]),new Set(dose.predecessor.ledger.filter(x=>x.actual===1000).map(x=>x.id)));
+    }
+    const observations=directTargets.map(target=>{
         const doses=weeks.slice(start).map(w=>w.directAndFractional[target]??0);
-        const related=slots.filter(s=>{const ex=defs.get(s.exerciseId);return ex&&
-            executablePredecessor({sessions:[{dayId:s.dayId,exercises:[{slotId:s.slotId,exerciseId:s.exerciseId,sets:1}]}]},catalog,[target])
-                .predecessor?.ledger[0]?.actual===1000;});
+        const related=slots.filter(s=>creditBySlot.get(JSON.stringify([s.dayId,s.slotId])).has(target));
         const progressing=related.filter(s=>['progressing','recent_progress'].includes(s.status)).length;
         const plateau=related.filter(s=>s.status==='plateau_candidate').length;
         const regressions=related.filter(s=>s.status==='review_regression'||s.declines.length>0).length;

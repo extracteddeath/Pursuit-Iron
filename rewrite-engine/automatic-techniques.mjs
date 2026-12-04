@@ -51,6 +51,7 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
         const reject=reason=>ineligible.push({slotId:visit.id,reason});
         if(visit.techniqueType!==undefined){reject('ALREADY_ASSIGNED');continue;}
         if(paired.has(visit.id)||visit.userOwned===true||visit.protected===true){reject('PROTECTED_OR_PAIRED');continue;}
+        if(visit.reviewedRestSeconds!==undefined){reject('REVIEWED_REST_PRESCRIPTION');continue;}
         if(visit.role!=='hypertrophy_isolation'||row.sets<2){reject('ROLE_OR_SET_COUNT');continue;}
         // No arbitrary three-set ceiling: the reviewed affected-muscle
         // daily dose and fatigue/time budgets already limit extension use.

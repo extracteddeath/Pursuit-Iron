@@ -1,3 +1,5 @@
+import {constrainAmplifierProgression} from './amplifier-progression.mjs';
+import {resolveLoadInventory} from './load-inventory.mjs';
 import {amplifierExposure,reviewAmplifierEffectiveness,auditAmplifierCarryover,openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -184,4 +186,37 @@ test('a healthy final set cannot trigger extensions after earlier adverse base w
             assert.equal(workoutReceipts(replay.state).receipts[0].sets[0][flag],true);
         }
     }
+});
+
+test('adverse amplifier exposure limits only earned progression using exact replayed working loads',()=>{
+    const finish=s=>{
+        s=apply(s,'finish');
+        const receipt=workoutReceipts(s).receipts[0];
+        return {workspace:{finishedWorkouts:[s],coachingReceipts:[receipt]},receipt};
+    };
+    let s=start('myo_reps');
+    for(let i=0;i<3;i++)s=complete(s,i,actual(90,10,1));
+    s=complete(s,3,{...actual(90,2,0),techniqueBreakdown:true});
+    const {workspace,receipt}=finish(s),context={phase:'hypertrophy_accumulation',method:'double',sets:3,reps:[8,10],rir:1};
+    const reviewed={status:'progression_review',reason:'ALL_SETS_EARNED_NEXT_INCREMENT',referenceId:receipt.receiptId,
+        targets:[1,2,3].map(position=>({position,load:95,reps:8,rir:1,unit:'lb'}))};
+    const request={workspace,reviewed,identity,unit:'lb',context,
+        inventory:resolveLoadInventory(setup().exercises[0].technique.inventory)};
+    const before=structuredClone(request),guard=constrainAmplifierProgression(request);
+    assert.equal(guard.reason,'HOLD_AFTER_ADVERSE_AMPLIFIER');
+    assert.ok(guard.targets.every(t=>t.load===90&&t.reps===10));
+    assert.equal(guard.evidence.amplifierGuard.limited,true);
+    assert.deepEqual(request,before);
+    const reduced={...reviewed,targets:reviewed.targets.map(t=>({...t,load:85}))};
+    assert.deepEqual(constrainAmplifierProgression({...request,reviewed:reduced}).targets,reduced.targets);
+    const different={...request,identity:{...identity,equipmentInstanceId:'other-machine'}};
+    assert.deepEqual(constrainAmplifierProgression(different),reviewed);
+    const corrupt=structuredClone(workspace);corrupt.coachingReceipts[0].sets[0].reps++;
+    assert.equal(constrainAmplifierProgression({...request,workspace:corrupt}).reason,'AMPLIFIER_PROGRESSION_RECEIPT_MISMATCH');
+    let healthy=start('myo_reps');
+    for(let i=0;i<3;i++)healthy=complete(healthy,i,actual(90,10,1));
+    for(let i=3;i<6;i++)healthy=complete(healthy,i,actual(90,4,0));
+    const normal=finish(healthy);
+    assert.deepEqual(constrainAmplifierProgression({...request,workspace:normal.workspace,
+        reviewed:{...reviewed,referenceId:normal.receipt.receiptId}}),reviewed);
 });

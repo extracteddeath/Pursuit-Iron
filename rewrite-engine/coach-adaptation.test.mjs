@@ -585,6 +585,13 @@ test('one-set dose experiment appends an audited executable week after four actu
     assert.equal((await accept(w,r)).status,'operation_applied_for_persistence');
     const capped=structuredClone(request);capped.construction.input.athleteDoseBounds[0].max=4000;
     assert.equal((await reviewPlanOperation(w,capped)).detail.reason,'ADAPTATION_REVIEWED_DOSE_CONFLICT');
+    assert.equal(proposed.constructionLimits.days[0].maximumSeconds,1800);
+    const relaxed=structuredClone(request);relaxed.construction.input.phases[0].days[0].maximumSeconds=1801;
+    assert.equal((await reviewPlanOperation(w,relaxed)).detail.reason,'EXPERIMENT_CONSTRAINT_RELAXATION');
+    const tight=structuredClone(request);tight.construction.input.phases[0].days[0].maximumSeconds=proposed.audit.days[0].seconds-1;
+    assert.notEqual((await reviewPlanOperation(w,tight)).status,'operation_review');
+    const legacy=structuredClone(w);delete legacy.plans[0].weeks.at(-1).constructionLimits;
+    assert.equal((await reviewPlanOperation(legacy,request)).detail.reason,'EXPERIMENT_ORIGINAL_CONSTRAINTS_REQUIRED');
     const noConsent=structuredClone(request);noConsent.volumeExperiment.feedback.wantsDoseExperiment=false;
     assert.equal((await reviewPlanOperation(w,noConsent)).reason,'VOLUME_EXPERIMENT_EVIDENCE_REQUIRED');
     const renewal=await reviewContinuousRenewal(w,{planId:'p1',expectedWorkspaceRevision:w.revision,

@@ -6,7 +6,8 @@ import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 const key=v=>typeof v==='string'&&v.length>0;
 const integer=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const scope=r=>JSON.stringify(['exerciseId','gymId','equipmentInstanceId','attachmentId'].map(k=>r.identity[k]).concat(r.unit));
-const stream=r=>JSON.stringify([scope(r),r.identity.slotId,r.progressionContext?.phase,
+const slotScope=r=>JSON.stringify([scope(r),r.identity.slotId]);
+const stream=r=>JSON.stringify([slotScope(r),r.progressionContext?.phase,
     r.progressionContext?.method,r.progressionContext?.reps,r.progressionContext?.rir,
     r.progressionContext?.straightCurve?.exposure??null]);
 const bad=s=>s.pain||s.interrupted||s.techniqueBreakdown;
@@ -59,14 +60,17 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
     const ordered=[...receipts].sort((a,b)=>a.completedAt-b.completedAt||a.receiptId.localeCompare(b.receiptId));
     // Multiple slots for the same movement in a workout form one session
     // volume record, rather than two competing records.
-    const groups=new Map(),records=new Map(),events=[],plateaus=new Map(),streams=new Map();
+    const groups=new Map(),records=new Map(),events=[],plateaus=new Map(),streams=new Map(),lastStreams=new Map();
     for(const r of ordered){
         const id=JSON.stringify([scope(r),r.workoutId]);
         const g=groups.get(id)??{scope:scope(r),workoutId:r.workoutId,completedAt:r.completedAt,sets:[]};
         if(g.completedAt!==r.completedAt)return {status:'performance_unresolved',reason:'AMBIGUOUS_WORKOUT_TIME'};
         g.sets.push(...r.sets.filter(s=>s.status==='performed'&&!bad(s)));
         groups.set(id,g);
-        const k=stream(r),series=streams.get(k)??[];
+        const k=stream(r),slot=slotScope(r),last=lastStreams.get(slot);
+        if(last&&last!==k){streams.delete(last);plateaus.delete(last);}
+        lastStreams.set(slot,k);
+        const series=streams.get(k)??[];
         // An interrupted/noncomparable exposure resets a plateau window.
         if(!plateauEligible(r)){streams.set(k,[]);plateaus.set(k,{status:'insufficient_comparable_history'});continue;}
         if(series.at(-1)?.completedAt===r.completedAt)return {status:'performance_unresolved',reason:'AMBIGUOUS_EXPOSURE_TIME'};

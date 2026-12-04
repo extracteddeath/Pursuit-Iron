@@ -661,6 +661,19 @@ test('one-set dose experiment appends an audited executable week after four actu
     assert.equal(experimentWeek.volumeExperiment.baselineMilliSets,4000);
     assert.equal(experimentWeek.volumeExperiment.proposedMilliSets,5000);
     assert.deepEqual(experimentWeek.volumeExperiment.baselineWeekIds,w.plans[0].weeks.map(x=>x.id));
+    const historyCorrection=(workspace,index)=>{
+        const snap=workspace.finishedWorkouts[index],row=snap.rows.find(x=>x.kind==='working'&&x.status==='performed');
+        return {expectedWorkspaceRevision:workspace.revision,event:{id:'volume-history-correction',
+            workoutId:snap.workoutId,type:'correct_finished_actual',expectedRevision:snap.revision,
+            at:snap.lastEventAt+1000,rowId:row.id,before:structuredClone(row.actual),
+            actual:{...row.actual,reps:row.actual.reps+1}}};
+    };
+    const unapproved=applyScheduledWorkoutEvent(w,historyCorrection(w,0));
+    assert.equal(unapproved.status,'training_ready',JSON.stringify(unapproved));
+    const prior=structuredClone(experiment);
+    assert.equal(applyScheduledWorkoutEvent(experiment,historyCorrection(experiment,0)).reason,
+        'HISTORY_VOLUME_DECISION_REASSESSMENT_REQUIRED');
+    assert.deepEqual(experiment,prior);
     const outcomeArgs={planId:'p1',catalog:EXERCISES};
     assert.equal(reviewVolumeExperimentOutcome({...outcomeArgs,workspace:experiment,
         asOf:request.asOf}).outcome,'collecting_followup');
@@ -707,6 +720,9 @@ test('one-set dose experiment appends an audited executable week after four actu
             assert.equal(outcome.slots[0].matchedWorkingSets,4);
             assert.deepEqual(outcome.slots[0].gains,[[],[],[],[]]);
             assert.equal(outcome.measuredCausality,false);
+            const openEdit=applyScheduledWorkoutEvent(experiment,historyCorrection(experiment,7));
+            assert.equal(openEdit.status,'training_ready',JSON.stringify(openEdit));
+            assert.deepEqual(openEdit.workspace.plans,experiment.plans);
             const renewed=await reviewContinuousRenewal(experiment,{
                 planId:'p1',expectedWorkspaceRevision:experiment.revision,
                 expectedPlanRevision:experiment.plans[0].revision,targetPolicyVersion:'rewrite-v1',asOf,
@@ -729,6 +745,8 @@ test('one-set dose experiment appends an audited executable week after four actu
             assert.deepEqual(reopened.coachingReceipts,experiment.coachingReceipts);
             assert.equal(reopened.plans[0].volumeExperimentDecisions[0].disposition,'retain_current_dose');
             assert.equal(reopened.plans[0].volumeExperimentDecisions[0].outcome.outcome,'no_sustained_matched_improvement');
+            assert.equal(applyScheduledWorkoutEvent(reopened,historyCorrection(reopened,7)).reason,
+                'HISTORY_VOLUME_DECISION_REASSESSMENT_REQUIRED');
             const again=await reviewPlanOperation(reopened,{...decisionRequest,
                 expectedWorkspaceRevision:reopened.revision,expectedPlanRevision:reopened.plans[0].revision});
             assert.equal(again.detail.reason,'EXPERIMENT_ALREADY_RESOLVED');
@@ -764,6 +782,8 @@ test('one-set dose experiment appends an audited executable week after four actu
             assert.equal(accepted.status,'operation_applied_for_persistence',JSON.stringify(accepted));
             assert.deepEqual(accepted.workspace.plans[0].weeks.slice(0,-1),experiment.plans[0].weeks);
             assert.deepEqual(accepted.workspace.coachingReceipts,experiment.coachingReceipts);
+            assert.equal(applyScheduledWorkoutEvent(accepted.workspace,historyCorrection(accepted.workspace,7)).reason,
+                'HISTORY_VOLUME_DECISION_REASSESSMENT_REQUIRED');
             assert.deepEqual(experiment,snapshot);
         }
     }

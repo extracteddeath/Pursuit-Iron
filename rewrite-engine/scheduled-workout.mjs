@@ -594,6 +594,23 @@ function correctFinishedWorkout(workspace,request,snapshot){
             e.amplifierReentry?.adverseReceiptId===correctedReceiptId||
             e.amplifierReentry?.heldReceiptIds?.includes(correctedReceiptId))))
         return fail('HISTORY_AMPLIFIER_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
+    // The dose experiment's stable baseline includes the entire working
+    // roster, not just the selected muscle. Keep approved evidence intact
+    // until an explicit decision reassessment can reconcile it. Follow-up
+    // actuals remain editable until a retention/closure/reversal is approved.
+    const experimentPlan=planFor(workspace,replay.state.issuance.planId);
+    if(experimentPlan){
+        const weeks=planWeekHistory(experimentPlan),weekId=replay.state.issuance.weekId;
+        const depends=weeks.some((w,i)=>{
+            const e=w.volumeExperiment;
+            if(!e)return false;
+            if(e.baselineWeekIds?.includes(weekId))return true;
+            const resolved=(experimentPlan.volumeExperimentDecisions??[]).some(d=>d.experimentWeekId===w.id)||
+                weeks.some(v=>v.volumeExperimentResolution?.experimentWeekId===w.id);
+            return resolved&&weeks.slice(i,i+4).some(v=>v.id===weekId);
+        });
+        if(depends)return fail('HISTORY_VOLUME_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
+    }
     const relatedBases=workspace.plans.flatMap(p=>(p.trainingMaxBases??[]).filter(b=>sameMovement(b.identity)));
     if(editedExercise?.percentageProtocol){
         // Initial athlete-selected main-lift basis is independent of actual

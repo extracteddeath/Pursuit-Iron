@@ -1,3 +1,4 @@
+import {clockInterruptedExposure} from './workout-clock.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 
@@ -46,7 +47,7 @@ function valid(r){
 }
 const plateauEligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification'].includes(r.progressionContext.phase)&&
     !r.progressionContext.straightCurve&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&
-    !r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&!r.observedTechniqueAdverse&&
+    !r.clockInterruptedExposure&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&!r.observedTechniqueAdverse&&
     r.sets.every(s=>s.status==='performed'&&!bad(s)&&!s.nonComparable&&s.rir!==null);
 const standard=['heaviestLoad','totalLoadVolume','highestSetVolume','totalReps','estimated1RM','workingSets'];
 function compare(a,b){
@@ -137,7 +138,7 @@ export function performanceComparisonContext(state,receipt){
     const protocol=state.issuance.exercises.find(e=>e.identity.slotId===slot)?.technique?.protocol;
     const extensions=state.rows.filter(r=>r.kind==='extension'&&r.identity.slotId===slot);
     const group=state.executionGroups?.find(g=>g.optionIds?.includes(slot));
-    return {observedRest:{working:work.map(r=>[r.issuedTarget.restSeconds,r.target.restSeconds]),
+    return {clockInterruptedExposure:clockInterruptedExposure(state,slot),observedRest:{working:work.map(r=>[r.issuedTarget.restSeconds,r.target.restSeconds]),
         group:group?structuredClone(group):null},
         ...(protocol||extensions.length?{observedTechnique:{protocol:protocol??null,
             stages:extensions.map(x=>[x.stage,x.status])},observedTechniqueAdverse:extensions.some(x=>

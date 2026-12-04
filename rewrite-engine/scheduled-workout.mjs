@@ -27,6 +27,7 @@ import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
+import {selectCoachPhase} from './coach-phase.mjs';
 import {fingerprint} from './plan-operations.mjs';
 
 const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
@@ -683,6 +684,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
     // until an explicit decision reassessment can reconcile it. Follow-up
     // actuals remain editable until a retention/closure/reversal is approved.
     const experimentPlan=planFor(workspace,replay.state.issuance.planId);
+    let phaseDependencies=[];
     if(experimentPlan){
         const weeks=planWeekHistory(experimentPlan),weekId=replay.state.issuance.weekId;
         const depends=weeks.some((w,i)=>{
@@ -697,8 +699,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
         // Phase decisions use ordinary working-set evidence. A warmup
         // edit or extension-only edit is not itself a phase assessment
         // input; their independent safety/lineage guards still apply.
-        if(edited.kind==='working'&&weeks.some(w=>w.coachPhaseDecision?.evidenceWeekIds.includes(weekId)))
-            return fail('HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED',correctedReceiptId);
+        if(edited.kind==='working')phaseDependencies=weeks.filter(w=>w.coachPhaseDecision?.evidenceWeekIds.includes(weekId));
     }
     const relatedBases=workspace.plans.flatMap(p=>(p.trainingMaxBases??[]).filter(b=>sameMovement(b.identity)));
     if(editedExercise?.percentageProtocol){
@@ -732,6 +733,34 @@ function correctFinishedWorkout(workspace,request,snapshot){
         next.warmupReceipts=workspace.warmupReceipts.map(r=>r.workoutId===snapshot.workoutId?
             structuredClone(warmups.get(r.rowId)):structuredClone(r));
     }
+    // Reassessment is permitted only when every original phase selection
+    // remains exactly equivalent under the corrected evidence. Other
+    // dependency guards above still apply. Never rewrite issued plans.
+    const approval=request.event.phaseReassessment;
+    if(phaseDependencies.length){
+        const history=planWeekHistory(experimentPlan),decisions=[];
+        for(const w of phaseDependencies){
+            const decision=w.coachPhaseDecision,i=history.findIndex(x=>x.id===w.id);
+            const prefix={...experimentPlan,weeks:history.slice(0,i),archivedBlocks:[]};
+            const context={plan:prefix,asOf:decision.asOf};
+            const prior=selectCoachPhase({...context,receipts:workspace.coachingReceipts,finishedWorkouts:workspace.finishedWorkouts});
+            const revised=selectCoachPhase({...context,receipts:next.coachingReceipts,finishedWorkouts:next.finishedWorkouts});
+            if(prior.status!=='phase_selection_ready'||revised.status!=='phase_selection_ready'||
+                prior.sourceWeekId!==decision.sourceWeekId||prior.fromPhase!==decision.fromPhase||
+                prior.nextPhase!==decision.nextPhase||
+                !equalRows(prior.assessment.evidence.map(e=>e.weekId),decision.evidenceWeekIds)||
+                !equalRows(prior,revised))
+                return fail('HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED',{
+                    status:'phase_history_reassessment_unresolved',decisionWeekId:w.id,
+                    reason:'ORIGINAL_PHASE_EVIDENCE_CHANGED',prior,revised});
+            decisions.push({decisionWeekId:w.id,decision:structuredClone(decision),assessment:prior.assessment});
+        }
+        const {phaseReassessment:ignored,...event}=request.event;
+        const review={status:'phase_history_reassessment_review',policyVersion:'phase-history-reassessment-v1',
+            workspaceRevision:workspace.revision,event:structuredClone(event),decisions,mayAutoApply:false};
+        if(approval?.accepted!==true||!equalRows(approval.review,review))
+            return fail('HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED',review);
+    }else if(approval!==undefined)return fail('UNEXPECTED_PHASE_HISTORY_REASSESSMENT');
     const performance=reviewScheduledPerformance(next);
     const affectedLaterWorkouts=next.finishedWorkouts.filter(w=>w.finishedAt>snapshot.finishedAt&&
         w.issuance.exercises.some(e=>e.identity.exerciseId===edited.identity.exerciseId&&
@@ -739,7 +768,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
             e.identity.attachmentId===edited.identity.attachmentId)).map(w=>w.workoutId);
     return ready(next,'HISTORY_ACTUAL_CORRECTED',{performance,
         correction:{workoutId:snapshot.workoutId,rowId:edited.id,affectedLaterWorkouts,
-            priorIssuancePreserved:true,notifyNewPR:false}});
+            priorIssuancePreserved:true,notifyNewPR:false,...(phaseDependencies.length?{phaseReassessmentPreserved:true}:{})}});
 }
 
 // A missing derived receipt is repairable only from a complete, exactly

@@ -428,7 +428,25 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
                 at:source.lastEventAt+1000,rowId:row.id,before:structuredClone(row.actual),
                 actual:{...row.actual,reps:row.actual.reps+1}}};
             const protectedHistory=structuredClone(w);
-            assert.equal(applyScheduledWorkoutEvent(w,edit).reason,'HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED');
+            const review=applyScheduledWorkoutEvent(w,edit);
+            assert.equal(review.reason,'HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED');
+            assert.equal(review.detail.status,'phase_history_reassessment_review',JSON.stringify(review.detail));
+            assert.equal(review.detail.decisions.length,1);
+            const approved=structuredClone(edit);approved.event.phaseReassessment={accepted:true,review:review.detail};
+            const stale=structuredClone(approved);stale.event.phaseReassessment.review.workspaceRevision++;
+            assert.equal(applyScheduledWorkoutEvent(w,stale).reason,'HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED');
+            const fixed=applyScheduledWorkoutEvent(w,approved);
+            assert.equal(fixed.status,'training_ready',JSON.stringify(fixed));
+            assert.equal(fixed.correction.phaseReassessmentPreserved,true);
+            assert.equal(fixed.correction.notifyNewPR,false);
+            assert.deepEqual(fixed.workspace.plans,w.plans);
+            const saved=JSON.parse(JSON.stringify(fixed.workspace));
+            assert.equal(saved.finishedWorkouts.at(-1).events.at(-1).phaseReassessment.accepted,true);
+            assert.equal(applyScheduledWorkoutEvent(saved,approved).reason,'ALREADY_APPLIED');
+            const adverse=structuredClone(edit);adverse.event.actual.reps=1;adverse.event.actual.rir=0;
+            const refused=applyScheduledWorkoutEvent(w,adverse);
+            assert.equal(refused.reason,'HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED');
+            assert.equal(refused.detail.status,'phase_history_reassessment_unresolved');
             assert.deepEqual(w,protectedHistory);
             const invalid=structuredClone(w);
             invalid.plans[0].weeks[4].coachPhaseDecision.evidenceWeekIds[0]='wrong-week';

@@ -659,7 +659,8 @@ async function reviewPlanOperationOnce(workspace,request){
                     return fail('AMPLIFIER_SUSPENSION_STILL_OPEN',{weekId:week.id,slotId:row.slotId,suspensionWeekId:prior.suspensionWeekId});
             }
             if(request.coachAction!==undefined&&appended.some(w=>w.sessions.some(d=>d.exercises.some(e=>e.prescription?.advancedTechnique)))){
-                const reviewed=reviewExerciseEffectiveness({workspace,planId:source.id,asOf:request.asOf});
+                const reviewed=reviewExerciseEffectiveness({workspace,planId:source.id,asOf:request.asOf,
+                    productiveBeforeRecovery:request.coachAction==='review_productive_restoration'});
                 const carryoverWeeks=restored?appended.map(w=>({...w,sessions:w.sessions.map(d=>({...d,
                     exercises:d.exercises.filter(e=>!(d.dayId===restored.dayId&&e.slotId===restored.slotId&&
                         e.exerciseId===restored.exerciseId))}))})):appended;

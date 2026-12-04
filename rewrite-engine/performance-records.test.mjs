@@ -12,10 +12,9 @@ function receipt(n,rows,extra={}){
 const review=(...r)=>reviewPerformanceReceipts(r);
 const plateau=r=>Object.values(r.plateaus).at(-1);
 const a=[[225,8],[205,8],[205,8]];
-test('same top set, more working volume is progress and earns a volume PR',()=>{
+test('additional prescribed sets earn a workload PR but start a new plateau window',()=>{
     const r=review(receipt(1,a),receipt(2,[...a,[205,8]]));
-    assert.equal(plateau(r).status,'progressing');
-    assert.ok(plateau(r).gains.includes('totalLoadVolume'));
+    assert.equal(plateau(r).status,'insufficient_comparable_history');
     assert.ok(r.events.some(e=>e.metric==='totalLoadVolume'&&e.value===672000));
     assert.ok(r.events.some(e=>e.metric==='totalReps'));
     assert.ok(!r.events.some(e=>e.metric==='heaviestLoad'));
@@ -88,7 +87,7 @@ test('replayed completed workout actuals, not warmups, edited targets or snapsho
     const before=make(1,a),after=make(2,[...a,[205,8]]);
     const review=reviewFinishedPerformance([before,after]);
     assert.equal(review.status,'performance_review');
-    assert.equal(plateau(review).status,'progressing');
+    assert.equal(plateau(review).status,'insufficient_comparable_history');
     const records=Object.values(review.records)[0];
     assert.equal(records.heaviestLoad.value,22500);
     assert.equal(records.totalLoadVolume.value,672000);
@@ -111,8 +110,8 @@ test('PRs include valid manual performances but not explicitly incomparable actu
     assert.equal(review(one,edited).events.length,0);
     assert.equal(plateau(review(one,edited)).status,'insufficient_comparable_history');
 });
-test('mixed performance reports both directions without calling increased workload a plateau',()=>{
-    const r=review(receipt(1,a),receipt(2,[[215,8],[205,8],[205,8],[205,8]]));
+test('mixed same-dose performance reports both directions without calling increased workload a plateau',()=>{
+    const r=review(receipt(1,a),receipt(2,[[215,10],[205,9],[205,8]]));
     assert.equal(plateau(r).status,'progressing');
     assert.ok(plateau(r).gains.includes('totalLoadVolume'));
     assert.ok(plateau(r).declines.includes('heaviestLoad'));
@@ -120,4 +119,18 @@ test('mixed performance reports both directions without calling increased worklo
 test('invalid progression context never certifies a plateau',()=>{
     const r=review(...[1,2,3,4].map(n=>receipt(n,a,{progressionContext:{phase:'hypertrophy_accumulation',method:'double',reps:[6,10],rir:2,sets:9}})));
     assert.equal(plateau(r).status,'insufficient_comparable_history');
+});
+
+test('set dose, rest and extension changes restart plateau evidence but preserve real PRs',()=>{
+    const rest=seconds=>({working:a.map(()=>[seconds,seconds]),group:null});
+    const r1=receipt(1,a,{observedRest:rest(90)}),r2=receipt(2,a,{observedRest:rest(90)});
+    const r3=receipt(3,[[225,9],[205,8],[205,8]],{observedRest:rest(120)});
+    assert.equal(plateau(review(r1,r2,r3)).status,'insufficient_comparable_history');
+    assert.ok(review(r1,r2,r3).events.some(e=>e.metric==='repsAtLoad:22500'));
+    const changed=receipt(4,a,{observedRest:rest(120),observedTechnique:{protocol:{type:'myo_reps'},stages:[[1,'performed']]}});
+    assert.equal(plateau(review(r1,r2,r3,changed)).status,'insufficient_comparable_history');
+    const flat=[5,6,7].map(n=>receipt(n,a,{observedRest:rest(120),observedTechnique:changed.observedTechnique}));
+    assert.equal(plateau(review(r1,r2,r3,changed,...flat)).status,'plateau_candidate');
+    assert.equal(plateau(review(r1,r2,r3,changed,...flat,receipt(8,a,{observedRest:rest(120),
+        observedTechnique:changed.observedTechnique,observedTechniqueAdverse:true}))).status,'insufficient_comparable_history');
 });

@@ -82,6 +82,20 @@ export function reviewedAccessoryRest(prescription,seconds){
             source:'explicit_review'}};
 }
 
+// A persisted rest choice must match the reviewed policy, not merely
+// contain an arbitrary restAdjustment object.
+export function validReviewedRest(p){
+    const a=p?.restAdjustment;
+    if(!a)return false;
+    const reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
+    return reference!==null&&a.policyVersion==='reviewed-accessory-rest-v1'&&
+        a.source==='explicit_review'&&a.referenceSeconds===reference&&
+        Number.isSafeInteger(p.restSeconds)&&p.restSeconds>reference&&
+        p.restSeconds<=(p.role==='hypertrophy_isolation'?180:300)&&
+        !p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&!p.percentageProtocol&&
+        p.progressionSelection?.source!=='manual';
+}
+
 /** Resolve final chosen rows by stable IDs and independently verify the
  * exact timing and prescription inputs. Does not authorize issuance.
  * A legacy numeric fixture without prescription metadata remains a

@@ -10,7 +10,8 @@ const owners=[...css.matchAll(/#root \.wpb \.(wpb-s960-[a-z0-9-]+),#root \.\1\{(
 // B1054: margintop-5px served only the amplifier description, now owned by its row.
 // B1091: maxwidth-180px clipped the program name in the old Today hero meta line.
 // B1094: retired the unused duplicate Program phase panel padding.
-assert.equal(owners.length,66,'B960 CSS owners must remain one declaration per exact property/value');
+// B1097: fontweight-800 served only the ChangelogSheet title, now UiSheet's; padding-12px-18px-10px only the old template sheet header.
+assert.equal(owners.length,64,'B960 CSS owners must remain one declaration per exact property/value');
 const names=new Set(owners.map(m=>m[1]));
 assert.equal(names.size,owners.length,'no competing CSS utility owners');
 for(const name of names){

@@ -333,7 +333,7 @@ try{
   assert.equal(await page.$('.wpb-cycle-block-preview'),null,'Cycle block opens the full Plan schedule');
   await click('Compare blocks');
   await page.waitForSelector('.wpb-cycle-comparison');
-  const phaseHeaders=await page.$$eval('.wpb-cycle-comparison thead th:not(:first-child)',headers=>headers.map(h=>{
+  const phaseHeaders=await page.$eval('.wpb-cycle-comparison thead th:not(:first-child)',headers=>headers.map(h=>{
     const range=document.createRange();range.selectNode(h.firstChild);
     return {label:h.firstChild.textContent,lines:range.getClientRects().length,nowrap:getComputedStyle(h).whiteSpace};
   }));
@@ -561,15 +561,13 @@ try{
   assert.equal(entered.program.id,live.blocks[1].id,'the real app activates its reserved next block');
   assert.deepEqual(entered.saved.find(p=>p.id===live.blocks[0].id),live.blocks[0],'completed blocks stay intact');
   assert.equal(entered.program.nextEngine.request.goal.liftFrequency.bench_press,2);
-  // Advancement intentionally opens the new Program detail, which does
-  // not have primary tabs. Use its real Back action before opening Plan.
-  await page.waitForSelector('.wpb-program-header [data-wpb-system-back]',{visible:true});
-  await page.click('.wpb-program-header [data-wpb-system-back]');
-  await page.waitForSelector('.wpb-tabbar [data-tab="plan"]',{visible:true});
   // Browse the completed predecessor without presenting it as the active training week.
-  await page.click('.wpb-tabbar [data-tab="plan"]');
+  // Completing a block leaves the app on the full-screen cycle view (no tab bar); return to the root first.
+  for(let i=0;i<4&&!(await page.$('.wpb-tabbar [data-tab="plan"]'));i++){await page.click('[aria-label="Back"]');await new Promise(r=>setTimeout(r,400));}
+  await page.waitForSelector('.wpb-tabbar [data-tab="plan"]');
+  await page.click('[data-tab="plan"]');
   await page.waitForSelector('.wpb-plan-block-nav');
-  await page.$eval('.wpb-plan-block-choice',button=>button.click());
+  await page.$$eval('.wpb-plan-block-choice',buttons=>buttons[0].click());
   await page.waitForSelector('.wpb-plan-preview-notice');
   const historicalWeek=await page.$eval('.wpb-plan-week-card',card=>({
     status:card.dataset.weekStatus,current:card.dataset.currentWeek,

@@ -749,7 +749,8 @@ try{
       }
     }
     assert.equal(surfaces.plan.weekCard,await page.evaluate(()=>{
-      const card=document.querySelector('.wpb-settings .wpb-settings-card');
+      // B1097: settings groups are segmented lists; their segments carry the card role.
+      const card=document.querySelector('.wpb-settings .wpb-settings-card>*');
       return card&&getComputedStyle(card).backgroundColor;
     }), 'Settings and Plan use the SAME neutral card role: '+JSON.stringify(surfaces.plan));
     await page.click('[data-tab="plan"]');

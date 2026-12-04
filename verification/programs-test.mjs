@@ -25,9 +25,10 @@ function render(){cursor=0;internals.ReactCurrentDispatcher.current={useState(in
 function nodes(n=tree){if(!n || typeof n!=='object')return [];if(Array.isArray(n))return n.flatMap(nodes);return [n,...nodes(n.props?.children ?? null)]}
 const text=n=>typeof n==='string'||typeof n==='number'?String(n):Array.isArray(n)?n.map(text).join(''):n?.props?text(n.props.children):'';
 const find=(pred)=>nodes().find(pred);
-const button=(t)=>find(n=>n.type==='button'&&text(n)===t);
+// B1097: controls are shared primitives (UiAction, UiChoice, UiClickable); match any clickable element by its label.
+const button=(t)=>find(n=>(n.type==='button'||typeof n.props?.onClick==='function')&&text(n)===t);
 const click=b=>{assert.ok(b,'button exists');b.props.onClick({currentTarget:{closest:()=>({scrollIntoView(){}})}});render()};
-const cards=()=>nodes().filter(n=>n.type==='article');
+const cards=()=>nodes().filter(n=>n.props?.className==='hp-card');
 render();
 check('App imports and component renders with real React elements',()=>assert.ok(React.isValidElement(tree)));
 check('Cycles counted once, standalone kept',()=>assert.equal(homeProgramGroups(saved,cycles,'c0b1').length,8));
@@ -39,7 +40,7 @@ check('Current block follows actual second block',()=>assert.ok(text(cards()[0])
 check('Standalone entry retained alongside cycles',()=>assert.ok(cards().some(n=>n.props['data-program-group']==='program:single')));
 click(button('View blocks')); // first current cycle
 check('Current cycle expands on demand',()=>assert.ok(text(cards()[0]).includes('Training now · 4 weeks')));
-check('Future phase is marked planned and disabled',()=>assert.equal(find(n=>n.type==='button'&&n.props['aria-label']==='Planned Peak').props.disabled,true));
+check('Future phase is marked planned and disabled',()=>assert.equal(find(n=>(n.type==='button'||typeof n.props?.onClick==='function')&&n.props['aria-label']==='Planned Peak').props.disabled,true));
 check('Past and planned cycle blocks cannot switch',()=>assert.ok(!nodes(cards()[0]).some(n=>n.props?.['aria-label']==='Switch to Hypertrophy'||n.props?.['aria-label']==='Switch to Peak')));
 click(find(n=>n.props?.['aria-label']==='Open Strength'));
 check('Open block targets correct stored program',()=>assert.deepEqual(events.at(-1),['open','c0b1']));
@@ -62,10 +63,10 @@ check('Standalone filter hides cycles',()=>assert.equal(cards().length,1));
 click(button('Completed'));
 check('Completed filter shows only completed cycle',()=>assert.equal(cards()[0].props['data-program-group'],'cycle:c6'));
 click(button('All'));
-find(n=>n.type==='input').props.onChange({target:{value:'Favorites'}});render();
+find(n=>n.type==='input'||n.props?.className==='hp-search').props.onChange({target:{value:'Favorites'}});render();
 check('Folder search finds cycle once',()=>assert.equal(cards().length,1));
 check('Folder search keeps all phases together',()=>assert.equal(nodes(cards()[0]).filter(n=>n.props?.className==='hp-phase').length,3));
-find(n=>n.type==='input').props.onChange({target:{value:'nothing matches'}});render();
+find(n=>n.type==='input'||n.props?.className==='hp-search').props.onChange({target:{value:'nothing matches'}});render();
 check('No results has a clear recovery action',()=>assert.ok(button('Clear filters')));
 click(button('Clear filters'));
 check('Clear filters restores initial list',()=>assert.equal(cards().length,5));

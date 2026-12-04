@@ -178,7 +178,8 @@ assert.ok(primitives.includes('chrome = "sheet", iconSize = 18') &&
     primitives.includes('size: iconSize') &&
     primitives.includes('chrome === "dialog"') &&
     sessionChoice.includes('_jsx(UiSheetClose, { chrome: "dialog", iconSize: 20') &&
-    sessionChoice.includes('"aria-label": "Close " + title') &&
+    sessionChoice.includes('const closeName = typeof title === "string" ? "Close " + title : "Close dialog";') &&
+    sessionChoice.includes('"aria-label": closeName') &&
     !sessionChoice.includes("import { X }") &&
     programReview.includes('_jsx(UiSheetClose, { chrome: "dialog"') &&
     programReview.includes('"aria-label": "Close change review"') &&
@@ -543,7 +544,7 @@ assert.ok(!app.includes('function HistoryEditSheet('), 'History correction must 
 assert.ok(historyEditor.includes('normalizeEditedHistoryEntry(entry, draft)') && historyEditor.includes('onSave(corrected)'), 'Corrections are reviewed and saved through the canonical normalizer');
 assert.ok(app.includes('portalTarget: historyRoot.current?.closest(".wpb")'), 'The shared Exit portal owns history-modal placement outside contained rows');
 assert.ok(!contextMenus.includes('style:') && !contextMenus.includes('localStorage'), 'Context menus own presentation without private positioning or persistence');
-assert.equal((app.match(/_jsx\(ContextMenu,/g)||[]).length,3,'Home actions, Program actions and the day picker share one menu renderer');
+assert.equal((app.match(/_jsx\(ContextMenu,/g)||[]).length,5,'Home actions, Program actions, the day picker, the program overflow and the History filter chips (B1097) share one menu renderer');
 assert.ok(!app.includes('MENU_H') && !app.includes('dayOpts.top') && !app.includes('progOpts.top'),'Menu placement measures actual rows and anchors instead of guessed heights');
 assert.ok(!trainingMaxes.includes('style:') && !trainingMaxes.includes('localStorage'), 'Training-max presentation has no private styles or persistence');
 assert.ok(!app.includes('oneRmEdit') && !app.includes('setOneRmEdit'), 'One-rep conversion has one transient owner');
@@ -808,23 +809,24 @@ for (const cls of ["wpb-layout-grow-min","wpb-layout-heading-18-gap6","wpb-layou
 }
 const b955Program=app.slice(app.indexOf("function ProgramView("),app.indexOf("\nfunction ",app.indexOf("function ProgramView(")+1));
 const b955Workout=app.slice(app.indexOf("function WorkoutSession("),app.indexOf("\nfunction ",app.indexOf("function WorkoutSession(")+1));
-assert.equal((b955Program.match(/className: "wpb-layout-/g)||[]).length,24,"Program static styles must be shared");
-assert.equal((b955Workout.match(/className: "wpb-layout-/g)||[]).length,51,"Workout static styles must be shared");
+assert.equal((b955Program.match(/className: "wpb-layout-/g)||[]).length,17,"Program static styles must be shared (B1097: the exercise info sheet header became UiSheet's)");
+assert.equal((b955Workout.match(/className: "wpb-layout-/g)||[]).length,49,"Workout static styles must be shared");
 // B956/B960: 46 reusable static CSS owners with scoped Program/Workout call-site contracts; B960 only increases use.
 const b956Classes=[ "wpb-s956-display-flex", "wpb-s956-flexdirection-column", "wpb-s956-gap-6", "wpb-s956-alignitems-flex-start", "wpb-s956-fontweight-600", "wpb-s956-fontsize-14", "wpb-s956-justifycontent-space-between", "wpb-s956-gap-12", "wpb-s956-fontweight-700", "wpb-s956-alignitems-center", "wpb-s956-marginbottom-6", "wpb-s956-gap-8", "wpb-s956-flexwrap-wrap", "wpb-s956-overflow-hidden", "wpb-s956-flex-1", "wpb-s956-minwidth-0", "wpb-s956-textoverflow-ellipsis", "wpb-s956-whitespace-nowrap", "wpb-s956-marginbottom-12", "wpb-s956-gap-4", "wpb-s956-margintop-8", "wpb-s956-flexshrink-0", "wpb-s956-textalign-right", "wpb-s956-margintop-2", "wpb-s956-margintop-6", "wpb-s956-display-grid", "wpb-s956-marginbottom-4", "wpb-s956-fontsize-16", "wpb-s956-margintop-12", "wpb-s956-fontsize-18", "wpb-s956-marginbottom-2", "wpb-s956-marginbottom-8", "wpb-s956-marginbottom-14", "wpb-s956-gap-7", "wpb-s956-alignitems-baseline", "wpb-s956-justifycontent-center", "wpb-s956-textalign-center", "wpb-s956-alignitems-flex-end", "wpb-s956-width-30", "wpb-s956-flex-0-0-30px", "wpb-s956-display-block", "wpb-s956-gap-5", "wpb-s956-gap-10", "wpb-s956-padding-3px-0", "wpb-s956-marginbottom-16" ];
 assert.equal(b956Classes.length,45,"Shared CSS owner count regressed"); // M3 type scale folded fontsize-13 into fontsize-14
 for(const cls of b956Classes)assert.ok(css.includes("."+cls+","),"Missing B956 CSS owner "+cls);
+// B1097: shared confirm dialogs replace hand-built dialog markup, lowering static utility use.
 const b956Program=app.split("function ProgramView(")[1].split(String.fromCharCode(10)+"function ")[0];
 const b956Workout=app.split("function WorkoutSession(")[1].split(String.fromCharCode(10)+"function ")[0];
 // Dedicated phase guidance now lives on Plan.
-assert.equal((b956Program.match(/className: "wpb-s956-/g)||[]).length,37,"Program CSS ownership regression");
+assert.equal((b956Program.match(/className: "wpb-s956-/g)||[]).length,34,"Program CSS ownership regression (B1097: the exercise info sheet header became UiSheet's)");
 // B1056: the Coach body owns its own grid instead of three utility classes.
 assert.equal((b956Workout.match(/className: "wpb-s956-/g)||[]).length,56,"Workout CSS ownership regression");
 // B957/B960: keep these shared classes and all migrated destinations; B960 adds reuse without removing B957 ownership.
 const b957NewOwners=["wpb-s957-letterspacing-0-3","wpb-s957-padding-0-2px","wpb-s957-gap-2","wpb-s957-gap-16","wpb-s957-padding-3-5px-0","wpb-s957-height-100","wpb-s957-padding-14px-16px-6px","wpb-s957-margintop-4","wpb-s957-lineheight-1-5","wpb-s957-texttransform-capitalize"];
 assert.equal(b957NewOwners.length,10);
 for(const cls of b957NewOwners)assert.ok(css.includes("."+cls+","),"Missing B957 CSS owner "+cls);
-assert.equal((app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,11,"Home shared owner adoption (B1091: the cycle card and its six utilities moved to Plan)");
+assert.equal((app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,9,"Home shared owner adoption (B1091: the cycle card and its six utilities moved to Plan; B1097: the template sheet header became UiSheet's)");
 const b1012Home=app.split("function Home(")[1].split(String.fromCharCode(10)+"function ")[0];
 // B1091: those two utilities belonged to the Auto Coach card, which now lives on Plan as its cycle card.
 assert.ok(!b1012Home.includes('pi-t-muted wpb-s956-overflow-hidden') && app.includes('UiClickable, { type: "button", className: "wpb-plan-block-head'),
@@ -839,14 +841,19 @@ assert.equal((app.split("function TrainingHeatmap(")[1].split(String.fromCharCod
 assert.equal((app.split("function GalleryView(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,6,"GalleryView shared owner regression");
 assert.equal((app.split("function BlockReviewView(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,12,"BlockReviewView shared owner regression");
 assert.equal((app.split("function LegacyProgramsCard(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,1,"LegacyProgramsCard shared owner regression");
-assert.equal((app.split("function ChangelogSheet(")[1].split(String.fromCharCode(10)+"function ")[0].match(/className: "[^"]*wpb-s95(?:6|7)-/g)||[]).length,7,"ChangelogSheet shared owner regression");
+assert.ok(app.split("function ChangelogSheet(")[1].split(String.fromCharCode(10)+"function ")[0].includes("_jsx(UiSheet,"),"ChangelogSheet is the shared UiSheet");
 // B958 cross-screen shared presentation ownership: 80 literal JSX objects retired.
 // B1028: AddSheet moved chips, rows and actions onto UiChoice/UiListItem/UiAction (10 → 9 utilities).
 // B1031: MilestonesCard removed — Progress no longer repeats Profile's achievements.
-const b958Names=["PlanView","NextWorkoutView","Home","SettingsView","ProgressDetail","CompareView","StrengthComparisonCard","RecoveryTrendCard","MuscleRecoveryCard","ProfileMiniForm","ConvertProgramToCycleSheet","VolumeCard","AddSheet","SwapSheet"];
+const b958Names=["PlanView","NextWorkoutView","Home","SettingsView","ProgressDetail","CompareView","StrengthComparisonCard","RecoveryTrendCard","MuscleRecoveryCard","ProfileMiniForm","VolumeCard","SwapSheet"];
+// B1097: AddSheet is a UiSheet of shared fields, chips and rows; it owns no s95x utilities.
+assert.ok(!/wpb-s95\d-/.test(app.split("function AddSheet(")[1].split(String.fromCharCode(10)+"function ")[0]),"Add exercise stays on shared owners");
+// B1097: ConvertProgramToCycleSheet is a UiSheet of shared rows; it owns no s95x utilities.
+assert.ok(!/wpb-s95\d-/.test(app.split("function ConvertProgramToCycleSheet(")[1].split(String.fromCharCode(10)+"function ")[0]),"Cycle conversion stays on shared owners");
 // B1030: PlanView dropped the phase archive and Up next card (11 → 9 utilities).
 // B1091: PlanView 9 -> 4: the native session cards own their layout in CSS rather than s95x utilities.
-const b958Counts=[1,6,2,2,1,1,8,7,3,4,5,3,9,13];
+// B1097: SwapSheet 13 -> 9 (its header and search moved onto UiSheet and UiSearchField).
+const b958Counts=[1,6,2,2,1,1,8,7,3,4,3,9];
 for(let i=0;i<b958Names.length;i++){
   const name=b958Names[i], source=name==="VolumeCard"?programVolume:app;
   const actual=name==="VolumeCard"?"ProgramVolumeCard":name;
@@ -896,8 +903,9 @@ assert.ok(historySurfaceCss.includes('gap:var(--pi-space-3)!important;'),
     'History heading and session spacing share one 12px section rhythm');
 assert.ok(historySurfaceCss.includes('padding:var(--pi-space-3) var(--pi-space-1) var(--pi-space-2)!important;'),
     'History group header uses the shared spatial scale without an exposed sticky margin');
-assert.ok(historySurfaceCss.includes('margin:0 0 var(--pi-space-3)!important;'),
-    'History session gap uses the same scale as the section heading');
+// B1097: sessions in a phase are connected 2px segments; the group's end keeps the section gap.
+assert.ok(historySurfaceCss.includes('margin:0 0 var(--wpb-history-gap,var(--pi-space-3))!important;'),
+    'History session gap falls back to the same scale as the section heading');
 assert.ok(historySurfaceCss.includes('border-radius:0!important;'),
     'Expanded History detail inherits outer clipping instead of drawing a second corner');
 assert.ok(!css.includes('.wpb-progress .wpb-history-session{\n  margin-bottom:7px!important;'),
@@ -1045,8 +1053,8 @@ assert.ok(!app.includes('.wpb-profile-level-mark{')&&!app.includes('.wpb-profile
 function presentationFunction(name){const start=app.indexOf('function '+name+'(');return app.slice(start,app.indexOf('\nfunction ',start+12));}
 const achievementDetails=presentationFunction('AchievementDetailSheet');
 assert.equal((achievementDetails.match(/style:\s*\{/g)||[]).length,1,'Only the canonical detail progress width remains inline');
-assert.ok(achievementDetails.includes('data-dialog-title')&&achievementDetails.includes('profile-achievement-detail-title'),
-    'Achievement detail is named through the existing backdrop accessibility owner');
+assert.ok(achievementDetails.includes('_jsx(UiSheet')&&achievementDetails.includes('profile-achievement-detail-title'),
+    'Achievement detail is a shared UiSheet named by its stable title id');
 const strengthTrend=presentationFunction('StrengthScoreTrend');
 assert.equal((strengthTrend.match(/style:\s*\{/g)||[]).length,6,'Trend uses only six data-derived ink properties');
 assert.equal((strengthTrend.match(/"--pi-profile-trend-ink":/g)||[]).length,6,'Trend typography and geometry cannot return to JSX');

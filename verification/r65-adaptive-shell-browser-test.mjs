@@ -123,7 +123,7 @@ try{
           const shell=await page.evaluate(()=>({
             title:[...document.querySelectorAll('.wpb-screen-title')].map(el=>({
               size:getComputedStyle(el).fontSize,tag:el.tagName,text:el.textContent,
-              x:el.getBoundingClientRect().left,y:el.getBoundingClientRect().top})),
+              x:el.getBoundingClientRect().left,y:el.getBoundingClientRect().top,h:el.getBoundingClientRect().height})),
             headers:document.querySelectorAll('.wpb-root-header').length,
             back:document.querySelectorAll('.wpb-root-header [aria-label="Back"]').length,
             tabs:[...document.querySelectorAll('[data-tab]')].map(el=>({
@@ -154,9 +154,13 @@ try{
               return scroller.scrollTop>0;
             });
             if(moved){
-              const fixed=await page.$eval('.wpb-root-header h1',el=>({x:el.getBoundingClientRect().left,y:el.getBoundingClientRect().top}));
-              assert.ok(Math.abs(fixed.x-titleAnchor.x)<1&&Math.abs(fixed.y-titleAnchor.y)<1,
-                'Plan/Profile content scroll never moves the root title: '+JSON.stringify({route,fixed,titleAnchor}));
+              // B1097: content scroll collapses the large title in place (LargeTopAppBar): same start edge
+              // and vertical centre, a smaller size, and no change to the bar's height.
+              await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('.wpb-root-header h1')).fontSize)<=22.5,{timeout:3000});
+              const fixed=await page.$eval('.wpb-root-header h1',el=>{const r=el.getBoundingClientRect();return {x:r.left,y:r.top,h:r.height,bar:el.closest('.wpb-root-header').getBoundingClientRect().height};});
+              const anchorCentre=titleAnchor.y+titleAnchor.h/2, fixedCentre=fixed.y+fixed.h/2;
+              assert.ok(Math.abs(fixed.x-titleAnchor.x)<1&&Math.abs(fixedCentre-anchorCentre)<1.5,
+                'Plan/Profile content scroll collapses the root title in place: '+JSON.stringify({route,fixed,titleAnchor}));
               await page.evaluate(()=>{document.querySelector('.wpb-plan-view,.wpb-profile-scroll').scrollTop=0;});
             }
           }

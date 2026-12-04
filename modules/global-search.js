@@ -2,9 +2,9 @@
 // places. The sheet only finds and routes; each result opens its own screen, which stays the owner.
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { useMemo, useState } from 'react';
-import { ChevronRight, Search } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { SessionChoiceDialog } from './session-choice-dialog.js';
-import { UiListItem, UiField } from './ui-primitives.js';
+import { UiListItem, UiSearchField } from './ui-primitives.js';
 
 const GROUPS = [['places', 'Go to'], ['exercises', 'Exercises'], ['programs', 'Programs'], ['workouts', 'Workouts'], ['settings', 'Settings']];
 const PER_GROUP = 5;
@@ -38,12 +38,9 @@ export function GlobalSearchSheet({ sources, onPick, onClose, sheetDragRef }) {
     const count = GROUPS.reduce((n, [key]) => n + results[key].length, 0);
     return _jsx(SessionChoiceDialog, { title: 'Search', onClose, panelRef: sheetDragRef, className: 'wpb-global-search', children: _jsxs('div', {
         className: 'wpb-global-search-body', children: [
-            _jsxs('div', { role: 'search', className: 'wpb-global-search-field', children: [
-                _jsx(Search, { size: 18, 'aria-hidden': true }),
-                _jsx(UiField, { bare: true, type: 'search', autoFocus: true, value: query, onChange: e => setQuery(e.target.value),
-                    'aria-label': 'Search exercises, programs, workouts and settings', placeholder: 'Exercises, programs, workouts, settings',
-                    enterKeyHint: 'search', autoComplete: 'off', spellCheck: false })
-            ] }),
+            _jsx(UiSearchField, { className: 'wpb-global-search-field', autoFocus: true, value: query, onChange: e => setQuery(e.target.value),
+                'aria-label': 'Search exercises, programs, workouts and settings', placeholder: 'Exercises, programs, workouts, settings',
+                spellCheck: false }),
             _jsx('p', { className: 'wpb-global-search-status', role: 'status', 'aria-live': 'polite',
                 children: !query.trim() ? 'Type to search everything in Pursuit Iron.' : count ? `${count} result${count === 1 ? '' : 's'}` : 'No matches. Try another word.' }),
             GROUPS.map(([key, title]) => results[key].length > 0 && _jsxs('section', { className: 'wpb-global-search-group', 'aria-label': title, 'data-search-group': key, children: [

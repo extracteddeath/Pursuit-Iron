@@ -37,9 +37,9 @@ const extractedCoachCards = fs.readFileSync(new URL('../modules/auto-coach-surfa
 assert.ok(extractedCoachCards.includes('export function SecondPressingChoice(') && extractedCoachCards.includes('export function CoachingActionEvidence('), 'New strength and coaching surfaces retain a shared owner');
 assert.equal((extractedCoachCards.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,1,'One shared card in the extracted owner; coaching action and evidence are UiListItem rows inside the Auto Coach hero card');
 // B1080: You's two grouped settings lists are shared Card calls.
-assert.equal(report.shared.Card.appCalls,66,'B1092: progress, cycle, gym, compare, recovery, state, finish and profile surfaces adopt the shared card');
-assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,68,'Previously audited card calls plus the new shared cycle explanation remain covered');
-for(const owner of ['wpb-template-card','wpb-template-featured','wpb-template-row','wpb-template-sheet','wpb-template-search-input','wpb-template-filter','wpb-template-gym-choice','wpb-template-filter-clear','wpb-template-browse-link'])
+assert.equal(report.shared.Card.appCalls,68,'B1092: progress, cycle, gym, compare, recovery, state, finish and profile surfaces adopt the shared card');
+assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,70,'Previously audited card calls plus the new shared cycle explanation remain covered');
+for(const owner of ['wpb-template-card','wpb-template-featured','wpb-template-row','wpb-template-sheet','wpb-template-filter','wpb-template-gym-choice','wpb-template-filter-clear','wpb-template-browse-link'])
  assert.ok(home.includes(owner)&&css.includes('.'+owner),'Missing shared template owner '+owner);
 assert.ok(home.includes('as: "button", type: "button", onClick: () => onTemplate(t)'),
  'Featured template selection retains native button and callback');

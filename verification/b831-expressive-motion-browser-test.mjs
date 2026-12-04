@@ -559,9 +559,10 @@ try {
                 const r52=await page.evaluate(()=>{
                     const root=document.querySelector('.wpb-settings');
                     const picker=root.querySelector('.wpb-theme-picker');
-                    const card=root.querySelector('.wpb-settings-card');
+                    // B1097: settings groups are segmented lists; each row segment carries the card surface.
+                    const card=root.querySelector('.wpb-settings-card>*');
                     const units=[...root.querySelectorAll('.wpb-settings-row')]
-                        .find(el=>el.textContent.includes('Weight unit'))?.parentElement;
+                        .find(el=>el.textContent.includes('Weight unit'));
                     const seg=root.querySelector('.wpb-experience-segmented[data-pi-m3-track]');
                     const color=e=>getComputedStyle(e).backgroundColor;
                     const painted=(el,pseudo)=>getComputedStyle(el,pseudo).backgroundColor;
@@ -1124,12 +1125,12 @@ try {
                         return ctx.getImageData(0,0,1,1).data[3];
                     };
                     return {cards:cards.length,rows:rows.length,
-                        list:bg(cards[0]),rail:bg(seg),jump:bg(picker),
-                        listAlpha:cards[0]?alpha(cards[0]):0,
+                        list:bg(cards[0]?.firstElementChild) /* B1097: segments carry the surface */,rail:bg(seg),jump:bg(picker),
+                        listAlpha:cards[0]?alpha(cards[0].firstElementChild):0,
                         railAlpha:seg?alpha(seg):0,
-                        listImage:cs(cards[0])?.backgroundImage,
+                        listImage:cs(cards[0]?.firstElementChild)?.backgroundImage,
                         railImage:cs(seg)?.backgroundImage,
-                        radius:parseFloat(cs(cards[0])?.borderTopLeftRadius||0),
+                        radius:parseFloat(cs(cards[0]?.firstElementChild)?.borderTopLeftRadius||0),
                         rowMinimum:rows.length?Math.min(...rows.map(el=>el.getBoundingClientRect().height)):0,
                         segmentHeight:seg?.getBoundingClientRect().height||0,
                         segmentButtonHeights:[...(seg?.querySelectorAll('button')||[])].map(x=>x.getBoundingClientRect().height),
@@ -2459,7 +2460,9 @@ try {
                 !chosen.style.getPropertyValue('--pi-choice-grow');
         }, { timeout: 5000 });
         await page.$eval('.wpb-library-search input', input => input.focus());
-        const libraryFocus = await page.$eval('.wpb-library-search input', el =>
+        // B1097: the shared search bar owns the visible focus ring (the field inside stays bare).
+        const libraryFocus = await page.$eval('.wpb-library-search', el =>
+            el.contains(document.activeElement) &&
             parseFloat(getComputedStyle(el).borderTopLeftRadius) >= 12 &&
             getComputedStyle(el).outlineStyle === 'solid');
         assert.ok(libraryFocus, 'library search keeps a visible, comfortably rounded keyboard focus');
@@ -2518,7 +2521,7 @@ try {
         const libraryR19 = await page.$eval('.wpb-library', shell => {
             const search=shell.querySelector('.wpb-library-search input');
             const row=shell.querySelector('.wpb-library-row');
-            const title=row?.querySelector(':scope > div:nth-child(2) > div:first-child');
+            const title=row?.querySelector(':scope > .wpb-library-row-copy > .wpb-library-row-name'); // B1097: rows lost the muscle avatar to sticky subheaders
             const statusButtons=[...shell.querySelectorAll('.wpb-library-flag')];
             const headerBack=shell.querySelector('.wpb-library-tool[data-tool="plates"]'); // B1091: the calculators are the Tools tiles
             return {searchHeight:search?.getBoundingClientRect().height,

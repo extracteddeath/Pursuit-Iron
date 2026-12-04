@@ -7,8 +7,9 @@ const owners=[...css.matchAll(/#root \.wpb \.(wpb-b964-layout-\d{2}),#root \.\1\
 // B1028: layout-10 (picker chip rows) retired by the shared chip row.
 // B1031: layout-22 belonged to the removed Progress milestones card.
 // B1091: layout-01 (Plan session list inset) retired by the native session cards.
-assert.equal(owners.length,32,'B964 must retain all 32 canonical static layout classes');
-assert.equal(new Set(owners.map(m=>m[1])).size,32,'layout selectors have one CSS owner');
+// B1097: layout-25 was the ChangelogSheet scroller, now UiSheet's body.
+assert.equal(owners.length,31,'B964 must retain all 31 canonical static layout classes');
+assert.equal(new Set(owners.map(m=>m[1])).size,31,'layout selectors have one CSS owner');
 for(const [,name,body] of owners){
  assert.ok(body && !body.includes('!important'),'B964 does not introduce priority overrides: '+name);
  assert.ok((uiModules.match(new RegExp(name,'g'))||[]).length>=1,'retired layout must use its class: '+name);

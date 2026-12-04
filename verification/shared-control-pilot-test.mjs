@@ -47,8 +47,8 @@ assert.ok(settings.includes('className: "mono wpb-ui-control wpb-settings-time-i
  settings.includes('borderColor: birthEst && birth ? C.warn : undefined'),
  'Shared settings fields retain responsive sizing, native pickers and birthday estimation warning');
 assert.ok(!settings.includes('colorScheme: "dark"'),'Reminder picker must respect theme and device color scheme');
-assert.ok(settings.includes('_jsxs(UiAction, { variant: "text", "data-align": "start", onClick: onGyms'),
- 'Gyms row must use shared text action without nesting a second card');
+assert.ok(settings.includes('_jsxs(UiClickable, { onClick: onGyms, className: "wpb-settings-navigation"'),
+ 'Gyms row is a shared settings list row (B1097: segmented settings lists) without nesting a second card');
 assert.ok(settings.includes('value: minInc.v && minInc.unit !== unit ? null : (minInc.v || 0)'),
  'Smallest jump selected state remains scoped to selected weight unit');
 

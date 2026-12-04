@@ -10,7 +10,8 @@ const scope=r=>JSON.stringify(['exerciseId','gymId','equipmentInstanceId','attac
 const slotScope=r=>JSON.stringify([scope(r),r.identity.slotId]);
 const stream=r=>JSON.stringify([slotScope(r),r.progressionContext?.phase,
     r.progressionContext?.method,r.progressionContext?.reps,r.progressionContext?.rir,
-    r.progressionContext?.straightCurve?.exposure??null,r.progressionContext?.repFlex??null]);
+    r.progressionContext?.straightCurve?.exposure??null,r.progressionContext?.repFlex??null,
+    r.plannedWorkingSets,r.observedRest??null,r.observedTechnique??null]);
 const bad=s=>s.pain||s.interrupted||s.techniqueBreakdown||s.recordIneligible===true;
 const cents=n=>Number.isFinite(n)&&n>=0&&n<=100000&&Math.abs(n*100-Math.round(n*100))<1e-6?Math.round(n*100):null;
 const metrics=sets=>{
@@ -40,7 +41,7 @@ function valid(r){
 }
 const plateauEligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification'].includes(r.progressionContext.phase)&&
     !r.progressionContext.straightCurve&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&
-    !r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&
+    !r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&!r.observedTechniqueAdverse&&
     r.sets.every(s=>s.status==='performed'&&!bad(s)&&!s.nonComparable&&s.rir!==null);
 const standard=['heaviestLoad','totalLoadVolume','highestSetVolume','totalReps','estimated1RM','workingSets'];
 function compare(a,b){
@@ -111,6 +112,21 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
     return {status:'performance_review',records:Object.fromEntries(records),events,plateaus:Object.fromEntries(plateaus),
         units:{load:'hundredths of receipt unit',loadVolume:'hundredths of receipt unit × reps',estimated1RM:'hundredths of receipt unit'}};
 }
+// Derived only from an independently replayed workout; these fields are
+// comparison metadata, not additions to immutable stored receipt schemas.
+export function performanceComparisonContext(state,receipt){
+    const slot=receipt.identity.slotId;
+    const work=state.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot);
+    const protocol=state.issuance.exercises.find(e=>e.identity.slotId===slot)?.technique?.protocol;
+    const extensions=state.rows.filter(r=>r.kind==='extension'&&r.identity.slotId===slot);
+    const group=state.executionGroups?.find(g=>g.optionIds?.includes(slot));
+    return {observedRest:{working:work.map(r=>[r.issuedTarget.restSeconds,r.target.restSeconds]),
+        group:group?structuredClone(group):null},
+        ...(protocol||extensions.length?{observedTechnique:{protocol:protocol??null,
+            stages:extensions.map(x=>[x.stage,x.status])},observedTechniqueAdverse:extensions.some(x=>
+                x.actual?.pain||x.actual?.interrupted||x.actual?.nonComparable||x.actual?.techniqueBreakdown||
+                x.status==='performed'&&x.actual?.reps<x.issuedTarget.repRange[0])}: {})};
+}
 export function reviewFinishedPerformance(snapshots,options){
     if(!Array.isArray(snapshots))return {status:'performance_unresolved',reason:'INVALID_WORKOUT_HISTORY'};
     const receipts=[],ids=new Set();
@@ -121,7 +137,7 @@ export function reviewFinishedPerformance(snapshots,options){
         ids.add(replay.state.workoutId);
         const r=workoutReceipts(replay.state);
         if(r.status!=='receipts_ready')return {status:'performance_unresolved',reason:'FINISHED_WORKOUT_REQUIRED'};
-        receipts.push(...r.receipts);
+        receipts.push(...r.receipts.map(x=>({...x,...performanceComparisonContext(replay.state,x)})));
     }
     return reviewPerformanceReceipts(receipts,options);
 }

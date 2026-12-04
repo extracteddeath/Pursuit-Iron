@@ -113,7 +113,8 @@ export function constructCycle(input){
                 predecessor=productiveBaseline.sets;previousLedger=productiveBaseline.ledger;
             }
             const historical=input.lockedWeeks?.[where.absoluteWeek-1];
-            const source=input.retentionWeeks?.[where.absoluteWeek-1];
+            const swapSource=input.swapRetentionWeeks?.[where.absoluteWeek-1];
+            const source=input.retentionWeeks?.[where.absoluteWeek-1]??swapSource;
             const protectedBaseline=input.retainProtectedPredecessor===true?input.predecessorWeek:null;
             if(historical){
                 if(historical.blockId!==block.id||historical.phase!==block.phase||historical.weekInBlock!==index+1||
@@ -137,7 +138,7 @@ export function constructCycle(input){
                     return fail('RETENTION_SOURCE_TOPOLOGY_MISMATCH',where,completed);
                 const retained=prepareRetainedWeek({...policy,equipment:input.equipment,
                     excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight},
-                    source,input.catalog);
+                    source,input.catalog,{preserveDose:!swapSource});
                 if(retained.status!=='retention_ready')
                     return fail('RETENTION_CONSTRAINT_REFUSED',{...where,retained},completed);
                 policy=retained.policy;

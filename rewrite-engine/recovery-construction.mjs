@@ -2,6 +2,7 @@ import {planWeekHistory} from './continuous-history.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
+import {reviewRecoveryAmplifierSuspensions} from './exercise-effectiveness.mjs';
 const fail=(reason,detail=null)=>({status:'recovery_construction_unresolved',reason,detail});
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -69,7 +70,9 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
             recoveryBudgets:structuredClone(constraints.recoveryBudgets),
             minimumWorkingSets:0,maximumWorkingSets:3600,minimumPreviousSetRatioPermille:restoring?1000:500,
             maximumPreviousSetRatioPermille:restoring?1000:750}]};
-    const compiled=compileCoachAdaptation({plan,receipts,asOf,action,template});
+    const amplifierReview=restoring?reviewRecoveryAmplifierSuspensions({workspace,plan,asOf}):{status:'recovery_amplifier_review',suspensions:[]};
+    if(amplifierReview.status!=='recovery_amplifier_review')return fail('RECOVERY_AMPLIFIER_REVIEW_REQUIRED',amplifierReview);
+    const compiled=compileCoachAdaptation({plan,receipts,asOf,action,template,recoveryAmplifierSuspensions:amplifierReview.suspensions});
     if(compiled.status!=='adaptation_compiled')return fail('RECOVERY_CONSTRUCTION_REFUSED',compiled);
     return {status:'recovery_construction_ready',construction:{kind:'explicit',preferences:structuredClone(plan.preferences),input:template},
         evidence:{policyVersion:restoring?'restoration-construction-v1':'recovery-construction-v1',priorWeekIds:weeks.map(w=>w.id),

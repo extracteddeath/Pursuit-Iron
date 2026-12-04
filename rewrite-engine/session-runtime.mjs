@@ -259,8 +259,27 @@ export function reduceWorkout(state,event){
                     deadline:source.completedAt+base.target.restSeconds*1000}:null;
             break;
         }
+        case 'adjust_rest': {
+            // Explicit adjustment to the active countdown only. Bind to the
+            // exact source and deadline so an old screen or delayed tap
+            // cannot alter a newer set's timer, including undo/re-complete.
+            const t=next.timer;
+            if(!t||event.sourceRowId!==t.sourceRowId||event.startedAt!==t.startedAt||
+                event.expectedDeadline!==t.deadline)return refuse('STALE_REST_TIMER');
+            if(t.executionGroupId!==undefined||
+                next.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
+                return refuse('STRUCTURED_REST_CHANGE_REQUIRES_REVIEW');
+            if(!int(event.remainingSeconds,0,900))return refuse('INVALID_REST_ADJUSTMENT');
+            // A zero adjustment explicitly dismisses the timer. Expired
+            // timers may be restarted by a deliberate, revision-bound tap.
+            next.timer=event.remainingSeconds?{...t,deadline:event.at+event.remainingSeconds*1000}:null;
+            break;
+        }
         case 'dismiss_rest':
-            if(!next.timer||event.sourceRowId!==next.timer.sourceRowId)return refuse('STALE_REST_SOURCE');
+            if(!next.timer||event.sourceRowId!==next.timer.sourceRowId||
+                (event.startedAt!==undefined&&event.startedAt!==next.timer.startedAt)||
+                (event.expectedDeadline!==undefined&&event.expectedDeadline!==next.timer.deadline))
+                return refuse('STALE_REST_SOURCE');
             next.timer=null;break;
         case 'finish':
             if(next.rows.some(r=>r.status==='pending'))return refuse('PENDING_ROWS_REQUIRE_RESOLUTION');

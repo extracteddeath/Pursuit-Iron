@@ -113,6 +113,18 @@ function checkProtection(before,after,recordedSwap=null,swapEvidence=null){
             same(expectedSwapRow(old,recordedSwap,swapEvidence,before.id),next))continue;
         return 'PROTECTED_SLOT_CHANGED:'+id;
     }
+    // A reviewed rest interval is an owned prescription choice even
+    // when the slot itself was not manually locked. Recovery may alter
+    // effort but must not silently erase a same-phase rest choice.
+    if(before.phase===after.phase)for(const [id,row] of a)if(row.exercise.prescription.restAdjustment){
+        const proposed=b.get(id);
+        const exactSwap=recordedSwap&&id===recordedSwap.slotId&&
+            same(expectedSwapRow(row,recordedSwap,swapEvidence,before.id),proposed??null);
+        if(!exactSwap&&(!proposed||proposed.exercise.exerciseId!==row.exercise.exerciseId||
+            proposed.exercise.prescription.restSeconds!==row.exercise.prescription.restSeconds||
+            !same(row.exercise.prescription.restAdjustment,proposed.exercise.prescription.restAdjustment??null)))
+            return 'PROTECTED_REVIEWED_REST_CHANGED:'+id;
+    }
     // Same-phase edits and copies preserve authored techniques. A phase
     // transition may legitimately omit them; its review still shows changes.
     if(before.phase===after.phase)for(const [id,row] of a)if(authoredTechnique(row.exercise)){

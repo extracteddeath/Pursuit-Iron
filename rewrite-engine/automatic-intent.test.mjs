@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {referenceAthleteBounds,compileAutomaticIntent,planAutomaticCycle} from './automatic-intent.mjs';
 import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
+import {planCycle} from './phase-policy.mjs';
 
 function input(){
     const anchors=[{dayId:'mon',exerciseId:'barbell_bench',sets:3},
@@ -337,4 +338,43 @@ test('explicit reviewed muscle bounds retain focused chest dose without changing
     const impossible={...raw,days:raw.days.map(d=>({...d,maximumSeconds:600}))};
     assert.notEqual(planAutomaticCycle(impossible).status,'cycle_constructed_for_review');
     console.log('REVIEWED_CHEST_DOSE',JSON.stringify(weeks.map(w=>({phase:w.phase,sets:w.audit.workingSets,chest:direct(w)}))));
+});
+
+
+test('automatic accumulation effort guards preserve constructed dose and roster while removing routine failure at high volume',()=>{
+    const raw=input(),compiled=compileAutomaticIntent(raw);
+    assert.equal(compiled.status,'automatic_intent_compiled');
+    const guarded=planAutomaticCycle(raw);
+    const baseline=structuredClone(compiled.contract);
+    for(const phase of baseline.phases)for(const v of phase.visits)delete v.effortContext;
+    const original=planCycle(baseline);
+    assert.equal(guarded.status,'cycle_constructed_for_review',JSON.stringify(guarded.detail));
+    assert.equal(original.status,'cycle_constructed_for_review',JSON.stringify(original.detail));
+    let beforeFailure=0,afterFailure=0,adjusted=0;
+    const weeks=guarded.proposal.weeks;
+    for(const [i,w] of weeks.entries()){
+        const prev=original.proposal.weeks[i];
+        assert.deepEqual(w.audit,prev.audit);
+        assert.deepEqual(w.rows,prev.rows);
+        const old=prev.sessions.flatMap(s=>s.exercises);
+        const current=w.sessions.flatMap(s=>s.exercises);
+        for(const [j,e] of current.entries()){
+            const a=old[j],p=e.prescription;
+            assert.equal(e.slotId,a.slotId);assert.equal(e.sets,a.sets);
+            assert.deepEqual(p.reps,a.prescription.reps);
+            if(w.phase!=='hypertrophy_accumulation'||p.role!=='hypertrophy_isolation'){
+                assert.deepEqual(p,a.prescription);continue;
+            }
+            assert.ok(p.rir>=1);
+            if(a.prescription.rir===0)beforeFailure+=a.sets;
+            if(p.rir===0)afterFailure+=e.sets;
+            if(p.rir!==a.prescription.rir){
+                adjusted+=e.sets;
+                assert.equal(p.effortAdjustment.reason,'HIGH_VOLUME_ACCUMULATION');
+            }
+        }
+    }
+    assert.ok(beforeFailure>0);assert.equal(afterFailure,0);assert.equal(adjusted,beforeFailure);
+    console.log('HIGH_VOLUME_EFFORT_GUARD',JSON.stringify({weeks:weeks.length,beforeFailure,afterFailure,
+        adjusted,workingSets:weeks.map(w=>w.audit.workingSets),identicalDose:true,identicalRoster:true}));
 });

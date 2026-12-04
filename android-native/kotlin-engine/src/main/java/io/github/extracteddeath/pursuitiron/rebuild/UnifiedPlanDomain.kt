@@ -58,6 +58,15 @@ sealed interface PlanCommand {
         val coaching:CustomCoachAuditInputs
     ):PlanCommand
 
+    /** Review optimization on a new independent draft, never on the
+     * original cycle or its completed weeks. A failed optimization cannot
+     * silently fall back to an exact copy. An already-met objective can. */
+    data class OptimizeCopy(
+        val copy:CopyPlan,
+        val permissions:CustomCycleCoachPermissions,
+        val includeRemainingWeeks:Boolean=false
+    ):PlanCommand
+
     /** This slice only supports unchanged-policy verification. Refreshing
      * into a new policy needs a separate protected reconstruction command. */
     data class Refresh(
@@ -97,6 +106,7 @@ object UnifiedPlanDomain {
         is PlanCommand.Optimize -> optimize(command)
         is PlanCommand.Refresh -> refresh(command)
         is PlanCommand.CopyPlan -> copyPlan(command)
+        is PlanCommand.OptimizeCopy -> optimizeCopy(command)
     }
 
     private fun refused(status:PlanReviewStatus,reason:String,
@@ -231,6 +241,39 @@ object UnifiedPlanDomain {
         }
         return PlanReview(PlanReviewStatus.REVIEWABLE,source.revision,draft,audit,
             "$intent: exact independent draft; persistence and issuance require separate approval.")
+    }
+
+    private fun optimizeCopy(command:PlanCommand.OptimizeCopy):PlanReview {
+        val q=command.copy
+        val copied=copyPlan(q)
+        val draft=copied.candidate
+        if(copied.status!=PlanReviewStatus.REVIEWABLE || draft==null)return copied
+        val optimized=optimize(PlanCommand.Optimize(draft,draft.revision,q.setup,
+            q.catalog,q.coaching,command.permissions,0,command.includeRemainingWeeks))
+        if(optimized.status==PlanReviewStatus.UNCHANGED)
+            return copied.copy(explanation=copied.explanation+
+                " Reviewed dose objective already met; no optimization change.",
+                optimizationEvidence=optimized.optimizationEvidence)
+        if(optimized.status!=PlanReviewStatus.REVIEWABLE || optimized.candidate==null)
+            return optimized.copy(sourceRevision=q.source.revision)
+        // No intermediate copy is persisted: the approved final draft is
+        // still the first revision of its new cycle identity.
+        val proposed=optimized.candidate.copy(revision=1L)
+        if(proposed.cycleId!=draft.cycleId || proposed.athleteId!=draft.athleteId ||
+            proposed.goal!=draft.goal || proposed.title!=draft.title)
+            return refused(PlanReviewStatus.AUDIT_UNRESOLVED,
+                "Optimization changed independent draft identity.",q.source.revision,
+                evidence=optimized.optimizationEvidence)
+        val audit=CustomCycleCoachAuditDomain.review(proposed,q.setup,q.catalog,q.coaching)
+        if(!ready(audit) || audit.structuralReview?.verifiedDraft!=proposed ||
+            audit.weeks!=optimized.audit?.weeks)
+            return refused(PlanReviewStatus.AUDIT_UNRESOLVED,
+                "Optimized independent draft failed final review.",q.source.revision,audit,
+                optimized.optimizationEvidence)
+        return PlanReview(PlanReviewStatus.REVIEWABLE,q.source.revision,
+            audit.structuralReview?.verifiedDraft,audit,
+            "Optimized independent draft; source unchanged, explicit approval required.",
+            optimizationEvidence=optimized.optimizationEvidence)
     }
 
     private fun refresh(command:PlanCommand.Refresh):PlanReview {

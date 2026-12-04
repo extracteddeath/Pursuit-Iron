@@ -137,4 +137,44 @@ class UnifiedPlanDomainTest {
         assertEquals(PlanReviewStatus.AUDIT_UNRESOLVED,noPolicy.status)
         assertNull(noPolicy.candidate)
     }
+
+    @Test fun optimizedCopyUsesExistingOptimizerAndNeverSilentlyFallsBackAfterFailure() {
+        val source=checkNotNull(generated.candidate)
+        val before=source.copy()
+        val copy=PlanCommand.CopyPlan(source,source.revision,"optimized-copy","Optimized copy",
+            PlanCopyIntent.RESTART_FROM_WEEK_ONE,setOf(source.cycleId),seed.setup,seed.catalog,coaching)
+        val refused=UnifiedPlanDomain.review(PlanCommand.OptimizeCopy(copy,CustomCycleCoachPermissions()))
+        assertEquals(PlanReviewStatus.PERMISSION_REQUIRED,refused.status)
+        assertNull(refused.candidate)
+        val permissions=CustomCycleCoachPermissions(adaptSetCount=true)
+        val exact=checkNotNull(UnifiedPlanDomain.review(copy).candidate)
+        val control=UnifiedPlanDomain.review(PlanCommand.Optimize(exact,exact.revision,
+            seed.setup,seed.catalog,coaching,permissions,0))
+        val result=UnifiedPlanDomain.review(PlanCommand.OptimizeCopy(copy,permissions))
+        when(control.status){
+            PlanReviewStatus.REVIEWABLE -> {
+                assertEquals(result.explanation,PlanReviewStatus.REVIEWABLE,result.status)
+                assertEquals(control.candidate?.copy(revision=1L),result.candidate)
+                assertEquals(control.audit?.weeks,result.audit?.weeks)
+            }
+            PlanReviewStatus.UNCHANGED -> {
+                assertEquals(PlanReviewStatus.REVIEWABLE,result.status)
+                assertEquals(exact,result.candidate)
+                assertTrue(result.explanation.contains("already met"))
+            }
+            else -> {
+                assertEquals(control.status,result.status)
+                assertNull(result.candidate)
+            }
+        }
+        assertEquals(control.optimizationEvidence,result.optimizationEvidence)
+        assertEquals(source.revision,result.sourceRevision)
+        assertEquals(before,source)
+        assertFalse(result.mayIssueWorkout)
+        assertFalse(result.mayApplyAutomatically)
+        val stale=UnifiedPlanDomain.review(PlanCommand.OptimizeCopy(
+            copy.copy(expectedRevision=source.revision+1),permissions))
+        assertEquals(PlanReviewStatus.STALE_SOURCE,stale.status)
+        assertNull(stale.candidate)
+    }
 }

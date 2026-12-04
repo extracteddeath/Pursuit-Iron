@@ -1,3 +1,4 @@
+import {exerciseFeedbackIndex,summarizeExerciseFeedback} from './exercise-feedback.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {amplifierExposure} from './exercise-effectiveness.mjs';
 import {loadHundredths} from './load-inventory.mjs';
@@ -57,4 +58,60 @@ export function constrainAmplifierProgression({workspace,reviewed,identity,unit,
     return {...reviewed,reason:limited?'HOLD_AFTER_ADVERSE_AMPLIFIER':reviewed.reason,targets,
         evidence:{...reviewed.evidence,amplifierGuard:{policyVersion:'amplifier-progression-v1',
             receiptId:receipt.receiptId,exposure,limited}}};
+}
+
+// Runtime hold is not a permanent plan edit. Follow the exact local
+// receipt chain until two consecutive tolerated held exposures exist.
+// Missing feedback keeps the optional extension off, not the workout.
+export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,asOf,type,guard}={}){
+    const hold=id=>({policyVersion:'amplifier-exposure-hold-v1',type,
+        receiptId:id,reason:'ADVERSE_PREVIOUS_EXTENSION'});
+    if(guard?.exposure?.adverse===true)return {status:'hold_review',hold:hold(guard.receiptId)};
+    const matching=(workspace.coachingReceipts??[]).filter(r=>r.unit===unit&&
+        fields.every(k=>r.identity?.[k]===identity[k])&&r.completedAt<=asOf)
+        .sort((a,b)=>b.completedAt-a.completedAt);
+    const latest=matching[0];
+    if(!latest)return {status:'hold_review',hold:null};
+    const replayFor=r=>{
+        const candidates=(workspace.finishedWorkouts??[]).filter(s=>s.workoutId===r.workoutId);
+        if(candidates.length!==1)return null;
+        const replay=restoreWorkout(candidates[0]);
+        if(replay.status!=='session_ready'||replay.state.status!=='finished')return null;
+        const receipt=workoutReceipts(replay.state).receipts?.find(x=>x.receiptId===r.receiptId);
+        return same(receipt,r)?replay.state:null;
+    };
+    const issuedFor=state=>state?.issuance.exercises.find(e=>e.identity.slotId===identity.slotId);
+    // Inspect the latest snapshot's held marker before replay so an
+    // unrelated legacy receipt cannot accidentally turn into a hold.
+    const latestSnapshot=(workspace.finishedWorkouts??[]).find(s=>s.workoutId===latest.workoutId);
+    const marker=latestSnapshot?.issuance?.exercises?.find(e=>e.identity?.slotId===identity.slotId)?.amplifierHold;
+    if(!marker)return {status:'hold_review',hold:null};
+    const latestState=replayFor(latest),prior=matching.find(r=>r.receiptId===marker.receiptId);
+    const origin=prior&&replayFor(prior);
+    if(!latestState||!origin||prior.completedAt>=latest.completedAt||
+        !amplifierExposure(origin,prior).adverse||!same(issuedFor(latestState)?.amplifierHold,marker))
+        return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',marker.receiptId);
+    const retained={status:'hold_review',hold:hold(prior.receiptId)};
+    if(amplifierExposure(origin,prior).pain)return retained;
+    const recent=matching.slice(0,2);
+    if(recent.length!==2||recent[0].completedAt<=recent[1].completedAt||
+        recent.some(r=>r.completedAt<=prior.completedAt||asOf-r.completedAt>42*86400000))
+        return retained;
+    const states=recent.map(replayFor);
+    if(states.some(state=>!state||issuedFor(state)?.amplifierHold?.receiptId!==prior.receiptId||
+        issuedFor(state)?.technique))return retained;
+    const comparable=recent.every(r=>same(r.progressionContext,context)&&r.plannedWorkingSets===context.sets&&
+        r.sets.length===context.sets&&r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&
+            !s.nonComparable&&!s.techniqueBreakdown&&!s.recordIneligible&&s.rir!==null&&s.rir>=context.rir&&
+            s.reps>=context.reps[0]));
+    if(!comparable)return retained;
+    const events=workspace.exerciseFeedbackEvents??[];
+    if(exerciseFeedbackIndex(events).status!=='feedback_index_ready')return retained;
+    const index=exerciseFeedbackIndex(events.filter(e=>e.at<=asOf));
+    if(recent.some(r=>{
+        const f=summarizeExerciseFeedback(index,[r],asOf);
+        return f.discomfort.none!==1||f.fatigue.low+f.fatigue.moderate!==1||f.preference.avoid>0;
+    }))return retained;
+    return {status:'hold_review',hold:null,reentry:{policyVersion:'amplifier-reentry-v1',
+        adverseReceiptId:prior.receiptId,heldReceiptIds:recent.map(r=>r.receiptId).reverse()}};
 }

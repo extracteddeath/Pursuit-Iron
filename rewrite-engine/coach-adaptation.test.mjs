@@ -1,3 +1,5 @@
+import {reviewExerciseEffectiveness} from './exercise-effectiveness.mjs';
+import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentOutcome} from './observed-volume.mjs';
@@ -819,7 +821,37 @@ test('recorded exercise choice survives actual continuous renewal and permits on
             load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
         apply('finish');
     }
+    const asOf=Date.parse('2026-12-15T12:00Z');
+    for(const [i,snapshot] of w.finishedWorkouts.entries()){
+        const event={id:'ownership-feedback-'+i,workoutId:snapshot.workoutId,slotId:'upper:db_curl',
+            at:snapshot.finishedAt+1000,previousEventId:null,feedback:{stimulus:'low',fatigue:'high'}};
+        const recorded=applyExerciseFeedback(w,{expectedWorkspaceRevision:w.revision,event});
+        assert.equal(recorded.status,'training_ready',JSON.stringify(recorded));w=recorded.workspace;
+    }
+    const observed=reviewExerciseEffectiveness({workspace:w,planId:'p1',asOf});
+    assert.equal(observed.status,'effectiveness_review',JSON.stringify(observed));
+    const curl=observed.exercises.find(e=>e.identity.exerciseId==='cable_curl');
+    assert.equal(curl.exposures,2);
+    assert.equal(curl.feedback.reportedExposures,2);
+    assert.equal(curl.flag,'review_reported_fatigue');
+    assert.equal(observed.mayAutoApply,false);
+    assert.equal(observed.measuredMuscleGrowth,false);
+    assert.equal(observed.exercises.find(e=>e.identity.exerciseId==='overhead_cable_triceps').feedback.reportedExposures,0);
+    const tampered=structuredClone(w);tampered.coachingReceipts[0].sets[0].reps++;
+    assert.equal(reviewExerciseEffectiveness({workspace:tampered,planId:'p1',asOf}).reason,'EXACT_RECEIPT_REPLAY_REQUIRED');
+    const future=applyExerciseFeedback(w,{expectedWorkspaceRevision:w.revision,event:{
+        id:'future-feedback-correction',workoutId:w.finishedWorkouts[1].workoutId,slotId:'upper:db_curl',
+        at:asOf+1000,previousEventId:'ownership-feedback-1',feedback:null}});
+    assert.equal(future.status,'training_ready');
+    assert.equal(reviewExerciseEffectiveness({workspace:future.workspace,planId:'p1',asOf}).exercises.find(e=>e.identity.exerciseId==='cable_curl').flag,'review_reported_fatigue');
+    assert.equal(reviewExerciseEffectiveness({workspace:future.workspace,planId:'p1',asOf:asOf+1000}).exercises.find(e=>e.identity.exerciseId==='cable_curl').flag,'no_specific_review_signal');
     const next=construction('ownership-renewal',2);next.input.phases[0].visits[0].exerciseId='cable_curl';
+    const decision=await reviewContinuousRenewal(w,{...renewalRequest(w),asOf,templates:{review_maintain_structure:next}});
+    assert.equal(decision.status,'renewal_review_ready',JSON.stringify(decision.detail));
+    assert.equal(decision.action,'review_maintain_structure');
+    assert.deepEqual(decision.exerciseEffectiveness,observed);
+    assert.equal(decision.mayAutoApply,false);
+
     const renewal=await reviewPlanOperation(w,req(w,'review_maintain_structure',{
         construction:next,asOf:Date.parse('2026-12-15T12:00Z')}));
     assert.equal(renewal.status,'operation_review',JSON.stringify(renewal));

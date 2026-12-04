@@ -395,7 +395,8 @@ async function reviewPlanOperationOnce(workspace,request){
                 (q.prescriptionMode!==undefined&&(q.prescriptionMode!=='review_catalog_prescription'||
                     !q.reviewedTiming||
                     !int(q.reviewedTiming.activeSeconds,1,600)||!int(q.reviewedTiming.setupSeconds,0,7200)))||
-                (q.prescriptionMode===undefined&&q.reviewedTiming!==undefined)||
+                (q.prescriptionMode===undefined&&(q.reviewedTiming!==undefined||q.reviewedRestSeconds!==undefined))||
+                (q.reviewedRestSeconds!==undefined&&!int(q.reviewedRestSeconds,1,300))||
                 !key(q.exerciseId)||(q.replaceRecordedExerciseId!==undefined&&
                     (!key(q.replaceRecordedExerciseId)||q.replaceRecordedExerciseId===q.exerciseId))||workspace.activeWorkout&&workspace.activeWorkout.status!=='finished')
                 return fail('INVALID_SWAP_SCOPE_OR_ACTIVE_WORKOUT');
@@ -413,7 +414,8 @@ async function reviewPlanOperationOnce(workspace,request){
                     slotId:q.slotId,catalog:constructionInput.catalog,
                     equipment:day.equipmentOverride??constructionInput.equipment,
                     allowBodyweight:constructionInput.allowBodyweight,excludedExerciseIds:constructionInput.excludedExerciseIds,
-                    bindings:q.bindings??[],asOf:q.asOf,replaceRecordedExerciseId:q.replaceRecordedExerciseId,prescriptionMode:q.prescriptionMode});
+                    bindings:q.bindings??[],asOf:q.asOf,replaceRecordedExerciseId:q.replaceRecordedExerciseId,prescriptionMode:q.prescriptionMode,
+                    reviewedRestSeconds:q.reviewedRestSeconds});
                 const chosen=evidence.candidates?.find(c=>c.exerciseId===q.exerciseId);
                 if(evidence.status!=='swap_review_ready'||!chosen||chosen.history.status==='discomfort_review')
                     return fail('ELIGIBLE_SWAP_REVIEW_REQUIRED',evidence);

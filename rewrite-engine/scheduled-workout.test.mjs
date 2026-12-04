@@ -1,4 +1,5 @@
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
+import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {reviewObservedVolume,reviewVolumeExperiment} from './observed-volume.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -681,6 +682,43 @@ test('exercise alternatives preserve dose, use exact equipment performance and d
     assert.ok(excluded.rejected.some(x=>x.exerciseId==='cable_curl'&&x.reason==='EQUIPMENT_OR_EXCLUSION'));
     const protectedW=structuredClone(w);protectedW.plans[0].weeks[2].protectedSlotIds=['upper:curl'];
     assert.equal(reviewExerciseAlternatives({...args,workspace:protectedW}).reason,'UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED');
+    const feedbackRequest={expectedWorkspaceRevision:w.revision,event:{
+        id:'exercise-feedback-1',workoutId:w.finishedWorkouts[2].workoutId,slotId:'upper:curl',
+        previousEventId:null,at:args.asOf-1000,
+        feedback:{stimulus:'high',fatigue:'moderate',discomfort:'limiting',preference:'avoid'}}};
+    let saved=w;
+    const store={read:async()=>saved,compareAndSwap:async(expected,replacement)=>{
+        assert.equal(expected.revision,w.revision);assert.equal(expected.fingerprint,await fingerprint(w));
+        saved=replacement;return true;
+    }};
+    const recorded=await commitScheduledTraining(store,feedbackRequest,'exercise_feedback');
+    assert.equal(recorded.status,'training_ready',JSON.stringify(recorded));
+    assert.equal(recorded.reason,'EXERCISE_FEEDBACK_RECORDED');
+    assert.deepEqual(saved.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(saved.coachingReceipts,w.coachingReceipts);
+    assert.deepEqual(saved.plans,w.plans);
+    assert.deepEqual(reviewScheduledPerformance(saved),reviewScheduledPerformance(w));
+    const report=reviewExerciseAlternatives({...args,workspace:JSON.parse(JSON.stringify(saved))});
+    const reportCable=report.candidates.find(x=>x.exerciseId==='cable_curl');
+    assert.equal(reportCable.reportedFeedback.stimulus.high,1);
+    assert.equal(reportCable.reportedFeedback.discomfort.limiting,1);
+    assert.equal(reportCable.history.status,'discomfort_review');
+    assert.notEqual(report.candidates[0].exerciseId,'cable_curl');
+    assert.equal(applyExerciseFeedback(saved,feedbackRequest).reason,'ALREADY_APPLIED');
+    const stale={expectedWorkspaceRevision:saved.revision,event:{...feedbackRequest.event,id:'bad-edit'}};
+    assert.equal(applyExerciseFeedback(saved,stale).reason,'STALE_FEEDBACK_EVENT');
+    const cleared=applyExerciseFeedback(saved,{expectedWorkspaceRevision:saved.revision,
+        event:{...feedbackRequest.event,id:'clear-feedback',previousEventId:'exercise-feedback-1',
+            at:args.asOf,feedback:null}});
+    assert.equal(cleared.status,'training_ready');
+    assert.equal(cleared.workspace.exerciseFeedbackEvents.length,2);
+    const fresh=reviewExerciseAlternatives({...args,workspace:cleared.workspace});
+    assert.equal(fresh.candidates.find(x=>x.exerciseId==='cable_curl').reportedFeedback.reportedExposures,0);
+    assert.equal(fresh.candidates.find(x=>x.exerciseId==='cable_curl').history.status,'progressing');
+    const unknown=applyExerciseFeedback(w,{...feedbackRequest,event:{...feedbackRequest.event,slotId:'missing'}});
+    assert.equal(unknown.reason,'PERFORMED_EXERCISE_REQUIRED');
+    const invalid=applyExerciseFeedback(w,{...feedbackRequest,event:{...feedbackRequest.event,feedback:{stimulus:'perfect'}}});
+    assert.equal(invalid.reason,'INVALID_FEEDBACK_EVENT');
     const snapshot=w.finishedWorkouts[2],row=snapshot.rows[0];
     const edit=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,event:{
         id:'discomfort-correction',workoutId:snapshot.workoutId,type:'correct_finished_actual',

@@ -90,3 +90,22 @@ test('productive coaching requires chronological evidence without imposing fixed
     assert.equal(review(p,irregular).state,'recovery_review');
     assert.deepEqual(original,snapshot);
 });
+
+
+test('mixed physical equipment contributes actual weekly dose and pain but not adaptive effort comparisons',async()=>{
+    const {scopedEquipmentReceiptId}=await import('./mixed-equipment-receipts.mjs');
+    const p=plan(),rows=receipts(p,false),original=rows[0];
+    const mixed=['A','B'].map((id,i)=>{
+        const identity={...original.identity,gymId:'g',equipmentInstanceId:id,attachmentId:'none'};
+        return {...structuredClone(original),identity,workoutId:'actual-workout',unit:'lb',mixedEquipment:true,
+            receiptId:scopedEquipmentReceiptId('actual-workout',identity),
+            sets:original.sets.map(s=>(i===0?s.position===1:s.position>1)?{...s,load:i===0?50:25}:
+                {position:s.position,status:'skipped',omissionReason:'OTHER_EQUIPMENT'})};
+    });
+    const all=[...mixed,...rows.slice(1)],r=review(p,all);
+    assert.equal(r.reason,'MIXED_EQUIPMENT_NOT_COMPARABLE_PHASE_EVIDENCE');
+    assert.equal(r.evidence[0].performed,6);assert.equal(r.evidence[0].planned,6);assert.equal(r.evidence[0].comparable,3);
+    const pain=structuredClone(all);pain[0].sets[0].pain=true;
+    assert.equal(review(p,pain).reason,'PAIN_REPORTED');
+    assert.equal(review(p,all.slice(1)).reason,'COMPLETE_VERIFIED_WEEK_RECEIPTS_REQUIRED');
+});

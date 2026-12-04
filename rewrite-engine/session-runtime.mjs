@@ -210,10 +210,13 @@ export function reduceWorkout(state,event){
         // Actual-only corrections preserve original set identity, order,
         // completion times and the issued group schedule. Ordinary paired
         // work is eligible because its timer depends on completion times,
-        // not corrected reps or loads. Advanced protocols remain separate.
+        // not corrected reps or loads. Top/backoff actuals preserve the
+        // issued row role; scheduled persistence separately guards dependent
+        // strength history. Percentage and other specialized protocols remain separate.
         if(!row||!['working','extension'].includes(row.kind)||row.status!=='performed'||!issued||
             (group&&!['superset','ordered_sequence'].includes(group.kind))||
-            (row.kind==='extension'&&!issued.technique)||issued.strengthScheme||issued.percentageProtocol||issued.legacyPercentage||
+            (row.kind==='extension'&&!issued.technique)||issued.percentageProtocol||issued.legacyPercentage||
+            (issued.strengthScheme&&(row.kind!=='working'||row.target.owner!=='prescription'))||
             issued.temporaryLoad||issued.interruptionReturn||issued.manualEffort||
             next.issuance.shortSession||next.issuance.temporarySession||next.issuance.interruptionReturn||
             (!issued.technique&&next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId)))

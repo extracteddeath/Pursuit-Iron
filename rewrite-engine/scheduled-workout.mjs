@@ -573,6 +573,19 @@ function correctFinishedWorkout(workspace,request,snapshot){
     // the evidence behind an approved basis; specialized review follows.
     const edited=replay.state.rows.find(r=>r.id===request.event.rowId);
     const correctedReceiptId=JSON.stringify([snapshot.workoutId,edited.identity.slotId]);
+    const editedExercise=replay.state.issuance.exercises.find(e=>e.identity.slotId===edited.identity.slotId);
+    // Only the latest verified top/backoff exposure can be corrected without
+    // a separate downstream strength review. Later or ambiguous same-equipment
+    // receipts (including imported ones) may underpin an approved load basis.
+    const sameMovement=i=>i?.exerciseId===edited.identity.exerciseId&&i?.gymId===edited.identity.gymId&&
+        i?.equipmentInstanceId===edited.identity.equipmentInstanceId&&i?.attachmentId===edited.identity.attachmentId;
+    if(editedExercise?.strengthScheme&&(
+        (workspace.coachingReceipts??[]).some(r=>r.receiptId!==correctedReceiptId&&sameMovement(r.identity)&&
+            (!Number.isSafeInteger(r.completedAt)||r.completedAt>=snapshot.finishedAt))||
+        workspace.finishedWorkouts.some(w=>w.workoutId!==snapshot.workoutId&&
+            (!Number.isSafeInteger(w.finishedAt)||w.finishedAt>=snapshot.finishedAt)&&
+            w.issuance?.exercises?.some(e=>sameMovement(e.identity)))))
+        return fail('HISTORY_STRENGTH_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
     if(workspace.plans.some(p=>planWeekHistory(p).some(w=>
         [w.amplifierSuspension,w.amplifierRestoration,...(w.recoveryAmplifierSuspensions??[])]
             .some(a=>a?.receiptIds?.includes(correctedReceiptId))))||

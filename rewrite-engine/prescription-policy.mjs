@@ -38,7 +38,12 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1){
     const reps=validBand(overlap)?overlap:legal;
     const baseRir=weeks===1?policy.rir[0]:
         Math.round((policy.rir[0]*(weeks-week)+policy.rir[1]*(week-1))/(weeks-1));
-    const rir=phase==='recovery'?baseRir:strength?Math.max(1,baseRir):kind==='compound'?
+    // A terminal peak taper must reduce accessory effort as well as
+    // workload. A lower set count alone is not a recovery prescription.
+    // This is an explicit provisional policy, not an individual MRV claim.
+    const terminalTaper=phase==='peak'&&weeks>1&&week===weeks;
+    const rir=terminalTaper?Math.max(4,baseRir):phase==='recovery'?baseRir:
+        strength?Math.max(1,baseRir):kind==='compound'?
         Math.max(1,baseRir):Math.max(0,baseRir-1);
     const restSeconds=kind==='primary'?240:kind==='secondary'?180:kind==='compound'?150:90;
     const repFlex=compileRepFlex(ex,role,phase,reps);

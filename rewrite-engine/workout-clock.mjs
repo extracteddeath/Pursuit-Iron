@@ -75,11 +75,13 @@ export function reviewRestAlert(state,anchor,sample){
     if(projected.status!=='workout_clock_ready')
         return {status:'rest_alert_unresolved',reason:projected.reason,alert:null};
     if(!state.timer)return {status:'rest_alert_idle',alert:null};
-    const t=state.timer,id=JSON.stringify([state.workoutId,timerIdentity(state),t.nextRowId??null]);
+    const t=state.timer;
     // An acknowledgement is scoped to this exact alert generation,
     // never to the exercise alone. OS delivery is an external effect.
     const deadlineElapsedMs=Math.max(0,anchor.elapsedMs+(t.deadline-anchor.lastEventAt));
     if(!int(deadlineElapsedMs,0,Number.MAX_SAFE_INTEGER))return {status:'rest_alert_unresolved',reason:'REST_ALERT_CLOCK_RANGE',alert:null};
+    const id=JSON.stringify([state.workoutId,timerIdentity(state),t.nextRowId??null,
+        sample.timebaseId,deadlineElapsedMs]);
     return {status:projected.remainingSeconds===0?'rest_alert_due':'rest_alert_pending',
         alert:{id,workoutId:state.workoutId,sourceRowId:t.sourceRowId,startedAt:t.startedAt,
             deadline:t.deadline,timebaseId:sample.timebaseId,deadlineElapsedMs,

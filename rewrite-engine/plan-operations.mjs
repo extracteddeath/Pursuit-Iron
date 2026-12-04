@@ -8,7 +8,7 @@ import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconc
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
-import {reviewExerciseEffectiveness,auditAmplifierCarryover,reviewAmplifierSuspension,reviewAmplifierRestoration,openAmplifierSuspensions} from './exercise-effectiveness.mjs';
+import {reviewExerciseEffectiveness,auditAmplifierCarryover,reviewAmplifierSuspension,reviewAmplifierRestoration,openAmplifierSuspensions,reviewRecoveryAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperimentDecision} from './observed-volume.mjs';
 import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
@@ -426,7 +426,13 @@ async function reviewPlanOperationOnce(workspace,request){
                     if(amplifierRestoration.status!=='amplifier_restoration_review')
                         return fail('AMPLIFIER_RESTORATION_EVIDENCE_REQUIRED',amplifierRestoration);
                 }
-                const compiled=compileCoachAdaptation({...context,action:request.coachAction,volumeExperiment,amplifierSuspension,amplifierRestoration});
+                const recoveryAmplifierReview=request.coachAction==='review_productive_restoration'?
+                    reviewRecoveryAmplifierSuspensions({workspace,plan:source,asOf:request.asOf}):
+                    {status:'recovery_amplifier_review',suspensions:[]};
+                if(recoveryAmplifierReview.status!=='recovery_amplifier_review')
+                    return fail('RECOVERY_AMPLIFIER_REVIEW_REQUIRED',recoveryAmplifierReview);
+                const compiled=compileCoachAdaptation({...context,action:request.coachAction,volumeExperiment,
+                    amplifierSuspension,amplifierRestoration,recoveryAmplifierSuspensions:recoveryAmplifierReview.suspensions});
                 if(compiled.status!=='adaptation_compiled')return fail('COACH_ADAPTATION_UNRESOLVED',compiled);
                 constructionInput=compiled.input;adaptation=compiled.evidence;
             }
@@ -628,6 +634,24 @@ async function reviewPlanOperationOnce(workspace,request){
                             receiptIds:[...review.receiptIds]};
                     }
                     transition.amplifierRestorationRequest=structuredClone(request);
+                }
+                if(adaptation.recoveryAmplifierSuspensions?.length){
+                    const baseline=constructionInput.predecessorWeek,a=bySlot(baseline),holds=adaptation.recoveryAmplifierSuspensions;
+                    for(const week of appended){
+                        const b=bySlot(week);
+                        if(!a||!b||a.size!==b.size||[...a].some(([id,old])=>{
+                            const next=b.get(id);
+                            if(!next||old.dayId!==next.dayId||old.exercise.exerciseId!==next.exercise.exerciseId||
+                                old.exercise.sets!==next.exercise.sets)return true;
+                            const p=old.exercise.prescription,q=next.exercise.prescription;
+                            if(holds.some(h=>h.slotId===id&&h.dayId===old.dayId))
+                                return !!q.advancedTechnique||!!q.techniqueContext;
+                            return !same(p.advancedTechnique??null,q.advancedTechnique??null)||
+                                !same(p.techniqueContext??null,q.techniqueContext??null);
+                        }))return fail('RECOVERY_AMPLIFIER_SUSPENSION_CHANGED_OTHER_PROGRAMMING');
+                        week.recoveryAmplifierSuspensions=structuredClone(holds);
+                    }
+                    if(!derivedRecovery)transition.recoveryAmplifierSuspensionRequest=structuredClone(request);
                 }
                 transition.adaptation=adaptation;
                 transition.observedAdaptationCertified=true;
@@ -854,6 +878,11 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(continuousUpdates.has(p.operation)){
                 if(!validContinuous(p.plan.continuous)||!validatePlanHistory(p.plan))return fail('INVALID_CONTINUOUS_HISTORY');
                 if(p.operation==='advance_continuous'){
+                    if(p.transition?.recoveryAmplifierSuspensionRequest){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition.recoveryAmplifierSuspensionRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('RECOVERY_AMPLIFIER_SUSPENSION_REVIEW_CHANGED');
+                    }
                     if(p.transition?.amplifierRestorationRequest){
                         const rebuilt=await reviewPlanOperation(workspace,p.transition.amplifierRestorationRequest);
                         if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

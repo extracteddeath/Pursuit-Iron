@@ -151,6 +151,9 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             if(reviewed.status!=='technique_compiled'||visit.techniquePhase!==phase||prescription.rir>2)
                 return {status:'unresolved',reason:'TECHNIQUE_PRESCRIPTION_MISMATCH',optionId:row.optionId};
             prescription.advancedTechnique=reviewed.proposal;
+            prescription.techniqueContext={source:visit.techniqueSource==='automatic'?'automatic':
+                visit.techniqueSource==='manual'?'manual':'authored',
+                phase,experience:visit.techniqueExperience};
         }
         if(prescription.advancedTechnique||['e1rm','wave'].includes(prescription.progressionMethod))delete prescription.repFlex;
         byDay.get(visit.dayId).exercises.push({slotId:visit.id,exerciseId:visit.exerciseId,

@@ -341,13 +341,15 @@ export function planAutomaticCycle(input){
     };
     const ordinary=execute();
     const unmet=ordinary.detail?.result?.evidence?.unmet;
-    // Only retry an explicitly diagnosed compact-PPL shoulder deficit.
+    // Retry a diagnosed compact-PPL shoulder deficit, including when it
+    // competes for the same pull-day capacity as direct upper-back work.
     // The named split, every target, equipment restriction and authored
     // lift remains intact. Allow a small rear-delt isolation visit on
     // push day when its single pull day cannot meet the declared floor.
     if(input?.split!=='ppl'||input.days?.length!==3||ordinary.reason!=='WEEK_CONSTRUCTION_REFUSED'||
         !Array.isArray(unmet)||!unmet.length||
-        unmet.some(t=>!['direct.rear_delts','fractional.rear_delts'].includes(t.id)))return ordinary;
+        unmet.some(t=>!['direct.rear_delts','fractional.rear_delts','direct.upper_back'].includes(t.id))||
+        !unmet.some(t=>['direct.rear_delts','fractional.rear_delts'].includes(t.id)))return ordinary;
     const alternative=execute({compactRearDeltFallback:true});
     if(alternative.status!=='cycle_constructed_for_review')return {...ordinary,
         alternativeAttempt:{reason:alternative.reason,detail:alternative.detail}};

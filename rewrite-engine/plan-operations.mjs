@@ -248,8 +248,15 @@ async function reviewPlanOperationOnce(workspace,request){
             if(!calendar.changes.length)return {status:'operation_unchanged',reason:'CALENDAR_UNCHANGED',proposal:null};
             const next=reconcileCalendarWeeks({...structuredClone(source),
                 revision:source.revision+1,calendar:calendar.calendar});
+            const redistribution=request.calendar?.action==='redistribute_available';
+            const peak=redistribution&&next.peakEvent?reviewPeakEvent({plan:next,today:request.calendar.today}):null;
+            if(peak&&(peak.status!=='peak_event_review'||peak.conflicts.some(c=>
+                ['TRAINING_INSIDE_REST_WINDOW','EVENT_DATE_PASSED','REQUIRED_PEAK_EXPOSURE_SKIPPED'].includes(c.kind))))
+                return fail('REDISTRIBUTION_PEAK_EVENT_REVIEW_REQUIRED',peak);
             return await envelopeReview(workspace,request,source,next,calendar.changes,null,
-                request.calendar?.action==='restore_skipped'?{calendarRequest:structuredClone(request.calendar)}:null);
+                request.calendar?.action==='restore_skipped'||redistribution?
+                    {calendarRequest:structuredClone(request.calendar),...(redistribution?
+                        {redistribution:calendar.redistribution,...(peak?{peakEvent:peak}:{})}: {})}:null);
         }
         if(op==='configure_continuous'||op==='migrate_continuous'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('METADATA_CHANGE_CANNOT_UPGRADE_ENGINE');
@@ -555,7 +562,14 @@ export async function applyPlanOperation(workspace,review,approval){
                 const reconciled=reconcileCalendarWeeks({...structuredClone(current),calendar:newCalendar});
                 const {calendar:ignoredCalendar,revision:ignoredRevision,...expectedPlan}=reconciled;
                 if(!same(expectedPlan,newPlan)||!validateCalendar(p.plan))return fail('CALENDAR_METADATA_ONLY');
-                if(p.operation==='reschedule_calendar'&&p.transition?.calendarRequest?.action==='restore_skipped'){
+                if(p.operation==='reschedule_calendar'&&p.transition?.calendarRequest?.action==='redistribute_available'){
+                    const rebuilt=await reviewPlanOperation(workspace,{operation:'reschedule_calendar',
+                        expectedWorkspaceRevision:workspace.revision,sourcePlanId:current.id,
+                        expectedPlanRevision:current.revision,targetPolicyVersion:current.policyVersion,
+                        calendar:p.transition.calendarRequest});
+                    if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                        return fail('REDISTRIBUTION_REVIEW_CHANGED');
+                }else if(p.operation==='reschedule_calendar'&&p.transition?.calendarRequest?.action==='restore_skipped'){
                     const replay=changeCalendar(current,p.transition.calendarRequest);
                     if(replay.status!=='calendar_ready'||!same(replay.calendar,newCalendar)||!same(replay.changes,p.diff))
                         return fail('SKIP_RESTORE_REVIEW_CHANGED');

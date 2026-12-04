@@ -1560,7 +1560,7 @@ test('approved between-set equipment switch preserves actuals and timer, publish
     assert.equal(applyScheduledWorkoutEvent(undone.workspace,undoCommand).reason,'ALREADY_APPLIED');
     const uncheck=applyScheduledWorkoutEvent(undone.workspace,event(undone.workspace,'undo',{rowId:first}));
     assert.equal(uncheck.status,'training_ready',JSON.stringify(uncheck));
-    const undoFinished=complete(undone.workspace).result.workspace;
+    const undoFinished=complete(uncheck.workspace).result.workspace;
     assert.equal(undoFinished.coachingReceipts.length,1);
     assert.equal(undoFinished.coachingReceipts[0].identity.equipmentInstanceId,'A');
     const unused=startReq(undoFinished,'2026-12-08','unused-B');

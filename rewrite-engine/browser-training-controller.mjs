@@ -1,4 +1,4 @@
-import {readTrainingProfile,commitProfileEvent,projectBodyWeightTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
+import {readTrainingProfile,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
@@ -102,6 +102,7 @@ export function createBrowserTrainingController(store){
         async readTrainingProfile(asOf){return readTrainingProfile(await store.read(),asOf);},
         async saveProfileEvent(request){return commitProfileEvent(store,clone(request));},
         async bodyWeightTrend(options){return projectBodyWeightTrend(await store.read(),clone(options));},
+        async bodyMeasurementTrend(options){return projectBodyMeasurementTrend(await store.read(),clone(options));},
         async historicalBodyWeight(request){return reviewHistoricalBodyWeight(await store.read(),clone(request));},
         async savedStrengthStandards(request){
             const w=await store.read(),r=savedStrengthOptions(w,clone(request));

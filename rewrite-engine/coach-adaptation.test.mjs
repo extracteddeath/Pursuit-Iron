@@ -938,6 +938,23 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     assert.deepEqual(w,before);
     w=applied.workspace;
     const suspensionId=w.plans[0].weeks[2].id,exitId=w.plans[0].weeks.at(-1).id;
+    // Completed historical amplifier work is not a license to regenerate
+    // it in a suspended future week or drop its consent record on copy.
+    const copyTemplate=structuredClone(initial);
+    copyTemplate.input.phases.push(structuredClone(q.construction.input.phases[0]));
+    const copyRequest={operation:'duplicate',expectedWorkspaceRevision:w.revision,
+        sourcePlanId:'p1',expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'suspended-copy',construction:copyTemplate};
+    const copy=await reviewPlanOperation(w,copyRequest);
+    assert.equal(copy.reason,'OPEN_AMPLIFIER_SUSPENSION_COPY_REVIEW_REQUIRED',JSON.stringify(copy));
+    const refreshTemplate=structuredClone(copyTemplate);
+    Object.assign(refreshTemplate.input.phases[1].visits[1],{
+        techniqueType:'lengthened_partials',techniquePhase:'hypertrophy_accumulation',
+        techniqueExperience:'advanced',techniqueSource:'automatic'});
+    const refresh=await reviewPlanOperation(w,{...copyRequest,operation:'refresh',
+        scopeWeekIds:w.plans[0].weeks.slice(2).map(x=>x.id),construction:refreshTemplate});
+    assert.equal(refresh.reason,'AMPLIFIER_SUSPENSION_STILL_OPEN',JSON.stringify(refresh));
+
     const premature=req(w,'review_maintain_structure',{asOf,construction:construction('restored-amplifier',1),
         amplifierRestoration:{approved:true,weekId:exitId,suspensionWeekId:suspensionId,dayId:'upper',
             slotId:'upper:overhead_cable_triceps',type:'lengthened_partials',receiptIds:[]}});

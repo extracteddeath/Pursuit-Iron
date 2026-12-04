@@ -104,7 +104,12 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
     // changed allocator, lower volume or looser time limit. No-context
     // templates previously used that same ordinary effort in this profile.
     if(p.volume==='balanced'&&p.experience!=='novice'){
-        const original=structuredClone(compiled.contract);
+        // Mirror the already diagnosed compact-PPL retry. Comparing the
+        // failed primary search to a successful alternative is not an
+        // effort-only comparison.
+        const matched=compileAutomaticIntent(f.input,{compactRearDeltFallback:!!r.assumptions?.compactShoulderPlacement});
+        assert.equal(matched.status,'automatic_intent_compiled');
+        const original=structuredClone(matched.contract);
         for(const phase of original.phases)for(const v of phase.visits)delete v.effortContext;
         const control=planCycle(original);
         assert.equal(control.status,'cycle_constructed_for_review',JSON.stringify(control.detail));

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
+import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 const preferences={split:'upper_lower',focus:['triceps'],allowSupersets:false};
 const workspace=()=>({revision:0,plans:[],history:[{id:'history-1',actual:100}],activeWorkout:{id:'issued-1'}});
 function construction(sets=3){
@@ -277,4 +278,53 @@ test('reviewed rest survives optimize refresh restart and duplicate through cons
         assert.equal((await accept(w,review)).status,'operation_applied_for_persistence');
     }
     assert.deepEqual(w,before);
+});
+
+test('explicit removal of unissued terminal deload preserves every productive week and supports durable undo',async()=>{
+    const original={...workspace(),activeWorkout:null},c=construction();
+    const base=c.input.phases[0];
+    c.input.phases.push({...structuredClone(base),id:'recovery',phase:'recovery',weeks:1});
+    for(const calendar of [{},{anchorDate:'2026-12-07',patterns:[{dayId:'upper',offset:0}]}]){
+        const built=await reviewPlanOperation(original,request(original,'create_cycle',{construction:c,calendar}));
+        assert.equal(built.status,'operation_review',JSON.stringify(built.detail));
+        const w=(await accept(original,built)).workspace,p=w.plans[0],last=p.weeks.at(-1);
+        const q={operation:'remove_planned_deload',expectedWorkspaceRevision:w.revision,
+            sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+            deload:{blockId:last.blockId,reason:'Athlete opts out of final recovery week'}};
+        const r=await reviewPlanOperation(w,q);
+        assert.equal(r.status,'operation_review',JSON.stringify(r));
+        assert.deepEqual(r.proposal.plan.weeks,p.weeks.slice(0,-1));
+        assert.deepEqual(r.proposal.plan.calendar.entries,p.calendar.entries.filter(e=>e.weekId!==last.id));
+        assert.equal(r.proposal.diff[0].previousSets,3);
+        assert.equal(r.proposal.diff[0].proposedSets,0);
+        assert.equal(r.mayAutoApply,false);
+        const tampered=structuredClone(r);
+        tampered.proposal.plan.weeks[0].sessions[0].exercises[0].sets=1;
+        tampered.approvalFingerprint=await fingerprint(tampered.proposal);
+        assert.equal((await accept(w,tampered)).reason,'DELOAD_REMOVAL_REVIEW_CHANGED');
+        let saved=structuredClone(w);
+        const store={async read(){return structuredClone(saved);},
+            async compareAndSwap(expected,next){
+                if(saved.revision!==expected.revision||await fingerprint(saved)!==expected.fingerprint)return false;
+                saved=structuredClone(next);return true;
+            }};
+        const commit=await commitPlanReview(store,r,{accepted:true,fingerprint:r.approvalFingerprint},'remove-deload');
+        assert.equal(commit.status,'transaction_committed',JSON.stringify(commit));
+        assert.deepEqual(saved.history,w.history);
+        assert.deepEqual(saved.plans[0].weeks,p.weeks.slice(0,-1));
+        assert.deepEqual(saved.plans[0].deloadRemovalHistory[0].removedWeekIds,[last.id]);
+        const undo=await undoPlanCommit(store,{operationId:'remove-deload',undoId:'undo-deload',
+            accepted:true,expectedWorkspaceRevision:saved.revision});
+        assert.equal(undo.status,'transaction_undone',JSON.stringify(undo));
+        assert.deepEqual(saved.plans[0].weeks,p.weeks);
+        assert.deepEqual(saved.plans[0].calendar,p.calendar);
+        const busy=structuredClone(w);busy.activeWorkout={workoutId:'active'};
+        assert.equal((await reviewPlanOperation(busy,q)).reason,'ACTIVE_WORKOUT_LOCK');
+        const manual=structuredClone(w);manual.plans[0].weeks.at(-1).protectedSlotIds=['upper:extension'];
+        assert.equal((await reviewPlanOperation(manual,q)).reason,'DELOAD_REMOVAL_PROTECTED_WORK');
+        const receipt=structuredClone(w);receipt.coachingReceipts=[{planId:p.id,weekId:last.id}];
+        assert.equal((await reviewPlanOperation(receipt,q)).reason,'DELOAD_REMOVAL_RECORDED_ACTIVITY');
+        assert.equal((await reviewPlanOperation(w,{...q,deload:{...q.deload,blockId:p.weeks[0].blockId}})).reason,
+            'TERMINAL_RECOVERY_BLOCK_REQUIRED');
+    }
 });

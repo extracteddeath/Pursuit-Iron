@@ -40,11 +40,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','resolve_volume_experiment']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload']);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
 function validateWorkspace(w){
@@ -250,6 +250,45 @@ async function reviewPlanOperationOnce(workspace,request){
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        if(op==='remove_planned_deload'){
+            if(request.targetPolicyVersion!==source.policyVersion)return fail('DELOAD_REMOVAL_CANNOT_UPGRADE_ENGINE');
+            if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
+            // A fixed plan can remove an entirely unissued terminal
+            // recovery block. Interior recovery affects downstream
+            // predecessor audits; continuous/percentage decisions and
+            // event-linked taper require a separate reconstruction review.
+            if(source.continuous||source.archivedBlocks?.length||source.peakEvent||
+                source.legacyPercentageMigration||source.trainingMaxBases?.length||
+                source.percentageRecalibrations?.length)
+                return fail('DELOAD_REMOVAL_REQUIRES_DEPENDENCY_REVIEW');
+            const q=request.deload;
+            if(!q||!key(q.blockId)||typeof q.reason!=='string'||!q.reason.trim()||q.reason.length>160)
+                return fail('EXPLICIT_DELOAD_REMOVAL_REQUIRED');
+            const first=source.weeks.findIndex(w=>w.blockId===q.blockId);
+            if(first<=0||source.weeks.slice(first).some(w=>w.blockId!==q.blockId||w.phase!=='recovery'))
+                return fail('TERMINAL_RECOVERY_BLOCK_REQUIRED');
+            const removed=source.weeks.slice(first),ids=new Set(removed.map(w=>w.id));
+            if(removed.some(w=>w.status!=='planned'||protectedSlots(w).length||
+                w.coachRecoveryDecision||w.coachPhaseDecision||w.volumeExperiment||
+                w.exerciseSwapSelections?.length||w.sessions.some(s=>s.exercises.some(e=>manual(e)||
+                    e.prescription?.percentageProtocol||e.prescription?.legacyPercentageReference))))
+                return fail('DELOAD_REMOVAL_PROTECTED_WORK');
+            if((workspace.finishedWorkouts??[]).some(w=>w.issuance?.planId===source.id&&ids.has(w.issuance.weekId))||
+                (workspace.coachingReceipts??[]).some(r=>r.planId===source.id&&ids.has(r.weekId))||
+                (workspace.history??[]).some(r=>r.planId===source.id&&ids.has(r.weekId))||
+                source.calendar?.entries.some(e=>ids.has(e.weekId)&&(e.status!=='planned'||e.recoveredSkips?.length)))
+                return fail('DELOAD_REMOVAL_RECORDED_ACTIVITY');
+            const next={...structuredClone(source),revision:source.revision+1,weeks:structuredClone(source.weeks.slice(0,first))};
+            if(next.calendar)next.calendar.entries=next.calendar.entries.filter(e=>!ids.has(e.weekId));
+            const record={policyVersion:'manual-deload-removal-v1',reason:q.reason.trim(),
+                blockId:q.blockId,removedWeekIds:[...ids],sourceRevision:source.revision};
+            next.deloadRemovalHistory=[...structuredClone(source.deloadRemovalHistory??[]),record];
+            if(!validatePlanHistory(next)||!validateCalendar(next))return fail('DELOAD_REMOVAL_CALENDAR_OR_HISTORY_CONFLICT');
+            return await envelopeReview(workspace,request,source,next,removed.map(w=>({
+                kind:'remove_planned_deload',weekId:w.id,absoluteWeek:w.absoluteWeek,
+                previousSets:w.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0),
+                proposedSets:0})),null,{deloadRemovalRequest:structuredClone(request),record});
+        }
         if(op==='resolve_volume_experiment'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('VOLUME_DECISION_CANNOT_UPGRADE_ENGINE');
             const reviewed=reviewVolumeExperimentDecision({workspace,planId:source.id,catalog:request.catalog,
@@ -862,7 +901,11 @@ export async function applyPlanOperation(workspace,review,approval){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
             if(!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
-            if(p.operation==='resolve_volume_experiment'){
+            if(p.operation==='remove_planned_deload'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.deloadRemovalRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('DELOAD_REMOVAL_REVIEW_CHANGED');
+            }else if(p.operation==='resolve_volume_experiment'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.volumeDecisionRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                     return fail('VOLUME_DECISION_REVIEW_CHANGED');

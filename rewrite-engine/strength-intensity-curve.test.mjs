@@ -130,3 +130,62 @@ test('extended absence preserves top/backoff roles and straight curve targets th
     }
     console.log('ADVANCED_INTERRUPTION_RETURN_JOURNEYS',JSON.stringify(traces));
 });
+
+
+test('light peak exposure and reduced-effort accessory taper issue lower real loads',()=>{
+    const accessory={exerciseId:'db_curl',slotId:'upper:curl',gymId:'g',equipmentInstanceId:'db',attachmentId:'none'};
+    const accessoryInventory={kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5};
+    const plan={id:'light-peak',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
+        weeks:[1,2,3].map(week=>{
+            const curve=compileStrengthCurve({phase:'peak',week,weeks:3,blockId:'p',exposure:'light'});
+            return {id:'light-peak:week:'+week,absoluteWeek:week,weekInBlock:week,blockId:'p',
+                phase:'peak',status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[
+                    {slotId:identity.slotId,exerciseId:identity.exerciseId,sets:2,activeSeconds:35,setupSeconds:405,
+                        prescription:{role:'primary_strength',reps:[curve.topReps,curve.topReps],rir:curve.topRir,
+                            restSeconds:240,progressionMethod:'double',straightCurve:curve}},
+                    {slotId:accessory.slotId,exerciseId:accessory.exerciseId,sets:week===3?2:3,activeSeconds:35,setupSeconds:45,
+                        prescription:{role:'hypertrophy_isolation',reps:[10,15],rir:week===3?4:2,
+                            restSeconds:90,progressionMethod:'double'}}
+                ]}]};
+        })};
+    plan.calendar=initializeCalendar(plan).calendar;
+    let w={revision:0,plans:[plan]};const trace=[];
+    for(let i=0;i<3;i++){
+        const p=w.plans[0],today='2027-01-'+String(i*7+1).padStart(2,'0');
+        const equipment=[
+            {slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory,
+                ...(i===0?{calibrationLoad:225}:{})},
+            {slotId:accessory.slotId,gymId:'g',equipmentInstanceId:'db',attachmentId:'none',inventory:accessoryInventory,
+                ...(i===0?{calibrationLoad:40}:{})}];
+        const started=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:calendarToday(p,today).next.id,workoutId:'light-taper-'+i,today,
+            issuedAt:Date.parse(today+'T15:00:00Z'),equipment});
+        assert.equal(started.status,'training_ready',JSON.stringify(started));
+        w=started.workspace;
+        const first=w.activeWorkout.rows.find(r=>r.identity.slotId===identity.slotId);
+        const acc=w.activeWorkout.rows.filter(r=>r.identity.slotId===accessory.slotId);
+        trace.push({week:i+1,primary:{load:first.target.load,reps:first.target.reps,rir:first.target.rir,
+            reason:started.reviews.find(r=>r.slotId===identity.slotId).reason},
+            accessory:{load:acc[0].target.load,reps:acc[0].target.reps,rir:acc[0].target.rir,sets:acc.length}});
+        const apply=(type,extra={})=>{
+            const live=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+                event:{id:'e'+live.revision,type,workoutId:live.workoutId,expectedRevision:live.revision,
+                    at:live.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result));w=result.workspace;
+        };
+        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
+            load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+        assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);
+        apply('finish');
+    }
+    assert.equal(trace[1].primary.rir,4);
+    assert.equal(trace[2].primary.rir,4);
+    assert.equal(trace[2].primary.reason,'PEAK_TAPER_REDUCED_DEMAND');
+    assert.ok(trace[2].primary.load<trace[1].primary.load);
+    assert.equal(trace[2].accessory.rir,4);
+    assert.equal(trace[2].accessory.sets,2);
+    assert.ok(trace[2].accessory.load<trace[1].accessory.load);
+    assert.equal(w.finishedWorkouts.length,3);
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));
+    console.log('LIGHT_AND_ACCESSORY_TAPER_JOURNEY',JSON.stringify(trace));
+});

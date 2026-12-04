@@ -966,6 +966,14 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     w=applied.workspace;
     const suspensionId=w.plans[0].weeks[2].id;
     assert.equal(validAmplifierHistory(w.plans[0]),true);
+    const protectedSnapshot=w.finishedWorkouts.at(-1),protectedExtension=protectedSnapshot.rows.find(r=>r.kind==='extension');
+    const correction={expectedWorkspaceRevision:w.revision,event:{id:'suspended-history-correction',
+        workoutId:protectedSnapshot.workoutId,type:'correct_finished_actual',expectedRevision:protectedSnapshot.revision,
+        at:asOf,rowId:protectedExtension.id,before:structuredClone(protectedExtension.actual),
+        actual:{...protectedExtension.actual,reps:protectedExtension.actual.reps+1}}};
+    const preserved=structuredClone(w);
+    assert.equal(applyScheduledWorkoutEvent(w,correction).reason,'HISTORY_AMPLIFIER_DECISION_REASSESSMENT_REQUIRED');
+    assert.deepEqual(w,preserved);
     for(const mutate of [
         p=>p.weeks[2].amplifierSuspension.sourceWeekId=p.weeks[2].id,
         p=>p.weeks[2].amplifierSuspension.receiptIds=[],

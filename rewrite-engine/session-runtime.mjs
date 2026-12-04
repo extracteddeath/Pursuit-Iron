@@ -7,7 +7,7 @@ import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
 import {loadHundredths} from './load-inventory.mjs';
-import {validateLivePolicy,reviewLiveAdjustment} from './live-adjustment.mjs';
+import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension} from './technique-runtime.mjs';
 
 // Pure runtime state machine. The UI supplies time and event IDs; no wall
@@ -257,6 +257,18 @@ export function reduceWorkout(state,event){
             if(!next.timer||next.timer.sourceRowId===source.id)
                 next.timer=base.target.restSeconds?{sourceRowId:source.id,startedAt:source.completedAt,
                     deadline:source.completedAt+base.target.restSeconds*1000}:null;
+            break;
+        }
+        case 'accept_rest_advice': {
+            if(!row||row.status!=='pending')return refuse('INVALID_REST_ADVICE_TARGET');
+            const reviewed=reviewAdaptiveRest(state,row.identity.slotId,event.at);
+            const advice=reviewed.advice;
+            if(!advice||advice.rowId!==row.id||event.adviceId!==advice.id)
+                return refuse('REST_ADVICE_STALE_OR_UNAVAILABLE');
+            next.timer={...next.timer,deadline:advice.deadline};
+            // The review is recorded as a timer decision, not a change
+            // to prescribed or actual rest, load, RIR or repetitions.
+            row.acceptedRestAdvice=structuredClone(advice);
             break;
         }
         case 'adjust_rest': {

@@ -1711,6 +1711,41 @@ test('straight strength equipment switch recomputes untouched warmup ramp withou
         actual:{load:25,reps:5,rir:null,unit:'lb'}}));assert.equal(warm.status,'training_ready');
     assert.equal(reviewScheduledEquipmentSwitch(warm.workspace,{...request,expectedWorkspaceRevision:warm.workspace.revision,
         expectedRevision:warm.workspace.activeWorkout.revision,equipmentInstanceId:'A',calibrationLoad:40}).reason,'UNSTARTED_WARMUP_EQUIPMENT_REVIEW_REQUIRED');
+    const restartRequest={...request,expectedWorkspaceRevision:warm.workspace.revision,
+        expectedRevision:warm.workspace.activeWorkout.revision,equipmentInstanceId:'A',calibrationLoad:40,allowWarmupRestart:true};
+    const restart=reviewScheduledEquipmentSwitch(warm.workspace,restartRequest);
+    assert.equal(restart.status,'equipment_switch_review',JSON.stringify(restart));
+    assert.equal(restart.warmupRestart,true);
+    assert.deepEqual(restart.preservedWarmupRowIds,[active.rows[0].id]);
+    assert.equal(restart.rampReplacement.removedRowIds.length,2);
+    assert.equal(restart.rampReplacement.addedRows.length,3);
+    const restartCommand=event(warm.workspace,'switch_equipment',{review:restart,approved:true});
+    const restarted=applyScheduledWorkoutEvent(warm.workspace,restartCommand);
+    assert.equal(restarted.status,'training_ready',JSON.stringify(restarted));
+    const rr=restarted.workspace.activeWorkout;
+    assert.deepEqual(rr.rows[0],warm.workspace.activeWorkout.rows[0]);
+    assert.deepEqual(rr.timer,warm.workspace.activeWorkout.timer);
+    assert.deepEqual(rr.rows.filter(r=>r.kind==='warmup').map(r=>[r.identity.equipmentInstanceId,r.status,r.issuedTarget.load]),
+        [['B','performed',25],['A','pending',20],['A','pending',27.5],['A','pending',32.5]]);
+    assert.deepEqual(restoreWorkout(rr).state,rr);
+    assert.equal(applyScheduledWorkoutEvent(restarted.workspace,event(restarted.workspace,'undo',{rowId:rr.rows[0].id})).reason,
+        'PRE_SWITCH_ACTUAL_UNDO_REQUIRES_EQUIPMENT_REVIEW');
+    const restartUndo=reviewScheduledEquipmentSwitchUndo(restarted.workspace,{expectedWorkspaceRevision:restarted.workspace.revision,
+        expectedRevision:rr.revision,slotId:'upper:bench',sourceEventId:restartCommand.event.id});
+    assert.equal(restartUndo.status,'equipment_switch_undo_review',JSON.stringify(restartUndo));
+    const reverted=applyScheduledWorkoutEvent(restarted.workspace,event(restarted.workspace,'undo_equipment_switch',{review:restartUndo,approved:true}));
+    assert.equal(reverted.status,'training_ready',JSON.stringify(reverted));assert.deepEqual(reverted.workspace.activeWorkout.rows,warm.workspace.activeWorkout.rows);
+    let switchedFinal=restarted.workspace;
+    for(const row of switchedFinal.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const r=applyScheduledWorkoutEvent(switchedFinal,event(switchedFinal,'complete',{rowId:row.id,
+            actual:{load:row.issuedTarget.load,reps:row.kind==='warmup'?row.issuedTarget.reps:8,rir:row.kind==='warmup'?null:2,unit:'lb'}}));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));switchedFinal=r.workspace;
+    }
+    const switchedFinish=applyScheduledWorkoutEvent(switchedFinal,event(switchedFinal,'finish'));
+    assert.equal(switchedFinish.status,'training_ready',JSON.stringify(switchedFinish));
+    assert.deepEqual(switchedFinish.workspace.warmupReceipts.map(r=>r.identity.equipmentInstanceId),['B','A','A','A']);
+    assert.equal(switchedFinish.workspace.coachingReceipts.length,1);assert.equal(switchedFinish.workspace.coachingReceipts[0].identity.equipmentInstanceId,'A');
+    assert.equal(reviewFinishedReceiptRepair(switchedFinish.workspace,rr.workoutId).status,'receipt_repair_not_needed');
     let final=warm.workspace;
     for(const row of final.activeWorkout.rows.filter(r=>r.status==='pending')){
         const r=applyScheduledWorkoutEvent(final,event(final,'complete',{rowId:row.id,

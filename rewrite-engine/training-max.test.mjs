@@ -107,9 +107,19 @@ test('interrupted percentage exposure preserves fixed subsequent weeks but canno
     assert.equal(w.finishedWorkouts.length,4);
     assert.ok(w.coachingReceipts.every(r=>r.sets.every(s=>s.status==='performed')));
     assert.equal(w.plans[0].trainingMaxBases[0].load,250);
-    assert.equal(reviewTrainingMax({workspace:w,plan:w.plans[0],request:advance}).reason,
-        'CLOCK_INTERRUPTED_PROTOCOL_REASSESSMENT_REQUIRED');
-    const result=await reviewPlanOperation(w,op(w,advance));
-    assert.equal(result.status,'operation_unresolved');
+    const reviewed=reviewTrainingMax({workspace:w,plan:w.plans[0],request:advance});
+    assert.equal(reviewed.status,'training_max_review',JSON.stringify(reviewed));
+    assert.equal(reviewed.evidence.reason,'TRAINING_MAX_HOLD_CLOCK_INTERRUPTION');
+    assert.equal(reviewed.basis.load,250);
+    assert.equal(reviewed.evidence.supportedTrainingMax,null);
+    assert.deepEqual(reviewed.evidence.clockInterruptedWorkoutIds,['tm-1']);
+    assert.equal(reviewed.evidence.samples[1].numerator,null);
+    const next=await bind(w,advance);
+    assert.equal(next.plans[0].trainingMaxBases.length,2);
+    assert.equal(next.plans[0].trainingMaxBases[1].load,250);
+    assert.deepEqual(next.coachingReceipts,w.coachingReceipts);
+    const issued=startScheduledWorkout(next,start(next,4));
+    assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    assert.deepEqual(issued.workspace.activeWorkout.rows.map(r=>r.target.load),[160,185,210]);
     assert.equal(w.plans[0].trainingMaxBases.length,1);
 });

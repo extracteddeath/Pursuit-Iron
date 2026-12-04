@@ -28,9 +28,12 @@ export function extensionRows(state,base){
     if(!config)return {reason:'NOT_PLANNED',rows:[]};
     const work=state.rows.filter(r=>r.kind==='working'&&r.identity.slotId===base.identity.slotId);
     if(base.kind!=='working'||base.position!==work.length)return {reason:'NOT_FINAL_SET',rows:[]};
-    if(work.some(r=>r.status!=='performed')||base.actual?.pain===true||
-        base.actual?.interrupted===true||base.actual?.nonComparable===true||
-        base.actual?.techniqueBreakdown===true)
+    // A successful last set cannot erase an earlier adverse working set.
+    // Extensions are optional, so keep the ordinary rest and skip the
+    // entire protocol when any base exposure is unsuitable.
+    if(work.some(r=>r.status!=='performed'||r.actual?.pain===true||
+        r.actual?.interrupted===true||r.actual?.nonComparable===true||
+        r.actual?.techniqueBreakdown===true))
         return {reason:'BASE_EXPOSURE_NOT_ELIGIBLE',rows:[]};
     const checked=reviewTechniqueLoads({technique:config.protocol,inventory:config.inventory,
         slotId:base.identity.slotId,workingSets:work.length,

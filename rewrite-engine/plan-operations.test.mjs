@@ -231,3 +231,25 @@ test('automatic amplifier removal is visible in a reviewed plan diff',async()=>{
         source:'automatic',reason:'NOT_SELECTED_IN_PROPOSED_PROGRAM'}]);
     assert.equal(next.mayAutoApply,false);
 });
+
+test('equal aggregate back work cannot mask direct lat contraction during optimize or refresh',async()=>{
+    const w=workspace(),make=(part)=>{
+        const c=construction(),p=c.input.phases[0];
+        const ex=EXERCISES.find(e=>e.legacyPart===part&&e.muscles?.back?.credit===1&&
+            e.equipment?.every(x=>x==='cable')&&e.flags?.barbell===false&&!e.flags?.bodyweight&&
+            (part==='lats'?e.movementFamily==='vertical_pull':e.movementFamily==='horizontal_pull'));
+        assert.ok(ex,part);
+        c.input.athleteDoseBounds=[{id:'direct.back',min:3000,preferred:3000,max:3000,weight:3}];
+        p.visits[0]={...p.visits[0],id:'upper:back',exerciseId:ex.id,role:'hypertrophy_compound'};
+        return c;
+    };
+    const made=await reviewPlanOperation(w,request(w,'create_program',{construction:make('lats')}));
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    const saved=(await accept(w,made)).workspace;
+    for(const operation of ['optimize','refresh']){
+        const review=await reviewPlanOperation(saved,edit(saved,{operation,construction:make('upper_back')}));
+        assert.equal(review.reason,'DOSE_REDUCTION_REQUIRES_REVIEW',JSON.stringify(review));
+        assert.equal(review.detail.muscle,'lats');
+        assert.equal(review.detail.before,3);assert.equal(review.detail.after,0);
+    }
+});

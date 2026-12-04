@@ -19,7 +19,14 @@ test('mixed equipment actual records are isolated and incomplete exposures canno
     assert.ok(Object.values(review.plateaus).every(r=>r.status==='insufficient_comparable_history'));
     assert.equal(reviewPerformanceReceipts([a]).reason,'INCOMPLETE_EQUIPMENT_PARTITION');
     assert.equal(reviewPerformanceReceipts([a,receipt('B',[1,2,3])]).reason,'DUPLICATE_WORKOUT_SLOT');
-    const p=reviewProgression({identity:a.identity,prescription:c,progressionContext:c,asOf:101,
-        history:[a],loadingMode:'external_load',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}});
-    assert.equal(p.reason,'MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW');
+    const q={identity:a.identity,prescription:c,progressionContext:c,asOf:101,
+        history:[a],loadingMode:'external_load',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}};
+    assert.equal(reviewProgression(q).reason,'MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW');
+    const hold=reviewProgression({...q,history:[a,b]});
+    assert.equal(hold.reason,'HOLD_AFTER_MIXED_EQUIPMENT_EXPOSURE');assert.ok(hold.targets.every(t=>t.load===40&&t.reps===8));
+    assert.deepEqual(hold.evidence.mixedEquipmentHold.calibrationPositions,[2,3]);
+    const other=reviewProgression({...q,identity:b.identity,history:[a,b]});
+    assert.equal(other.reason,'HOLD_AFTER_MIXED_EQUIPMENT_EXPOSURE');assert.ok(other.targets.every(t=>t.load===25));
+    const adverse=structuredClone(a);adverse.sets[0].pain=true;
+    assert.equal(reviewProgression({...q,history:[adverse,b]}).reason,'MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW');
 });

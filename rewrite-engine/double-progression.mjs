@@ -1,3 +1,4 @@
+import {validEquipmentReceiptPartition,outsideEquipmentPosition} from './mixed-equipment-receipts.mjs';
 import {validRepFlex,bridgeLoad,acceptedBelowRange,rebuildBridge} from './rep-flex.mjs';
 import {reviewPhaseLoadContinuity} from './phase-load-continuity.mjs';
 import {availableIncrease,availableDecrease,nonComparable} from './load-transition.mjs';
@@ -79,7 +80,30 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         return refused('AMBIGUOUS_LATEST_RECEIPT');
     if(matching[0]?.temporaryLoad!==undefined)return refused('TEMPORARY_RETURN_REVIEW_REQUIRED',matching[0].receiptId);
     if(matching[0]?.percentageProtocol!==undefined)return refused('PERCENTAGE_TRANSITION_REVIEW_REQUIRED',matching[0].receiptId);
-    if(matching[0]?.mixedEquipment===true)return refused('MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW',matching[0].receiptId);
+    if(matching[0]?.mixedEquipment===true){
+        const h=matching[0],partition=request.history.filter(r=>r.workoutId===h.workoutId&&r.identity?.slotId===h.identity.slotId);
+        if(!validEquipmentReceiptPartition(partition)||h.verified!==true||h.completed!==true||
+            !['double','dynamic'].includes(p.method)||bodyweight||h.progressionContext?.phase==='recovery'||
+            h.progressionContext?.phase==='peak'||h.progressionContext?.straightCurve||
+            JSON.stringify(h.progressionContext)!==JSON.stringify(request.progressionContext)||
+            h.plannedWorkingSets!==p.sets||h.clockInterruptedExposure||h.temporaryLoad||h.temporarySession||
+            h.shortened||h.timeLimitedSession||h.interruptionReturn||h.manualEffort||h.strengthScheme||h.percentageProtocol||h.legacyPercentage)
+            return refused('MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW',h.receiptId);
+        const observed=h.sets.filter(s=>!outsideEquipmentPosition(s));
+        if(!observed.length||observed.some(s=>s.status!=='performed'||nonComparable(s)||s.recordIneligible||
+            !int(s.reps,minReps,100)||!int(s.rir,p.rir,10)||!inventory.loads.includes(loadHundredths(s.load))||s.load<=0))
+            return refused('MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW',h.receiptId);
+        const loads=observed.map(s=>loadHundredths(s.load)),weakest=Math.min(...loads);
+        if(p.method==='double'&&new Set(loads).size!==1)return refused('MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW',h.receiptId);
+        // Conservative new prescription, not fabricated performance.
+        // Hold known actual loads; absent dynamic positions use the lowest
+        // verified load on this same physical machine. No earned increment.
+        const byPosition=new Map(observed.map(s=>[s.position,loadHundredths(s.load)]));
+        return {...review('HOLD_AFTER_MIXED_EQUIPMENT_EXPOSURE',rows(Array.from({length:p.sets},(_,i)=>
+            byPosition.get(i+1)??weakest),Array(p.sets).fill(minReps)),h.receiptId),
+            evidence:{mixedEquipmentHold:{observedPositions:observed.map(s=>s.position),
+                calibrationPositions:h.sets.filter(outsideEquipmentPosition).map(s=>s.position),mayAutoIncrease:false}}};
+    }
     const continuity=reviewPhaseLoadContinuity(request,matching,inventory);
     if(continuity)return continuity;
     const h=matching[0];

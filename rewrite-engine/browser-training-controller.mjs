@@ -1,0 +1,97 @@
+import {projectStrengthProfile} from './strength-profile.mjs';
+import {reviewPlanComparison} from './plan-comparison.mjs';
+import {reviewPlateLoading} from './load-inventory.mjs';
+import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
+import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
+import {reviewPlanOperation} from './plan-operations.mjs';
+import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
+import {calendarToday} from './training-calendar.mjs';
+import {reviewContinuousRenewal} from './continuous-renewal.mjs';
+import {trainingModeView} from './training-mode-view.mjs';
+import {restoreWorkout} from './session-runtime.mjs';
+import {startScheduledWorkout,commitScheduledTraining,reviewScheduledPerformance,
+    reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
+    reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
+
+const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
+const clone=v=>structuredClone(v);
+
+// The web UI's rewrite-side boundary. No numerical prescriptions are
+// synthesized here. All review and mutation commands delegate to the
+// existing owners; no incumbent fallback, automatic approval or rebase.
+// Durable snapshots, not React state, own the current revisions.
+export function createBrowserTrainingController(store){
+    if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function')
+        throw new Error('REWRITE_WORKSPACE_STORE_REQUIRED');
+    async function readView(request){
+        const {planId,today}=clone(request??{});
+        const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
+        if(!plan)return refused('SELECTED_PLAN_REQUIRED');
+        const calendar=calendarToday(plan,today);
+        if(calendar.status!=='calendar_ready')return refused(calendar.reason,calendar);
+        const week=plan.weeks.find(v=>v.id===calendar.next?.weekId);
+        const session=week?.sessions.find(s=>s.dayId===calendar.next?.dayId);
+        if(calendar.next&&(!week||!session))return refused('NEXT_SESSION_PROJECTION_UNRESOLVED');
+        let active=null;
+        if(w.activeWorkout){
+            const replay=restoreWorkout(w.activeWorkout);
+            if(replay.status!=='session_ready')return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+            active=replay.state;
+        }
+        return {status:'training_view_ready',workspaceRevision:w.revision,
+            planRevision:plan.revision,plan:clone(plan),calendar,
+            mode:trainingModeView(plan),
+            nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,
+                phase:week.phase,session:clone(session)}:null,
+            activeWorkout:active?clone(active):null,
+            canStart:!active&&calendar.issueEligible,
+            canResume:!!active};
+    }
+    // Review does not alter the store, and the returned proposal is not a
+    // grant of consent. Exact revision-bound acceptance stays in CAS.
+    return Object.freeze({
+        readView,
+        async compareBlocks(request){request=clone(request);return reviewPlanComparison({...request,workspace:await store.read()});},
+        async readLibrary(){
+            const w=await store.read();
+            return {workspaceRevision:w.revision,plans:clone(w.plans),
+                activeWorkoutId:w.activeWorkout?.workoutId??null};
+        },
+        async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
+        async reviewRenewal(request){request=clone(request);return reviewContinuousRenewal(await store.read(),request);},
+        async acceptPlan(review,approval,operationId){
+            return commitPlanReview(store,clone(review),clone(approval),operationId);
+        },
+        async undoPlan(request){return undoPlanCommit(store,clone(request));},
+        async reviewStart(request){
+            request=clone(request);
+            const w=await store.read(),r=startScheduledWorkout(w,request);
+            // Clocked issuance is committed only by the clock-aware
+            // transaction owner. Don't expose an unclocked approximation.
+            if(request?.clockSample!==undefined)return refused('CLOCKED_START_REVIEW_REQUIRES_CLOCK_AUTHORITY');
+            if(r.status!=='training_ready')return r;
+            return {status:'workout_start_review',workspaceRevision:w.revision,
+                request,issuance:clone(r.workspace.activeWorkout.issuance),
+                rows:clone(r.workspace.activeWorkout.rows),mayAutoApply:false};
+        },
+        async start(request){return commitScheduledTraining(store,clone(request),'start');},
+        async event(request){return commitScheduledTraining(store,clone(request),'event');},
+        async feedback(request){return commitScheduledTraining(store,clone(request),'exercise_feedback');},
+        async acknowledgeRestAlert(request){return commitScheduledTraining(store,clone(request),'rest_alert_ack');},
+        async reviewClock(sample){sample=clone(sample);return reviewScheduledWorkoutClock(await store.read(),sample);},
+        async reviewRestAlert(sample,previous){sample=clone(sample);previous=clone(previous);
+            return reviewScheduledRestAlert(await store.read(),sample,previous);},
+        async reviewClockRecovery(sample,choice){sample=clone(sample);choice=clone(choice);
+            return reviewScheduledClockRecovery(await store.read(),sample,choice);},
+        reviewPlates(inventory,target){return reviewPlateLoading(clone(inventory),target);},
+        async exportBackup(password){return createEncryptedWorkspaceBackup(await store.read(),password);},
+        async reviewRestore(backup,password){return reviewWorkspaceRestore(await store.read(),backup,password);},
+        async restoreBackup(request){return restoreWorkspaceBackup(store,clone(request));},
+        async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
+        async saveNote(request){return commitTrainingNote(store,clone(request));},
+        async strengthProfile(options){options=clone(options);return projectStrengthProfile(reviewScheduledPerformance(await store.read()),options);},
+        async reviewPerformance(){return reviewScheduledPerformance(await store.read());},
+        async reviewReceiptRepair(workoutId){return reviewFinishedReceiptRepair(await store.read(),workoutId);},
+        async repairReceipts(request){return commitScheduledTraining(store,clone(request),'history_receipt_repair');}
+    });
+}

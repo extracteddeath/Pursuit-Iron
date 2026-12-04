@@ -1,0 +1,380 @@
+import {compilePercentagePrescription} from './percentage-prescription.mjs';
+import {allocateAutomaticExposures} from './automatic-exposures.mjs';
+import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {planCycle} from './phase-policy.mjs';
+import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
+import {selectProgressionMethod} from './progression-selection.mjs';
+
+// First automatic request producer. These explicit versioned reference
+// bands are provisional coaching defaults, not measured individual MEV/MAV/MRV.
+// Retained/issued/manual fields require separate ownership review before
+// persistence. No calls to old generation, ranking or repair code.
+const CORE=['chest','back','side_delts','rear_delts','front_delts','biceps',
+    'triceps','quads','hamstrings','glutes','calves','core'];
+const OPTIONAL=['traps','forearms','adductors','abductors','neck','lower_back'];
+const MUSCLES=new Set([...CORE,...OPTIONAL]);
+const INTENT={
+    upper:['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','traps','forearms','neck'],
+    lower:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back'],
+    push:['chest','side_delts','front_delts','triceps'],
+    pull:['back','rear_delts','biceps','traps','forearms'],
+    legs:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back'],
+    full:[...MUSCLES]
+};
+const prior={novice:[4,6,10],intermediate:[6,9,14],advanced:[6,10,16]};
+const priorities={maintenance:[650,1],normal:[1000,2],high:[1180,3],
+    specialization:[1340,4],primary:[1450,5]};
+const order=(a,b)=>a<b?-1:a>b?1:0;
+const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
+const id=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(s);
+const fail=(reason,detail=null)=>({status:'intent_unresolved',reason,detail,proposal:null});
+const curve=(entryPermille,exitPermille=entryPermille)=>({entryPermille,exitPermille});
+const phaseCurves={
+    foundation:curve(650,800),hypertrophy_accumulation:curve(850,1000),
+    mixed_accumulation:curve(850,950),strength_accumulation:curve(750,850),
+    intensification:curve(700,650),peak:curve(600,450),
+    maintenance:curve(650),recovery:curve(450)
+};
+function band(id,min,preferred,max,weight){
+    return {id,min,preferred,max,weight};
+}
+export function referenceAthleteBounds(athlete){
+    if(!athlete||!Object.hasOwn(prior,athlete.experience)||
+        !['minimalist','balanced','high_volume'].includes(athlete.volumeApproach)||
+        !athlete.musclePriorities||typeof athlete.musclePriorities!=='object'||
+        Array.isArray(athlete.musclePriorities)||
+        Object.entries(athlete.musclePriorities).some(([m,p])=>!MUSCLES.has(m)||!Object.hasOwn(priorities,p)))
+        return fail('INVALID_ATHLETE_INTENT');
+    const volume={minimalist:750,balanced:1000,high_volume:1200}[athlete.volumeApproach];
+    const [lo,mid,hi]=prior[athlete.experience];
+    const bounds=[];
+    for(const muscle of MUSCLES){
+        const p=athlete.musclePriorities[muscle]??(CORE.includes(muscle)?'normal':'maintenance');
+        const [mult,weight]=priorities[p];
+        const optional=OPTIONAL.includes(muscle)&&p==='maintenance';
+        const min=optional?0:Math.round(lo*mult*volume/1000);
+        const preferred=optional?0:Math.round(mid*mult*volume/1000);
+        const max=Math.round(hi*mult*volume/1000);
+        bounds.push(band('fractional.'+muscle,min,preferred,max,weight));
+        // Direct work has its own floor; indirect pressing/pulling cannot
+        // satisfy it. Front delts may be supported by pressing unless focused.
+        const directRequired=muscle!=='front_delts'||weight>=3;
+        const directMin=optional||!directRequired?0:Math.round(min*(weight>=3?.75:.45));
+        const directPreferred=optional||!directRequired?0:Math.round(preferred*(weight>=3?.8:.65));
+        bounds.push(band('direct.'+muscle,directMin,directPreferred,max,weight));
+        if(muscle==='back'){
+            for(const region of ['lats','upper_back']){
+                bounds.push(band('region.'+region,Math.round(min*.4),
+                    Math.round(preferred*.55),max,weight));
+                // Provisional direct regional floors: do not substitute partial rows/pulls.
+                // Advanced high-volume normal/focused lats use a distinct reference band;
+                // ordinary phase curves still scale this dose for strength/peak/recovery.
+                const higherLatDose=region==='lats'&&athlete.experience==='advanced'&&
+                    athlete.volumeApproach==='high_volume'&&p!=='maintenance';
+                const directRegionMin=Math.min(max,higherLatDose?Math.round(12000*mult/1000):Math.round(min*.3));
+                const directRegionPreferred=Math.min(max,Math.max(directRegionMin,
+                    higherLatDose?Math.round(14000*mult/1000):Math.round(preferred*.45)));
+                bounds.push(band('direct.'+region,directRegionMin,directRegionPreferred,max,weight));
+            }
+        }
+    }
+    // Optional reviewed athlete-specific bounds in integer milli-sets.
+    // These are explicit policy inputs, not inferred physiological limits.
+    // Preserve default priority weights; an override cannot silently change
+    // the relative priority of a muscle or the hard equipment/time limits.
+    const overrides=athlete.reviewedDoseBounds??[];
+    if(!Array.isArray(overrides)||overrides.length>bounds.length||
+        new Set(overrides.map(t=>t?.id)).size!==overrides.length||
+        overrides.some(t=>!t||!bounds.some(b=>b.id===t.id)||
+            !int(t.max,0,600000)||!int(t.min,0,t.max)||!int(t.preferred,t.min,t.max)))
+        return fail('INVALID_REVIEWED_ATHLETE_DOSE_BOUNDS');
+    const reviewed=new Map(overrides.map(t=>[t.id,t]));
+    const merged=bounds.map(b=>{
+        const t=reviewed.get(b.id);
+        return t?{...b,min:t.min,preferred:t.preferred,max:t.max}:b;
+    });
+    // Direct dose is a subset of fractional dose. Reject incompatible
+    // hard bounds instead of lowering an explicitly reviewed minimum.
+    for(const muscle of MUSCLES){
+        const direct=merged.find(t=>t.id==='direct.'+muscle);
+        const fractional=merged.find(t=>t.id==='fractional.'+muscle);
+        if(direct.min>fractional.max)return fail('REVIEWED_DIRECT_FRACTIONAL_CONFLICT',muscle);
+    }
+    for(const region of ['lats','upper_back']){
+        const direct=merged.find(t=>t.id==='direct.'+region);
+        const fractional=merged.find(t=>t.id==='region.'+region);
+        const back=merged.find(t=>t.id==='fractional.back');
+        const directBack=merged.find(t=>t.id==='direct.back');
+        if(direct.min>Math.min(fractional.max,back.max,directBack.max))
+            return fail('REVIEWED_DIRECT_REGION_CONFLICT',region);
+    }
+    return {status:'bounds_ready',bounds:merged,source:'reference-athlete-v2-direct-region',
+        assumptions:{experience:athlete.experience,volumeApproach:athlete.volumeApproach,
+            empiricalIndividualLimits:false,
+            ...(overrides.length?{reviewedDoseBounds:structuredClone(overrides)}:{})}};
+}
+
+function splitMatches(split,intents){
+    const seq=intents.join(',');
+    switch(split){
+        case 'ulppl':return seq==='upper,lower,push,pull,legs';
+        case 'pplul':return seq==='push,pull,legs,upper,lower';
+        case 'full_body':return intents.every(i=>i==='full');
+        case 'upper_lower':return intents.every((i,n)=>i===(n%2?'lower':'upper'));
+        case 'ppl':return intents.every((i,n)=>i===['push','pull','legs'][n%3]);
+        default:return false;
+    }
+}
+function matching(ex,intent,lowerTriceps){
+    const direct=Object.entries(ex.muscles??{}).filter(([,v])=>v?.credit===1).map(([m])=>m);
+    const allowed=INTENT[intent];
+    return direct.some(m=>allowed.includes(m))||
+        (lowerTriceps&&['lower','legs'].includes(intent)&&!ex.flags?.compound&&direct.includes('triceps'));
+}
+function quality(ex){
+    const n=v=>Number.isFinite(v)?v:0;
+    return Math.max(0,Math.min(10000,Math.round(100+10*n(ex.suitability?.hypertrophy)+
+        4*n(ex.stability)+2*n(ex.loadability)-3*n(ex.fatigue?.systemic)-2*n(ex.setupCost))));
+}
+// Keep only a bounded number of distinct choices per movement family and
+// day. Exact named anchors bypass this pruning but still pass eligibility.
+// The construction kernel independently prohibits duplicate family visits.
+export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
+    const catalog=input.catalog,days=input.days;
+    if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
+        !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
+        typeof input.allowBodyweight!=='boolean'||typeof input.allowTricepsOnLower!=='boolean'||
+        days.some(d=>!d||!id(d.id)||!Object.hasOwn(INTENT,d.intent))||
+        catalog.some(e=>!e||!id(e.id)||!e.muscles))
+        return fail('INVALID_AUTOMATIC_VISIT_INPUT');
+    const byId=new Map(catalog.map(e=>[e.id,e]));
+    const byDay=new Map(days.map(d=>[d.id,d]));
+    if(byId.size!==catalog.length||byDay.size!==days.length)return fail('DUPLICATE_IDENTITY');
+    const excluded=new Set(input.excludedExerciseIds);
+    // A once-weekly PPL split has only one leg and one push day.
+    // Core and lateral-delt isolation can also follow pulling work; shoulder flexion
+    // isolation is not another vertical press. Preserve the same
+    // muscle bounds, visit caps, exercise exclusions and set ceilings.
+    const compactPpl=input.split==='ppl'&&days.length===3;
+    const family=ex=>compactPpl&&ex.movementFamily==='vertical_press'&&
+        !ex.flags.compound&&['front-raise','cable-front-raise'].includes(ex.id)?
+        'shoulder_flexion_isolation':ex.movementFamily;
+    const exact=new Map(),anchorGroups=new Set();
+    const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
+        input.allowBodyweight,excluded)&&(matching(ex,day.intent,input.allowTricepsOnLower)||
+            (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
+                (ex.muscles.core?.credit===1||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
+            (compactPpl&&compactRearDeltFallback&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.rear_delts?.credit===1));
+    const overrides=input.progressionOverrides??{};
+    if(!overrides||typeof overrides!=='object'||Array.isArray(overrides)||
+        Object.entries(overrides).some(([slot,method])=>!id(slot)||
+            !['auto','double','dynamic','linear','ladder','e1rm','wave'].includes(method)))
+        return fail('INVALID_PROGRESSION_OVERRIDES');
+    const requested=input.progressionMethod??'auto';
+    if(!['auto','double','dynamic','linear','ladder','e1rm','wave'].includes(requested))
+        return fail('INVALID_PROGRESSION_METHOD');
+    // Advanced context is explicitly supplied for the exact slot and phase;
+    // a future forecast never manufactures performance evidence or a wave.
+    const contexts=phase.progressionContexts??{};
+    if(!contexts||typeof contexts!=='object'||Array.isArray(contexts))
+        return fail('INVALID_PROGRESSION_CONTEXTS');
+    const choices=phase.reviewedRestChoices??[];
+    if(!Array.isArray(choices)||choices.some(c=>!c||!byDay.has(c.dayId)||!byId.has(c.exerciseId)||
+        !['hypertrophy_compound','hypertrophy_isolation'].includes(c.role)||!int(c.restSeconds,91,300)||
+        !int(c.activeSeconds,1,600)||!int(c.setupSeconds,0,7200)||!int(c.repUpper,1,100))||
+        new Set(choices.map(c=>JSON.stringify([c.dayId,c.exerciseId]))).size!==choices.length)
+        return fail('INVALID_PHASE_REVIEWED_REST_CHOICES');
+    const restChoices=new Map(choices.map(c=>[JSON.stringify([c.dayId,c.exerciseId]),c]));
+    const suspended=phase.suspendedAmplifiers??[];
+    if(!Array.isArray(suspended)||suspended.length>600||suspended.some(c=>
+        !c||!id(c.dayId)||!id(c.exerciseId))||
+        new Set(suspended.map(c=>JSON.stringify([c.dayId,c.exerciseId]))).size!==suspended.length)
+        return fail('INVALID_PHASE_SUSPENDED_AMPLIFIERS');
+    const suspendedKeys=new Set(suspended.map(c=>JSON.stringify([c.dayId,c.exerciseId])));
+
+    let selectionFailure=null;
+    function visit(ex,day,sets,maximumSets,anchorRole,exposure){
+        const role=anchorRole??(ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation');
+        const base=visitPrescription(ex,role,phase.phase);
+        const restChoice=restChoices.get(JSON.stringify([day.id,ex.id]));
+        const prescription=restChoice&&base&&restChoice.role===role?reviewedAccessoryRest(base,restChoice.restSeconds):base;
+        if(!prescription||restChoice&&(restChoice.role!==role||!prescription.restAdjustment))return null;
+        const activeSeconds=restChoice?Math.max(ex.flags.unilateral?70:35,Math.ceil(restChoice.activeSeconds*Math.max(1,prescription.reps[1]/restChoice.repUpper))):ex.flags.unilateral?70:35;
+        if(activeSeconds>600)return null;
+        const anchor=anchorRole!==undefined;
+        const slotId=day.id+':'+ex.id;
+        const context=Object.hasOwn(contexts,slotId)?contexts[slotId]:{};
+        const manualMethod=Object.hasOwn(overrides,slotId)?overrides[slotId]:undefined;
+        const loadingMode=ex.flags.bodyweight?'bodyweight':'external_load';
+        const quickLoadChanges=!ex.flags.barbell&&!ex.flags.bodyweight&&
+            [...ex.equipment,...(ex.equipmentAlternatives??[]).flat()].some(e=>
+                ['dumbbell','machine','cable','smith','leg_press'].includes(e));
+        let selection=selectProgressionMethod({exercise:ex,role,phase:phase.phase,
+            experience:input.athlete.experience,loadingMode,quickLoadChanges,
+            requestedMethod:requested,manualMethod,reps:prescription.reps,blockWeeks:phase.weeks,
+            effortEvidenceReady:context?.effortEvidenceReady===true,
+            approvedWaveReady:context?.approvedWaveReady===true});
+        if(selection.status!=='method_selected'){
+            if(anchor||manualMethod!==undefined)selectionFailure={slotId,selection};
+            return null;
+        }
+        if(exposure!==undefined){
+            if(input.athlete.experience==='novice'||loadingMode!=='external_load'||selection.source!=='auto'||
+                !['double','linear','dynamic'].includes(selection.method)){
+                selectionFailure={slotId,reason:'EXPOSURE_CONFLICTS_WITH_PROGRESSION_OR_EXPERIENCE'};
+                return null;
+            }
+            // Intentional straight-set loading on moderate/light exposures
+            // (including an incline variant) rather than independent dynamic
+            // set loading. Never override an explicitly selected method.
+            if(selection.method==='dynamic')selection={...selection,method:'double',reason:'EXPLICIT_WEEKLY_EXPOSURE'};
+        }
+        const automaticExposurePending=input.strengthExposureMode==='auto'&&exposure===undefined&&
+            ['strength_accumulation','intensification','peak'].includes(phase.phase)&&phase.weeks>=2;
+        return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
+            effortContext:{experience:input.athlete.experience,volumeApproach:input.athlete.volumeApproach},
+            requiredSets:sets,minimumVisitSets:anchor?sets:2,maximumSets,role,
+            balanceProtected:manualMethod!==undefined||Object.hasOwn(contexts,slotId),
+            ...(anchor&&!automaticExposurePending&&selection.source==='auto'&&['double','linear','dynamic'].includes(selection.method)&&input.strengthStyle==='top_backoff'&&(exposure===undefined||exposure==='heavy')?{strengthStyle:'top_backoff',strengthExperience:input.athlete.experience}:{}),
+             ...(role==='primary_strength'&&!automaticExposurePending&&input.strengthStyle==='straight_curve'&&
+                input.athlete.experience!=='novice'&&selection.source==='auto'&&loadingMode==='external_load'&&
+                ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
+            ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
+                strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
+            exclusiveGroup:family(ex),preference:quality(ex),
+            setupSeconds:Math.max(anchor?405:ex.flags.compound?165:45,restChoice?.setupSeconds??0),
+            activeSeconds,
+            ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
+            ...(suspendedKeys.has(JSON.stringify([day.id,ex.id]))?{amplifierSuspended:true}:{}),
+            restSeconds:prescription.restSeconds};
+    }
+    for(const a of phase.anchors){
+        const ex=byId.get(a?.exerciseId),day=byDay.get(a?.dayId);
+        if(!ex||!day||!int(a.sets,1,a.percentage===undefined?8:20)||!usable(ex,day)||!id(ex.movementFamily))
+            return fail('REQUIRED_LIFT_UNAVAILABLE',a);
+        const role=a.role??'primary_strength';
+        if(!['primary_strength','secondary_strength'].includes(role))return fail('INVALID_ANCHOR_ROLE',a);
+        if(a.exposure!==undefined&&(!['heavy','moderate','light'].includes(a.exposure)||
+            !['strength_accumulation','intensification','peak'].includes(phase.phase)||phase.weeks<2||
+            (role==='secondary_strength'&&a.exposure==='heavy')))
+            return fail('INVALID_STRENGTH_EXPOSURE',a);
+        const row=visit(ex,day,a.sets,a.sets,role,a.exposure),group=JSON.stringify([day.id,family(ex)]);
+        if(!row)return selectionFailure?fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure):fail('ANCHOR_PRESCRIPTION_UNAVAILABLE',a);
+        if(a.percentage!==undefined){
+            const spec=a.percentage;
+            if(!spec||typeof spec!=='object'||Object.keys(spec).some(k=>!['scheme','tier','dayType','stage'].includes(k))||
+                !ex.flags.barbell||row.loadingMode!=='external_load'||row.progressionSelection.source!=='auto'||a.exposure!==undefined||
+                (spec.tier==='t2'?role!=='secondary_strength':role!=='primary_strength'))
+                return fail('PERCENTAGE_ANCHOR_CONFLICT',a);
+            const protocols=Array.from({length:phase.weeks},(_,i)=>compilePercentagePrescription({...spec,
+                blockId:phase.id,week:i+1,weeks:phase.weeks,phase:phase.phase}));
+            if(protocols.some(p=>!p||p.rows.length!==a.sets||p.rows.some(t=>t.reps<ex.practicalReps[0]||t.reps>ex.practicalReps[1])))
+                return fail('PERCENTAGE_ANCHOR_DOSE_OR_REP_CONFLICT',a);
+            row.percentage={scheme:spec.scheme,tier:spec.tier??'t1',...(spec.dayType!==undefined?{dayType:spec.dayType}:{}),...(spec.stage!==undefined?{stage:spec.stage}:{})};
+            delete row.strengthStyle;delete row.strengthExperience;
+        }
+        if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);
+        exact.set(row.id,row);anchorGroups.add(group);
+    }
+    const optional=[];
+    for(const day of days){
+        const groups=new Map();
+        for(const ex of catalog){
+            if(!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
+                !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex)])))continue;
+            const row=visit(ex,day,0,phase.maximumAccessorySets??4);
+            if(!row)continue;
+            const group=family(ex),rows=groups.get(group)??[];
+            rows.push(row);groups.set(group,rows);
+        }
+        for(const rows of groups.values()){
+            rows.sort((a,b)=>b.preference-a.preference||order(a.id,b.id));
+            // Keep reviewed candidates available even if catalog ranking would prune them.
+            const retained=rows.filter(r=>r.reviewedRestSeconds!==undefined);
+            optional.push(...retained,...rows.filter(r=>r.reviewedRestSeconds===undefined).slice(0,Math.max(0,3-retained.length)));
+        }
+    }
+    if(selectionFailure)return fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure);
+    const visits=[...exact.values(),...optional].sort((a,b)=>order(a.id,b.id));
+    if(visits.length>600)return fail('CANDIDATE_CAP_EXCEEDED',visits.length);
+    if(input.strengthExposureMode==='auto'){
+        const allocated=allocateAutomaticExposures({visits,catalog,days,phase,experience:input.athlete.experience,
+            strengthStyle:input.strengthStyle});
+        if(allocated.status!=='exposures_ready')return fail('EXPOSURE_ALLOCATION_UNRESOLVED',allocated);
+        return {status:'visits_ready',visits:allocated.visits,exposureAssignments:allocated.assignments};
+    }
+    return {status:'visits_ready',visits};
+}
+
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false}={}){
+    const athlete=referenceAthleteBounds(input?.athlete);
+    if(athlete.status!=='bounds_ready')return athlete;
+    if(!Array.isArray(input.days)||!int(input.days.length,3,6)||
+        input.days.some(d=>!d||!id(d.id)||!Object.hasOwn(INTENT,d.intent))||
+        !splitMatches(input.split,input.days.map(d=>d.intent))||
+        !Array.isArray(input.phases)||!int(input.phases.length,1,8))
+        return fail('INVALID_OR_UNSUPPORTED_SPLIT');
+    if(input.strengthExposureMode!==undefined&&!['auto','manual'].includes(input.strengthExposureMode))
+        return fail('INVALID_STRENGTH_EXPOSURE_MODE');
+    const continuity=input.reviewedStrengthContinuity;
+    if(continuity!==undefined&&(!continuity||typeof continuity!=='object'||Array.isArray(continuity)||
+        Object.keys(continuity).some(k=>!['focusDirectPermille'].includes(k))||
+        !int(continuity.focusDirectPermille,700,900)))
+        return fail('INVALID_REVIEWED_STRENGTH_CONTINUITY');
+    const phases=[],exposureAssignments=[];
+    for(const p of input.phases){
+        if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
+            (p.maximumAccessorySets!==undefined&&!int(p.maximumAccessorySets,2,8)))
+            return fail('INVALID_PHASE_INTENT',p?.id);
+        const options=automaticVisits(input,p,{compactRearDeltFallback});
+        if(options.status!=='visits_ready')return options;
+        if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
+        const base=phaseCurves[p.phase];
+        const phaseCurve=p.weeks===1?curve(base.entryPermille):base;
+        const recovery=p.phase==='recovery'||p.phase==='peak';
+        const doseContinuity=athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
+            .map(t=>({id:t.id,permille:recovery?500:p.phase==='strength_accumulation'?
+                (continuity?.focusDirectPermille??700):700}));
+        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map(d=>({...d,minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
+            visits:options.visits,doseCurve:phaseCurve,
+            minimumWorkingSets:0,maximumWorkingSets:3600,
+            minimumPreviousSetRatioPermille:recovery?450:650,
+            maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
+            recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
+            preferRosterContinuity:input.preferRosterContinuity!==false,
+            allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,
+            automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{
+                ...p.automaticTechniques,experience:input.athlete.experience,
+                musclePriorities:input.athlete.musclePriorities
+            }:p.automaticTechniques});
+    }
+    return {status:'automatic_intent_compiled',assumptions:{...athlete.assumptions,
+        ...(continuity?{reviewedStrengthContinuity:structuredClone(continuity)}:{})},
+        ...(input.strengthExposureMode==='auto'?{exposureAssignments}:{}),
+        contract:{...input,policyVersion:'explicit-phase-curves-v1',
+            athleteDoseBounds:athlete.bounds,phases}};
+}
+export function planAutomaticCycle(input){
+    const execute=(options)=>{
+        const compiled=compileAutomaticIntent(input,options);
+        if(compiled.status!=='automatic_intent_compiled')return compiled;
+        return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
+            ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
+    };
+    const ordinary=execute();
+    const unmet=ordinary.detail?.result?.evidence?.unmet;
+    // Retry a diagnosed compact-PPL shoulder deficit, including when it
+    // competes for the same pull-day capacity as direct upper-back work.
+    // The named split, every target, equipment restriction and authored
+    // lift remains intact. Allow a small rear-delt isolation visit on
+    // push day when its single pull day cannot meet the declared floor.
+    if(input?.split!=='ppl'||input.days?.length!==3||ordinary.reason!=='WEEK_CONSTRUCTION_REFUSED'||
+        !Array.isArray(unmet)||!unmet.length||
+        unmet.some(t=>!['direct.rear_delts','fractional.rear_delts','direct.upper_back'].includes(t.id))||
+        !unmet.some(t=>['direct.rear_delts','fractional.rear_delts'].includes(t.id)))return ordinary;
+    const alternative=execute({compactRearDeltFallback:true});
+    if(alternative.status!=='cycle_constructed_for_review')return {...ordinary,
+        alternativeAttempt:{reason:alternative.reason,detail:alternative.detail}};
+    return {...alternative,assumptions:{...alternative.assumptions,
+        compactShoulderPlacement:'rear_delt_isolation_on_push_when_pull_floor_unresolved'}};
+}

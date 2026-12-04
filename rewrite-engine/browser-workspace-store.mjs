@@ -1,0 +1,118 @@
+import {fingerprint} from './plan-operations.mjs';
+import {restoreWorkout} from './session-runtime.mjs';
+
+export const REWRITE_WORKSPACE_DB='pursuit-iron-rewrite-workspace-v1';
+const STORE='workspace',KEY='current';
+const fail=code=>{throw Object.assign(new Error(code),{code});};
+const valid=w=>w&&Number.isSafeInteger(w.revision)&&w.revision>=0&&
+    Array.isArray(w.plans)&&w.plans.length<=1000&&
+    w.legacyPercentageShadow!==true&&w.activeWorkout?.issuance?.legacyPercentageShadow!==true;
+const hash=async w=>fingerprint(w);
+
+// Single authoritative snapshot, not a second calculation path. Explicit
+// initialization only. The app's origin ownership lock must already be held.
+// Migration/activation and backup import are separate reviewed operations.
+export async function openBrowserWorkspaceStore({indexedDB,ownership}={}){
+    if(typeof indexedDB?.open!=='function'||typeof ownership?.require!=='function'||
+        typeof ownership?.writable!=='function')fail('WORKSPACE_STORAGE_CONTRACT_REQUIRED');
+    ownership.require();
+    const owned=()=>{if(!ownership.writable())fail('WORKSPACE_OWNERSHIP_REQUIRED');};
+    owned();
+    const db=await new Promise((resolve,reject)=>{
+        const request=indexedDB.open(REWRITE_WORKSPACE_DB,1);
+        request.onupgradeneeded=()=>request.result.createObjectStore(STORE);
+        request.onerror=()=>reject(request.error);
+        request.onblocked=()=>reject(Object.assign(new Error('WORKSPACE_DATABASE_BLOCKED'),{code:'WORKSPACE_DATABASE_BLOCKED'}));
+        request.onsuccess=()=>resolve(request.result);
+    });
+    let closed=false,cached=null;
+    const close=()=>{closed=true;cached=null;db.close();};
+    db.onversionchange=close;
+    const current=()=>{owned();if(closed)fail('WORKSPACE_DATABASE_CLOSED');};
+    function transaction(mode,callback){
+        current();
+        return new Promise((resolve,reject)=>{
+            const tx=mode==='readwrite'?db.transaction(STORE,mode,{durability:'strict'}):db.transaction(STORE,mode);
+            let result,error;
+            tx.oncomplete=()=>resolve(result);
+            tx.onabort=()=>reject(error??tx.error??new Error('WORKSPACE_TRANSACTION_ABORTED'));
+            const finish=v=>{result=v;};
+            const stop=e=>{error=e;tx.abort();};
+            const request=tx.objectStore(STORE).get(KEY);
+            request.onsuccess=()=>{
+                try{current();callback(request.result??null,tx.objectStore(STORE),finish);}
+                catch(e){stop(e);}
+            };
+        });
+    }
+    const readRaw=()=>transaction('readonly',(raw,store,finish)=>finish(raw));
+    async function decode(raw){
+        if(raw===null)return null;
+        if(typeof raw!=='string')fail('WORKSPACE_ENVELOPE_INVALID');
+        if(cached?.raw===raw)return cached;
+        let envelope;
+        try{envelope=JSON.parse(raw);}catch{fail('WORKSPACE_ENVELOPE_INVALID');}
+        const w=envelope?.workspace;
+        if(envelope?.schemaVersion!==1||!valid(w)||await hash(w)!==envelope.fingerprint)
+            fail('WORKSPACE_INTEGRITY_CONFLICT');
+        if(w.activeWorkout){
+            const replay=restoreWorkout(w.activeWorkout);
+            if(replay.status!=='session_ready'||replay.state.status!=='active'||
+                JSON.stringify(replay.state)!==JSON.stringify(w.activeWorkout))
+                fail('WORKSPACE_ACTIVE_REPLAY_CONFLICT');
+        }
+        current();
+        cached={raw,workspace:w,fingerprint:envelope.fingerprint};
+        return cached;
+    }
+    async function encode(w){
+        if(!valid(w))fail('INVALID_WORKSPACE_REPLACEMENT');
+        // Normalize JSON storage once; digest the same representation that
+        // is later read. Canonical hashing rejects unsupported values first.
+        const digest=await hash(w),workspace=JSON.parse(JSON.stringify(w));
+        if(await hash(workspace)!==digest)fail('WORKSPACE_SERIALIZATION_CONFLICT');
+        if(workspace.activeWorkout){
+            const replay=restoreWorkout(workspace.activeWorkout);
+            if(replay.status!=='session_ready'||replay.state.status!=='active'||
+                JSON.stringify(replay.state)!==JSON.stringify(workspace.activeWorkout))
+                fail('WORKSPACE_ACTIVE_REPLAY_CONFLICT');
+        }
+        return JSON.stringify({schemaVersion:1,workspace,fingerprint:digest});
+    }
+    async function replace(expected,next,restoring=false){
+        expected=structuredClone(expected);next=structuredClone(next);
+        if(!Number.isSafeInteger(expected?.revision)||typeof expected?.fingerprint!=='string'||
+            !Number.isSafeInteger(next?.revision)||(restoring?next.revision<=expected.revision:next.revision!==expected.revision+1))
+            fail('INVALID_WORKSPACE_CAS');
+        const prior=await decode(await readRaw());
+        if(!prior||prior.workspace.revision!==expected.revision||prior.fingerprint!==expected.fingerprint)
+            return false;
+        if(restoring&&(prior.workspace.activeWorkout||next.activeWorkout))fail('ACTIVE_WORKOUT_RESTORE_LOCK');
+        const replacement=await encode(next);
+        return transaction('readwrite',(actual,store,finish)=>{
+            if(actual!==prior.raw){finish(false);return;}
+            store.put(replacement,KEY);finish(true);
+        });
+    }
+    return {
+        close,
+        async initializeEmpty({accepted}={}){
+            if(accepted!==true)fail('EXPLICIT_WORKSPACE_INITIALIZATION_REQUIRED');
+            const raw=await encode({revision:0,plans:[],history:[],activeWorkout:null});
+            return transaction('readwrite',(prior,store,finish)=>{
+                if(prior!==null){finish(false);return;}
+                store.add(raw,KEY);finish(true);
+            });
+        },
+        async read(){
+            const decoded=await decode(await readRaw());
+            current();
+            if(!decoded)fail('WORKSPACE_NOT_INITIALIZED');
+            return structuredClone(decoded.workspace);
+        },
+        compareAndSwap:(expected,next)=>replace(expected,next),
+        // Restore is separately reviewed and can import a higher revision
+        // from another device. Ordinary writes still require exactly +1.
+        compareAndSwapRestore:(expected,next)=>replace(expected,next,true)
+    };
+}

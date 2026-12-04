@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
+import {fingerprint} from './plan-operations.mjs';
+test('encrypted backup preview and restore bind exact source and safety bytes without exposing plaintext or reviving undo',async()=>{
+    const password='local test passphrase 123';
+    const before={revision:1,plans:[],history:[{id:'current actual'}],activeWorkout:null};
+    const source={revision:20,plans:[],history:[{id:'private training history'}],activeWorkout:null,operationUndo:{commitId:'old'}};
+    const exported=await createEncryptedWorkspaceBackup(source,password);
+    assert.equal(exported.status,'encrypted_backup_ready');
+    assert.ok(!exported.backup.includes('private training history'));
+    assert.notEqual(exported.backup,(await createEncryptedWorkspaceBackup(source,password)).backup);
+    assert.equal((await createEncryptedWorkspaceBackup(source,'short')).reason,'BACKUP_PASSPHRASE_REQUIRED');
+    assert.equal((await reviewWorkspaceRestore(before,exported.backup,'incorrect passphrase')).reason,'BACKUP_DECRYPTION_OR_INTEGRITY_FAILED');
+    const broken=JSON.parse(exported.backup);broken.ciphertext=(broken.ciphertext[0]==='A'?'B':'A')+broken.ciphertext.slice(1);
+    assert.equal((await reviewWorkspaceRestore(before,JSON.stringify(broken),password)).reason,'BACKUP_DECRYPTION_OR_INTEGRITY_FAILED');
+    const review=await reviewWorkspaceRestore(before,exported.backup,password);
+    assert.equal(review.status,'workspace_restore_review');
+    assert.equal(review.proposal.before.revision,1);assert.equal(review.proposal.after.revision,20);
+    let stored=structuredClone(before);
+    const store={async read(){return structuredClone(stored);},async compareAndSwapRestore(expected,next){
+        if(expected.revision!==stored.revision||expected.fingerprint!==await fingerprint(stored))return false;
+        stored=structuredClone(next);return true;}};
+    const args={backup:exported.backup,password,review,approval:{accepted:true,fingerprint:review.approvalFingerprint},safetyPassword:password};
+    assert.equal((await restoreWorkspaceBackup(store,args)).reason,'CURRENT_SAFETY_BACKUP_REQUIRED');
+    const safety=await createEncryptedWorkspaceBackup(before,password);
+    const changed=structuredClone(review);changed.proposal.after.revision++;
+    assert.equal((await restoreWorkspaceBackup(store,{...args,review:changed,safetyBackup:safety.backup})).reason,'EXACT_RESTORE_APPROVAL_REQUIRED');
+    const result=await restoreWorkspaceBackup(store,{...args,safetyBackup:safety.backup});
+    assert.equal(result.status,'workspace_restored',JSON.stringify(result));
+    assert.equal(result.notifyNewPR,false);
+    assert.deepEqual(stored,{revision:21,plans:[],history:source.history,activeWorkout:null});
+    assert.equal((await restoreWorkspaceBackup(store,{...args,safetyBackup:safety.backup})).reason,'EXACT_RESTORE_APPROVAL_REQUIRED');
+    assert.equal((await createEncryptedWorkspaceBackup({...before,activeWorkout:{}},password)).reason,'ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
+    assert.equal((await createEncryptedWorkspaceBackup({...before,finishedWorkouts:[{workoutId:'corrupt'}]},password)).reason,'BACKUP_HISTORY_REVIEW_REQUIRED');
+});

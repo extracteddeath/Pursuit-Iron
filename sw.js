@@ -68,6 +68,7 @@ const SHELL=[
   "./modules/next-engine/loading.js",
   "./modules/next-engine/machine-instances.js",
   "./modules/next-engine/method-policy.js",
+  "./modules/next-engine/strength-construction-contract.js",
   "./modules/next-engine/observed-volume-response.js",
   "./modules/next-engine/percentage-protocols.js",
   "./modules/next-engine/performance.js",

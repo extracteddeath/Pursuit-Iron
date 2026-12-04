@@ -1,0 +1,20 @@
+import {compileTechnique} from './technique-policy.mjs';
+const fail=reason=>({status:'legacy_technique_unresolved',reason});
+// A protocol replacement is an explicitly reviewed change, never exact
+// equivalence. Retain the old protocol and its clock in the review.
+export function reviewLegacyTechnique(row,{mode,exercise,phase,experience,rir}={}){
+    if(!row.technique&&!row.sourceTechnique)return {status:'legacy_technique_ready',protocol:null};
+    const old=row.sourceTechnique,type=old?.type;
+    if(mode!=='reviewed_replacement'||!old||old.appliesTo!=='last_set'||
+        !['myo_reps','drop_set','lengthened_partials'].includes(type)||
+        row.protected||row.effortProfile||row.supersetGroup||row.sets<2||
+        !['double','dynamic','linear'].includes(row.progressionStyle)||
+        !Number.isSafeInteger(rir)||rir<0||rir>2)
+        return fail('LEGACY_TECHNIQUE_CONTEXT_REVIEW_REQUIRED');
+    const next=compileTechnique(exercise,row.role,phase,experience,type);
+    if(next.status!=='technique_compiled')return fail(next.reason);
+    const legacySeconds={myo_reps:75,drop_set:60,lengthened_partials:45}[type];
+    return {status:'legacy_technique_ready',protocol:next.proposal,
+        original:structuredClone(old),originalCue:structuredClone(row.technique),
+        legacySeconds,rewriteSeconds:next.proposal.extraSeconds};
+}

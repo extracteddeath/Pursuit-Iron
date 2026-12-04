@@ -178,3 +178,15 @@ test('PR notification grouping preserves independent metrics and suppresses inco
     assert.equal(unknown.coverage,'unknown_legacy_scope');
     assert.equal(reviewPRNotifications({...input,workoutId:'unrelated'}).notifications.length,0);
 });
+
+test('directional evidence separates single decline, repeated regression, mixed performance and flat history',()=>{
+    const decline1=[[225,7],[205,7],[205,7]],decline2=[[225,6],[205,6],[205,6]];
+    assert.equal(plateau(review(receipt(1,a),receipt(2,decline1))).trend,'single_regression');
+    const repeated=plateau(review(receipt(1,a),receipt(2,decline1),receipt(3,decline2)));
+    assert.equal(repeated.trend,'repeated_regression');
+    assert.deepEqual(repeated.directions,['declined','declined']);
+    assert.equal(repeated.mayAutoApply,false);
+    const mixed=plateau(review(receipt(1,a),receipt(2,[[215,10],[205,9],[205,8]])));
+    assert.equal(mixed.trend,'mixed_performance');
+    assert.equal(plateau(review(...[1,2,3,4].map(n=>receipt(n,a)))).trend,'stable_plateau');
+});

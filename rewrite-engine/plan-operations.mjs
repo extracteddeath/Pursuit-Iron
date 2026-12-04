@@ -1,3 +1,4 @@
+import {validAmplifierHistory} from './amplifier-history.mjs';
 import {deriveRecoveryConstruction} from './recovery-construction.mjs';
 import {review531WaveAppend} from './531-wave-append.mjs';
 import {validAccessoryRecoveryWeek} from './accessory-recovery.mjs';
@@ -55,7 +56,7 @@ function validateWorkspace(w){
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         ids.add(p.id);
-        if(!validatePlanHistory(p)||!validateCalendar(p)||!validPeakEvent(p)||!validTrainingMaxRegistry(p)||
+        if(!validatePlanHistory(p)||!validAmplifierHistory(p)||!validateCalendar(p)||!validPeakEvent(p)||!validTrainingMaxRegistry(p)||
             planWeekHistory(p).some(w=>!validAccessoryRecoveryWeek(w)))return false;
     }
     return true;

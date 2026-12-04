@@ -9,7 +9,7 @@ import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock} from './scheduled-workout.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
 
 const exercise=(slotId,exerciseId)=>({slotId,exerciseId,sets:3,activeSeconds:35,setupSeconds:45,
@@ -960,4 +960,53 @@ test('reviewed exercise swap preserves previous actuals, exact constraints and u
     const logged=complete(issued.workspace).result.workspace;
     assert.equal(logged.coachingReceipts.findLast(r=>r.identity.slotId==='upper:curl').identity.exerciseId,'cable_curl');
     assert.equal(logged.plans[0].weeks[1].status,'completed');
+});
+
+test('clocked scheduled training persists exact clock anchors in the event CAS and resumes after wall rollback',async()=>{
+    let current=setup(),writes=0;
+    const store={read:async()=>JSON.parse(JSON.stringify(current)),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=JSON.parse(JSON.stringify(next));writes++;return true;
+    }};
+    const request=startReq(current),wall=request.issuedAt;
+    const sample=(elapsedMs,wallMs=wall+elapsedMs,timebaseId='boot-a')=>({elapsedMs,wallMs,timebaseId});
+    const start=await commitScheduledTraining(store,{...request,clockSample:sample(0)},'start');
+    assert.equal(start.status,'training_ready',JSON.stringify(start));assert.equal(writes,1);
+    assert.equal(current.workoutClockAnchor.revision,0);
+    const q=event(current,'complete',{rowId:current.activeWorkout.rows[0].id,
+        actual:{load:40,reps:10,rir:2,unit:'lb'}});
+    const first={...q,clockSample:sample(1000)};
+    assert.equal((await commitScheduledTraining(store,first,'event')).status,'training_ready');
+    const afterFirst=structuredClone(current);
+    assert.equal(current.workoutClockAnchor.revision,1);
+    assert.equal((await commitScheduledTraining(store,first,'event')).reason,'ALREADY_APPLIED');
+    assert.equal(writes,2);
+    const rollback=sample(31000,wall-3600000);
+    const projected=reviewScheduledWorkoutClock(current,rollback);
+    assert.equal(projected.remainingSeconds,60);
+    assert.equal(projected.wallDiscontinuity,true);
+    const next=event(current,'complete',{rowId:current.activeWorkout.rows[1].id,
+        actual:{load:40,reps:11,rir:2,unit:'lb'},at:projected.logicalNow});
+    assert.equal((await commitScheduledTraining(store,{...next,clockSample:sample(1,wall,'boot-b')},'event')).reason,
+        'CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED');
+    assert.equal((await commitScheduledTraining(store,next,'event')).status,'training_unresolved');
+    assert.equal((await commitScheduledTraining(store,{...next,clockSample:rollback,event:{...next.event,at:wall}},'event')).reason,
+        'EXACT_PROJECTED_EVENT_TIME_REQUIRED');
+    assert.deepEqual(current,afterFirst);
+    assert.equal((await commitScheduledTraining(store,{...next,clockSample:rollback},'event')).status,'training_ready');
+    assert.deepEqual(current.activeWorkout.rows[0],afterFirst.activeWorkout.rows[0]);
+    assert.equal(reviewScheduledWorkoutClock(current,sample(41000,wall-3590000)).remainingSeconds,80);
+    const skipSample=sample(42000,wall-3589000),skipClock=reviewScheduledWorkoutClock(current,skipSample);
+    const skip={...event(current,'skip',{rowId:current.activeWorkout.rows[2].id,at:skipClock.logicalNow}),clockSample:skipSample};
+    assert.equal((await commitScheduledTraining(store,skip,'event')).status,'training_ready');
+    const finishSample=sample(43000,wall-3588000),finishClock=reviewScheduledWorkoutClock(current,finishSample);
+    const finish={...event(current,'finish',{at:finishClock.logicalNow}),clockSample:finishSample};
+    const done=await commitScheduledTraining(store,finish,'event');
+    assert.equal(done.status,'training_ready',JSON.stringify(done));
+    assert.equal(current.activeWorkout,null);
+    assert.equal(current.workoutClockAnchor,undefined);
+    assert.equal(current.coachingReceipts[0].completedAt,wall+43000);
+    assert.equal(current.coachingReceipts[0].sets[1].reps,11);
+    assert.equal((await commitScheduledTraining(store,finish,'event')).reason,'ALREADY_APPLIED');
+    assert.equal(writes,5);
 });

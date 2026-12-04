@@ -22,6 +22,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewFinishedPerformance} from './performance-records.mjs';
+import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {fingerprint} from './plan-operations.mjs';
 
 const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
@@ -546,12 +547,13 @@ export function reviewScheduledPerformance(workspace){
 
 export async function commitScheduledTraining(store,request,kind){
     if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
-        !['start','event'].includes(kind))return fail('INVALID_TRAINING_STORE');
+        !['start','event','exercise_feedback'].includes(kind))return fail('INVALID_TRAINING_STORE');
     try{
         const current=await store.read();
         if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
             return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
-        const result=kind==='start'?startScheduledWorkout(current,request):applyScheduledWorkoutEvent(current,request);
+        const result=kind==='start'?startScheduledWorkout(current,request):kind==='exercise_feedback'?
+            applyExerciseFeedback(current,request):applyScheduledWorkoutEvent(current,request);
         if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;
         if(await store.compareAndSwap({revision:current.revision,fingerprint:await fingerprint(current)},result.workspace)!==true)
             return fail('CONCURRENT_WORKSPACE_CHANGE');

@@ -42,6 +42,16 @@ export function issueWorkout(input){
             exercise.livePolicy||exercise.temporaryLoad||exercise.interruptionReturn||
             exercise.targets.some(t=>t.owner!=='prescription')))
             return refuse('INVALID_AMPLIFIER_EXPOSURE_HOLD');
+        const reentry=exercise.amplifierReentry;
+        if(reentry!==undefined&&(!reentry||reentry.policyVersion!=='amplifier-reentry-v1'||
+            !exercise.technique||hold!==undefined||!key(reentry.adverseReceiptId)||
+            !Array.isArray(reentry.heldReceiptIds)||reentry.heldReceiptIds.length!==2||
+            reentry.heldReceiptIds.some(id=>!key(id)||id===reentry.adverseReceiptId)||
+            new Set(reentry.heldReceiptIds).size!==2||exercise.livePolicy||
+            exercise.temporaryLoad||exercise.interruptionReturn||
+            exercise.targets.some(t=>t.owner!=='prescription')))
+            return refuse('INVALID_AMPLIFIER_REENTRY');
+
 
         slots.add(exercise.identity.slotId);
         let position=0,workingSeen=false;

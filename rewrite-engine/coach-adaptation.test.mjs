@@ -184,8 +184,11 @@ test('renewal blocks unfinished or active training and selects restoration after
     assert.equal(d.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
 });
 
-for(const reviewedRest of [false,true])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(reviewedRest?' with reviewed rest and timer replay':''),async()=>{
+for(const mode of [false,true,'amplifier'])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(mode===true?' with reviewed rest and timer replay':mode==='amplifier'?' with adverse amplifier suspension':''),async()=>{
+    const reviewedRest=mode===true,adverseAmplifier=mode==='amplifier';
     const raw=construction(),initial={revision:0,plans:[]};
+    if(adverseAmplifier)Object.assign(raw.input.phases[0].visits[1],{techniqueType:'lengthened_partials',
+        techniquePhase:'hypertrophy_accumulation',techniqueExperience:'advanced',techniqueSource:'automatic'});
     if(reviewedRest)Object.assign(raw.input.phases[0].visits[0],{restSeconds:120,reviewedRestSeconds:120});
     const create=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:0,
         targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,
@@ -226,6 +229,13 @@ for(const reviewedRest of [false,true])test('automatic recovery derives roster f
                 w=reopened;
             }
         }
+        while(w.activeWorkout.rows.some(r=>r.status==='pending')){
+            const row=w.activeWorkout.rows.find(r=>r.status==='pending');
+            assert.equal(row.kind,'extension');
+            const bad=adverseAmplifier&&i===1;
+            apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:bad?1:row.target.reps,rir:0,
+                unit:'lb',...(bad?{techniqueBreakdown:true}:{})}});
+        }
         apply('finish');return trace;
     }
     const first=finish(0,true),second=finish(1,true),before=structuredClone(w);
@@ -249,8 +259,8 @@ for(const reviewedRest of [false,true])test('automatic recovery derives roster f
     const recovery=finish(2,false);
     assert.equal(recovery.length,4);assert.ok(recovery.every(v=>v<=second[0]*.8));
     assert.equal(w.plans[0].weeks.at(-1).status,'completed');
-    if(reviewedRest){
-        assert.equal(rec.sessions[0].exercises[0].prescription.restSeconds,120);
+    if(reviewedRest||adverseAmplifier){
+        if(reviewedRest)assert.equal(rec.sessions[0].exercises[0].prescription.restSeconds,120);
         const restoration=await reviewContinuousRenewal(w,{planId:'p1',expectedWorkspaceRevision:w.revision,
             expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',
             asOf:Date.parse(dates[3]+'T12:00Z'),
@@ -259,7 +269,14 @@ for(const reviewedRest of [false,true])test('automatic recovery derives roster f
         assert.equal(restoration.action,'review_productive_restoration');
         const restored=restoration.review.proposal.plan.weeks.at(-1);
         assert.equal(restored.audit.workingSets,8);
-        assert.equal(restored.sessions[0].exercises[0].prescription.restSeconds,120);
+        if(reviewedRest)assert.equal(restored.sessions[0].exercises[0].prescription.restSeconds,120);
+        if(adverseAmplifier){
+            const hold=restored.recoveryAmplifierSuspensions[0];
+            assert.equal(hold.slotId,'upper:overhead_cable_triceps');
+            assert.equal(hold.reason,'review_suspend_extension');
+            assert.ok(restored.sessions[0].exercises.every(e=>e.sets===4&&!e.prescription.advancedTechnique));
+            assert.equal(restoration.review.proposal.transition.adaptation.recoveryAmplifierSuspensions.length,1);
+        }
         const appliedRestore=await accept(w,restoration.review);
         assert.equal(appliedRestore.status,'operation_applied_for_persistence',JSON.stringify(appliedRestore));
         w=appliedRestore.workspace;finish(3,false);

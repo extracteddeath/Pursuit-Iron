@@ -246,6 +246,27 @@ test('issued warmups are accounted for in shortened-session review, logged separ
     assert.equal(bench.plannedWorkingSets,3);
     assert.ok(bench.sets.every(r=>r.load===40&&r.reps===12));
     assert.deepEqual(done.workspace.plans[0].weeks[0].sessions,p.weeks[0].sessions);
+    const completed=done.workspace,before=structuredClone(completed),snapshot=completed.finishedWorkouts[0];
+    const row=snapshot.rows.find(r=>r.kind==='warmup'&&r.status==='performed');
+    const correction={expectedWorkspaceRevision:completed.revision,event:{
+        id:'warmup-history-correction',type:'correct_finished_actual',workoutId:snapshot.workoutId,
+        expectedRevision:snapshot.revision,at:snapshot.lastEventAt+1000,rowId:row.id,
+        before:structuredClone(row.actual),actual:{...row.actual,reps:row.actual.reps+1}}};
+    const result=applyScheduledWorkoutEvent(completed,correction);
+    assert.equal(result.status,'training_ready',JSON.stringify(result));
+    const saved=JSON.parse(JSON.stringify(result.workspace)),fixed=saved.finishedWorkouts[0];
+    assert.deepEqual(completed,before);
+    assert.deepEqual(saved.plans,before.plans);
+    assert.deepEqual(fixed.issuance,snapshot.issuance);
+    assert.deepEqual(fixed.rows.filter(r=>r.kind!=='warmup'),snapshot.rows.filter(r=>r.kind!=='warmup'));
+    const corrected=saved.warmupReceipts.find(r=>r.rowId===row.id);
+    assert.equal(corrected.actual.reps,row.actual.reps+1);
+    assert.equal(corrected.completedAt,row.completedAt);
+    assert.deepEqual(saved.warmupReceipts.filter(r=>r.rowId!==row.id),before.warmupReceipts.filter(r=>r.rowId!==row.id));
+    const working=r=>r.map(({sessionRevision,...v})=>v);
+    assert.deepEqual(working(saved.coachingReceipts),working(before.coachingReceipts));
+    assert.equal(result.correction.notifyNewPR,false);
+    assert.equal(applyScheduledWorkoutEvent(saved,correction).reason,'ALREADY_APPLIED');
 });
 
 function readinessFixture(mode='review'){

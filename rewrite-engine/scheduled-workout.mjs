@@ -645,6 +645,13 @@ function correctFinishedWorkout(workspace,request,snapshot){
         next.extensionReceipts=workspace.extensionReceipts.map(r=>r.workoutId===snapshot.workoutId?
             structuredClone(after.extensionReceipts[i++]):structuredClone(r));
     }
+    if(storedWarmups.length){
+        const warmups=new Map(after.warmupReceipts.map(r=>[r.rowId,r]));
+        if(warmups.size!==storedWarmups.length||storedWarmups.some(r=>!warmups.has(r.rowId)))
+            return fail('CORRECTION_WARMUP_IDENTITY_CONFLICT');
+        next.warmupReceipts=workspace.warmupReceipts.map(r=>r.workoutId===snapshot.workoutId?
+            structuredClone(warmups.get(r.rowId)):structuredClone(r));
+    }
     const performance=reviewScheduledPerformance(next);
     const affectedLaterWorkouts=next.finishedWorkouts.filter(w=>w.finishedAt>snapshot.finishedAt&&
         w.issuance.exercises.some(e=>e.identity.exerciseId===edited.identity.exerciseId&&

@@ -216,7 +216,9 @@ export function reduceWorkout(state,event){
         // issued percentage and basis; the workspace guards later decisions.
         // Short-session performed ordinary sets retain the original selection
         // and omissions, so correcting an actual cannot invent missing work.
-        if(!row||!['working','extension'].includes(row.kind)||row.status!=='performed'||!issued||
+        if(!row||!['working','extension','warmup'].includes(row.kind)||row.status!=='performed'||!issued||
+            (row.kind==='warmup'&&(issued.technique||issued.strengthScheme||issued.percentageProtocol||
+                row.target.owner!=='prescription'))||
             (group&&!['superset','ordered_sequence'].includes(group.kind))||
             (row.kind==='extension'&&!issued.technique)||issued.legacyPercentage||
             (issued.percentageProtocol&&(
@@ -225,7 +227,7 @@ export function reduceWorkout(state,event){
                 issued.percentageProtocol.tier!=='t1'||issued.percentageBasis?.sharedGroup!==undefined))||
             (issued.strengthScheme&&(row.kind!=='working'||row.target.owner!=='prescription'))||
             issued.temporaryLoad||issued.interruptionReturn||issued.manualEffort||
-            (next.issuance.shortSession&&(row.kind!=='working'||issued.technique||issued.strengthScheme||
+            (next.issuance.shortSession&&(!['working','warmup'].includes(row.kind)||issued.technique||issued.strengthScheme||
                 issued.percentageProtocol||row.target.owner!=='prescription'))||
             next.issuance.temporarySession||next.issuance.interruptionReturn||
             (!issued.technique&&next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId)))

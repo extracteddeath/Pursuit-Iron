@@ -447,6 +447,13 @@ async function reviewPlanOperationOnce(workspace,request){
                     const before=baseline.audit.ledgers,after=new Map(appended[0].audit.ledgers.map(t=>[t.id,t]));
                     if(before.some(t=>!after.has(t.id)||after.get(t.id).max>t.max||after.get(t.id).actual>t.max||after.get(t.id).actual<t.min))
                         return fail('EXPERIMENT_BASELINE_LEDGER_CONFLICT');
+                    const exp=adaptation.volumeExperiment;
+                    const c=exp.candidates.find(v=>v.slotId===chosen);
+                    const baselineMilliSets=exp.observation.comparableDirectMilliSets.at(-1);
+                    appended[0].volumeExperiment={policyVersion:exp.policyVersion,target:exp.target,
+                        baselineWeekId:exp.baselineWeekId,baselineWeekIds:[...exp.baselineWeekIds],
+                        slotId:c.slotId,dayId:c.dayId,exerciseId:c.exerciseId,beforeSets:c.before,afterSets:c.after,
+                        baselineMilliSets,proposedMilliSets:baselineMilliSets+1000};
                     transition.volumeExperimentRequest=structuredClone(request);
                 }
                 transition.adaptation=adaptation;

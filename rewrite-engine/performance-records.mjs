@@ -1,3 +1,4 @@
+import {validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {clockInterruptedExposure} from './workout-clock.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
@@ -47,7 +48,7 @@ function valid(r){
 }
 const plateauEligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification'].includes(r.progressionContext.phase)&&
     !r.progressionContext.straightCurve&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&
-    !r.clockInterruptedExposure&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&!r.observedTechniqueAdverse&&
+    !r.mixedEquipment&&!r.clockInterruptedExposure&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&!r.observedTechniqueAdverse&&
     r.sets.every(s=>s.status==='performed'&&!bad(s)&&!s.nonComparable&&s.rir!==null);
 const standard=['heaviestLoad','totalLoadVolume','highestSetVolume','totalReps','estimated1RM','workingSets'];
 function compare(a,b){
@@ -67,14 +68,17 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
         return {status:'performance_unresolved',reason:'INVALID_RECEIPT_HISTORY'};
     // Separate receipt IDs cannot represent the same completed workout
     // slot twice. Also require all slots of a workout to share its finish time.
-    const slotIds=new Set(),workoutTimes=new Map();
+    const slots=new Map(),workoutTimes=new Map();
     for(const r of receipts){
         const k=JSON.stringify([r.workoutId,r.identity.slotId]);
-        if(slotIds.has(k))return {status:'performance_unresolved',reason:'DUPLICATE_WORKOUT_SLOT'};
-        slotIds.add(k);
+        const group=slots.get(k)??[];group.push(r);slots.set(k,group);
         if(workoutTimes.has(r.workoutId)&&workoutTimes.get(r.workoutId)!==r.completedAt)
             return {status:'performance_unresolved',reason:'AMBIGUOUS_WORKOUT_TIME'};
         workoutTimes.set(r.workoutId,r.completedAt);
+    }
+    for(const group of slots.values()){
+        if(group.length>1&&!validEquipmentReceiptPartition(group))return {status:'performance_unresolved',reason:'DUPLICATE_WORKOUT_SLOT'};
+        if(group.length===1&&group[0].mixedEquipment)return {status:'performance_unresolved',reason:'INCOMPLETE_EQUIPMENT_PARTITION'};
     }
     const ordered=[...receipts].sort((a,b)=>a.completedAt-b.completedAt||a.receiptId.localeCompare(b.receiptId));
     // Multiple slots for the same movement in a workout form one session

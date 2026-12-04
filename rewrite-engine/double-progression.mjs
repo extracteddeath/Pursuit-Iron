@@ -79,6 +79,7 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         return refused('AMBIGUOUS_LATEST_RECEIPT');
     if(matching[0]?.temporaryLoad!==undefined)return refused('TEMPORARY_RETURN_REVIEW_REQUIRED',matching[0].receiptId);
     if(matching[0]?.percentageProtocol!==undefined)return refused('PERCENTAGE_TRANSITION_REVIEW_REQUIRED',matching[0].receiptId);
+    if(matching[0]?.mixedEquipment===true)return refused('MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW',matching[0].receiptId);
     const continuity=reviewPhaseLoadContinuity(request,matching,inventory);
     if(continuity)return continuity;
     const h=matching[0];

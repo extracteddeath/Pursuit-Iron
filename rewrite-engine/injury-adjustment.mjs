@@ -130,7 +130,9 @@ export async function applyInjuryAdjustment(workspace,{request,review,approval,e
         const receipt={operationId:p.operationId,action:p.action,sourceOperationId:p.sourceOperationId,
             workoutId:p.workoutId,approvalFingerprint:fresh.approvalFingerprint,rowIds:p.rowIds,eventIds,
             workoutRevision:next.activeWorkout.revision};
-        next={...next,injuryAdjustmentJournal:[...structuredClone(old),receipt]};
+        // Internal event reductions advance the workout revision per row.
+        // The durable workspace CAS owns one revision per atomic batch.
+        next={...next,revision:workspace.revision+1,injuryAdjustmentJournal:[...structuredClone(old),receipt]};
         if(!verifyInjuryAdjustmentHistory(next))return fail('INVALID_ADJUSTMENT_RESULT');
         return {status:'injury_adjustment_ready',workspace:next,receipt};
     }catch{return fail('ADJUSTMENT_APPLICATION_UNRESOLVED');}

@@ -41,7 +41,7 @@ test('approved injury adjustment atomically skips only selected pending work and
         let w=await setup(clocked),before=structuredClone(w),stored=w;
         const store={async read(){return structuredClone(stored);},async compareAndSwap(expected,next){
             const old=stored,h=await fingerprint(old);
-            if(old!==stored||h!==expected.fingerprint||old.revision!==expected.revision)return false;
+            if(old!==stored||h!==expected.fingerprint||old.revision!==expected.revision||next.revision!==old.revision+1)return false;
             stored=structuredClone(next);return true;}};
         const q={operationId:'adjust',action:'apply',slotIds:['curl'],expectedWorkspaceRevision:w.revision};
         const args=await proposal(w,q,clocked,3000);
@@ -49,6 +49,8 @@ test('approved injury adjustment atomically skips only selected pending work and
         const r=await commitInjuryAdjustment(store,args);
         assert.equal(r.status,'injury_adjustment_ready',JSON.stringify(r));
         assert.equal(r.receipt.rowIds.length,3);
+        assert.equal(stored.revision,before.revision+1);
+        assert.equal(stored.activeWorkout.revision,before.activeWorkout.revision+3);
         assert.deepEqual(stored.activeWorkout.rows.filter(x=>x.status==='performed'),before.activeWorkout.rows.filter(x=>x.status==='performed'));
         assert.deepEqual(stored.activeWorkout.rows.filter(x=>x.identity.slotId==='legs'),before.activeWorkout.rows.filter(x=>x.identity.slotId==='legs'));
         assert.deepEqual(stored.plans,before.plans);

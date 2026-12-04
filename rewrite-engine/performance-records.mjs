@@ -1,0 +1,115 @@
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+
+// Actual performance only. Record scope deliberately excludes plan/slot so
+// a program change cannot reset records; equipment, attachment and unit
+// remain separate. Plateau scope includes the slot and comparable effort.
+const key=v=>typeof v==='string'&&v.length>0;
+const integer=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+const scope=r=>JSON.stringify(['exerciseId','gymId','equipmentInstanceId','attachmentId'].map(k=>r.identity[k]).concat(r.unit));
+const slotScope=r=>JSON.stringify([scope(r),r.identity.slotId]);
+const stream=r=>JSON.stringify([slotScope(r),r.progressionContext?.phase,
+    r.progressionContext?.method,r.progressionContext?.reps,r.progressionContext?.rir,
+    r.progressionContext?.straightCurve?.exposure??null]);
+const bad=s=>s.pain||s.interrupted||s.techniqueBreakdown;
+const cents=n=>Number.isFinite(n)&&n>=0&&n<=100000&&Math.abs(n*100-Math.round(n*100))<1e-6?Math.round(n*100):null;
+const metrics=sets=>{
+    const m={heaviestLoad:0,totalLoadVolume:0,highestSetVolume:0,totalReps:0,estimated1RM:0,workingSets:sets.length};
+    const byLoad={},byReps={};
+    for(const s of sets){
+        const l=cents(s.load),v=l*s.reps;
+        m.heaviestLoad=Math.max(m.heaviestLoad,l);
+        m.totalLoadVolume+=v;m.highestSetVolume=Math.max(m.highestSetVolume,v);m.totalReps+=s.reps;
+        // Epley on actual performed reps, no RIR inflation; a single is
+        // actual load and high-rep extrapolation is not a strength record.
+        if(s.reps<=10&&l>0)m.estimated1RM=Math.max(m.estimated1RM,s.reps===1?l:Math.round(l*(30+s.reps)/30));
+        byLoad[l]=Math.max(byLoad[l]??0,s.reps);
+        byReps[s.reps]=Math.max(byReps[s.reps]??0,l);
+    }
+    return {...m,...Object.fromEntries(Object.entries(byLoad).map(([l,r])=>['repsAtLoad:'+l,r])),
+        ...Object.fromEntries(Object.entries(byReps).map(([r,l])=>['loadAtReps:'+r,l]))};
+};
+function valid(r){
+    return r?.verified===true&&r.completed===true&&key(r.receiptId)&&key(r.workoutId)&&
+        ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(r.identity?.[k]))&&
+        ['lb','kg'].includes(r.unit)&&integer(r.completedAt,1,Number.MAX_SAFE_INTEGER)&&
+        integer(r.plannedWorkingSets,1,20)&&Array.isArray(r.sets)&&r.sets.length===r.plannedWorkingSets&&
+        new Set(r.sets.map(s=>s.position)).size===r.sets.length&&r.sets.every(s=>integer(s.position,1,r.plannedWorkingSets)&&
+        (s.status==='skipped'||s.status==='performed'&&cents(s.load)!==null&&integer(s.reps,1,100)&&
+            (s.rir===null||integer(s.rir,0,10))));
+}
+const plateauEligible=r=>r.progressionContext&&['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification'].includes(r.progressionContext.phase)&&
+    !r.progressionContext.straightCurve&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&
+    !r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&
+    r.sets.every(s=>s.status==='performed'&&!bad(s)&&!s.nonComparable&&s.rir!==null);
+const standard=['heaviestLoad','totalLoadVolume','highestSetVolume','totalReps','estimated1RM','workingSets'];
+function compare(a,b){
+    const am=metrics(a.sets),bm=metrics(b.sets);
+    const gains=standard.filter(k=>am[k]>bm[k]);
+    // At equal load and actual reps, higher RIR is an independent effort
+    // marker. Only matched positions count; do not infer from averages.
+    const effort=a.sets.some(s=>b.sets.some(t=>t.position===s.position&&t.load===s.load&&t.reps===s.reps&&s.rir>t.rir));
+    const matched=Object.keys(am).filter(k=>k.startsWith('repsAtLoad:')||k.startsWith('loadAtReps:')).filter(k=>Object.hasOwn(bm,k)&&am[k]>bm[k]);
+    return [...gains,...matched,...(effort?['matchedEffort']:[])];
+}
+// Receipts must be replay-verified by the caller. This pure review is also
+// reusable by a migrated-history adapter after separate provenance checks.
+export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
+    if(!Array.isArray(receipts)||!integer(minimumExposures,3,12)||receipts.some(r=>!valid(r))||
+        new Set(receipts.map(r=>r.receiptId)).size!==receipts.length)
+        return {status:'performance_unresolved',reason:'INVALID_RECEIPT_HISTORY'};
+    const ordered=[...receipts].sort((a,b)=>a.completedAt-b.completedAt||a.receiptId.localeCompare(b.receiptId));
+    // Multiple slots for the same movement in a workout form one session
+    // volume record, rather than two competing records.
+    const groups=new Map(),records=new Map(),events=[],plateaus=new Map(),streams=new Map(),lastStreams=new Map();
+    for(const r of ordered){
+        const id=JSON.stringify([scope(r),r.workoutId]);
+        const g=groups.get(id)??{scope:scope(r),workoutId:r.workoutId,completedAt:r.completedAt,sets:[]};
+        if(g.completedAt!==r.completedAt)return {status:'performance_unresolved',reason:'AMBIGUOUS_WORKOUT_TIME'};
+        g.sets.push(...r.sets.filter(s=>s.status==='performed'&&!bad(s)));
+        groups.set(id,g);
+        const k=stream(r),slot=slotScope(r),last=lastStreams.get(slot);
+        if(last&&last!==k){streams.delete(last);plateaus.delete(last);}
+        lastStreams.set(slot,k);
+        const series=streams.get(k)??[];
+        // An interrupted/noncomparable exposure resets a plateau window.
+        if(!plateauEligible(r)){streams.set(k,[]);plateaus.set(k,{status:'insufficient_comparable_history'});continue;}
+        if(series.at(-1)?.completedAt===r.completedAt)return {status:'performance_unresolved',reason:'AMBIGUOUS_EXPOSURE_TIME'};
+        series.push(r);streams.set(k,series.slice(-minimumExposures));
+        const window=series.slice(-minimumExposures);
+        if(window.length<2){plateaus.set(k,{status:'insufficient_comparable_history'});continue;}
+        const gains=compare(r,window.at(-2));
+        const priorGains=window.slice(1).flatMap((x,i)=>compare(x,window[i]));
+        const decline=compare(window.at(-2),r);
+        const status=gains.length?'progressing':decline.length?'review_regression':window.length<minimumExposures?'insufficient_comparable_history':
+            priorGains.length?'recent_progress':'plateau_candidate';
+        plateaus.set(k,{status,gains,exposures:window.length,receiptId:r.receiptId});
+    }
+    for(const g of groups.values()){
+        if(!g.sets.length)continue;
+        const prev=records.get(g.scope)??{},m=metrics(g.sets);
+        const next={...prev};
+        for(const [metric,value] of Object.entries(m)){
+            if(value<=0)continue;
+            if(prev[metric]&&value>prev[metric].value)events.push({id:JSON.stringify([g.scope,g.workoutId,metric]),
+                scope:g.scope,workoutId:g.workoutId,completedAt:g.completedAt,metric,value,previous:prev[metric].value});
+            if(!prev[metric]||value>prev[metric].value)next[metric]={value,workoutId:g.workoutId,completedAt:g.completedAt};
+        }
+        records.set(g.scope,next);
+    }
+    return {status:'performance_review',records:Object.fromEntries(records),events,plateaus:Object.fromEntries(plateaus),
+        units:{load:'hundredths of receipt unit',loadVolume:'hundredths of receipt unit × reps',estimated1RM:'hundredths of receipt unit'}};
+}
+export function reviewFinishedPerformance(snapshots,options){
+    if(!Array.isArray(snapshots))return {status:'performance_unresolved',reason:'INVALID_WORKOUT_HISTORY'};
+    const receipts=[],ids=new Set();
+    for(const snapshot of snapshots){
+        const replay=restoreWorkout(snapshot);
+        if(replay.status!=='session_ready'||ids.has(replay.state.workoutId))
+            return {status:'performance_unresolved',reason:'WORKOUT_REPLAY_REQUIRED'};
+        ids.add(replay.state.workoutId);
+        const r=workoutReceipts(replay.state);
+        if(r.status!=='receipts_ready')return {status:'performance_unresolved',reason:'FINISHED_WORKOUT_REQUIRED'};
+        receipts.push(...r.receipts);
+    }
+    return reviewPerformanceReceipts(receipts,options);
+}

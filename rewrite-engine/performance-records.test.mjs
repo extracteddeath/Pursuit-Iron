@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {reviewPerformanceReceipts,reviewFinishedPerformance} from './performance-records.mjs';
+import {issueWorkout,reduceWorkout} from './session-runtime.mjs';
+const identity={exerciseId:'bench',slotId:'upper:bench',gymId:'gym',equipmentInstanceId:'rack',attachmentId:'none'};
+function receipt(n,rows,extra={}){
+    return {identity:{...identity},unit:'lb',receiptId:'r'+n,workoutId:'w'+n,completedAt:n*1000,
+        verified:true,completed:true,plannedWorkingSets:rows.length,
+        progressionContext:{phase:'hypertrophy_accumulation',method:'double',reps:[6,10],rir:2,sets:rows.length},
+        sets:rows.map(([load,reps,rir],i)=>({position:i+1,status:'performed',load,reps,rir:rir??2})),...extra};
+}
+const review=(...r)=>reviewPerformanceReceipts(r);
+const plateau=r=>Object.values(r.plateaus).at(-1);
+const a=[[225,8],[205,8],[205,8]];
+test('same top set, more working volume is progress and earns a volume PR',()=>{
+    const r=review(receipt(1,a),receipt(2,[...a,[205,8]]));
+    assert.equal(plateau(r).status,'progressing');
+    assert.ok(plateau(r).gains.includes('totalLoadVolume'));
+    assert.ok(r.events.some(e=>e.metric==='totalLoadVolume'&&e.value===672000));
+    assert.ok(r.events.some(e=>e.metric==='totalReps'));
+    assert.ok(!r.events.some(e=>e.metric==='heaviestLoad'));
+});
+test('heaviest actual weight and e1RM are independent records, ties do not notify',()=>{
+    const r=review(receipt(1,[[225,8]]),receipt(2,[[245,2]]),receipt(3,[[235,9]]),receipt(4,[[235,9]]));
+    assert.ok(r.events.some(e=>e.workoutId==='w2'&&e.metric==='heaviestLoad'));
+    assert.ok(!r.events.some(e=>e.workoutId==='w2'&&e.metric==='estimated1RM'));
+    assert.ok(r.events.some(e=>e.workoutId==='w3'&&e.metric==='estimated1RM'));
+    assert.ok(!r.events.some(e=>e.workoutId==='w4'));
+});
+test('same load more reps and same work at lower effort both prevent a plateau',()=>{
+    const rep=review(receipt(1,a),receipt(2,[[225,9],[205,8],[205,8]]));
+    assert.ok(plateau(rep).gains.includes('repsAtLoad:22500'));
+    const effort=review(receipt(1,a),receipt(2,[[225,8,3],[205,8],[205,8]]));
+    assert.ok(plateau(effort).gains.includes('matchedEffort'));
+    assert.equal(plateau(effort).status,'progressing');
+});
+test('four comparable flat exposures are only a plateau candidate; regression is separate',()=>{
+    assert.equal(plateau(review(receipt(1,a),receipt(2,a),receipt(3,a))).status,'insufficient_comparable_history');
+    assert.equal(plateau(review(...[1,2,3,4].map(n=>receipt(n,a)))).status,'plateau_candidate');
+    assert.equal(plateau(review(receipt(1,a),receipt(2,[[225,7],[205,7],[205,7]]))).status,'review_regression');
+});
+test('shortened and recovery work reset the plateau window and PRs survive slot changes',()=>{
+    const r=review(receipt(1,a),receipt(2,a),receipt(3,a,{shortened:true}),receipt(4,a));
+    assert.equal(plateau(r).status,'insufficient_comparable_history');
+    const p=review(receipt(1,a),receipt(2,[[245,8]],{identity:{...identity,slotId:'new'}}));
+    assert.ok(p.events.some(e=>e.metric==='heaviestLoad'));
+    const other=review(receipt(1,a),receipt(2,[[245,8]],{identity:{...identity,equipmentInstanceId:'different'}}));
+    assert.equal(other.events.length,0);
+    const rec=receipt(3,a);rec.progressionContext.phase='recovery';
+    assert.equal(plateau(review(receipt(1,a),receipt(2,a),rec,receipt(4,a))).status,'insufficient_comparable_history');
+});
+test('duplicate receipts, malformed actuals and invalid snapshots refuse; skipped sets cannot manufacture records',()=>{
+    const one=receipt(1,a);
+    assert.equal(review(one,one).status,'performance_unresolved');
+    const malformed=receipt(2,a);malformed.sets[0].reps=-1;
+    assert.equal(review(one,malformed).status,'performance_unresolved');
+    const skipped=receipt(2,a);skipped.sets[0]={position:1,status:'skipped',load:999,reps:99};
+    assert.equal(review(one,skipped).events.length,0);
+    assert.equal(reviewFinishedPerformance([{}]).status,'performance_unresolved');
+});
+test('multiple exercise slots aggregate session work; replaying the same history is idempotent',()=>{
+    const first=receipt(1,a),second=receipt(2,a),third=receipt(2,[[205,8]],{receiptId:'other',
+        identity:{...identity,slotId:'second:bench'}});
+    const r=review(first,second,third);
+    assert.ok(r.events.some(e=>e.metric==='totalLoadVolume'&&e.workoutId==='w2'));
+    assert.deepEqual(review(third,first,second),r);
+});
+
+test('replayed completed workout actuals, not warmups, edited targets or snapshot summaries, award records',()=>{
+    const make=(n,work)=>{
+        const context={phase:'hypertrophy_accumulation',method:'double',sets:work.length,reps:[6,10],rir:2};
+        let result=issueWorkout({workoutId:'actual:'+n,planRevision:'p',issuedAt:n*100000,
+            exercises:[{identity,unit:'lb',progressionContext:context,targets:[
+                {kind:'warmup',load:100,reps:5,rir:4,unit:'lb',restSeconds:30,owner:'prescription'},
+                ...work.map(()=>({kind:'working',load:225,reps:8,rir:2,unit:'lb',restSeconds:90,owner:'prescription'}))]}]});
+        assert.equal(result.status,'session_ready',JSON.stringify(result));let state=result.state;
+        const apply=(type,extra={})=>{
+            result=reduceWorkout(state,{id:'e'+(state.revision+1),workoutId:state.workoutId,type,
+                expectedRevision:state.revision,at:state.lastEventAt+1000,...extra});
+            assert.equal(result.status,'session_ready',JSON.stringify(result));state=result.state;
+        };
+        for(const [i,row] of state.rows.entries()){
+            const [load,reps]=i===0?[500,5]:work[i-1];
+            apply('complete',{rowId:row.id,actual:{load,reps,rir:i===0?4:2,unit:'lb'}});
+        }
+        apply('finish');return state;
+    };
+    const before=make(1,a),after=make(2,[...a,[205,8]]);
+    const review=reviewFinishedPerformance([before,after]);
+    assert.equal(review.status,'performance_review');
+    assert.equal(plateau(review).status,'progressing');
+    const records=Object.values(review.records)[0];
+    assert.equal(records.heaviestLoad.value,22500);
+    assert.equal(records.totalLoadVolume.value,672000);
+    assert.ok(review.events.some(e=>e.metric==='totalLoadVolume'));
+    const corrupt=structuredClone(after);corrupt.rows[1].actual.load=900;
+    assert.deepEqual(reviewFinishedPerformance([before,corrupt]),review);
+});

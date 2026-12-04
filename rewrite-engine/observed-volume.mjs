@@ -301,3 +301,38 @@ export function reviewVolumeExperiment({workspace,planId,catalog,asOf,target,fee
         baselineWeekId:exit.id,baselineWeekIds:evidence.weeks.slice(-4).map(w=>w.weekId),observation,feedback:structuredClone(feedback),candidates,
         maximumAdditionalWorkingSets:1,requiresConstructionAudit:true,mayAutoApply:false};
 }
+
+// A reversal is a separate, explicit review of the most recent completed
+// experiment. Only the exact added set is eligible; a stale follow-up,
+// phase change or protected prescription requires a different review.
+export function reviewVolumeExperimentReversal({workspace,planId,catalog,asOf,target,feedback}={}){
+    const refused=(reason,detail=null)=>({status:'volume_experiment_unresolved',reason,detail,mayAutoApply:false});
+    const p=workspace?.plans?.find(x=>x.id===planId);
+    if(!p?.continuous?.permissions?.volume||workspace.activeWorkout||
+        !p.weeks?.length||p.weeks.some(w=>w.status!=='completed'))
+        return refused('COMPLETED_PRODUCTIVE_BOUNDARY_AND_PERMISSION_REQUIRED');
+    const history=planWeekHistory(p),first=history.findLast(w=>w.volumeExperiment),exit=history.at(-1);
+    if(!first||history.indexOf(first)+3!==history.length-1||exit.phase!==first.phase)
+        return refused('CURRENT_COMPLETED_EXPERIMENT_REQUIRED');
+    const outcome=reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf});
+    if(outcome.status!=='volume_experiment_review'||
+        !['no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome.outcome))
+        return refused('REVERSAL_OUTCOME_REVIEW_REQUIRED',outcome);
+    const m=first.volumeExperiment;
+    if(target!==m.target||feedback?.target!==target||feedback?.weekId!==exit.id||
+        feedback?.reviewedExperimentWeekId!==first.id||feedback?.wantsDoseReversal!==true)
+        return refused('EXPLICIT_CURRENT_REVERSAL_CONSENT_REQUIRED');
+    const day=exit.sessions.find(s=>s.dayId===m.dayId),e=day?.exercises.find(x=>x.slotId===m.slotId);
+    const prescription=e?.prescription;
+    if(!e||e.exerciseId!==m.exerciseId||e.sets!==m.afterSets||!prescription||
+        prescription.role!=='hypertrophy_isolation'||e.protected||e.userOwned||
+        exit.protectedSlotIds?.includes(e.slotId)||prescription.owner==='manual'||
+        prescription.progressionSelection?.source==='manual'||Object.values(prescription.ownership??{}).includes('user')||
+        prescription.advancedTechnique||(day.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
+        return refused('REVERSAL_SLOT_CHANGED_OR_PROTECTED');
+    return {status:'volume_experiment_review',policyVersion:'volume-experiment-reversal-v1',disposition:'reverse',
+        target,planId,planRevision:p.revision,workspaceRevision:workspace.revision,baselineWeekId:exit.id,
+        experimentWeekId:first.id,outcome,feedback:structuredClone(feedback),
+        candidates:[{slotId:e.slotId,dayId:day.dayId,exerciseId:e.exerciseId,before:e.sets,after:m.beforeSets}],
+        maximumRemovedWorkingSets:1,requiresConstructionAudit:true,mayAutoApply:false};
+}

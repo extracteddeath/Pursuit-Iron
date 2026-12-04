@@ -51,6 +51,7 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
         if(!catalogExerciseEligible(ex,stock,allowBodyweight,excluded))reason='EQUIPMENT_OR_EXCLUSION';
         else if(existing.has(ex.id))reason='DUPLICATE_SESSION_MOVEMENT';
         else if(ex.flags.compound!==source.flags?.compound||ex.flags.barbell!==source.flags?.barbell||
+            ex.flags.bodyweight!==source.flags?.bodyweight||
             Boolean(ex.flags.unilateral)!==Boolean(source.flags?.unilateral))reason='EXECUTION_TYPE_CHANGE';
         else if(!Array.isArray(ex.practicalReps)||ex.practicalReps[0]>row.prescription.reps[0]||
             ex.practicalReps[1]<row.prescription.reps[1])reason='REP_RANGE_INCOMPATIBLE';

@@ -1,0 +1,116 @@
+import {fingerprint} from './plan-operations.mjs';
+const fail=reason=>({status:'training_profile_unresolved',reason});
+const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
+const time=x=>Number.isSafeInteger(x)&&x>0&&x<=8640000000000000;
+const unit=x=>['lb','kg'].includes(x);
+const finite=x=>typeof x==='number'&&Number.isFinite(x);
+const mass=x=>x&&Object.keys(x).length===2&&finite(x.value)&&x.value>0&&x.value<=10000&&unit(x.unit);
+const iso=x=>{
+    if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x))return false;
+    const d=new Date(x+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===x;
+};
+const fields=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const profile=x=>fields(x,['reference','birthDate','birthEstimated','bodyWeightOverride'])&&
+    (x.reference===null||['male','female','unadjusted'].includes(x.reference))&&
+    (x.birthDate===null||iso(x.birthDate))&&typeof x.birthEstimated==='boolean'&&
+    (!x.birthEstimated||x.birthDate!==null)&&(x.bodyWeightOverride===null||mass(x.bodyWeightOverride));
+const blank=()=>({reference:null,birthDate:null,birthEstimated:false,bodyWeightOverride:null});
+const clone=x=>structuredClone(x);
+export function trainingProfileIndex(events=[]){
+    if(!Array.isArray(events)||events.length>100000)return fail('INVALID_PROFILE_HISTORY');
+    const ids=new Set(),measurements=new Map();let settings=blank(),previous=null,at=0;
+    for(const e of events){
+        if(!fields(e,['id','at','type','previousEventId','value'])||!key(e.id)||ids.has(e.id)||!time(e.at)||e.at<at)
+            return fail('INVALID_PROFILE_EVENT');
+        if(e.type==='profile'){
+            if(e.previousEventId!==(previous?.id??null)||!profile(e.value)||
+                e.value.birthDate!==null&&Date.parse(e.value.birthDate+'T00:00:00Z')>e.at)return fail('INVALID_PROFILE_SETTINGS');
+            settings=clone(e.value);previous=e;
+        }else if(e.type==='weigh_in'||e.type==='remove_weigh_in'){
+            const v=e.value,prior=measurements.get(v?.measurementId);
+            if(!key(v?.measurementId)||e.previousEventId!==(prior?.id??null)||
+                prior?.type==='remove_weigh_in')return fail('INVALID_WEIGH_IN_LINEAGE');
+            if(e.type==='weigh_in'){
+                if(!fields(v,['measurementId','observedAt','mass'])||!time(v.observedAt)||v.observedAt>e.at||!mass(v.mass)||
+                    prior&&prior.value.observedAt!==v.observedAt)
+                    return fail('INVALID_WEIGH_IN');
+            }else if(!fields(v,['measurementId'])||prior?.type!=='weigh_in')return fail('INVALID_WEIGH_IN_REMOVAL');
+            measurements.set(v.measurementId,e);
+        }else return fail('INVALID_PROFILE_EVENT_TYPE');
+        ids.add(e.id);at=e.at;
+    }
+    const weights=[...measurements.values()].filter(e=>e.type==='weigh_in').map(e=>({...clone(e.value),eventId:e.id}));
+    if(new Set(weights.map(e=>e.observedAt)).size!==weights.length)return fail('AMBIGUOUS_WEIGH_IN_TIME');
+    weights.sort((a,b)=>a.observedAt-b.observedAt);
+    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,weights,events:clone(events)};
+}
+function ageAt(birth,asOf){
+    if(!birth)return null;
+    const date=new Date(asOf),[y,m,d]=birth.split('-').map(Number);
+    const a=date.getUTCFullYear()-y-(date.getUTCMonth()+1<m||date.getUTCMonth()+1===m&&date.getUTCDate()<d?1:0);
+    return a>=13&&a<=120?a:null;
+}
+export function readTrainingProfile(workspace,asOf){
+    const index=trainingProfileIndex(workspace?.profileEvents);
+    if(index.status!=='training_profile_index_ready')return index;
+    if(!time(asOf)||index.events.at(-1)?.at>asOf)return fail('EXACT_CURRENT_PROFILE_TIME_REQUIRED');
+    const latest=index.weights.at(-1),settings=index.settings;
+    const weight=settings.bodyWeightOverride??latest?.mass??null;
+    return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,profileEventId:index.profileEventId,
+        weights:index.weights,bodyWeight:weight,bodyWeightSource:settings.bodyWeightOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
+        age:ageAt(settings.birthDate,asOf),ageEstimated:settings.birthEstimated,asOf,mayAutoApply:false};
+}
+// A weigh-in is historical observed mass. A scalar profile value is not a
+// dated observation, so it cannot serve as a retrospective measurement.
+export function reviewHistoricalBodyWeight(workspace,{at,maximumAgeDays=7}={}){
+    const index=trainingProfileIndex(workspace?.profileEvents);
+    if(index.status!=='training_profile_index_ready')return index;
+    if(!time(at)||!Number.isSafeInteger(maximumAgeDays)||maximumAgeDays<0||maximumAgeDays>30)
+        return fail('EXACT_HISTORICAL_BODYWEIGHT_REQUEST_REQUIRED');
+    const entry=index.weights.filter(e=>e.observedAt<=at).at(-1);
+    if(!entry||at-entry.observedAt>maximumAgeDays*86400000)return fail('HISTORICAL_WEIGH_IN_NOT_AVAILABLE');
+    return {status:'historical_bodyweight_ready',at,observedAt:entry.observedAt,
+        measurementId:entry.measurementId,eventId:entry.eventId,bodyWeight:entry.mass,
+        ageDays:(at-entry.observedAt)/86400000,interpolated:false,mayAutoApply:false};
+}
+export function projectBodyWeightTrend(workspace,{displayUnit='lb'}={}){
+    const index=trainingProfileIndex(workspace?.profileEvents);
+    if(index.status!=='training_profile_index_ready')return index;
+    if(!unit(displayUnit))return fail('INVALID_BODYWEIGHT_DISPLAY_UNIT');
+    const convert=x=>x.unit===displayUnit?x.value:x.unit==='kg'?x.value/0.45359237:x.value*0.45359237;
+    const rows=index.weights.map(e=>({measurementId:e.measurementId,observedAt:e.observedAt,value:convert(e.mass),unit:displayUnit}));
+    if(!rows.length)return {status:'bodyweight_trend_ready',rows:[],weeks:[],summary:null};
+    const last=rows.at(-1).observedAt,groups=new Map();
+    for(const r of rows){const weekIndex=Math.floor((last-r.observedAt)/604800000),group=groups.get(weekIndex)??[];group.push(r.value);groups.set(weekIndex,group);}
+    const weeks=[...groups].sort(([a],[b])=>a-b).map(([weekIndex,v])=>({weekIndex,average:v.reduce((n,x)=>n+x,0)/v.length,observations:v.length}));
+    const newest=weeks[0],oldest=weeks.at(-1),span=oldest.weekIndex-newest.weekIndex,round=x=>Math.round(x*100)/100;
+    return {status:'bodyweight_trend_ready',displayUnit,rows,weeks,summary:span?{currentWeekAvg:round(newest.average),
+        priorWeekAvg:round(oldest.average),spanWeeks:span,changeAbs:round(newest.average-oldest.average),
+        changePerWeek:round((newest.average-oldest.average)/span),pctPerWeek:round((newest.average-oldest.average)/span/oldest.average*100),
+        weeksOfData:weeks.length}:null,missingWeeksNotInterpolated:true};
+}
+export async function applyProfileEvent(workspace,request){
+    try{
+        const index=trainingProfileIndex(workspace?.profileEvents),e=request?.event;
+        if(index.status!=='training_profile_index_ready')return index;
+        if(!Number.isSafeInteger(workspace?.revision)||workspace.revision<0||workspace.revision>=Number.MAX_SAFE_INTEGER-1||
+            !key(e?.id))return fail('INVALID_PROFILE_REQUEST');
+        const existing=index.events.find(x=>x.id===e.id);
+        if(existing)return await fingerprint(existing)===await fingerprint(e)?{status:'profile_already_applied',workspace}:fail('PROFILE_EVENT_ID_CONFLICT');
+        if(e.id.startsWith('legacy-profile:'))return fail('RESERVED_LEGACY_PROFILE_EVENT_ID');
+        if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+        const next=[...index.events,clone(e)],review=trainingProfileIndex(next);
+        if(review.status!=='training_profile_index_ready')return review;
+        return {status:'profile_event_ready',workspace:{...clone(workspace),revision:workspace.revision+1,profileEvents:next}};
+    }catch{return fail('PROFILE_EVENT_APPLICATION_FAILED');}
+}
+export async function commitProfileEvent(store,request){
+    if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function')return fail('PROFILE_STORE_REQUIRED');
+    try{
+        request=clone(request);const w=await store.read(),r=await applyProfileEvent(w,request);
+        if(r.status!=='profile_event_ready')return r;
+        if(await store.compareAndSwap({revision:w.revision,fingerprint:await fingerprint(w)},r.workspace))return r;
+        const retry=await applyProfileEvent(await store.read(),request);
+        return retry.status==='profile_already_applied'?retry:fail('CONCURRENT_WORKSPACE_CHANGE');
+    }catch{return fail('PROFILE_PERSISTENCE_RESULT_UNKNOWN');}
+}

@@ -70,8 +70,8 @@ export function projectStrengthStandards(performance,options={}){
     for(const [scope,records] of Object.entries(performance.records)){
         const identity=scopeOf(scope);
         if(!identity)return fail('INVALID_STRENGTH_RECORD_SCOPE');
-        const id=aliases[identity.exerciseId]??identity.exerciseId;
-        const eq=SCORE_EQUIV[id],direct=Object.hasOwn(STANDARDS,id);
+        const id=Object.hasOwn(aliases,identity.exerciseId)?aliases[identity.exerciseId]:identity.exerciseId;
+        const eq=Object.hasOwn(SCORE_EQUIV,id)?SCORE_EQUIV[id]:null,direct=Object.hasOwn(STANDARDS,id);
         if(!direct&&!eq)continue;
         const r=records.estimated1RM;
         if(!r)continue;
@@ -117,7 +117,7 @@ export function projectStrengthStandards(performance,options={}){
     if(evidence!==undefined)for(const row of selected){
         const history=byScope.get(row.scope)??[];
         if(!history.some(r=>r.workoutId===row.provenance.workoutId&&r.completedAt===row.provenance.completedAt&&r.estimated1RM===row.provenance.recordValue)||
-            Math.max(...history.map(r=>r.estimated1RM))!==row.provenance.recordValue)return fail('STRENGTH_MATURITY_RECORD_MISMATCH');
+            history.reduce((n,r)=>Math.max(n,r.estimated1RM),0)!==row.provenance.recordValue)return fail('STRENGTH_MATURITY_RECORD_MISMATCH');
         row.sessionCount=history.length;row.maturityWeight=maturity(history.length);
         const sessions=patternSessions.get(row.pattern)??new Set();for(const r of history)sessions.add(r.workoutId);patternSessions.set(row.pattern,sessions);
     }

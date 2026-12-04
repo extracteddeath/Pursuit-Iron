@@ -30,3 +30,51 @@ test('equivalent estimates are explicit and never displace a real reference move
     assert.equal(projectStrengthStandards(data,{...base,age:121}).status,'strength_standards_unresolved');
     assert.equal(projectStrengthStandards(data,{...base,reference:undefined}).status,'strength_standards_unresolved');
 });
+
+
+test('maturity weights derive from distinct replayed sessions and reject inconsistent evidence',()=>{
+    const performance=structuredClone(data);
+    performance.strengthEvidence=[
+        ...Array.from({length:5},(_,i)=>({scope:bench,workoutId:i===4?'bench':'b'+i,completedAt:i===4?100:20+i,estimated1RM:i===4?20000:18000+i*100})),
+        {scope:squat,workoutId:'squat',completedAt:100,estimated1RM:30000},
+        {scope:db,workoutId:'db',completedAt:100,estimated1RM:15000}
+    ];
+    const options={...base,selections:{...base.selections,'db-bench':db},equivalentScopes:[db]};
+    const r=projectStrengthStandards(performance,options);
+    assert.equal(r.status,'strength_standards_ready');assert.equal(r.weighting,'replayed_maturity_70_pattern_30_lift');
+    assert.equal(r.overall,60);assert.equal(r.selected.find(x=>x.scope===bench).sessionCount,5);
+    assert.equal(r.selected.find(x=>x.scope===db).maturityWeight,0);
+    assert.equal(r.patterns.find(x=>x.pattern==='push').sessionCount,6);
+    const broken=structuredClone(performance);broken.strengthEvidence[4].estimated1RM=19999;
+    assert.equal(projectStrengthStandards(broken,options).reason,'STRENGTH_MATURITY_RECORD_MISMATCH');
+    broken.strengthEvidence.push(broken.strengthEvidence[0]);
+    assert.equal(projectStrengthStandards(broken,options).reason,'INVALID_STRENGTH_MATURITY_EVIDENCE');
+});
+test('actual finished workouts supply exact scope maturity evidence through replay and history coverage',async()=>{
+    const {issueWorkout,reduceWorkout}=await import('./session-runtime.mjs');
+    const {reviewScheduledPerformance}=await import('./scheduled-workout.mjs');
+    const workouts=[];
+    for(let i=0;i<5;i++){
+        const identity={slotId:'bench',exerciseId:'barbell_bench',gymId:'g',equipmentInstanceId:'stock',attachmentId:'none'};
+        const issued=issueWorkout({workoutId:'real-'+i,planRevision:'1',issuedAt:1000+i*10000,exercises:[{
+            identity,unit:'lb',targets:[{kind:'working',load:180+i*5,reps:1,rir:2,unit:'lb',owner:'prescription',restSeconds:90}]}]});
+        assert.equal(issued.status,'session_ready');
+        let state=issued.state;
+        for(const [j,type] of ['complete','finish'].entries()){
+            const event={id:'event-'+j,type,workoutId:state.workoutId,expectedRevision:state.revision,at:state.lastEventAt+1000,
+                ...(type==='complete'?{rowId:state.rows[0].id,actual:{load:180+i*5,reps:1,rir:2,unit:'lb'}}:{})};
+            const r=reduceWorkout(state,event);assert.equal(r.status,'session_ready',JSON.stringify(r));state=r.state;
+        }
+        workouts.push(state);
+    }
+    const workspace={revision:0,plans:[],history:[],finishedWorkouts:workouts,coachingReceipts:[]};
+    const performance=reviewScheduledPerformance(workspace,{includeStrengthEvidence:true});
+    assert.equal(performance.status,'performance_review',JSON.stringify(performance));
+    assert.equal(performance.strengthEvidence.length,5);assert.equal(performance.records[bench].estimated1RM.value,20000);
+    const view=projectStrengthStandards(performance,{...base,selections:{'bb-bench':bench}});
+    assert.equal(view.status,'strength_standards_ready');assert.equal(view.selected[0].sessionCount,5);
+    assert.equal(view.overall,60);assert.equal(view.historyCoverage.replayedWorkouts,5);
+    assert.equal(reviewScheduledPerformance(workspace).strengthEvidence,undefined);
+    assert.equal(projectStrengthStandards(reviewScheduledPerformance({...workspace,finishedWorkouts:[...workouts,workouts[0]]},
+        {includeStrengthEvidence:true}),base).status,'strength_standards_unresolved');
+});

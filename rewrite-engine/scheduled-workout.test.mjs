@@ -1,3 +1,4 @@
+import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
 import {reviewObservedVolume,reviewVolumeExperiment} from './observed-volume.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -647,4 +648,45 @@ test('redistributed missed sessions issue and complete the original programmed w
     assert.equal(calendarToday(current.plans[0],'2026-12-10').issueEligible,true);
     assert.deepEqual(current.history,w.history);
     assert.deepEqual(w,before);
+});
+
+
+test('exercise alternatives preserve dose, use exact equipment performance and do not transfer loads',()=>{
+    let w=setup();const p=w.plans[0];
+    p.weeks=[1,2,3].map(week);
+    for(const q of p.weeks.slice(0,2))q.sessions[0].exercises[0].exerciseId='cable_curl';
+    delete p.calendar;p.calendar=initializeCalendar(p).calendar;
+    for(const [i,date] of ['2026-12-01','2026-12-03','2026-12-05','2026-12-07'].entries()){
+        const r=startScheduledWorkout(w,startReq(w,date,'alternative-'+i));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));w=complete(r.workspace).result.workspace;
+    }
+    const args={workspace:w,planId:'p',weekId:w.plans[0].weeks[2].id,dayId:'upper',
+        slotId:'upper:curl',catalog:EXERCISES,equipment:['cable','dumbbell','machine'],
+        allowBodyweight:false,asOf:Date.parse('2026-12-10T15:00Z'),
+        bindings:[{exerciseId:'cable_curl',gymId:'g',equipmentInstanceId:'machine-a',attachmentId:'none',unit:'lb'}]};
+    const before=structuredClone(w),r=reviewExerciseAlternatives(args);
+    assert.equal(r.status,'swap_review_ready',JSON.stringify(r));
+    const cable=r.candidates.find(x=>x.exerciseId==='cable_curl');
+    assert.equal(cable.history.status,'progressing');
+    assert.equal(cable.history.exposures,2);
+    assert.equal(cable.preservedWorkingSets,3);
+    assert.equal(cable.loadTransfer,'REVIEW_SEPARATELY');
+    assert.ok(cable.dose.some(t=>t.id==='direct.biceps'&&t.actual===3000));
+    assert.equal(r.candidates[0].exerciseId,'cable_curl');
+    assert.equal(r.measuredMuscleGrowth,false);assert.equal(r.mayAutoApply,false);
+    assert.deepEqual(w,before);
+    const other=reviewExerciseAlternatives({...args,bindings:[{...args.bindings[0],equipmentInstanceId:'machine-b'}]});
+    assert.equal(other.candidates.find(x=>x.exerciseId==='cable_curl').history.status,'no_exact_equipment_evidence');
+    const excluded=reviewExerciseAlternatives({...args,excludedExerciseIds:['cable_curl']});
+    assert.ok(excluded.rejected.some(x=>x.exerciseId==='cable_curl'&&x.reason==='EQUIPMENT_OR_EXCLUSION'));
+    const protectedW=structuredClone(w);protectedW.plans[0].weeks[2].protectedSlotIds=['upper:curl'];
+    assert.equal(reviewExerciseAlternatives({...args,workspace:protectedW}).reason,'UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED');
+    const snapshot=w.finishedWorkouts[2],row=snapshot.rows[0];
+    const edit=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,event:{
+        id:'discomfort-correction',workoutId:snapshot.workoutId,type:'correct_finished_actual',
+        expectedRevision:snapshot.revision,at:args.asOf,rowId:row.id,before:row.actual,actual:{...row.actual,pain:true}}});
+    assert.equal(edit.status,'training_ready',JSON.stringify(edit));
+    const flagged=reviewExerciseAlternatives({...args,workspace:edit.workspace});
+    assert.equal(flagged.candidates.find(x=>x.exerciseId==='cable_curl').history.status,'discomfort_review');
+    assert.notEqual(flagged.candidates[0].exerciseId,'cable_curl');
 });

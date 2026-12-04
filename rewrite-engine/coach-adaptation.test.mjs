@@ -661,6 +661,35 @@ test('one-set dose experiment appends an audited executable week after four actu
                     input:{...structuredClone(next.input),phases:[{...structuredClone(next.input.phases[0]),id:'after-experiment'}]}}}});
             assert.equal(renewed.status,'renewal_review_ready',JSON.stringify(renewed));
             assert.deepEqual(renewed.experimentOutcome,outcome);
+            const reverseTemplate=construction('reverse-experiment',1);
+            reverseTemplate.input.phases[0].visits[0].maximumSets=5;
+            const reversalRequest=req(experiment,'review_maintain_structure',{
+                construction:reverseTemplate,asOf,volumeExperiment:{disposition:'reverse',
+                    target:'direct.biceps',selectedSlotId:'upper:db_curl',feedback:{
+                        target:'direct.biceps',weekId:experiment.plans[0].weeks.at(-1).id,
+                        reviewedExperimentWeekId:experimentWeek.id,wantsDoseReversal:true}}});
+            const snapshot=structuredClone(experiment);
+            const reversal=await reviewPlanOperation(experiment,reversalRequest);
+            assert.equal(reversal.status,'operation_review',JSON.stringify(reversal));
+            const reversedWeek=reversal.proposal.plan.weeks.at(-1);
+            assert.equal(reversedWeek.audit.workingSets,8);
+            assert.deepEqual(reversedWeek.sessions[0].exercises.map(e=>e.sets),[4,4]);
+            assert.equal(reversedWeek.volumeExperimentResolution.experimentWeekId,experimentWeek.id);
+            assert.equal(reversedWeek.volumeExperimentResolution.disposition,'reverse');
+            assert.equal(reversal.mayAutoApply,false);
+            const noConsent=structuredClone(reversalRequest);
+            noConsent.volumeExperiment.feedback.wantsDoseReversal=false;
+            assert.equal((await reviewPlanOperation(experiment,noConsent)).reason,'VOLUME_EXPERIMENT_EVIDENCE_REQUIRED');
+            const wrongSlot=structuredClone(reversalRequest);wrongSlot.volumeExperiment.selectedSlotId='upper:overhead_cable_triceps';
+            assert.equal((await reviewPlanOperation(experiment,wrongSlot)).reason,'VOLUME_EXPERIMENT_EVIDENCE_REQUIRED');
+            const protectedDose=structuredClone(experiment);
+            protectedDose.plans[0].weeks.at(-1).protectedSlotIds=['upper:db_curl'];
+            assert.equal((await reviewPlanOperation(protectedDose,reversalRequest)).reason,'VOLUME_EXPERIMENT_EVIDENCE_REQUIRED');
+            const accepted=await accept(experiment,reversal);
+            assert.equal(accepted.status,'operation_applied_for_persistence',JSON.stringify(accepted));
+            assert.deepEqual(accepted.workspace.plans[0].weeks.slice(0,-1),experiment.plans[0].weeks);
+            assert.deepEqual(accepted.workspace.coachingReceipts,experiment.coachingReceipts);
+            assert.deepEqual(experiment,snapshot);
         }
     }
     const stale=structuredClone(w);stale.revision++;

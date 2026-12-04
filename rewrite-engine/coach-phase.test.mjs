@@ -142,3 +142,48 @@ test('automatic phase rotation restores pre-peak anchor sets and cannot ratchet 
     }
     console.log('COACH_PRE_PEAK_ANCHOR_ROTATION',JSON.stringify({cycles:3,productiveSets:4,peakSets:3,restoredSets:4}));
 });
+
+
+test('actual Auto Coach construction restores productive muscle continuity after peak',async()=>{
+    let w=await start();
+    const traces=[];
+    for(const [blockId,phase] of [['s1','strength_accumulation'],['p1','peak'],['h2','hypertrophy_accumulation']]){
+        const previous=w.plans[0].weeks.at(-1);
+        const request=nextRequest(w);
+        request.construction.input.phases[0].id=blockId;
+        const r=await reviewPlanOperation(w,request);
+        assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
+        const selection=r.proposal.transition.phaseSelection;
+        assert.equal(selection.nextPhase,phase);
+        const baseline=w.plans[0].weeks.find(x=>x.id===selection.productiveDoseBaselineWeekId);
+        assert.ok(baseline);
+        const appended=r.proposal.plan.weeks.slice(w.plans[0].weeks.length);
+        if(phase==='hypertrophy_accumulation'){
+            assert.equal(previous.phase,'peak');
+            assert.equal(baseline.phase,'strength_accumulation');
+            assert.notEqual(baseline.id,previous.id);
+            const old=new Map(baseline.audit.ledgers.map(t=>[t.id,t.actual]));
+            assert.ok(appended[0].doseContinuity.length>0);
+            for(const t of appended[0].doseContinuity){
+                assert.equal(t.previous,old.get(t.id),t.id);
+                assert.ok(appended[0].audit.ledgers.find(x=>x.id===t.id).actual>=t.minimum,t.id);
+            }
+            assert.ok(appended[0].audit.workingSets>=baseline.audit.workingSets*.65);
+        }else assert.equal(baseline.id,previous.id);
+        assert.ok(appended.every(x=>x.audit.status==='pass'&&
+            x.sessions.every(s=>s.exercises.every(e=>e.sets>=2))));
+        const before=structuredClone(w),applied=await accept(w,r);
+        assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+        assert.deepEqual(w,before);
+        assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,w.plans[0].weeks.length),w.plans[0].weeks);
+        assert.deepEqual(applied.workspace.coachingReceipts,w.coachingReceipts);
+        traces.push({phase,exitSets:previous.audit.workingSets,baselineSets:baseline.audit.workingSets,
+            newSets:appended.map(x=>x.audit.workingSets),entryContinuity:appended[0].doseContinuity});
+        w=applied.workspace;
+        // Simulated completion drives the real review/apply/constructor;
+        // this fixture is not an actual-user performance or runtime test.
+        for(const x of w.plans[0].weeks)x.status='completed';
+        w.coachingReceipts=receipts(w.plans[0]);
+    }
+    console.log('COACH_PRODUCTIVE_DOSE_ROTATION',JSON.stringify(traces));
+});

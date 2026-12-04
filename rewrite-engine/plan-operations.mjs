@@ -453,6 +453,33 @@ async function reviewPlanOperationOnce(workspace,request){
         delete constructionInput.predecessorWeek;
         delete constructionInput.retentionWeeks;delete constructionInput.lockedWeeks;
         delete constructionInput.retainProtectedPredecessor;
+        delete constructionInput.swapRetentionWeeks;
+        // A renewed block may retain an earlier reviewed effort target
+        // instead of the default for that week index. Reconstruct the
+        // exact consented row, not a regenerated phase-default row.
+        // Only recorded selections qualify; other rows still undergo
+        // the ordinary independent construction and exact roster audit.
+        if(swapEvidence&&request.exerciseSwap.replaceRecordedExerciseId!==undefined&&
+            request.exerciseSwap.prescriptionMode===undefined){
+            const q=request.exerciseSwap,scope=new Set(request.scopeWeekIds);
+            constructionInput.swapRetentionWeeks=source.weeks.map(old=>{
+                if(!scope.has(old.id))return null;
+                const row=bySlot(old)?.get(q.slotId),phase=constructionInput.phases.find(p=>p.id===old.blockId);
+                const visit=phase?.visits.find(v=>v.id===q.slotId),expected=expectedSwapRow(row,q,swapEvidence,old.id);
+                if(!visit||!expected||visit.exerciseId!==q.exerciseId||visit.dayId!==row.dayId||
+                    visit.role!==row.exercise.prescription.role||visit.activeSeconds!==row.exercise.activeSeconds||
+                    visit.setupSeconds!==row.exercise.setupSeconds||visit.restSeconds!==row.exercise.prescription.restSeconds||
+                    visit.requiredSets>row.exercise.sets||visit.maximumSets<row.exercise.sets||
+                    visit.minimumVisitSets>row.exercise.sets||visit.techniqueType!==undefined||
+                    visit.strengthStyle!==undefined||visit.percentage!==undefined||
+                    (visit.reviewedRestSeconds!==undefined&&visit.reviewedRestSeconds!==row.exercise.prescription.restSeconds)||
+                    (visit.progressionSelection!==undefined&&!same(visit.progressionSelection,row.exercise.prescription.progressionSelection??null)))
+                    return null;
+                return {...structuredClone(old),protectedSlotIds:[q.slotId],
+                    sessions:old.sessions.map(d=>({...structuredClone(d),executionGroups:[],
+                        exercises:d.dayId===row.dayId?[structuredClone(expected.exercise)]:[]}))};
+            });
+        }
         if(request.retentionMode!==undefined&&request.retentionMode!=='constructive')return fail('INVALID_RETENTION_MODE');
         const constructive=request.retentionMode==='constructive';
         if(constructive){

@@ -53,7 +53,7 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
             visit.role!=='hypertrophy_isolation'||row.sets<2||row.sets>3||
             !Object.entries(ex.muscles).some(([m,v])=>v.credit===1&&focus.has(settings.musclePriorities[m])))
             continue;
-        const prescription=visitPrescription(ex,visit.role,phase,week,weeks);
+        const prescription=visitPrescription(ex,visit.role,phase,week,weeks,visit.effortContext);
         if(!prescription||prescription.rir>2)continue;
         // Require a reviewed systemic budget covering this day. Other
         // declared dimensions also remain hard constraints.

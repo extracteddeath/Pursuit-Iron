@@ -32,6 +32,9 @@ function issueWorkoutWithPolicy(input,replaying){
     // issuance is preserved only when reconstructing recorded events.
     if(!replaying&&input.exercises.some(e=>e?.technique))
         input={...input,amplifierTriggerPolicy:'all-working-sets-v2'};
+    if(input.restTimerPolicy!==undefined&&input.restTimerPolicy!=='exact-source-v2')
+        return refuse('INVALID_REST_TIMER_POLICY');
+    if(!replaying)input={...input,restTimerPolicy:'exact-source-v2'};
     const contextFields=['planId','weekId','dayId'];
     if(contextFields.some(k=>input[k]!==undefined)&&!contextFields.every(k=>key(input[k])))
         return refuse('INCOMPLETE_WORKOUT_PLAN_CONTEXT');
@@ -337,6 +340,8 @@ export function reduceWorkout(state,event){
         }
         case 'dismiss_rest':
             if(!next.timer||event.sourceRowId!==next.timer.sourceRowId||
+                (next.issuance.restTimerPolicy==='exact-source-v2'&&
+                    (event.startedAt!==next.timer.startedAt||event.expectedDeadline!==next.timer.deadline))||
                 (event.startedAt!==undefined&&event.startedAt!==next.timer.startedAt)||
                 (event.expectedDeadline!==undefined&&event.expectedDeadline!==next.timer.deadline))
                 return refuse('STALE_REST_SOURCE');

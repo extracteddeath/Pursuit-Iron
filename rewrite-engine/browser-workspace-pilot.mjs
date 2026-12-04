@@ -48,6 +48,7 @@ export async function runBrowserWorkspacePilot(){
         const gym={id:'g',label:'Browser gym',active:true,equipment:['cable'],
             stocks:[{id:'cable-stock',label:'Cable stack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
             movements:[{exerciseId:'overhead_cable_triceps',defaultId:'cable-a',variants:[{id:'cable-a',label:'Cable A',active:true,
+                stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'},{id:'cable-b',label:'Cable B',active:true,
                 stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'}]}]};
         const gymRequest={operationId:'browser-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
         const gymReview=await controller.reviewGyms(gymRequest);
@@ -110,6 +111,18 @@ export async function runBrowserWorkspacePilot(){
         check(same(w.activeWorkout.rows,beforeAdjustment.activeWorkout.rows),'undo preserves actuals and exact row targets');
         const resolved=await controller.saveInjury({expectedWorkspaceRevision:w.revision,event:{id:'browser-resolve',injuryId:'browser-injury',previousEventId:'browser-report',at:injuryAt+1000,action:'resolve',report:null}});
         check(resolved.status==='injury_event_ready',JSON.stringify(resolved));w=await store.read();
+        const switchRequest={expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision,
+            slotId:first.identity.slotId,equipmentInstanceId:'cable-b',attachmentId:'rope',calibrationLoad:25,allowPartial:true};
+        const switchedReview=await controller.reviewEquipmentSwitch(switchRequest);
+        check(switchedReview.status==='equipment_switch_review',JSON.stringify(switchedReview));
+        const switchTimer=structuredClone(w.activeWorkout.timer),switchCommand=command('switch_equipment',{review:switchedReview,approved:true});
+        const switched=await controller.event(switchCommand);
+        check(switched.status==='training_ready',JSON.stringify(switched));w=await store.read();
+        check(same(w.activeWorkout.timer,switchTimer),'switch preserves rest timer');
+        check(same(w.activeWorkout.rows.map(r=>r.identity.equipmentInstanceId),['cable-a','cable-b','cable-b']),'switch retains performed machine identity');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(w,await store.read()),'mixed equipment active workout survives cold reopen');
+        check((await controller.event(switchCommand)).reason==='ALREADY_APPLIED','switch retry is idempotent');
         for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
             const done=await controller.event(command('complete',{rowId:row.id,
                 actual:{load:row.issuedTarget.load,unit:'lb',reps:12,rir:2}}));
@@ -117,7 +130,8 @@ export async function runBrowserWorkspacePilot(){
         }
         const finish=command('finish'),finished=await controller.event(finish);
         check(finished.status==='training_ready',JSON.stringify(finished));w=await store.read();
-        check(w.activeWorkout===null&&w.finishedWorkouts.length===1&&w.coachingReceipts.length===1,'atomic finish');
+        check(w.activeWorkout===null&&w.finishedWorkouts.length===1&&w.coachingReceipts.length===2,'atomic mixed equipment finish');
+        check(same(w.coachingReceipts.map(r=>r.sets.filter(s=>s.status==='performed').map(s=>s.load)),[[40],[25,25]]),'separate actual load receipts');
         const exerciseScope={kind:'exercise',exerciseId:'overhead_cable_triceps'};
         const note=await controller.saveNote({operationId:'browser-note',noteId:'browser-pinned',action:'save',
             scope:exerciseScope,text:'Controlled eccentric',pinned:true,expectedWorkspaceRevision:w.revision,
@@ -176,7 +190,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,mixedEquipment:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

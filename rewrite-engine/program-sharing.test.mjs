@@ -285,3 +285,77 @@ test('PI5 recovery weeks preserve explicit reduced effort and require an adjacen
     day.exercises[0].slotId='private-new-slot';day.executionGroups[0].optionIds=day.executionGroups[0].optionIds.map(id=>id===old?'private-new-slot':id);
     assert.equal((await exportSharedCycle(newSlot,'Uncalibrated deload',{includeSpecialized:true})).reason,'SHARED_RECOVERY_REQUIRES_PREDECESSOR');
 });
+
+
+test('PI5 portable amplifiers preserve canonical protocols, consent, timing and local adverse-exposure hold',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {compileTechnique}=await import('./technique-policy.mjs');
+    const def=EXERCISES.find(e=>e.id==='overhead_cable_triceps');
+    const make=type=>{
+        const p=structuredClone(source);p.kind='cycle';const w=p.weeks[0],s=w.sessions[0];
+        s.exercises=[row('private-extension-slot',def.id)];delete s.executionGroups;
+        w.protectedSlotIds=['private-extension-slot'];w.status='planned';
+        const pr=s.exercises[0].prescription;
+        const compiled=compileTechnique(def,pr.role,w.phase,'advanced',type);
+        assert.equal(compiled.status,'technique_compiled',JSON.stringify(compiled));
+        pr.advancedTechnique=compiled.proposal;pr.techniqueContext={source:'automatic',phase:w.phase,experience:'advanced'};
+        const next=structuredClone(w);next.id='private-week-2';next.absoluteWeek=2;next.weekInBlock=2;p.weeks.push(next);
+        return p;
+    };
+    const qFor=code=>({...cycleRequest(code),equipment:['cable'],allowAdvancedTechniques:true,techniqueExperience:'intermediate'});
+    for(const type of ['myo_reps','drop_set','lengthened_partials']){
+        const p=make(type),pr=p.weeks[0].sessions[0].exercises[0].prescription;
+        const exported=await exportSharedCycle(p,'Portable extensions',{includeSpecialized:true});
+        assert.equal(exported.status,'program_cycle_share_ready',JSON.stringify(exported));
+        assert.ok(!JSON.stringify(exported.payload).includes('private-'));
+        assert.equal((await compileSharedCycleImport(cycleRequest(exported.code))).reason,'EXPLICIT_RECIPIENT_TECHNIQUE_CONSENT_REQUIRED');
+        const q=qFor(exported.code);
+        assert.equal((await compileSharedCycleImport({...q,techniqueExperience:'novice'})).reason,'EXPLICIT_RECIPIENT_TECHNIQUE_CONSENT_REQUIRED');
+        const compiled=await compileSharedCycleImport(q);
+        assert.equal(compiled.status,'shared_program_compiled',JSON.stringify(compiled));
+        const imported=compiled.plan.weeks[0].sessions[0].exercises[0].prescription;
+        assert.deepEqual(imported.advancedTechnique,pr.advancedTechnique);
+        assert.deepEqual(imported.techniqueContext,{source:'automatic',phase:'hypertrophy_accumulation',experience:'intermediate'});
+        assert.equal(compiled.summary[0].extensionSeconds,pr.advancedTechnique.extraSeconds);
+        assert.equal(compiled.summary[0].estimatedSeconds,750+pr.advancedTechnique.extraSeconds);
+        assert.equal((await compileSharedCycleImport({...q,maximumSessionSeconds:750})).reason,'SHARED_SESSION_EXCEEDS_REVIEWED_TIME');
+        const tampered=structuredClone(p);
+        tampered.weeks[0].sessions[0].exercises[0].prescription.advancedTechnique.stages[0].loadPermille=900;
+        assert.equal((await exportSharedCycle(tampered,'Tampered',{includeSpecialized:true})).reason,'SPECIALIZED_SHARED_TECHNIQUE_REVIEW_REQUIRED');
+    }
+    const exported=await exportSharedCycle(make('myo_reps'),'Local hold',{includeSpecialized:true});
+    const initial={revision:0,plans:[],coachingReceipts:[],finishedWorkouts:[]};
+    const review=await reviewPlanOperation(initial,qFor(exported.code));
+    assert.equal(review.status,'operation_review',JSON.stringify(review));
+    const applied=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    let w=applied.workspace;
+    const start=(today,id,calibrate)=>{
+        const p=w.plans[0],next=calendarToday(p,today).next,e=p.weeks.find(x=>x.id===next.weekId).sessions[0].exercises[0];
+        return startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
+            workoutId:id,sessionId:next.id,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:[{slotId:e.slotId,gymId:'local-gym',equipmentInstanceId:'local-cable',attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},...(calibrate?{calibrationLoad:40}:{})}]});
+    };
+    const issued=start('2026-12-01','portable-amplifier-first',true);
+    assert.equal(issued.status,'training_ready',JSON.stringify(issued));w=issued.workspace;
+    const event=(type,extra={})=>{
+        const s=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:'2026-12-01',
+            event:{id:s.workoutId+':'+(s.revision+1),workoutId:s.workoutId,expectedRevision:s.revision,type,at:s.lastEventAt+1000,...extra}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+    };
+    const work=w.activeWorkout.rows.filter(r=>r.kind==='working');
+    for(const r of work)event('complete',{rowId:r.id,actual:{load:40,reps:12,rir:2,unit:'lb'}});
+    const extensions=w.activeWorkout.rows.filter(r=>r.kind==='extension');
+    assert.equal(extensions.length,3);assert.ok(extensions.every(r=>r.issuedTarget.load===40&&r.baseRowId===work.at(-1).id));
+    event('complete',{rowId:extensions[0].id,actual:{load:40,reps:2,rir:0,unit:'lb'}});
+    assert.ok(w.activeWorkout.rows.filter(r=>r.kind==='extension').slice(1).every(r=>r.status==='skipped'));
+    event('finish');
+    const next=start('2026-12-08','portable-amplifier-next',false);
+    assert.equal(next.status,'training_ready',JSON.stringify(next));
+    const exercise=next.workspace.activeWorkout.issuance.exercises[0];
+    assert.equal(exercise.amplifierHold?.reason,'ADVERSE_PREVIOUS_EXTENSION');
+    assert.equal(exercise.technique,undefined);
+    assert.ok(next.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>r.issuedTarget.load===40));
+    assert.deepEqual(next.workspace.finishedWorkouts,w.finishedWorkouts);
+});

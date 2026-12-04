@@ -741,7 +741,7 @@ test('reviewed exercise swap preserves previous actuals, exact constraints and u
         minimumWorkingSets:6,maximumWorkingSets:6,minimumPreviousSetRatioPermille:1000,
         maximumPreviousSetRatioPermille:1000});
     const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',
-        catalog:EXERCISES,equipment:['dumbbell','cable'],allowBodyweight:false,excludedExerciseIds:[],
+        catalog:[...EXERCISES,{...structuredClone(EXERCISES.find(e=>e.id==='cable_curl')),id:'fixture_high_rep_curl',name:'Fixture High Rep Curl',practicalReps:[16,25],preferredReps:{hypertrophy:[16,20]}}],equipment:['dumbbell','cable'],allowBodyweight:false,excludedExerciseIds:[],
         athleteDoseBounds:['biceps','triceps'].map(m=>({id:'direct.'+m,min:3000,preferred:3000,max:4000,weight:3})),
         phases:[phase('h1'),phase('h2'),phase('h3')]}};
     const initial={revision:0,plans:[]},created=await reviewPlanOperation(initial,{
@@ -780,6 +780,32 @@ test('reviewed exercise swap preserves previous actuals, exact constraints and u
     assert.equal((await reviewPlanOperation(w,altered)).reason,'SWAP_CHANGED_UNRELATED_PROGRAMMING');
     const legacy=structuredClone(w);delete legacy.plans[0].weeks[1].constructionLimits.swapPolicy;
     assert.equal((await reviewPlanOperation(legacy,request)).reason,'SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+    const adaptedRequest=structuredClone(request);
+    adaptedRequest.exerciseSwap.exerciseId='fixture_high_rep_curl';
+    adaptedRequest.construction.input.phases[1].visits[0].exerciseId='fixture_high_rep_curl';
+    assert.equal((await reviewPlanOperation(w,adaptedRequest)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');
+    adaptedRequest.exerciseSwap.prescriptionMode='review_catalog_prescription';
+    adaptedRequest.exerciseSwap.reviewedTiming={activeSeconds:47,setupSeconds:60};
+    Object.assign(adaptedRequest.construction.input.phases[1].visits[0],adaptedRequest.exerciseSwap.reviewedTiming);
+    const adapted=await reviewPlanOperation(w,adaptedRequest);
+    assert.equal(adapted.status,'operation_review',JSON.stringify(adapted));
+    const changed=adapted.proposal.plan.weeks[1];
+    assert.deepEqual(changed.sessions[0].exercises[0].prescription.reps,[16,20]);
+    assert.equal(changed.sessions[0].exercises[0].prescription.rir,old.sessions[0].exercises[0].prescription.rir);
+    assert.equal(changed.sessions[0].exercises[0].prescription.restSeconds,90);
+    assert.equal(changed.sessions[0].exercises[0].sets,3);
+    assert.deepEqual(changed.sessions[0].exercises[1],old.sessions[0].exercises[1]);
+    assert.deepEqual(changed.constructionLimits,old.constructionLimits);
+    assert.ok(changed.audit.days[0].seconds>old.audit.days[0].seconds);
+    const adaptedApplied=await applyPlanOperation(w,adapted,{accepted:true,fingerprint:adapted.approvalFingerprint});
+    assert.equal(adaptedApplied.status,'operation_applied_for_persistence',JSON.stringify(adaptedApplied));
+    assert.deepEqual(adaptedApplied.workspace.finishedWorkouts,w.finishedWorkouts);
+    const insufficientTime=structuredClone(adaptedRequest);
+    insufficientTime.exerciseSwap.reviewedTiming.activeSeconds=35;
+    insufficientTime.construction.input.phases[1].visits[0].activeSeconds=35;
+    assert.equal((await reviewPlanOperation(w,insufficientTime)).reason,'SWAP_REVIEWED_TIMING_REQUIRED');
+    const relaxedAdaptive=structuredClone(adaptedRequest);relaxedAdaptive.construction.input.phases[1].days[0].maximumSeconds++;
+    assert.equal((await reviewPlanOperation(w,relaxedAdaptive)).reason,'SWAP_CONSTRAINT_CHANGE');
     const multi=structuredClone(request);
     multi.scopeWeekIds=p.weeks.slice(1).map(x=>x.id);
     delete multi.exerciseSwap.weekId;multi.exerciseSwap.weekIds=[...multi.scopeWeekIds];

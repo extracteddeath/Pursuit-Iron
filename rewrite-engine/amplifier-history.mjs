@@ -1,3 +1,4 @@
+import {validTechniqueProtocol} from './technique-runtime.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
@@ -14,9 +15,7 @@ const validSuspension=(a,seed=false)=>validIdentity(a)&&a.policyVersion==='ampli
     key(a.sourceWeekId)&&ids(a.receiptIds,seed?0:1,seed?0:4)&&reasons.includes(a.reason)&&
     a.context?.source==='automatic'&&['hypertrophy_accumulation','mixed_accumulation'].includes(a.context.phase)&&
     ['intermediate','advanced'].includes(a.context.experience)&&a.protocol?.type===a.type&&
-    a.protocol.policyVersion==='explicit-extension-v1'&&a.protocol.appliesTo==='last_working_set'&&
-    a.protocol.additionalWorkingSets===0&&a.protocol.extraDoseCredit===0&&
-    Array.isArray(a.protocol.stages)&&a.protocol.stages.length===({myo_reps:3,drop_set:2,lengthened_partials:1})[a.type];
+    validTechniqueProtocol(a.protocol);
 
 // Structural/lineage validation, not authentication of imported bytes.
 // Exact receipt evidence is recomputed at the review/apply boundary.

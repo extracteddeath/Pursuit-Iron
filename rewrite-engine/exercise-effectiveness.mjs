@@ -178,3 +178,59 @@ export function reviewAmplifierSuspension({workspace,planId,asOf,selection}={}){
         reason:evidence.amplifier.recommendation,protocol:structuredClone(p.advancedTechnique),
         context:structuredClone(p.techniqueContext),mayAutoApply:false};
 }
+
+// Suspension stays open until an exact reviewed resolution, including
+// across rolling history. Later automatic generation cannot forget it.
+export function openAmplifierSuspensions(plan){
+    const active=new Map();
+    for(const week of planWeekHistory(plan)){
+        const a=week.amplifierSuspension,b=week.amplifierRestoration;
+        if(a?.policyVersion==='amplifier-suspension-v1')
+            active.set(JSON.stringify([a.dayId,a.exerciseId]),{...a,suspensionWeekId:week.id});
+        if(b?.policyVersion==='amplifier-restoration-v1'){
+            const key=JSON.stringify([b.dayId,b.exerciseId]),prior=active.get(key);
+            if(prior?.suspensionWeekId===b.suspensionWeekId)active.delete(key);
+        }
+    }
+    return [...active.values()];
+}
+export function reviewAmplifierRestoration({workspace,planId,asOf,selection}={}){
+    const plan=workspace?.plans?.find(p=>p.id===planId),week=plan?.weeks?.at(-1);
+    if(!week||plan.weeks.some(w=>w.status!=='completed')||selection?.approved!==true||
+        selection.weekId!==week.id||plan.continuous?.permissions?.exercises!==true)
+        return fail('EXPLICIT_AMPLIFIER_RESTORATION_REVIEW_REQUIRED');
+    const prior=openAmplifierSuspensions(plan).find(a=>a.suspensionWeekId===selection.suspensionWeekId&&
+        a.dayId===selection.dayId&&a.slotId===selection.slotId&&a.type===selection.type);
+    const day=week.sessions.find(d=>d.dayId===selection.dayId),row=day?.exercises.find(e=>e.slotId===selection.slotId);
+    const p=row?.prescription;
+    if(!prior||!row||row.exerciseId!==prior.exerciseId||p?.advancedTechnique||p?.restAdjustment||
+        prior.context?.source!=='automatic'||prior.context.phase!==week.phase||
+        week.protectedSlotIds?.includes(row.slotId)||row.userOwned||row.protected||p.owner==='manual'||
+        p.progressionSelection?.source==='manual'||Object.values(p.ownership??{}).includes('user')||
+        day.executionGroups?.some(g=>g.optionIds.includes(row.slotId)))
+        return fail('ELIGIBLE_SUSPENDED_AMPLIFIER_REQUIRED');
+    const review=reviewExerciseEffectiveness({workspace,planId,asOf});
+    if(review.status!=='effectiveness_review')return review;
+    const evidence=review.exercises.find(e=>e.dayId===prior.dayId&&e.identity.slotId===prior.slotId&&
+        e.identity.exerciseId===prior.exerciseId);
+    const history=planWeekHistory(plan),start=history.findIndex(w=>w.id===prior.suspensionWeekId);
+    const receipts=(workspace.coachingReceipts??[]).filter(r=>evidence?.receiptIds.includes(r.receiptId));
+    const recent=evidence?.receiptIds.slice(-2)??[];
+    const matched=recent.map(id=>receipts.find(r=>r.receiptId===id));
+    if(start<0||recent.length!==2||!same(selection.receiptIds,recent)||
+        matched.some(r=>!r||history.findIndex(w=>w.id===r.weekId)<start||
+            r.sets.some(s=>s.status!=='performed'||s.pain||s.interrupted||s.nonComparable||
+                s.techniqueBreakdown||s.recordIneligible||s.rir===null))||
+        evidence.amplifier.exposures.slice(-2).some(e=>e.status!=='straight_only')||
+        !['progressing','recent_progress'].includes(evidence.performance.status))
+        return fail('FRESH_COMPARABLE_STRAIGHT_SET_PROGRESS_REQUIRED');
+    const index=exerciseFeedbackIndex((workspace.exerciseFeedbackEvents??[]).filter(e=>e.at<=asOf));
+    if(index.status!=='feedback_index_ready'||matched.some(r=>{
+        const f=summarizeExerciseFeedback(index,[r],asOf);
+        return f.discomfort.none!==1||f.fatigue.low+f.fatigue.moderate!==1||f.stimulus.low>0||f.preference.avoid>0;
+    }))return fail('FRESH_TOLERATED_EXERCISE_FEEDBACK_REQUIRED');
+    return {status:'amplifier_restoration_review',policyVersion:'amplifier-restoration-v1',
+        planId,planRevision:plan.revision,weekId:week.id,suspensionWeekId:prior.suspensionWeekId,
+        dayId:prior.dayId,slotId:prior.slotId,exerciseId:prior.exerciseId,type:prior.type,
+        protocol:structuredClone(prior.protocol),context:structuredClone(prior.context),receiptIds:recent,mayAutoApply:false};
+}

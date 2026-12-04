@@ -326,9 +326,12 @@ export function reduceWorkout(state,event){
             for(const tail of pending){tail.status='skipped';tail.completedAt=event.at;tail.stopReason='ATHLETE_STOP';}
             const base=next.rows.find(r=>r.id===row.baseRowId);
             const source=next.rows.filter(r=>r.baseRowId===row.baseRowId&&r.status==='performed').at(-1)??base;
-            if(!next.timer||next.timer.sourceRowId===source.id)
-                next.timer=base.target.restSeconds?{sourceRowId:source.id,startedAt:source.completedAt,
-                    deadline:source.completedAt+base.target.restSeconds*1000}:null;
+            if(!next.timer||next.timer.sourceRowId===source.id){
+                const recoveryAt=next.events.findLast(e=>e.type==='recover_clock')?.at??0;
+                const reference=Math.max(source.completedAt,recoveryAt);
+                next.timer=base.target.restSeconds?{sourceRowId:source.id,startedAt:reference,
+                    deadline:reference+base.target.restSeconds*1000}:null;
+            }
             break;
         }
         case 'accept_rest_advice': {

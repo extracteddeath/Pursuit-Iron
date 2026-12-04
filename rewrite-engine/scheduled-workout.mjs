@@ -662,6 +662,78 @@ function correctFinishedWorkout(workspace,request,snapshot){
             priorIssuancePreserved:true,notifyNewPR:false}});
 }
 
+// A missing derived receipt is repairable only from a complete, exactly
+// replayed and calendar-linked finished workout. Never infer actuals from
+// a legacy summary, overwrite conflicting receipt bytes or issue new work.
+export function reviewFinishedReceiptRepair(workspace,workoutId){
+    if(!validWorkspace(workspace)||!key(workoutId)||workspace.activeWorkout)
+        return fail('INACTIVE_WORKSPACE_AND_WORKOUT_REQUIRED');
+    const snapshots=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===workoutId);
+    if(snapshots.length!==1)return fail('EXACT_FINISHED_SNAPSHOT_REQUIRED');
+    const snapshot=snapshots[0],r=restoreWorkout(snapshot);
+    const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    if(r.status!=='session_ready'||r.state.status!=='finished'||!eq(r.state,snapshot))
+        return fail('EXACT_FINISHED_SNAPSHOT_REPLAY_REQUIRED');
+    const plan=planFor(workspace,r.state.issuance.planId);
+    if(!plan||!validatePlanHistory(plan)||!validateCalendar(plan))
+        return fail('FINISHED_CALENDAR_LINK_REQUIRED');
+    const links=plan.calendar?.entries.filter(e=>e.workoutId===workoutId&&e.status==='completed'&&
+        e.weekId===r.state.issuance.weekId&&e.dayId===r.state.issuance.dayId)??[];
+    if(links.length!==1)return fail('FINISHED_CALENDAR_LINK_REQUIRED');
+    const derived=workoutReceipts(r.state);
+    if(derived.status!=='receipts_ready')return fail('WORKOUT_RECEIPTS_UNRESOLVED');
+    const missing={};
+    const groups=[
+        ['coachingReceipts',derived.receipts,v=>v.receiptId],
+        ['extensionReceipts',derived.extensionReceipts,v=>JSON.stringify([v.workoutId,v.baseRowId,v.stage])],
+        ['warmupReceipts',derived.warmupReceipts,v=>JSON.stringify([v.workoutId,v.rowId])]
+    ];
+    for(const [name,expected,id] of groups){
+        const all=workspace[name]??[];
+        if(!Array.isArray(all))return fail('INVALID_RECEIPT_COLLECTION',name);
+        const expectedById=new Map(expected.map(v=>[id(v),v]));
+        if(expectedById.size!==expected.length)return fail('DUPLICATE_DERIVED_RECEIPT',name);
+        const seen=new Set();
+        // A duplicate identity outside the target workout also conflicts.
+        for(const v of all){
+            if(!v||typeof v!=='object')return fail('INVALID_RECEIPT_COLLECTION',name);
+            const k=id(v);
+            if(v.workoutId!==workoutId&&!expectedById.has(k))continue;
+            if(seen.has(k)||!expectedById.has(k)||!eq(expectedById.get(k),v))
+                return fail('CONFLICTING_STORED_RECEIPT',name);
+            seen.add(k);
+        }
+        missing[name]=expected.filter(v=>!seen.has(id(v))).map(v=>structuredClone(v));
+    }
+    if(Object.values(missing).every(rows=>rows.length===0))
+        return {status:'receipt_repair_not_needed',workoutId,mayAutoApply:false};
+    return {status:'receipt_repair_review',policyVersion:'missing-receipt-repair-v1',
+        workspaceRevision:workspace.revision,workoutId,snapshotRevision:snapshot.revision,missing,mayAutoApply:false};
+}
+export function applyFinishedReceiptRepair(workspace,request){
+    if(request?.expectedWorkspaceRevision!==workspace?.revision)return fail('STALE_WORKSPACE');
+    const reviewed=reviewFinishedReceiptRepair(workspace,request?.workoutId);
+    if(reviewed.status==='receipt_repair_not_needed')return ready(workspace,'ALREADY_APPLIED');
+    if(reviewed.status!=='receipt_repair_review')return reviewed;
+    if(request?.accepted!==true||JSON.stringify(request.review)!==JSON.stringify(reviewed))
+        return fail('EXACT_RECEIPT_REPAIR_APPROVAL_REQUIRED',reviewed);
+    const next={...structuredClone(workspace),revision:workspace.revision+1};
+    const source=workspace.finishedWorkouts.find(w=>w.workoutId===reviewed.workoutId);
+    const derived=workoutReceipts(restoreWorkout(source).state);
+    const canonical={coachingReceipts:derived.receipts,extensionReceipts:derived.extensionReceipts,
+        warmupReceipts:derived.warmupReceipts};
+    // Replace only the target workout's derived projection, in canonical
+    // replay order. Preserve every unrelated receipt and its relative order.
+    for(const name of Object.keys(reviewed.missing)){
+        if(!reviewed.missing[name].length)continue;
+        const existing=workspace[name]??[],first=existing.findIndex(v=>v.workoutId===reviewed.workoutId);
+        const unrelated=existing.filter(v=>v.workoutId!==reviewed.workoutId);
+        unrelated.splice(first<0?unrelated.length:first,0,...canonical[name]);
+        next[name]=structuredClone(unrelated);
+    }
+    return ready(next,'MISSING_HISTORY_RECEIPTS_REPAIRED',{repair:reviewed,notifyNewPR:false});
+}
+
 // Explicit history read also supports a reopened application. Do not
 // mistake missing historical replay coverage for an all-time record.
 export function reviewScheduledPerformance(workspace){
@@ -746,14 +818,15 @@ export function applyClockedScheduledTraining(workspace,request,kind){
 
 export async function commitScheduledTraining(store,request,kind){
     if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
-        !['start','event','exercise_feedback','rest_alert_ack'].includes(kind))return fail('INVALID_TRAINING_STORE');
+        !['start','event','exercise_feedback','rest_alert_ack','history_receipt_repair'].includes(kind))return fail('INVALID_TRAINING_STORE');
     try{
         const current=await store.read();
         if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
             return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
         const clocked=kind==='start'?request?.clockSample!==undefined:
             kind==='event'&&(current.workoutClockAnchor!==undefined||request?.clockSample!==undefined);
-        const result=kind==='rest_alert_ack'?applyRestAlertAcknowledgement(current,request):
+        const result=kind==='history_receipt_repair'?applyFinishedReceiptRepair(current,request):
+            kind==='rest_alert_ack'?applyRestAlertAcknowledgement(current,request):
             clocked?applyClockedScheduledTraining(current,request,kind):
             kind==='start'?startScheduledWorkout(current,request):kind==='exercise_feedback'?
             applyExerciseFeedback(current,request):applyScheduledWorkoutEvent(current,request);

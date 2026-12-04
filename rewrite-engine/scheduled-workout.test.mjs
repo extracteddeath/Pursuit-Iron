@@ -9,7 +9,7 @@ import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery,reviewScheduledRestAlert} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery,reviewScheduledRestAlert,reviewFinishedReceiptRepair,applyFinishedReceiptRepair} from './scheduled-workout.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
 
 const exercise=(slotId,exerciseId)=>({slotId,exerciseId,sets:3,activeSeconds:35,setupSeconds:45,
@@ -1268,4 +1268,40 @@ for(const type of ['myo_reps','drop_set','lengthened_partials'])test('completed 
     }};
     assert.equal((await commitScheduledTraining(store,req,'event')).status,'training_ready');
     assert.deepEqual(saved,changed.workspace);
+});
+
+test('missing derived working receipts repair only from exact finished replay with explicit atomic approval',async()=>{
+    const initial=setup(),started=startScheduledWorkout(initial,startReq(initial));
+    assert.equal(started.status,'training_ready',JSON.stringify(started));
+    const completeWorkspace=complete(started.workspace).result.workspace,workoutId=completeWorkspace.finishedWorkouts[0].workoutId;
+    assert.equal(reviewFinishedReceiptRepair(completeWorkspace,workoutId).status,'receipt_repair_not_needed');
+    const damaged=structuredClone(completeWorkspace);damaged.coachingReceipts=[];
+    const before=structuredClone(damaged),review=reviewFinishedReceiptRepair(damaged,workoutId);
+    assert.equal(review.status,'receipt_repair_review',JSON.stringify(review));
+    assert.deepEqual(review.missing.coachingReceipts,completeWorkspace.coachingReceipts);
+    const request={expectedWorkspaceRevision:damaged.revision,workoutId,accepted:true,review};
+    assert.equal(applyFinishedReceiptRepair(damaged,{...request,accepted:false}).reason,'EXACT_RECEIPT_REPAIR_APPROVAL_REQUIRED');
+    const changed=structuredClone(request);changed.review.missing.coachingReceipts[0].sets[0].load=999;
+    assert.equal(applyFinishedReceiptRepair(damaged,changed).reason,'EXACT_RECEIPT_REPAIR_APPROVAL_REQUIRED');
+    const corrupt=structuredClone(completeWorkspace);corrupt.coachingReceipts[0].sets[0].load=999;
+    assert.equal(reviewFinishedReceiptRepair(corrupt,workoutId).reason,'CONFLICTING_STORED_RECEIPT');
+    const noReplay={...damaged,finishedWorkouts:[]};
+    assert.equal(reviewFinishedReceiptRepair(noReplay,workoutId).reason,'EXACT_FINISHED_SNAPSHOT_REQUIRED');
+    const tampered=structuredClone(damaged);tampered.finishedWorkouts[0].rows[0].actual.load=999;
+    assert.equal(reviewFinishedReceiptRepair(tampered,workoutId).reason,'EXACT_FINISHED_SNAPSHOT_REPLAY_REQUIRED');
+    let saved=damaged;
+    const store={read:async()=>saved,compareAndSwap:async(expected,replacement)=>{
+        assert.equal(expected.revision,damaged.revision);
+        assert.equal(expected.fingerprint,await fingerprint(damaged));saved=replacement;return true;
+    }};
+    const result=await commitScheduledTraining(store,request,'history_receipt_repair');
+    assert.equal(result.status,'training_ready',JSON.stringify(result));
+    assert.equal(result.reason,'MISSING_HISTORY_RECEIPTS_REPAIRED');assert.equal(result.notifyNewPR,false);
+    assert.deepEqual(damaged,before);
+    assert.deepEqual(saved.finishedWorkouts,completeWorkspace.finishedWorkouts);
+    assert.deepEqual(saved.plans,completeWorkspace.plans);
+    assert.deepEqual(saved.coachingReceipts,completeWorkspace.coachingReceipts);
+    assert.deepEqual(reviewScheduledPerformance(JSON.parse(JSON.stringify(saved))),reviewScheduledPerformance(completeWorkspace));
+    assert.equal(reviewFinishedReceiptRepair(saved,workoutId).status,'receipt_repair_not_needed');
+    assert.equal(applyFinishedReceiptRepair(saved,{...request,expectedWorkspaceRevision:saved.revision}).reason,'ALREADY_APPLIED');
 });

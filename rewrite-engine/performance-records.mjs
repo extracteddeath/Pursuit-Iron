@@ -101,7 +101,18 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
         const decline=compare(window.at(-2),r);
         const status=gains.length?'progressing':decline.length?'review_regression':window.length<minimumExposures?'insufficient_comparable_history':
             priorGains.length?'recent_progress':'plateau_candidate';
-        plateaus.set(k,{status,gains,declines:decline,exposures:window.length,receiptId:r.receiptId});
+        // Separate directional evidence from the legacy progress label.
+        // A single worse session or a tradeoff is not repeated regression.
+        const directions=window.slice(1).map((x,i)=>{
+            const up=compare(x,window[i]).length>0,down=compare(window[i],x).length>0;
+            return up&&down?'mixed':up?'improved':down?'declined':'flat';
+        });
+        const trend=directions.at(-1)==='mixed'?'mixed_performance':
+            directions.slice(-2).length===2&&directions.slice(-2).every(x=>x==='declined')?'repeated_regression':
+            directions.at(-1)==='declined'?'single_regression':
+            directions.at(-1)==='improved'?'improvement':status==='plateau_candidate'?'stable_plateau':'flat_latest';
+        plateaus.set(k,{status,gains,declines:decline,exposures:window.length,receiptId:r.receiptId,
+            trend,directions,mayAutoApply:false});
     }
     for(const g of groups.values()){
         if(!g.sets.length)continue;

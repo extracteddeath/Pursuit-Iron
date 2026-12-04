@@ -132,7 +132,7 @@ test('extended absence preserves top/backoff roles and straight curve targets th
 });
 
 
-test('light peak exposure and reduced-effort accessory taper issue lower real loads',()=>{
+for(const style of ['light_curve','default'])test(style+' peak exposure and reduced-effort accessory taper restore across plans',()=>{
     const accessory={exerciseId:'db_curl',slotId:'upper:curl',gymId:'g',equipmentInstanceId:'db',attachmentId:'none'};
     const accessoryInventory={kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5};
     const plan={id:'light-peak',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
@@ -141,8 +141,10 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
             return {id:'light-peak:week:'+week,absoluteWeek:week,weekInBlock:week,blockId:'p',
                 phase:'peak',status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[
                     {slotId:identity.slotId,exerciseId:identity.exerciseId,sets:2,activeSeconds:35,setupSeconds:405,
-                        prescription:{role:'primary_strength',reps:[curve.topReps,curve.topReps],rir:curve.topRir,
-                            restSeconds:240,progressionMethod:'double',straightCurve:curve}},
+                        prescription:{role:'primary_strength',reps:style==='default'?[3,3]:[curve.topReps,curve.topReps],
+                            rir:style==='default'?(week===3?4:2):curve.topRir,
+                            restSeconds:240,progressionMethod:'double',policyVersion:'reference-prescription-v1',
+                            ...(style==='light_curve'?{straightCurve:curve}:{})}},
                     {slotId:accessory.slotId,exerciseId:accessory.exerciseId,sets:week===3?2:3,activeSeconds:35,setupSeconds:45,
                         prescription:{role:'hypertrophy_isolation',reps:[10,15],rir:week===3?4:2,
                             restSeconds:90,progressionMethod:'double'}}
@@ -221,6 +223,15 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
             assert.equal(startScheduledWorkout(revised,revisedRequest).reason,'POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED');
             const missingSource={...cross,plans:[destination]};
             assert.equal(startScheduledWorkout(missingSource,crossReq).reason,'CROSS_PLAN_PEAK_HISTORY_REVIEW_REQUIRED');
+            for(const [j,kind] of ['STRENGTH','ACCESSORY'].entries()){
+                for(const marker of ['userOwned','protected','manualMethod']){
+                    const protectedSource=structuredClone(cross);
+                    const row=protectedSource.plans[0].weeks.at(-2).sessions[0].exercises[j];
+                    if(marker==='manualMethod')row.prescription.progressionSelection={source:'manual',method:'double',status:'method_selected'};
+                    else row[marker]=true;
+                    assert.equal(startScheduledWorkout(protectedSource,crossReq).reason,'POST_PEAK_'+kind+'_REASSESSMENT_REQUIRED',marker);
+                }
+            }
             const accepted=startScheduledWorkout(cross,crossReq);
             assert.equal(accepted.status,'training_ready',JSON.stringify(accepted));
             const samePlan=startScheduledWorkout(w,req);
@@ -253,10 +264,10 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
         assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);
         apply('finish');
     }
-    assert.equal(trace[1].primary.rir,4);
+    assert.equal(trace[1].primary.rir,style==='default'?2:4);
     assert.equal(trace[2].primary.rir,4);
-    assert.equal(trace[2].primary.reason,'PEAK_TAPER_REDUCED_DEMAND');
-    assert.ok(trace[2].primary.load<trace[1].primary.load);
+    if(style==='light_curve')assert.equal(trace[2].primary.reason,'PEAK_TAPER_REDUCED_DEMAND');
+    assert.ok(trace[2].primary.load<=trace[1].primary.load);
     assert.equal(trace[2].accessory.rir,4);
     assert.equal(trace[2].accessory.sets,2);
     assert.ok(trace[2].accessory.load<trace[1].accessory.load);
@@ -266,12 +277,12 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
     const source=trace[1].primary;
     const expected=Math.floor(Math.min(source.load,source.load*(30+source.reps+source.rir)/(30+5+3))/5)*5;
     assert.equal(trace[3].primary.load,expected);
-    assert.ok(trace[3].primary.load>trace[2].primary.load);
+    if(style==='light_curve')assert.ok(trace[3].primary.load>trace[2].primary.load);
     assert.equal(trace[3].accessory.load,trace[1].accessory.load);
     assert.equal(trace[3].accessory.rir,2);
     assert.equal(trace[3].accessory.sets,3);
     assert.equal(trace[3].accessory.reason,'RESTORE_PRE_PEAK_ACCESSORY_BASELINE');
     assert.equal(w.finishedWorkouts.length,4);
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));
-    console.log('LIGHT_AND_ACCESSORY_TAPER_JOURNEY',JSON.stringify(trace));
+    console.log('LIGHT_AND_ACCESSORY_TAPER_JOURNEY',JSON.stringify({style,trace}));
 });

@@ -28,7 +28,8 @@ export async function reviewContinuousRenewal(workspace,request){
         return hold('ACTIVE_WORKOUT_LOCK');
     const exit=plan.weeks.at(-1),context={plan,receipts:workspace.coachingReceipts,asOf:request.asOf};
     const assessment=exit.phase==='recovery'?reviewRecoveryExit(context):assessContinuousCoaching(context);
-    const exerciseEffectiveness=reviewExerciseEffectiveness({workspace,planId:plan.id,asOf:request.asOf});
+    const exerciseEffectiveness=reviewExerciseEffectiveness({workspace,planId:plan.id,asOf:request.asOf,
+        productiveBeforeRecovery:exit.phase==='recovery'});
     if(assessment.status!=='coach_assessment_ready')return hold('COACH_ASSESSMENT_UNRESOLVED',assessment);
     let action=null,phaseSelection=null;
     if(assessment.state==='return_review'){
@@ -53,6 +54,15 @@ export async function reviewContinuousRenewal(workspace,request){
     const template=request.templates?.[action];
     if(!template&&!automaticRecovery&&!automaticRestoration)return hold('RENEWAL_TEMPLATE_REQUIRED',{action,assessment});
     if(!actions.includes(action))return hold('INVALID_RENEWAL_ACTION');
+    // Explicit amplifier choices must travel through the same exact
+    // revision-bound construction authority as direct plan operations.
+    // Never substitute an amplifier action for a recovery/phase decision.
+    const suspension=request.amplifierSuspension,restoration=request.amplifierRestoration;
+    if((suspension!==undefined||restoration!==undefined)&&
+        (action!=='review_maintain_structure'||suspension!==undefined&&restoration!==undefined||
+            request.volumeExperiment!==undefined))
+        return hold('AMPLIFIER_SELECTION_CONFLICTS_WITH_RENEWAL_ACTION',{action,exerciseEffectiveness});
+
     const catalog=(automaticRecovery?request.recoveryConstraints?.catalog:automaticRestoration?request.restorationConstraints?.catalog:template?.input?.catalog);
     const volumeEvidence=Array.isArray(catalog)?reviewObservedVolume({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
     const experimentOutcome=Array.isArray(catalog)?reviewVolumeExperimentOutcome({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
@@ -64,8 +74,11 @@ export async function reviewContinuousRenewal(workspace,request){
     const review=await reviewPlanOperation(workspace,{operation:'advance_continuous',
         expectedWorkspaceRevision:workspace.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
         targetPolicyVersion:request.targetPolicyVersion,predecessorWeekId:exit.id,
-        coachAction:action,asOf:request.asOf,...(automaticRecovery?{recoveryConstraints:request.recoveryConstraints}:automaticRestoration?{restorationConstraints:request.restorationConstraints}:{construction:template})});
-    if(review.status!=='operation_review')return hold('RENEWAL_CONSTRUCTION_UNRESOLVED',{action,review,assessment});
+        coachAction:action,asOf:request.asOf,
+        ...(suspension!==undefined?{amplifierSuspension:structuredClone(suspension)}:{}),
+        ...(restoration!==undefined?{amplifierRestoration:structuredClone(restoration)}:{}),
+        ...(automaticRecovery?{recoveryConstraints:request.recoveryConstraints}:automaticRestoration?{restorationConstraints:request.restorationConstraints}:{construction:template})});
+    if(review.status!=='operation_review')return hold('RENEWAL_CONSTRUCTION_UNRESOLVED',{action,review,assessment,exerciseEffectiveness});
     // Offer the experiment as a separate executable alternative, never
     // replacing the ordinary continuation or accepting on the athlete's behalf.
     const experimentTemplate=request.templates?.review_volume_experiment;

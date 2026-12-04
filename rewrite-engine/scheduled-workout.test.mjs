@@ -800,6 +800,24 @@ test('reviewed exercise swap preserves previous actuals, exact constraints and u
     const adaptedApplied=await applyPlanOperation(w,adapted,{accepted:true,fingerprint:adapted.approvalFingerprint});
     assert.equal(adaptedApplied.status,'operation_applied_for_persistence',JSON.stringify(adaptedApplied));
     assert.deepEqual(adaptedApplied.workspace.finishedWorkouts,w.finishedWorkouts);
+    const longerRest=structuredClone(adaptedRequest);
+    longerRest.exerciseSwap.reviewedRestSeconds=120;
+    Object.assign(longerRest.construction.input.phases[1].visits[0],{restSeconds:120,reviewedRestSeconds:120});
+    const restReview=await reviewPlanOperation(w,longerRest);
+    assert.equal(restReview.status,'operation_review',JSON.stringify(restReview));
+    const longerWeek=restReview.proposal.plan.weeks[1],restRow=longerWeek.sessions[0].exercises[0];
+    assert.equal(restRow.prescription.restSeconds,120);
+    assert.equal(restRow.prescription.restAdjustment.referenceSeconds,90);
+    assert.equal(restRow.sets,3);
+    assert.equal(longerWeek.audit.days[0].seconds,changed.audit.days[0].seconds+60);
+    assert.deepEqual(longerWeek.constructionLimits,old.constructionLimits);
+    const restApplied=await applyPlanOperation(w,restReview,{accepted:true,fingerprint:restReview.approvalFingerprint});
+    assert.equal(restApplied.status,'operation_applied_for_persistence',JSON.stringify(restApplied));
+    const shorterRest=structuredClone(longerRest);shorterRest.exerciseSwap.reviewedRestSeconds=60;
+    Object.assign(shorterRest.construction.input.phases[1].visits[0],{restSeconds:60,reviewedRestSeconds:60});
+    assert.equal((await reviewPlanOperation(w,shorterRest)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');
+    const unauthorizedRest=structuredClone(longerRest);delete unauthorizedRest.exerciseSwap.reviewedRestSeconds;
+    assert.notEqual((await reviewPlanOperation(w,unauthorizedRest)).status,'operation_review');
     const adaptiveReswapWorkspace=JSON.parse(JSON.stringify(adaptedApplied.workspace));
     const adaptiveReswap={...structuredClone(request),expectedWorkspaceRevision:adaptiveReswapWorkspace.revision,
         expectedPlanRevision:adaptiveReswapWorkspace.plans[0].revision,construction:structuredClone(construction)};

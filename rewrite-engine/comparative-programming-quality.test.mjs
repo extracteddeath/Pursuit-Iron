@@ -97,6 +97,28 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
     assert.equal(rewrite.status,'generated',JSON.stringify(rewrite));
     assert.equal(rewritePrescriptions.summary.invalidRows,0,JSON.stringify(rewritePrescriptions.invalid));
     assert.equal(rewritePrescriptions.summary.workingSets,rewrite.summary.workingSets);
+    // Verify phase-specific prescriptions on the same exact named primary
+    // lift and day, rather than comparing aggregate averages across
+    // changing exercise rosters. Peak taper may retain low repetitions
+    // but must reduce effort demand relative to its preceding week.
+    if(p.phases.includes('peak')){
+        const weeks=rewritePrescriptions.weekly;
+        const h=weeks.findLast(w=>w.phase==='hypertrophy_accumulation');
+        const strength=weeks.filter(w=>w.phase==='strength_accumulation');
+        const peak=weeks.filter(w=>w.phase==='peak');
+        const match=(w,r)=>w.primaryFirstSets.find(x=>x.id===r.id&&x.day===r.day);
+        const midpoint=b=>(b[0]+b[1])/2;
+        for(const row of h.primaryFirstSets){
+            const first=match(strength[0],row),last=match(strength.at(-1),row);
+            const heavy=match(peak.at(-2),row),taper=match(peak.at(-1),row);
+            assert.ok(first&&last&&heavy&&taper,'primary lift continuity');
+            assert.ok(midpoint(first.reps)<=midpoint(row.reps),'strength entry rep demand');
+            assert.ok(midpoint(last.reps)<=midpoint(first.reps),'strength intensification');
+            assert.ok(midpoint(heavy.reps)<midpoint(last.reps),'peak repetition reduction');
+            assert.ok(midpoint(taper.rir)>midpoint(heavy.rir),'peak taper must ease effort');
+        }
+        assert.ok(h.primaryFirstSets.length>=2);
+    }
     assert.equal(rewriteDose.status,'measured');
     assert.equal(rewriteDose.summary.belowMinimum,0,JSON.stringify(rewriteDose.violations));
     assert.equal(rewriteDose.summary.aboveMaximum,0,JSON.stringify(rewriteDose.violations));

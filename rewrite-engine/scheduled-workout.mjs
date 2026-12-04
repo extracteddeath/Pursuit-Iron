@@ -1,4 +1,4 @@
-import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery} from './workout-clock.mjs';
+import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
 import {reviewInterruptionReturn} from './interruption-return.mjs';
 import {percentageBasisHistory} from './percentage-recalibration.mjs';
@@ -581,6 +581,23 @@ export function reviewScheduledWorkoutClock(workspace,sample){
     if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
     return projectWorkoutClock(replay.state,workspace.workoutClockAnchor,sample);
 }
+// Platform delivery acknowledgement is separate from training events.
+export function reviewScheduledRestAlert(workspace,sample,previous){
+    if(!workspace?.activeWorkout)return reconcileRestAlert({status:'rest_alert_idle'},previous);
+    const replay=restoreWorkout(workspace.activeWorkout);
+    const review=replay.status==='session_ready'?reviewRestAlert(replay.state,workspace.workoutClockAnchor,sample):
+        {status:'rest_alert_unresolved',reason:'ACTIVE_WORKOUT_REPLAY_REQUIRED'};
+    return {...reconcileRestAlert(review,previous,workspace.restAlertAcknowledgedId),review};
+}
+function applyRestAlertAcknowledgement(workspace,request){
+    if(request?.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+    const review=reviewScheduledRestAlert(workspace,request.clockSample).review;
+    const ack=acknowledgeRestAlert(review,request.alertId,workspace.restAlertAcknowledgedId);
+    if(ack.status!=='rest_alert_ack_ready')return fail(ack.reason);
+    if(ack.reason==='ALREADY_ACKNOWLEDGED')return ready(workspace,'ALREADY_APPLIED');
+    return ready({...structuredClone(workspace),revision:workspace.revision+1,
+        restAlertAcknowledgedId:ack.acknowledgedId},ack.reason);
+}
 export function reviewScheduledClockRecovery(workspace,sample,choice){
     const replay=restoreWorkout(workspace?.activeWorkout);
     if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
@@ -620,20 +637,21 @@ export function applyClockedScheduledTraining(workspace,request,kind){
         const captured=captureWorkoutClock(next.activeWorkout,sample);
         if(captured.status!=='workout_clock_anchor')return fail(captured.reason);
         next.workoutClockAnchor=captured.anchor;
-    }else delete next.workoutClockAnchor;
+    }else{delete next.workoutClockAnchor;delete next.restAlertAcknowledgedId;}
     return {...result,workspace:next};
 }
 
 export async function commitScheduledTraining(store,request,kind){
     if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
-        !['start','event','exercise_feedback'].includes(kind))return fail('INVALID_TRAINING_STORE');
+        !['start','event','exercise_feedback','rest_alert_ack'].includes(kind))return fail('INVALID_TRAINING_STORE');
     try{
         const current=await store.read();
         if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
             return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
         const clocked=kind==='start'?request?.clockSample!==undefined:
             kind==='event'&&(current.workoutClockAnchor!==undefined||request?.clockSample!==undefined);
-        const result=clocked?applyClockedScheduledTraining(current,request,kind):
+        const result=kind==='rest_alert_ack'?applyRestAlertAcknowledgement(current,request):
+            clocked?applyClockedScheduledTraining(current,request,kind):
             kind==='start'?startScheduledWorkout(current,request):kind==='exercise_feedback'?
             applyExerciseFeedback(current,request):applyScheduledWorkoutEvent(current,request);
         if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;

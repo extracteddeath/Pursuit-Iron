@@ -3,6 +3,7 @@ import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts} from './performance-records.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {exerciseFeedbackIndex,summarizeExerciseFeedback} from './exercise-feedback.mjs';
+import {visitPrescription} from './prescription-policy.mjs';
 
 const fail=(reason,detail=null)=>({status:'swap_review_unresolved',reason,detail,mayAutoApply:false});
 const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
@@ -32,8 +33,9 @@ const score=e=>Math.round(10*e.suitability.hypertrophy+4*e.stability+2*e.loadabi
 // discomfort are separate. Exact equipment evidence is optional;
 // absence of evidence does not count as a bad outcome.
 export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId,catalog,
-    equipment,allowBodyweight,excludedExerciseIds=[],bindings=[],asOf,replaceRecordedExerciseId}={}){
+    equipment,allowBodyweight,excludedExerciseIds=[],bindings=[],asOf,replaceRecordedExerciseId,prescriptionMode}={}){
     const plan=workspace?.plans?.find(p=>p.id===planId);
+    if(prescriptionMode!==undefined&&prescriptionMode!=='review_catalog_prescription')return fail('INVALID_SWAP_PRESCRIPTION_MODE');
     if(!plan||!Array.isArray(catalog)||!int(catalog.length,1,5000)||
         catalog.some(e=>!key(e?.id)||!e.muscles)||new Set(catalog.map(e=>e.id)).size!==catalog.length||
         !Array.isArray(equipment)||equipment.some(x=>!key(x))||typeof allowBodyweight!=='boolean'||
@@ -55,25 +57,44 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
     const excluded=new Set(excludedExerciseIds),stock=new Set(equipment),byBinding=new Map(bindings.map(b=>[b.exerciseId,b]));
     const existing=new Set(session.exercises.filter(e=>e.slotId!==slotId).map(e=>e.exerciseId));
     const candidates=[],rejected=[];
+    const adapt=prescriptionMode==='review_catalog_prescription';
+    const blockWeeks=planWeekHistory(plan).filter(w=>w.blockId===week.blockId).length;
     for(const ex of catalog){
         if(ex.id===source.id||ex.movementFamily!==source.movementFamily)continue;
-        let reason=null;
+        let reason=null,adaptation=null;
         if(!catalogExerciseEligible(ex,stock,allowBodyweight,excluded))reason='EQUIPMENT_OR_EXCLUSION';
         else if(existing.has(ex.id))reason='DUPLICATE_SESSION_MOVEMENT';
         else if(ex.flags.compound!==source.flags?.compound||ex.flags.barbell!==source.flags?.barbell||
             ex.flags.bodyweight!==source.flags?.bodyweight||
             Boolean(ex.flags.unilateral)!==Boolean(source.flags?.unilateral))reason='EXECUTION_TYPE_CHANGE';
-        else if(!Array.isArray(ex.practicalReps)||ex.practicalReps[0]>row.prescription.reps[0]||
-            ex.practicalReps[1]<row.prescription.reps[1])reason='REP_RANGE_INCOMPATIBLE';
+        else if(!adapt&&(!Array.isArray(ex.practicalReps)||ex.practicalReps[0]>row.prescription.reps[0]||
+            ex.practicalReps[1]<row.prescription.reps[1]))reason='REP_RANGE_INCOMPATIBLE';
         else if(![ex.suitability?.hypertrophy,ex.stability,ex.loadability,ex.fatigue?.systemic,ex.setupCost].every(Number.isFinite))
             reason='CATALOG_METADATA_REQUIRED';
+        if(!reason&&adapt){
+            const original=row.prescription,next=visitPrescription(ex,original.role,week.phase,week.weekInBlock,blockWeeks,original.effortContext);
+            if(!next||!['double','dynamic','linear','ladder'].includes(original.progressionMethod)||
+                next.rir!==original.rir||next.restSeconds!==original.restSeconds||
+                !int(row.activeSeconds,1,600)||!int(row.setupSeconds,0,7200))reason='REVIEWED_PRESCRIPTION_UNAVAILABLE';
+            else{
+                const prescription={...structuredClone(original),reps:next.reps,repSource:next.repSource};
+                delete prescription.repFlex;if(next.repFlex)prescription.repFlex=next.repFlex;
+                // Keep the existing time allowance; reserve at least a
+                // proportional increase for a longer upper rep bound.
+                // This is a planning estimate, not measured execution time.
+                const activeSeconds=Math.max(row.activeSeconds,Math.ceil(row.activeSeconds*next.reps[1]/original.reps[1]));
+                if(activeSeconds>600)reason='REVIEWED_TIMING_UNAVAILABLE';
+                else adaptation={prescription,minimumActiveSeconds:activeSeconds,minimumSetupSeconds:row.setupSeconds,
+                    timingBasis:'conservative_existing_allowance_scaled_by_upper_reps'};
+            }
+        }
         const dose=reason?null:credits(ex);
         if(!reason&&(dose.status!=='predecessor_ready'||baseline.predecessor.ledger.some((t,i)=>
             dose.predecessor.ledger[i].actual<t.actual)))reason='DOSE_LOSS';
         if(reason){rejected.push({exerciseId:ex.id,reason});continue;}
         candidates.push({exerciseId:ex.id,catalogScore:score(ex),preservedWorkingSets:row.sets,
             dose:dose.predecessor.ledger,history:{status:'no_exact_equipment_evidence',exposures:0},
-            loadTransfer:'REVIEW_SEPARATELY',requiresConstructionAudit:true});
+            loadTransfer:'REVIEW_SEPARATELY',requiresConstructionAudit:true,...(adaptation?{adaptation}: {})});
     }
     // Only replay relevant, recent exact-equipment history; do not use
     // another machine's numbers or a catalog score as training evidence.

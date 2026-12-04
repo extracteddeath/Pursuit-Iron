@@ -703,10 +703,11 @@ async function reviewPlanOperationOnce(workspace,request){
         }
         const catalog=new Map(request.construction.input.catalog.map(e=>[e.id,e]));
         const pendingSuspensions=source?openAmplifierSuspensions(source):[];
-        // A copied plan has new week/receipt identities. Until the copy
-        // adapter can remap suspension provenance, do not silently drop
-        // the outstanding decision or reuse its historical receipts.
-        if(isCopy&&pendingSuspensions.length)
+        // Copies may preserve an open decision, but only with a straight
+        // roster for the affected movement. No foreign workout receipt
+        // can count as fresh evidence in the new plan.
+        if(isCopy&&weeks.some(w=>w.sessions.some(d=>d.exercises.some(e=>
+            e.prescription?.advancedTechnique&&pendingSuspensions.some(a=>a.dayId===d.dayId&&a.exerciseId===e.exerciseId)))))
             return fail('OPEN_AMPLIFIER_SUSPENSION_COPY_REVIEW_REQUIRED',{suspensions:pendingSuspensions});
         const proposed=[],diff=[];
         for(const [i,w] of weeks.entries()){
@@ -770,7 +771,12 @@ async function reviewPlanOperationOnce(workspace,request){
                 op==='create_continuous'?'continuous':op==='create_cycle'?'cycle':'program',
             ...(op==='create_continuous'?{continuous:structuredClone(request.configuration)}:
                 isCopy&&source.continuous?{continuous:structuredClone(source.continuous)}:{}),
-            ...(isCopy?{derivedFrom:{planId:source.id,revision:source.revision,operation:op}}:{})};
+            ...(isCopy?{derivedFrom:{planId:source.id,revision:source.revision,operation:op}}:{}),
+            ...(isCopy&&pendingSuspensions.length?{amplifierSuspensionSeeds:pendingSuspensions.map(a=>({
+                ...structuredClone(a),receiptIds:[],suspensionWeekId:proposed[0].id,
+                copyOrigin:{planId:source.id,suspensionWeekId:a.suspensionWeekId},
+                sourceWeekId:proposed[0].id
+            }))}:{})};
         if(!isEdit&&request.calendar!==undefined){
             const calendar=initializeCalendar(plan,request.calendar);
             if(calendar.status!=='calendar_ready')return fail('CALENDAR_REVIEW_UNRESOLVED',calendar);

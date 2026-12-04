@@ -3,7 +3,7 @@ import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts} from './performance-records.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {exerciseFeedbackIndex,summarizeExerciseFeedback} from './exercise-feedback.mjs';
-import {visitPrescription} from './prescription-policy.mjs';
+import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
 
 const fail=(reason,detail=null)=>({status:'swap_review_unresolved',reason,detail,mayAutoApply:false});
 const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
@@ -33,9 +33,10 @@ const score=e=>Math.round(10*e.suitability.hypertrophy+4*e.stability+2*e.loadabi
 // discomfort are separate. Exact equipment evidence is optional;
 // absence of evidence does not count as a bad outcome.
 export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId,catalog,
-    equipment,allowBodyweight,excludedExerciseIds=[],bindings=[],asOf,replaceRecordedExerciseId,prescriptionMode}={}){
+    equipment,allowBodyweight,excludedExerciseIds=[],bindings=[],asOf,replaceRecordedExerciseId,prescriptionMode,reviewedRestSeconds}={}){
     const plan=workspace?.plans?.find(p=>p.id===planId);
-    if(prescriptionMode!==undefined&&prescriptionMode!=='review_catalog_prescription')return fail('INVALID_SWAP_PRESCRIPTION_MODE');
+    if((prescriptionMode!==undefined&&prescriptionMode!=='review_catalog_prescription')||
+        (reviewedRestSeconds!==undefined&&(prescriptionMode!=='review_catalog_prescription'||!int(reviewedRestSeconds,1,300))))return fail('INVALID_SWAP_PRESCRIPTION_MODE');
     if(!plan||!Array.isArray(catalog)||!int(catalog.length,1,5000)||
         catalog.some(e=>!key(e?.id)||!e.muscles)||new Set(catalog.map(e=>e.id)).size!==catalog.length||
         !Array.isArray(equipment)||equipment.some(x=>!key(x))||typeof allowBodyweight!=='boolean'||
@@ -72,12 +73,15 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
         else if(![ex.suitability?.hypertrophy,ex.stability,ex.loadability,ex.fatigue?.systemic,ex.setupCost].every(Number.isFinite))
             reason='CATALOG_METADATA_REQUIRED';
         if(!reason&&adapt){
-            const original=row.prescription,next=visitPrescription(ex,original.role,week.phase,week.weekInBlock,blockWeeks,original.effortContext);
+            const original=row.prescription,base=visitPrescription(ex,original.role,week.phase,week.weekInBlock,blockWeeks,original.effortContext);
+            const rest=reviewedRestSeconds??original.restSeconds;
+            const next=base&&rest>=original.restSeconds?reviewedAccessoryRest(base,rest):null;
             if(!next||!['double','dynamic','linear','ladder'].includes(original.progressionMethod)||
-                next.rir!==original.rir||next.restSeconds!==original.restSeconds||
+                next.rir!==original.rir||
                 !int(row.activeSeconds,1,600)||!int(row.setupSeconds,0,7200))reason='REVIEWED_PRESCRIPTION_UNAVAILABLE';
             else{
-                const prescription={...structuredClone(original),reps:next.reps,repSource:next.repSource};
+                const prescription={...structuredClone(original),reps:next.reps,repSource:next.repSource,restSeconds:next.restSeconds};
+                delete prescription.restAdjustment;if(next.restAdjustment)prescription.restAdjustment=next.restAdjustment;
                 delete prescription.repFlex;if(next.repFlex)prescription.repFlex=next.repFlex;
                 // Keep the existing time allowance; reserve at least a
                 // proportional increase for a longer upper rep bound.

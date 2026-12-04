@@ -207,10 +207,12 @@ export function reduceWorkout(state,event){
     const group=row?groupFor(next,row.id):null;
     if(correcting){
         const issued=next.issuance.exercises.find(e=>e.identity.slotId===row?.identity.slotId);
-        // Bounded first history correction: completed ordinary straight
-        // working sets only. Complex percentage, amplifier, temporary
-        // and paired exposures require their own correction authority.
-        if(!row||row.kind!=='working'||row.status!=='performed'||!issued||group||
+        // Actual-only corrections preserve original set identity, order,
+        // completion times and the issued group schedule. Ordinary paired
+        // work is eligible because its timer depends on completion times,
+        // not corrected reps or loads. Advanced protocols remain separate.
+        if(!row||row.kind!=='working'||row.status!=='performed'||!issued||
+            (group&&!['superset','ordered_sequence'].includes(group.kind))||
             issued.technique||issued.strengthScheme||issued.percentageProtocol||issued.legacyPercentage||
             issued.temporaryLoad||issued.interruptionReturn||issued.manualEffort||
             next.issuance.shortSession||next.issuance.temporarySession||next.issuance.interruptionReturn||

@@ -1,4 +1,4 @@
-import {constrainAmplifierProgression} from './amplifier-progression.mjs';
+import {constrainAmplifierProgression,reviewAutomaticAmplifierHold} from './amplifier-progression.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {amplifierExposure,reviewAmplifierEffectiveness,auditAmplifierCarryover,openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import test from 'node:test';
@@ -219,4 +219,50 @@ test('adverse amplifier exposure limits only earned progression using exact repl
     const normal=finish(healthy);
     assert.deepEqual(constrainAmplifierProgression({...request,workspace:normal.workspace,
         reviewed:{...reviewed,referenceId:normal.receipt.receiptId}}),reviewed);
+});
+
+test('automatic amplifier reentry needs two comparable tolerated held exposures and exact adverse origin',()=>{
+    const context={phase:'hypertrophy_accumulation',method:'double',sets:3,reps:[8,10],rir:1};
+    const workspace={finishedWorkouts:[],coachingReceipts:[],exerciseFeedbackEvents:[]};
+    function finish(s){
+        s=apply(s,'finish');
+        const receipt=workoutReceipts(s).receipts[0];
+        workspace.finishedWorkouts.push(s);workspace.coachingReceipts.push(receipt);
+        return receipt;
+    }
+    let adverse=start('myo_reps');
+    for(let i=0;i<3;i++)adverse=complete(adverse,i,actual(90,10,1));
+    adverse=complete(adverse,3,{...actual(90,2,0),techniqueBreakdown:true});
+    const origin=finish(adverse);
+    const request={workspace,identity,unit:'lb',context,type:'myo_reps',asOf:100000};
+    const first=reviewAutomaticAmplifierHold({...request,guard:{receiptId:origin.receiptId,exposure:{adverse:true}}});
+    assert.equal(first.hold.receiptId,origin.receiptId);
+    function held(id,time,feedback){
+        const raw=setup();raw.workoutId=id;raw.issuedAt=time;
+        const ex=raw.exercises[0];delete ex.technique;
+        ex.amplifierHold=structuredClone(first.hold);ex.progressionContext=context;
+        let s=issueWorkout(raw).state;
+        for(let i=0;i<3;i++)s=complete(s,i,actual(90,10,1));
+        const r=finish(s);
+        if(feedback)workspace.exerciseFeedbackEvents.push({id:id+'-feedback',workoutId:id,slotId:identity.slotId,
+            at:r.completedAt+1,previousEventId:null,feedback});
+        return r;
+    }
+    const tolerated={discomfort:'none',fatigue:'moderate',stimulus:'moderate'};
+    const one=held('held-one',20000,tolerated);
+    assert.equal(reviewAutomaticAmplifierHold(request).hold.receiptId,origin.receiptId);
+    const two=held('held-two',40000,null);
+    assert.equal(reviewAutomaticAmplifierHold(request).hold.receiptId,origin.receiptId);
+    workspace.exerciseFeedbackEvents.push({id:'held-two-feedback',workoutId:two.workoutId,slotId:identity.slotId,
+        at:two.completedAt+1,previousEventId:null,feedback:tolerated});
+    const result=reviewAutomaticAmplifierHold(request);
+    assert.equal(result.hold,null);
+    assert.deepEqual(result.reentry.heldReceiptIds,[one.receiptId,two.receiptId]);
+    assert.equal(result.reentry.adverseReceiptId,origin.receiptId);
+    assert.ok(reviewAutomaticAmplifierHold({...request,context:{...context,rir:2}}).hold);
+    const wrong=structuredClone(workspace);wrong.coachingReceipts[0].sets[0].reps++;
+    assert.equal(reviewAutomaticAmplifierHold({...request,workspace:wrong}).reason,'AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED');
+    workspace.exerciseFeedbackEvents.push({id:'held-two-correction',workoutId:two.workoutId,slotId:identity.slotId,
+        at:two.completedAt+2,previousEventId:'held-two-feedback',feedback:{discomfort:'none',fatigue:'high'}});
+    assert.ok(reviewAutomaticAmplifierHold(request).hold);
 });

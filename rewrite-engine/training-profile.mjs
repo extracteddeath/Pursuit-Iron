@@ -16,9 +16,14 @@ const profile=x=>fields(x,['reference','birthDate','birthEstimated','bodyWeightO
     (!x.birthEstimated||x.birthDate!==null)&&(x.bodyWeightOverride===null||mass(x.bodyWeightOverride));
 const blank=()=>({reference:null,birthDate:null,birthEstimated:false,bodyWeightOverride:null});
 const clone=x=>structuredClone(x);
+const site=x=>typeof x==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(x);
+const dimension=u=>['cm','in'].includes(u)?'length':u==='percent'?'ratio':null;
+const observation=x=>fields(x,['value','unit'])&&finite(x.value)&&x.value>0&&
+    (dimension(x.unit)==='length'&&x.value<=(x.unit==='cm'?1000:1000/2.54)||x.unit==='percent'&&x.value<=100);
+const compatible=(a,b)=>dimension(a)===dimension(b);
 export function trainingProfileIndex(events=[]){
     if(!Array.isArray(events)||events.length>100000)return fail('INVALID_PROFILE_HISTORY');
-    const ids=new Set(),measurements=new Map();let settings=blank(),previous=null,at=0;
+    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map();let settings=blank(),previous=null,at=0;
     for(const e of events){
         if(!fields(e,['id','at','type','previousEventId','value'])||!key(e.id)||ids.has(e.id)||!time(e.at)||e.at<at)
             return fail('INVALID_PROFILE_EVENT');
@@ -36,13 +41,32 @@ export function trainingProfileIndex(events=[]){
                     return fail('INVALID_WEIGH_IN');
             }else if(!fields(v,['measurementId'])||prior?.type!=='weigh_in')return fail('INVALID_WEIGH_IN_REMOVAL');
             measurements.set(v.measurementId,e);
+        }else if(e.type==='body_measurement'||e.type==='remove_body_measurement'){
+            const v=e.value,prior=bodyMeasurements.get(v?.measurementId);
+            if(!key(v?.measurementId)||e.previousEventId!==(prior?.id??null)||prior?.type==='remove_body_measurement')
+                return fail('INVALID_BODY_MEASUREMENT_LINEAGE');
+            if(e.type==='body_measurement'){
+                if(!fields(v,['measurementId','observedAt','site','measurement'])||!time(v.observedAt)||v.observedAt>e.at||
+                    !site(v.site)||!observation(v.measurement)||prior&&(prior.value.site!==v.site||
+                    prior.value.observedAt!==v.observedAt||!compatible(prior.value.measurement.unit,v.measurement.unit)))
+                    return fail('INVALID_BODY_MEASUREMENT');
+            }else if(!fields(v,['measurementId'])||prior?.type!=='body_measurement')return fail('INVALID_BODY_MEASUREMENT_REMOVAL');
+            bodyMeasurements.set(v.measurementId,e);
         }else return fail('INVALID_PROFILE_EVENT_TYPE');
         ids.add(e.id);at=e.at;
     }
     const weights=[...measurements.values()].filter(e=>e.type==='weigh_in').map(e=>({...clone(e.value),eventId:e.id}));
     if(new Set(weights.map(e=>e.observedAt)).size!==weights.length)return fail('AMBIGUOUS_WEIGH_IN_TIME');
     weights.sort((a,b)=>a.observedAt-b.observedAt);
-    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,events:clone(events)};
+    const body=[...bodyMeasurements.values()].filter(e=>e.type==='body_measurement').map(e=>({...clone(e.value),eventId:e.id}));
+    const scopes=new Map(),dates=new Set();
+    for(const e of body){
+        const d=dimension(e.measurement.unit),k=e.site+':'+e.observedAt;
+        if(dates.has(k)||scopes.has(e.site)&&scopes.get(e.site)!==d)return fail('AMBIGUOUS_BODY_MEASUREMENT_SCOPE');
+        dates.add(k);scopes.set(e.site,d);
+    }
+    body.sort((a,b)=>a.observedAt-b.observedAt||a.site.localeCompare(b.site));
+    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,events:clone(events)};
 }
 function ageAt(birth,asOf){
     if(!birth)return null;
@@ -60,7 +84,7 @@ export function readTrainingProfile(workspace,asOf){
     const useOverride=!!settings.bodyWeightOverride&&(!latest||latest.observedAt<=index.profileAt);
     const weight=useOverride?settings.bodyWeightOverride:latest?.mass??null;
     return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,profileEventId:index.profileEventId,
-        weights:index.weights,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
+        weights:index.weights,bodyMeasurements:index.bodyMeasurements,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
         age:ageAt(settings.birthDate,asOf),ageEstimated:settings.birthEstimated,asOf,mayAutoApply:false};
 }
 // A weigh-in is historical observed mass. A scalar profile value is not a
@@ -91,6 +115,21 @@ export function projectBodyWeightTrend(workspace,{displayUnit='lb'}={}){
         priorWeekAvg:round(oldest.average),spanWeeks:span,changeAbs:round(newest.average-oldest.average),
         changePerWeek:round((newest.average-oldest.average)/span),pctPerWeek:round((newest.average-oldest.average)/span/oldest.average*100),
         weeksOfData:weeks.length}:null,missingWeeksNotInterpolated:true};
+}
+// A measurement trend compares only the same explicit site and dimension.
+// Raw observations are retained; gaps are not interpolated or treated as zero.
+export function projectBodyMeasurementTrend(workspace,{site:requestedSite,displayUnit='cm'}={}){
+    const index=trainingProfileIndex(workspace?.profileEvents);
+    if(index.status!=='training_profile_index_ready')return index;
+    if(!site(requestedSite)||!dimension(displayUnit))return fail('INVALID_BODY_MEASUREMENT_TREND_REQUEST');
+    const selected=index.bodyMeasurements.filter(x=>x.site===requestedSite);
+    if(selected.some(x=>!compatible(x.measurement.unit,displayUnit)))return fail('BODY_MEASUREMENT_DIMENSION_MISMATCH');
+    const rows=selected.map(({measurement,observedAt,measurementId,eventId})=>({measurementId,eventId,observedAt,
+        value:measurement.unit===displayUnit?measurement.value:displayUnit==='cm'?measurement.value*2.54:measurement.value/2.54,unit:displayUnit}));
+    const first=rows[0],last=rows.at(-1);
+    return {status:'body_measurement_trend_ready',site:requestedSite,displayUnit,rows,
+        summary:rows.length>1?{change:last.value-first.value,elapsedDays:(last.observedAt-first.observedAt)/86400000,
+            firstObservedAt:first.observedAt,lastObservedAt:last.observedAt}:null,missingNotInterpolated:true};
 }
 export async function applyProfileEvent(workspace,request){
     try{

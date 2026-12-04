@@ -4,6 +4,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {referenceAthleteBounds,compileAutomaticIntent,planAutomaticCycle} from './automatic-intent.mjs';
 import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {planCycle} from './phase-policy.mjs';
+import {catalogWeekContract} from './catalog-contract.mjs';
 
 function input(){
     const anchors=[{dayId:'mon',exerciseId:'barbell_bench',sets:3},
@@ -413,4 +414,31 @@ test('advanced high-volume lat work has a distinct direct floor and cannot be hi
     assert.ok(weeks.slice(0,10).every(w=>actual(w)>=10));
     assert.ok(actual(weeks[9])>=12);
     console.log('DIRECT_LAT_DOSE',JSON.stringify(weeks.map(w=>({phase:w.phase,sets:w.audit.workingSets,directLats:actual(w)}))));
+});
+
+test('seven direct lat sets plus indirect work cannot pass a higher direct minimum',()=>{
+    const catalog=[
+        {id:'lat-pulldown',legacyPart:'lats',movementFamily:'vertical_pull',muscles:{back:{credit:1}},
+            flags:{barbell:false,bodyweight:false},equipment:['machine']},
+        {id:'upper-row',legacyPart:'upper_back',movementFamily:'horizontal_pull',muscles:{back:{credit:1}},
+            flags:{barbell:false,bodyweight:false},equipment:['machine']}
+    ];
+    const raw={catalog,days:['a','b'].map(id=>({id,maximumSeconds:3600,overheadSeconds:0,
+        maxVisits:2,maxBarbellVisits:0})),equipment:['machine'],allowBodyweight:false,excludedExerciseIds:[],
+        targets:[{id:'direct.lats',min:10000,preferred:12000,max:16000,weight:3},
+            {id:'region.lats',min:10000,preferred:12000,max:20000,weight:3},
+            {id:'direct.upper_back',min:4000,preferred:8000,max:16000,weight:2}],
+        visits:[['a','lat-pulldown'],['b','upper-row']].map(([dayId,exerciseId])=>({
+            id:dayId+':'+exerciseId,dayId,exerciseId,requiredSets:0,minimumVisitSets:2,
+            maximumSets:8,setupSeconds:30,activeSeconds:30,restSeconds:60}))};
+    const adapted=catalogWeekContract(raw);
+    assert.equal(adapted.status,'ready_for_construction');
+    const audit=auditConstructedWeek(adapted.contract,[{optionId:'a:lat-pulldown',sets:7},
+        {optionId:'b:upper-row',sets:8}]);
+    assert.equal(audit.status,'fail');
+    assert.deepEqual(audit.issues,['DOSE:direct.lats']);
+    const ledger=id=>audit.ledgers.find(t=>t.id===id);
+    assert.equal(ledger('direct.lats').actual,7000);
+    assert.equal(ledger('region.lats').actual,10200);
+    assert.equal(ledger('direct.upper_back').actual,8000);
 });

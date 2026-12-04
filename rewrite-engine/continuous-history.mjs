@@ -39,6 +39,21 @@ export function validatePlanHistory(plan){
         }
         if(w.weekInBlock!==++inBlock||w.phase!==phase)return false;
     }
+    // New decision metadata must point to its own immediate completed
+    // source window. Historical plans without this metadata remain readable.
+    const history=planWeekHistory(plan);
+    for(const [i,w] of history.entries()){
+        const d=w.coachPhaseDecision;
+        if(d===undefined)continue;
+        const prior=history.slice(i-2,i);
+        if(!plan.continuous||i<2||w.weekInBlock!==1||!d||
+            d.policyVersion!=='coach-phase-decision-v1'||!int(d.asOf,1,Number.MAX_SAFE_INTEGER)||
+            !Array.isArray(d.evidenceWeekIds)||d.evidenceWeekIds.length!==2||
+            prior.length!==2||prior.some((p,j)=>p.id!==d.evidenceWeekIds[j]||
+                p.status!=='completed'||p.phase!==d.fromPhase)||
+            d.sourceWeekId!==prior[1].id||d.nextPhase!==w.phase)
+            return false;
+    }
     return true;
 }
 export function appendContinuousWeeks(plan,appended){

@@ -671,6 +671,15 @@ async function reviewPlanOperationOnce(workspace,request){
                 if(checked.status!=='phase_audit_pass')return fail('COACH_PHASE_AUDIT_UNRESOLVED',checked);
                 transition.phaseSelection=phaseSelection;
                 transition.observedAdaptationCertified=true;
+                // Persist the exact completed evidence window on the first
+                // appended week. It survives archival, but is not a claim
+                // that a copied plan owns the source's actuals.
+                appended[0].coachPhaseDecision={policyVersion:'coach-phase-decision-v1',
+                    sourceWeekId:phaseSelection.sourceWeekId,
+                    evidenceWeekIds:phaseSelection.assessment.evidence.map(e=>e.weekId),
+                    fromPhase:phaseSelection.fromPhase,nextPhase:phaseSelection.nextPhase,
+                    asOf:request.asOf};
+                transition.coachPhaseRequest=structuredClone(request);
             }
             // Preserve protected choices from the exit week on the entry
             // week. New-phase changes to protected rows need separate review.
@@ -912,6 +921,12 @@ export async function applyPlanOperation(workspace,review,approval){
                             return fail('AUTOMATIC_RECOVERY_REVIEW_CHANGED');
                     }
                     const old=planWeekHistory(current),next=planWeekHistory(p.plan);
+                    if(p.transition?.phaseSelection||p.transition?.coachPhaseRequest||
+                        next.slice(old.length).some(w=>w.coachPhaseDecision)){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition?.coachPhaseRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('COACH_PHASE_REVIEW_CHANGED');
+                    }
                     if(!same(current.continuous,p.plan.continuous)||current.weeks.some(w=>w.status!=='completed')||
                         next.length<=old.length||next.slice(old.length).some(w=>w.status!=='planned'))return fail('INVALID_CONTINUOUS_APPEND');
                     if(old.some((w,i)=>!same(w,next[i])))return fail('PROTECTED_WEEK_CHANGED');

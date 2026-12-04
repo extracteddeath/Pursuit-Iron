@@ -7,7 +7,7 @@ import {compileAutomaticIntent} from './automatic-intent.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {selectCoachPhase,compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
-import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 
@@ -391,6 +391,21 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
         const r=await reviewPlanOperation(w,request);
         assert.equal(r.status,'operation_review',JSON.stringify({phase,reason:r.reason,detail:r.detail}));
         assert.equal(r.proposal.transition.phaseSelection.nextPhase,phase);
+        const decision=r.proposal.plan.weeks[w.plans[0].weeks.length].coachPhaseDecision;
+        assert.deepEqual(decision.evidenceWeekIds,w.plans[0].weeks.slice(-2).map(x=>x.id));
+        assert.equal(decision.sourceWeekId,w.plans[0].weeks.at(-1).id);
+        assert.equal(decision.nextPhase,phase);
+        if(blockId==='runtime-s'){
+            // Even a recomputed content fingerprint cannot replace the
+            // reviewed phase decision with a changed source window.
+            const altered=structuredClone(r);
+            altered.proposal.plan.weeks[w.plans[0].weeks.length].coachPhaseDecision.asOf++;
+            altered.approvalFingerprint=await fingerprint(altered.proposal);
+            assert.equal((await accept(w,altered)).reason,'COACH_PHASE_REVIEW_CHANGED');
+            const absent=structuredClone(r);delete absent.proposal.transition.coachPhaseRequest;
+            absent.approvalFingerprint=await fingerprint(absent.proposal);
+            assert.equal((await accept(w,absent)).reason,'COACH_PHASE_REVIEW_CHANGED');
+        }
         assert.deepEqual(r.proposal.transition.phaseSelection.suspendedAmplifiers,
             [{dayId:suspended.dayId,exerciseId:suspended.e.exerciseId}]);
         for(const week of r.proposal.plan.weeks.slice(w.plans[0].weeks.length)){
@@ -403,7 +418,24 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
         assert.deepEqual(applied.workspace.finishedWorkouts,before.finishedWorkouts);
         assert.deepEqual(applied.workspace.coachingReceipts,before.coachingReceipts);
         assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,before.plans[0].weeks.length),before.plans[0].weeks);
-        w=applied.workspace;finishThrough(lastWeek);
+        w=applied.workspace;
+        if(blockId==='runtime-s'){
+            const source=w.finishedWorkouts.at(-1),row=source.rows.find(r=>r.kind==='working'&&
+                r.identity.slotId!==suspended.e.slotId&&r.status==='performed');
+            assert.ok(row);
+            const edit={expectedWorkspaceRevision:w.revision,event:{id:'edit-phase-evidence',
+                workoutId:source.workoutId,type:'correct_finished_actual',expectedRevision:source.revision,
+                at:source.lastEventAt+1000,rowId:row.id,before:structuredClone(row.actual),
+                actual:{...row.actual,reps:row.actual.reps+1}}};
+            const protectedHistory=structuredClone(w);
+            assert.equal(applyScheduledWorkoutEvent(w,edit).reason,'HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED');
+            assert.deepEqual(w,protectedHistory);
+            const invalid=structuredClone(w);
+            invalid.plans[0].weeks[4].coachPhaseDecision.evidenceWeekIds[0]='wrong-week';
+            assert.equal((await reviewPlanOperation(invalid,{...request,expectedPlanRevision:invalid.plans[0].revision})).reason,
+                'INVALID_OPERATION_OR_STALE_WORKSPACE');
+        }
+        finishThrough(lastWeek);
         assert.equal(openAmplifierSuspensions(w.plans[0])[0].suspensionWeekId,suspensionId);
     }
     assert.ok(suspendedExposures>0,'suspended movement remains available for straight-set work');

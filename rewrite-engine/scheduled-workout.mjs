@@ -694,6 +694,11 @@ function correctFinishedWorkout(workspace,request,snapshot){
             return resolved&&weeks.slice(i,i+4).some(v=>v.id===weekId);
         });
         if(depends)return fail('HISTORY_VOLUME_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
+        // Phase decisions use ordinary working-set evidence. A warmup
+        // edit or extension-only edit is not itself a phase assessment
+        // input; their independent safety/lineage guards still apply.
+        if(edited.kind==='working'&&weeks.some(w=>w.coachPhaseDecision?.evidenceWeekIds.includes(weekId)))
+            return fail('HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED',correctedReceiptId);
     }
     const relatedBases=workspace.plans.flatMap(p=>(p.trainingMaxBases??[]).filter(b=>sameMovement(b.identity)));
     if(editedExercise?.percentageProtocol){

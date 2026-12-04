@@ -1,3 +1,4 @@
+import {clockInterruptedExposure} from './workout-clock.mjs';
 import {reviewRecoveredBlock,validPercentageRecalibrations} from './percentage-recalibration.mjs';
 import {reviewSupplementalGroup,validSupplementalGroups,requiresSupplementalBasis} from './supplemental-basis.mjs';
 import {reviewWaveRenewal} from './wave-renewal.mjs';
@@ -103,6 +104,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
             replay.state.issuance.planId!==plan.id||replay.state.issuance.weekId!==x.week.id||
             replay.state.issuance.dayId!==x.session.dayId||replay.state.issuance.shortSession||replay.state.issuance.temporarySession)
             return fail('EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED',x.week.id);
+        if(clockInterruptedExposure(replay.state,request.identity.slotId))return fail('CLOCK_INTERRUPTED_PROTOCOL_REASSESSMENT_REQUIRED',x.week.id);
         const issued=replay.state.issuance.exercises.find(e=>same(e.identity,request.identity));
         const basis=issued?.percentageBasis,registered=findTrainingMaxBasis(plan,predecessor,request.identity);
         if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
@@ -141,6 +143,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
                 replay.state.issuance.dayId!==x.session.dayId||replay.state.issuance.shortSession||replay.state.issuance.temporarySession)
                 return fail('EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED',x.week.id);
             previousTime=snap.finishedAt;
+            if(clockInterruptedExposure(replay.state,request.identity.slotId))return fail('CLOCK_INTERRUPTED_PROTOCOL_REASSESSMENT_REQUIRED',x.week.id);
             const issued=replay.state.issuance.exercises.find(e=>same(e.identity,request.identity));
             if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
                 (basis&&!eq(basis,issued.percentageBasis)))return fail('TRAINING_MAX_BASIS_CHANGED');

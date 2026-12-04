@@ -1,3 +1,5 @@
+import {reviewObservedVolume} from './observed-volume.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
@@ -544,4 +546,38 @@ test('finished straight-set history corrections append an audit event and rebuil
     }};
     const committed=await commitScheduledTraining(store,req,'event');
     assert.equal(committed.status,'training_ready');assert.deepEqual(saved,next);
+});
+
+test('observed muscle dose uses replayed four-week history and distinguishes progress from stalled performance',()=>{
+    for(const progressing of [true,false]){
+        let w=setup();const p=w.plans[0];
+        p.weeks=[1,2,3,4].map(week);p.calendar=initializeCalendar(p,{}).calendar;
+        for(let i=0;i<8;i++){
+            const date='2026-12-'+String(1+i*3).padStart(2,'0');
+            const started=startScheduledWorkout(w,startReq(w,date,'dose-'+i));
+            assert.equal(started.status,'training_ready',JSON.stringify(started));
+            w=started.workspace;
+            for(const row of w.activeWorkout.rows){
+                const logged=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,
+                    actual:{load:row.target.load,reps:progressing?12:10,rir:2,unit:'lb'}}));
+                assert.equal(logged.status,'training_ready',JSON.stringify(logged));w=logged.workspace;
+            }
+            const done=applyScheduledWorkoutEvent(w,event(w,'finish'));
+            assert.equal(done.status,'training_ready');w=done.workspace;
+        }
+        const args={workspace:w,planId:'p',catalog:EXERCISES,asOf:Date.parse('2026-12-25T15:00Z')};
+        const before=structuredClone(w),r=reviewObservedVolume(args);
+        assert.equal(r.status,'volume_observation_ready',JSON.stringify(r));
+        assert.equal(r.comparableWeeks,4);
+        assert.deepEqual(r.weeks.map(w=>w.workingSets),[6,6,6,6]);
+        const biceps=r.observations.find(x=>x.target==='direct.biceps');
+        assert.deepEqual(biceps.observedDirectMilliSets,[3000,3000,3000,3000]);
+        assert.equal(biceps.status,progressing?'observed_progress':'review_stalled_performance');
+        assert.equal(r.individualRecoveryLimitMeasured,false);assert.equal(r.automaticDoseChange,false);
+        assert.deepEqual(w,before);
+        const damaged=structuredClone(w);damaged.coachingReceipts[0].sets[0].load=999;
+        assert.equal(reviewObservedVolume({...args,workspace:damaged}).reason,'LOCAL_RECEIPT_RECONCILIATION_REQUIRED');
+        const missing=structuredClone(w);missing.finishedWorkouts.pop();
+        assert.equal(reviewObservedVolume({...args,workspace:missing}).reason,'COMPLETE_CHRONOLOGICAL_REPLAY_REQUIRED');
+    }
 });

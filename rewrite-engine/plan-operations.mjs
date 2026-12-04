@@ -85,7 +85,22 @@ function protectedSlots(week){
     if([...ids].some(id=>!slots.has(id)))return null;
     return [...ids].sort(order);
 }
-function checkProtection(before,after,recordedSwap=null){
+// Derive the only row an explicit swap may change. Reuse this at the
+// protection boundary and the independent final roster audit.
+function expectedSwapRow(selected,q,evidence,weekId){
+    if(!selected)return null;
+    let expected={...selected,exercise:{...selected.exercise,exerciseId:q.exerciseId}};
+    if(q.prescriptionMode==='review_catalog_prescription'){
+        const reviewed=(evidence?.reviews??[evidence]).find(v=>v?.weekId===weekId);
+        const adapted=reviewed?.candidates.find(c=>c.exerciseId===q.exerciseId)?.adaptation;
+        if(!adapted||q.reviewedTiming.activeSeconds<adapted.minimumActiveSeconds||
+            q.reviewedTiming.setupSeconds<adapted.minimumSetupSeconds)return null;
+        expected={...expected,exercise:{...expected.exercise,prescription:adapted.prescription,
+            activeSeconds:q.reviewedTiming.activeSeconds,setupSeconds:q.reviewedTiming.setupSeconds}};
+    }
+    return expected;
+}
+function checkProtection(before,after,recordedSwap=null,swapEvidence=null){
     if(!same(before.accessoryRecoverySlotIds??null,after.accessoryRecoverySlotIds??null))return 'PROTECTED_ACCESSORY_RECOVERY_CHANGED';
     const ids=protectedSlots(before),a=bySlot(before),b=bySlot(after);
     if(!ids||!a||!b)return 'INVALID_PROTECTED_ROSTER';
@@ -95,7 +110,7 @@ function checkProtection(before,after,recordedSwap=null){
         if(recordedSwap&&id===recordedSwap.slotId&&old&&next&&!manual(old.exercise)&&
             canReplaceRecordedSwap(old.exercise,before,recordedSwap.replaceRecordedExerciseId)&&
             next.exercise.exerciseId===recordedSwap.exerciseId&&
-            same({...old,exercise:{...old.exercise,exerciseId:recordedSwap.exerciseId}},next))continue;
+            same(expectedSwapRow(old,recordedSwap,swapEvidence,before.id),next))continue;
         return 'PROTECTED_SLOT_CHANGED:'+id;
     }
     // Same-phase edits and copies preserve authored techniques. A phase
@@ -378,7 +393,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 !Array.isArray(ids)||!ids.length||ids.length>104||ids.some(id=>!key(id))||
                 new Set(ids).size!==ids.length||!same(request.scopeWeekIds??null,ids)||
                 (q.prescriptionMode!==undefined&&(q.prescriptionMode!=='review_catalog_prescription'||
-                    q.replaceRecordedExerciseId!==undefined||!q.reviewedTiming||
+                    !q.reviewedTiming||
                     !int(q.reviewedTiming.activeSeconds,1,600)||!int(q.reviewedTiming.setupSeconds,0,7200)))||
                 (q.prescriptionMode===undefined&&q.reviewedTiming!==undefined)||
                 !key(q.exerciseId)||(q.replaceRecordedExerciseId!==undefined&&
@@ -563,7 +578,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 proposed.push(structuredClone(old));continue;
             }
             if(old){
-                const conflict=checkProtection(old,w,swapEvidence?request.exerciseSwap:null);
+                const conflict=checkProtection(old,w,swapEvidence?request.exerciseSwap:null,swapEvidence);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});
                 const loss=contraction(old,w,catalog);
                 if(loss)return fail('DOSE_REDUCTION_REQUIRES_REVIEW',{week:old.id,...loss});
@@ -573,16 +588,9 @@ async function reviewPlanOperationOnce(workspace,request){
             if(swapEvidence){
                 const q=request.exerciseSwap,a=bySlot(old),b=bySlot(next);
                 const selected=a.get(q.slotId),replacement=b.get(q.slotId);
-                let expected=selected?{...selected,exercise:{...selected.exercise,exerciseId:q.exerciseId}}:null;
-                if(q.prescriptionMode==='review_catalog_prescription'){
-                    const evidence=(swapEvidence.reviews??[swapEvidence]).find(v=>v.weekId===old.id);
-                    const adapted=evidence?.candidates.find(c=>c.exerciseId===q.exerciseId)?.adaptation;
-                    if(!expected||!adapted||q.reviewedTiming.activeSeconds<adapted.minimumActiveSeconds||
-                        q.reviewedTiming.setupSeconds<adapted.minimumSetupSeconds)
-                        return fail('SWAP_REVIEWED_TIMING_REQUIRED',old.id);
-                    expected={...expected,exercise:{...expected.exercise,prescription:adapted.prescription,
-                        activeSeconds:q.reviewedTiming.activeSeconds,setupSeconds:q.reviewedTiming.setupSeconds}};
-                }
+                const expected=expectedSwapRow(selected,q,swapEvidence,old.id);
+                if(!expected&&q.prescriptionMode==='review_catalog_prescription')
+                    return fail('SWAP_REVIEWED_TIMING_REQUIRED',old.id);
                 if(!(q.weekIds??[q.weekId]).includes(old.id)||!selected||!replacement||selected.dayId!==q.dayId||
                     replacement.exercise.exerciseId!==q.exerciseId||
                     !same(expected,replacement)||
@@ -719,7 +727,7 @@ export async function applyPlanOperation(workspace,review,approval){
                 const allowed=new Set(p.scopeWeekIds??[]);
                 if(current.weeks.some((w,i)=>!allowed.has(w.id)&&!same(w,p.plan.weeks[i])||
                     locked.has(w.status)&&!same(w,p.plan.weeks[i])))return fail('PROTECTED_WEEK_CHANGED');
-                for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i],p.operation==='swap_exercise'?p.transition?.swapRequest?.exerciseSwap:null))return fail('PROTECTED_SLOT_CHANGED');
+                for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i],p.operation==='swap_exercise'?p.transition?.swapRequest?.exerciseSwap:null,p.operation==='swap_exercise'?p.transition?.exerciseSwap:null))return fail('PROTECTED_SLOT_CHANGED');
             }
         }else if(current)return fail('PLAN_ID_CONFLICT');
         const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?structuredClone(p.plan):structuredClone(x)):

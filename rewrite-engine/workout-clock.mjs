@@ -66,3 +66,35 @@ export function reviewWorkoutClockRecovery(state,anchor,sample,choice){
         timerIdentity:timerIdentity(state),remainingMs,previousEventAt:state.lastEventAt,
         sample:structuredClone(sample),measuredElapsedTime:false,mayAutoApply:false};
 }
+
+// A timer alert is a derived platform effect, not a completed set or
+// proof of rest. Identity remains stable across unrelated workout edits
+// and differs after undo/recomplete, adjustments, or clock recovery.
+export function reviewRestAlert(state,anchor,sample){
+    const projected=projectWorkoutClock(state,anchor,sample);
+    if(projected.status!=='workout_clock_ready')
+        return {status:'rest_alert_unresolved',reason:projected.reason,alert:null};
+    if(!state.timer)return {status:'rest_alert_idle',alert:null};
+    const t=state.timer,id=JSON.stringify([state.workoutId,timerIdentity(state),t.nextRowId??null]);
+    const deadlineElapsedMs=Math.max(0,anchor.elapsedMs+(t.deadline-anchor.lastEventAt));
+    if(!int(deadlineElapsedMs,0,Number.MAX_SAFE_INTEGER))return {status:'rest_alert_unresolved',reason:'REST_ALERT_CLOCK_RANGE',alert:null};
+    return {status:projected.remainingSeconds===0?'rest_alert_due':'rest_alert_pending',
+        alert:{id,workoutId:state.workoutId,sourceRowId:t.sourceRowId,startedAt:t.startedAt,
+            deadline:t.deadline,timebaseId:sample.timebaseId,deadlineElapsedMs,
+            executionGroupId:t.executionGroupId??null,nextRowId:t.nextRowId??null},
+        remainingSeconds:projected.remainingSeconds,observedRestDuration:false};
+}
+
+// Reconcile a single OS alarm slot against the latest replayed intent.
+// Unknown clock continuity cancels stale scheduling. The platform must
+// use the stable alert identity as an idempotency/replacement key.
+export function reconcileRestAlert(review,previous){
+    const current=review?.alert;
+    if(!['rest_alert_pending','rest_alert_due','rest_alert_idle','rest_alert_unresolved'].includes(review?.status))
+        return {status:'rest_alert_reconciliation_unresolved'};
+    const same=previous&&current&&previous.id===current.id&&previous.timebaseId===current.timebaseId;
+    return {status:'rest_alert_reconciliation',cancelAlertId:previous&&!same?previous.id:null,
+        schedule:review.status==='rest_alert_pending'&&!same?structuredClone(current):null,
+        dueAlert:review.status==='rest_alert_due'?structuredClone(current):null,
+        activeAlert:current?structuredClone(current):null};
+}

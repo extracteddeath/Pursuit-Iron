@@ -296,7 +296,15 @@ export function constructCycle(input){
                 constructionLimits:{schemaVersion:1,days:policy.days.map(d=>({
                     dayId:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
                     maxVisits:d.maxVisits,minVisits:d.minVisits??0,maxBarbellVisits:d.maxBarbellVisits
-                }))},
+                })),swapPolicy:{equipment:[...new Set(input.equipment)].sort(),
+                    excludedExerciseIds:[...new Set(input.excludedExerciseIds)].sort(),
+                    allowBodyweight:input.allowBodyweight,
+                    dayEquipment:policy.days.map(d=>({dayId:d.id,
+                        equipment:[...new Set(d.equipmentOverride??input.equipment)].sort()})),
+                    recoveryBudgets:structuredClone(policy.recoveryBudgets??[]),
+                    muscleWindowBudgets:structuredClone(policy.muscleWindowBudgets??[]),
+                    pairs:structuredClone(policy.pairs??[]),
+                    allowSupersets:policy.allowSupersets===true}},
                 audit:enhancements.audit,evidence:result.evidence,doseContinuity:continuity,
                 techniqueEvidence:enhancements.evidence,
                 prescriptionStatus:realized.status,sessions:realized.sessions});

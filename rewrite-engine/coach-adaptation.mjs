@@ -29,7 +29,8 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
     const history=planWeekHistory(plan),boundary=history.at(-1),exit=restoring?history.at(-2):boundary,recovery=action==='review_recovery_week';
     if(!exit||exit.status!=='completed'||exit.phase==='recovery'||assessment.evidence.at(-1)?.weekId!==boundary.id)
         return fail('PRODUCTIVE_EXIT_REQUIRED');
-    const experiment=volumeExperiment!==undefined;
+    const experiment=volumeExperiment!==undefined,reverse=experiment&&volumeExperiment.disposition==='reverse';
+    const experimentDelta=reverse?-1:1;
     if((!maintaining||experiment)&&!plan.continuous.permissions.volume)return fail('COACH_VOLUME_PERMISSION_REQUIRED');
     if(experiment&&(!maintaining||volumeExperiment.status!=='volume_experiment_review'||
         volumeExperiment.planId!==plan.id||volumeExperiment.planRevision!==plan.revision||
@@ -159,9 +160,12 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
     if(!original)return fail('EMPTY_ADAPTATION_ROSTER');
     if(experiment){
         const selected=rows.find(r=>r.e.slotId===volumeExperiment.selectedSlotId);
-        if(!selected||selected.locked||selected.strength||selected.technique||selected.sets>=selected.v.maximumSets)
+        const candidate=volumeExperiment.candidates.find(c=>c.slotId===volumeExperiment.selectedSlotId);
+        if(!selected||selected.locked||selected.strength||selected.technique||
+            (reverse?selected.sets-1<selected.floor:selected.sets>=selected.v.maximumSets)||
+            (reverse&&(candidate.before!==selected.sets||candidate.after!==selected.sets-1)))
             return fail('EXPERIMENT_SLOT_CAP_OR_PROTECTION');
-        selected.sets++;
+        selected.sets+=experimentDelta;
     }else if(recovery){
         for(const r of rows)r.sets=Math.max(r.floor,Math.ceil(r.e.sets*.5));
     }else if(!restoring&&!maintaining){
@@ -206,7 +210,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         }
     }
     const proposedSets=rows.reduce((n,r)=>n+r.sets,0);
-    if(experiment?proposedSets!==original+1:restoring||maintaining?proposedSets!==original:recovery?(proposedSets*100<original*50||proposedSets*100>original*75):
+    if(experiment?proposedSets!==original+experimentDelta:restoring||maintaining?proposedSets!==original:recovery?(proposedSets*100<original*50||proposedSets*100>original*75):
         (proposedSets*100<original*80||proposedSets*100>original*90))
         return fail('ADAPTATION_OUTSIDE_BOUNDED_DOSE',{original,proposedSets});
     // Recompute per-target direct/fractional/region credit for the exact
@@ -242,7 +246,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         phases:[{...structuredClone(phase),phase:targetPhase,visits:nextVisits,
             doseCurve:{entryPermille:1000,exitPermille:1000},targetCurves:{},
             minimumWorkingSets:proposedSets,maximumWorkingSets:proposedSets,
-            minimumPreviousSetRatioPermille:restoring||maintaining?1000:recovery?500:800,
+            minimumPreviousSetRatioPermille:reverse?Math.floor(proposedSets*1000/original):restoring||maintaining?1000:recovery?500:800,
             maximumPreviousSetRatioPermille:experiment?Math.ceil(proposedSets*1000/original):1000,
             minimumPreviousDoseRatios:recovery?[]:structuredClone(phase.minimumPreviousDoseRatios??[]),
             automaticTechniques:false,retainPreviousVisits:true,allowSplitChangeFromPrevious:false}]};

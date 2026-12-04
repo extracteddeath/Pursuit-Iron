@@ -801,6 +801,30 @@ test('reviewed exercise swap preserves previous actuals, exact constraints and u
     assert.deepEqual(multiApplied.workspace.finishedWorkouts,w.finishedWorkouts);
     assert.deepEqual(multiApplied.workspace.coachingReceipts,w.coachingReceipts);
     assert.deepEqual(multiApplied.workspace.plans[0].calendar,p.calendar);
+    const reswapWorkspace=JSON.parse(JSON.stringify(multiApplied.workspace));
+    const reswap={...structuredClone(multi),expectedWorkspaceRevision:reswapWorkspace.revision,
+        expectedPlanRevision:reswapWorkspace.plans[0].revision,construction:structuredClone(construction),
+        exerciseSwap:{...structuredClone(multi.exerciseSwap),exerciseId:'db_curl',replaceRecordedExerciseId:'cable_curl'}};
+    const renewed=await reviewPlanOperation(reswapWorkspace,reswap);
+    assert.equal(renewed.status,'operation_review',JSON.stringify(renewed));
+    const replacedAgain=await applyPlanOperation(reswapWorkspace,renewed,{accepted:true,fingerprint:renewed.approvalFingerprint});
+    assert.equal(replacedAgain.status,'operation_applied_for_persistence',JSON.stringify(replacedAgain));
+    for(const week of replacedAgain.workspace.plans[0].weeks.slice(1)){
+        assert.equal(week.sessions[0].exercises[0].exerciseId,'db_curl');
+        assert.deepEqual(week.protectedSlotIds,['upper:curl']);
+        assert.deepEqual(week.exerciseSwapSelections,[{policyVersion:'exercise-swap-selection-v1',slotId:'upper:curl',exerciseId:'db_curl'}]);
+    }
+    assert.deepEqual(replacedAgain.workspace.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(replacedAgain.workspace.coachingReceipts,w.coachingReceipts);
+    const noRenewedConsent=structuredClone(reswap);delete noRenewedConsent.exerciseSwap.replaceRecordedExerciseId;
+    assert.equal((await reviewPlanOperation(reswapWorkspace,noRenewedConsent)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');
+    const staleConsent=structuredClone(reswap);staleConsent.exerciseSwap.replaceRecordedExerciseId='other_curl';
+    assert.equal((await reviewPlanOperation(reswapWorkspace,staleConsent)).reason,'RECORDED_SWAP_CHOICE_REQUIRED');
+    const unrecorded=structuredClone(reswapWorkspace);delete unrecorded.plans[0].weeks[2].exerciseSwapSelections;
+    assert.equal((await reviewPlanOperation(unrecorded,reswap)).reason,'RECORDED_SWAP_CHOICE_REQUIRED');
+    const manualChoice=structuredClone(reswapWorkspace);manualChoice.plans[0].weeks[2].sessions[0].exercises[0].userOwned=true;
+    assert.equal((await reviewPlanOperation(manualChoice,reswap)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');
+
     const protectedMulti=structuredClone(w);protectedMulti.plans[0].weeks[2].protectedSlotIds=['upper:curl'];
     assert.equal((await reviewPlanOperation(protectedMulti,multi)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');
     const partial=structuredClone(multi);partial.construction.input.phases[2].visits[0].exerciseId='db_curl';

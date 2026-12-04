@@ -182,13 +182,13 @@ export function reviewAmplifierSuspension({workspace,planId,asOf,selection}={}){
 // Suspension stays open until an exact reviewed resolution, including
 // across rolling history. Later automatic generation cannot forget it.
 export function openAmplifierSuspensions(plan){
-    const active=new Map();
+    const active=new Map(),history=planWeekHistory(plan);
     for(const seed of plan.amplifierSuspensionSeeds??[]){
         if(seed.policyVersion==='amplifier-suspension-v1'&&seed.copyOrigin&&
-            seed.suspensionWeekId===planWeekHistory(plan)[0]?.id)
+            seed.suspensionWeekId===history[0]?.id)
             active.set(JSON.stringify([seed.dayId,seed.exerciseId]),structuredClone(seed));
     }
-    for(const week of planWeekHistory(plan)){
+    for(const week of history){
         const a=week.amplifierSuspension,b=week.amplifierRestoration;
         if(a?.policyVersion==='amplifier-suspension-v1'){
             const key=JSON.stringify([a.dayId,a.exerciseId]),prior=active.get(key);

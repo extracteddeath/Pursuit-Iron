@@ -96,3 +96,28 @@ test('replayed completed workout actuals, not warmups, edited targets or snapsho
     const corrupt=structuredClone(after);corrupt.rows[1].actual.load=900;
     assert.deepEqual(reviewFinishedPerformance([before,corrupt]),review);
 });
+
+test('distinct receipt IDs cannot duplicate one workout slot or conflict on finish time',()=>{
+    const one=receipt(1,a),duplicate={...one,receiptId:'alias'};
+    assert.equal(review(one,duplicate).reason,'DUPLICATE_WORKOUT_SLOT');
+    const other=receipt(2,a,{workoutId:one.workoutId,identity:{...identity,slotId:'another'}});
+    assert.equal(review(one,other).reason,'AMBIGUOUS_WORKOUT_TIME');
+});
+test('PRs include valid manual performances but not explicitly incomparable actuals',()=>{
+    const one=receipt(1,a),edited=receipt(2,[[245,8]],{});
+    edited.sets[0].nonComparable=true;
+    assert.ok(review(one,edited).events.some(x=>x.metric==='heaviestLoad'));
+    edited.sets[0].recordIneligible=true;
+    assert.equal(review(one,edited).events.length,0);
+    assert.equal(plateau(review(one,edited)).status,'insufficient_comparable_history');
+});
+test('mixed performance reports both directions without calling increased workload a plateau',()=>{
+    const r=review(receipt(1,a),receipt(2,[[215,8],[205,8],[205,8],[205,8]]));
+    assert.equal(plateau(r).status,'progressing');
+    assert.ok(plateau(r).gains.includes('totalLoadVolume'));
+    assert.ok(plateau(r).declines.includes('heaviestLoad'));
+});
+test('invalid progression context never certifies a plateau',()=>{
+    const r=review(...[1,2,3,4].map(n=>receipt(n,a,{progressionContext:{phase:'hypertrophy_accumulation',method:'double',reps:[6,10],rir:2,sets:9}})));
+    assert.equal(plateau(r).status,'insufficient_comparable_history');
+});

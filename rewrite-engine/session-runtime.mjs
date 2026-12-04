@@ -1,3 +1,4 @@
+import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {applyUnstartedEquipmentSwitch} from './equipment-switch.mjs';
 import {timerIdentity} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
@@ -412,13 +413,21 @@ export function reduceWorkout(state,event){
 export function workoutReceipts(state){
     if(!state||state.status!=='finished'||!int(state.finishedAt,1,Number.MAX_SAFE_INTEGER))
         return refuse('FINISHED_WORKOUT_REQUIRED');
-    const grouped=new Map();
+    const grouped=new Map(),slots=new Map();
     for(const r of state.rows)if(r.kind==='working'){
+        const slot=slots.get(r.identity.slotId)??[];slot.push(r);slots.set(r.identity.slotId,slot);
         const id=identityKey(r.identity),group=grouped.get(id)??[];
         group.push(r);grouped.set(id,group);
     }
+    const mixedSlots=new Set();
+    for(const [slot,rows] of slots){
+        const partition=partitionEquipmentRows(rows);
+        if(partition.status!=='equipment_partitions_ready')return refuse(partition.reason);
+        if(partition.mixed)mixedSlots.add(slot);
+    }
     const receipts=[];
     for(const group of grouped.values()){
+        const slotId=group[0].identity.slotId,mixed=mixedSlots.has(slotId),all=slots.get(slotId);
         const context=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.progressionContext;
         const manualEffort=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.manualEffort;
         const scheme=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.strengthScheme;
@@ -426,7 +435,8 @@ export function workoutReceipts(state){
         const temporaryLoad=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.temporaryLoad;
         const interruptionReturn=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.interruptionReturn;
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
-            receiptId:JSON.stringify([state.workoutId,group[0].identity.slotId]),
+            receiptId:mixed?scopedEquipmentReceiptId(state.workoutId,group[0].identity):JSON.stringify([state.workoutId,group[0].identity.slotId]),
+            ...(mixed?{mixedEquipment:true}:{}),
             workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
             ...(state.issuance.planId?{planId:state.issuance.planId,weekId:state.issuance.weekId,
                 dayId:state.issuance.dayId}:{}),
@@ -436,7 +446,7 @@ export function workoutReceipts(state){
             ...(percentage?.legacyPercentage?{legacyPercentage:structuredClone(percentage.legacyPercentage)}:{}),
             ...(percentage?.percentageProtocol?{percentageProtocol:structuredClone(percentage.percentageProtocol),
                 percentageBasis:structuredClone(percentage.percentageBasis)}:{}),
-            verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
+            verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:mixed?all.length:group.length,
             ...(state.issuance.temporarySession?{temporarySession:true}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
             ...(interruptionReturn?{interruptionReturn:structuredClone(interruptionReturn)}:{}),
@@ -458,7 +468,14 @@ export function workoutReceipts(state){
                 ...(percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
                     ...(r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:{})})});
+        if(mixed){
+            const receipt=receipts.at(-1),owned=new Set(group.map(r=>r.position));
+            receipt.sets=[...receipt.sets,...all.filter(r=>!owned.has(r.position)).map(r=>({position:r.position,status:'skipped',omissionReason:'OTHER_EQUIPMENT'}))]
+                .sort((a,b)=>a.position-b.position);
+        }
     }
+    for(const slotId of mixedSlots)if(!validEquipmentReceiptPartition(receipts.filter(r=>r.identity.slotId===slotId)))
+        return refuse('INVALID_MIXED_EQUIPMENT_RECEIPT_PARTITION');
     const extensionReceipts=state.rows.filter(r=>r.kind==='extension').map(r=>({
         workoutId:state.workoutId,slotId:r.identity.slotId,identity:structuredClone(r.identity),
         stage:r.stage,techniqueType:r.techniqueType,baseReceiptId:r.baseReceiptId,

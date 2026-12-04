@@ -151,3 +151,22 @@ test('new countdown dismissal requires exact generation even after a stale UI co
     const malformed=structuredClone(s);malformed.issuance.restTimerPolicy='unknown';
     assert.equal(restoreWorkout(malformed).reason,'INVALID_REST_TIMER_POLICY');
 });
+
+
+test('receipt publication partitions mixed physical scopes without inventing actual skipped work or duplicate volume',()=>{
+    let s=start();for(const row of s.rows)s=apply(s,'complete',{rowId:row.id,actual:actual()});s=apply(s,'finish');
+    // Construct the future mixed execution projection only for this receipt
+    // unit test. The scheduled event authority is not enabled yet.
+    const projected=structuredClone(s);
+    for(const row of projected.rows.filter(r=>r.identity.slotId==='a'&&r.kind==='working'&&r.position>1)){
+        row.identity.equipmentInstanceId='db-b';row.actual.load=25;
+    }
+    const result=workoutReceipts(projected);assert.equal(result.status,'receipts_ready',JSON.stringify(result));
+    const curl=result.receipts.filter(r=>r.identity.slotId==='a');assert.equal(curl.length,2);
+    assert.ok(curl.every(r=>r.mixedEquipment&&r.plannedWorkingSets===3));
+    assert.equal(new Set(curl.map(r=>r.receiptId)).size,2);
+    assert.deepEqual(curl.map(r=>r.sets.filter(x=>x.status==='performed').map(x=>[x.position,x.load])),[[[1,35]],[[2,25],[3,25]]]);
+    assert.equal(curl.flatMap(r=>r.sets).filter(x=>x.omissionReason==='OTHER_EQUIPMENT').length,3);
+    assert.equal(result.receipts.find(r=>r.identity.slotId==='b').mixedEquipment,undefined);
+    assert.equal(result.warmupReceipts.length,1);
+});

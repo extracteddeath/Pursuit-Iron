@@ -645,25 +645,40 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 ceiling:reviewed.evidence.supportedTrainingMax,reason:reviewed.evidence.reason});
         }
         console.log('LEGACY_531_NATIVE_ADVANCEMENT',JSON.stringify({waveNumber,lifts:renewalReviews}));
-        // The second-wave roster is a test-only append, but basis
-        // registration must use the real reviewed plan-operation path.
+        // Use the real atomic operation for construction, calendar
+        // extension and all four training-max registrations. The
+        // manually assembled nextWave above is an independent oracle
+        // for the progression decisions, never assigned to the workspace.
         const priorWeeks=structuredClone(native.plans[0].weeks),priorReceipts=structuredClone(native.coachingReceipts);
-        native={...native,plans:[nextWave]};
-        for(const lift of preview.proposal.lifts){
-            const active=native.plans[0];
-            const trainingMax={action:'advance',blockId:nextBlock,predecessorBlockId:previousBlock,
-                identity:lift.identity,revision:basisRevision,asOf,
-                unit:lift.unit,increment:5};
-            const reviewed=await reviewPlanOperation(native,{operation:'configure_training_max',
-                expectedWorkspaceRevision:native.revision,sourcePlanId:active.id,expectedPlanRevision:active.revision,
-                targetPolicyVersion:active.policyVersion,trainingMax});
-            assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
-            const refused=await applyPlanOperation(native,reviewed,{accepted:true,fingerprint:'invalid'});
-            assert.notEqual(refused.status,'operation_applied_for_persistence');
-            const applied=await applyPlanOperation(native,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint});
-            assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
-            native=applied.workspace;
+        const active=native.plans[0];
+        const wave={blockId:nextBlock,revision:basisRevision,asOf,
+            choices:preview.proposal.lifts.map(l=>({slotId:l.identity.slotId,increment:5})),
+            constraints:{catalog:derived.contract.catalog,equipment:derived.contract.equipment,
+                excludedExerciseIds:derived.contract.excludedExerciseIds,allowBodyweight:derived.contract.allowBodyweight,
+                weekDays:constructed.proposal.weeks.map(w=>derived.contract.weekContracts[
+                    plan.weeks.findIndex(x=>x.id===w.sourceWeekId)].days)}};
+        const operation={operation:'renew_531_wave',expectedWorkspaceRevision:native.revision,
+            sourcePlanId:active.id,expectedPlanRevision:active.revision,targetPolicyVersion:active.policyVersion,wave};
+        const reviewed=await reviewPlanOperation(native,operation);
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+        assert.deepEqual(reviewed.proposal.transition.reviews.map(r=>r.basis.load),renewalReviews.map(r=>r.next));
+        assert.equal(reviewed.proposal.transition.appendedWeekIds.length,4);
+        assert.equal(reviewed.proposal.plan.trainingMaxBases.length,active.trainingMaxBases.length+4);
+        const refused=await applyPlanOperation(native,reviewed,{accepted:true,fingerprint:'invalid'});
+        assert.notEqual(refused.status,'operation_applied_for_persistence');
+        const stale={...native,revision:native.revision+1};
+        assert.equal((await applyPlanOperation(stale,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint})).reason,'STALE_REVIEW');
+        if(waveNumber===2){
+            const tight=structuredClone(operation);tight.wave.constraints.weekDays[0][0].maximumSeconds=500;
+            assert.equal((await reviewPlanOperation(native,tight)).reason,'WAVE_APPEND_UNRESOLVED');
+            const missing={...native,finishedWorkouts:native.finishedWorkouts.slice(1)};
+            assert.equal((await reviewPlanOperation(missing,operation)).detail.reason,'EXACT_WAVE_WORKOUT_REPLAY_REQUIRED');
         }
+        const applied=await applyPlanOperation(native,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint});
+        assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+        native=applied.workspace;
+        console.log('LEGACY_531_ATOMIC_RENEWAL',JSON.stringify({waveNumber,appendedWeeks:4,registeredBases:4,
+            priorWeeks:priorCount,workingSets:reviewed.proposal.plan.weeks.slice(-4).map(w=>w.audit.workingSets)}));
         assert.deepEqual(native.plans[0].weeks.slice(0,priorCount),priorWeeks);
         assert.deepEqual(native.coachingReceipts,priorReceipts);
         const secondWeekly=[],secondMain=[],secondWarmups=[];

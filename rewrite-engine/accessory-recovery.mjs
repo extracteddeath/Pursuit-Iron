@@ -1,4 +1,5 @@
-import {planWeekHistory} from './continuous-history.mjs';
+import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
+import {validateCalendar} from './training-calendar.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewBoundaryLoads} from './boundary-load.mjs';
 import {nonComparable} from './load-transition.mjs';
@@ -101,11 +102,11 @@ export function reviewAccessoryRecoveryBoundary({workspace,plan,week,session,exe
 // block's productive baseline. This authority is deliberately limited to
 // retained ordinary externally loaded accessories in the same plan.
 function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,identity,
-    context,inventory,asOf,restoration,prior,productive}){
+    context,inventory,asOf,restoration,prior,productive,evidencePlan=plan}){
     const p=exercise.prescription,slot=exercise.slotId;
     if(!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
         context.phase==='peak'||context.phase==='recovery'||week.weekInBlock!==1||
-        prior?.phase!=='peak'||prior.blockId===week.blockId||prior.weekInBlock<2||
+        prior?.phase!=='peak'||(evidencePlan.id===plan.id&&prior.blockId===week.blockId)||prior.weekInBlock<2||
         productive?.phase!=='peak'||productive.blockId!==prior.blockId||
         productive.weekInBlock!==prior.weekInBlock-1)return null;
     const taperSession=prior.sessions.find(s=>s.dayId===session.dayId),
@@ -126,9 +127,9 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
     const matching=(workspace.coachingReceipts??[]).filter(r=>same(r.identity,identity)&&r.unit===inventory.unit)
         .sort((a,b)=>b.completedAt-a.completedAt);
     const [taper,source]=matching;
-    if(!exactReceipt(workspace,plan,productive,sourceSession,identity,source,asOf,false))
+    if(!exactReceipt(workspace,evidencePlan,productive,sourceSession,identity,source,asOf,false))
         return fail('VERIFIED_PRE_TAPER_ACCESSORY_REQUIRED',slot);
-    if(!exactReceipt(workspace,plan,prior,taperSession,identity,taper,asOf,false))
+    if(!exactReceipt(workspace,evidencePlan,prior,taperSession,identity,taper,asOf,false))
         return fail('POST_PEAK_ACCESSORY_REASSESSMENT_REQUIRED',slot);
     if(restoration?.approved!==true||restoration.recoveryReceiptId!==taper.receiptId||
         restoration.productiveReceiptId!==source.receiptId)
@@ -150,11 +151,11 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
 // A new rep prescription is recalculated from the last productive
 // exposure; this is not blanket restoration of the old peak weight.
 export function reviewPostPeakStrengthBoundary({workspace,plan,week,session,exercise,identity,
-    context,inventory,asOf,restoration,strengthBasis}){
+    context,inventory,asOf,restoration,strengthBasis,evidencePlan=plan,priorOverride,productiveOverride}){
     const weeks=planWeekHistory(plan),i=weeks.findIndex(w=>w.id===week.id),
-        prior=weeks[i-1],productive=weeks[i-2],slot=exercise.slotId,p=exercise.prescription;
+        prior=priorOverride??weeks[i-1],productive=productiveOverride??weeks[i-2],slot=exercise.slotId,p=exercise.prescription;
     if(!p.role?.endsWith('_strength')||['peak','recovery'].includes(week.phase)||week.weekInBlock!==1||
-        prior?.phase!=='peak'||prior.blockId===week.blockId)return null;
+        prior?.phase!=='peak'||(evidencePlan.id===plan.id&&prior.blockId===week.blockId))return null;
     const find=w=>w?.sessions.find(s=>s.dayId===session.dayId);
     const taperSession=find(prior),taperRow=taperSession?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
     const curve=e=>e?.prescription.strengthScheme?.curve??e?.prescription.straightCurve;
@@ -181,9 +182,9 @@ export function reviewPostPeakStrengthBoundary({workspace,plan,week,session,exer
     const matching=(workspace.coachingReceipts??[]).filter(r=>same(r.identity,identity)&&r.unit===inventory.unit)
         .sort((a,b)=>b.completedAt-a.completedAt);
     const [taper,source]=matching;
-    if(!exactReceipt(workspace,plan,productive,sourceSession,identity,source,asOf,false))
+    if(!exactReceipt(workspace,evidencePlan,productive,sourceSession,identity,source,asOf,false))
         return fail('VERIFIED_PRE_TAPER_STRENGTH_REQUIRED',slot);
-    if(!exactReceipt(workspace,plan,prior,taperSession,identity,taper,asOf,false))
+    if(!exactReceipt(workspace,evidencePlan,prior,taperSession,identity,taper,asOf,false))
         return fail('POST_PEAK_STRENGTH_REASSESSMENT_REQUIRED',slot);
     if(restoration?.approved!==true||restoration.recoveryReceiptId!==taper.receiptId||
         restoration.productiveReceiptId!==source.receiptId)
@@ -194,4 +195,43 @@ export function reviewPostPeakStrengthBoundary({workspace,plan,week,session,exer
     if(reviewed.status!=='progression_review')return fail('POST_PEAK_STRENGTH_LOAD_UNRESOLVED',reviewed);
     return {...reviewed,reason:'RESTORE_PRE_PEAK_STRENGTH_CAPACITY',evidence:{...reviewed.evidence,
         taperReceiptId:taper.receiptId,productiveReceiptId:source.receiptId}};
+}
+
+
+// A distinct cycle with the same exercise/slot/equipment identity can
+// otherwise inherit a temporary peak taper as its normal baseline.
+// Never invent a slot mapping or rewrite either cycle's history.
+export function reviewCrossPlanPeakBoundary(args){
+    const {workspace,plan,week,exercise,identity,inventory,restoration}=args;
+    const matching=(workspace.coachingReceipts??[]).filter(r=>same(r.identity,identity)&&r.unit===inventory.unit)
+        .sort((a,b)=>b.completedAt-a.completedAt);
+    const latest=matching[0];
+    if(!latest||latest.planId===plan.id)return null;
+    const isCurveTaper=(latest.strengthScheme?.curve??latest.progressionContext?.straightCurve)?.stage==='taper';
+    const isAccessoryTaper=['hypertrophy_compound','hypertrophy_isolation'].includes(exercise.prescription.role)&&
+        latest.progressionContext?.phase==='peak'&&latest.progressionContext.rir>=4;
+    if(!isCurveTaper&&!isAccessoryTaper)return null;
+    const source=workspace.plans.find(p=>p.id===latest.planId);
+    if(!source||!validatePlanHistory(source)||!source.calendar||!validateCalendar(source)||
+        source.weeks.some(w=>w.status!=='completed')||week.absoluteWeek!==1||week.weekInBlock!==1||
+        ['peak','recovery'].includes(week.phase)||matching.some(r=>!Number.isSafeInteger(r.completedAt)||r.completedAt>args.asOf)||
+        new Set(matching.map(r=>r.receiptId)).size!==matching.length||
+        matching.some((r,i)=>i>0&&r.completedAt===matching[i-1].completedAt))
+        return fail('CROSS_PLAN_PEAK_HISTORY_REVIEW_REQUIRED',exercise.slotId);
+    const history=planWeekHistory(source),prior=history.at(-1),productive=history.at(-2);
+    if(prior?.id!==latest.weekId||prior.phase!=='peak'||productive?.phase!=='peak'||
+        productive.blockId!==prior.blockId||productive.weekInBlock!==prior.weekInBlock-1)
+        return fail('CROSS_PLAN_PEAK_HISTORY_REVIEW_REQUIRED',exercise.slotId);
+    const scoped={...args,evidencePlan:source,
+        restoration:restoration?.sourcePlanId===source.id?restoration:undefined};
+    const reviewed=isCurveTaper?
+        reviewPostPeakStrengthBoundary({...scoped,priorOverride:prior,productiveOverride:productive}):
+        reviewPostPeakAccessoryBoundary({...scoped,prior,productive});
+    if(!reviewed)return fail('CROSS_PLAN_PEAK_HISTORY_REVIEW_REQUIRED',exercise.slotId);
+    if(reviewed.status!=='progression_review'){
+        if(reviewed.reason.endsWith('_RESTORATION_APPROVAL_REQUIRED'))
+            return {...reviewed,detail:{...reviewed.detail,sourcePlanId:source.id,destinationPlanId:plan.id}};
+        return reviewed;
+    }
+    return {...reviewed,evidence:{...reviewed.evidence,sourcePlanId:source.id,destinationPlanId:plan.id}};
 }

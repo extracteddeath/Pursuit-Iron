@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {exportSharedWeek,decodeSharedWeek,compileSharedProgramImport} from './program-sharing.mjs';
+import {exportSharedWeek,decodeSharedWeek,compileSharedProgramImport,exportSharedCycle,decodeSharedCycle,compileSharedCycleImport} from './program-sharing.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday} from './training-calendar.mjs';
@@ -84,4 +84,93 @@ test('reviewed shared import uses normal journal and undo; issued actuals retain
     assert.deepEqual(w.plans[0],before.plans[0]);
     const next=start(w,'2026-12-08','import-next',false);assert.equal(next.status,'training_ready',JSON.stringify(next));
     assert.deepEqual(next.workspace.activeWorkout.rows.map(r=>r.issuedTarget.load),[27.5,27.5,27.5,42.5,42.5,42.5]);
+});
+
+
+function cycleSource(){
+    const p=structuredClone(source);p.kind='cycle';
+    const a=p.weeks[0],b=structuredClone(a),c=structuredClone(a);
+    Object.assign(b,{id:'private-week-2',absoluteWeek:2,weekInBlock:2,status:'planned'});
+    b.sessions[0].exercises.forEach(e=>e.sets=4);
+    Object.assign(c,{id:'private-week-3',absoluteWeek:3,weekInBlock:1,blockId:'private-strength',phase:'strength_accumulation',status:'planned'});
+    c.sessions[0].exercises.forEach(e=>{e.sets=2;e.prescription.rir=3;});
+    c.sessions[0].exercises.reverse();c.sessions[0].executionGroups[0].optionIds.reverse();
+    p.weeks.push(b,c);return p;
+}
+const cycleRequest=code=>{
+    const {repeatWeeks,...r}=request(code);
+    return {...r,operation:'import_shared_cycle'};
+};
+test('fixed multiweek sharing preserves every week, block and stable anonymous exercise lineage',async()=>{
+    const p=cycleSource(),before=structuredClone(p);
+    const exported=await exportSharedCycle(p,'Portable cycle');
+    assert.equal(exported.status,'program_cycle_share_ready',JSON.stringify(exported));assert.equal(exported.weekCount,3);
+    assert.equal(exported.blockCount,2);assert.ok(exported.code.startsWith('PI4-'));assert.deepEqual(p,before);
+    assert.ok(!JSON.stringify(exported.payload).includes('private-'));assert.ok(!JSON.stringify(exported.payload).includes('private note'));
+    const decoded=await decodeSharedCycle(exported.code);
+    assert.equal(decoded.status,'shared_cycle_decoded');assert.deepEqual(decoded.payload,exported.payload);
+    assert.deepEqual(decoded.payload.weeks.map(w=>[w.block,w.weekInBlock,w.phase]),[[1,1,'hypertrophy_accumulation'],[1,2,'hypertrophy_accumulation'],[2,1,'strength_accumulation']]);
+    assert.deepEqual(decoded.payload.weeks.map(w=>w.days[0].slots),[[1,2],[1,2],[2,1]]);
+    assert.equal((await decodeSharedCycle(exported.code.slice(0,-1)+(exported.code.endsWith('a')?'b':'a'))).reason,'SHARE_CHECKSUM_MISMATCH');
+    assert.equal((await compileSharedCycleImport({...cycleRequest(exported.code),repeatWeeks:2})).reason,'SHARED_CYCLE_LENGTH_IS_FIXED');
+    assert.equal((await compileSharedCycleImport({...cycleRequest(exported.code),equipment:['dumbbell']})).reason,'SHARED_EXERCISE_UNAVAILABLE');
+    assert.equal((await compileSharedCycleImport({...cycleRequest(exported.code),maximumSessionSeconds:600})).reason,'SHARED_SESSION_EXCEEDS_REVIEWED_TIME');
+    const compiled=await compileSharedCycleImport(cycleRequest(exported.code));
+    assert.equal(compiled.status,'shared_program_compiled',JSON.stringify(compiled));assert.equal(compiled.plan.kind,'cycle');
+    const weeks=compiled.plan.weeks;assert.equal(weeks.length,3);
+    assert.deepEqual(weeks.map(w=>w.sessions[0].exercises.map(e=>e.sets)),[[3,3],[4,4],[2,2]]);
+    assert.deepEqual(weeks.map(w=>w.sessions[0].exercises.map(e=>e.slotId)),[
+        ['imported:slot-1','imported:slot-2'],['imported:slot-1','imported:slot-2'],['imported:slot-2','imported:slot-1']]);
+    assert.deepEqual(weeks[2].sessions[0].executionGroups[0].optionIds,['imported:slot-2','imported:slot-1']);
+    assert.ok(weeks.every(w=>w.status==='planned'));
+    assert.equal(compiled.plan.calendar.entries.length,3);
+    const changed=cycleSource();changed.weeks[1].sessions[0].exercises[0].exerciseId='hammer_curl';
+    assert.notEqual((await exportSharedCycle(changed,'Changed')).status,'program_cycle_share_ready');
+    const specialized=cycleSource();specialized.weeks[2].sessions[0].exercises[0].prescription.advancedTechnique={type:'myo_reps'};
+    const refused=await exportSharedCycle(specialized);
+    assert.equal(refused.reason,'SPECIALIZED_SHARED_PRESCRIPTION_REVIEW_REQUIRED');assert.equal(refused.week,3);
+    const unsupported=cycleSource();unsupported.weeks[2].phase='peak';
+    assert.equal((await exportSharedCycle(unsupported)).reason,'SPECIALIZED_SHARED_WEEK_REVIEW_REQUIRED');
+});
+test('shared cycle import is approval-bound, reversible and preserves actual local progression across weeks',async()=>{
+    const exported=await exportSharedCycle(cycleSource(),'Portable cycle'),q=cycleRequest(exported.code);
+    const initial={revision:0,plans:[source],history:[{id:'local-only-history'}],coachingReceipts:[],finishedWorkouts:[]};
+    const review=await reviewPlanOperation(initial,q);
+    assert.equal(review.status,'operation_review',JSON.stringify(review));assert.equal(review.proposal.diff.length,3);
+    const forged=structuredClone(review);forged.proposal.plan.weeks[1].sessions[0].exercises[0].sets=5;
+    forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.equal((await applyPlanOperation(initial,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).reason,'SHARED_IMPORT_REVIEW_CHANGED');
+    let stored=structuredClone(initial);
+    const store={async read(){return structuredClone(stored);},async compareAndSwap(expected,next){
+        if(expected.revision!==stored.revision||expected.fingerprint!==await fingerprint(stored)||next.revision!==stored.revision+1)return false;
+        stored=structuredClone(next);return true;}};
+    const approval={accepted:true,fingerprint:review.approvalFingerprint};
+    assert.equal((await commitPlanReview(store,review,approval,'cycle-import')).status,'transaction_committed');
+    assert.equal((await commitPlanReview(store,review,approval,'cycle-import')).status,'transaction_already_applied');
+    let w=structuredClone(stored);assert.deepEqual(w.history,initial.history);assert.deepEqual(w.plans[0],source);
+    assert.equal((await undoPlanCommit(store,{operationId:'cycle-import',undoId:'cycle-undo',accepted:true,expectedWorkspaceRevision:stored.revision})).status,'transaction_undone');
+    assert.deepEqual(stored.plans,initial.plans);
+    const start=(w,today,id,calibrate)=>{
+        const p=w.plans.find(p=>p.id==='imported'),next=calendarToday(p,today).next;
+        const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
+            workoutId:id,sessionId:next.id,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:p.weeks.find(w=>w.id===next.weekId).sessions[0].exercises.map((e,i)=>({slotId:e.slotId,gymId:'local-gym',
+                equipmentInstanceId:'local-'+i,attachmentId:'none',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},
+                ...(calibrate?{calibrationLoad:i?40:25}:{})}))};
+        return startScheduledWorkout(w,req);
+    };
+    const first=start(w,'2026-12-01','cycle-first',true);
+    assert.equal(first.status,'training_ready',JSON.stringify(first));w=first.workspace;
+    const event=(type,extra={})=>{
+        const s=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:'2026-12-01',
+            event:{id:s.workoutId+':'+(s.revision+1),workoutId:s.workoutId,expectedRevision:s.revision,type,at:s.lastEventAt+1000,...extra}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+    };
+    for(const row of w.activeWorkout.rows)event('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:12,rir:2,unit:'lb'}});
+    event('finish');assert.equal(w.coachingReceipts.length,2);
+    const next=start(w,'2026-12-08','cycle-next',false);
+    assert.equal(next.status,'training_ready',JSON.stringify(next));
+    assert.equal(next.workspace.activeWorkout.rows.length,8);
+    assert.ok(next.workspace.activeWorkout.rows.every(r=>r.issuedTarget.load>0));
+    assert.deepEqual(next.workspace.plans[0],source);
 });

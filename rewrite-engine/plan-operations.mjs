@@ -3,7 +3,7 @@ import {deriveRecoveryConstruction} from './recovery-construction.mjs';
 import {review531WaveAppend} from './531-wave-append.mjs';
 import {validAccessoryRecoveryWeek} from './accessory-recovery.mjs';
 import {reviewPercentageRecalibration} from './percentage-recalibration.mjs';
-import {reviewTrainingMax,validTrainingMaxRegistry} from './training-max.mjs';
+import {reviewTrainingMax,validTrainingMaxRegistry,reviewInitialPercentageEquipmentRebind} from './training-max.mjs';
 import {configurePeakEvent,validPeakEvent,reviewPeakEvent} from './peak-event.mjs';
 import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconcileCalendarWeeks} from './training-calendar.mjs';
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
@@ -40,11 +40,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload']);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
 export function validateWorkspace(w){
@@ -315,6 +315,13 @@ async function reviewPlanOperationOnce(workspace,request){
             return await envelopeReview(workspace,request,source,reviewed.plan,
                 reviewed.reviews.map(r=>({kind:'training_max',basis:r.basis})),null,
                 {request:structuredClone(request.wave),appendedWeekIds:reviewed.appendedWeekIds,reviews:reviewed.reviews});
+        }
+        if(op==='rebind_percentage_equipment'){
+            if(request.targetPolicyVersion!==source.policyVersion)return fail('TRAINING_MAX_CANNOT_UPGRADE_ENGINE');
+            const reviewed=reviewInitialPercentageEquipmentRebind({workspace,plan:source,request:request.equipmentRebind});
+            if(reviewed.status!=='percentage_equipment_rebind_review')return fail('PERCENTAGE_EQUIPMENT_REBIND_UNRESOLVED',reviewed);
+            return await envelopeReview(workspace,request,source,reviewed.plan,[{kind:'training_max',basis:reviewed.basis}],null,
+                {equipmentRebind:reviewed,request:structuredClone(request.equipmentRebind)});
         }
         if(op==='configure_training_max'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('TRAINING_MAX_CANNOT_UPGRADE_ENGINE');
@@ -920,6 +927,10 @@ export async function applyPlanOperation(workspace,review,approval){
                 if(reviewed.status!=='wave_append_review'||!same(reviewed.plan,p.plan)||
                     !same(reviewed.reviews,p.transition.reviews)||!same(reviewed.appendedWeekIds,p.transition.appendedWeekIds))
                     return fail('WAVE_APPEND_REVIEW_CHANGED');
+            }else if(p.operation==='rebind_percentage_equipment'){
+                const reviewed=reviewInitialPercentageEquipmentRebind({workspace,plan:current,request:p.transition?.request});
+                if(reviewed.status!=='percentage_equipment_rebind_review'||!same(reviewed,p.transition.equipmentRebind)||!same(reviewed.plan,p.plan))
+                    return fail('PERCENTAGE_EQUIPMENT_REBIND_REVIEW_CHANGED');
             }else if(p.operation==='configure_training_max'){
                 const reviewed=reviewTrainingMax({workspace,plan:current,request:p.transition?.request});
                 if(reviewed.status!=='training_max_review'||!same(reviewed,p.transition.trainingMax)||

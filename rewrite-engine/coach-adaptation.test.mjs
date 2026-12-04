@@ -947,6 +947,25 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
         newPlanId:'suspended-copy',construction:copyTemplate};
     const copy=await reviewPlanOperation(w,copyRequest);
     assert.equal(copy.reason,'OPEN_AMPLIFIER_SUSPENSION_COPY_REVIEW_REQUIRED',JSON.stringify(copy));
+    for(const operation of ['duplicate','restart']){
+        const safeTemplate=structuredClone(copyTemplate);
+        for(const phase of safeTemplate.input.phases)for(const visit of phase.visits){
+            delete visit.techniqueType;delete visit.techniquePhase;delete visit.techniqueExperience;delete visit.techniqueSource;
+        }
+        const safe=await reviewPlanOperation(w,{...copyRequest,operation,newPlanId:'safe-'+operation,construction:safeTemplate});
+        assert.equal(safe.status,'operation_review',JSON.stringify(safe));
+        const plan=safe.proposal.plan;
+        assert.ok(plan.weeks.every(x=>x.sessions.every(d=>d.exercises.every(e=>!e.prescription.advancedTechnique))));
+        assert.equal(plan.amplifierSuspensionSeeds.length,1);
+        const seed=plan.amplifierSuspensionSeeds[0];
+        assert.equal(seed.suspensionWeekId,plan.weeks[0].id);
+        assert.deepEqual(seed.receiptIds,[]);
+        assert.deepEqual(seed.copyOrigin,{planId:'p1',suspensionWeekId:suspensionId});
+        const copied=await accept(w,safe);
+        assert.equal(copied.status,'operation_applied_for_persistence',JSON.stringify(copied));
+        assert.deepEqual(copied.workspace.plans[0],w.plans[0]);
+        assert.deepEqual(copied.workspace.coachingReceipts,w.coachingReceipts);
+    }
     const refreshTemplate=structuredClone(copyTemplate);
     Object.assign(refreshTemplate.input.phases[1].visits[1],{
         techniqueType:'lengthened_partials',techniquePhase:'hypertrophy_accumulation',

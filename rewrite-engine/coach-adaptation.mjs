@@ -1,6 +1,6 @@
 import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
-import {visitPrescription} from './prescription-policy.mjs';
+import {visitPrescription,validReviewedRest,reviewedAccessoryRest} from './prescription-policy.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 
@@ -122,7 +122,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         if(!v||!ex||v.exerciseId!==e.exerciseId||v.dayId!==dayId||v.role!==p.role||
             !int(e.sets,1,20)||!int(v.maximumSets,e.sets,20)||
             !int(v.minimumVisitSets,1,e.sets)||v.setupSeconds!==e.setupSeconds||
-            v.activeSeconds!==e.activeSeconds||v.restSeconds!==p.restSeconds)
+            v.activeSeconds!==e.activeSeconds||(!p.restAdjustment&&v.restSeconds!==p.restSeconds))
             return fail('ADAPTATION_ROSTER_TEMPLATE_MISMATCH',e.slotId);
         if(['wave','e1rm','percentage'].includes(p.progressionMethod)||p.percentageProtocol||
             p.strengthScheme||p.straightCurve)
@@ -147,7 +147,15 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
                 reason:recovery?'RECOVERY_WEEK':suspend?'REVIEWED_VOLUME_REDUCTION':restoring?
                     'PRODUCTIVE_BASELINE_RESTORATION':'PRODUCTIVE_CONTINUITY'});
         }else if(v.techniqueType!==undefined)return fail('AMPLIFIER_ADAPTATION_TEMPLATE_CONFLICT',e.slotId);
-        const proposed=visitPrescription(ex,p.role,targetPhase,1,phase.weeks,p.effortContext);
+        let proposed=visitPrescription(ex,p.role,targetPhase,1,phase.weeks,p.effortContext);
+        if(p.restAdjustment){
+            if(!validReviewedRest(p)||!proposed||
+                ![proposed.restSeconds,p.restSeconds].includes(v.restSeconds)||
+                (v.reviewedRestSeconds!==undefined&&v.reviewedRestSeconds!==p.restSeconds))
+                return fail('REVIEWED_REST_CONTINUITY_CONFLICT',e.slotId);
+            proposed=reviewedAccessoryRest(proposed,p.restSeconds);
+        }else if(v.reviewedRestSeconds!==undefined&&v.reviewedRestSeconds!==p.restSeconds)
+            return fail('REVIEWED_REST_CONTINUITY_CONFLICT',e.slotId);
         if(!proposed||proposed.restSeconds!==p.restSeconds)
             return fail('ADAPTATION_PRESCRIPTION_UNAVAILABLE',e.slotId);
         const locked=protectedRow(e,exit);
@@ -230,6 +238,9 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         const copy={...structuredClone(v),requiredSets:sets,minimumVisitSets:sets,maximumSets:sets};
         for(const field of ['techniqueType','techniquePhase','techniqueExperience','techniqueSource'])delete copy[field];
         if(technique)Object.assign(copy,technique);
+        delete copy.reviewedRestSeconds;
+        copy.restSeconds=e.prescription.restSeconds;
+        if(e.prescription.restAdjustment)copy.reviewedRestSeconds=e.prescription.restSeconds;
         // Preserve the original selected progression authority. No
         // evidence-driven method change is part of a dose adjustment.
         delete copy.progressionSelection;delete copy.loadingMode;delete copy.effortContext;

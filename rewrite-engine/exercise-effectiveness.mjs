@@ -1,7 +1,7 @@
 import {planWeekHistory} from './continuous-history.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {exerciseFeedbackIndex,summarizeExerciseFeedback} from './exercise-feedback.mjs';
-import {reviewPerformanceReceipts} from './performance-records.mjs';
+import {reviewPerformanceReceipts,performanceComparisonContext} from './performance-records.mjs';
 
 const fail=reason=>({status:'effectiveness_unresolved',reason,mayAutoApply:false});
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -68,7 +68,7 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf,productiveBef
         exerciseFeedbackIndex(events).status!=='feedback_index_ready')return fail('INVALID_LOCAL_EVIDENCE');
     const feedback=exerciseFeedbackIndex(events.filter(e=>e.at<=asOf));
     const byId=new Map(snapshots.map(s=>[s.workoutId,s])),receiptMap=new Map(stored.map(r=>[r.receiptId,r]));
-    const streams=new Map(),amplifiers=new Map(),weekOrder=new Map(weeks.map((w,i)=>[w.id,i]));
+    const streams=new Map(),amplifiers=new Map(),comparisonContexts=new Map(),weekOrder=new Map(weeks.map((w,i)=>[w.id,i]));
     for(const week of weeks){
         for(const session of week.sessions){
             const entry=plan.calendar?.entries?.find(e=>e.weekId===week.id&&e.dayId===session.dayId);
@@ -86,6 +86,7 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf,productiveBef
                 return fail('EXACT_RECEIPT_REPLAY_REQUIRED');
             for(const r of result.receipts){
                 amplifiers.set(r.receiptId,amplifierExposure(replay.state,r));
+                comparisonContexts.set(r.receiptId,performanceComparisonContext(replay.state,r));
                 const k=identity(r),series=streams.get(k)??[];
                 const previous=series.at(-1);
                 if(previous&&previous.completedAt>=r.completedAt)return fail('AMBIGUOUS_EXPOSURE_CHRONOLOGY');
@@ -109,7 +110,7 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf,productiveBef
         while(first>0&&!last.adverse&&!exposures[first-1].adverse&&
             exposures[first-1].type===last.type&&exposures[first-1].status===last.status)first--;
         const comparable=last.adverse||['partial','not_performed'].includes(last.status)?[]:series.slice(first);
-        const performance=reviewPerformanceReceipts(comparable);
+        const performance=reviewPerformanceReceipts(comparable.map(r=>({...r,...comparisonContexts.get(r.receiptId)})));
         if(performance.status!=='performance_review')return fail('PERFORMANCE_EVIDENCE_UNRESOLVED');
         const plateau=Object.values(performance.plateaus).find(p=>p.receiptId===latest.receiptId);
         const lastTwo=series.slice(-2);

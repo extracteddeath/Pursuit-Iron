@@ -661,6 +661,28 @@ test('one-set dose experiment appends an audited executable week after four actu
                     input:{...structuredClone(next.input),phases:[{...structuredClone(next.input.phases[0]),id:'after-experiment'}]}}}});
             assert.equal(renewed.status,'renewal_review_ready',JSON.stringify(renewed));
             assert.deepEqual(renewed.experimentOutcome,outcome);
+            const decisionRequest={operation:'resolve_volume_experiment',sourcePlanId:'p1',
+                expectedWorkspaceRevision:experiment.revision,expectedPlanRevision:experiment.plans[0].revision,
+                targetPolicyVersion:'rewrite-v1',catalog:EXERCISES,asOf,decision:{
+                    experimentWeekId:experimentWeek.id,disposition:'retain_current_dose',confirmed:true,
+                    weekId:experiment.plans[0].weeks.at(-1).id,recovery:'adequate',discomfort:'none'}};
+            const decision=await reviewPlanOperation(experiment,decisionRequest);
+            assert.equal(decision.status,'operation_review',JSON.stringify(decision));
+            assert.equal(decision.mayAutoApply,false);
+            const retained=await accept(experiment,decision);
+            assert.equal(retained.status,'operation_applied_for_persistence',JSON.stringify(retained));
+            const reopened=JSON.parse(JSON.stringify(retained.workspace));
+            assert.deepEqual(reopened.plans[0].weeks,experiment.plans[0].weeks);
+            assert.deepEqual(reopened.coachingReceipts,experiment.coachingReceipts);
+            assert.equal(reopened.plans[0].volumeExperimentDecisions[0].disposition,'retain_current_dose');
+            assert.equal(reopened.plans[0].volumeExperimentDecisions[0].outcome.outcome,'no_sustained_matched_improvement');
+            const again=await reviewPlanOperation(reopened,{...decisionRequest,
+                expectedWorkspaceRevision:reopened.revision,expectedPlanRevision:reopened.plans[0].revision});
+            assert.equal(again.detail.reason,'EXPERIMENT_ALREADY_RESOLVED');
+            const unconfirmed=structuredClone(decisionRequest);unconfirmed.decision.confirmed=false;
+            assert.equal((await reviewPlanOperation(experiment,unconfirmed)).reason,'VOLUME_DECISION_UNRESOLVED');
+            const staleDecision=structuredClone(experiment);staleDecision.revision++;
+            assert.equal((await accept(staleDecision,decision)).reason,'STALE_REVIEW');
             const reverseTemplate=construction('reverse-experiment',1);
             reverseTemplate.input.phases[0].visits[0].maximumSets=5;
             const reversalRequest=req(experiment,'review_maintain_structure',{

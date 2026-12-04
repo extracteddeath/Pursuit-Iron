@@ -499,3 +499,46 @@ test('reviewed coach adaptations preserve source effort context rather than acce
     console.log('COACH_EFFORT_CONTEXT_CONTINUITY',JSON.stringify({context,actions:['reduction','recovery','restoration'],
         restoredSets:8,minimumProductiveRir:2}));
 });
+
+test('approved recovery suspends amplifiers and restores the same productive protocol and straight dose',async()=>{
+    const c=construction();
+    for(const [i,source] of ['automatic','authored'].entries())Object.assign(c.input.phases[0].visits[i],{
+        techniqueType:i===0?'myo_reps':'lengthened_partials',techniquePhase:'hypertrophy_accumulation',
+        techniqueExperience:'advanced',techniqueSource:source});
+    const w=await start('auto_coach',c),original=structuredClone(w);
+    const baseline=w.plans[0].weeks.at(-1),baselineRows=baseline.sessions[0].exercises;
+    const r=await reviewPlanOperation(w,req(w,'review_recovery_week'));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const recovery=r.proposal.plan.weeks.at(-1);
+    assert.equal(recovery.audit.workingSets,4);
+    assert.ok(recovery.sessions[0].exercises.every(e=>!e.prescription.advancedTechnique));
+    assert.equal(r.proposal.transition.adaptation.techniqueChanges.length,2);
+    assert.ok(r.proposal.transition.adaptation.techniqueChanges.every(x=>x.action==='suspend'&&x.reason==='RECOVERY_WEEK'));
+    assert.equal(r.proposal.diff[0].amplifiers.before,2);
+    assert.equal(r.proposal.diff[0].amplifiers.after,0);
+    assert.deepEqual(w,original);
+    const next=(await accept(w,r)).workspace,p=next.plans[0],completed=p.weeks.at(-1);
+    completed.status='completed';
+    for(const e of completed.sessions[0].exercises)next.coachingReceipts.push({
+        planId:p.id,weekId:completed.id,dayId:'upper',identity:{slotId:e.slotId,exerciseId:e.exerciseId},
+        receiptId:completed.id+':'+e.slotId,verified:true,completed:true,completedAt:2000,plannedWorkingSets:e.sets,
+        sets:Array.from({length:e.sets},(_,i)=>({position:i+1,status:'performed',load:35,reps:e.prescription.reps[0],rir:5}))});
+    const restored=await reviewPlanOperation(next,req(next,'review_productive_restoration',{construction:construction('restored-amplifiers',2)}));
+    assert.equal(restored.status,'operation_review',JSON.stringify(restored));
+    for(const week of restored.proposal.plan.weeks.slice(3)){
+        assert.equal(week.audit.workingSets,8);
+        for(const e of week.sessions[0].exercises){
+            const old=baselineRows.find(x=>x.slotId===e.slotId);
+            assert.deepEqual(e.prescription.advancedTechnique,old.prescription.advancedTechnique);
+            assert.deepEqual(e.prescription.techniqueContext,old.prescription.techniqueContext);
+        }
+    }
+    assert.ok(restored.proposal.transition.adaptation.techniqueChanges.every(x=>x.action==='restore'));
+    assert.equal(restored.proposal.diff[0].amplifiers.before,0);
+    assert.equal(restored.proposal.diff[0].amplifiers.after,2);
+    assert.equal((await accept(next,restored)).status,'operation_applied_for_persistence');
+    const ambiguous=structuredClone(w);
+    delete ambiguous.plans[0].weeks.at(-1).sessions[0].exercises[0].prescription.techniqueContext;
+    const refused=await reviewPlanOperation(ambiguous,req(ambiguous,'review_recovery_week'));
+    assert.equal(refused.detail.reason,'AMPLIFIER_ADAPTATION_CONTEXT_REQUIRED');
+});

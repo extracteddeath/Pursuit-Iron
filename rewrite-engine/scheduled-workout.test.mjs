@@ -1434,3 +1434,47 @@ test('new physical machine and gym require independent load calibration while th
     assert.equal(b.workspace.activeWorkout.rows[0].issuedTarget.load,25);
     assert.deepEqual(b.workspace.coachingReceipts,done.coachingReceipts);
 });
+
+
+test('approved physical equipment switch before slot starts preserves issuance and publishes only new machine actuals',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding}=await import('./gym-registry.mjs');
+    const {reviewScheduledEquipmentSwitch}=await import('./scheduled-workout.mjs');
+    const {restoreWorkout}=await import('./session-runtime.mjs');
+    const initial=setup();const p=initial.plans[0];p.weeks.forEach(w=>{w.sessions=w.sessions.filter(s=>s.dayId==='upper');});
+    delete p.calendar;p.calendar=initializeCalendar(p,{}).calendar;
+    const gym={id:'g',label:'Gym',active:true,equipment:['dumbbell'],stocks:[
+        {id:'rack-a',label:'Rack A',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}},
+        {id:'rack-b',label:'Rack B',inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:5}}],
+        movements:[{exerciseId:'db_curl',defaultId:'A',variants:['A','B'].map(id=>({id,label:id,active:true,stockId:'rack-'+id.toLowerCase(),attachments:['none'],defaultAttachmentId:'none'}))}]};
+    const request={operationId:'gyms',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const review=await reviewGymRegistryUpdate(initial,request);
+    const registered=(await applyGymRegistryUpdate(initial,{request,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}})).workspace;
+    const start=startReq(registered);start.equipment=[{...reviewGymBinding(registered,{slotId:'upper:curl',exerciseId:'db_curl'}).binding,calibrationLoad:40}];
+    const started=startScheduledWorkout(registered,start);assert.equal(started.status,'training_ready',JSON.stringify(started));
+    const w=started.workspace,q={expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision,
+        slotId:'upper:curl',equipmentInstanceId:'B',attachmentId:'none',calibrationLoad:25};
+    const r=reviewScheduledEquipmentSwitch(w,q);assert.equal(r.status,'equipment_switch_review',JSON.stringify(r));
+    assert.equal(reviewScheduledEquipmentSwitch(w,{...q,calibrationLoad:27}).reason,'EXACT_NEW_EQUIPMENT_CALIBRATION_REQUIRED');
+    assert.equal(applyScheduledWorkoutEvent(w,event(w,'switch_equipment',{review:r,approved:false})).reason,'EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
+    const altered=structuredClone(r);altered.targets[0].target.load=100;
+    assert.equal(applyScheduledWorkoutEvent(w,event(w,'switch_equipment',{review:altered,approved:true})).reason,'EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
+    const command=event(w,'switch_equipment',{review:r,approved:true}),switched=applyScheduledWorkoutEvent(w,command);
+    assert.equal(switched.status,'training_ready',JSON.stringify(switched));
+    const active=switched.workspace.activeWorkout;
+    assert.deepEqual(active.issuance,w.activeWorkout.issuance);assert.ok(active.rows.every(x=>x.identity.equipmentInstanceId==='B'&&x.issuedTarget.load===25));
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(active))).state,active);
+    assert.equal(applyScheduledWorkoutEvent(switched.workspace,command).reason,'ALREADY_APPLIED');
+    const logged=applyScheduledWorkoutEvent(switched.workspace,event(switched.workspace,'complete',{rowId:active.rows[0].id,actual:{load:25,reps:12,rir:2,unit:'lb'}}));
+    assert.equal(logged.status,'training_ready');
+    const after=logged.workspace;
+    assert.equal(reviewScheduledEquipmentSwitch(after,{...q,expectedWorkspaceRevision:after.revision,expectedRevision:after.activeWorkout.revision,equipmentInstanceId:'A',calibrationLoad:40}).reason,'UNSTARTED_ORDINARY_WORK_REQUIRED');
+    const done=complete(switched.workspace).result.workspace;
+    assert.equal(done.coachingReceipts.length,1);assert.equal(done.coachingReceipts[0].identity.equipmentInstanceId,'B');
+    assert.ok(done.coachingReceipts[0].sets.every(s=>s.load===25));
+    assert.equal(reviewScheduledPerformance(done).status,'performance_review');
+    const next=startReq(done,'2026-12-08','next');next.equipment=[reviewGymBinding(done,{slotId:'upper:curl',exerciseId:'db_curl',equipmentInstanceId:'B'}).binding];
+    const progressed=startScheduledWorkout(done,next);assert.equal(progressed.status,'training_ready',JSON.stringify(progressed));
+    assert.ok(progressed.workspace.activeWorkout.rows.every(x=>x.issuedTarget.load===30));
+    next.equipment=[reviewGymBinding(done,{slotId:'upper:curl',exerciseId:'db_curl',equipmentInstanceId:'A'}).binding];
+    assert.equal(startScheduledWorkout(done,next).reason,'LOAD_REVIEW_REQUIRED');
+});

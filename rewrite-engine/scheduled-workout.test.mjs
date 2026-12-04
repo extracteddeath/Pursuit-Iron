@@ -1477,4 +1477,20 @@ test('approved physical equipment switch before slot starts preserves issuance a
     assert.ok(progressed.workspace.activeWorkout.rows.every(x=>x.issuedTarget.load===27.5),JSON.stringify(progressed.reviews));
     next.equipment=[reviewGymBinding(done,{slotId:'upper:curl',exerciseId:'db_curl',equipmentInstanceId:'A'}).binding];
     assert.equal(startScheduledWorkout(done,next).reason,'LOAD_REVIEW_REQUIRED');
+    // Start on the abandoned A scope with fresh calibration, then switch
+    // to the previously logged B scope using its actual receipt.
+    next.equipment[0].calibrationLoad=40;
+    const original=startScheduledWorkout(done,next);assert.equal(original.status,'training_ready',JSON.stringify(original));
+    const ow=original.workspace,returnRequest={expectedWorkspaceRevision:ow.revision,expectedRevision:ow.activeWorkout.revision,
+        slotId:'upper:curl',equipmentInstanceId:'B',attachmentId:'none'};
+    assert.equal(reviewScheduledEquipmentSwitch(ow,{...returnRequest,calibrationLoad:100}).reason,'EXISTING_EQUIPMENT_CALIBRATION_FORBIDDEN');
+    const back=reviewScheduledEquipmentSwitch(ow,returnRequest);assert.equal(back.status,'equipment_switch_review',JSON.stringify(back));
+    assert.equal(back.referenceId,done.coachingReceipts[0].receiptId);
+    assert.equal(back.progressionReason,'ALL_SETS_EARNED_NEXT_INCREMENT');
+    const returned=applyScheduledWorkoutEvent(ow,event(ow,'switch_equipment',{review:back,approved:true}));
+    assert.equal(returned.status,'training_ready',JSON.stringify(returned));
+    assert.ok(returned.workspace.activeWorkout.rows.every(r=>r.issuedTarget.load===27.5&&r.identity.equipmentInstanceId==='B'));
+    assert.deepEqual(restoreWorkout(returned.workspace.activeWorkout).state,returned.workspace.activeWorkout);
+    const damaged=structuredClone(ow);damaged.coachingReceipts[0].sets[0].load=90;
+    assert.equal(reviewScheduledEquipmentSwitch(damaged,returnRequest).reason,'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED');
 });

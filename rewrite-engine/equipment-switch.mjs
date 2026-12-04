@@ -1,4 +1,6 @@
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
+import {reviewProgression} from './double-progression.mjs';
+import {nonComparable} from './load-transition.mjs';
 const fail=reason=>({status:'equipment_switch_unresolved',reason});
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const keys=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
@@ -30,22 +32,42 @@ export function reviewUnstartedEquipmentSwitch(state,request){
     // Changing a slot within a workout must not silently change gyms.
     if(from.gymId!==to.gymId)return fail('MID_WORKOUT_GYM_CHANGE_REQUIRES_REVIEW');
     const stock=resolveLoadInventory(request.inventory),load=loadHundredths(request.calibrationLoad);
-    if(stock.status!=='inventory_ready'||load===null||load<=0||!stock.loads.includes(load))
-        return fail('EXACT_NEW_EQUIPMENT_CALIBRATION_REQUIRED');
+    if(stock.status!=='inventory_ready')return fail('EXACT_NEW_EQUIPMENT_CALIBRATION_REQUIRED');
     if(stock.unit!==rows[0].issuedTarget.unit)return fail('MID_WORKOUT_UNIT_CHANGE_REQUIRES_REVIEW');
-    const targets=rows.map(r=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
-        load:load/100,reps:ex.progressionContext.reps[0],rir:ex.progressionContext.rir}}));
+    let evidence=null,targets;
+    if(request.historyReceipt!==undefined){
+        const h=request.historyReceipt,c=ex.progressionContext;
+        if(!h||request.calibrationLoad!==undefined||!equalIdentity(h.identity,to)||h.unit!==stock.unit||
+            !same(h.progressionContext,c)||h.verified!==true||h.completed!==true||
+            h.plannedWorkingSets!==rows.length||!Array.isArray(h.sets)||h.sets.length!==rows.length||
+            h.sets.some(s=>s.status!=='performed'||nonComparable(s)||s.recordIneligible||s.rir===null)||
+            h.shortened||h.timeLimitedSession||h.temporarySession||h.temporaryLoad||h.interruptionReturn||
+            h.manualEffort||h.strengthScheme||h.percentageProtocol||h.legacyPercentage||h.clockInterruptedExposure)
+            return fail('EXISTING_EQUIPMENT_HISTORY_REQUIRES_SPECIALIZED_REVIEW');
+        const reviewed=reviewProgression({identity:to,prescription:{...c},progressionContext:c,
+            loadingMode:'external_load',inventory:request.inventory,asOf:state.issuance.issuedAt,history:[h]});
+        if(reviewed.status!=='progression_review'||reviewed.referenceId!==h.receiptId||
+            reviewed.targets.length!==rows.length||reviewed.targets.some(t=>t.repBridge||t.load<=0||!stock.loads.includes(loadHundredths(t.load))))
+            return fail('EXISTING_EQUIPMENT_PROGRESSION_REVIEW_REQUIRED');
+        targets=rows.map((r,i)=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
+            load:reviewed.targets[i].load,reps:reviewed.targets[i].reps,rir:reviewed.targets[i].rir}}));
+        evidence={historyReceipt:structuredClone(h),progressionReason:reviewed.reason,referenceId:h.receiptId};
+    }else{
+        if(load===null||load<=0||!stock.loads.includes(load))return fail('EXACT_NEW_EQUIPMENT_CALIBRATION_REQUIRED');
+        targets=rows.map(r=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
+            load:load/100,reps:ex.progressionContext.reps[0],rir:ex.progressionContext.rir}}));
+    }
     return {status:'equipment_switch_review',policyVersion:'unstarted-equipment-switch-v1',
         workoutId:state.workoutId,revision:state.revision,slotId:request.slotId,
         from:structuredClone(from),identity:structuredClone(to),inventory:structuredClone(request.inventory),
-        calibrationLoad:load/100,targets,mayAutoApply:false};
+        ...(evidence?evidence:{calibrationLoad:load/100}),targets,mayAutoApply:false};
 }
 export function applyUnstartedEquipmentSwitch(state,event){
     const q=event?.review;
     if(event.approved!==true||q?.status!=='equipment_switch_review')
         return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const fresh=reviewUnstartedEquipmentSwitch(state,{expectedRevision:state.revision,slotId:q.slotId,
-        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad});
+        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt});
     if(fresh.status!=='equipment_switch_review')return fresh;
     if(!same(fresh,q))return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const next=structuredClone(state);

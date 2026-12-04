@@ -568,11 +568,27 @@ export function reviewScheduledEquipmentSwitch(workspace,request){
     if(b.status!=='gym_binding_ready')return b;
     const {inventory,...binding}=b.binding,identity={exerciseId:row.identity.exerciseId,...binding};
     const sameScope=x=>['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>x?.[k]===identity[k]);
-    if((workspace.coachingReceipts??[]).some(r=>sameScope(r.identity))||
-        (workspace.finishedWorkouts??[]).some(w=>w.rows?.some(r=>sameScope(r.identity))||
-            w.issuance?.exercises?.some(e=>sameScope(e.identity))))return fail('EXISTING_EQUIPMENT_HISTORY_REQUIRES_PROGRESSION_REVIEW');
+    const all=(workspace.coachingReceipts??[]).filter(r=>sameScope(r.identity));
+    if(all.some(r=>r.unit!==inventory.unit||!int(r.completedAt,1,state.issuance.issuedAt)))
+        return fail('EXISTING_EQUIPMENT_UNIT_OR_TIME_REVIEW_REQUIRED');
+    const matching=[...all].sort((a,b)=>b.completedAt-a.completedAt),latest=matching[0];
+    const known=knownProgressionEvidence(workspace,state.issuance.issuedAt)(identity,inventory.unit,latest?.receiptId);
+    if(known)return fail(known);
+    if(latest){
+        if(request.calibrationLoad!==undefined)return fail('EXISTING_EQUIPMENT_CALIBRATION_FORBIDDEN');
+        if(matching[1]?.completedAt===latest.completedAt)return fail('AMBIGUOUS_LATEST_RECEIPT');
+        const snapshot=(workspace.finishedWorkouts??[]).find(w=>w.workoutId===latest.workoutId);
+        if(!snapshot)return fail('EXISTING_EQUIPMENT_REPLAY_REQUIRED');
+        const replayed=restoreWorkout(snapshot),receipts=replayed.status==='session_ready'?workoutReceipts(replayed.state):null;
+        if(receipts?.status!=='receipts_ready'||!receipts.receipts.some(r=>JSON.stringify(r)===JSON.stringify(latest)))
+            return fail('EXISTING_EQUIPMENT_REPLAY_REQUIRED');
+        const ex=replayed.state.issuance.exercises.find(e=>e.identity.slotId===identity.slotId);
+        if(!ex||ex.technique||ex.amplifierHold||ex.amplifierReentry||ex.livePolicy||
+            replayed.state.executionGroups?.some(g=>g.optionIds.includes(identity.slotId))||
+            snapshot.events.some(e=>e.type==='recover_clock'))return fail('EXISTING_EQUIPMENT_HISTORY_REQUIRES_SPECIALIZED_REVIEW');
+    }
     return reviewUnstartedEquipmentSwitch(state,{expectedRevision:request.expectedRevision,slotId:request.slotId,
-        identity,inventory,calibrationLoad:request.calibrationLoad});
+        identity,inventory,calibrationLoad:request.calibrationLoad,...(latest?{historyReceipt:latest}:{})});
 }
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);

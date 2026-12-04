@@ -420,7 +420,18 @@ for(const reviewed of [false,true])test('five-day 120-set ULPPL recovery retains
     const incomplete={...w,finishedWorkouts:w.finishedWorkouts.slice(0,-1)};
     assert.equal((await reviewContinuousRenewal(incomplete,restoreRequest)).detail.review.detail.reason,'RECOVERY_EXACT_REPLAY_REQUIRED');
     const tampered=structuredClone(w);tampered.coachingReceipts.at(-1).sets[0].reps+=1;
-    assert.equal((await reviewContinuousRenewal(tampered,restoreRequest)).detail.review.detail.reason,'RECOVERY_EXACT_COMPLETE_RECEIPTS_REQUIRED');
+    const refused=await reviewContinuousRenewal(tampered,restoreRequest);
+    assert.equal(refused.reason,'COACH_ASSESSMENT_UNRESOLVED',JSON.stringify(refused));
+    assert.equal(refused.detail.reason,'COACH_WORKOUT_RECEIPT_REPAIR_REQUIRED');
+    // Direct construction cannot bypass the early shared assessment.
+    const directRestore=await reviewPlanOperation(tampered,{operation:'advance_continuous',
+        sourcePlanId:'high',expectedWorkspaceRevision:tampered.revision,
+        expectedPlanRevision:tampered.plans[0].revision,targetPolicyVersion:'rewrite-v1',
+        predecessorWeekId:tampered.plans[0].weeks.at(-1).id,coachAction:'review_productive_restoration',
+        asOf:restoreRequest.asOf,restorationConstraints:restoreRequest.restorationConstraints});
+    assert.equal(directRestore.reason,'AUTOMATIC_RECOVERY_UNRESOLVED',JSON.stringify(directRestore));
+    assert.equal(directRestore.detail.reason,'RECOVERY_EVIDENCE_OR_PERMISSION_REQUIRED');
+    assert.equal(directRestore.detail.detail.reason,'COACH_WORKOUT_RECEIPT_REPAIR_REQUIRED');
     const acceptRestore=await accept(w,restored.review);
     assert.equal(acceptRestore.status,'operation_applied_for_persistence',JSON.stringify(acceptRestore));
     w=acceptRestore.workspace;

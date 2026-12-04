@@ -1638,3 +1638,62 @@ test('approved between-set equipment switch preserves actuals and timer, publish
         assert.equal(startScheduledWorkout(damaged,next).reason,'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED');
     }
 });
+
+
+test('straight strength equipment switch recomputes untouched warmup ramp without altering prescribed work or actuals',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding}=await import('./gym-registry.mjs');
+    const {reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo}=await import('./scheduled-workout.mjs');
+    const {restoreWorkout}=await import('./session-runtime.mjs');
+    const initial=setup(),p=initial.plans[0];p.preferences.includeWarmups=true;
+    for(const w of p.weeks){w.phase='strength_accumulation';w.sessions=w.sessions.filter(s=>s.dayId==='upper');
+        w.sessions[0].exercises=[{...exercise('upper:bench','barbell_bench'),prescription:{role:'primary_strength',reps:[5,8],rir:2,restSeconds:180,progressionMethod:'double'}}];}
+    delete p.calendar;p.calendar=initializeCalendar(p,{}).calendar;
+    const gym={id:'g',label:'Gym',active:true,equipment:['barbell'],stocks:[
+        {id:'stock-a',label:'A stock',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}},
+        {id:'stock-b',label:'B stock',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
+        movements:[{exerciseId:'barbell_bench',defaultId:'A',variants:['A','B'].map(id=>({id,label:id,active:true,stockId:'stock-'+id.toLowerCase(),attachments:['none'],defaultAttachmentId:'none'}))}]};
+    const q={operationId:'gyms-warmup',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(initial,q);
+    const registered=(await applyGymRegistryUpdate(initial,{request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+    const start=startReq(registered);start.equipment=[{...reviewGymBinding(registered,{slotId:'upper:bench',exerciseId:'barbell_bench'}).binding,calibrationLoad:40}];
+    const issued=startScheduledWorkout(registered,start);assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    const w=issued.workspace,original=w.activeWorkout;
+    assert.deepEqual(original.rows.filter(r=>r.kind==='warmup').map(r=>r.issuedTarget.load),[20,27.5,32.5]);
+    const request={expectedWorkspaceRevision:w.revision,expectedRevision:original.revision,slotId:'upper:bench',
+        equipmentInstanceId:'B',attachmentId:'none',calibrationLoad:50,allowWarmups:true};
+    assert.equal(reviewScheduledEquipmentSwitch(w,{...request,allowWarmups:false}).reason,'UNSTARTED_WARMUP_EQUIPMENT_REVIEW_REQUIRED');
+    assert.equal(reviewScheduledEquipmentSwitch(w,{...request,calibrationLoad:25}).reason,'EQUIPMENT_WARMUP_ROW_COUNT_REVIEW_REQUIRED');
+    const review=reviewScheduledEquipmentSwitch(w,request);assert.equal(review.status,'equipment_switch_review',JSON.stringify(review));
+    assert.equal(review.warmupAware,true);
+    const command=event(w,'switch_equipment',{review,approved:true}),changed=applyScheduledWorkoutEvent(w,command);
+    assert.equal(changed.status,'training_ready',JSON.stringify(changed));
+    const active=changed.workspace.activeWorkout;
+    assert.deepEqual(active.issuance,original.issuance);assert.deepEqual(active.rows.map(r=>r.id),original.rows.map(r=>r.id));
+    assert.deepEqual(active.rows.filter(r=>r.kind==='warmup').map(r=>r.issuedTarget.load),[25,35,42.5]);
+    assert.ok(active.rows.filter(r=>r.kind==='working').every(r=>r.issuedTarget.load===50&&r.issuedTarget.reps===5&&r.issuedTarget.restSeconds===180));
+    assert.ok(active.rows.every(r=>r.identity.equipmentInstanceId==='B'));
+    assert.deepEqual(restoreWorkout(active).state,active);
+    const undo=reviewScheduledEquipmentSwitchUndo(changed.workspace,{expectedWorkspaceRevision:changed.workspace.revision,
+        expectedRevision:active.revision,slotId:'upper:bench',sourceEventId:command.event.id});
+    assert.equal(undo.status,'equipment_switch_undo_review');
+    const undone=applyScheduledWorkoutEvent(changed.workspace,event(changed.workspace,'undo_equipment_switch',{review:undo,approved:true}));
+    assert.equal(undone.status,'training_ready',JSON.stringify(undone));assert.deepEqual(undone.workspace.activeWorkout.rows,original.rows);
+    const warm=applyScheduledWorkoutEvent(changed.workspace,event(changed.workspace,'complete',{rowId:active.rows[0].id,
+        actual:{load:25,reps:5,rir:null,unit:'lb'}}));assert.equal(warm.status,'training_ready');
+    assert.equal(reviewScheduledEquipmentSwitch(warm.workspace,{...request,expectedWorkspaceRevision:warm.workspace.revision,
+        expectedRevision:warm.workspace.activeWorkout.revision,equipmentInstanceId:'A',calibrationLoad:40}).reason,'UNSTARTED_WARMUP_EQUIPMENT_REVIEW_REQUIRED');
+    let final=warm.workspace;
+    for(const row of final.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const r=applyScheduledWorkoutEvent(final,event(final,'complete',{rowId:row.id,
+            actual:{load:row.issuedTarget.load,reps:row.kind==='warmup'?row.issuedTarget.reps:8,rir:row.kind==='warmup'?null:2,unit:'lb'}}));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));final=r.workspace;
+    }
+    const finished=applyScheduledWorkoutEvent(final,event(final,'finish'));assert.equal(finished.status,'training_ready',JSON.stringify(finished));
+    const done=finished.workspace;
+    assert.equal(done.coachingReceipts.length,1);assert.equal(done.coachingReceipts[0].identity.equipmentInstanceId,'B');
+    assert.equal(done.coachingReceipts[0].sets.length,3);assert.equal(done.warmupReceipts.length,3);
+    assert.ok(done.warmupReceipts.every(r=>r.identity.equipmentInstanceId==='B'));
+    const next=startReq(done,'2026-12-08','warmup-next');next.equipment=[reviewGymBinding(done,{slotId:'upper:bench',exerciseId:'barbell_bench',equipmentInstanceId:'B'}).binding];
+    const progressed=startScheduledWorkout(done,next);assert.equal(progressed.status,'training_ready',JSON.stringify(progressed));
+    assert.ok(progressed.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>r.issuedTarget.load===52.5));
+});

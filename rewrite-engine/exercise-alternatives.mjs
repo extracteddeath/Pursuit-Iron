@@ -1,0 +1,106 @@
+import {catalogExerciseEligible,executablePredecessor} from './catalog-contract.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {reviewPerformanceReceipts} from './performance-records.mjs';
+import {planWeekHistory} from './continuous-history.mjs';
+
+const fail=(reason,detail=null)=>({status:'swap_review_unresolved',reason,detail,mayAutoApply:false});
+const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
+const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
+const order=(a,b)=>a<b?-1:a>b?1:0;
+const identityFields=['exerciseId','gymId','equipmentInstanceId','attachmentId'];
+const protectedSlot=(e,w,s)=>e.protected||e.userOwned||w.protectedSlotIds?.includes(e.slotId)||
+    e.prescription.owner==='manual'||e.prescription.progressionSelection?.source==='manual'||
+    Object.values(e.prescription.ownership??{}).includes('user')||e.prescription.advancedTechnique||
+    e.prescription.strengthScheme||e.prescription.straightCurve||e.prescription.percentageProtocol||
+    (s.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId));
+const sameScope=(a,b)=>identityFields.every(k=>a[k]===b[k]);
+const score=e=>Math.round(10*e.suitability.hypertrophy+4*e.stability+2*e.loadability-
+    3*e.fatigue.systemic-2*e.setupCost);
+
+// This is a read-only ranking, not an automatic replacement or a claim
+// of measured hypertrophy. Catalog priors, actual performance, and
+// discomfort are separate. Exact equipment evidence is optional;
+// absence of evidence does not count as a bad outcome.
+export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId,catalog,
+    equipment,allowBodyweight,excludedExerciseIds=[],bindings=[],asOf}={}){
+    const plan=workspace?.plans?.find(p=>p.id===planId);
+    if(!plan||!Array.isArray(catalog)||!int(catalog.length,1,5000)||
+        catalog.some(e=>!key(e?.id)||!e.muscles)||new Set(catalog.map(e=>e.id)).size!==catalog.length||
+        !Array.isArray(equipment)||equipment.some(x=>!key(x))||typeof allowBodyweight!=='boolean'||
+        !Array.isArray(excludedExerciseIds)||excludedExerciseIds.some(x=>!key(x))||
+        !Array.isArray(bindings)||bindings.length>5000||new Set(bindings.map(b=>b?.exerciseId)).size!==bindings.length||
+        bindings.some(b=>!identityFields.every(k=>key(b?.[k]))||!['lb','kg'].includes(b.unit))||
+        !int(asOf,1,Number.MAX_SAFE_INTEGER))return fail('INVALID_ALTERNATIVE_REQUEST');
+    const week=planWeekHistory(plan).find(w=>w.id===weekId),session=week?.sessions.find(s=>s.dayId===dayId),
+        row=session?.exercises.find(e=>e.slotId===slotId);
+    if(!row||week.status!=='planned'||!['hypertrophy_isolation','hypertrophy_compound'].includes(row.prescription?.role)||
+        protectedSlot(row,week,session))return fail('UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED');
+    const source=catalog.find(e=>e.id===row.exerciseId);
+    if(!source||!key(source.movementFamily))return fail('SOURCE_CATALOG_REQUIRED');
+    const targets=[...new Set([...Object.keys(source.muscles).flatMap(m=>['direct.'+m,'fractional.'+m]),
+        ...(source.muscles.back?['direct.lats','direct.upper_back']:[])])];
+    const credits=ex=>executablePredecessor({sessions:[{dayId,exercises:[{slotId,exerciseId:ex.id,sets:row.sets}]}]},catalog,targets);
+    const baseline=credits(source);
+    if(baseline.status!=='predecessor_ready')return fail('SOURCE_DOSE_UNRESOLVED');
+    const excluded=new Set(excludedExerciseIds),stock=new Set(equipment),byBinding=new Map(bindings.map(b=>[b.exerciseId,b]));
+    const existing=new Set(session.exercises.filter(e=>e.slotId!==slotId).map(e=>e.exerciseId));
+    const candidates=[],rejected=[];
+    for(const ex of catalog){
+        if(ex.id===source.id||ex.movementFamily!==source.movementFamily)continue;
+        let reason=null;
+        if(!catalogExerciseEligible(ex,stock,allowBodyweight,excluded))reason='EQUIPMENT_OR_EXCLUSION';
+        else if(existing.has(ex.id))reason='DUPLICATE_SESSION_MOVEMENT';
+        else if(ex.flags.compound!==source.flags?.compound||ex.flags.barbell!==source.flags?.barbell||
+            Boolean(ex.flags.unilateral)!==Boolean(source.flags?.unilateral))reason='EXECUTION_TYPE_CHANGE';
+        else if(!Array.isArray(ex.practicalReps)||ex.practicalReps[0]>row.prescription.reps[0]||
+            ex.practicalReps[1]<row.prescription.reps[1])reason='REP_RANGE_INCOMPATIBLE';
+        else if(![ex.suitability?.hypertrophy,ex.stability,ex.loadability,ex.fatigue?.systemic,ex.setupCost].every(Number.isFinite))
+            reason='CATALOG_METADATA_REQUIRED';
+        const dose=reason?null:credits(ex);
+        if(!reason&&(dose.status!=='predecessor_ready'||baseline.predecessor.ledger.some((t,i)=>
+            dose.predecessor.ledger[i].actual<t.actual)))reason='DOSE_LOSS';
+        if(reason){rejected.push({exerciseId:ex.id,reason});continue;}
+        candidates.push({exerciseId:ex.id,catalogScore:score(ex),preservedWorkingSets:row.sets,
+            dose:dose.predecessor.ledger,history:{status:'no_exact_equipment_evidence',exposures:0},
+            loadTransfer:'REVIEW_SEPARATELY',requiresConstructionAudit:true});
+    }
+    // Only replay relevant, recent exact-equipment history; do not use
+    // another machine's numbers or a catalog score as training evidence.
+    const snapshots=workspace.finishedWorkouts??[];
+    if(!Array.isArray(snapshots)||snapshots.length>20000||
+        snapshots.some(s=>!key(s?.workoutId)||!int(s.finishedAt,1,asOf))||
+        new Set(snapshots.map(s=>s.workoutId)).size!==snapshots.length)return fail('INVALID_LOCAL_HISTORY');
+    const relevantIds=new Set(candidates.map(c=>c.exerciseId).filter(id=>byBinding.has(id)));
+    const recent=snapshots.filter(s=>asOf-s.finishedAt<=90*86400000&&
+        s.issuance?.exercises?.some(e=>relevantIds.has(e.identity?.exerciseId)&&
+            sameScope(e.identity,byBinding.get(e.identity.exerciseId))&&e.unit===byBinding.get(e.identity.exerciseId).unit))
+        .sort((a,b)=>b.finishedAt-a.finishedAt||order(a.workoutId,b.workoutId)).slice(0,120);
+    const receipts=[];
+    for(const snapshot of recent){
+        const replay=restoreWorkout(snapshot);
+        if(replay.status!=='session_ready'||replay.state.status!=='finished'||replay.state.finishedAt!==snapshot.finishedAt)
+            return fail('RELEVANT_HISTORY_REPLAY_REQUIRED',snapshot.workoutId);
+        receipts.push(...workoutReceipts(replay.state).receipts.filter(r=>relevantIds.has(r.identity.exerciseId)&&
+            sameScope(r.identity,byBinding.get(r.identity.exerciseId))&&r.unit===byBinding.get(r.identity.exerciseId).unit));
+    }
+    for(const c of candidates){
+        const matches=receipts.filter(r=>r.identity.exerciseId===c.exerciseId).slice(0,12);
+        if(!matches.length)continue;
+        const discomfort=matches.filter(r=>r.sets.some(s=>s.pain===true)).length;
+        const performance=reviewPerformanceReceipts(matches);
+        if(performance.status!=='performance_review')return fail('ALTERNATIVE_PERFORMANCE_UNRESOLVED',c.exerciseId);
+        const latest=matches[0],plateau=Object.values(performance.plateaus).find(p=>p.receiptId===latest.receiptId);
+        c.history={status:discomfort?'discomfort_review':plateau?.status??'insufficient_comparable_history',
+            exposures:matches.length,discomfortExposures:discomfort,latestReceiptId:latest.receiptId,
+            gains:plateau?.gains??[]};
+    }
+    // Discomfort is a review flag, not diagnosis. Among unflagged
+    // candidates prefer observed progress, then catalog suitability.
+    const rank=c=>c.history.status==='discomfort_review'?0:
+        ['progressing','recent_progress'].includes(c.history.status)?2:1;
+    candidates.sort((a,b)=>rank(b)-rank(a)||b.catalogScore-a.catalogScore||order(a.exerciseId,b.exerciseId));
+    return {status:'swap_review_ready',policyVersion:'exercise-alternatives-v1',
+        workspaceRevision:workspace.revision,planId,planRevision:plan.revision,weekId,dayId,slotId,
+        sourceExerciseId:source.id,candidates,rejected,historyScope:'exact_equipment_recent_replay',
+        measuredMuscleGrowth:false,mayAutoApply:false};
+}

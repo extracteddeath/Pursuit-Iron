@@ -8,7 +8,7 @@ import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconc
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
-import {reviewVolumeExperiment} from './observed-volume.mjs';
+import {reviewVolumeExperiment,reviewVolumeExperimentReversal} from './observed-volume.mjs';
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
@@ -340,7 +340,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 let volumeExperiment;
                 if(request.volumeExperiment!==undefined){
                     const q=request.volumeExperiment;
-                    const reviewed=reviewVolumeExperiment({workspace,planId:source.id,catalog:constructionInput.catalog,
+                    const reviewed=(q?.disposition==='reverse'?reviewVolumeExperimentReversal:reviewVolumeExperiment)({workspace,planId:source.id,catalog:constructionInput.catalog,
                         asOf:request.asOf,target:q?.target,feedback:q?.feedback});
                     if(reviewed.status!=='volume_experiment_review'||!reviewed.candidates.some(c=>c.slotId===q?.selectedSlotId))
                         return fail('VOLUME_EXPERIMENT_EVIDENCE_REQUIRED',reviewed);
@@ -439,21 +439,27 @@ async function reviewPlanOperationOnce(workspace,request){
                 if(appended.some(w=>w.audit.workingSets!==adaptation.proposedSets))return fail('ADAPTATION_DOSE_MISMATCH');
                 if(adaptation.volumeExperiment){
                     const baseline=constructionInput.predecessorWeek,chosen=adaptation.volumeExperiment.selectedSlotId;
+                    const reverse=adaptation.volumeExperiment.disposition==='reverse',delta=reverse?-1:1;
                     if(appended.length!==1||!baseline?.audit||baseline.audit.status!=='pass')return fail('EXPERIMENT_BASELINE_AUDIT_REQUIRED');
                     const a=bySlot(baseline),b=bySlot(appended[0]);
                     if(!a||!b||a.size!==b.size||[...a].some(([id,row])=>!b.has(id)||
-                        !same({...row,exercise:{...row.exercise,sets:row.exercise.sets+(id===chosen?1:0)}},b.get(id))))
+                        !same({...row,exercise:{...row.exercise,sets:row.exercise.sets+(id===chosen?delta:0)}},b.get(id))))
                         return fail('EXPERIMENT_CHANGED_OTHER_PROGRAMMING');
                     const before=baseline.audit.ledgers,after=new Map(appended[0].audit.ledgers.map(t=>[t.id,t]));
                     if(before.some(t=>!after.has(t.id)||after.get(t.id).max>t.max||after.get(t.id).actual>t.max||after.get(t.id).actual<t.min))
                         return fail('EXPERIMENT_BASELINE_LEDGER_CONFLICT');
                     const exp=adaptation.volumeExperiment;
                     const c=exp.candidates.find(v=>v.slotId===chosen);
+                    if(reverse){
+                        appended[0].volumeExperimentResolution={policyVersion:exp.policyVersion,experimentWeekId:exp.experimentWeekId,
+                            disposition:'reverse',target:exp.target,slotId:c.slotId,beforeSets:c.before,afterSets:c.after,outcome:exp.outcome.outcome};
+                    }else{
                     const baselineMilliSets=exp.observation.comparableDirectMilliSets.at(-1);
                     appended[0].volumeExperiment={policyVersion:exp.policyVersion,target:exp.target,
                         baselineWeekId:exp.baselineWeekId,baselineWeekIds:[...exp.baselineWeekIds],
                         slotId:c.slotId,dayId:c.dayId,exerciseId:c.exerciseId,beforeSets:c.before,afterSets:c.after,
                         baselineMilliSets,proposedMilliSets:baselineMilliSets+1000};
+                    }
                     transition.volumeExperimentRequest=structuredClone(request);
                 }
                 transition.adaptation=adaptation;

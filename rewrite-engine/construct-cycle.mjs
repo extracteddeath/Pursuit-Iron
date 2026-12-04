@@ -291,6 +291,12 @@ export function constructCycle(input){
                 }).map(o=>o.id)
             };
             completed.push({...where,phase:block.phase,rows:result.proposal.rows,rosterChanges,
+                // Persist the reviewed limits separately from measured audit
+                // totals. Legacy weeks without provenance require review.
+                constructionLimits:{schemaVersion:1,days:policy.days.map(d=>({
+                    dayId:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
+                    maxVisits:d.maxVisits,minVisits:d.minVisits??0,maxBarbellVisits:d.maxBarbellVisits
+                }))},
                 audit:enhancements.audit,evidence:result.evidence,doseContinuity:continuity,
                 techniqueEvidence:enhancements.evidence,
                 prescriptionStatus:realized.status,sessions:realized.sessions});

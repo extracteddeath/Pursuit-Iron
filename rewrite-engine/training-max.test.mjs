@@ -164,3 +164,17 @@ test('latest registered unshared percentage actual correction preserves basis an
             rowId:last.id,before:structuredClone(last.actual),actual:{...last.actual,reps:last.actual.reps+1}}});
     assert.equal(blocked.reason,'HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
 });
+
+test('registered percentage issuance verifies older known block receipts as well as the latest',async()=>{
+    const w=await run(4,-1,2),control=startScheduledWorkout(w,start(w,2));
+    assert.equal(control.status,'training_ready',JSON.stringify(control));
+    for(const index of [0,1]){
+        const corrupt=structuredClone(w);
+        corrupt.coachingReceipts[index].sets.at(-1).reps+=1;
+        const refused=startScheduledWorkout(corrupt,start(corrupt,2));
+        assert.equal(refused.reason,'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED',JSON.stringify(refused));
+    }
+    const missing=structuredClone(w);missing.coachingReceipts.shift();
+    assert.equal(startScheduledWorkout(missing,start(missing,2)).reason,'PERCENTAGE_LOAD_REVIEW_REQUIRED');
+    assert.deepEqual(startScheduledWorkout(w,start(w,2)).workspace.activeWorkout.rows,control.workspace.activeWorkout.rows);
+});

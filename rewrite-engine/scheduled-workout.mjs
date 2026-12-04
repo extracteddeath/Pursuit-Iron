@@ -282,6 +282,16 @@ function startWorkout(workspace,request,shadow){
                 inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,requireHistory:true,...(basisHistory.length?{basisHistory}:{})});
             if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
                 return fail('PERCENTAGE_LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+            // A percentage block requires consecutive exposures, not just
+            // a plausible last receipt. Verify every known source in this
+            // block against the original workout replay before issuing.
+            const previous=(workspace.coachingReceipts??[]).filter(r=>r.planId===plan.id&&
+                r.percentageProtocol?.blockId===protocol.blockId&&r.unit===inventory.unit&&
+                Object.keys(identity).every(k=>r.identity?.[k]===identity[k]));
+            for(const receipt of previous){
+                const problem=checkKnownEvidence(identity,inventory.unit,receipt.receiptId);
+                if(problem)return fail(problem,e.slotId);
+            }
             const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',
                 owner:'prescription',restSeconds:p.restSeconds}));
             const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,

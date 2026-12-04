@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fingerprint} from './plan-operations.mjs';
+import {captureLegacySettings,reviewLegacyGymStock} from './legacy-settings.mjs';
+import {reviewCapturedLegacyGyms,commitCapturedLegacyGyms,verifyLegacyGymArchive} from './captured-gym-import.mjs';
+import {reviewGymBinding} from './gym-registry.mjs';
+test('source-bound gym migration preserves explicit stock, machine identities, default and limits atomically',async()=>{
+    const old={id:'home',name:'Home',equipment:['barbell','smith','machine','dumbbell'],limitUnit:'lb',
+        inventory:{dumbbell:[5,12.5,25]},limits:{machine:100},barWeights:{unit:'lb',barbell:35,smith:0},
+        platePairs:{lb:{45:0,25:2,5:1}},machineVariants:{'machine-press':{defaultId:'A',legacyHistoryMachineId:'B',
+            instances:[{id:'A',label:'A',active:true,loading:{increment:5}},{id:'B',label:'B',active:false}]}}};
+    const source={v:13,gyms:[old],activeGymId:'home',history:[{id:'actual'}]};
+    let bytes=JSON.stringify(source),saved={revision:0,plans:[],history:[{id:'actual'}]};
+    const storage={getItem:k=>k==='wpb:v1'?bytes:null},ownership={writable:()=>true,require(){}};
+    const store={async read(){return structuredClone(saved);},async compareAndSwap(expected,next){
+        if(expected.revision!==saved.revision||expected.fingerprint!==await fingerprint(saved)||next.revision!==saved.revision+1)return false;
+        saved=structuredClone(next);return true;}};
+    const capture=await captureLegacySettings(storage),stock=await reviewLegacyGymStock(capture);
+    assert.equal(stock.status,'legacy_gym_stock_review');
+    const gym={id:'home',label:'Home',active:true,equipment:old.equipment,stocks:[...stock.gyms[0].stocks,
+        {id:'stack',label:'Machine stack',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}}],
+        movements:[{exerciseId:'machine_chest_press',defaultId:'A',legacyHistoryMachineId:'B',
+            variants:['A','B'].map(id=>({id,label:id,active:id==='A',stockId:'stack',attachments:['none'],defaultAttachmentId:'none'}))}]};
+    const q={operationId:'import-gyms',expectedWorkspaceRevision:0,defaultGymId:'home',gyms:[gym],
+        mappings:[{gymId:'home',legacyExerciseId:'machine-press',exerciseId:'machine_chest_press'}],
+        resolutions:[{gymId:'home',kind:'limit',id:'machine',stockId:'stack',note:'Confirmed physical stack'}]};
+    const bad=structuredClone(q);bad.gyms[0].stocks.find(s=>s.id==='bar:smith').inventory.barWeight=35;
+    assert.equal((await reviewCapturedLegacyGyms(saved,storage,ownership,capture,bad)).reason,'EXPLICIT_LEGACY_STOCK_CHANGED');
+    assert.equal((await reviewCapturedLegacyGyms(saved,storage,ownership,capture,{...q,resolutions:[]})).reason,'UNRESOLVED_LEGACY_STOCK_REVIEW');
+    const review=await reviewCapturedLegacyGyms(saved,storage,ownership,capture,q);
+    assert.equal(review.status,'captured_gym_import_review',JSON.stringify(review));
+    const args={capture,request:q,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}};
+    bytes=JSON.stringify({...source,history:[]});
+    assert.equal((await commitCapturedLegacyGyms(store,storage,ownership,args)).reason,'LEGACY_SETTINGS_SOURCE_STALE');
+    bytes=JSON.stringify(source);
+    assert.equal((await commitCapturedLegacyGyms(store,storage,ownership,args)).status,'legacy_gym_import_ready');
+    assert.equal(saved.revision,1);assert.deepEqual(saved.history,source.history);
+    assert.deepEqual(saved.legacyGymImport.sourceGyms,source.gyms);assert.equal(await verifyLegacyGymArchive(saved),true);
+    const bind=reviewGymBinding(saved,{slotId:'chest',exerciseId:'machine_chest_press'});
+    assert.equal(bind.binding.equipmentInstanceId,'A');assert.equal(bind.legacyHistoryMachineId,'B');
+    assert.equal((await commitCapturedLegacyGyms(store,storage,ownership,args)).status,'legacy_gym_import_already_applied');
+    const damaged=structuredClone(saved);damaged.legacyGymImport.sourceGyms[0].name='changed';
+    assert.equal(await verifyLegacyGymArchive(damaged),false);assert.equal(bytes,JSON.stringify(source));
+});

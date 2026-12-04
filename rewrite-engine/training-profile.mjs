@@ -42,7 +42,7 @@ export function trainingProfileIndex(events=[]){
     const weights=[...measurements.values()].filter(e=>e.type==='weigh_in').map(e=>({...clone(e.value),eventId:e.id}));
     if(new Set(weights.map(e=>e.observedAt)).size!==weights.length)return fail('AMBIGUOUS_WEIGH_IN_TIME');
     weights.sort((a,b)=>a.observedAt-b.observedAt);
-    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,weights,events:clone(events)};
+    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,events:clone(events)};
 }
 function ageAt(birth,asOf){
     if(!birth)return null;
@@ -55,9 +55,12 @@ export function readTrainingProfile(workspace,asOf){
     if(index.status!=='training_profile_index_ready')return index;
     if(!time(asOf)||index.events.at(-1)?.at>asOf)return fail('EXACT_CURRENT_PROFILE_TIME_REQUIRED');
     const latest=index.weights.at(-1),settings=index.settings;
-    const weight=settings.bodyWeightOverride??latest?.mass??null;
+    // A new dated observation supersedes an older scalar override;
+    // editing a backdated weigh-in must not replace the current setting.
+    const useOverride=!!settings.bodyWeightOverride&&(!latest||latest.observedAt<=index.profileAt);
+    const weight=useOverride?settings.bodyWeightOverride:latest?.mass??null;
     return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,profileEventId:index.profileEventId,
-        weights:index.weights,bodyWeight:weight,bodyWeightSource:settings.bodyWeightOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
+        weights:index.weights,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
         age:ageAt(settings.birthDate,asOf),ageEstimated:settings.birthEstimated,asOf,mayAutoApply:false};
 }
 // A weigh-in is historical observed mass. A scalar profile value is not a

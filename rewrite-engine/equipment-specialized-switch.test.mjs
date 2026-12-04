@@ -68,3 +68,35 @@ test('live adjustment and adaptive rest cannot borrow matching numerical loads f
     const rest=reviewAdaptiveRest(s,'s',s.lastEventAt);assert.equal(rest.status,'rest_review',JSON.stringify(rest));
     assert.deepEqual(restoreWorkout(s).state,s);
 });
+
+
+test('first strength-block top/backoff switch requires a new exact equipment basis and preserves prescription roles',async()=>{
+    const {compileTopBackoff,reviewTopBackoff}=await import('./strength-scheme.mjs');
+    const {reviewWarmups}=await import('./warmup-policy.mjs');
+    const id={...a,exerciseId:'barbell_bench'},dest={...id,equipmentInstanceId:'B'};
+    const scheme=compileTopBackoff({phase:'strength_accumulation',role:'primary_strength',sets:3,rir:2,experience:'advanced',week:1,weeks:4,blockId:'s1'});
+    const basis={approved:true,identity:id,unit:'lb',load:100,referenceReceiptId:null};
+    const original=reviewTopBackoff({scheme,inventory:inv,identity:id,basis,asOf:1000});
+    const targets=original.targets.map(({position,...x})=>({...x,kind:'working',owner:'prescription',restSeconds:180}));
+    const warmups=reviewWarmups({role:'primary_strength',workingTargets:targets,inventory:inv}).targets;
+    const issued=issueWorkout({workoutId:'strength',planRevision:'p',issuedAt:1000,exercises:[{identity:id,unit:'lb',role:'primary_strength',strengthScheme:scheme,targets:[...warmups,...targets]}]});
+    assert.equal(issued.status,'session_ready',JSON.stringify(issued));let s=issued.state;
+    const inventory={kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5};
+    const q={expectedRevision:0,slotId:'s',identity:dest,inventory,allowWarmups:true,allowRampResize:true,allowTopBackoff:true,
+        strengthBasis:{...basis,identity:dest,load:80}};
+    assert.equal(reviewUnstartedEquipmentSwitch(s,{...q,strengthBasis:basis}).reason,'NEW_TOP_BACKOFF_BASIS_REVIEW_REQUIRED');
+    assert.equal(reviewUnstartedEquipmentSwitch(s,{...q,calibrationLoad:80}).reason,'NEW_TOP_BACKOFF_BASIS_REVIEW_REQUIRED');
+    const review=reviewUnstartedEquipmentSwitch(s,q);assert.equal(review.status,'equipment_switch_review',JSON.stringify(review));
+    assert.equal(review.topBackoffAware,true);s=apply(s,'switch_equipment',{review,approved:true});
+    assert.deepEqual(s.issuance,issued.state.issuance);
+    const work=s.rows.filter(r=>r.kind==='working');
+    assert.deepEqual(work.map(r=>r.issuedTarget.load),[80,70,70]);
+    assert.deepEqual(work.map(r=>r.issuedTarget.strengthSetKind),['top','backoff','backoff']);
+    assert.deepEqual(work.map(r=>r.issuedTarget.reps),scheme.rows.map(r=>r.reps[0]));
+    assert.deepEqual(work.map(r=>r.issuedTarget.rir),scheme.rows.map(r=>r.rir));
+    for(const r of s.rows)s=apply(s,'complete',{rowId:r.id,actual:{load:r.issuedTarget.load,reps:r.issuedTarget.reps,rir:r.issuedTarget.rir,unit:'lb'}});
+    s=apply(s,'finish');assert.deepEqual(restoreWorkout(s).state,s);
+    const result=workoutReceipts(s);assert.equal(result.receipts.length,1);
+    assert.deepEqual(result.receipts[0].identity,dest);assert.deepEqual(result.receipts[0].strengthScheme,scheme);
+    assert.deepEqual(result.receipts[0].sets.map(r=>r.load),[80,70,70]);
+});

@@ -743,7 +743,7 @@ test('reviewed exercise swap preserves previous actuals, exact constraints and u
     const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',
         catalog:EXERCISES,equipment:['dumbbell','cable'],allowBodyweight:false,excludedExerciseIds:[],
         athleteDoseBounds:['biceps','triceps'].map(m=>({id:'direct.'+m,min:3000,preferred:3000,max:4000,weight:3})),
-        phases:[phase('h1'),phase('h2')]}};
+        phases:[phase('h1'),phase('h2'),phase('h3')]}};
     const initial={revision:0,plans:[]},created=await reviewPlanOperation(initial,{
         operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'v1',newPlanId:'p',
         preferences,construction,calendar:{}});
@@ -780,6 +780,37 @@ test('reviewed exercise swap preserves previous actuals, exact constraints and u
     assert.equal((await reviewPlanOperation(w,altered)).reason,'SWAP_CHANGED_UNRELATED_PROGRAMMING');
     const legacy=structuredClone(w);delete legacy.plans[0].weeks[1].constructionLimits.swapPolicy;
     assert.equal((await reviewPlanOperation(legacy,request)).reason,'SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+    const multi=structuredClone(request);
+    multi.scopeWeekIds=p.weeks.slice(1).map(x=>x.id);
+    delete multi.exerciseSwap.weekId;multi.exerciseSwap.weekIds=[...multi.scopeWeekIds];
+    multi.construction.input.phases[2].visits[0].exerciseId='cable_curl';
+    const multiReview=await reviewPlanOperation(w,multi);
+    assert.equal(multiReview.status,'operation_review',JSON.stringify(multiReview));
+    assert.equal(multiReview.proposal.transition.exerciseSwap.reviews.length,2);
+    assert.deepEqual(multiReview.proposal.plan.weeks[0],p.weeks[0]);
+    for(const [i,replacement] of multiReview.proposal.plan.weeks.slice(1).entries()){
+        const source=p.weeks[i+1];
+        assert.equal(replacement.sessions[0].exercises[0].exerciseId,'cable_curl');
+        assert.deepEqual(replacement.sessions[0].exercises[1],source.sessions[0].exercises[1]);
+        assert.deepEqual(replacement.audit,source.audit);
+        assert.deepEqual(replacement.constructionLimits,source.constructionLimits);
+        assert.deepEqual(replacement.protectedSlotIds,['upper:curl']);
+    }
+    const multiApplied=await applyPlanOperation(w,multiReview,{accepted:true,fingerprint:multiReview.approvalFingerprint});
+    assert.equal(multiApplied.status,'operation_applied_for_persistence',JSON.stringify(multiApplied));
+    assert.deepEqual(multiApplied.workspace.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(multiApplied.workspace.coachingReceipts,w.coachingReceipts);
+    assert.deepEqual(multiApplied.workspace.plans[0].calendar,p.calendar);
+    const protectedMulti=structuredClone(w);protectedMulti.plans[0].weeks[2].protectedSlotIds=['upper:curl'];
+    assert.equal((await reviewPlanOperation(protectedMulti,multi)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');
+    const partial=structuredClone(multi);partial.construction.input.phases[2].visits[0].exerciseId='db_curl';
+    assert.notEqual((await reviewPlanOperation(w,partial)).status,'operation_review');
+    const duplicate=structuredClone(multi);duplicate.scopeWeekIds.push(old.id);duplicate.exerciseSwap.weekIds.push(old.id);
+    assert.equal((await reviewPlanOperation(w,duplicate)).reason,'INVALID_SWAP_SCOPE_OR_ACTIVE_WORKOUT');
+    const completed=structuredClone(multi);completed.scopeWeekIds.unshift(p.weeks[0].id);
+    completed.exerciseSwap.weekIds.unshift(p.weeks[0].id);
+    assert.equal((await reviewPlanOperation(w,completed)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');
+    assert.deepEqual(w,before);
     const start=startReq(applied.workspace,'2026-12-03','new-curl');
     start.equipment[0].calibrationLoad=35;
     const issued=startScheduledWorkout(applied.workspace,start);

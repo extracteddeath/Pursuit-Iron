@@ -1,3 +1,4 @@
+import {captureWorkoutClock,projectWorkoutClock} from './workout-clock.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
 import {reviewInterruptionReturn} from './interruption-return.mjs';
 import {percentageBasisHistory} from './percentage-recalibration.mjs';
@@ -571,6 +572,46 @@ export function reviewScheduledPerformance(workspace){
         scope:unmatched?'replay_history_only':'available_replay_history'}};
 }
 
+// Clock-aware command adapter. The same CAS replacement commits the
+// event and its elapsed-clock anchor. Existing wall-time callers remain
+// compatible, but cannot mutate a clock-bound active workout without
+// supplying its next exact observation.
+export function reviewScheduledWorkoutClock(workspace,sample){
+    const replay=restoreWorkout(workspace?.activeWorkout);
+    if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+    return projectWorkoutClock(replay.state,workspace.workoutClockAnchor,sample);
+}
+export function applyClockedScheduledTraining(workspace,request,kind){
+    if(kind==='start'){
+        const sample=request?.clockSample;
+        if(sample?.wallMs!==request?.issuedAt)return fail('EXACT_ISSUANCE_CLOCK_SAMPLE_REQUIRED');
+        const result=startScheduledWorkout(workspace,request);
+        if(result.status!=='training_ready')return result;
+        const captured=captureWorkoutClock(result.workspace.activeWorkout,sample);
+        if(captured.status!=='workout_clock_anchor')return fail(captured.reason);
+        return {...result,workspace:{...result.workspace,workoutClockAnchor:captured.anchor}};
+    }
+    if(kind!=='event')return fail('INVALID_CLOCKED_TRAINING_COMMAND');
+    const event=request?.event,sample=request?.clockSample;
+    // Retry the original event bytes rather than re-dating a successful
+    // command on a different clock sample after process recovery.
+    const previous=workspace?.activeWorkout?.events?.find(e=>e.id===event?.id)||
+        workspace?.finishedWorkouts?.find(w=>w.workoutId===event?.workoutId)?.events?.find(e=>e.id===event?.id);
+    if(previous)return applyScheduledWorkoutEvent(workspace,request);
+    const clock=reviewScheduledWorkoutClock(workspace,sample);
+    if(clock.status!=='workout_clock_ready')return fail(clock.reason,clock);
+    if(event?.at!==clock.logicalNow)return fail('EXACT_PROJECTED_EVENT_TIME_REQUIRED',clock);
+    const result=applyScheduledWorkoutEvent(workspace,request);
+    if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;
+    const next={...result.workspace};
+    if(next.activeWorkout){
+        const captured=captureWorkoutClock(next.activeWorkout,sample);
+        if(captured.status!=='workout_clock_anchor')return fail(captured.reason);
+        next.workoutClockAnchor=captured.anchor;
+    }else delete next.workoutClockAnchor;
+    return {...result,workspace:next};
+}
+
 export async function commitScheduledTraining(store,request,kind){
     if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
         !['start','event','exercise_feedback'].includes(kind))return fail('INVALID_TRAINING_STORE');
@@ -578,7 +619,10 @@ export async function commitScheduledTraining(store,request,kind){
         const current=await store.read();
         if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
             return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
-        const result=kind==='start'?startScheduledWorkout(current,request):kind==='exercise_feedback'?
+        const clocked=kind==='start'?request?.clockSample!==undefined:
+            kind==='event'&&(current.workoutClockAnchor!==undefined||request?.clockSample!==undefined);
+        const result=clocked?applyClockedScheduledTraining(current,request,kind):
+            kind==='start'?startScheduledWorkout(current,request):kind==='exercise_feedback'?
             applyExerciseFeedback(current,request):applyScheduledWorkoutEvent(current,request);
         if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;
         if(await store.compareAndSwap({revision:current.revision,fingerprint:await fingerprint(current)},result.workspace)!==true)

@@ -14,7 +14,10 @@ const phases=new Set(['hypertrophy_accumulation','mixed_accumulation','strength_
 const identity=r=>JSON.stringify([r.dayId,r.identity.slotId,r.identity.exerciseId,r.identity.gymId,
     r.identity.equipmentInstanceId,r.identity.attachmentId,r.unit,r.progressionContext?.method,
     r.progressionContext?.phase,r.progressionContext?.reps,r.progressionContext?.rir,r.progressionContext?.repFlex??null,
-    r.observedTechnique??null,r.observedRest??null]);
+    r.observedTechnique??null,r.observedRest?{...r.observedRest,
+        // An experiment deliberately adds one set at the same rest policy.
+        // Preserve changes in rest, but not repeated identical positions.
+        working:r.observedRest.working.filter((v,i,a)=>i===0||!eq(v,a[i-1]))}:null]);
 const eligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&
     !r.observedTechniqueAdverse&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
     r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&s.recordIneligible!==true&&s.rir!==null);

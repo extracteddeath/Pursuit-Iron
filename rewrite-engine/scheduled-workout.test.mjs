@@ -894,6 +894,21 @@ test('reviewed exercise swap preserves previous actuals, exact constraints and u
     assert.deepEqual(multiApplied.workspace.finishedWorkouts,w.finishedWorkouts);
     assert.deepEqual(multiApplied.workspace.coachingReceipts,w.coachingReceipts);
     assert.deepEqual(multiApplied.workspace.plans[0].calendar,p.calendar);
+    for(const operation of ['restart','duplicate']){
+        const copy=await reviewPlanOperation(multiApplied.workspace,{operation,
+            expectedWorkspaceRevision:multiApplied.workspace.revision,sourcePlanId:p.id,
+            expectedPlanRevision:multiApplied.workspace.plans[0].revision,
+            targetPolicyVersion:p.policyVersion,newPlanId:'swap-copy-'+operation,
+            construction:structuredClone(multi.construction)});
+        assert.equal(copy.status,'operation_review',JSON.stringify(copy));
+        for(const week of copy.proposal.plan.weeks.slice(1)){
+            assert.deepEqual(week.protectedSlotIds,['upper:curl']);
+            assert.deepEqual(week.exerciseSwapSelections,[{policyVersion:'exercise-swap-selection-v1',slotId:'upper:curl',exerciseId:'cable_curl'}]);
+        }
+        const accepted=await applyPlanOperation(multiApplied.workspace,copy,{accepted:true,fingerprint:copy.approvalFingerprint});
+        assert.equal(accepted.status,'operation_applied_for_persistence',JSON.stringify(accepted));
+        assert.deepEqual(accepted.workspace.plans[0],multiApplied.workspace.plans[0]);
+    }
     const reswapWorkspace=JSON.parse(JSON.stringify(multiApplied.workspace));
     const reswap={...structuredClone(multi),expectedWorkspaceRevision:reswapWorkspace.revision,
         expectedPlanRevision:reswapWorkspace.plans[0].revision,construction:structuredClone(construction),

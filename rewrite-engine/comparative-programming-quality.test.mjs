@@ -4,7 +4,7 @@ import {measureProgramming} from './programming-quality.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {commonIntentFixture} from './benchmark-fixture.mjs';
-import {generateNextCycleForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
+import {generateNextProgramForShell,generateNextCycleForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
 import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
 import {performance} from 'node:perf_hooks';
 
@@ -59,10 +59,13 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
     let incumbent,incumbentMs;
     try{
         let seq=0;const t=performance.now();
-        const b=generateNextCycleForShell({legacyExercises:EXERCISES,config:f.config,banned:f.banned,seed:f.seed,
-            templateId:'custom',blocks:f.blocks,adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:()=> 'quality-'+(++seq)});
+        const shared={legacyExercises:EXERCISES,config:f.config,banned:f.banned,seed:f.seed,makeId:()=> 'quality-'+(++seq)};
+        const blocks=f.blocks.length===1?
+            [generateNextProgramForShell({...shared,migrationPhase:f.blocks[0].phase}).program]:
+            generateNextCycleForShell({...shared,templateId:'custom',blocks:f.blocks,
+                adaptBetweenBlocks:false,adaptTrainingSplit:false}).blocks;
         incumbentMs=performance.now()-t;
-        const weeks=b.blocks.flatMap(p=>Array.from({length:p.config.weeks},(_,i)=>{
+        const weeks=blocks.flatMap(p=>Array.from({length:p.config.weeks},(_,i)=>{
             const snap=captureShellVolumeSnapshot(p,i+1,EXERCISES);
             if(!snap||snap.missing)throw new Error('UNRESOLVED_INCUMBENT_PROJECTION');
             return {phase:p.nextEngine.program.phase,days:snap.sessions.map(s=>({intent:s.intent,minutes:s.estimatedMinutes,
@@ -73,7 +76,10 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
     const rewrite=rewriteWeeks?{status:'generated',...measureProgramming(rewriteWeeks,f.options)}:{status:r.status,reason:r.reason,detail:r.detail};
     console.log('COMPARATIVE_PROGRAMMING_QUALITY',JSON.stringify({id:p.id,volume:{rewrite:p.volume,incumbent:f.config.volumeApproach},
         comparableVolumeIntent:p.volume!=='high_volume',rewriteMs,incumbentMs,
-        rewrite,incumbent,limitations:['engine-specific time estimates','anchor claims are rewrite policy targets',
+        rewrite:{status:rewrite.status,reason:rewrite.reason,detail:rewrite.detail,summary:rewrite.summary,
+            transitions:rewrite.transitions,weeklySets:rewrite.weeks?.map(w=>w.workingSets),placement:r.assumptions?.compactShoulderPlacement},
+        incumbent:{status:incumbent.status,reason:incumbent.reason,summary:incumbent.summary,
+            transitions:incumbent.transitions,weeklySets:incumbent.weeks?.map(w=>w.workingSets)},limitations:['engine-specific time estimates','anchor claims are rewrite policy targets',
             'distinct volume bands and prescription policies','no clinical or longitudinal outcome inference']}));
     assert.equal(rewrite.status,'generated',JSON.stringify(rewrite));
     assert.equal(rewrite.summary.weekCount,f.input.phases.reduce((n,p)=>n+p.weeks,0));

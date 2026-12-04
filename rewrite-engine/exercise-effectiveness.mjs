@@ -147,3 +147,34 @@ export function auditAmplifierCarryover(weeks,review){
     return conflicts.length?{status:'amplifier_carryover_review_required',conflicts,mayAutoApply:false}:
         {status:'amplifier_carryover_pass',conflicts:[],mayAutoApply:false};
 }
+
+// A single, explicit choice to suspend an automatic extension at a
+// completed productive boundary. Exact receipts bind the decision to
+// current evidence; authored/locked prescriptions need a different path.
+export function reviewAmplifierSuspension({workspace,planId,asOf,selection}={}){
+    const plan=workspace?.plans?.find(p=>p.id===planId),week=plan?.weeks?.at(-1);
+    if(!week||plan.weeks.some(w=>w.status!=='completed')||selection?.weekId!==week.id||
+        selection?.approved!==true||!Array.isArray(selection.receiptIds)||
+        plan.continuous?.permissions?.exercises!==true)
+        return fail('EXPLICIT_AMPLIFIER_SUSPENSION_REVIEW_REQUIRED');
+    const review=reviewExerciseEffectiveness({workspace,planId,asOf});
+    if(review.status!=='effectiveness_review')return review;
+    const day=week.sessions.find(d=>d.dayId===selection.dayId),row=day?.exercises.find(e=>e.slotId===selection.slotId);
+    const p=row?.prescription;
+    const evidence=review.exercises.find(e=>e.dayId===selection.dayId&&e.identity.slotId===selection.slotId&&
+        e.identity.exerciseId===row?.exerciseId);
+    if(!row||!p?.advancedTechnique||p.techniqueContext?.source!=='automatic'||
+        week.protectedSlotIds?.includes(row.slotId)||row.userOwned||row.protected||p.owner==='manual'||
+        p.progressionSelection?.source==='manual'||Object.values(p.ownership??{}).includes('user')||
+        day.executionGroups?.some(g=>g.optionIds.includes(row.slotId))||
+        selection.type!==p.advancedTechnique.type||!evidence||
+        !same(selection.receiptIds,evidence.receiptIds)||
+        !['review_suspend_extension','review_recovery_before_extension','review_incomplete_extension']
+            .includes(evidence.amplifier?.recommendation))
+        return fail('ELIGIBLE_AUTOMATIC_AMPLIFIER_SUSPENSION_REQUIRED');
+    return {status:'amplifier_suspension_review',policyVersion:'amplifier-suspension-v1',
+        planId,planRevision:plan.revision,weekId:week.id,dayId:day.dayId,slotId:row.slotId,
+        exerciseId:row.exerciseId,type:p.advancedTechnique.type,receiptIds:[...evidence.receiptIds],
+        reason:evidence.amplifier.recommendation,protocol:structuredClone(p.advancedTechnique),
+        context:structuredClone(p.techniqueContext),mayAutoApply:false};
+}

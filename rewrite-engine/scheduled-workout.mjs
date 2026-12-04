@@ -356,6 +356,14 @@ function startWorkout(workspace,request,shadow){
             if(temporaryLoad.status!=='temporary_load_review')return fail('TEMPORARY_LOAD_UNRESOLVED',{slotId:e.slotId,review:temporaryLoad});
             temporaryReviews.push({slotId:e.slotId,review:temporaryLoad});
         }
+        // For the next issued exposure only, omit an automatic extension
+        // following verified adverse extension work. Keep planned straight
+        // targets and the original program unchanged; record the reason in
+        // immutable issuance so reopens cannot silently re-add the technique.
+        const amplifierHold=p.advancedTechnique&&p.techniqueContext?.source==='automatic'&&
+            reviewed.evidence?.amplifierGuard?.exposure?.adverse===true?
+            {policyVersion:'amplifier-exposure-hold-v1',type:p.advancedTechnique.type,
+                receiptId:reviewed.evidence.amplifierGuard.receiptId,reason:'ADVERSE_PREVIOUS_EXTENSION'}:null;
         const targets=(temporaryLoad?.targets??reviewed.targets).map(({position,...t})=>({...t,kind:'working',
             owner:'prescription',restSeconds:p.restSeconds}));
         const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
@@ -384,11 +392,12 @@ function startWorkout(workspace,request,shadow){
                 ...(plan.preferences.adaptiveRestEnabled===true?{adaptiveRest:true}:{}),role:p.role,method:progressionContext.method,
                 reps:[...p.reps],rir:p.rir,inventory:structuredClone(b.inventory)}}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
-            ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
+            ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(p.advancedTechnique&&!amplifierHold?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
             ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{}),
             ...(reviewed.evidence?.amplifierGuard?{amplifierGuard:structuredClone(reviewed.evidence.amplifierGuard)}:{}),
+            ...(amplifierHold?{amplifierHold:structuredClone(amplifierHold)}:{}),
             ...(reviewed.evidence?.sharedStrength?{sharedStrength:structuredClone(reviewed.evidence.sharedStrength)}:{})});
     }
     if(temporaryRequest!==undefined){

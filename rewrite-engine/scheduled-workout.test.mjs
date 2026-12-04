@@ -616,3 +616,35 @@ test('observed muscle dose uses replayed four-week history and distinguishes pro
         assert.equal(observed.status,'collecting_evidence');
     }
 });
+
+
+test('redistributed missed sessions issue and complete the original programmed work on reviewed dates',async()=>{
+    const w=setup(true),p=w.plans[0];
+    const before=structuredClone(w);
+    const reviewed=await reviewPlanOperation(w,{operation:'reschedule_calendar',expectedWorkspaceRevision:w.revision,
+        sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+        calendar:{action:'redistribute_available',sessionId:p.calendar.entries[0].id,today:'2026-12-02',
+            horizonEnd:'2026-12-10',availableDates:['2026-12-02','2026-12-05','2026-12-07','2026-12-10']}});
+    assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+    const applied=await applyPlanOperation(w,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    let current=JSON.parse(JSON.stringify(applied.workspace));
+    assert.deepEqual(current.plans[0].weeks,p.weeks);
+    assert.deepEqual(current.plans[0].calendar.entries.map(e=>e.date),
+        ['2026-12-02','2026-12-05','2026-12-10','2026-12-12']);
+    const first=startScheduledWorkout(current,startReq(current,'2026-12-02','redistributed-upper'));
+    assert.equal(first.status,'training_ready',JSON.stringify(first));
+    assert.equal(first.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,3);
+    current=complete(first.workspace).result.workspace;
+    assert.equal(calendarToday(current.plans[0],'2026-12-03').issueEligible,false);
+    const second=startScheduledWorkout(current,startReq(current,'2026-12-05','redistributed-lower'));
+    assert.equal(second.status,'training_ready',JSON.stringify(second));
+    assert.equal(second.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,3);
+    current=complete(second.workspace).result.workspace;
+    assert.equal(current.plans[0].weeks[0].status,'completed');
+    assert.equal(current.coachingReceipts.length,2);
+    assert.deepEqual(current.coachingReceipts.map(r=>r.plannedWorkingSets),[3,3]);
+    assert.equal(calendarToday(current.plans[0],'2026-12-10').issueEligible,true);
+    assert.deepEqual(current.history,w.history);
+    assert.deepEqual(w,before);
+});

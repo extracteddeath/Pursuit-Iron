@@ -1,6 +1,8 @@
 import {convertLegacySharedWeek} from './legacy-program-share.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {validStrengthCurve} from './strength-intensity-curve.mjs';
+import {validStrengthScheme} from './strength-scheme.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compilePairSchedule,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 import {initializeCalendar,validateCalendar} from './training-calendar.mjs';
@@ -29,25 +31,41 @@ const fromBase64=s=>{
     return Uint8Array.from(decoded,x=>x.charCodeAt(0));
 };
 const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-const allowedPrescription=p=>p&&roles.includes(p.role)&&methods.includes(p.progressionMethod)&&
-    !p.advancedTechnique&&!p.percentageProtocol&&!p.legacyPercentageReference&&!p.strengthScheme&&!p.straightCurve&&
+const allowedPrescription=(p,special=false)=>p&&roles.includes(p.role)&&methods.includes(p.progressionMethod)&&
+    !p.advancedTechnique&&!p.percentageProtocol&&!p.legacyPercentageReference&&(special||!p.strengthScheme&&!p.straightCurve)&&
     !p.manualEffort&&!p.manualRirRange&&!p.temporaryLoad&&!p.interruptionReturn&&p.owner!=='manual'&&
     !Object.values(p.ownership??{}).includes('user')&&
     !p.authoredTargets&&!p.amrap&&!p.failure;
-function validatePayload(payload,catalog){
+const specializedPhases=['strength_accumulation','intensification','peak'];
+function portableStrength(e,phase,context){
+    const scheme=e.strengthScheme,curve=e.straightCurve;
+    if(!scheme&&!curve)return true;
+    if(!context||!specializedPhases.includes(phase)||e.loadingMode!=='external_load'||e.repFlex||
+        scheme&&curve||!e.role.endsWith('_strength'))return false;
+    const c=curve??scheme?.curve;
+    if(c&&(!validStrengthCurve(c,phase)||c.blockId!==context.blockId||c.week!==context.week||c.weeks!==context.weeks))
+        return false;
+    if(scheme){
+        if(e.role!=='primary_strength'||!validStrengthScheme(scheme)||scheme.phase!==phase||scheme.sets!==e.sets||
+            !fields(scheme,['policyVersion','kind','phase','sets','rows'],['curve'])||
+            scheme.rows.some(r=>!fields(r,['position','kind','reps','rir','loadPermille'])))return false;
+    }else if(e.role!=='primary_strength'&&(e.role!=='secondary_strength'||!c.exposure||c.exposure==='heavy'))return false;
+    return true;
+}
+function validatePayload(payload,catalog,context=null){
     if(!fields(payload,['format','title','phase','sessions'])||payload.format!==policy||
         typeof payload.title!=='string'||!payload.title.trim()||payload.title.length>120||
-        !phases.includes(payload.phase)||!Array.isArray(payload.sessions)||!int(payload.sessions.length,1,7))return fail('INVALID_SHARED_WEEK');
+        !(phases.includes(payload.phase)||context&&['peak','recovery'].includes(payload.phase))||!Array.isArray(payload.sessions)||!int(payload.sessions.length,1,7))return fail('INVALID_SHARED_WEEK');
     const map=new Map(catalog.map(ex=>[ex.id,ex]));
     for(const [di,day] of payload.sessions.entries()){
         if(!fields(day,['exercises','groups'],['label'])||day.label!==undefined&&(typeof day.label!=='string'||day.label.length>40)||!Array.isArray(day.exercises)||!int(day.exercises.length,1,30)||
             !Array.isArray(day.groups)||day.groups.length>15)return fail('INVALID_SHARED_DAY',di+1);
         for(const [i,e] of day.exercises.entries()){
-            if(!fields(e,['exerciseId','sets','role','reps','rir','restSeconds','activeSeconds','setupSeconds','method','loadingMode'],['repFlex'])||
+            if(!fields(e,['exerciseId','sets','role','reps','rir','restSeconds','activeSeconds','setupSeconds','method','loadingMode'],(context?['repFlex','strengthScheme','straightCurve']:['repFlex']))||
                 !key(e.exerciseId)||!roles.includes(e.role)||!methods.includes(e.method)||
                 !['external_load','bodyweight'].includes(e.loadingMode)||e.loadingMode==='bodyweight'&&e.method!=='ladder'||
                 !int(e.activeSeconds,1,600)||!int(e.setupSeconds,0,3600)||!int(e.restSeconds,0,900)||
-                !validProgressionContext({phase:payload.phase,method:e.method,sets:e.sets,reps:e.reps,rir:e.rir,...(e.repFlex?{repFlex:e.repFlex}:{})}))
+                !validProgressionContext({phase:payload.phase,method:e.method,sets:e.sets,reps:e.reps,rir:e.rir,...(e.repFlex?{repFlex:e.repFlex}:{}),...(e.straightCurve?{straightCurve:e.straightCurve}:{})})||!portableStrength(e,payload.phase,context))
                 return fail('INVALID_SHARED_PRESCRIPTION',{day:di+1,exercise:i+1});
             const ex=map.get(e.exerciseId);
             if(!ex)return fail('SHARED_EXERCISE_MAPPING_REQUIRED',e.exerciseId);
@@ -56,7 +74,8 @@ function validatePayload(payload,catalog){
                     !fields(e.repFlex,['policyVersion','min','max']))||
                 e.role.endsWith('_strength')&&!ex.flags?.compound||
                 e.loadingMode==='bodyweight'&&!ex.flags?.bodyweight||
-                e.method==='e1rm'&&(e.reps[1]>8||e.rir>4))
+                e.method==='e1rm'&&(e.reps[1]>8||e.rir>4)||
+                e.strengthScheme?.rows.some(r=>r.reps[0]<ex.practicalReps[0]||r.reps[1]>ex.practicalReps[1]))
                 return fail('SHARED_PRESCRIPTION_CATALOG_REVIEW_REQUIRED',e.exerciseId);
         }
         const used=new Set();
@@ -73,10 +92,13 @@ function validatePayload(payload,catalog){
     return {status:'shared_payload_ready'};
 }
 export async function exportSharedWeek(plan,weekId,title='Shared program'){
+    return projectSharedWeek(plan,weekId,title,null);
+}
+async function projectSharedWeek(plan,weekId,title,context){
     try{
         if(!validatePlanHistory(plan)||!key(weekId))return fail('INVALID_SHARE_SOURCE');
         const week=plan.weeks.find(w=>w.id===weekId);
-        if(!week||!phases.includes(week.phase)||week.accessoryRecoverySlotIds?.length)
+        if(!week||!(phases.includes(week.phase)||context&&['peak','recovery'].includes(week.phase))||week.accessoryRecoverySlotIds?.length)
             return fail('SPECIALIZED_SHARED_WEEK_REVIEW_REQUIRED');
         const sessions=[];
         for(const session of week.sessions){
@@ -84,11 +106,24 @@ export async function exportSharedWeek(plan,weekId,title='Shared program'){
             const exercises=[],groups=[],indices=new Map();
             for(const [i,e] of session.exercises.entries()){
                 const p=e.prescription;
-                if(!allowedPrescription(p))return fail('SPECIALIZED_SHARED_PRESCRIPTION_REVIEW_REQUIRED',e.exerciseId);
+                if(!allowedPrescription(p,!!context))return fail('SPECIALIZED_SHARED_PRESCRIPTION_REVIEW_REQUIRED',e.exerciseId);
                 indices.set(e.slotId,i);
                 exercises.push({exerciseId:e.exerciseId,sets:e.sets,role:p.role,reps:[...p.reps],rir:p.rir,
                     restSeconds:p.restSeconds,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
                     method:p.progressionMethod,loadingMode:p.loadingMode??'external_load',...(p.repFlex?{repFlex:structuredClone(p.repFlex)}:{})});
+                if(context&&(p.strengthScheme||p.straightCurve)){
+                    const original={...context,blockId:week.blockId};
+                    const candidate={...exercises.at(-1),...(p.strengthScheme?{strengthScheme:p.strengthScheme}:{}),
+                        ...(p.straightCurve?{straightCurve:p.straightCurve}:{})};
+                    if(!portableStrength(candidate,week.phase,original))
+                        return fail('SPECIALIZED_SHARED_STRENGTH_REVIEW_REQUIRED',e.exerciseId);
+                    if(p.strengthScheme){
+                        const scheme=structuredClone(p.strengthScheme);
+                        if(scheme.curve)scheme.curve.blockId=context.blockId;
+                        exercises.at(-1).strengthScheme=scheme;
+                    }
+                    if(p.straightCurve)exercises.at(-1).straightCurve={...p.straightCurve,blockId:context.blockId};
+                }
             }
             for(const g of session.executionGroups??[]){
                 if(g.optionIds?.some(id=>!indices.has(id)))return fail('SHARED_GROUP_REVIEW_REQUIRED',session.dayId);
@@ -105,7 +140,8 @@ export async function exportSharedWeek(plan,weekId,title='Shared program'){
             sessions.push({...(typeof session.label==='string'?{label:session.label}:{}),exercises,groups});
         }
         const payload={format:policy,title,phase:week.phase,sessions};
-        const checked=validatePayload(payload,EXERCISES);if(checked.status!=='shared_payload_ready')return checked;
+        const checked=validatePayload(payload,EXERCISES,context);if(checked.status!=='shared_payload_ready')return checked;
+        if(context)return {status:'program_share_ready',payload};
         const bytes=encoder.encode(JSON.stringify(payload));if(bytes.length>maxBytes)return fail('SHARED_WEEK_TOO_LARGE');
         const hash=await digest(bytes),code=prefix+bytesToBase64(bytes)+'.'+hash;
         const text=[title,week.phase.replaceAll('_',' ')+' — saved week snapshot',
@@ -131,6 +167,9 @@ export async function decodeSharedWeek(code){
     }catch{return fail('SHARE_DECODE_FAILED');}
 }
 export async function compileSharedProgramImport(request){
+    return compileSharedWeekPayload(request,null);
+}
+async function compileSharedWeekPayload(request,internal){
     try{
         if(typeof request?.newPlanId!=='string'||! /^[A-Za-z0-9_.:-]{1,48}$/.test(request.newPlanId)||!key(request.targetPolicyVersion)||
             !int(request.repeatWeeks,1,16)||!Array.isArray(request.equipment)||
@@ -140,9 +179,9 @@ export async function compileSharedProgramImport(request){
             !int(request.maximumSessionSeconds,300,14400))
             return fail('EXPLICIT_SHARED_IMPORT_PREFERENCES_REQUIRED');
         const legacy=typeof request.code==='string'&&/^\s*PI2-/i.test(request.code);
-        const decoded=legacy?await convertLegacySharedWeek(request.code,{phase:request.legacyPhase,resolutions:request.legacyResolutions}):await decodeSharedWeek(request.code);
+        const decoded=internal?{status:'shared_week_decoded',payload:internal.payload,sourceFingerprint:internal.sourceFingerprint}:legacy?await convertLegacySharedWeek(request.code,{phase:request.legacyPhase,resolutions:request.legacyResolutions}):await decodeSharedWeek(request.code);
         if(decoded.status!=='shared_week_decoded')return decoded;
-        const checked=validatePayload(decoded.payload,EXERCISES);if(checked.status!=='shared_payload_ready')return checked;
+        const checked=validatePayload(decoded.payload,EXERCISES,internal?.context??null);if(checked.status!=='shared_payload_ready')return checked;
         const payload=decoded.payload,catalog=new Map(EXERCISES.map(ex=>[ex.id,ex]));
         const equipment=new Set(request.equipment),sessions=[],summary=[];
         for(const [i,d] of payload.sessions.entries()){
@@ -154,6 +193,8 @@ export async function compileSharedProgramImport(request){
                 const slotId=request.newPlanId+':'+dayId+':slot-'+(j+1),prescription={role:e.role,reps:[...e.reps],rir:e.rir,
                     restSeconds:e.restSeconds,progressionMethod:e.method,loadingMode:e.loadingMode,
                     ...(e.repFlex?{repFlex:structuredClone(e.repFlex)}:{}),
+                    ...(e.strengthScheme?{strengthScheme:structuredClone(e.strengthScheme)}:{}),
+                    ...(e.straightCurve?{straightCurve:structuredClone(e.straightCurve)}:{}),
                     loadStatus:'calibration_or_verified_history_required',policyVersion:'shared-prescription-v1'};
                 exercises.push({slotId,exerciseId:e.exerciseId,sets:e.sets,activeSeconds:e.activeSeconds,
                     setupSeconds:e.setupSeconds,protected:true,prescription});
@@ -198,11 +239,14 @@ export async function compileSharedProgramImport(request){
 // with anonymous stable day/slot references and block boundaries. No source
 // IDs, loads, dates, history, gym registry, or adaptive state cross the wire.
 const cyclePolicy='pursuit-shared-cycle-v1',cyclePrefix='PI4-',cycleMaxBytes=1000000;
+const specializedPolicy='pursuit-shared-cycle-v2',specializedPrefix='PI5-';
 const ordinaryKind=k=>['program','cycle'].includes(k);
 function validateCyclePayload(payload){
-    if(!fields(payload,['format','title','kind','weeks'])||payload.format!==cyclePolicy||
+    if(!fields(payload,['format','title','kind','weeks'])||![cyclePolicy,specializedPolicy].includes(payload.format)||
         !ordinaryKind(payload.kind)||typeof payload.title!=='string'||!payload.title.trim()||payload.title.length>120||
         !Array.isArray(payload.weeks)||!int(payload.weeks.length,1,104))return fail('INVALID_SHARED_CYCLE');
+    const special=payload.format===specializedPolicy;
+    const blockLengths=new Map();for(const w of payload.weeks)blockLengths.set(w?.block,(blockLengths.get(w?.block)??0)+1);
     const days=new Set(),slots=new Map();
     let priorBlock=0,priorPhase=null,inBlock=0;
     for(const [i,w] of payload.weeks.entries()){
@@ -214,7 +258,8 @@ function validateCyclePayload(payload){
             w.phase!==w.week?.phase||w.week?.title!==payload.title)
             return fail('INVALID_SHARED_BLOCK_SEQUENCE',i+1);
         priorBlock=w.block;priorPhase=w.phase;inBlock=w.weekInBlock;
-        const checked=validatePayload(w.week,EXERCISES);
+        const context=special?{blockId:'shared-block-'+w.block,week:w.weekInBlock,weeks:blockLengths.get(w.block)}:null;
+        const checked=validatePayload(w.week,EXERCISES,context);
         if(checked.status!=='shared_payload_ready')return checked;
         if(!Array.isArray(w.days)||w.days.length!==w.week.sessions.length)
             return fail('INVALID_SHARED_CYCLE_DAY_REFERENCES',i+1);
@@ -240,19 +285,22 @@ async function encodeCycle(payload){
     const bytes=encoder.encode(JSON.stringify(payload));
     if(bytes.length>cycleMaxBytes)return fail('SHARED_CYCLE_TOO_LARGE');
     const hash=await digest(bytes);
-    return {status:'shared_cycle_encoded',code:cyclePrefix+bytesToBase64(bytes)+'.'+hash,sourceFingerprint:hash};
+    return {status:'shared_cycle_encoded',code:(payload.format===specializedPolicy?specializedPrefix:cyclePrefix)+bytesToBase64(bytes)+'.'+hash,sourceFingerprint:hash};
 }
-export async function exportSharedCycle(plan,title='Shared cycle'){
+export async function exportSharedCycle(plan,title='Shared cycle',{includeSpecialized=false}={}){
     try{
         if(!validatePlanHistory(plan)||!ordinaryKind(plan.kind)||plan.continuous||plan.archivedBlocks?.length||
             plan.peakEvent||plan.trainingMaxBases?.length||plan.legacyPercentageMigration)
             return fail('FIXED_ORDINARY_SHARED_CYCLE_REQUIRED');
+        if(typeof includeSpecialized!=='boolean')return fail('EXPLICIT_SPECIALIZED_SHARE_REQUIRED');
+        const blockLengths=new Map();for(const w of plan.weeks)blockLengths.set(w.blockId,(blockLengths.get(w.blockId)??0)+1);
         const dayRefs=new Map(),slotRefs=new Map(),weeks=[];
         let block=0,lastBlock=null;
         for(const w of plan.weeks){
-            const shared=await exportSharedWeek(plan,w.id,title);
-            if(shared.status!=='program_share_ready')return {...shared,week:w.absoluteWeek};
             if(lastBlock!==w.blockId){block++;lastBlock=w.blockId;}
+            const context=includeSpecialized?{blockId:'shared-block-'+block,week:w.weekInBlock,weeks:blockLengths.get(w.blockId)}:null;
+            const shared=await projectSharedWeek(plan,w.id,title,context);
+            if(shared.status!=='program_share_ready')return {...shared,week:w.absoluteWeek};
             const days=w.sessions.map(s=>{
                 if(!key(s.dayId))throw Error('INVALID_DAY_ID');
                 if(!dayRefs.has(s.dayId))dayRefs.set(s.dayId,dayRefs.size+1);
@@ -264,7 +312,7 @@ export async function exportSharedCycle(plan,title='Shared cycle'){
             });
             weeks.push({block,weekInBlock:w.weekInBlock,phase:w.phase,days,week:shared.payload});
         }
-        const payload={format:cyclePolicy,title,kind:plan.kind,weeks};
+        const payload={format:includeSpecialized?specializedPolicy:cyclePolicy,title,kind:plan.kind,weeks};
         const validated=validateCyclePayload(payload);
         if(validated.status!=='shared_cycle_payload_ready')return validated;
         const encoded=await encodeCycle(payload);
@@ -276,14 +324,16 @@ export async function exportSharedCycle(plan,title='Shared cycle'){
 }
 export async function decodeSharedCycle(code){
     try{
-        if(typeof code!=='string'||!code.startsWith(cyclePrefix)||code.length>Math.ceil(cycleMaxBytes*4/3)+100)
+        if(typeof code!=='string'||!(code.startsWith(cyclePrefix)||code.startsWith(specializedPrefix))||code.length>Math.ceil(cycleMaxBytes*4/3)+100)
             return fail('UNSUPPORTED_OR_INVALID_CYCLE_SHARE_FORMAT');
         const [encoded,hash,...extra]=code.slice(cyclePrefix.length).split('.');
         if(extra.length||!/^[a-f0-9]{64}$/.test(hash??''))return fail('INVALID_SHARE_CHECKSUM');
         const bytes=fromBase64(encoded);
         if(!bytes||bytes.length>cycleMaxBytes||bytesToBase64(bytes)!==encoded||await digest(bytes)!==hash)
             return fail('SHARE_CHECKSUM_MISMATCH');
-        const payload=JSON.parse(decoder.decode(bytes)),checked=validateCyclePayload(payload);
+        const payload=JSON.parse(decoder.decode(bytes));
+        if(payload.format!==(code.startsWith(specializedPrefix)?specializedPolicy:cyclePolicy))return fail('SHARED_CYCLE_FORMAT_MISMATCH');
+        const checked=validateCyclePayload(payload);
         if(checked.status!=='shared_cycle_payload_ready')return checked;
         return {status:'shared_cycle_decoded',payload,sourceFingerprint:hash,mayAutoApply:false};
     }catch{return fail('SHARED_CYCLE_DECODE_FAILED');}
@@ -293,7 +343,8 @@ export async function compileSharedCycleImport(request){
         if(request?.repeatWeeks!==undefined)return fail('SHARED_CYCLE_LENGTH_IS_FIXED');
         const decoded=await decodeSharedCycle(request?.code);
         if(decoded.status!=='shared_cycle_decoded')return decoded;
-        const weeks=[],summary=[];
+        const weeks=[],summary=[],special=decoded.payload.format===specializedPolicy;
+        const blockLengths=new Map();for(const w of decoded.payload.weeks)blockLengths.set(w.block,(blockLengths.get(w.block)??0)+1);
         let base=null;
         for(const [i,w] of decoded.payload.weeks.entries()){
             // Use exactly the same reviewed catalog, pairing, warmup and
@@ -301,7 +352,9 @@ export async function compileSharedCycleImport(request){
             const bytes=encoder.encode(JSON.stringify(w.week));
             if(bytes.length>maxBytes)return fail('SHARED_WEEK_TOO_LARGE',i+1);
             const code=prefix+bytesToBase64(bytes)+'.'+await digest(bytes);
-            const result=await compileSharedProgramImport({...request,code,repeatWeeks:1,calendar:{}});
+            const context=special?{blockId:'shared-block-'+w.block,week:w.weekInBlock,weeks:blockLengths.get(w.block)}:null;
+            const result=await compileSharedWeekPayload({...request,code,repeatWeeks:1,calendar:{}},
+                special?{context,payload:w.week,sourceFingerprint:decoded.sourceFingerprint}:null);
             if(result.status!=='shared_program_compiled')return {...result,week:i+1};
             base??=result.plan;
             const week=result.plan.weeks[0];
@@ -320,7 +373,7 @@ export async function compileSharedCycleImport(request){
                 phase:w.phase,dayId:sessions[di].dayId})));
         }
         const plan={id:base.id,revision:1,policyVersion:base.policyVersion,kind:decoded.payload.kind,name:decoded.payload.title,
-            preferences:base.preferences,sharedImport:{policyVersion:cyclePolicy,sourceFingerprint:decoded.sourceFingerprint,
+            preferences:base.preferences,sharedImport:{policyVersion:decoded.payload.format,sourceFingerprint:decoded.sourceFingerprint,
                 exactWeekCount:weeks.length,independentLoadCalibrationRequired:true,originalHistoryNotImported:true},weeks};
         const calendar=initializeCalendar(plan,request.calendar??{});
         if(calendar.status!=='calendar_ready')return fail('SHARED_CALENDAR_REVIEW_REQUIRED',calendar.reason);

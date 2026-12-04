@@ -147,9 +147,20 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
 // An explicit candidate, not a new physiological default. Verify that a
 // higher productive direct chest target is achievable without trading
 // away another hard muscle floor, preferred movement, or session limit.
-for(const minutes of [90,120])test('reviewed high-volume chest candidate retains all hard limits: '+minutes,()=>{
-    const p={...profiles.find(p=>p.id==='ulppl5-high-volume-120'),minutes};
-    const f=fixture(p),base=planAutomaticCycle(f.input);
+const chestCases=[
+    {split:'ulppl',minutes:90,lengths:[4,3,3]},
+    {split:'ulppl',minutes:120,lengths:[4,3,3]},
+    {split:'pplul',minutes:90,lengths:[4,3,3]},
+    {split:'pplul',minutes:120,lengths:[4,3,3]},
+    {split:'ulppl',minutes:90,lengths:[10,10,3]},
+    {split:'pplul',minutes:120,lengths:[10,10,3]}
+];
+for(const {split,minutes,lengths} of chestCases)test('reviewed high-volume chest candidate retains all hard limits: '+split+' '+minutes+' '+lengths.join('/'),()=>{
+    const p={...profiles.find(p=>p.id==='ulppl5-high-volume-120'),split,minutes,
+        intents:split==='pplul'?['push','pull','legs','upper','lower']:['upper','lower','push','pull','legs']};
+    const f=fixture(p);
+    f.input.phases.forEach((ph,i)=>ph.weeks=lengths[i]);
+    const base=planAutomaticCycle(f.input);
     assert.equal(base.status,'cycle_constructed_for_review',JSON.stringify(base.detail));
     const bound=referenceAthleteBounds(f.input.athlete).bounds.find(b=>b.id==='direct.chest');
     const input=structuredClone(f.input);
@@ -171,11 +182,16 @@ for(const minutes of [90,120])test('reviewed high-volume chest candidate retains
         assert.equal(candidate.summary[k],0,k);
     const chest=m=>m.weeks.map(w=>w.direct.chest??0);
     const a=chest(old),b=chest(candidate);
-    assert.ok(b[3]>a[3],'productive direct chest improvement');
-    assert.ok(b.slice(0,4).reduce((n,x)=>n+x,0)>a.slice(0,4).reduce((n,x)=>n+x,0));
-    assert.ok(b[4]>=Math.ceil(b[3]*.7),'strength-entry chest continuity');
+    const h=lengths[0];
+    assert.ok(b[h-1]>a[h-1],'productive direct chest improvement');
+    assert.ok(b.slice(0,h).reduce((n,x)=>n+x,0)>a.slice(0,h).reduce((n,x)=>n+x,0));
+    assert.ok(b[h]>=Math.ceil(b[h-1]*.7),'strength-entry chest continuity');
     assert.ok(b.at(-1)<=b.at(-2),'peak taper dose');
-    console.log('REVIEWED_CHEST_CANDIDATE',JSON.stringify({minutes,defaultChest:a,reviewedChest:b,
+    const focusRetention=Object.fromEntries(f.options.focus.filter(m=>m!=='chest').map(m=>[m,
+        Math.round(1000*candidate.summary.focusDirectTotals[m]/old.summary.focusDirectTotals[m])]));
+    for(const [muscle,ratio] of Object.entries(focusRetention))
+        assert.ok(ratio>=950,muscle+' candidate retains at least 95% of cycle direct dose');
+    console.log('REVIEWED_CHEST_CANDIDATE',JSON.stringify({split,minutes,lengths,focusRetention,defaultChest:a,reviewedChest:b,
         defaultFocus:old.summary.focusDirectTotals,reviewedFocus:candidate.summary.focusDirectTotals,
         defaultWeeklySets:old.weeks.map(w=>w.workingSets),reviewedWeeklySets:candidate.weeks.map(w=>w.workingSets),
         hardDoseViolations:dose.summary.belowMinimum+dose.summary.aboveMaximum,

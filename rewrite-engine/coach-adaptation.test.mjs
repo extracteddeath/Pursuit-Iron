@@ -1071,3 +1071,64 @@ test('actual adverse automatic extension holds next issued progression and exten
     assert.equal(w.finishedWorkouts.length,2);
     assert.equal(w.coachingReceipts.filter(r=>r.identity.slotId===slot).length,2);
 });
+
+test('scheduled automatic amplifier reentry follows two tolerated held workouts without plan mutation',async()=>{
+    const initial=construction('reentry-h',9),empty={revision:0,plans:[]},phase=initial.input.phases[0];
+    phase.recoveryBudgets=[{id:'weekly',dimension:'systemic',dayIds:['upper'],maximumPoints:1000}];
+    phase.automaticTechniques={enabled:true,weeklyMaximum:1,dailyMaximum:1,maximumAffectedDailyMilliSets:4000,
+        experience:'advanced',musclePriorities:{triceps:'high'},allowedTypes:['lengthened_partials']};
+    const made=await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,
+        construction:initial,calendar:{}});
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    let w=(await accept(empty,made)).workspace;
+    const slot='upper:overhead_cable_triceps',heldIds=[];
+    const planned=w.plans[0].weeks.map(x=>structuredClone(x.sessions));
+    const first=planned.findIndex(s=>s[0].exercises.find(e=>e.slotId===slot).prescription.advancedTechnique);
+    assert.ok(first>=0&&first+3<planned.length,'four amplifier-eligible exposures required');
+    const effort=planned[first+1][0].exercises.find(e=>e.slotId===slot).prescription.rir;
+    assert.ok(planned.slice(first+1,first+4).every(s=>s[0].exercises.find(e=>e.slotId===slot).prescription.rir===effort));
+    for(let i=0;i<=first+3;i++){
+        const today=new Date(Date.UTC(2026,11,1+7*i)).toISOString().slice(0,10);
+        const p=w.plans[0],entry=calendarToday(p,today).next,session=p.weeks.find(x=>x.id===entry.weekId).sessions[0];
+        const q={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
+            sessionId:entry.id,workoutId:'reentry-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))};
+        const issued=startScheduledWorkout(w,q);
+        assert.equal(issued.status,'training_ready',JSON.stringify(issued));w=issued.workspace;
+        const ex=w.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===slot),review=issued.reviews.find(r=>r.slotId===slot);
+        if(i===first+1||i===first+2){
+            assert.equal(ex.technique,undefined);
+            assert.equal(ex.amplifierHold.reason,'ADVERSE_PREVIOUS_EXTENSION');
+        }
+        if(i===first+3){
+            assert.equal(ex.technique.protocol.type,'lengthened_partials');
+            assert.deepEqual(review.amplifierReentry.heldReceiptIds,heldIds);
+        }
+        assert.equal(ex.targets.filter(t=>t.kind==='working').length,4);
+        assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),planned);
+        function apply(type,extra={}){
+            const a=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+                event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result));w=result.workspace;
+        }
+        while(w.activeWorkout.rows.some(r=>r.status==='pending')){
+            const row=w.activeWorkout.rows.find(r=>r.status==='pending'),bad=i===first&&row.kind==='extension';
+            apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:bad?1:row.target.reps,
+                rir:row.kind==='working'?row.target.rir:0,unit:row.target.unit,...(bad?{techniqueBreakdown:true}:{})}});
+        }
+        apply('finish');
+        if(i===first+1||i===first+2){
+            const receipt=w.coachingReceipts.find(r=>r.workoutId===q.workoutId&&r.identity.slotId===slot);
+            heldIds.push(receipt.receiptId);
+            const snapshot=w.finishedWorkouts.at(-1),feedback=applyExerciseFeedback(w,{expectedWorkspaceRevision:w.revision,
+                event:{id:'reentry-feedback-'+i,workoutId:q.workoutId,slotId:slot,at:snapshot.finishedAt+1000,
+                    previousEventId:null,feedback:{stimulus:'moderate',fatigue:'moderate',discomfort:'none'}}});
+            assert.equal(feedback.status,'training_ready',JSON.stringify(feedback));w=feedback.workspace;
+        }
+    }
+    assert.equal(w.extensionReceipts.length,2);
+    assert.equal(w.extensionReceipts[0].actual.techniqueBreakdown,true);
+    assert.ok(!w.extensionReceipts[1].actual.techniqueBreakdown);
+});

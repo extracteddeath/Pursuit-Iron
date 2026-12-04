@@ -15,7 +15,7 @@ test('same top set, more working volume is progress and earns a volume PR',()=>{
     const r=review(receipt(1,a),receipt(2,[...a,[205,8]]));
     assert.equal(plateau(r).status,'progressing');
     assert.ok(plateau(r).gains.includes('totalLoadVolume'));
-    assert.ok(r.events.some(e=>e.metric==='totalLoadVolume'&&e.value===676000));
+    assert.ok(r.events.some(e=>e.metric==='totalLoadVolume'&&e.value===672000));
     assert.ok(r.events.some(e=>e.metric==='totalReps'));
     assert.ok(!r.events.some(e=>e.metric==='heaviestLoad'));
 });

@@ -313,6 +313,8 @@ export function reduceWorkout(state,event){
             break;
         case 'undo':
             if(!row||row.status==='pending')return refuse('INVALID_UNDO');
+            if(next.events.some(e=>e.type==='switch_equipment'&&e.review?.partial===true&&e.review.preservedRowIds.includes(row.id)))
+                return refuse('PRE_SWITCH_ACTUAL_UNDO_REQUIRES_EQUIPMENT_REVIEW');
             if(row.omissionReason==='TIME_LIMIT')return refuse('SHORT_SESSION_OMISSION_REQUIRES_REVIEW');
             if(!groupAllowsUndo(next,row))return refuse('EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');
             if(row.kind==='extension')return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');

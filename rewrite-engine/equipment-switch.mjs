@@ -22,7 +22,11 @@ export function reviewUnstartedEquipmentSwitch(state,request){
         ex.amplifierHold||ex.amplifierReentry||state.issuance.shortSession||state.issuance.temporarySession||
         state.issuance.interruptionReturn||state.executionGroups?.some(g=>g.optionIds.includes(request.slotId)))
         return fail('SPECIALIZED_EQUIPMENT_SWITCH_REVIEW_REQUIRED');
-    if(rows.some(r=>r.kind!=='working'||r.status!=='pending'||r.target.owner!=='prescription'||
+    const pending=rows.filter(r=>r.status==='pending'),resolved=rows.filter(r=>r.status!=='pending'),partial=resolved.length>0;
+    if(partial&&(request.allowPartial!==true||!pending.length||resolved.some(r=>r.status!=='performed')||
+        rows.some((r,i)=>i<resolved.length?r.status!=='performed':r.status!=='pending')))
+        return fail('UNSTARTED_ORDINARY_WORK_REQUIRED');
+    if(rows.some(r=>r.kind!=='working'||r.target.owner!=='prescription'||
         r.issuedTarget.owner!=='prescription'||!same(r.target,r.issuedTarget)||
         r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.percentage||r.issuedTarget.failure))
         return fail('UNSTARTED_ORDINARY_WORK_REQUIRED');
@@ -49,16 +53,17 @@ export function reviewUnstartedEquipmentSwitch(state,request){
         if(reviewed.status!=='progression_review'||reviewed.referenceId!==h.receiptId||
             reviewed.targets.length!==rows.length||reviewed.targets.some(t=>t.repBridge||t.load<=0||!stock.loads.includes(loadHundredths(t.load))))
             return fail('EXISTING_EQUIPMENT_PROGRESSION_REVIEW_REQUIRED');
-        targets=rows.map((r,i)=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
-            load:reviewed.targets[i].load,reps:reviewed.targets[i].reps,rir:reviewed.targets[i].rir}}));
+        targets=pending.map(r=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
+            load:reviewed.targets[r.position-1].load,reps:reviewed.targets[r.position-1].reps,rir:reviewed.targets[r.position-1].rir}}));
         evidence={historyReceipt:structuredClone(h),progressionReason:reviewed.reason,referenceId:h.receiptId};
     }else{
         if(load===null||load<=0||!stock.loads.includes(load))return fail('EXACT_NEW_EQUIPMENT_CALIBRATION_REQUIRED');
-        targets=rows.map(r=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
+        targets=pending.map(r=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
             load:load/100,reps:ex.progressionContext.reps[0],rir:ex.progressionContext.rir}}));
     }
     return {status:'equipment_switch_review',policyVersion:'unstarted-equipment-switch-v1',
         workoutId:state.workoutId,revision:state.revision,slotId:request.slotId,
+        ...(partial?{partial:true,preservedRowIds:resolved.map(r=>r.id)}:{}),
         from:structuredClone(from),identity:structuredClone(to),inventory:structuredClone(request.inventory),
         ...(evidence?evidence:{calibrationLoad:load/100}),targets,mayAutoApply:false};
 }
@@ -67,7 +72,7 @@ export function applyUnstartedEquipmentSwitch(state,event){
     if(event.approved!==true||q?.status!=='equipment_switch_review')
         return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const fresh=reviewUnstartedEquipmentSwitch(state,{expectedRevision:state.revision,slotId:q.slotId,
-        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt});
+        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt,allowPartial:q.partial===true});
     if(fresh.status!=='equipment_switch_review')return fresh;
     if(!same(fresh,q))return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const next=structuredClone(state);

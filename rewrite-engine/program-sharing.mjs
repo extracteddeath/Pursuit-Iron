@@ -1,7 +1,7 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
-import {compilePairSchedule,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
+import {normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 import {initializeCalendar,validateCalendar} from './training-calendar.mjs';
 import {validatePlanHistory} from './continuous-history.mjs';
 
@@ -123,7 +123,7 @@ export async function decodeSharedWeek(code){
 }
 export async function compileSharedProgramImport(request){
     try{
-        if(!key(request?.newPlanId)||request.newPlanId.length>130||!key(request.targetPolicyVersion)||
+        if(typeof request?.newPlanId!=='string'||! /^[A-Za-z0-9_.:-]{1,48}$/.test(request.newPlanId)||!key(request.targetPolicyVersion)||
             !int(request.repeatWeeks,1,16)||!Array.isArray(request.equipment)||
             request.equipment.some(x=>!key(x))||new Set(request.equipment).size!==request.equipment.length||
             typeof request.allowBodyweight!=='boolean'||typeof request.allowSupersets!=='boolean'||
@@ -139,7 +139,7 @@ export async function compileSharedProgramImport(request){
                 const def=catalog.get(e.exerciseId);
                 if(!catalogExerciseEligible(def,equipment,request.allowBodyweight,new Set()))
                     return fail('SHARED_EXERCISE_UNAVAILABLE',e.exerciseId);
-                const slotId=dayId+':slot-'+(j+1),prescription={role:e.role,reps:[...e.reps],rir:e.rir,
+                const slotId=request.newPlanId+':'+dayId+':slot-'+(j+1),prescription={role:e.role,reps:[...e.reps],rir:e.rir,
                     restSeconds:e.restSeconds,progressionMethod:e.method,loadingMode:e.loadingMode,
                     ...(e.repFlex?{repFlex:structuredClone(e.repFlex)}:{}),
                     loadStatus:'calibration_or_verified_history_required',policyVersion:'shared-prescription-v1'};
@@ -148,18 +148,21 @@ export async function compileSharedProgramImport(request){
                 visits.push({id:slotId,dayId,exerciseId:e.exerciseId,requiredSets:e.sets,maximumSets:e.sets,
                     activeSeconds:e.activeSeconds,restSeconds:e.restSeconds,barbell:def.flags.barbell,role:e.role});
             }
-            for(const [j,g] of d.groups.entries())pairs.push({id:dayId+':group-'+(j+1),kind:g.kind,
+            for(const [j,g] of d.groups.entries())pairs.push({id:request.newPlanId+':'+dayId+':group-'+(j+1),kind:g.kind,
                 optionIds:g.indices.map(k=>exercises[k].slotId),...(g.kind==='superset'?{transitionSeconds:g.transitionSeconds}:{})});
             const compatible=validateCatalogPairs({pairs,allowSupersets:request.allowSupersets},visits,catalog);
             if(compatible.status!=='pairs_ready')return fail(compatible.reason);
             const normalized=normalizePairs(pairs,visits);if(normalized.status!=='pairs_ready')return fail(normalized.reason);
             const groups=normalized.pairs;
-            const estimatedSeconds=exercises.reduce((n,e)=>n+e.setupSeconds+e.sets*e.activeSeconds+
-                Math.max(0,e.sets-1)*e.prescription.restSeconds,0)-groups.reduce((n,g)=>n+(g.schedule?.savedSeconds??0),0);
+            const setup=e=>request.includeWarmups&&e.prescription.role==='primary_strength'?
+                Math.max(e.setupSeconds,45+3*e.activeSeconds+270):request.includeWarmups&&e.prescription.role==='secondary_strength'?
+                Math.max(e.setupSeconds,45+2*e.activeSeconds+150):e.setupSeconds;
+            const estimatedSeconds=exercises.reduce((n,e)=>n+setup(e)+e.sets*e.activeSeconds+
+                Math.max(0,e.sets-1)*e.prescription.restSeconds,420)-groups.reduce((n,g)=>n+(g.schedule?.savedSeconds??0),0);
             if(estimatedSeconds>request.maximumSessionSeconds)return fail('SHARED_SESSION_EXCEEDS_REVIEWED_TIME',dayId);
             sessions.push({dayId,exercises,...(groups.length?{executionGroups:groups}:{})});
             summary.push({dayId,workingSets:exercises.reduce((n,e)=>n+e.sets,0),estimatedSeconds,
-                actualWarmupsAndTransitionsMayIncreaseTime:true});
+                conservativeWarmupReserve:true,overheadSeconds:420,actualDurationMayVary:true});
         }
         const plan={id:request.newPlanId,revision:1,policyVersion:request.targetPolicyVersion,kind:'program',name:payload.title,
             preferences:{equipment:[...request.equipment],allowBodyweight:request.allowBodyweight,allowSupersets:request.allowSupersets,

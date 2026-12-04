@@ -1,3 +1,4 @@
+import {compileSharedProgramImport} from './program-sharing.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
 import {deriveRecoveryConstruction} from './recovery-construction.mjs';
 import {review531WaveAppend} from './531-wave-append.mjs';
@@ -40,7 +41,7 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
@@ -250,6 +251,13 @@ async function reviewPlanOperationOnce(workspace,request){
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        if(op==='import_shared_week'){
+            if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
+            const compiled=await compileSharedProgramImport(request);
+            if(compiled.status!=='shared_program_compiled')return fail(compiled.reason,compiled.detail);
+            return envelopeReview(workspace,request,null,compiled.plan,compiled.summary,null,
+                {sharedImportRequest:structuredClone(request),sourceFingerprint:compiled.sourceFingerprint});
+        }
         if(op==='remove_planned_deload'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('DELOAD_REMOVAL_CANNOT_UPGRADE_ENGINE');
             if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
@@ -1022,6 +1030,11 @@ export async function applyPlanOperation(workspace,review,approval){
                 for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i],p.operation==='swap_exercise'?p.transition?.swapRequest?.exerciseSwap:null,p.operation==='swap_exercise'?p.transition?.exerciseSwap:null))return fail('PROTECTED_SLOT_CHANGED');
             }
         }else if(current)return fail('PLAN_ID_CONFLICT');
+        if(p.operation==='import_shared_week'){
+            const rebuilt=await reviewPlanOperation(workspace,p.transition?.sharedImportRequest);
+            if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                return fail('SHARED_IMPORT_REVIEW_CHANGED');
+        }
         const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?structuredClone(p.plan):structuredClone(x)):
             [...structuredClone(workspace.plans),structuredClone(p.plan)];
         const next={...structuredClone(workspace),revision:workspace.revision+1,plans};

@@ -1,3 +1,7 @@
+import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
+import {readInjuryJournal,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
+import {reviewInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment.mjs';
+import {reviewStrengthClub} from './strength-club.mjs';
 import {projectStrengthProfile} from './strength-profile.mjs';
 import {reviewPlanComparison} from './plan-comparison.mjs';
 import {reviewPlateLoading} from './load-inventory.mjs';
@@ -90,6 +94,16 @@ export function createBrowserTrainingController(store){
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
         async saveNote(request){return commitTrainingNote(store,clone(request));},
         async strengthProfile(options){options=clone(options);return projectStrengthProfile(reviewScheduledPerformance(await store.read()),options);},
+        async strengthClub(options){return reviewStrengthClub((await store.read()).finishedWorkouts??[],clone(options));},
+        async readGyms(){return readGymRegistry(await store.read());},
+        async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
+        async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},
+        async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},
+        async readInjuries(){return readInjuryJournal(await store.read());},
+        async saveInjury(request){return commitInjuryEvent(store,clone(request));},
+        async reviewInjuryRestrictions(parts){return reviewInjuryRestrictions(await store.read(),clone(parts));},
+        async reviewInjuryAdjustment(request,parts){return reviewInjuryAdjustment(await store.read(),clone(request),clone(parts));},
+        async applyInjuryAdjustment(args){return commitInjuryAdjustment(store,clone(args));},
         async reviewPerformance(){return reviewScheduledPerformance(await store.read());},
         async reviewReceiptRepair(workoutId){return reviewFinishedReceiptRepair(await store.read(),workoutId);},
         async repairReceipts(request){return commitScheduledTraining(store,clone(request),'history_receipt_repair');}

@@ -121,7 +121,7 @@ function quality(ex){
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
-export function automaticVisits(input,phase){
+export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
     const catalog=input.catalog,days=input.days;
     if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
         !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
@@ -145,7 +145,8 @@ export function automaticVisits(input,phase){
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&(matching(ex,day.intent,input.allowTricepsOnLower)||
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
-                (ex.muscles.core?.credit===1||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1))));
+                (ex.muscles.core?.credit===1||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
+            (compactPpl&&compactRearDeltFallback&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.rear_delts?.credit===1));
     const overrides=input.progressionOverrides??{};
     if(!overrides||typeof overrides!=='object'||Array.isArray(overrides)||
         Object.entries(overrides).some(([slot,method])=>!id(slot)||
@@ -264,7 +265,7 @@ export function automaticVisits(input,phase){
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     if(!Array.isArray(input.days)||!int(input.days.length,3,6)||
@@ -284,7 +285,7 @@ export function compileAutomaticIntent(input){
         if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
             (p.maximumAccessorySets!==undefined&&!int(p.maximumAccessorySets,2,8)))
             return fail('INVALID_PHASE_INTENT',p?.id);
-        const options=automaticVisits(input,p);
+        const options=automaticVisits(input,p,{compactRearDeltFallback});
         if(options.status!=='visits_ready')return options;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
@@ -313,8 +314,24 @@ export function compileAutomaticIntent(input){
             athleteDoseBounds:athlete.bounds,phases}};
 }
 export function planAutomaticCycle(input){
-    const compiled=compileAutomaticIntent(input);
-    if(compiled.status!=='automatic_intent_compiled')return compiled;
-    return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
-        ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
+    const execute=(options)=>{
+        const compiled=compileAutomaticIntent(input,options);
+        if(compiled.status!=='automatic_intent_compiled')return compiled;
+        return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
+            ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
+    };
+    const ordinary=execute();
+    const unmet=ordinary.detail?.result?.evidence?.unmet;
+    // Only retry an explicitly diagnosed compact-PPL shoulder deficit.
+    // The named split, every target, equipment restriction and authored
+    // lift remains intact. Allow a small rear-delt isolation visit on
+    // push day when its single pull day cannot meet the declared floor.
+    if(input?.split!=='ppl'||input.days?.length!==3||ordinary.reason!=='WEEK_CONSTRUCTION_REFUSED'||
+        !Array.isArray(unmet)||!unmet.length||
+        unmet.some(t=>!['direct.rear_delts','fractional.rear_delts'].includes(t.id)))return ordinary;
+    const alternative=execute({compactRearDeltFallback:true});
+    if(alternative.status!=='cycle_constructed_for_review')return {...ordinary,
+        alternativeAttempt:{reason:alternative.reason,detail:alternative.detail}};
+    return {...alternative,assumptions:{...alternative.assumptions,
+        compactShoulderPlacement:'rear_delt_isolation_on_push_when_pull_floor_unresolved'}};
 }

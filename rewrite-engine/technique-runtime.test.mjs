@@ -1,3 +1,4 @@
+import {amplifierExposure,reviewAmplifierEffectiveness} from './exercise-effectiveness.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -83,4 +84,32 @@ test('invalid technique definitions, incomplete base work and unverified effort 
     assert.equal(s.rows.length,3);assert.equal(s.rows[2].extensionResolution,'BASE_EXPOSURE_NOT_ELIGIBLE');
     s=start('myo_reps');s=complete(s,0,actual(90));s=complete(s,1,actual(90));s=complete(s,2,actual(90,10,null));
     assert.equal(s.rows.length,3);
+});
+
+test('amplifier advisory distinguishes completed, changed, stopped and adverse replayed extensions',()=>{
+    const finish=s=>{
+        const done=apply(s,'finish'),restored=restoreWorkout(JSON.parse(JSON.stringify(done)));
+        assert.equal(restored.status,'session_ready');
+        const receipt=workoutReceipts(restored.state).receipts[0];
+        assert.equal(receipt.plannedWorkingSets,3);
+        return amplifierExposure(restored.state,receipt);
+    };
+    let myo=base('myo_reps');
+    for(let i=3;i<6;i++)myo=complete(myo,i,actual(90,4,0));
+    const full=finish(myo);
+    assert.equal(full.status,'completed');assert.equal(full.performedStages,3);
+    let partial=base('lengthened_partials');partial=complete(partial,3,actual(90,5,0));
+    const lengthened=finish(partial);
+    assert.equal(lengthened.status,'completed');assert.equal(lengthened.type,'lengthened_partials');
+    let broken=base('myo_reps');broken=complete(broken,3,{...actual(90,2,0),techniqueBreakdown:true});
+    const bad=finish(broken);
+    assert.equal(bad.status,'adverse');assert.equal(bad.performedStages,1);
+    const feedback={fatigue:{low:0,moderate:0,high:2}},plateau={status:'plateau_candidate'};
+    const review=(series,flag='no_specific_review_signal',performance=plateau)=>reviewAmplifierEffectiveness(series,flag,performance,feedback);
+    assert.equal(review([full,full]).recommendation,'review_plateau_before_extension');
+    assert.equal(review([full,lengthened]).recommendation,'hold_extension_changes_until_comparable');
+    assert.equal(review([full,bad]).recommendation,'review_suspend_extension');
+    assert.equal(review([full,full],'review_stalled_high_fatigue').recommendation,'review_recovery_before_extension');
+    assert.equal(review([full,full],'no_specific_review_signal',{status:'progressing'}).recommendation,'maintain_reviewed_protocol');
+    assert.equal(review([full,full]).mayAutoApply,false);
 });

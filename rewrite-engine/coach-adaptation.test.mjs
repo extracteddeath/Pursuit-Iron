@@ -918,7 +918,7 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     assert.equal(evidence.status,'effectiveness_review',JSON.stringify(evidence));
     const triceps=evidence.exercises.find(e=>e.identity.exerciseId==='overhead_cable_triceps');
     assert.equal(triceps.amplifier.recommendation,'review_recovery_before_extension');
-    const q=req(w,'review_maintain_structure',{asOf,construction:construction('suspended',2)});
+    const q=req(w,'review_maintain_structure',{asOf,construction:construction('suspended',1)});
     const ordinary=await reviewPlanOperation(w,q);
     assert.equal(ordinary.reason,'AMPLIFIER_CARRYOVER_REVIEW_REQUIRED',JSON.stringify(ordinary));
     q.amplifierSuspension={approved:true,weekId:w.plans[0].weeks.at(-1).id,dayId:'upper',
@@ -937,7 +937,7 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,2),before.plans[0].weeks);
     assert.deepEqual(w,before);
     w=applied.workspace;
-    const suspensionId=w.plans[0].weeks[2].id,exitId=w.plans[0].weeks.at(-1).id;
+    const suspensionId=w.plans[0].weeks[2].id;
     // Completed historical amplifier work is not a license to regenerate
     // it in a suspended future week or drop its consent record on copy.
     const copyTemplate=structuredClone(initial);
@@ -956,10 +956,18 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     assert.equal(refresh.reason,'AMPLIFIER_SUSPENSION_STILL_OPEN',JSON.stringify(refresh));
 
     const premature=req(w,'review_maintain_structure',{asOf,construction:construction('restored-amplifier',1),
-        amplifierRestoration:{approved:true,weekId:exitId,suspensionWeekId:suspensionId,dayId:'upper',
+        amplifierRestoration:{approved:true,weekId:suspensionId,suspensionWeekId:suspensionId,dayId:'upper',
             slotId:'upper:overhead_cable_triceps',type:'lengthened_partials',receiptIds:[]}});
     assert.equal((await reviewPlanOperation(w,premature)).status,'operation_unresolved');
     for(const [i,today] of ['2026-12-15','2026-12-22'].entries()){
+        if(i===1){
+            // One-week maintenance renewals keep the same prescribed RIR.
+            const continuation=await reviewPlanOperation(w,req(w,'review_maintain_structure',{
+                asOf:Date.parse(today+'T12:00Z'),construction:construction('suspended-followup',1)}));
+            assert.equal(continuation.status,'operation_review',JSON.stringify(continuation));
+            const accepted=await accept(w,continuation);
+            assert.equal(accepted.status,'operation_applied_for_persistence');w=accepted.workspace;
+        }
         const p=w.plans[0],entry=calendarToday(p,today).next,session=p.weeks.find(x=>x.id===entry.weekId).sessions[0];
         const issued=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
             planId:p.id,sessionId:entry.id,workoutId:'suspension-followup-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
@@ -981,6 +989,7 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     }
     const restoreAsOf=Date.parse('2026-12-29T12:00Z'),fresh=reviewExerciseEffectiveness({workspace:w,planId:'p1',asOf:restoreAsOf});
     const current=fresh.exercises.find(e=>e.identity.exerciseId==='overhead_cable_triceps');
+    const exitId=w.plans[0].weeks.at(-1).id;
     const restore=req(w,'review_maintain_structure',{asOf:restoreAsOf,construction:construction('restored-amplifier',1),
         amplifierRestoration:{approved:true,weekId:exitId,suspensionWeekId:suspensionId,dayId:'upper',
             slotId:'upper:overhead_cable_triceps',type:'lengthened_partials',receiptIds:current.receiptIds.slice(-2)}});

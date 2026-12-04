@@ -1,5 +1,5 @@
 import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
-import {applyUnstartedEquipmentSwitch} from './equipment-switch.mjs';
+import {applyUnstartedEquipmentSwitch,applyEquipmentSwitchUndo,effectiveEquipmentSwitches,equipmentActualDependency} from './equipment-switch.mjs';
 import {timerIdentity} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
 import {validReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
@@ -238,6 +238,7 @@ export function reduceWorkout(state,event){
             JSON.stringify(event.before)!==JSON.stringify(row.actual))
             return refuse('STALE_OR_INVALID_HISTORY_CORRECTION');
         if(JSON.stringify(event.actual)===JSON.stringify(row.actual))return refuse('HISTORY_CORRECTION_UNCHANGED');
+        if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
         if(issued.technique){
             const review=reviewTechniqueActualCorrection(state,row,event.actual);
             if(review.status!=='technique_correction_ready')return refuse(review.reason);
@@ -250,6 +251,11 @@ export function reduceWorkout(state,event){
         return ok(next,'HISTORY_ACTUAL_CORRECTED');
     }
     switch(event.type){
+        case 'undo_equipment_switch': {
+            const undone=applyEquipmentSwitchUndo(state,event);
+            if(undone.status!=='equipment_switch_applied')return refuse(undone.reason);
+            next.rows=undone.state.rows;break;
+        }
         case 'switch_equipment': {
             const switched=applyUnstartedEquipmentSwitch(state,event);
             if(switched.status!=='equipment_switch_applied')return refuse(switched.reason);
@@ -313,7 +319,7 @@ export function reduceWorkout(state,event){
             break;
         case 'undo':
             if(!row||row.status==='pending')return refuse('INVALID_UNDO');
-            if(next.events.some(e=>e.type==='switch_equipment'&&e.review?.partial===true&&e.review.preservedRowIds.includes(row.id)))
+            if(effectiveEquipmentSwitches(next.events,row.identity.slotId)?.some(e=>e.review?.partial===true&&e.review.preservedRowIds.includes(row.id)))
                 return refuse('PRE_SWITCH_ACTUAL_UNDO_REQUIRES_EQUIPMENT_REVIEW');
             if(row.omissionReason==='TIME_LIMIT')return refuse('SHORT_SESSION_OMISSION_REQUIRES_REVIEW');
             if(!groupAllowsUndo(next,row))return refuse('EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');
@@ -329,6 +335,7 @@ export function reduceWorkout(state,event){
         case 'edit_actual':
             if(!row||row.status!=='performed'||!validActual(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_ACTUAL_EDIT');
+            if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
             if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             row.actual=structuredClone(event.actual);break;
         case 'edit_pending':

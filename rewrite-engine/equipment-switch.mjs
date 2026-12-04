@@ -101,3 +101,74 @@ export function applyUnstartedEquipmentSwitch(state,event){
     }
     return {status:'equipment_switch_applied',state:next};
 }
+
+// Effective switch stack; an undone proposal is historical evidence,
+// not an active equipment assignment. No recursive replay is needed.
+export function effectiveEquipmentSwitches(events,slotId){
+    const stack=[];
+    for(const e of events??[]){
+        if(e.type==='switch_equipment'&&e.review?.slotId===slotId)stack.push(e);
+        else if(e.type==='undo_equipment_switch'&&e.review?.slotId===slotId){
+            if(stack.at(-1)?.id!==e.review.sourceEventId)return null;
+            stack.pop();
+        }
+    }
+    return stack;
+}
+export function equipmentAssignmentProjection(issuance,events,slotId){
+    const ex=issuance?.exercises?.find(e=>e.identity.slotId===slotId);
+    if(!ex)return null;
+    const stack=effectiveEquipmentSwitches(events,slotId);
+    if(!stack)return null;
+    const rows=new Map(ex.targets.map((target,i)=>[JSON.stringify([slotId,i+1]),
+        {rowId:JSON.stringify([slotId,i+1]),identity:structuredClone(ex.identity),target:structuredClone(target)}]));
+    for(const e of stack)for(const t of e.review.targets??[]){
+        if(!rows.has(t.rowId))return null;
+        rows.set(t.rowId,{rowId:t.rowId,identity:structuredClone(e.review.identity),target:structuredClone(t.target)});
+    }
+    return rows;
+}
+export function reviewEquipmentSwitchUndo(state,request){
+    if(state?.status!=='active'||request?.expectedRevision!==state.revision||!key(request.slotId))
+        return fail('INVALID_OR_STALE_EQUIPMENT_UNDO');
+    const stack=effectiveEquipmentSwitches(state.events,request.slotId),source=stack?.at(-1);
+    if(!source||source.id!==request.sourceEventId)return fail('LATEST_EQUIPMENT_SWITCH_REQUIRED');
+    const switched=source.review,affected=new Set(switched.targets.map(t=>t.rowId));
+    // Preserve unrelated events and timers. Any action on a switched
+    // row after approval (including a completed then unchecked row)
+    // requires a separate decision rather than a silent reversal.
+    const index=state.events.findIndex(e=>e.id===source.id);
+    const later=state.events.slice(index+1);
+    if(later.some(e=>affected.has(e.rowId)||
+        e.type==='switch_equipment'&&e.review?.slotId===request.slotId&&
+        effectiveEquipmentSwitches(state.events,request.slotId)?.some(x=>x.id===e.id)))
+        return fail('EQUIPMENT_SWITCH_ROWS_CHANGED');
+    for(const t of switched.targets){
+        const row=state.rows.find(r=>r.id===t.rowId);
+        if(!row||row.status!=='pending'||row.actual!==null||row.completedAt!==null||
+            !equalIdentity(row.identity,switched.identity)||!same(row.issuedTarget,t.target)||!same(row.target,t.target))
+            return fail('EQUIPMENT_SWITCH_ROWS_CHANGED');
+    }
+    const before=equipmentAssignmentProjection(state.issuance,state.events.slice(0,index),request.slotId);
+    if(!before||[...affected].some(id=>!before.has(id)))return fail('EQUIPMENT_SWITCH_REPLAY_REQUIRED');
+    return {status:'equipment_switch_undo_review',policyVersion:'equipment-switch-undo-v1',
+        workoutId:state.workoutId,revision:state.revision,slotId:request.slotId,sourceEventId:source.id,
+        restoredTargets:[...affected].map(id=>before.get(id)),mayAutoApply:false};
+}
+export function applyEquipmentSwitchUndo(state,event){
+    const q=event?.review;
+    if(event.approved!==true||q?.status!=='equipment_switch_undo_review')return fail('EXACT_EQUIPMENT_UNDO_APPROVAL_REQUIRED');
+    const fresh=reviewEquipmentSwitchUndo(state,{expectedRevision:state.revision,slotId:q.slotId,sourceEventId:q.sourceEventId});
+    if(fresh.status!=='equipment_switch_undo_review')return fresh;
+    if(!same(fresh,q))return fail('EXACT_EQUIPMENT_UNDO_APPROVAL_REQUIRED');
+    const next=structuredClone(state);
+    for(const t of q.restoredTargets){
+        const row=next.rows.find(r=>r.id===t.rowId);
+        row.identity=structuredClone(t.identity);row.issuedTarget=structuredClone(t.target);row.target=structuredClone(t.target);
+    }
+    return {status:'equipment_switch_applied',state:next};
+}
+export function equipmentActualDependency(state,row){
+    return effectiveEquipmentSwitches(state.events,row.identity.slotId)?.some(e=>
+        e.review?.currentActualRowIds?.includes(row.id))===true;
+}

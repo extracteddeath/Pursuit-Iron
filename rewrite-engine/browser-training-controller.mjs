@@ -16,7 +16,7 @@ import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {startScheduledWorkout,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
-    reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch} from './scheduled-workout.mjs';
+    reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo} from './scheduled-workout.mjs';
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
@@ -96,6 +96,7 @@ export function createBrowserTrainingController(store){
         async saveNote(request){return commitTrainingNote(store,clone(request));},
         async strengthProfile(options){options=clone(options);return projectStrengthProfile(reviewScheduledPerformance(await store.read()),options);},
         async strengthClub(options){return reviewStrengthClub((await store.read()).finishedWorkouts??[],clone(options));},
+        async reviewEquipmentSwitchUndo(request){return reviewScheduledEquipmentSwitchUndo(await store.read(),clone(request));},
         async reviewEquipmentSwitch(request){return reviewScheduledEquipmentSwitch(await store.read(),clone(request));},
         async readGyms(){return readGymRegistry(await store.read());},
         async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},

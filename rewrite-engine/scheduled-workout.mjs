@@ -30,7 +30,7 @@ import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {fingerprint} from './plan-operations.mjs';
-import {reviewUnstartedEquipmentSwitch} from './equipment-switch.mjs';
+import {reviewUnstartedEquipmentSwitch,reviewEquipmentSwitchUndo,equipmentAssignmentProjection} from './equipment-switch.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
 import {validateGymBindings} from './gym-registry.mjs';
 
@@ -65,13 +65,12 @@ function knownProgressionEvidence(workspace,asOf){
         const group=byWorkout.get(snapshot.workoutId)??[];
         group.push(snapshot);byWorkout.set(snapshot.workoutId,group);
         if(!Number.isSafeInteger(snapshot.finishedAt)||snapshot.finishedAt>asOf)continue;
-        const switched=new Map();
-        for(const e of snapshot.events??[])if(e.type==='switch_equipment'&&e.review?.identity){
-            const q=e.review,prior=switched.get(q.slotId)??[q.from];
-            switched.set(q.slotId,q.partial===true?[...prior,q.identity]:[q.identity]);
-        }
+        const hasSwitch=snapshot.events?.some(e=>e.type==='switch_equipment');
         for(const ex of snapshot.issuance?.exercises??[]){
-            const scopes=new Set((switched.get(ex.identity.slotId)??[ex.identity]).map(i=>scope(i,ex.unit)));
+            const projection=hasSwitch?equipmentAssignmentProjection(snapshot.issuance,snapshot.events,ex.identity.slotId):null;
+            // Use the final row assignments rather than the union of
+            // all proposed machines; unused or undone scopes have no exposure.
+            const scopes=new Set((projection?[...projection.values()].filter(r=>r.target.kind==='working').map(r=>r.identity):[ex.identity]).map(i=>scope(i,ex.unit)));
             for(const k of scopes){
                 const prior=latest.get(k);
                 if(!prior||snapshot.finishedAt>prior.finishedAt)latest.set(k,{snapshot,finishedAt:snapshot.finishedAt,ambiguous:false});
@@ -603,6 +602,13 @@ export function reviewScheduledEquipmentSwitch(workspace,request){
     return reviewUnstartedEquipmentSwitch(state,{expectedRevision:request.expectedRevision,slotId:request.slotId,
         identity,inventory,calibrationLoad:request.calibrationLoad,allowPartial:request.allowPartial===true,...(latest?{historyReceipt:latest}:{}) ,...(historyPartition?{historyPartition}:{})});
 }
+export function reviewScheduledEquipmentSwitchUndo(workspace,request){
+    if(workspace?.gymRegistry===undefined||request?.expectedWorkspaceRevision!==workspace.revision)
+        return fail('REGISTERED_GYM_AND_CURRENT_WORKSPACE_REQUIRED');
+    const replay=restoreWorkout(workspace.activeWorkout);
+    if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+    return reviewEquipmentSwitchUndo(replay.state,request);
+}
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);
 }
@@ -631,6 +637,12 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
     if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
         return fail('ISSUED_CALENDAR_LINK_MISSING');
+    if(event.type==='undo_equipment_switch'){
+        const q=event.review,reviewed=reviewScheduledEquipmentSwitchUndo(workspace,{expectedWorkspaceRevision:workspace.revision,
+            expectedRevision:state.revision,slotId:q?.slotId,sourceEventId:q?.sourceEventId});
+        if(reviewed.status!=='equipment_switch_undo_review'||event.approved!==true||JSON.stringify(reviewed)!==JSON.stringify(q))
+            return fail(reviewed.reason??'EXACT_EQUIPMENT_UNDO_APPROVAL_REQUIRED',reviewed);
+    }
     if(event.type==='switch_equipment'){
         const q=event.review;
         const reviewed=reviewScheduledEquipmentSwitch(workspace,{expectedWorkspaceRevision:workspace.revision,
@@ -717,7 +729,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
         ['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity[k]===edited.identity[k]))?.receiptId??
         JSON.stringify([snapshot.workoutId,edited.identity.slotId]);
     if(workspace.finishedWorkouts.some(w=>w.workoutId!==snapshot.workoutId&&w.events?.some(e=>
-        e.type==='switch_equipment'&&e.review?.referenceId===correctedReceiptId)))
+        e.type==='switch_equipment'&&(e.review?.referenceId===correctedReceiptId||e.review?.historyPartition?.some(r=>r.receiptId===correctedReceiptId)))))
         return fail('HISTORY_EQUIPMENT_SWITCH_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
     const editedExercise=replay.state.issuance.exercises.find(e=>e.identity.slotId===edited.identity.slotId);
     // Only the latest verified top/backoff exposure can be corrected without

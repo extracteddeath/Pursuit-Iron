@@ -47,7 +47,7 @@ test('existing PI2 plain and compressed week codes preserve encoded prescription
         forged.approvalFingerprint=await fingerprint(forged.proposal);
         assert.equal((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).reason,'SHARED_IMPORT_REVIEW_CHANGED');
         const applied=await applyPlanOperation(w,review,{accepted:true,fingerprint:review.approvalFingerprint});
-        assert.equal(applied.status,'operation_applied',JSON.stringify(applied));
+        assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
         const portable=await exportSharedWeek(compiled.plan,compiled.plan.weeks[0].id,'New share');
         assert.equal(portable.status,'program_share_ready',JSON.stringify(portable));
         assert.ok(portable.text.includes('Squat'));

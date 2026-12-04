@@ -231,9 +231,12 @@ export function reviewAmplifierRestoration({workspace,planId,asOf,selection}={})
     if(!week||plan.weeks.some(w=>w.status!=='completed')||selection?.approved!==true||
         selection.weekId!==week.id||plan.continuous?.permissions?.exercises!==true)
         return fail('EXPLICIT_AMPLIFIER_RESTORATION_REVIEW_REQUIRED');
-    const prior=openAmplifierSuspensions(plan).find(a=>a.suspensionWeekId===selection.suspensionWeekId&&
-        a.dayId===selection.dayId&&a.slotId===selection.slotId&&a.type===selection.type);
     const day=week.sessions.find(d=>d.dayId===selection.dayId),row=day?.exercises.find(e=>e.slotId===selection.slotId);
+    // A phase transition can assign a new slot ID to the same day and
+    // movement. Match the exact open decision and current executable row;
+    // fresh evidence still belongs exclusively to the current slot.
+    const prior=openAmplifierSuspensions(plan).find(a=>a.suspensionWeekId===selection.suspensionWeekId&&
+        a.dayId===selection.dayId&&a.exerciseId===row?.exerciseId&&a.type===selection.type);
     const p=row?.prescription;
     if(!prior||!row||row.exerciseId!==prior.exerciseId||p?.advancedTechnique||p?.restAdjustment||
         prior.context?.source!=='automatic'||prior.context.phase!==week.phase||
@@ -243,7 +246,7 @@ export function reviewAmplifierRestoration({workspace,planId,asOf,selection}={})
         return fail('ELIGIBLE_SUSPENDED_AMPLIFIER_REQUIRED');
     const review=reviewExerciseEffectiveness({workspace,planId,asOf});
     if(review.status!=='effectiveness_review')return review;
-    const evidence=review.exercises.find(e=>e.dayId===prior.dayId&&e.identity.slotId===prior.slotId&&
+    const evidence=review.exercises.find(e=>e.dayId===prior.dayId&&e.identity.slotId===row.slotId&&
         e.identity.exerciseId===prior.exerciseId);
     const history=planWeekHistory(plan),start=history.findIndex(w=>w.id===prior.suspensionWeekId);
     const receipts=(workspace.coachingReceipts??[]).filter(r=>evidence?.receiptIds.includes(r.receiptId));
@@ -263,7 +266,7 @@ export function reviewAmplifierRestoration({workspace,planId,asOf,selection}={})
     }))return fail('FRESH_TOLERATED_EXERCISE_FEEDBACK_REQUIRED');
     return {status:'amplifier_restoration_review',policyVersion:'amplifier-restoration-v1',
         planId,planRevision:plan.revision,weekId:week.id,suspensionWeekId:prior.suspensionWeekId,
-        dayId:prior.dayId,slotId:prior.slotId,exerciseId:prior.exerciseId,type:prior.type,
+        dayId:prior.dayId,slotId:row.slotId,originalSlotId:prior.slotId,exerciseId:prior.exerciseId,type:prior.type,
         protocol:structuredClone(prior.protocol),context:structuredClone(prior.context),receiptIds:recent,mayAutoApply:false};
 }
 

@@ -101,3 +101,52 @@ export function measureReferenceDose(measured,referenceWeeks){
     return {status:'measured',summary:summarize(observations),byMuscle,byPhase,
         violations:observations.filter(t=>t.below||t.above)};
 }
+
+
+// Compare prescription intent separately from working-set volume. Do
+// not claim a predicted load, realized RIR or a strength gain from a
+// rep band. Native top/backoff and percentage prescriptions are expanded
+// per position rather than trusting their scalar summary.
+const asBand=x=>Number.isInteger(x)?[x,x]:Array.isArray(x)&&x.length===2?x:null;
+const validBand=(b,min,max)=>b&&b.every(n=>Number.isInteger(n)&&n>=min&&n<=max)&&b[0]<=b[1];
+export function measurePrescriptions(weeks,catalog){
+    const defs=new Map(catalog.map(e=>[e.id,e]));
+    const invalid=[],weekly=[];
+    for(const [i,w] of weeks.entries()){
+        const sets=[],top=[];
+        for(const [day,d] of w.days.entries())for(const e of d.exercises){
+            const p=e.prescription??{},ex=defs.get(e.id);
+            const rows=p.percentageProtocol?.rows??p.strengthScheme?.rows??Array.from({length:e.sets},()=>p);
+            if(rows.length!==e.sets){
+                invalid.push({week:i+1,day,id:e.id,reason:'PRESCRIPTION_SET_COUNT_MISMATCH'});continue;
+            }
+            for(const [position,r] of rows.entries()){
+                const reps=asBand(r.reps),rir=asBand(r.rir);
+                if(!validBand(reps,1,100)||!validBand(rir,0,10)||!Number.isFinite(p.restSeconds)||p.restSeconds<0){
+                    invalid.push({week:i+1,day,id:e.id,position:position+1,reason:'INVALID_REP_RIR_OR_REST'});continue;
+                }
+                if(ex?.practicalReps&&(reps[0]<ex.practicalReps[0]||reps[1]>ex.practicalReps[1]))
+                    invalid.push({week:i+1,day,id:e.id,position:position+1,reason:'OUTSIDE_CATALOG_REP_RANGE',reps,practical:ex.practicalReps});
+                const row={id:e.id,day,position:position+1,role:e.role,reps,rir};
+                sets.push(row);
+                if(position===0&&e.role==='primary_strength')top.push(row);
+            }
+        }
+        const average=(rows,k)=>rows.length?Math.round(sum(rows.map(r=>(r[k][0]+r[k][1])/2))*100/rows.length)/100:null;
+        const accessories=sets.filter(r=>!r.role?.endsWith('_strength'));
+        weekly.push({week:i+1,phase:w.phase,sets:sets.length,primaryFirstSets:top,
+            primaryAverageReps:average(top,'reps'),primaryAverageRir:average(top,'rir'),
+            accessoryAverageReps:average(accessories,'reps'),accessoryAverageRir:average(accessories,'rir'),
+            accessoryZeroRirSets:accessories.filter(r=>r.rir[0]===0).length});
+    }
+    const byPhase=Object.fromEntries(unique(weekly.map(w=>w.phase)).map(phase=>{
+        const rows=weekly.filter(w=>w.phase===phase);
+        return [phase,{weeks:rows.length,primaryAverageReps:rows.map(w=>w.primaryAverageReps),
+            primaryAverageRir:rows.map(w=>w.primaryAverageRir),accessoryAverageRir:rows.map(w=>w.accessoryAverageRir),
+            accessoryZeroRirSets:sum(rows.map(w=>w.accessoryZeroRirSets))}];
+    }));
+    return {weekly,byPhase,invalid,summary:{workingSets:sum(weekly.map(w=>w.sets)),
+        invalidRows:invalid.length,invalidRepRirOrRest:invalid.filter(x=>x.reason==='INVALID_REP_RIR_OR_REST').length,
+        outsidePracticalRange:invalid.filter(x=>x.reason==='OUTSIDE_CATALOG_REP_RANGE').length,
+        setCountMismatch:invalid.filter(x=>x.reason==='PRESCRIPTION_SET_COUNT_MISMATCH').length}};
+}

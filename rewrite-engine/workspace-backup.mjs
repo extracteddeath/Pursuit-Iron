@@ -1,0 +1,113 @@
+import {fingerprint,validateWorkspace} from './plan-operations.mjs';
+import {reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
+import {planWeekHistory} from './continuous-history.mjs';
+
+const VERSION='pursuit-iron-encrypted-workspace-v1',ITERATIONS=600000,MAX=32*1024*1024;
+const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
+const fail=(reason,detail=null)=>({status:'backup_unresolved',reason,detail});
+const passwordOk=p=>typeof p==='string'&&p.length>=12&&p.length<=1024;
+const hex=b=>Array.from(b,v=>v.toString(16).padStart(2,'0')).join('');
+const unhex=(s,n)=>typeof s==='string'&&s.length===2*n&&/^[0-9a-f]+$/.test(s)?
+    Uint8Array.from(s.match(/../g),x=>parseInt(x,16)):null;
+const b64=b=>{let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s);};
+const from64=s=>typeof s==='string'&&s.length<=Math.ceil((MAX+16)/3)*4&&
+    /^[A-Za-z0-9+/]*={0,2}$/.test(s)&&s.length%4===0?Uint8Array.from(atob(s),c=>c.charCodeAt(0)):null;
+async function key(password,salt){
+    const material=await crypto.subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveKey']);
+    return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:ITERATIONS},
+        material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+const summary=w=>({revision:w.revision,plans:w.plans.length,
+    weeks:w.plans.reduce((n,p)=>n+planWeekHistory(p).length,0),
+    finishedWorkouts:(w.finishedWorkouts??[]).length,receipts:(w.coachingReceipts??[]).length,
+    notes:(w.trainingNotes??[]).filter(n=>!n.deleted).length,activeWorkout:!!w.activeWorkout});
+function inspect(w){
+    if(!validateWorkspace(w)||w.legacyPercentageShadow===true)return fail('INVALID_BACKUP_WORKSPACE');
+    if(w.activeWorkout)return fail('ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
+    for(const name of ['finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','trainingNotes','history'])
+        if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
+    const finished=w.finishedWorkouts??[],ids=new Set();
+    for(const snapshot of finished){
+        if(!snapshot||typeof snapshot.workoutId!=='string'||ids.has(snapshot.workoutId))
+            return fail('DUPLICATE_OR_INVALID_FINISHED_WORKOUT');
+        ids.add(snapshot.workoutId);
+        const reviewed=reviewFinishedReceiptRepair(w,snapshot.workoutId);
+        if(reviewed.status!=='receipt_repair_not_needed')
+            return fail('BACKUP_HISTORY_REVIEW_REQUIRED',{workoutId:snapshot.workoutId,reviewed});
+    }
+    // Receipt-only legacy history stays visible as unmatched evidence,
+    // not falsely certified as an original replay.
+    return {status:'backup_integrity_ready',summary:summary(w),
+        unmatchedReceipts:(w.coachingReceipts??[]).filter(r=>!ids.has(r?.workoutId)).length};
+}
+export async function createEncryptedWorkspaceBackup(workspace,password){
+    if(!passwordOk(password))return fail('BACKUP_PASSPHRASE_REQUIRED');
+    try{
+        const w=structuredClone(workspace),checked=inspect(w);
+        if(checked.status!=='backup_integrity_ready')return checked;
+        const plaintext=encoder.encode(JSON.stringify({workspace:w,fingerprint:await fingerprint(w)}));
+        if(plaintext.length>MAX)return fail('BACKUP_SIZE_LIMIT');
+        const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+        const header={format:VERSION,iterations:ITERATIONS,salt:hex(salt),iv:hex(iv)};
+        const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode(JSON.stringify(header)),tagLength:128},
+            await key(password,salt),plaintext);
+        return {status:'encrypted_backup_ready',backup:JSON.stringify({...header,ciphertext:b64(new Uint8Array(ciphertext))}),
+            summary:checked.summary,unmatchedReceipts:checked.unmatchedReceipts};
+    }catch{return fail('BACKUP_EXPORT_UNRESOLVED');}
+}
+async function decrypt(backup,password){
+    if(!passwordOk(password)||typeof backup!=='string'||backup.length>Math.ceil((MAX+16)/3)*4+512)
+        return fail('INVALID_BACKUP_INPUT');
+    try{
+        const {format,iterations,salt,iv,ciphertext,...extra}=JSON.parse(backup);
+        if(format!==VERSION||iterations!==ITERATIONS||Object.keys(extra).length)return fail('UNSUPPORTED_BACKUP_FORMAT');
+        const s=unhex(salt,16),v=unhex(iv,12),c=from64(ciphertext);
+        if(!s||!v||!c||c.length<16)return fail('INVALID_BACKUP_ENVELOPE');
+        const header={format,iterations,salt,iv};
+        const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:v,additionalData:encoder.encode(JSON.stringify(header)),tagLength:128},
+            await key(password,s),c);
+        const payload=JSON.parse(decoder.decode(bytes)),w=payload.workspace;
+        if(await fingerprint(w)!==payload.fingerprint)return fail('BACKUP_FINGERPRINT_CONFLICT');
+        const checked=inspect(w);
+        if(checked.status!=='backup_integrity_ready')return checked;
+        return {...checked,workspace:w,fingerprint:payload.fingerprint};
+    }catch{return fail('BACKUP_DECRYPTION_OR_INTEGRITY_FAILED');}
+}
+export async function reviewWorkspaceRestore(current,backup,password){
+    if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
+    const imported=await decrypt(backup,password);
+    if(imported.status!=='backup_integrity_ready')return imported;
+    const proposal={policyVersion:'workspace-restore-v1',currentRevision:current.revision,
+        currentFingerprint:await fingerprint(current),sourceFingerprint:imported.fingerprint,
+        encryptedFileFingerprint:await fingerprint(backup),before:summary(current),after:imported.summary,
+        unmatchedReceipts:imported.unmatchedReceipts,discardsCurrentUndo:true,mayAutoApply:false};
+    return {status:'workspace_restore_review',proposal,approvalFingerprint:await fingerprint(proposal)};
+}
+export async function restoreWorkspaceBackup(store,{backup,password,review,approval,safetyBackup,safetyPassword}={}){
+    if(typeof store?.read!=='function'||typeof store?.compareAndSwapRestore!=='function')
+        return fail('RESTORE_STORE_REQUIRED');
+    try{
+        const current=await store.read(),fresh=await reviewWorkspaceRestore(current,backup,password);
+        if(fresh.status!=='workspace_restore_review')return fresh;
+        if(approval?.accepted!==true||approval.fingerprint!==fresh.approvalFingerprint||
+            review?.approvalFingerprint!==fresh.approvalFingerprint||
+            await fingerprint(review.proposal)!==fresh.approvalFingerprint)
+            return fail('EXACT_RESTORE_APPROVAL_REQUIRED',fresh);
+        // Require a decryptable encrypted safety copy of the exact current
+        // data. UI must separately offer/save the file; bytes alone cannot
+        // prove that an external download completed.
+        const safety=await decrypt(safetyBackup,safetyPassword);
+        if(safety.status!=='backup_integrity_ready'||safety.fingerprint!==fresh.proposal.currentFingerprint)
+            return fail('CURRENT_SAFETY_BACKUP_REQUIRED');
+        const imported=await decrypt(backup,password);
+        if(imported.status!=='backup_integrity_ready'||imported.fingerprint!==fresh.proposal.sourceFingerprint)
+            return fail('BACKUP_CHANGED_DURING_RESTORE');
+        const next=structuredClone(imported.workspace);
+        next.revision=Math.max(current.revision,next.revision)+1;
+        if(!Number.isSafeInteger(next.revision)||next.revision>=Number.MAX_SAFE_INTEGER)return fail('RESTORE_REVISION_EXHAUSTED');
+        delete next.operationUndo;
+        // Preserve imported journals/actuals and never manufacture PRs.
+        const ok=await store.compareAndSwapRestore({revision:current.revision,fingerprint:fresh.proposal.currentFingerprint},next);
+        return ok===true?{status:'workspace_restored',summary:summary(next),notifyNewPR:false}:fail('CONCURRENT_WORKSPACE_CHANGE');
+    }catch{return fail('RESTORE_PERSISTENCE_RESULT_UNKNOWN');}
+}

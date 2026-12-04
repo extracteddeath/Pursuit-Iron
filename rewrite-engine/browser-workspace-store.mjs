@@ -79,6 +79,21 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership}={}){
         }
         return JSON.stringify({schemaVersion:1,workspace,fingerprint:digest});
     }
+    async function replace(expected,next,restoring=false){
+        expected=structuredClone(expected);next=structuredClone(next);
+        if(!Number.isSafeInteger(expected?.revision)||typeof expected?.fingerprint!=='string'||
+            !Number.isSafeInteger(next?.revision)||(restoring?next.revision<=expected.revision:next.revision!==expected.revision+1))
+            fail('INVALID_WORKSPACE_CAS');
+        const prior=await decode(await readRaw());
+        if(!prior||prior.workspace.revision!==expected.revision||prior.fingerprint!==expected.fingerprint)
+            return false;
+        if(restoring&&(prior.workspace.activeWorkout||next.activeWorkout))fail('ACTIVE_WORKOUT_RESTORE_LOCK');
+        const replacement=await encode(next);
+        return transaction('readwrite',(actual,store,finish)=>{
+            if(actual!==prior.raw){finish(false);return;}
+            store.put(replacement,KEY);finish(true);
+        });
+    }
     return {
         close,
         async initializeEmpty({accepted}={}){
@@ -95,22 +110,9 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership}={}){
             if(!decoded)fail('WORKSPACE_NOT_INITIALIZED');
             return structuredClone(decoded.workspace);
         },
-        async compareAndSwap(expected,next){
-            // Copy before any asynchronous operation; UI must not mutate
-            // approved bytes while storage is hashing or queued.
-            expected=structuredClone(expected);next=structuredClone(next);
-            if(!Number.isSafeInteger(expected?.revision)||typeof expected?.fingerprint!=='string'||
-                next?.revision!==expected.revision+1)fail('INVALID_WORKSPACE_CAS');
-            const prior=await decode(await readRaw());
-            if(!prior||prior.workspace.revision!==expected.revision||prior.fingerprint!==expected.fingerprint)
-                return false;
-            const replacement=await encode(next);
-            // Hash outside the IndexedDB transaction. The final byte
-            // comparison and write execute in the SAME readwrite transaction.
-            return transaction('readwrite',(actual,store,finish)=>{
-                if(actual!==prior.raw){finish(false);return;}
-                store.put(replacement,KEY);finish(true);
-            });
-        }
+        compareAndSwap:(expected,next)=>replace(expected,next),
+        // Restore is separately reviewed and can import a higher revision
+        // from another device. Ordinary writes still require exactly +1.
+        compareAndSwapRestore:(expected,next)=>replace(expected,next,true)
     };
 }

@@ -47,7 +47,7 @@ const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
 const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload']);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
-function validateWorkspace(w){
+export function validateWorkspace(w){
     if(!w||!int(w.revision,0,Number.MAX_SAFE_INTEGER-1)||!Array.isArray(w.plans)||w.plans.length>1000)return false;
     const ids=new Set();
     for(const p of w.plans){

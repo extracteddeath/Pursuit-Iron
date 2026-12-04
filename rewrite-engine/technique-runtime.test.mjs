@@ -289,3 +289,15 @@ test('new trigger policy preserves historical unversioned adverse-base extension
     newVersion.issuance.amplifierTriggerPolicy='all-working-sets-v2';
     assert.equal(restoreWorkout(newVersion).status,'session_unresolved');
 });
+
+test('unversioned experimental strict completed workout is recovered without fabricating extension receipts',()=>{
+    let s=start('myo_reps');
+    s=complete(s,0,{...actual(90),techniqueBreakdown:true});
+    s=complete(s,1,actual(90));s=complete(s,2,actual(90));s=apply(s,'finish');
+    const legacyStrict=structuredClone(s);
+    delete legacyStrict.issuance.amplifierTriggerPolicy;
+    const recovered=restoreWorkout(legacyStrict);
+    assert.equal(recovered.status,'session_ready',JSON.stringify(recovered));
+    assert.deepEqual(recovered.state,s);
+    assert.equal(workoutReceipts(recovered.state).extensionReceipts.length,0);
+});

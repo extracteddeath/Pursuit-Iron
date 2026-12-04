@@ -63,5 +63,16 @@ export async function reviewContinuousRenewal(workspace,request){
         targetPolicyVersion:request.targetPolicyVersion,predecessorWeekId:exit.id,
         coachAction:action,asOf:request.asOf,...(automaticRecovery?{recoveryConstraints:request.recoveryConstraints}:automaticRestoration?{restorationConstraints:request.restorationConstraints}:{construction:template})});
     if(review.status!=='operation_review')return hold('RENEWAL_CONSTRUCTION_UNRESOLVED',{action,review,assessment});
-    return {status:'renewal_review_ready',action,assessment,review,...(volumeEvidence?{volumeEvidence}:{}),...(volumeExperiment?{volumeExperiment}:{}),mayAutoApply:false};
+    // Offer the experiment as a separate executable alternative, never
+    // replacing the ordinary continuation or accepting on the athlete's behalf.
+    const experimentTemplate=request.templates?.review_volume_experiment;
+    const selected=request.volumeExperiment?.selectedSlotId;
+    const experimentReview=volumeExperiment?.status==='volume_experiment_review'&&selected&&experimentTemplate?
+        await reviewPlanOperation(workspace,{operation:'advance_continuous',
+            expectedWorkspaceRevision:workspace.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
+            targetPolicyVersion:request.targetPolicyVersion,predecessorWeekId:exit.id,
+            coachAction:'review_maintain_structure',asOf:request.asOf,
+            construction:experimentTemplate,volumeExperiment:structuredClone(request.volumeExperiment)}):null;
+    return {status:'renewal_review_ready',action,assessment,review,...(volumeEvidence?{volumeEvidence}:{}),
+        ...(volumeExperiment?{volumeExperiment}:{}),...(experimentReview?{experimentReview}:{}),mayAutoApply:false};
 }

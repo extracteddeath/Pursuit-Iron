@@ -47,12 +47,16 @@ try{
             const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
             const {captureLegacySettings,reviewLegacyGymStock}=await import('/rewrite-engine/legacy-settings.mjs');
             const {reviewCapturedLegacyGyms,commitCapturedLegacyGyms}=await import('/rewrite-engine/captured-gym-import.mjs');
+            const {reviewCapturedLegacyMachineHistory}=await import('/rewrite-engine/legacy-machine-history.mjs');
             const {reviewCapturedLegacyInjuries,commitCapturedLegacyInjuries}=await import('/rewrite-engine/captured-injury-import.mjs');
             const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('/rewrite-engine/workspace-backup.mjs');
             const check=(v,m)=>{if(!v)throw Error(m);};
-            const old={id:'home',name:'Home',equipment:['smith','barbell','dumbbell'],limitUnit:'lb',inventory:{dumbbell:[5,12.5,25]},
-                barWeights:{unit:'lb',barbell:35,smith:0},platePairs:{lb:{45:0,25:2,5:1}}};
-            const raw=JSON.stringify({v:13,gyms:[old],activeGymId:'home',injuryLog:[{id:'old-injury',part:'biceps',region:'elbow',
+            const old={id:'home',name:'Home',equipment:['smith','barbell','dumbbell','machine'],limitUnit:'lb',inventory:{dumbbell:[5,12.5,25]},
+                barWeights:{unit:'lb',barbell:35,smith:0},platePairs:{lb:{45:0,25:2,5:1}},
+                machineVariants:{'machine-press':{defaultId:'A',legacyHistoryMachineId:'B',instances:[
+                    {id:'A',label:'A',active:true,loading:{increment:5}},{id:'B',label:'B',active:true}]}}};
+            const raw=JSON.stringify({v:13,gyms:[old],activeGymId:'home',history:[{id:'historic',gymId:'home',date:100,unit:'lb',perf:{'machine-press':{sets:[
+                {w:40,r:10,done:true},{w:25,r:12,done:true,machineInstanceId:'A'}]}}}],injuryLog:[{id:'old-injury',part:'biceps',region:'elbow',
                 level:'sharp',impact:'reduce',side:'right',at:100,adjustments:[{action:'skip',at:200}]}]});
             localStorage.setItem('wpb:v1',raw);
             const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();let store;
@@ -61,9 +65,11 @@ try{
                 store=await open();check(await store.initializeEmpty({accepted:true}),'initialize');
                 const capture=await captureLegacySettings(localStorage),stock=await reviewLegacyGymStock(capture);
                 check(stock.status==='legacy_gym_stock_review',JSON.stringify(stock));
-                const gym={id:'home',label:'Home',active:true,equipment:old.equipment,stocks:stock.gyms[0].stocks,
-                    movements:[{exerciseId:'barbell_bench',defaultId:'bar',variants:[{id:'bar',label:'Bar',active:true,stockId:'bar:barbell',attachments:['none'],defaultAttachmentId:'none'}]}]};
-                const q={operationId:'gym',expectedWorkspaceRevision:0,defaultGymId:'home',gyms:[gym],mappings:[],resolutions:[]};
+                const gym={id:'home',label:'Home',active:true,equipment:old.equipment,stocks:[...stock.gyms[0].stocks,
+                    {id:'stack',label:'Stack',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}}],
+                    movements:[{exerciseId:'barbell_bench',defaultId:'bar',variants:[{id:'bar',label:'Bar',active:true,stockId:'bar:barbell',attachments:['none'],defaultAttachmentId:'none'}]},
+                        {exerciseId:'machine_press',defaultId:'A',legacyHistoryMachineId:'B',variants:['A','B'].map(id=>({id,label:id,active:true,stockId:'stack',attachments:['none'],defaultAttachmentId:'none'}))}]};
+                const q={operationId:'gym',expectedWorkspaceRevision:0,defaultGymId:'home',gyms:[gym],mappings:[{gymId:'home',legacyExerciseId:'machine-press',exerciseId:'machine_press'}],resolutions:[]};
                 const gr=await reviewCapturedLegacyGyms(await store.read(),localStorage,owner,capture,q);
                 check(gr.status==='captured_gym_import_review',JSON.stringify(gr));
                 const g=await commitCapturedLegacyGyms(store,localStorage,owner,{capture,request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}});
@@ -75,12 +81,14 @@ try{
                 store.close();store=await open();const w=await store.read();
                 check(w.revision===2&&w.gymRegistry.gyms[0].stocks.find(s=>s.id==='bar:smith').inventory.barWeight===0,'persisted gym');
                 check(w.injuryEvents[0].report.impact==='reduce'&&w.legacyInjuryImports[0].source[0].adjustments.length===1,'persisted injury history');
+                const historical=await reviewCapturedLegacyMachineHistory(w,localStorage,owner,capture,{gymId:'home',exerciseId:'machine_press',legacyExerciseId:'machine-press',equipmentInstanceId:'B'});
+                check(historical.status==='legacy_machine_history_ready'&&historical.records.length===1&&historical.records[0].load===40&&historical.records[0].recordedMachineInstanceId==='__legacy_machine__'&&!historical.mayAuthorizeLoad,'legacy virtual association after cold reopen');
                 const password='isolated browser migration passphrase';
                 const backup=await createEncryptedWorkspaceBackup(w,password);
                 check(backup.status==='encrypted_backup_ready',JSON.stringify(backup));
                 const restored=await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,password);
                 check(restored.status==='workspace_restore_review',JSON.stringify(restored));
-                return {revision:w.revision,gymImported:true,injuriesImported:true,archiveBackup:true,
+                return {revision:w.revision,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,
                     legacyUnchanged:localStorage.getItem('wpb:v1')===raw&&localStorage.getItem('wpb:live')===null};
             }finally{store?.close();owner.release();}
         });

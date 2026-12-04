@@ -184,6 +184,44 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
                 assert.equal(startScheduledWorkout(damaged,req).reason,'POST_PEAK_'+kind+'_REASSESSMENT_REQUIRED');
             }
             assert.deepEqual(w,before);
+
+            // Independent branch of the same simulation: close the source
+            // cycle at its completed peak and create a distinct cycle.
+            // Only the unissued test forecast is removed from this copy.
+            const cross=structuredClone(w),source=cross.plans[0];
+            const first=structuredClone(source.weeks.pop());
+            source.calendar.entries=source.calendar.entries.filter(e=>e.weekId!==first.id);
+            Object.assign(first,{id:'next-cycle:week:1',absoluteWeek:1,weekInBlock:1});
+            const destination={id:'next-cycle',revision:1,policyVersion:source.policyVersion,
+                preferences:structuredClone(source.preferences),weeks:[first]};
+            destination.calendar=initializeCalendar(destination).calendar;
+            cross.plans.push(destination);
+            const crossBefore=structuredClone(cross);
+            const crossReq={...structuredClone(req),planId:destination.id,expectedPlanRevision:destination.revision,
+                sessionId:calendarToday(destination,today).next.id,workoutId:'cross-cycle-restoration'};
+            for(const [j,kind] of ['STRENGTH','ACCESSORY'].entries()){
+                const review=startScheduledWorkout(cross,crossReq);
+                assert.equal(review.reason,'POST_PEAK_'+kind+'_RESTORATION_APPROVAL_REQUIRED',JSON.stringify(review));
+                assert.equal(review.detail.sourcePlanId,source.id);
+                assert.equal(review.detail.destinationPlanId,destination.id);
+                crossReq.equipment[j].restoration.sourcePlanId=source.id;
+            }
+            const wrongSource=structuredClone(crossReq);
+            wrongSource.equipment[0].restoration.sourcePlanId='unrelated-plan';
+            assert.equal(startScheduledWorkout(cross,wrongSource).reason,'POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED');
+            const missingSource={...cross,plans:[destination]};
+            assert.equal(startScheduledWorkout(missingSource,crossReq).reason,'CROSS_PLAN_PEAK_HISTORY_REVIEW_REQUIRED');
+            const accepted=startScheduledWorkout(cross,crossReq);
+            assert.equal(accepted.status,'training_ready',JSON.stringify(accepted));
+            const samePlan=startScheduledWorkout(w,req);
+            const targetRows=x=>x.workspace.activeWorkout.rows.map(r=>({identity:r.identity,target:r.target}));
+            assert.deepEqual(targetRows(accepted),targetRows(samePlan));
+            assert.deepEqual(accepted.workspace.plans[0],source);
+            assert.deepEqual(accepted.workspace.coachingReceipts,cross.coachingReceipts);
+            assert.deepEqual(accepted.workspace.finishedWorkouts,cross.finishedWorkouts);
+            assert.deepEqual(cross,crossBefore);
+            console.log('CROSS_PLAN_PEAK_RESTORATION',JSON.stringify({source:source.id,destination:destination.id,
+                restored:accepted.reviews.map(r=>({slot:r.slotId,reason:r.reason})),sourceUnchanged:true}));
         }
         const started=startScheduledWorkout(w,req);
         assert.equal(started.status,'training_ready',JSON.stringify(started));

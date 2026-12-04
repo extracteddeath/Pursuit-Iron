@@ -31,7 +31,8 @@ export function extensionRows(state,base){
     // A successful last set cannot erase an earlier adverse working set.
     // Extensions are optional, so keep the ordinary rest and skip the
     // entire protocol when any base exposure is unsuitable.
-    if(work.some(r=>r.status!=='performed'||r.actual?.pain===true||
+    const checkedWork=state.issuance.amplifierTriggerPolicy==='all-working-sets-v2'?work:[base];
+    if(work.some(r=>r.status!=='performed')||checkedWork.some(r=>r.actual?.pain===true||
         r.actual?.interrupted===true||r.actual?.nonComparable===true||
         r.actual?.techniqueBreakdown===true))
         return {reason:'BASE_EXPOSURE_NOT_ELIGIBLE',rows:[]};

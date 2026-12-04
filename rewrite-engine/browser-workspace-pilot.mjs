@@ -4,19 +4,18 @@ export async function runBrowserWorkspacePilot(){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
-    const {reviewPlanOperation,fingerprint}=await import('./plan-operations.mjs');
-    const {commitPlanReview}=await import('./plan-transactions.mjs');
-    const {commitScheduledTraining}=await import('./scheduled-workout.mjs');
+    const {fingerprint}=await import('./plan-operations.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {calendarToday}=await import('./training-calendar.mjs');
     const check=(v,m)=>{if(!v)throw Error(m);};
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const owner=createAppStorageOwnership(navigator.locks);
     await owner.acquire();
-    let store;
+    let store,controller;
     const legacy=localStorage.getItem('wpb:v1'),live=localStorage.getItem('wpb:live');
     const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
     try{
-        store=await open();
+        store=await open();controller=createBrowserTrainingController(store);
         let absent=false;
         try{await store.read();}catch(e){absent=e.code==='WORKSPACE_NOT_INITIALIZED';}
         check(absent,'uninitialized workspace must not silently reset');
@@ -36,13 +35,14 @@ export async function runBrowserWorkspacePilot(){
                 minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:1000,
                 maximumPreviousSetRatioPermille:1000}]}};
         const initial=await store.read();
-        const review=await reviewPlanOperation(initial,{operation:'create_program',expectedWorkspaceRevision:0,
+        const review=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:0,
             targetPolicyVersion:'rewrite-v1',newPlanId:'browser-plan',preferences:prefs,construction,calendar:{}});
         check(review.status==='operation_review',JSON.stringify(review));
         const approval={accepted:true,fingerprint:review.approvalFingerprint};
-        const committed=await commitPlanReview(store,review,approval,'browser-create');
+        check(same(initial,await store.read()),'review is read only');
+        const committed=await controller.acceptPlan(review,approval,'browser-create');
         check(committed.status==='transaction_committed',JSON.stringify(committed));
-        const duplicate=await commitPlanReview(store,review,approval,'browser-create');
+        const duplicate=await controller.acceptPlan(review,approval,'browser-create');
         check(duplicate.status==='transaction_already_applied','create retry');
         let w=await store.read(),p=w.plans[0],today='2026-12-01';
         const next=calendarToday(p,today).next;
@@ -51,7 +51,14 @@ export async function runBrowserWorkspacePilot(){
             equipment:[{slotId:p.weeks[0].sessions[0].exercises[0].slotId,gymId:'g',
                 equipmentInstanceId:'cable-a',attachmentId:'rope',
                 inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5},calibrationLoad:40}]};
-        const issued=await commitScheduledTraining(store,start,'start');
+        const beforeView=await controller.readView({planId:p.id,today});
+        check(beforeView.status==='training_view_ready'&&beforeView.canStart&&
+            same(beforeView.nextSession.session,p.weeks[0].sessions[0]),'canonical plan and today projection');
+        const preview=await controller.reviewStart(start);
+        check(preview.status==='workout_start_review'&&preview.mayAutoApply===false,'read-only issuance review');
+        check(same(w,await store.read()),'start review did not issue');
+        const issued=await controller.start(start);
+        check(same(preview.rows,issued.workspace?.activeWorkout?.rows),'preview matches issued rows');
         check(issued.status==='training_ready',JSON.stringify(issued));
         w=await store.read();
         const command=(type,extra={})=>({expectedWorkspaceRevision:w.revision,today,
@@ -59,25 +66,36 @@ export async function runBrowserWorkspacePilot(){
                 type,expectedRevision:w.activeWorkout.revision,at:w.activeWorkout.lastEventAt+1000,...extra}});
         const first=w.activeWorkout.rows[0],complete=command('complete',{rowId:first.id,
             actual:{load:first.issuedTarget.load,unit:'lb',reps:12,rir:2}});
-        const completed=await commitScheduledTraining(store,complete,'event');
+        const completed=await controller.event(complete);
         check(completed.status==='training_ready',JSON.stringify(completed));
         w=await store.read();
         const snapshot=structuredClone(w);
         store.close();store=await open();
         check(same(await store.read(),snapshot),'cold active workout reopen');
-        const retry=await commitScheduledTraining(store,complete,'event');
+        controller=createBrowserTrainingController(store);
+        const resumed=await controller.readView({planId:p.id,today});
+        check(resumed.canResume&&!resumed.canStart&&same(resumed.activeWorkout,snapshot.activeWorkout),
+            'application resumes exact persisted rows');
+        const retry=await controller.event(complete);
         check(retry.reason==='ALREADY_APPLIED','no duplicate completion');
         for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
-            const done=await commitScheduledTraining(store,command('complete',{rowId:row.id,
-                actual:{load:row.issuedTarget.load,unit:'lb',reps:12,rir:2}}),'event');
+            const done=await controller.event(command('complete',{rowId:row.id,
+                actual:{load:row.issuedTarget.load,unit:'lb',reps:12,rir:2}}));
             check(done.status==='training_ready',JSON.stringify(done));w=await store.read();
         }
-        const finish=command('finish'),finished=await commitScheduledTraining(store,finish,'event');
+        const finish=command('finish'),finished=await controller.event(finish);
         check(finished.status==='training_ready',JSON.stringify(finished));w=await store.read();
         check(w.activeWorkout===null&&w.finishedWorkouts.length===1&&w.coachingReceipts.length===1,'atomic finish');
         const saved=structuredClone(w);
         store.close();store=await open();
         check(same(await store.read(),saved),'cold finished reopen');
+        controller=createBrowserTrainingController(store);
+        const nextView=await controller.readView({planId:p.id,today});
+        check(nextView.canStart&&!nextView.canResume&&nextView.nextSession.absoluteWeek===2,
+            'completed workout advances exact plan cursor');
+        const performance=await controller.reviewPerformance();
+        check(performance.status==='performance_review','read-only measured performance');
+        check(same(await store.read(),saved),'projection does not write');
         const second=await open(),expected={revision:w.revision,fingerprint:await fingerprint(w)};
         const a={...structuredClone(w),revision:w.revision+1,history:[{id:'one'}]};
         const b={...structuredClone(w),revision:w.revision+1,history:[{id:'two'}]};
@@ -90,7 +108,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

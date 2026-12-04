@@ -22,7 +22,7 @@ import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.m
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
-import {reviewFinishedPerformance} from './performance-records.mjs';
+import {reviewFinishedPerformance,reviewPRNotifications} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {fingerprint} from './plan-operations.mjs';
 
@@ -502,6 +502,8 @@ export function applyScheduledWorkoutEvent(workspace,request){
     const performanceUpdate=performance.status==='performance_review'?{
         status:performance.status,historyCoverage:performance.historyCoverage,
         events:performance.events.filter(e=>e.workoutId===applied.state.workoutId),
+        prNotifications:reviewPRNotifications({events:performance.events,workoutId:applied.state.workoutId,
+            unmatchedReceipts:next.coachingReceipts.filter(r=>!next.finishedWorkouts.some(w=>w.workoutId===r.workoutId))}),
         plateaus:Object.fromEntries(Object.entries(performance.plateaus)
             .filter(([,p])=>receipts.receipts.some(r=>r.receiptId===p.receiptId)))
     }:performance;

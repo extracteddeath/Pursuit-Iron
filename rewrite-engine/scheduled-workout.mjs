@@ -356,7 +356,7 @@ function startWorkout(workspace,request,shadow){
         timingExercises.push({...e,setupSeconds});
         // Live coaching is optional, locally derived and isolated from
         // strength schemes, recovery/temporary work and authored protocols.
-        const liveEligible=plan.preferences.liveAdjustmentEnabled===true&&
+        const liveEligible=(plan.preferences.liveAdjustmentEnabled===true||plan.preferences.adaptiveRestEnabled===true)&&
             ['hypertrophy_accumulation','mixed_accumulation'].includes(progressionContext.phase)&&
             ['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
             ['double','dynamic','ladder'].includes(progressionContext.method)&&
@@ -369,7 +369,8 @@ function startWorkout(workspace,request,shadow){
             !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))&&
             targets.every(t=>t.load>0&&!t.repBridge&&!t.failure&&!t.amrap);
         exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
-            ...(liveEligible?{livePolicy:{enabled:true,role:p.role,method:progressionContext.method,
+            ...(liveEligible?{livePolicy:{enabled:plan.preferences.liveAdjustmentEnabled===true,
+                ...(plan.preferences.adaptiveRestEnabled===true?{adaptiveRest:true}:{}),role:p.role,method:progressionContext.method,
                 reps:[...p.reps],rir:p.rir,inventory:structuredClone(b.inventory)}}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
             ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{

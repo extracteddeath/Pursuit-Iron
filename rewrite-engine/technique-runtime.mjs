@@ -7,9 +7,8 @@ const expected={
     drop_set:[800,600].map((loadPermille,i)=>({stage:i+1,reps:[6,10],restBeforeSeconds:10,activeSeconds:35,loadPermille,rangeOfMotion:'full'})),
     lengthened_partials:[{stage:1,reps:[4,6],restBeforeSeconds:0,activeSeconds:25,loadPermille:1000,rangeOfMotion:'lengthened_partial'}]
 };
-export function validateIssuedTechnique(config,unit){
-    if(config===undefined)return true;
-    const p=config?.protocol,stages=expected[p?.type];
+export function validTechniqueProtocol(p){
+    const stages=expected[p?.type];
     if(!p||!stages||p.policyVersion!=='explicit-extension-v1'||p.appliesTo!=='last_working_set'||
         p.additionalWorkingSets!==0||p.extraDoseCredit!==0||!Array.isArray(p.stages)||
         p.stages.length!==stages.length||p.stopOnTechniqueBreakdown!==true||
@@ -17,6 +16,11 @@ export function validateIssuedTechnique(config,unit){
     if(!stages.every((s,i)=>Object.entries(s).every(([k,v])=>
         k==='reps'?Array.isArray(p.stages[i]?.reps)&&p.stages[i].reps.length===2&&
             v.every((n,j)=>n===p.stages[i].reps[j]):p.stages[i]?.[k]===v)))return false;
+    return true;
+}
+export function validateIssuedTechnique(config,unit){
+    if(config===undefined)return true;
+    if(!validTechniqueProtocol(config?.protocol))return false;
     const inventory=resolveLoadInventory(config.inventory);
     return inventory.status==='inventory_ready'&&inventory.unit===unit;
 }

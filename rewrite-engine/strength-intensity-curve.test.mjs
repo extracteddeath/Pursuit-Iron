@@ -148,25 +148,48 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
                             restSeconds:90,progressionMethod:'double'}}
                 ]}]};
         })};
+    // The next block deliberately retains the exact accessory slot, but
+    // restores its productive set budget and rep/effort prescription.
+    const restoredWeek=structuredClone(plan.weeks[1]);
+    Object.assign(restoredWeek,{id:'light-peak:week:4',absoluteWeek:4,weekInBlock:1,
+        blockId:'next-hypertrophy',phase:'hypertrophy_accumulation'});
+    restoredWeek.sessions[0].exercises=restoredWeek.sessions[0].exercises.filter(e=>e.slotId===accessory.slotId);
+    plan.weeks.push(restoredWeek);
     plan.calendar=initializeCalendar(plan).calendar;
     let w={revision:0,plans:[plan]};const trace=[];
-    for(let i=0;i<3;i++){
+    for(let i=0;i<4;i++){
         const p=w.plans[0],today='2027-01-'+String(i*7+1).padStart(2,'0');
         const equipment=[
             {slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory,
                 ...(i===0?{calibrationLoad:225}:{})},
             {slotId:accessory.slotId,gymId:'g',equipmentInstanceId:'db',attachmentId:'none',inventory:accessoryInventory,
                 ...(i===0?{calibrationLoad:40}:{})}];
-        const started=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+        if(i===3)equipment.shift();
+        const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
             planId:p.id,sessionId:calendarToday(p,today).next.id,workoutId:'light-taper-'+i,today,
-            issuedAt:Date.parse(today+'T15:00:00Z'),equipment});
+            issuedAt:Date.parse(today+'T15:00:00Z'),equipment};
+        if(i===3){
+            const before=structuredClone(w),review=startScheduledWorkout(w,req);
+            assert.equal(review.reason,'POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED',JSON.stringify(review));
+            const detail=review.detail;
+            equipment[0].restoration={approved:true,recoveryReceiptId:detail.recoveryReceiptId,
+                productiveReceiptId:detail.productiveReceiptId};
+            const wrong=structuredClone(req);wrong.equipment[0].restoration.productiveReceiptId='wrong';
+            assert.equal(startScheduledWorkout(w,wrong).reason,'POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED');
+            const damaged=structuredClone(w);
+            damaged.coachingReceipts.find(r=>r.receiptId===detail.recoveryReceiptId).sets[0].rir=0;
+            assert.equal(startScheduledWorkout(damaged,req).reason,'POST_PEAK_ACCESSORY_REASSESSMENT_REQUIRED');
+            assert.deepEqual(w,before);
+        }
+        const started=startScheduledWorkout(w,req);
         assert.equal(started.status,'training_ready',JSON.stringify(started));
         w=started.workspace;
         const first=w.activeWorkout.rows.find(r=>r.identity.slotId===identity.slotId);
         const acc=w.activeWorkout.rows.filter(r=>r.identity.slotId===accessory.slotId);
-        trace.push({week:i+1,primary:{load:first.target.load,reps:first.target.reps,rir:first.target.rir,
-            reason:started.reviews.find(r=>r.slotId===identity.slotId).reason},
-            accessory:{load:acc[0].target.load,reps:acc[0].target.reps,rir:acc[0].target.rir,sets:acc.length}});
+        trace.push({week:i+1,primary:first?{load:first.target.load,reps:first.target.reps,rir:first.target.rir,
+            reason:started.reviews.find(r=>r.slotId===identity.slotId).reason}:null,
+            accessory:{load:acc[0].target.load,reps:acc[0].target.reps,rir:acc[0].target.rir,sets:acc.length,
+                reason:started.reviews.find(r=>r.slotId===accessory.slotId).reason}});
         const apply=(type,extra={})=>{
             const live=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
                 event:{id:'e'+live.revision,type,workoutId:live.workoutId,expectedRevision:live.revision,
@@ -185,7 +208,11 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
     assert.equal(trace[2].accessory.rir,4);
     assert.equal(trace[2].accessory.sets,2);
     assert.ok(trace[2].accessory.load<trace[1].accessory.load);
-    assert.equal(w.finishedWorkouts.length,3);
+    assert.equal(trace[3].accessory.load,trace[1].accessory.load);
+    assert.equal(trace[3].accessory.rir,2);
+    assert.equal(trace[3].accessory.sets,3);
+    assert.equal(trace[3].accessory.reason,'RESTORE_PRE_PEAK_ACCESSORY_BASELINE');
+    assert.equal(w.finishedWorkouts.length,4);
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));
     console.log('LIGHT_AND_ACCESSORY_TAPER_JOURNEY',JSON.stringify(trace));
 });

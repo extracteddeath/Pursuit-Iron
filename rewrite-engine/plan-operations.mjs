@@ -100,6 +100,19 @@ function expectedSwapRow(selected,q,evidence,weekId){
     }
     return expected;
 }
+// Carry only recorded selections whose exact protected exercise still
+// exists. Never manufacture provenance for older generic slot locks.
+function inheritedSwapSelections(week,...sources){
+    const slots=bySlot(week),selected=new Map();
+    for(const source of sources)for(const entry of source?.exerciseSwapSelections??[]){
+        const row=slots?.get(entry.slotId);
+        if(row&&week.protectedSlotIds.includes(entry.slotId)&&
+            row.exercise.exerciseId===entry.exerciseId&&
+            canReplaceRecordedSwap(bySlot(source)?.get(entry.slotId)?.exercise,source,entry.exerciseId))
+            selected.set(entry.slotId,structuredClone(entry));
+    }
+    return [...selected.values()].sort((a,b)=>order(a.slotId,b.slotId));
+}
 function checkProtection(before,after,recordedSwap=null,swapEvidence=null){
     if(!same(before.accessoryRecoverySlotIds??null,after.accessoryRecoverySlotIds??null))return 'PROTECTED_ACCESSORY_RECOVERY_CHANGED';
     const ids=protectedSlots(before),a=bySlot(before),b=bySlot(after);
@@ -545,6 +558,8 @@ async function reviewPlanOperationOnce(workspace,request){
                 const conflict=checkProtection(prior,w)||checkProtection(baseline,w);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
                 w.protectedSlotIds=[...new Set([...protectedSlots(prior),...protectedSlots(baseline)])].sort(order);
+                const selections=inheritedSwapSelections(w,baseline,prior);
+                if(selections.length)w.exerciseSwapSelections=selections;
             }
             const rolling=appendContinuousWeeks(source,appended);
             if(rolling.status!=='history_ready')return fail('CONTINUOUS_HISTORY_UNRESOLVED',rolling);
@@ -599,6 +614,10 @@ async function reviewPlanOperationOnce(workspace,request){
             }
             const next={...(isEdit?structuredClone(old):{}),...structuredClone(w),id:isEdit?old.id:id+':week:'+(i+1),status:'planned',
                 protectedSlotIds:old?protectedSlots(old):[]};
+            if(old&&!swapEvidence){
+                const selections=inheritedSwapSelections(next,old);
+                if(selections.length)next.exerciseSwapSelections=selections;
+            }
             if(swapEvidence){
                 const q=request.exerciseSwap,a=bySlot(old),b=bySlot(next);
                 const selected=a.get(q.slotId),replacement=b.get(q.slotId);

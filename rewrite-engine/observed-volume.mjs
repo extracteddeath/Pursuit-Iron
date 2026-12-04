@@ -118,3 +118,42 @@ export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks
         individualRecoveryLimitMeasured:false,
         automaticDoseChange:false,mayAutoApply:false};
 }
+
+
+// A narrow, explicitly requested one-set experiment, not an inferred
+// optimal dose. Full construction and exact approval are still required.
+export function reviewVolumeExperiment({workspace,planId,catalog,asOf,target,feedback}={}){
+    const refused=(reason,detail=null)=>({status:'volume_experiment_unresolved',reason,detail,mayAutoApply:false});
+    const p=workspace?.plans?.find(x=>x.id===planId);
+    if(!p?.continuous?.permissions?.volume||workspace.activeWorkout||
+        !p.weeks?.length||p.weeks.some(w=>w.status!=='completed')||
+        !['hypertrophy_accumulation','mixed_accumulation'].includes(p.weeks.at(-1).phase))
+        return refused('COMPLETED_PRODUCTIVE_BOUNDARY_AND_PERMISSION_REQUIRED');
+    if(!feedback||feedback.target!==target||feedback.weekId!==p.weeks.at(-1).id||
+        feedback.recovery!=='adequate'||feedback.discomfort!=='none'||feedback.availableTime!==true||
+        feedback.wantsDoseExperiment!==true)return refused('EXPLICIT_CURRENT_ATHLETE_FEEDBACK_REQUIRED');
+    const evidence=reviewObservedVolume({workspace,planId,catalog,asOf});
+    if(evidence.status!=='volume_observation_ready'||evidence.comparableWeeks<4)
+        return refused('FOUR_COMPARABLE_TRAINING_WEEKS_REQUIRED',evidence.reason);
+    const observation=evidence.observations.find(o=>o.target===target);
+    if(!observation||observation.status!=='review_stalled_performance'||
+        new Set(observation.comparableDirectMilliSets.slice(-4)).size!==1)
+        return refused('STABLE_STALLED_DOSE_REQUIRED');
+    const exit=p.weeks.at(-1),slots=new Set(observation.relatedSlots),candidates=[];
+    for(const session of exit.sessions)for(const e of session.exercises){
+        const prescription=e.prescription;
+        if(!slots.has(e.slotId)||prescription.role!=='hypertrophy_isolation'||e.sets<2||e.sets>=6||
+            e.protected||e.userOwned||exit.protectedSlotIds?.includes(e.slotId)||
+            prescription.owner==='manual'||prescription.progressionSelection?.source==='manual'||
+            Object.values(prescription.ownership??{}).includes('user')||prescription.advancedTechnique||
+            (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))continue;
+        candidates.push({slotId:e.slotId,dayId:session.dayId,exerciseId:e.exerciseId,
+            before:e.sets,after:e.sets+1});
+    }
+    if(!candidates.length)return refused('NO_UNPROTECTED_ISOLATION_EXPERIMENT_SLOT');
+    candidates.sort((a,b)=>a.before-b.before||(a.slotId<b.slotId?-1:a.slotId>b.slotId?1:0));
+    return {status:'volume_experiment_review',policyVersion:'volume-experiment-v1',target,
+        planId,planRevision:p.revision,workspaceRevision:workspace.revision,
+        baselineWeekId:exit.id,observation,feedback:structuredClone(feedback),candidates,
+        maximumAdditionalWorkingSets:1,requiresConstructionAudit:true,mayAutoApply:false};
+}

@@ -397,7 +397,28 @@ for(const reviewed of [false,true])test('five-day 120-set ULPPL recovery retains
     };
     const source=before.finishedWorkouts.at(-1);
     assert.equal(applyScheduledWorkoutEvent(before,correction(before,source)).status,'training_ready');
-    assert.equal(applyScheduledWorkoutEvent(w,correction(w,source)).reason,'HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED');
+    const changedEvidence=applyScheduledWorkoutEvent(w,correction(w,source));
+    assert.equal(changedEvidence.reason,'HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED');
+    assert.equal(changedEvidence.detail.status,'recovery_history_reassessment_unresolved');
+    // Still a hard miss, so a one-rep correction within that class
+    // leaves the exact original recovery assessment unchanged.
+    const equivalent=correction(w,source);
+    assert.ok(equivalent.event.before.reps>1);
+    equivalent.event.actual.reps=equivalent.event.before.reps-1;
+    const review=applyScheduledWorkoutEvent(w,equivalent);
+    assert.equal(review.reason,'HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED');
+    assert.equal(review.detail.status,'recovery_history_reassessment_review',JSON.stringify(review.detail));
+    const approved=structuredClone(equivalent);
+    approved.event.recoveryReassessment={accepted:true,review:review.detail};
+    const stale=structuredClone(approved);stale.event.recoveryReassessment.review.workspaceRevision++;
+    assert.equal(applyScheduledWorkoutEvent(w,stale).reason,'HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED');
+    const corrected=applyScheduledWorkoutEvent(w,approved);
+    assert.equal(corrected.status,'training_ready',JSON.stringify(corrected));
+    assert.equal(corrected.correction.recoveryReassessmentPreserved,true);
+    assert.equal(corrected.correction.notifyNewPR,false);
+    assert.deepEqual(corrected.workspace.plans,w.plans);
+    assert.equal(applyScheduledWorkoutEvent(JSON.parse(JSON.stringify(corrected.workspace)),approved).reason,'ALREADY_APPLIED');
+    // Leave the control journey unchanged for the original restoration test.
     for(let i=10;i<15;i++)train(i,false);
     assert.equal(w.plans[0].weeks.at(-1).status,'completed');assert.equal(w.finishedWorkouts.length,15);
     const recoveryDone=structuredClone(w);
@@ -456,7 +477,18 @@ for(const reviewed of [false,true])test('five-day 120-set ULPPL recovery retains
     assert.deepEqual(w.coachingReceipts,recoveryDone.coachingReceipts);
     const recoverySource=recoveryDone.finishedWorkouts.at(-1);
     assert.equal(applyScheduledWorkoutEvent(recoveryDone,correction(recoveryDone,recoverySource)).status,'training_ready');
-    assert.equal(applyScheduledWorkoutEvent(w,correction(w,recoverySource)).reason,'HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED');
+    const returnCorrection=correction(w,recoverySource);
+    const returnReview=applyScheduledWorkoutEvent(w,returnCorrection);
+    assert.equal(returnReview.reason,'HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED');
+    assert.equal(returnReview.detail.status,'recovery_history_reassessment_review',JSON.stringify(returnReview.detail));
+    assert.equal(returnReview.detail.decisions[0].decision.action,'review_productive_restoration');
+    const wrongLoad=structuredClone(returnCorrection);wrongLoad.event.actual.load+=5;
+    assert.equal(applyScheduledWorkoutEvent(w,wrongLoad).detail.reason,'RECOVERY_LOAD_OR_ADVERSE_EVIDENCE_CHANGED');
+    returnCorrection.event.recoveryReassessment={accepted:true,review:returnReview.detail};
+    const fixedReturn=applyScheduledWorkoutEvent(w,returnCorrection);
+    assert.equal(fixedReturn.status,'training_ready',JSON.stringify(fixedReturn));
+    assert.equal(fixedReturn.correction.recoveryReassessmentPreserved,true);
+    assert.deepEqual(fixedReturn.workspace.plans,w.plans);
     const returnLoads=[];
     for(let i=15;i<20;i++)returnLoads.push(train(i,false));
     assert.equal(w.plans[0].weeks[3].status,'completed');

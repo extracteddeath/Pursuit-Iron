@@ -28,6 +28,7 @@ import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './sessi
 import {reviewFinishedPerformance,reviewPRNotifications} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {fingerprint} from './plan-operations.mjs';
 
 const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
@@ -684,7 +685,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
     // until an explicit decision reassessment can reconcile it. Follow-up
     // actuals remain editable until a retention/closure/reversal is approved.
     const experimentPlan=planFor(workspace,replay.state.issuance.planId);
-    let phaseDependencies=[];
+    let phaseDependencies=[],recoveryDependencies=[];
     if(experimentPlan){
         const weeks=planWeekHistory(experimentPlan),weekId=replay.state.issuance.weekId;
         const depends=weeks.some((w,i)=>{
@@ -701,8 +702,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
         // input; their independent safety/lineage guards still apply.
         if(edited.kind==='working'){
             phaseDependencies=weeks.filter(w=>w.coachPhaseDecision?.evidenceWeekIds.includes(weekId));
-            if(weeks.some(w=>w.coachRecoveryDecision?.evidenceWeekIds.includes(weekId)))
-                return fail('HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED',correctedReceiptId);
+            recoveryDependencies=weeks.filter(w=>w.coachRecoveryDecision?.evidenceWeekIds.includes(weekId));
         }
     }
     const relatedBases=workspace.plans.flatMap(p=>(p.trainingMaxBases??[]).filter(b=>sameMovement(b.identity)));
@@ -759,12 +759,45 @@ function correctFinishedWorkout(workspace,request,snapshot){
                     reason:'ORIGINAL_PHASE_EVIDENCE_CHANGED',prior,revised});
             decisions.push({decisionWeekId:w.id,decision:structuredClone(decision),assessment:prior.assessment});
         }
-        const {phaseReassessment:ignored,...event}=request.event;
+        const {phaseReassessment:ignored,recoveryReassessment:ignoredRecovery,...event}=request.event;
         const review={status:'phase_history_reassessment_review',policyVersion:'phase-history-reassessment-v1',
             workspaceRevision:workspace.revision,event:structuredClone(event),decisions,mayAutoApply:false};
         if(approval?.accepted!==true||!equalRows(approval.review,review))
             return fail('HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED',review);
     }else if(approval!==undefined)return fail('UNEXPECTED_PHASE_HISTORY_REASSESSMENT');
+    const recoveryApproval=request.event.recoveryReassessment;
+    if(recoveryDependencies.length){
+        const history=planWeekHistory(experimentPlan),decisions=[];
+        // A load or adverse-flag correction may change a later productive
+        // restoration baseline even if its broad recovery class is unchanged.
+        // This bounded path therefore permits only rep/RIR actual corrections.
+        const {reps:oldReps,rir:oldRir,...oldActual}=edited.actual;
+        const {reps:newReps,rir:newRir,...newActual}=request.event.actual;
+        if(!equalRows(oldActual,newActual))
+            return fail('HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED',{
+                status:'recovery_history_reassessment_unresolved',reason:'RECOVERY_LOAD_OR_ADVERSE_EVIDENCE_CHANGED'});
+        for(const w of recoveryDependencies){
+            const decision=w.coachRecoveryDecision,i=history.findIndex(x=>x.id===w.id);
+            const prefix={...experimentPlan,weeks:history.slice(0,i),archivedBlocks:[]};
+            const context={plan:prefix,asOf:decision.asOf};
+            const assess=decision.action==='review_productive_restoration'?reviewRecoveryExit:assessContinuousCoaching;
+            const prior=assess({...context,receipts:workspace.coachingReceipts,finishedWorkouts:workspace.finishedWorkouts});
+            const revised=assess({...context,receipts:next.coachingReceipts,finishedWorkouts:next.finishedWorkouts});
+            if(prior.status!=='coach_assessment_ready'||revised.status!=='coach_assessment_ready'||
+                !prior.recommendations.some(r=>r.kind===decision.action&&r.authority==='coach')||
+                !equalRows(prefix.weeks.slice(-2).map(x=>x.id),decision.evidenceWeekIds)||
+                !equalRows(prior,revised))
+                return fail('HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED',{
+                    status:'recovery_history_reassessment_unresolved',decisionWeekId:w.id,
+                    reason:'ORIGINAL_RECOVERY_EVIDENCE_CHANGED',prior,revised});
+            decisions.push({decisionWeekId:w.id,decision:structuredClone(decision),assessment:prior});
+        }
+        const {phaseReassessment:ignoredPhase,recoveryReassessment:ignoredRecovery,...event}=request.event;
+        const review={status:'recovery_history_reassessment_review',policyVersion:'recovery-history-reassessment-v1',
+            workspaceRevision:workspace.revision,event:structuredClone(event),decisions,mayAutoApply:false};
+        if(recoveryApproval?.accepted!==true||!equalRows(recoveryApproval.review,review))
+            return fail('HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED',review);
+    }else if(recoveryApproval!==undefined)return fail('UNEXPECTED_RECOVERY_HISTORY_REASSESSMENT');
     const performance=reviewScheduledPerformance(next);
     const affectedLaterWorkouts=next.finishedWorkouts.filter(w=>w.finishedAt>snapshot.finishedAt&&
         w.issuance.exercises.some(e=>e.identity.exerciseId===edited.identity.exerciseId&&
@@ -772,7 +805,8 @@ function correctFinishedWorkout(workspace,request,snapshot){
             e.identity.attachmentId===edited.identity.attachmentId)).map(w=>w.workoutId);
     return ready(next,'HISTORY_ACTUAL_CORRECTED',{performance,
         correction:{workoutId:snapshot.workoutId,rowId:edited.id,affectedLaterWorkouts,
-            priorIssuancePreserved:true,notifyNewPR:false,...(phaseDependencies.length?{phaseReassessmentPreserved:true}:{})}});
+            priorIssuancePreserved:true,notifyNewPR:false,...(phaseDependencies.length?{phaseReassessmentPreserved:true}:{}),
+            ...(recoveryDependencies.length?{recoveryReassessmentPreserved:true}:{})}});
 }
 
 // A missing derived receipt is repairable only from a complete, exactly

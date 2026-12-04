@@ -174,3 +174,65 @@ test('shared cycle import is approval-bound, reversible and preserves actual loc
     assert.ok(next.workspace.activeWorkout.rows.every(r=>r.issuedTarget.load>0));
     assert.deepEqual(next.workspace.plans[0],source);
 });
+
+
+test('PI5 preserves canonical specialized strength and taper curves without source identities or basis loads',async()=>{
+    const {compileTopBackoff}=await import('./strength-scheme.mjs');
+    const {compileStrengthCurve}=await import('./strength-intensity-curve.mjs');
+    const p={id:'private-strength-cycle',revision:1,policyVersion:'rewrite-v1',kind:'cycle',preferences:{},weeks:[]};
+    for(const [phase,blockId,count] of [['strength_accumulation','private-strength',2],['peak','private-peak',3]]){
+        for(let i=1;i<=count;i++){
+            const scheme=compileTopBackoff({phase,blockId,week:i,weeks:count,role:'primary_strength',sets:3,rir:2,experience:'advanced'});
+            const straight=compileStrengthCurve({phase,blockId,week:i,weeks:count,exposure:'moderate',minimumReps:1});
+            p.weeks.push({id:'private-week-'+(p.weeks.length+1),absoluteWeek:p.weeks.length+1,weekInBlock:i,blockId,phase,
+                status:'planned',protectedSlotIds:[],sessions:[{dayId:'private-upper',exercises:[
+                    {slotId:'private-bench',exerciseId:'barbell_bench',sets:3,activeSeconds:40,setupSeconds:90,
+                        prescription:{role:'primary_strength',reps:scheme.rows[0].reps,rir:scheme.rows[0].rir,
+                            restSeconds:180,progressionMethod:'double',strengthScheme:scheme}},
+                    {slotId:'private-squat',exerciseId:'back_squat',sets:2,activeSeconds:40,setupSeconds:90,
+                        prescription:{role:'secondary_strength',reps:[straight.topReps,straight.topReps],rir:straight.topRir,
+                            restSeconds:180,progressionMethod:'double',straightCurve:straight}}]}]});
+        }
+    }
+    assert.equal((await exportSharedCycle(p)).reason,'SPECIALIZED_SHARED_PRESCRIPTION_REVIEW_REQUIRED');
+    const exported=await exportSharedCycle(p,'Specialized cycle',{includeSpecialized:true});
+    assert.equal(exported.status,'program_cycle_share_ready',JSON.stringify(exported));
+    assert.ok(exported.code.startsWith('PI5-'));assert.ok(!JSON.stringify(exported.payload).includes('private-'));
+    assert.equal((await decodeSharedCycle(exported.code)).status,'shared_cycle_decoded');
+    assert.equal((await decodeSharedCycle('PI4-'+exported.code.slice(4))).reason,'SHARED_CYCLE_FORMAT_MISMATCH');
+    const q={...cycleRequest(exported.code),equipment:['barbell','bench','rack'],maximumSessionSeconds:3600};
+    const compiled=await compileSharedCycleImport(q);
+    assert.equal(compiled.status,'shared_program_compiled',JSON.stringify(compiled));
+    const weeks=compiled.plan.weeks;assert.equal(weeks.length,5);
+    for(const [i,w] of weeks.entries()){
+        const original=p.weeks[i].sessions[0].exercises,actual=w.sessions[0].exercises;
+        assert.deepEqual(actual[0].prescription.strengthScheme.rows,original[0].prescription.strengthScheme.rows);
+        assert.deepEqual(actual[1].prescription.straightCurve,{...original[1].prescription.straightCurve,blockId:w.blockId});
+        assert.equal(actual[0].prescription.strengthScheme.curve.blockId,w.blockId);
+        assert.equal(actual[0].prescription.strengthScheme.curve.week,w.weekInBlock);
+    }
+    assert.equal(weeks.at(-1).sessions[0].exercises[0].prescription.strengthScheme.curve.stage,'taper');
+    assert.equal(weeks.at(-1).sessions[0].exercises[1].prescription.straightCurve.topRir,4);
+    const broken=structuredClone(p);broken.weeks[1].sessions[0].exercises[0].prescription.strengthScheme.curve.blockId='wrong';
+    assert.equal((await exportSharedCycle(broken,'Bad curve',{includeSpecialized:true})).reason,'SPECIALIZED_SHARED_STRENGTH_REVIEW_REQUIRED');
+    const incomplete=structuredClone(p);incomplete.weeks.pop();
+    assert.equal((await exportSharedCycle(incomplete,'Incomplete taper',{includeSpecialized:true})).reason,'SPECIALIZED_SHARED_STRENGTH_REVIEW_REQUIRED');
+    const initial={revision:0,plans:[],coachingReceipts:[],finishedWorkouts:[]};
+    const review=await reviewPlanOperation(initial,q);
+    assert.equal(review.status,'operation_review',JSON.stringify(review));
+    const applied=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    const w=applied.workspace,plan=w.plans[0],today='2026-12-01',next=calendarToday(plan,today).next;
+    const equipment=plan.weeks[0].sessions[0].exercises.map(e=>{
+        const identity={slotId:e.slotId,exerciseId:e.exerciseId,gymId:'local',equipmentInstanceId:'rack',attachmentId:'none'};
+        return {...identity,inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},
+            ...(e.prescription.strengthScheme?{strengthBasis:{approved:true,identity,unit:'lb',load:100,referenceReceiptId:null}}:{calibrationLoad:100})};
+    });
+    const started=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
+        planId:plan.id,workoutId:'specialized-first',sessionId:next.id,today,issuedAt:Date.parse(today+'T15:00Z'),equipment});
+    assert.equal(started.status,'training_ready',JSON.stringify(started));
+    const rows=started.workspace.activeWorkout.rows.filter(r=>r.identity.exerciseId==='barbell_bench'&&r.kind==='working');
+    assert.deepEqual(rows.map(r=>r.issuedTarget.strengthSetKind),['top','backoff','backoff']);
+    assert.deepEqual(rows.map(r=>r.issuedTarget.load),[100,90,90]);
+    assert.deepEqual(rows.map(r=>r.issuedTarget.reps),[5,6,6]);
+});

@@ -192,3 +192,140 @@ export async function compileSharedProgramImport(request){
         return {status:'shared_program_compiled',plan,summary,sourceFingerprint:decoded.sourceFingerprint,mayAutoApply:false};
     }catch{return fail('SHARED_IMPORT_COMPILE_FAILED');}
 }
+
+
+// PI4 is a bounded, fixed-plan snapshot: every week is exported separately,
+// with anonymous stable day/slot references and block boundaries. No source
+// IDs, loads, dates, history, gym registry, or adaptive state cross the wire.
+const cyclePolicy='pursuit-shared-cycle-v1',cyclePrefix='PI4-',cycleMaxBytes=1000000;
+const ordinaryKind=k=>['program','cycle'].includes(k);
+function validateCyclePayload(payload){
+    if(!fields(payload,['format','title','kind','weeks'])||payload.format!==cyclePolicy||
+        !ordinaryKind(payload.kind)||typeof payload.title!=='string'||!payload.title.trim()||payload.title.length>120||
+        !Array.isArray(payload.weeks)||!int(payload.weeks.length,1,104))return fail('INVALID_SHARED_CYCLE');
+    const days=new Set(),slots=new Map();
+    let priorBlock=0,priorPhase=null,inBlock=0;
+    for(const [i,w] of payload.weeks.entries()){
+        if(!fields(w,['block','weekInBlock','phase','days','week'])||
+            !int(w.block,1,104)||!int(w.weekInBlock,1,104)||
+            w.block!==priorBlock&&w.block!==priorBlock+1||
+            w.block===priorBlock&&(w.phase!==priorPhase||w.weekInBlock!==inBlock+1)||
+            w.block!==priorBlock&&w.weekInBlock!==1||
+            w.phase!==w.week?.phase||w.week?.title!==payload.title)
+            return fail('INVALID_SHARED_BLOCK_SEQUENCE',i+1);
+        priorBlock=w.block;priorPhase=w.phase;inBlock=w.weekInBlock;
+        const checked=validatePayload(w.week,EXERCISES);
+        if(checked.status!=='shared_payload_ready')return checked;
+        if(!Array.isArray(w.days)||w.days.length!==w.week.sessions.length)
+            return fail('INVALID_SHARED_CYCLE_DAY_REFERENCES',i+1);
+        const usedDays=new Set(),usedSlots=new Set();
+        for(const [di,d] of w.days.entries()){
+            if(!fields(d,['ref','slots'])||!int(d.ref,1,728)||usedDays.has(d.ref)||
+                !days.has(d.ref)&&d.ref!==days.size+1||
+                !Array.isArray(d.slots)||d.slots.length!==w.week.sessions[di].exercises.length)
+                return fail('INVALID_SHARED_CYCLE_DAY_REFERENCES',i+1);
+            usedDays.add(d.ref);days.add(d.ref);
+            for(const [si,ref] of d.slots.entries()){
+                const ex=w.week.sessions[di].exercises[si],identity=JSON.stringify([d.ref,ex.exerciseId,ex.loadingMode]);
+                if(!int(ref,1,21840)||usedSlots.has(ref)||
+                    !slots.has(ref)&&ref!==slots.size+1||slots.has(ref)&&slots.get(ref)!==identity)
+                    return fail('SHARED_CYCLE_SLOT_LINEAGE_REVIEW_REQUIRED',{week:i+1,day:di+1,slot:si+1});
+                usedSlots.add(ref);slots.set(ref,identity);
+            }
+        }
+    }
+    return {status:'shared_cycle_payload_ready'};
+}
+async function encodeCycle(payload){
+    const bytes=encoder.encode(JSON.stringify(payload));
+    if(bytes.length>cycleMaxBytes)return fail('SHARED_CYCLE_TOO_LARGE');
+    const hash=await digest(bytes);
+    return {status:'shared_cycle_encoded',code:cyclePrefix+bytesToBase64(bytes)+'.'+hash,sourceFingerprint:hash};
+}
+export async function exportSharedCycle(plan,title='Shared cycle'){
+    try{
+        if(!validatePlanHistory(plan)||!ordinaryKind(plan.kind)||plan.continuous||plan.archivedBlocks?.length||
+            plan.peakEvent||plan.trainingMaxBases?.length||plan.legacyPercentageMigration)
+            return fail('FIXED_ORDINARY_SHARED_CYCLE_REQUIRED');
+        const dayRefs=new Map(),slotRefs=new Map(),weeks=[];
+        let block=0,lastBlock=null;
+        for(const w of plan.weeks){
+            const shared=await exportSharedWeek(plan,w.id,title);
+            if(shared.status!=='program_share_ready')return {...shared,week:w.absoluteWeek};
+            if(lastBlock!==w.blockId){block++;lastBlock=w.blockId;}
+            const days=w.sessions.map(s=>{
+                if(!key(s.dayId))throw Error('INVALID_DAY_ID');
+                if(!dayRefs.has(s.dayId))dayRefs.set(s.dayId,dayRefs.size+1);
+                return {ref:dayRefs.get(s.dayId),slots:s.exercises.map(e=>{
+                    if(!key(e.slotId))throw Error('INVALID_SLOT_ID');
+                    if(!slotRefs.has(e.slotId))slotRefs.set(e.slotId,slotRefs.size+1);
+                    return slotRefs.get(e.slotId);
+                })};
+            });
+            weeks.push({block,weekInBlock:w.weekInBlock,phase:w.phase,days,week:shared.payload});
+        }
+        const payload={format:cyclePolicy,title,kind:plan.kind,weeks};
+        const validated=validateCyclePayload(payload);
+        if(validated.status!=='shared_cycle_payload_ready')return validated;
+        const encoded=await encodeCycle(payload);
+        if(encoded.status!=='shared_cycle_encoded')return encoded;
+        return {...encoded,status:'program_cycle_share_ready',payload,weekCount:weeks.length,blockCount:block,
+            includesActualHistory:false,includesGymIdentity:false,includesTrainingMax:false,
+            includesSourceCalendar:false,includesAuthoredDayLabels:true,mayAutoApply:false};
+    }catch{return fail('SHARED_CYCLE_EXPORT_FAILED');}
+}
+export async function decodeSharedCycle(code){
+    try{
+        if(typeof code!=='string'||!code.startsWith(cyclePrefix)||code.length>Math.ceil(cycleMaxBytes*4/3)+100)
+            return fail('UNSUPPORTED_OR_INVALID_CYCLE_SHARE_FORMAT');
+        const [encoded,hash,...extra]=code.slice(cyclePrefix.length).split('.');
+        if(extra.length||!/^[a-f0-9]{64}$/.test(hash??''))return fail('INVALID_SHARE_CHECKSUM');
+        const bytes=fromBase64(encoded);
+        if(!bytes||bytes.length>cycleMaxBytes||bytesToBase64(bytes)!==encoded||await digest(bytes)!==hash)
+            return fail('SHARE_CHECKSUM_MISMATCH');
+        const payload=JSON.parse(decoder.decode(bytes)),checked=validateCyclePayload(payload);
+        if(checked.status!=='shared_cycle_payload_ready')return checked;
+        return {status:'shared_cycle_decoded',payload,sourceFingerprint:hash,mayAutoApply:false};
+    }catch{return fail('SHARED_CYCLE_DECODE_FAILED');}
+}
+export async function compileSharedCycleImport(request){
+    try{
+        if(request?.repeatWeeks!==undefined)return fail('SHARED_CYCLE_LENGTH_IS_FIXED');
+        const decoded=await decodeSharedCycle(request?.code);
+        if(decoded.status!=='shared_cycle_decoded')return decoded;
+        const weeks=[],summary=[];
+        let base=null;
+        for(const [i,w] of decoded.payload.weeks.entries()){
+            // Use exactly the same reviewed catalog, pairing, warmup and
+            // local capacity checks as PI3; never flatten phases or regenerate.
+            const bytes=encoder.encode(JSON.stringify(w.week));
+            if(bytes.length>maxBytes)return fail('SHARED_WEEK_TOO_LARGE',i+1);
+            const code=prefix+bytesToBase64(bytes)+'.'+await digest(bytes);
+            const result=await compileSharedProgramImport({...request,code,repeatWeeks:1,calendar:{}});
+            if(result.status!=='shared_program_compiled')return {...result,week:i+1};
+            base??=result.plan;
+            const week=result.plan.weeks[0];
+            const sessions=week.sessions.map((s,di)=>{
+                const refs=w.days[di],dayId='day-'+refs.ref;
+                const mapping=new Map(s.exercises.map((e,si)=>[e.slotId,request.newPlanId+':slot-'+refs.slots[si]]));
+                return {...s,dayId,exercises:s.exercises.map(e=>({...e,slotId:mapping.get(e.slotId)})),
+                    ...(s.executionGroups?{executionGroups:s.executionGroups.map((g,gi)=>({...g,
+                        id:request.newPlanId+':'+dayId+':group-'+(gi+1),dayId,
+                        optionIds:g.optionIds.map(id=>mapping.get(id))}))}:{})};
+            });
+            weeks.push({id:request.newPlanId+':week:'+(i+1),absoluteWeek:i+1,weekInBlock:w.weekInBlock,
+                blockId:'shared-block-'+w.block,phase:w.phase,status:'planned',
+                protectedSlotIds:sessions.flatMap(s=>s.exercises.map(e=>e.slotId)),sessions});
+            summary.push(...result.summary.map((s,di)=>({...s,absoluteWeek:i+1,block:w.block,
+                phase:w.phase,dayId:sessions[di].dayId})));
+        }
+        const plan={id:base.id,revision:1,policyVersion:base.policyVersion,kind:decoded.payload.kind,name:decoded.payload.title,
+            preferences:base.preferences,sharedImport:{policyVersion:cyclePolicy,sourceFingerprint:decoded.sourceFingerprint,
+                exactWeekCount:weeks.length,independentLoadCalibrationRequired:true,originalHistoryNotImported:true},weeks};
+        const calendar=initializeCalendar(plan,request.calendar??{});
+        if(calendar.status!=='calendar_ready')return fail('SHARED_CALENDAR_REVIEW_REQUIRED',calendar.reason);
+        plan.calendar=calendar.calendar;
+        if(!validatePlanHistory(plan)||!validateCalendar(plan))return fail('SHARED_PLAN_CONTRACT_INVALID');
+        return {status:'shared_program_compiled',plan,summary,sourceFingerprint:decoded.sourceFingerprint,mayAutoApply:false};
+    }catch{return fail('SHARED_CYCLE_IMPORT_COMPILE_FAILED');}
+}

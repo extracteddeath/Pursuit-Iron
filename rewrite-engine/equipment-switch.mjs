@@ -1,6 +1,7 @@
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {reviewProgression} from './double-progression.mjs';
 import {nonComparable} from './load-transition.mjs';
+import {reviewWarmups} from './warmup-policy.mjs';
 import {validEquipmentReceiptPartition,outsideEquipmentPosition} from './mixed-equipment-receipts.mjs';
 const fail=reason=>({status:'equipment_switch_unresolved',reason});
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -16,24 +17,35 @@ export function reviewUnstartedEquipmentSwitch(state,request){
         return fail('INVALID_OR_STALE_EQUIPMENT_SWITCH');
     const ex=state.issuance.exercises.find(e=>e.identity.slotId===request.slotId),
         rows=state.rows.filter(r=>r.identity.slotId===request.slotId);
-    if(!ex||!rows.length||!['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||
+    const warmups=rows.filter(r=>r.kind==='warmup'),working=rows.filter(r=>r.kind==='working');
+    const ordinary=['hypertrophy_isolation','hypertrophy_compound'].includes(ex?.role);
+    const straightStrength=['primary_strength','secondary_strength'].includes(ex?.role)&&
+        ex?.progressionContext?.method==='double'&&!ex.progressionContext.straightCurve&&
+        ['strength_accumulation','hypertrophy_accumulation','mixed_accumulation','foundation'].includes(ex.progressionContext.phase);
+    if(!ex||!working.length||(!ordinary&&!straightStrength)||
         !['double','dynamic'].includes(ex.progressionContext?.method)||
-        ex.progressionContext.sets!==rows.length||ex.technique||ex.strengthScheme||ex.percentageProtocol||
+        ex.progressionContext.sets!==working.length||ex.technique||ex.strengthScheme||ex.percentageProtocol||
         ex.legacyPercentage||ex.livePolicy||ex.manualEffort||ex.temporaryLoad||ex.interruptionReturn||
         ex.amplifierHold||ex.amplifierReentry||state.issuance.shortSession||state.issuance.temporarySession||
         state.issuance.interruptionReturn||state.executionGroups?.some(g=>g.optionIds.includes(request.slotId)))
         return fail('SPECIALIZED_EQUIPMENT_SWITCH_REVIEW_REQUIRED');
-    const pending=rows.filter(r=>r.status==='pending'),resolved=rows.filter(r=>r.status!=='pending'),partial=resolved.length>0;
+    // Strength slots with warmups are eligible only before the first
+    // warmup or working set. Keep the original number of row identities;
+    // changed ramp length requires a separate insertion/omission review.
+    if((warmups.length||straightStrength)&&(request.allowWarmups!==true||rows.some(r=>r.status!=='pending')))
+        return fail('UNSTARTED_WARMUP_EQUIPMENT_REVIEW_REQUIRED');
+    if(rows.length!==warmups.length+working.length)return fail('SPECIALIZED_EQUIPMENT_SWITCH_REVIEW_REQUIRED');
+    const pending=working.filter(r=>r.status==='pending'),resolved=working.filter(r=>r.status!=='pending'),partial=resolved.length>0;
     if(partial&&(request.allowPartial!==true||!pending.length||resolved.some(r=>r.status!=='performed')||
-        rows.some((r,i)=>i<resolved.length?r.status!=='performed':r.status!=='pending')))
+        working.some((r,i)=>i<resolved.length?r.status!=='performed':r.status!=='pending')))
         return fail('UNSTARTED_ORDINARY_WORK_REQUIRED');
-    if(rows.some(r=>r.kind!=='working'||r.target.owner!=='prescription'||
+    if(rows.some(r=>r.target.owner!=='prescription'||
         r.issuedTarget.owner!=='prescription'||!same(r.target,r.issuedTarget)||
         r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.percentage||r.issuedTarget.failure))
         return fail('UNSTARTED_ORDINARY_WORK_REQUIRED');
     if(!pending.length)return fail('UNSTARTED_ORDINARY_WORK_REQUIRED');
     const from=pending[0].identity,to=request.identity;
-    if(pending.some(r=>!equalIdentity(r.identity,from))||rows.some(r=>r.identity.exerciseId!==from.exerciseId||r.identity.gymId!==from.gymId||r.identity.slotId!==from.slotId)||from.exerciseId!==to.exerciseId||
+    if([...pending,...warmups].some(r=>!equalIdentity(r.identity,from))||rows.some(r=>r.identity.exerciseId!==from.exerciseId||r.identity.gymId!==from.gymId||r.identity.slotId!==from.slotId)||from.exerciseId!==to.exerciseId||
         from.slotId!==to.slotId||equalIdentity(from,to))return fail('DISTINCT_SAME_MOVEMENT_EQUIPMENT_REQUIRED');
     // Changing a slot within a workout must not silently change gyms.
     if(from.gymId!==to.gymId)return fail('MID_WORKOUT_GYM_CHANGE_REQUIRES_REVIEW');
@@ -58,7 +70,7 @@ export function reviewUnstartedEquipmentSwitch(state,request){
         const h=request.historyReceipt,c=ex.progressionContext;
         if(!h||request.calibrationLoad!==undefined||!equalIdentity(h.identity,to)||h.unit!==stock.unit||
             !same(h.progressionContext,c)||h.verified!==true||h.completed!==true||
-            h.plannedWorkingSets!==rows.length||!Array.isArray(h.sets)||h.sets.length!==rows.length||
+            h.plannedWorkingSets!==working.length||!Array.isArray(h.sets)||h.sets.length!==working.length||
             h.sets.some(s=>!outsideEquipmentPosition(s)&&(s.status!=='performed'||nonComparable(s)||s.recordIneligible||s.rir===null))||
             h.shortened||h.timeLimitedSession||h.temporarySession||h.temporaryLoad||h.interruptionReturn||
             h.manualEffort||h.strengthScheme||h.percentageProtocol||h.legacyPercentage||h.clockInterruptedExposure)
@@ -69,7 +81,7 @@ export function reviewUnstartedEquipmentSwitch(state,request){
         const reviewed=reviewProgression({identity:to,prescription:{...c},progressionContext:c,
             loadingMode:'external_load',inventory:request.inventory,asOf:state.issuance.issuedAt,history:partition??[h]});
         if(reviewed.status!=='progression_review'||reviewed.referenceId!==h.receiptId||
-            reviewed.targets.length!==rows.length||reviewed.targets.some(t=>t.repBridge||t.load<=0||!stock.loads.includes(loadHundredths(t.load))))
+            reviewed.targets.length!==working.length||reviewed.targets.some(t=>t.repBridge||t.load<=0||!stock.loads.includes(loadHundredths(t.load))))
             return fail('EXISTING_EQUIPMENT_PROGRESSION_REVIEW_REQUIRED');
         targets=pending.map(r=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
             load:reviewed.targets[r.position-1].load,reps:reviewed.targets[r.position-1].reps,rir:reviewed.targets[r.position-1].rir}}));
@@ -79,9 +91,16 @@ export function reviewUnstartedEquipmentSwitch(state,request){
         targets=pending.map(r=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
             load:load/100,reps:ex.progressionContext.reps[0],rir:ex.progressionContext.rir}}));
     }
+    if(warmups.length){
+        const ramp=reviewWarmups({role:ex.role,workingTargets:targets.map(t=>t.target),inventory:request.inventory,enabled:true});
+        if(ramp.status!=='warmup_ready'||ramp.targets.length!==warmups.length)
+            return fail('EQUIPMENT_WARMUP_ROW_COUNT_REVIEW_REQUIRED');
+        targets=[...warmups.map((r,i)=>({rowId:r.id,target:ramp.targets[i]})),...targets];
+    }
     return {status:'equipment_switch_review',policyVersion:'unstarted-equipment-switch-v1',
         workoutId:state.workoutId,revision:state.revision,slotId:request.slotId,
         ...(partial?{partial:true,preservedRowIds:resolved.map(r=>r.id)}:{}),
+        ...(straightStrength||warmups.length?{warmupAware:true}:{}),
         from:structuredClone(from),identity:structuredClone(to),inventory:structuredClone(request.inventory),
         ...(evidence?evidence:{calibrationLoad:load/100}),targets,mayAutoApply:false};
 }
@@ -90,7 +109,7 @@ export function applyUnstartedEquipmentSwitch(state,event){
     if(event.approved!==true||q?.status!=='equipment_switch_review')
         return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const fresh=reviewUnstartedEquipmentSwitch(state,{expectedRevision:state.revision,slotId:q.slotId,
-        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt,historyPartition:q.historyPartition,allowPartial:q.partial===true});
+        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt,historyPartition:q.historyPartition,allowPartial:q.partial===true,allowWarmups:q.warmupAware===true});
     if(fresh.status!=='equipment_switch_review')return fresh;
     if(!same(fresh,q))return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const next=structuredClone(state);

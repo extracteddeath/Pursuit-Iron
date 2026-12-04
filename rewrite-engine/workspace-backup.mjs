@@ -1,6 +1,7 @@
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
+import {injuryJournalIndex} from './injury-journal.mjs';
 
 const VERSION='pursuit-iron-encrypted-workspace-v1',ITERATIONS=600000,MAX=32*1024*1024;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
@@ -20,12 +21,16 @@ async function key(password,salt){
 const summary=w=>({revision:w.revision,plans:w.plans.length,
     weeks:w.plans.reduce((n,p)=>n+planWeekHistory(p).length,0),
     finishedWorkouts:(w.finishedWorkouts??[]).length,receipts:(w.coachingReceipts??[]).length,
-    notes:(w.trainingNotes??[]).filter(n=>!n.deleted).length,activeWorkout:!!w.activeWorkout});
+    notes:(w.trainingNotes??[]).filter(n=>!n.deleted).length,
+    injuryReports:(w.injuryEvents??[]).filter(e=>e.action==='report').length,
+    activeInjuries:[...injuryJournalIndex(w.injuryEvents).latest.values()].filter(e=>e.action==='report').length,
+    activeWorkout:!!w.activeWorkout});
 function inspect(w){
     if(!validateWorkspace(w)||w.legacyPercentageShadow===true)return fail('INVALID_BACKUP_WORKSPACE');
     if(w.activeWorkout)return fail('ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
     for(const name of ['finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','trainingNotes','history'])
         if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
+    if(injuryJournalIndex(w.injuryEvents).status!=='injury_index_ready')return fail('INVALID_INJURY_HISTORY');
     const finished=w.finishedWorkouts??[],ids=new Set();
     for(const snapshot of finished){
         if(!snapshot||typeof snapshot.workoutId!=='string'||ids.has(snapshot.workoutId))

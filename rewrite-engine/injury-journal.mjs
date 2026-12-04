@@ -26,7 +26,8 @@ export function injuryJournalIndex(events=[]){
     if(!Array.isArray(events)||events.length>100000)return fail('INVALID_INJURY_HISTORY');
     const latest=new Map(),ids=new Set();
     for(const e of events){
-        if(!e||!key(e.id)||!key(e.injuryId)||ids.has(e.id)||
+        if(!e||Object.keys(e).some(k=>!['id','injuryId','previousEventId','at','action','report'].includes(k))||
+            !key(e.id)||!key(e.injuryId)||ids.has(e.id)||
             !int(e.at,1,Number.MAX_SAFE_INTEGER)||
             !['report','resolve','remove'].includes(e.action)||
             (e.action==='report'?!validReport(e.report):e.report!==null))
@@ -40,6 +41,8 @@ export function injuryJournalIndex(events=[]){
     }
     return {status:'injury_index_ready',latest};
 }
+// Removal is a journal tombstone, not physical erasure of prior reports.
+// A separate explicit privacy-erasure operation would need its own contract.
 export function readInjuryJournal(workspace){
     const index=injuryJournalIndex(workspace?.injuryEvents);
     if(index.status!=='injury_index_ready')return index;

@@ -34,3 +34,26 @@ test('encrypted backup preview and restore bind exact source and safety bytes wi
     assert.equal((await createEncryptedWorkspaceBackup({...before,activeWorkout:{}},password)).reason,'ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
     assert.equal((await createEncryptedWorkspaceBackup({...before,finishedWorkouts:[{workoutId:'corrupt'}]},password)).reason,'BACKUP_HISTORY_REVIEW_REQUIRED');
 });
+
+
+test('encrypted backup preserves injury journal lineage and rejects corrupt history',async()=>{
+    const password='local test passphrase 456',before={revision:0,plans:[]};
+    const report={region:'elbow',side:'left',level:'sore',impact:'reduce',note:'private athlete report'};
+    const first={id:'e1',injuryId:'injury',previousEventId:null,at:100,action:'report',report};
+    const resolved={id:'e2',injuryId:'injury',previousEventId:'e1',at:200,action:'resolve',report:null};
+    const current={revision:2,plans:[],injuryEvents:[first,resolved]};
+    const encrypted=await createEncryptedWorkspaceBackup(current,password);
+    assert.equal(encrypted.status,'encrypted_backup_ready');assert.equal(encrypted.summary.injuryReports,1);
+    assert.equal(encrypted.summary.activeInjuries,0);assert.ok(!encrypted.backup.includes(report.note));
+    assert.equal((await createEncryptedWorkspaceBackup({...current,injuryEvents:[resolved]},password)).reason,'INVALID_INJURY_HISTORY');
+    const review=await reviewWorkspaceRestore(before,encrypted.backup,password);
+    assert.equal(review.status,'workspace_restore_review');assert.equal(review.proposal.after.injuryReports,1);
+    let saved=before;
+    const store={async read(){return structuredClone(saved);},async compareAndSwapRestore(expected,next){
+        if(expected.revision!==saved.revision||expected.fingerprint!==await fingerprint(saved))return false;
+        saved=structuredClone(next);return true;}};
+    const safety=await createEncryptedWorkspaceBackup(before,password);
+    const r=await restoreWorkspaceBackup(store,{backup:encrypted.backup,password,review,
+        approval:{accepted:true,fingerprint:review.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
+    assert.equal(r.status,'workspace_restored');assert.deepEqual(saved.injuryEvents,current.injuryEvents);
+});

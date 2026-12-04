@@ -74,3 +74,40 @@ export function mustStopExtension(row){
     return a?.techniqueBreakdown===true||a?.pain===true||a?.interrupted===true||
         a?.nonComparable===true||a?.reps<row.issuedTarget.repRange[0];
 }
+
+// An actual-only correction must not retroactively authorize a different
+// protocol, load, or set sequence. Keep the original issued extension
+// rows and trigger outcome immutable. Recompute the hypothetical trigger
+// and stage eligibility against the corrected actuals; if the execution
+// could have differed, require a separate reconciliation authority.
+export function reviewTechniqueActualCorrection(state,row,actual){
+    const slot=row.identity.slotId;
+    const config=techniqueFor(state,slot);
+    if(!config)return {status:'technique_correction_unresolved',reason:'ISSUED_TECHNIQUE_REQUIRED'};
+    const hypothetical=structuredClone(state),changed=hypothetical.rows.find(r=>r.id===row.id);
+    changed.actual=structuredClone(actual);
+    const work=hypothetical.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot);
+    const base=work.at(-1);
+    if(!base||base.status!=='performed')return {status:'technique_correction_unresolved',reason:'FINAL_WORKING_SET_REQUIRED'};
+    const extensions=hypothetical.rows.filter(r=>r.kind==='extension'&&r.identity.slotId===slot);
+    const projected=extensionRows(hypothetical,base);
+    const identityOf=r=>[r.id,r.baseRowId,r.baseReceiptId,r.stage,r.techniqueType,r.restBeforeSeconds,r.issuedTarget];
+    if(projected.reason!==base.extensionResolution||
+        JSON.stringify(projected.rows.map(identityOf))!==JSON.stringify(extensions.map(identityOf)))
+        return {status:'technique_correction_unresolved',reason:'CORRECTION_CHANGES_ORIGINAL_EXTENSION_TRIGGER'};
+    if(extensions.some(r=>r.status==='performed'&&!extensionCanComplete(hypothetical,r,r.actual)))
+        return {status:'technique_correction_unresolved',reason:'CORRECTION_CHANGES_EXTENSION_SEQUENCE'};
+    // A technique stop is derived from the actual stage; do not silently
+    // change why a subsequent stage was skipped or create a missing tail.
+    for(const [i,r] of extensions.entries()){
+        if(r.status!=='performed')continue;
+        const tail=extensions.slice(i+1);
+        if(tail.length){
+            const stopped=mustStopExtension(r);
+            const derivedStop=tail.every(t=>t.status==='skipped'&&t.stopReason==='TECHNIQUE_STOP')&&
+                tail.every(t=>t.completedAt===r.completedAt);
+            if(stopped!==derivedStop)return {status:'technique_correction_unresolved',reason:'CORRECTION_CHANGES_EXTENSION_STOP'};
+        }
+    }
+    return {status:'technique_correction_ready'};
+}

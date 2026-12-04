@@ -167,3 +167,21 @@ test('open amplifier decisions remain stable through archive rollover and close 
     rolled.weeks.at(-1).amplifierRestoration.suspensionWeekId='w2';
     assert.deepEqual(openAmplifierSuspensions(rolled),[]);
 });
+
+test('a healthy final set cannot trigger extensions after earlier adverse base work',()=>{
+    for(const technique of ['myo_reps','drop_set','lengthened_partials']){
+        for(const flag of ['pain','interrupted','nonComparable','techniqueBreakdown']){
+            let s=start(technique);
+            s=complete(s,0,{...actual(90),[flag]:true});
+            s=complete(s,1,actual(90));s=complete(s,2,actual(90));
+            assert.equal(s.rows.length,3);
+            assert.equal(s.rows[2].extensionResolution,'BASE_EXPOSURE_NOT_ELIGIBLE');
+            assert.equal(restRemainingSeconds(s,s.lastEventAt),90);
+            s=apply(s,'finish');
+            const replay=restoreWorkout(JSON.parse(JSON.stringify(s)));
+            assert.equal(replay.status,'session_ready');
+            assert.equal(workoutReceipts(replay.state).extensionReceipts.length,0);
+            assert.equal(workoutReceipts(replay.state).receipts[0].sets[0][flag],true);
+        }
+    }
+});

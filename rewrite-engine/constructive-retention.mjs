@@ -1,4 +1,5 @@
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
+import {validReviewedRest} from './prescription-policy.mjs';
 
 const fail=(reason,detail=null)=>({status:'retention_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -10,7 +11,7 @@ export const authoredTechnique=e=>!!e.prescription?.advancedTechnique&&e.prescri
 export function retainedIds(week){
     const ids=new Set(week.protectedSlotIds??[]);
     for(const s of week.sessions){
-        for(const e of s.exercises)if(isOwned(e)||authoredTechnique(e)||e.prescription?.role?.endsWith('_strength'))ids.add(e.slotId);
+        for(const e of s.exercises)if(isOwned(e)||authoredTechnique(e)||e.prescription?.restAdjustment||e.prescription?.role?.endsWith('_strength'))ids.add(e.slotId);
         for(const g of s.executionGroups??[])for(const id of g.optionIds)ids.add(id);
     }
     return ids;
@@ -58,6 +59,11 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
             role:p.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
             activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:p.restSeconds,
             retained:true,protected:true,exclusiveGroup:prior?.exclusiveGroup??ex.movementFamily};
+        delete fixed.reviewedRestSeconds;
+        if(p.restAdjustment){
+            if(!validReviewedRest(p))return fail('RETAINED_REST_PROVENANCE_REQUIRED',e.slotId);
+            fixed.reviewedRestSeconds=p.restSeconds;
+        }
         if(recovered){
             fixed.techniqueType=p.advancedTechnique.type;fixed.techniquePhase=context.phase;
             fixed.techniqueExperience=context.experience;fixed.techniqueSource=context.source;

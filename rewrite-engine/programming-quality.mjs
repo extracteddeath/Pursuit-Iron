@@ -1,0 +1,63 @@
+// Shared post-projection metrics. No engine's stored summary or score is
+// authoritative. Report axes independently: more sets are not always
+// better, especially in recovery/peak. These are programming proxies,
+// not evidence of greater real-world muscle growth or strength gains.
+const sum=xs=>xs.reduce((a,b)=>a+b,0);
+const ratio=(a,b)=>b?Math.round(1000*a/b)/1000:null;
+const unique=xs=>[...new Set(xs)].sort();
+export function measureProgramming(weeks,{catalog,focus=[],intents,maximumMinutes,barbellCap,
+    excluded=[],equipment,eligible,allowBodyweight=false,anchorsByPhase={}}){
+    const defs=new Map(catalog.map(e=>[e.id,e]));
+    const muscles=unique(catalog.flatMap(e=>Object.keys(e.muscles)));
+    const weekly=weeks.map((w,i)=>{
+        const days=w.days.map((d,index)=>{
+            const rows=d.exercises,sets=sum(rows.map(e=>e.sets)),ids=rows.map(e=>e.id);
+            return {index,intent:d.intent,sets,minutes:d.minutes,visits:rows.length,
+                singleSetVisits:rows.filter(e=>e.sets===1).length,
+                singleSetAccessoryVisits:rows.filter(e=>e.sets===1&&!e.role?.endsWith('_strength')).length,
+                barbellVisits:rows.filter(e=>defs.get(e.id)?.flags?.barbell).length,
+                unknown:unique(ids.filter(id=>!defs.has(id))),duplicates:unique(ids.filter((id,i)=>ids.indexOf(id)!==i)),
+                excluded:unique(ids.filter(id=>excluded.includes(id))),
+                unavailable:unique(ids.filter(id=>defs.has(id)&&!eligible(defs.get(id),new Set(equipment),allowBodyweight,new Set(excluded)))),
+                invalidSets:rows.filter(e=>!Number.isInteger(e.sets)||e.sets<1).length,
+                families:unique(ids.map(id=>defs.get(id)?.movementFamily).filter(Boolean))};
+        });
+        const rows=w.days.flatMap(d=>d.exercises),workingSets=sum(days.map(d=>d.sets));
+        const direct=Object.fromEntries(muscles.map(m=>[m,sum(rows.map(e=>defs.get(e.id)?.muscles[m]?.credit===1?e.sets:0))]));
+        const fractional=Object.fromEntries(muscles.map(m=>[m,Math.round(sum(rows.map(e=>e.sets*(defs.get(e.id)?.muscles[m]?.credit??0)))*1000)/1000]));
+        const frequency=Object.fromEntries(muscles.map(m=>[m,w.days.filter(d=>d.exercises.some(e=>defs.get(e.id)?.muscles[m]?.credit===1)).length]));
+        const anchors=anchorsByPhase[w.phase]??[];
+        const missingAnchors=anchors.filter(a=>!w.days[a.day]?.exercises.some(e=>e.id===a.id&&e.role?.endsWith('_strength')&&e.sets>=a.minimumSets));
+        const keys=unique(w.days.flatMap((d,j)=>d.exercises.map(e=>JSON.stringify([j,e.id]))));
+        const previous=i?weeks[i-1]:null,old=previous?unique(previous.days.flatMap((d,j)=>d.exercises.map(e=>JSON.stringify([j,e.id])))):[];
+        return {week:i+1,phase:w.phase,workingSets,direct,fractional,frequency,days,missingAnchors,
+            scheduleMatches:JSON.stringify(days.map(d=>d.intent))===JSON.stringify(intents),
+            largestDayShare:ratio(Math.max(...days.map(d=>d.sets)),workingSets),
+            daySetSpread:Math.max(...days.map(d=>d.sets))-Math.min(...days.map(d=>d.sets)),
+            retainedVisits:previous?keys.filter(k=>old.includes(k)).length:null,
+            predecessorVisits:previous?old.length:null};
+    });
+    const transitions=weekly.slice(1).flatMap((w,i)=>{
+        const p=weekly[i];if(w.phase===p.phase)return [];
+        return [{from:p.phase,to:w.phase,fromWeek:p.week,toWeek:w.week,
+            workingSetRatio:ratio(w.workingSets,p.workingSets),
+            focusDirectRatios:Object.fromEntries(focus.map(m=>[m,ratio(w.direct[m],p.direct[m])])),
+            retainedVisitRatio:ratio(w.retainedVisits,w.predecessorVisits)}];
+    });
+    const days=weekly.flatMap(w=>w.days);
+    return {weeks:weekly,transitions,summary:{
+        weekCount:weekly.length,workingSets:sum(weekly.map(w=>w.workingSets)),
+        singleSetVisits:sum(days.map(d=>d.singleSetVisits)),
+        singleSetAccessoryVisits:sum(days.map(d=>d.singleSetAccessoryVisits)),
+        invalidSetRows:sum(days.map(d=>d.invalidSets)),
+        unknownVisits:sum(days.map(d=>d.unknown.length)),duplicateVisits:sum(days.map(d=>d.duplicates.length)),
+        excludedVisits:sum(days.map(d=>d.excluded.length)),unavailableVisits:sum(days.map(d=>d.unavailable.length)),
+        barbellCapViolations:days.filter(d=>d.barbellVisits>barbellCap).length,
+        timeCapViolations:days.filter(d=>!Number.isFinite(d.minutes)||d.minutes>maximumMinutes+1e-6).length,
+        emptySessions:days.filter(d=>d.sets===0).length,
+        scheduleMismatchWeeks:weekly.filter(w=>!w.scheduleMatches).length,
+        missingAnchorClaims:sum(weekly.map(w=>w.missingAnchors.length)),
+        focusDirectTotals:Object.fromEntries(focus.map(m=>[m,sum(weekly.map(w=>w.direct[m]??0))])),
+        focusFractionalTotals:Object.fromEntries(focus.map(m=>[m,sum(weekly.map(w=>w.fractional[m]??0))]))
+    }};
+}

@@ -1,3 +1,4 @@
+import {reviewLiveAdjustment} from './live-adjustment.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
@@ -433,4 +434,35 @@ test('completed scheduled workouts emit new performance records once and expose 
     assert.deepEqual(reviewScheduledPerformance(JSON.parse(JSON.stringify(w))),historical);
     const damaged=structuredClone(w);damaged.finishedWorkouts[0].events[0].id='';
     assert.equal(reviewScheduledPerformance(damaged).status,'performance_unresolved');
+});
+
+test('opted-in scheduled workouts expose exact live adjustment advice and preserve issued targets',()=>{
+    const w=setup();w.plans[0].preferences.liveAdjustmentEnabled=true;
+    const started=startScheduledWorkout(w,startReq(w));
+    assert.equal(started.status,'training_ready',JSON.stringify(started));
+    let a=started.workspace;
+    const slot=a.activeWorkout.rows[0].identity.slotId;
+    assert.equal(a.activeWorkout.issuance.exercises[0].livePolicy.enabled,true);
+    const first=a.activeWorkout.rows[0],load=first.target.load;
+    const logged=applyScheduledWorkoutEvent(a,event(a,'complete',{rowId:first.id,
+        actual:{load,reps:6,rir:0,unit:'lb'}}));
+    assert.equal(logged.status,'training_ready');a=logged.workspace;
+    const pending=a.activeWorkout.rows[1];
+    // First calibration may prescribe the lower edge. Use actual lower
+    // capacity observations in two sets to exercise the load advice.
+    const second=applyScheduledWorkoutEvent(a,event(a,'complete',{rowId:pending.id,
+        actual:{load:pending.target.load,reps:6,rir:0,unit:'lb'}}));
+    assert.equal(second.status,'training_ready');a=second.workspace;
+    const advice=reviewLiveAdjustment(a.activeWorkout,slot);
+    assert.equal(advice.reason,'suggest_load_reduction');
+    const third=a.activeWorkout.rows[2];
+    const accepted=applyScheduledWorkoutEvent(a,event(a,'accept_live_advice',{rowId:third.id,adviceId:advice.advice.id}));
+    assert.equal(accepted.status,'training_ready');
+    assert.equal(accepted.workspace.activeWorkout.rows[2].target.load,load-2.5);
+    assert.equal(accepted.workspace.activeWorkout.rows[2].issuedTarget.load,load);
+    const disabled=setup();
+    assert.equal(startScheduledWorkout(disabled,startReq(disabled)).workspace.activeWorkout.issuance.exercises[0].livePolicy,undefined);
+    const owned=setup();owned.plans[0].preferences.liveAdjustmentEnabled=true;
+    owned.plans[0].weeks[0].protectedSlotIds=['upper:curl'];
+    assert.equal(startScheduledWorkout(owned,startReq(owned)).workspace.activeWorkout.issuance.exercises[0].livePolicy,undefined);
 });

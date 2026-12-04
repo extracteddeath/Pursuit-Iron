@@ -373,6 +373,13 @@ async function reviewPlanOperationOnce(workspace,request){
                 (['minimalist','balanced','high_volume'].includes(preferences.volumeApproach)&&preferences.volumeApproach!==proposed.volumeApproach)||
                 contexts.some(c=>!same(c,proposed)))
                 return fail('AUTOMATIC_EFFORT_PREFERENCE_MISMATCH');
+            // A normalized priority map, when explicitly persisted, is
+            // athlete-owned just like reviewed dose bounds. Older plans
+            // may retain only a focus list; do not invent a mapping for
+            // those legacy preferences here.
+            if(preferences.musclePriorities!==undefined&&
+                !same(preferences.musclePriorities,constructionInput.athlete?.musclePriorities))
+                return fail('AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH');
             if(!same(reviewed,constructionInput.athlete?.reviewedDoseBounds??[]))
                 return fail('REVIEWED_DOSE_PREFERENCE_MISMATCH');
             if(!same(strengthContinuity,constructionInput.reviewedStrengthContinuity??null))

@@ -453,3 +453,49 @@ test('automatic effort provenance survives optimize refresh restart duplicate an
     console.log('EFFORT_OPERATION_PARITY',JSON.stringify({operations:4,generatedWeeks:p.weeks.length,
         preservedSets:p.weeks.map(x=>x.audit.workingSets),context,conflictingRequestsRejected:true}));
 });
+
+test('reviewed high-volume direct chest bounds and exact muscle priorities survive all automatic plan operations',async()=>{
+    const raw=input();
+    raw.athlete.reviewedDoseBounds=[{id:'direct.chest',min:11000,preferred:14000,max:22656}];
+    raw.phases.push({...structuredClone(raw.phases[0]),id:'strength-reviewed',phase:'strength_accumulation',weeks:3},
+        {...structuredClone(raw.phases[0]),id:'peak-reviewed',phase:'peak',weeks:3,
+            anchors:raw.phases[0].anchors.map(a=>({...a,sets:2}))});
+    const prefs={...preferences,...structuredClone(raw.athlete)};
+    const construction={kind:'automatic',preferences:prefs,input:raw};
+    const initial={revision:0,plans:[],history:[{id:'preserved'}]};
+    const request={operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'reviewed-chest',preferences:prefs,construction};
+    const created=await reviewPlanOperation(initial,request);
+    assert.equal(created.status,'operation_review',JSON.stringify(created.detail));
+    const accepted=await accept(initial,created);
+    assert.equal(accepted.status,'operation_applied_for_persistence');
+    const w=JSON.parse(JSON.stringify(accepted.workspace)),p=w.plans[0],before=structuredClone(w);
+    const dose=plan=>plan.weeks.map(w=>w.audit.ledgers.find(t=>t.id==='direct.chest'));
+    assert.equal(p.weeks.length,10);
+    assert.ok(dose(p)[3].actual>=13000);
+    assert.ok(dose(p)[4].actual>=Math.ceil(dose(p)[3].actual*.7));
+    assert.ok(dose(p).every(t=>t.actual>=t.min&&t.actual<=t.max));
+    const base={...request,expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,
+        expectedPlanRevision:p.revision,scopeWeekIds:p.weeks.map(x=>x.id),targetPolicyVersion:'rewrite-v2'};
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const q={...base,operation,newPlanId:operation+'-chest'};
+        const reviewed=await reviewPlanOperation(w,q);
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+        assert.deepEqual(reviewed.proposal.plan.preferences,p.preferences);
+        assert.deepEqual(reviewed.proposal.plan.weeks.map(x=>x.sessions),p.weeks.map(x=>x.sessions));
+        assert.deepEqual(dose(reviewed.proposal.plan),dose(p));
+        const result=await accept(w,reviewed);
+        assert.equal(result.status,'operation_applied_for_persistence');
+        assert.deepEqual(result.workspace.history,w.history);
+        const missing=structuredClone(q);delete missing.construction.input.athlete.reviewedDoseBounds;
+        assert.equal((await reviewPlanOperation(w,missing)).reason,'REVIEWED_DOSE_PREFERENCE_MISMATCH',operation);
+        const altered=structuredClone(q);altered.construction.input.athlete.musclePriorities.chest='maintenance';
+        assert.equal((await reviewPlanOperation(w,altered)).reason,'AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH',operation);
+    }
+    const bad=structuredClone(request);bad.construction.input.athlete.musclePriorities.chest='maintenance';
+    assert.equal((await reviewPlanOperation(initial,bad)).reason,'AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH');
+    assert.deepEqual(w,before);
+    console.log('REVIEWED_CHEST_OPERATION_PARITY',JSON.stringify({weeks:p.weeks.length,
+        operations:4,chest:dose(p).map(t=>t.actual/1000),savedBounds:p.preferences.reviewedDoseBounds,
+        priorityMutationRejected:true,unapprovedDefaultChange:false}));
+});

@@ -10,7 +10,7 @@ const number=x=>(typeof x==='number'||typeof x==='string'&&/^\d+(?:\.\d+)?$/.tes
 const empty=x=>x===null||x===undefined||x==='';
 const owns=o=>typeof o?.writable==='function'&&typeof o?.require==='function'&&o.writable();
 function sourceOf(data){
-    return Object.fromEntries(['unit','bodyweight','sex','birth','birthEst','age','bwLog','savedAt'].filter(k=>Object.hasOwn(data,k)).map(k=>[k,clone(data[k])]));
+    return Object.fromEntries(['unit','bodyweight','sex','birth','birthEst','age','bwLog','measurements','savedAt'].filter(k=>Object.hasOwn(data,k)).map(k=>[k,clone(data[k])]));
 }
 function compile(source,request){
     if(!source||!key(request?.operationId)||!time(request.at)||
@@ -53,13 +53,48 @@ function compile(source,request){
             value:{measurementId:id,observedAt:row.date,mass:{value,unit:recorded}}});
     }
     if(used.size!==request.missingWeightUnits.length)return fail('UNMATCHED_LEGACY_WEIGH_IN_UNIT_REVIEW');
+    // The incumbent persisted measurements as {site:[{date,v,unit}]};
+    // its documented historical lb/kg length stamps mean in/cm respectively.
+    // An absent unit cannot be inferred from today's display preference.
+    const measurementSource=source.measurements===undefined?{}:source.measurements;
+    const decisions=request.missingMeasurementUnits===undefined?[]:request.missingMeasurementUnits;
+    const validSite=x=>typeof x==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(x);
+    const lengthUnit=x=>['in','cm'].includes(x);
+    const rowKey=(site,at)=>site+':'+at;
+    if(!measurementSource||typeof measurementSource!=='object'||Array.isArray(measurementSource)||
+        Object.keys(measurementSource).length>256||!Array.isArray(decisions)||decisions.length>10000||
+        decisions.some(d=>!validSite(d?.site)||!time(d?.observedAt)||!lengthUnit(d?.unit))||
+        new Set(decisions.map(d=>rowKey(d.site,d.observedAt))).size!==decisions.length)
+        return fail('LEGACY_MEASUREMENT_FIELDS_REQUIRE_REVIEW');
+    const choices=new Map(decisions.map(d=>[rowKey(d.site,d.observedAt),d.unit])),usedChoices=new Set();
+    let totalMeasurements=0;
+    for(const [site,records] of Object.entries(measurementSource).sort(([a],[b])=>a<b?-1:a>b?1:0)){
+        if(!validSite(site)||!Array.isArray(records)||(totalMeasurements+=records.length)>10000)
+            return fail('LEGACY_MEASUREMENT_FIELDS_REQUIRE_REVIEW',site);
+        const dates=new Set();
+        for(const row of [...records].sort((a,b)=>(a?.date??0)-(b?.date??0))){
+            const value=number(row?.v),k=rowKey(site,row?.date);
+            if(!time(row?.date)||row.date>request.at||dates.has(row.date)||value===null||value<=0)
+                return fail('LEGACY_MEASUREMENT_REQUIRES_REVIEW',k);
+            dates.add(row.date);
+            const recorded=lengthUnit(row.unit)?row.unit:row.unit==='lb'?'in':row.unit==='kg'?'cm':null;
+            const selected=choices.get(k);
+            if(recorded&&selected||!recorded&&(!empty(row.unit)||!selected))
+                return fail('LEGACY_MEASUREMENT_UNIT_REQUIRES_REVIEW',k);
+            if(selected)usedChoices.add(k);
+            const id='legacy-profile:measurement:'+k;
+            events.push({id,at:request.at,type:'body_measurement',previousEventId:null,
+                value:{measurementId:id,observedAt:row.date,site,measurement:{value,unit:recorded??selected}}});
+        }
+    }
+    if(usedChoices.size!==choices.size)return fail('UNMATCHED_LEGACY_MEASUREMENT_UNIT_REVIEW');
     if(reference!==null||birthDate!==null||bodyWeightOverride!==null)
         events.push({id:'legacy-profile:settings',at:request.at,type:'profile',previousEventId:null,
             value:{reference,birthDate,birthEstimated,bodyWeightOverride}});
     if(!events.length)return fail('NO_LEGACY_PROFILE_DATA');
     const index=trainingProfileIndex(events);
     if(index.status!=='training_profile_index_ready')return fail('LEGACY_PROFILE_CONVERSION_REFUSED',index.reason);
-    return {status:'legacy_profile_compiled',events,weights:index.weights.length};
+    return {status:'legacy_profile_compiled',events,weights:index.weights.length,measurements:index.bodyMeasurements.length};
 }
 async function sourceReview(storage,ownership,capture){
     if(!owns(ownership))return fail('LEGACY_SOURCE_OWNERSHIP_REQUIRED');
@@ -98,7 +133,7 @@ export async function reviewLegacyProfileImport(workspace,storage,ownership,capt
         const proposal={policyVersion:'legacy-profile-import-v1',workspaceRevision:workspace.revision,
             workspaceFingerprint:await fingerprint(workspace),sourceFingerprint:source.sourceFingerprint,
             captureFingerprint:capture.approvalFingerprint,source:source.source,request:clone(request),events:compiled.events,
-            weights:compiled.weights,mayAutoApply:false};
+            weights:compiled.weights,measurements:compiled.measurements,mayAutoApply:false};
         return {status:'legacy_profile_import_review',proposal,approvalFingerprint:await fingerprint(proposal)};
     }catch{return fail('LEGACY_PROFILE_IMPORT_REVIEW_FAILED');}
 }

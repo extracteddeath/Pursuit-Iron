@@ -69,6 +69,19 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
             reason:effortContext.experience==='novice'?'NOVICE_ACCUMULATION':'HIGH_VOLUME_ACCUMULATION'}}:{})};
 }
 
+// A reviewed longer rest interval is an explicit hypertrophy prescription,
+// not an automatic fatigue inference. It must be included in construction
+// timing, and is not permitted for advanced/paired protocols.
+export function reviewedAccessoryRest(prescription,seconds){
+    if(!prescription||!['hypertrophy_compound','hypertrophy_isolation'].includes(prescription.role)||
+        !Number.isSafeInteger(seconds)||seconds<prescription.restSeconds||
+        seconds>(prescription.role==='hypertrophy_compound'?300:180))return null;
+    if(seconds===prescription.restSeconds)return structuredClone(prescription);
+    return {...structuredClone(prescription),restSeconds:seconds,
+        restAdjustment:{policyVersion:'reviewed-accessory-rest-v1',referenceSeconds:prescription.restSeconds,
+            source:'explicit_review'}};
+}
+
 /** Resolve final chosen rows by stable IDs and independently verify the
  * exact timing and prescription inputs. Does not authorize issuance.
  * A legacy numeric fixture without prescription metadata remains a
@@ -84,7 +97,13 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
     for(const {row,visit} of selected){
         if(!visit||!byDay.has(visit.dayId)||!roles.has(visit.role))
             return {status:'unresolved',reason:'MISSING_ROLE_OR_ID'};
-        const prescription=visitPrescription(definitions.get(visit.exerciseId),visit.role,phase,week,weeks,visit.effortContext);
+        let prescription=visitPrescription(definitions.get(visit.exerciseId),visit.role,phase,week,weeks,visit.effortContext);
+        if(visit.reviewedRestSeconds!==undefined){
+            if(visit.techniqueType!==undefined||visit.strengthStyle!==undefined||visit.percentage!==undefined||
+                visit.progressionSelection?.source==='manual'||(policy.pairs??[]).some(p=>p.optionIds?.includes(visit.id)))
+                return {status:'unresolved',reason:'REVIEWED_REST_PROTOCOL_CONFLICT',optionId:row.optionId};
+            prescription=reviewedAccessoryRest(prescription,visit.reviewedRestSeconds);
+        }
         if(!prescription||prescription.restSeconds!==visit.restSeconds)
             return {status:'unresolved',reason:'PRESCRIPTION_OR_TIME_MISMATCH',optionId:row.optionId};
         if(visit.progressionSelection!==undefined){

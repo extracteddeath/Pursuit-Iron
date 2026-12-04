@@ -1,3 +1,4 @@
+import {clockInterruptedExposure} from './workout-clock.mjs';
 import {planWeekHistory,validatePlanHistory,ACTIVE_WEEK_LIMIT} from './continuous-history.mjs';
 import {extendCalendar,validateCalendar} from './training-calendar.mjs';
 import {compilePercentagePrescription,reviewProtocolLoads,validPercentagePrescription} from './percentage-prescription.mjs';
@@ -68,6 +69,7 @@ export function review531WaveAppend(workspace,plan,request={}){
                 const issued=snapshot.issuance.exercises.find(x=>x.identity.slotId===e.slotId&&x.identity.exerciseId===e.exerciseId);
                 if(!issued||issued.targets.filter(t=>t.kind==='working').length!==e.sets)
                     return fail('WAVE_WORKOUT_ROSTER_CHANGED',e.slotId);
+                if(clockInterruptedExposure(replayed.state,e.slotId))return fail('CLOCK_INTERRUPTED_WAVE_REASSESSMENT_REQUIRED',e.slotId);
                 if(e.prescription.percentageProtocol){
                     const binding={identity:issued.identity,inventory:issued.percentageInventory};
                     if(bindings.has(e.slotId)&&!eq(bindings.get(e.slotId),binding))

@@ -313,6 +313,15 @@ async function reviewPlanOperationOnce(workspace,request){
                 const baseline=planWeekHistory(source).findLast(w=>w.status==='completed'&&w.phase!=='recovery');
                 if(!baseline)return fail('PRODUCTIVE_PREDECESSOR_REQUIRED');
                 constructionInput.predecessorWeek=baseline;
+            }else if(phaseSelection?.fromPhase==='peak'&&phaseSelection.nextPhase!=='peak'){
+                // The completed taper is evidence of readiness, not a
+                // new dose or roster baseline. Restore the reviewed
+                // pre-peak productive prescription through the same
+                // constructive continuity authority used for all cycles.
+                const baseline=planWeekHistory(source).find(w=>w.id===phaseSelection.productiveAnchorWeekId);
+                if(!baseline||baseline.status!=='completed'||['peak','recovery'].includes(baseline.phase))
+                    return fail('PRE_PEAK_PRODUCTIVE_BASELINE_REQUIRED');
+                constructionInput.predecessorWeek=baseline;
             }else constructionInput.predecessorWeek=exit;
             // An observed same-phase adaptation must reserve the complete
             // protected predecessor rows before construction. Never trust a
@@ -341,7 +350,9 @@ async function reviewPlanOperationOnce(workspace,request){
                 transition.observedAdaptationCertified=true;
             }
             if(phaseSelection){
-                const checked=auditCoachPhase(appended,phaseSelection,source.weeks.at(-1));
+                const checked=auditCoachPhase(appended,phaseSelection,constructionInput.predecessorWeek);
+                if(checked.status==='phase_audit_pass')
+                    phaseSelection={...phaseSelection,productiveDoseBaselineWeekId:constructionInput.predecessorWeek.id};
                 if(checked.status!=='phase_audit_pass')return fail('COACH_PHASE_AUDIT_UNRESOLVED',checked);
                 transition.phaseSelection=phaseSelection;
                 transition.observedAdaptationCertified=true;

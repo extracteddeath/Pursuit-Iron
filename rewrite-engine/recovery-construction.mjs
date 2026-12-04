@@ -57,7 +57,7 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
         requiredSets:e.sets,minimumVisitSets:Math.min(2,e.sets),maximumSets:e.sets
     })));
     if(exit.sessions.some(s=>s.executionGroups?.length||s.exercises.some(e=>e.prescription.percentageProtocol||
-        e.prescription.strengthScheme||e.prescription.straightCurve||e.prescription.advancedTechnique||
+        e.prescription.strengthScheme||e.prescription.straightCurve||
         e.prescription.loadingMode==='bodyweight'||e.prescription.progressionSelection?.source==='manual')))
         return fail('RECOVERY_ADVANCED_ROSTER_REVIEW_REQUIRED');
     const template={policyVersion:'explicit-phase-curves-v1',catalog:structuredClone(constraints.catalog),
@@ -73,5 +73,6 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
     if(compiled.status!=='adaptation_compiled')return fail('RECOVERY_CONSTRUCTION_REFUSED',compiled);
     return {status:'recovery_construction_ready',construction:{kind:'explicit',preferences:structuredClone(plan.preferences),input:template},
         evidence:{policyVersion:restoring?'restoration-construction-v1':'recovery-construction-v1',priorWeekIds:weeks.map(w=>w.id),
-            originalSets:compiled.evidence.originalSets,proposedSets:compiled.evidence.proposedSets,...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:history.at(-1).id}: {})},mayAutoApply:false};
+            originalSets:compiled.evidence.originalSets,proposedSets:compiled.evidence.proposedSets,
+            techniqueChanges:structuredClone(compiled.evidence.techniqueChanges),...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:history.at(-1).id}: {})},mayAutoApply:false};
 }

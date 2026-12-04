@@ -29,7 +29,7 @@ export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks
     const selected=[];
     for(let i=history.indexOf(exit);i>=0&&selected.length<maximumWeeks;i--){
         const w=history[i];
-        if(w.status!=='completed'||w.phase!==exit.phase||w.blockId!==exit.blockId)break;
+        if(w.status!=='completed'||w.phase!==exit.phase)break;
         selected.unshift(w);
     }
     const snapshots=new Map(workspace.finishedWorkouts.map(w=>[w.workoutId,w]));
@@ -43,7 +43,7 @@ export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks
         ...muscles.map(m=>'fractional.'+m)];
     const weeks=[],all=[],seen=new Set();let priorEnd=0;
     for(const w of selected){
-        const receipts=[],rows=[],workoutIds=[];
+        const receipts=[],rows=[],workoutIds=[];let firstCompletion=null;
         for(const session of w.sessions){
             const entry=plan.calendar?.entries?.find(e=>e.weekId===w.id&&e.dayId===session.dayId);
             const snap=snapshots.get(entry?.workoutId),replay=restoreWorkout(snap);
@@ -53,6 +53,7 @@ export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks
                 replay.state.issuance.dayId!==session.dayId||seen.has(snap.workoutId))
                 return fail('COMPLETE_CHRONOLOGICAL_REPLAY_REQUIRED',w.id);
             seen.add(snap.workoutId);priorEnd=snap.finishedAt;workoutIds.push(snap.workoutId);
+            if(firstCompletion===null)firstCompletion=snap.finishedAt;
             const actual=workoutReceipts(replay.state).receipts;
             if(actual.length!==session.exercises.length||session.exercises.some(e=>!actual.some(r=>
                 r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.plannedWorkingSets===e.sets)))
@@ -68,7 +69,8 @@ export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks
         const dose=executablePredecessor({sessions:rows},catalog,targets);
         if(dose.status!=='predecessor_ready')return fail('ACTUAL_DOSE_RECOMPUTATION_REQUIRED',w.id);
         const full=receipts.every(eligible);
-        weeks.push({weekId:w.id,workoutIds,workingSets:dose.predecessor.workingSets,
+        weeks.push({weekId:w.id,blockId:w.blockId,workoutIds,firstCompletion,lastCompletion:priorEnd,
+            workingSets:dose.predecessor.workingSets,
             directAndFractional:Object.fromEntries(dose.predecessor.ledger.map(x=>[x.id,x.actual])),
             comparable:full});
         all.push(receipts);
@@ -94,6 +96,7 @@ export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks
         creditBySlot.set(JSON.stringify([slot.dayId,slot.slotId]),new Set(dose.predecessor.ledger.filter(x=>x.actual===1000).map(x=>x.id)));
     }
     const observations=directTargets.map(target=>{
+        const observed=weeks.map(w=>w.directAndFractional[target]??0);
         const doses=weeks.slice(start).map(w=>w.directAndFractional[target]??0);
         const related=slots.filter(s=>creditBySlot.get(JSON.stringify([s.dayId,s.slotId])).has(target));
         const progressing=related.filter(s=>['progressing','recent_progress'].includes(s.status)).length;
@@ -102,14 +105,16 @@ export function reviewObservedVolume({workspace,planId,catalog,asOf,maximumWeeks
         const status=comparable.length<4||!related.length?'collecting_evidence':
             regressions?'review_performance_change':progressing?'observed_progress':
             plateau===related.length?'review_stalled_performance':'insufficient_comparable_history';
-        return {target,observedDirectMilliSets:doses,minimumObservedMilliSets:doses.length?Math.min(...doses):null,
-            maximumObservedMilliSets:doses.length?Math.max(...doses):null,relatedSlots:related.map(s=>s.slotId),
+        return {target,observedDirectMilliSets:observed,comparableDirectMilliSets:doses,
+            minimumObservedMilliSets:observed.length?Math.min(...observed):null,
+            maximumObservedMilliSets:observed.length?Math.max(...observed):null,relatedSlots:related.map(s=>s.slotId),
             status,progressing,plateau,regressions,
             recommendation:status==='observed_progress'?'MAINTAIN_PRODUCTIVE_DOSE':
                 status==='review_stalled_performance'?'REVIEW_DOSE_RECOVERY_AND_EXERCISE_OPTIONS':
                 status==='review_performance_change'?'REVIEW_MIXED_OR_DECLINING_PERFORMANCE':'COLLECT_COMPARABLE_EVIDENCE'};
     }).filter(x=>x.observedDirectMilliSets.some(d=>d>0));
     return {status:'volume_observation_ready',policyVersion:'observed-dose-v1',planId,planRevision:plan.revision,
-        weeks,comparableWeeks:comparable.length,slots,observations,individualRecoveryLimitMeasured:false,
+        weeks,comparableWeeks:comparable.length,slots,observations,dosePeriod:'completed_training_week_not_calendar_week',
+        individualRecoveryLimitMeasured:false,
         automaticDoseChange:false,mayAutoApply:false};
 }

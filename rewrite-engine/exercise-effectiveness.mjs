@@ -282,8 +282,13 @@ export function reviewRecoveryAmplifierSuspensions({workspace,plan,asOf}={}){
         !d.executionGroups?.some(g=>g.optionIds.includes(e.slotId))).map(e=>({d,e})));
     if(!candidates.length)return {status:'recovery_amplifier_review',suspensions:[]};
     const evidence=reviewExerciseEffectiveness({workspace,planId:plan.id,asOf,productiveBeforeRecovery:true});
-    if(evidence.status!=='effectiveness_review')
+    if(evidence.status!=='effectiveness_review'){
+        // A calendar-backed completed history claims exact workout
+        // provenance. Missing or damaged replay cannot authorize renewed
+        // automatic intensity. Legacy receipt-only imports remain separate.
+        if(plan.calendar)return fail('RECOVERY_AMPLIFIER_REPLAY_REQUIRED');
         return {status:'recovery_amplifier_review',suspensions:[],evidenceUnavailable:evidence.reason};
+    }
     const suspensions=[];
     for(const {d,e} of candidates){
         const observed=evidence.exercises.find(x=>x.dayId===d.dayId&&x.identity.slotId===e.slotId&&x.identity.exerciseId===e.exerciseId);

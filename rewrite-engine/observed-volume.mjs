@@ -13,9 +13,10 @@ const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const phases=new Set(['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','foundation','maintenance']);
 const identity=r=>JSON.stringify([r.dayId,r.identity.slotId,r.identity.exerciseId,r.identity.gymId,
     r.identity.equipmentInstanceId,r.identity.attachmentId,r.unit,r.progressionContext?.method,
-    r.progressionContext?.phase,r.progressionContext?.reps,r.progressionContext?.rir,r.progressionContext?.repFlex??null]);
+    r.progressionContext?.phase,r.progressionContext?.reps,r.progressionContext?.rir,r.progressionContext?.repFlex??null,
+    r.observedTechnique??null]);
 const eligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&
-    !r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
+    !r.observedTechniqueAdverse&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
     r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&s.rir!==null);
 
 function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},internal=false){
@@ -43,7 +44,7 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},interna
         ...muscles.map(m=>'fractional.'+m)];
     const weeks=[],all=[],seen=new Set();let priorEnd=0;
     for(const w of selected){
-        const receipts=[],rows=[],workoutIds=[];let firstCompletion=null;
+        const receipts=[],rows=[],workoutIds=[],techniques=new Map();let firstCompletion=null;
         for(const session of w.sessions){
             const entry=plan.calendar?.entries?.find(e=>e.weekId===w.id&&e.dayId===session.dayId);
             const snap=snapshots.get(entry?.workoutId),replay=restoreWorkout(snap);
@@ -55,6 +56,16 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},interna
             seen.add(snap.workoutId);priorEnd=snap.finishedAt;workoutIds.push(snap.workoutId);
             if(firstCompletion===null)firstCompletion=snap.finishedAt;
             const actual=workoutReceipts(replay.state).receipts;
+            for(const r of actual){
+                const protocol=replay.state.issuance.exercises.find(e=>e.identity.slotId===r.identity.slotId)?.technique?.protocol;
+                const extensions=replay.state.rows.filter(x=>x.kind==='extension'&&x.identity.slotId===r.identity.slotId);
+                if(protocol||extensions.length){
+                    techniques.set(r.receiptId,{observedTechnique:{protocol:protocol??null,
+                        stages:extensions.map(x=>[x.stage,x.status])},
+                        observedTechniqueAdverse:extensions.some(x=>x.actual?.pain||x.actual?.interrupted||
+                            x.actual?.nonComparable||x.actual?.techniqueBreakdown)});
+                }
+            }
             if(actual.length!==session.exercises.length||session.exercises.some(e=>!actual.some(r=>
                 r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.plannedWorkingSets===e.sets)))
                 return fail('ACTUAL_ROSTER_MISMATCH',w.id);
@@ -68,12 +79,13 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},interna
             return fail('LOCAL_RECEIPT_RECONCILIATION_REQUIRED',w.id);
         const dose=executablePredecessor({sessions:rows},catalog,targets);
         if(dose.status!=='predecessor_ready')return fail('ACTUAL_DOSE_RECOMPUTATION_REQUIRED',w.id);
-        const full=receipts.every(eligible);
+        const compared=receipts.map(r=>({...r,...techniques.get(r.receiptId)}));
+        const full=compared.every(eligible);
         weeks.push({weekId:w.id,blockId:w.blockId,workoutIds,firstCompletion,lastCompletion:priorEnd,
             workingSets:dose.predecessor.workingSets,
             directAndFractional:Object.fromEntries(dose.predecessor.ledger.map(x=>[x.id,x.actual])),
             comparable:full});
-        all.push(receipts);
+        all.push(compared);
     }
     const last=all.at(-1),baseline=last?.map(identity).sort()??[];
     let start=all.length;
@@ -129,7 +141,7 @@ export function reviewObservedVolume(input){return observeVolume(input);}
 export function reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf}={}){
     const p=workspace?.plans?.find(x=>x.id===planId);
     const unresolved=(reason,detail=null)=>({status:'volume_experiment_outcome_unresolved',reason,detail,mayAutoApply:false});
-    if(!p)return unresolved('PLAN_REQUIRED');
+    if(!p||!int(asOf,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(catalog))return unresolved('PLAN_AND_EVIDENCE_CONTEXT_REQUIRED');
     const history=planWeekHistory(p),first=history.findLast(w=>w.volumeExperiment);
     if(!first)return {status:'no_volume_experiment',mayAutoApply:false};
     const m=first.volumeExperiment,i=history.indexOf(first),baseline=history.slice(i-4,i),followup=history.slice(i,i+4);

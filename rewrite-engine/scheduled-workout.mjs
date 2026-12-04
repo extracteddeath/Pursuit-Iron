@@ -556,6 +556,11 @@ function correctFinishedWorkout(workspace,request,snapshot){
     if(before.status!=='receipts_ready'||stored.length!==before.receipts.length||
         before.receipts.some(r=>!stored.some(s=>JSON.stringify(s)===JSON.stringify(r))))
         return fail('HISTORY_RECEIPT_RECONCILIATION_REQUIRED');
+    const storedExtensions=(workspace.extensionReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId);
+    const storedWarmups=(workspace.warmupReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId);
+    const equalRows=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    if(!equalRows(storedExtensions,before.extensionReceipts)||!equalRows(storedWarmups,before.warmupReceipts))
+        return fail('HISTORY_AUXILIARY_RECEIPT_RECONCILIATION_REQUIRED');
     const corrected=reduceWorkout(replay.state,request.event);
     if(corrected.status!=='session_ready')return fail(corrected.reason);
     const after=workoutReceipts(corrected.state);
@@ -577,6 +582,11 @@ function correctFinishedWorkout(workspace,request,snapshot){
             corrected.state:structuredClone(w)),
         coachingReceipts:(workspace.coachingReceipts??[]).map(r=>r.workoutId===snapshot.workoutId?
             replacements.get(r.receiptId):structuredClone(r))};
+    if(storedExtensions.length){
+        let i=0;
+        next.extensionReceipts=workspace.extensionReceipts.map(r=>r.workoutId===snapshot.workoutId?
+            structuredClone(after.extensionReceipts[i++]):structuredClone(r));
+    }
     const performance=reviewScheduledPerformance(next);
     const affectedLaterWorkouts=next.finishedWorkouts.filter(w=>w.finishedAt>snapshot.finishedAt&&
         w.issuance.exercises.some(e=>e.identity.exerciseId===edited.identity.exerciseId&&

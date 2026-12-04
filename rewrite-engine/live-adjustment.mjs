@@ -40,7 +40,8 @@ export function reviewLiveAdjustment(state,slotId){
     const comparable=r=>allowedRow(r)&&r.status==='performed'&&r.actual&&
         r.actual.unit===pending.target.unit&&loadHundredths(r.actual.load)===base&&
         loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&
-        r.actual.interrupted!==true&&r.actual.nonComparable!==true&&r.actual.pain!==true;
+        r.actual.interrupted!==true&&r.actual.nonComparable!==true&&r.actual.pain!==true&&
+        r.actual.techniqueBreakdown!==true;
     if(base===null||base<=0||!comparable(source))return hold('COMPARABLE_SAME_LOAD_OBSERVATION_REQUIRED');
     const previous=work.find(r=>r.position===pending.position-2);
     const miss=r=>r.actual.reps<policy.reps[0]&&r.actual.rir<=policy.rir;

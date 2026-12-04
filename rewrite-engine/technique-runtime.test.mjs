@@ -332,3 +332,31 @@ test('ambiguous unversioned active replay never invents pending extensions or ch
     assert.equal(retained.state.rows.length,6);
     assert.deepEqual(retained.state.timer,old.timer);
 });
+
+import {captureWorkoutClock,reviewWorkoutClockRecovery,projectWorkoutClock} from './workout-clock.mjs';
+for(const type of ['myo_reps','drop_set','lengthened_partials'])test('clock recovery preserves pending '+type+' stages and exact base load',()=>{
+    let s=base(type);
+    const anchor=captureWorkoutClock(s,{wallMs:s.lastEventAt,elapsedMs:s.lastEventAt,timebaseId:'boot-a'}).anchor;
+    const sample={wallMs:s.lastEventAt+600000,elapsedMs:1000,timebaseId:'boot-b'};
+    assert.equal(reviewWorkoutClockRecovery(s,anchor,sample,'dismiss_countdown').reason,'PENDING_EXTENSION_REST_REQUIRES_RESTART');
+    const review=reviewWorkoutClockRecovery(s,anchor,sample,'restart_remaining');
+    assert.equal(review.status,'workout_clock_recovery_review');
+    const old=structuredClone(s);
+    s=apply(s,'recover_clock',{at:review.at,approved:true,recovery:review});
+    assert.deepEqual(s.rows,old.rows);
+    const newAnchor=captureWorkoutClock(s,sample).anchor;
+    assert.equal(projectWorkoutClock(s,newAnchor,sample).remainingSeconds,old.timer?
+        Math.ceil((old.timer.deadline-old.lastEventAt)/1000):null);
+    while(s.rows.some(r=>r.kind==='extension'&&r.status==='pending')){
+        const row=s.rows.find(r=>r.kind==='extension'&&r.status==='pending');
+        s=apply(s,'complete',{rowId:row.id,actual:actual(row.issuedTarget.load,row.issuedTarget.repRange[0],0),
+            at:Math.max(s.lastEventAt+1000,s.timer?.deadline??0)});
+    }
+    s=apply(s,'finish');
+    const reopened=restoreWorkout(JSON.parse(JSON.stringify(s)));
+    assert.equal(reopened.status,'session_ready');
+    const receipts=workoutReceipts(reopened.state);
+    assert.deepEqual(receipts.receipts[0].sets.map(x=>x.load),[100,100,90]);
+    assert.equal(receipts.extensionReceipts.length,old.rows.length-3);
+    assert.ok(receipts.extensionReceipts.every(r=>r.status==='performed'));
+});

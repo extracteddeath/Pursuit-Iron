@@ -24,7 +24,9 @@ data class ReviewedWholeCycleRequest(
     /** An explicitly reviewed limit, NEVER inferred from generic MEV/MRV. */
     val continuityPolicy:CustomCoachVolumeContinuityPolicy?=null,
     /** Explicit named test lifts. A PEAK label alone is not a test plan. */
-    val performanceTargetExerciseIds:Set<String> = emptySet()
+    val performanceTargetExerciseIds:Set<String> = emptySet(),
+    /** Explicit authored phase lengths; null replays the historical offers. */
+    val explicitAllocation:List<Pair<TrainingPhase,Int>>? = null
 )
 
 enum class ReviewedWholeCycleCandidateStatus {
@@ -162,7 +164,27 @@ object CoachReviewedWholeCycleDomain {
             return ReviewedWholeCycleResult(
                 ReviewedWholeCycleStatus.INVALID_INPUT,emptyList(),null,
                 "Confirm a reviewed athlete, catalog, cycle ID and 1–26 weeks.")
-        val layouts=allocation(athlete.goal,request.totalWeeks,
+        val layouts=request.explicitAllocation?.let { authored ->
+            // Keep the existing goal/event rules; only durations are newly
+            // authored. Unique phases are required by the existing block IDs.
+            val allowedOrders=when(athlete.goal) {
+                AthleteTrainingGoal.HYPERTROPHY -> if(request.performanceTestPlanned)
+                    emptySet() else setOf(listOf(TrainingPhase.HYPERTROPHY))
+                AthleteTrainingGoal.STRENGTH -> if(request.performanceTestPlanned)
+                    setOf(listOf(TrainingPhase.STRENGTH,TrainingPhase.PEAK))
+                    else setOf(listOf(TrainingPhase.STRENGTH),
+                        listOf(TrainingPhase.HYPERTROPHY,TrainingPhase.STRENGTH))
+                AthleteTrainingGoal.POWERBUILDING -> if(request.performanceTestPlanned)
+                    setOf(listOf(TrainingPhase.HYPERTROPHY,TrainingPhase.STRENGTH,TrainingPhase.PEAK))
+                    else setOf(listOf(TrainingPhase.HYPERTROPHY,TrainingPhase.STRENGTH))
+            }
+            if(authored.size !in 1..3 ||
+                authored.any{it.second !in 1..26} ||
+                authored.sumOf{it.second}!=request.totalWeeks ||
+                authored.map{it.first} !in allowedOrders)
+                emptyList()
+            else listOf(authored.toList())
+        } ?: allocation(athlete.goal,request.totalWeeks,
             request.performanceTestPlanned)
         if(layouts.isEmpty())
             return ReviewedWholeCycleResult(

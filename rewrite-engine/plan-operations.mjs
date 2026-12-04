@@ -361,7 +361,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 return fail('INVALID_SWAP_SCOPE_OR_ACTIVE_WORKOUT');
             const old=source.weeks.find(w=>w.id===q.weekId);
             const day=constructionInput.phases?.find(p=>p.id===old?.blockId)?.days?.find(d=>d.id===q.dayId);
-            if(!day||old?.constructionLimits?.schemaVersion!==1||old.audit?.status!=='pass')
+            if(!day||old?.constructionLimits?.schemaVersion!==1||!old.constructionLimits.swapPolicy||old.audit?.status!=='pass')
                 return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
             swapEvidence=reviewExerciseAlternatives({workspace,planId:source.id,weekId:q.weekId,dayId:q.dayId,
                 slotId:q.slotId,catalog:constructionInput.catalog,

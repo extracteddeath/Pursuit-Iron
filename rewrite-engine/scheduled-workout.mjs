@@ -450,6 +450,9 @@ function startWorkout(workspace,request,shadow){
 // the runtime, publishing receipts and resolving the calendar are one
 // replacement value for an atomic store, never three independent writes.
 export function applyScheduledWorkoutEvent(workspace,request){
+    return applyScheduledWorkoutEventInternal(workspace,request,false);
+}
+function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     if(!validWorkspace(workspace)||!request||!request.event)return fail('INVALID_TRAINING_EVENT');
     const event=request.event;
     const finished=(workspace.finishedWorkouts??[]).find(w=>w.workoutId===event.workoutId);
@@ -467,6 +470,8 @@ export function applyScheduledWorkoutEvent(workspace,request){
     if(prior)return JSON.stringify(prior)===JSON.stringify(event)?
         ready(workspace,'ALREADY_APPLIED'):fail('EVENT_ID_CONFLICT');
     if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+    if(!clockReviewed&&(workspace.workoutClockAnchor!==undefined||event.type==='recover_clock'))
+        return fail('CLOCKED_EVENT_REQUIRES_CLOCK_AUTHORITY');
     const state=restored.state,source=planFor(workspace,state.issuance.planId);
     if(!source||!validateCalendar(source))return fail('ISSUED_PLAN_MISSING');
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
@@ -617,7 +622,7 @@ export function applyClockedScheduledTraining(workspace,request,kind){
     const event=request?.event,sample=request?.clockSample;
     // Retry the original event bytes rather than re-dating a successful
     // command on a different clock sample after process recovery.
-    const previous=workspace?.activeWorkout?.events?.find(e=>e.id===event?.id)||
+    const previous=(workspace?.activeWorkout?.workoutId===event?.workoutId?workspace.activeWorkout.events?.find(e=>e.id===event?.id):null)||
         workspace?.finishedWorkouts?.find(w=>w.workoutId===event?.workoutId)?.events?.find(e=>e.id===event?.id);
     if(previous)return applyScheduledWorkoutEvent(workspace,request);
     if(event?.type==='recover_clock'){
@@ -630,7 +635,7 @@ export function applyClockedScheduledTraining(workspace,request,kind){
         if(clock.status!=='workout_clock_ready')return fail(clock.reason,clock);
         if(event?.at!==clock.logicalNow)return fail('EXACT_PROJECTED_EVENT_TIME_REQUIRED',clock);
     }
-    const result=applyScheduledWorkoutEvent(workspace,request);
+    const result=applyScheduledWorkoutEventInternal(workspace,request,true);
     if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;
     const next={...result.workspace};
     if(next.activeWorkout){

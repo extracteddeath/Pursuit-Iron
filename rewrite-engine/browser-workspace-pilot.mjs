@@ -253,10 +253,43 @@ export async function runBrowserWorkspacePilot(){
         const finalShare=await store.read();
         check(same(finalShare.plans,afterShare.plans)&&same(finalShare.finishedWorkouts,afterShare.finishedWorkouts),
             'multiweek import undo preserves original programs and history');
+        // Independently verify the new local measurement journal through the
+        // same durable browser controller, rather than only its pure kernel.
+        let measurementWorkspace=finalShare;
+        const observedAt=Date.parse('2026-12-01T12:00Z'),laterAt=Date.parse('2026-12-08T12:00Z');
+        const saveMeasurement=async event=>{
+            const saved=await controller.saveProfileEvent({expectedWorkspaceRevision:measurementWorkspace.revision,event});
+            check(saved.status==='profile_event_ready',JSON.stringify(saved));measurementWorkspace=await store.read();
+        };
+        await saveMeasurement({id:'browser-measure-1',at:observedAt,type:'body_measurement',previousEventId:null,
+            value:{measurementId:'browser-circumference-1',observedAt,site:'waist',measurement:{value:30,unit:'in'}}});
+        await saveMeasurement({id:'browser-measure-2',at:laterAt,type:'body_measurement',previousEventId:null,
+            value:{measurementId:'browser-circumference-2',observedAt:laterAt,site:'waist',measurement:{value:80,unit:'cm'}}});
+        const persistedMeasurements=structuredClone(measurementWorkspace);
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(persistedMeasurements,await store.read()),'measurement history survives cold reopen');
+        const measurementTrend=await controller.bodyMeasurementTrend({site:'waist',displayUnit:'cm'});
+        check(measurementTrend.status==='body_measurement_trend_ready'&&measurementTrend.rows.length===2&&
+            Math.abs(measurementTrend.summary.change-3.8)<1e-9,'mixed units survive actual durable browser history');
+        await saveMeasurement({id:'browser-measure-correction',at:laterAt+1000,type:'body_measurement',previousEventId:'browser-measure-2',
+            value:{measurementId:'browser-circumference-2',observedAt:laterAt,site:'waist',measurement:{value:31,unit:'in'}}});
+        check((await controller.bodyMeasurementTrend({site:'waist',displayUnit:'in'})).summary.change===1,
+            'corrected historical observation retained');
+        const measurementBackup=await controller.exportBackup(password);
+        check(measurementBackup.status==='encrypted_backup_ready'&&measurementBackup.summary.bodyMeasurements===2,
+            'measurement history included in encrypted backup');
+        const measurementRestore=await controller.reviewRestore(measurementBackup.backup,password);
+        check(measurementRestore.status==='workspace_restore_review'&&measurementRestore.proposal.after.bodyMeasurements===2,
+            'measurement history included in authenticated restore preview');
+        await saveMeasurement({id:'browser-measure-remove',at:laterAt+2000,type:'remove_body_measurement',
+            previousEventId:'browser-measure-correction',value:{measurementId:'browser-circumference-2'}});
+        check((await controller.bodyMeasurementTrend({site:'waist'})).rows.length===1,'measurement removal keeps other observations');
+        check(same(measurementWorkspace.plans,finalShare.plans)&&same(measurementWorkspace.finishedWorkouts,finalShare.finishedWorkouts)&&
+            same(measurementWorkspace.coachingReceipts,finalShare.coachingReceipts),'profile mutations do not alter programming or workout history');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

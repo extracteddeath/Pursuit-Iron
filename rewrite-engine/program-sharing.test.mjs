@@ -235,6 +235,35 @@ test('PI5 preserves canonical specialized strength and taper curves without sour
     assert.deepEqual(rows.map(r=>r.issuedTarget.strengthSetKind),['top','backoff','backoff']);
     assert.deepEqual(rows.map(r=>r.issuedTarget.load),[100,90,90]);
     assert.deepEqual(rows.map(r=>r.issuedTarget.reps),[5,6,6]);
+    let active=started.workspace;const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22','2026-12-29'],observed=[];
+    for(const [i,date] of dates.entries()){
+        if(i){
+            const p=active.plans[0],next=calendarToday(p,date).next;
+            const nextEquipment=equipment.map(({strengthBasis,calibrationLoad,...e})=>e);
+            const issued=startScheduledWorkout(active,{expectedWorkspaceRevision:active.revision,expectedPlanRevision:p.revision,
+                planId:p.id,workoutId:'specialized-'+(i+1),sessionId:next.id,today:date,
+                issuedAt:Date.parse(date+'T15:00Z'),equipment:nextEquipment});
+            assert.equal(issued.status,'training_ready',JSON.stringify(issued));active=issued.workspace;
+        }
+        const snapshot=structuredClone(active.finishedWorkouts),working=active.activeWorkout.rows.filter(r=>r.kind==='working');
+        const bench=working.filter(r=>r.identity.exerciseId==='barbell_bench');
+        assert.deepEqual(bench.map(r=>r.issuedTarget.strengthSetKind),['top','backoff','backoff']);
+        assert.deepEqual(bench.map(r=>r.issuedTarget.reps),weeks[i].sessions[0].exercises[0].prescription.strengthScheme.rows.map(r=>r.reps[0]));
+        observed.push(bench[0].issuedTarget.load);
+        const apply=(type,extra={})=>{
+            const s=active.activeWorkout,result=applyScheduledWorkoutEvent(active,{expectedWorkspaceRevision:active.revision,today:date,
+                event:{id:s.workoutId+':'+(s.revision+1),workoutId:s.workoutId,expectedRevision:s.revision,type,
+                    at:s.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result));active=result.workspace;
+        };
+        for(const row of active.activeWorkout.rows)apply('complete',{rowId:row.id,
+            actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:'lb'}});
+        apply('finish');
+        assert.equal(active.finishedWorkouts.length,i+1);assert.deepEqual(active.finishedWorkouts.slice(0,i),snapshot);
+    }
+    assert.ok(observed.at(-1)<observed.at(-2),'terminal taper must reduce top-set load');
+    assert.ok(active.plans[0].weeks.every(w=>w.status==='completed'));
+    assert.equal(active.coachingReceipts.length,10);
 });
 
 

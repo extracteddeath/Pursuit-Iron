@@ -80,6 +80,35 @@ test('coach selects and constructs a strength block from actual high-volume ULPP
     assert.equal(applied.status,'operation_applied_for_persistence');
     assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,4),old===undefined?[]:w.plans[0].weeks);
     assert.deepEqual(w,before);
+    // Use an actual generated shared accessory to check the policy
+    // independently of the optimizer's optional roster choice.
+    const source=structuredClone(w),exit=source.plans[0].weeks.at(-1);
+    const shared=exit.sessions.flatMap(d=>d.exercises.map(e=>({dayId:d.dayId,e}))).find(({dayId,e})=>
+        e.prescription.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&
+        e.prescription.progressionSelection?.source!=='manual'&&
+        newWeeks.some(n=>n.sessions.find(d=>d.dayId===dayId)?.exercises.some(x=>x.exerciseId===e.exerciseId)));
+    assert.ok(shared);
+    shared.e.prescription.restSeconds=120;
+    shared.e.prescription.restAdjustment={policyVersion:'reviewed-accessory-rest-v1',referenceSeconds:90,source:'explicit_review'};
+    const compiledRest=compileCoachPhase({plan:source.plans[0],receipts:source.coachingReceipts,asOf:3000,
+        template:nextRequest(source).construction.input});
+    assert.equal(compiledRest.status,'phase_compiled',JSON.stringify(compiledRest));
+    assert.equal(compiledRest.evidence.reviewedRestChoices[0].restSeconds,120);
+    const options=compileAutomaticIntent(compiledRest.input);
+    assert.equal(options.status,'automatic_intent_compiled',JSON.stringify(options));
+    const visit=options.contract.phases[0].visits.find(v=>v.dayId===shared.dayId&&v.exerciseId===shared.e.exerciseId);
+    assert.equal(visit.reviewedRestSeconds,120);
+    assert.equal(visit.restSeconds,120);
+    assert.ok(visit.activeSeconds>=shared.e.activeSeconds);
+    assert.equal(auditCoachPhase(newWeeks,compiledRest.evidence,exit).reason,'PHASE_REVIEWED_REST_CHANGED');
+    const changedPhase=structuredClone(newWeeks);
+    for(const n of changedPhase)for(const d of n.sessions)for(const e of d.exercises)
+        if(d.dayId===shared.dayId&&e.exerciseId===shared.e.exerciseId){
+            e.prescription.restSeconds=120;e.prescription.restAdjustment=structuredClone(shared.e.prescription.restAdjustment);
+            e.activeSeconds=Math.max(e.activeSeconds,Math.ceil(shared.e.activeSeconds*Math.max(1,e.prescription.reps[1]/shared.e.prescription.reps[1])));
+            e.setupSeconds=Math.max(e.setupSeconds,shared.e.setupSeconds);
+        }
+    assert.equal(auditCoachPhase(changedPhase,compiledRest.evidence,exit).status,'phase_audit_pass');
     console.log('COACH_PHASE_VOLUME',JSON.stringify({previous:old.audit.workingSets,next:newWeeks.map(x=>x.audit.workingSets)}));
 });
 test('coach phase choice refuses premature, stale, interrupted, unapproved or delegated-off transitions',async()=>{

@@ -64,6 +64,7 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
         loadStatus:'calibration_or_verified_history_required',
         repSource:validBand(overlap)?'phase_and_catalog_preference':'phase_and_practical_range',
         policyVersion:'reference-prescription-v1',
+        ...(effortContext?{effortContext:structuredClone(effortContext)}:{}),
         ...(rir>referenceRir?{effortAdjustment:{policyVersion:'automatic-effort-floor-v1',referenceRir,floor,
             reason:effortContext.experience==='novice'?'NOVICE_ACCUMULATION':'HIGH_VOLUME_ACCUMULATION'}}:{})};
 }

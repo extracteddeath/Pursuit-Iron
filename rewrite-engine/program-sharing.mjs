@@ -33,7 +33,7 @@ const fromBase64=s=>{
 const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
 const allowedPrescription=(p,special=false)=>p&&roles.includes(p.role)&&methods.includes(p.progressionMethod)&&
     !p.advancedTechnique&&!p.percentageProtocol&&!p.legacyPercentageReference&&(special||!p.strengthScheme&&!p.straightCurve)&&
-    !p.manualEffort&&!p.manualRirRange&&!p.temporaryLoad&&!p.interruptionReturn&&p.owner!=='manual'&&
+    !p.manualEffort&&!p.manualRirRange&&!p.legacyEffortProfile&&p.progressionSelection?.source!=='manual'&&!p.temporaryLoad&&!p.interruptionReturn&&p.owner!=='manual'&&
     !Object.values(p.ownership??{}).includes('user')&&
     !p.authoredTargets&&!p.amrap&&!p.failure;
 const specializedPhases=['strength_accumulation','intensification','peak'];
@@ -261,6 +261,8 @@ function validateCyclePayload(payload){
             w.block!==priorBlock&&w.weekInBlock!==1||
             w.phase!==w.week?.phase||w.week?.title!==payload.title)
             return fail('INVALID_SHARED_BLOCK_SEQUENCE',i+1);
+        if(special&&priorPhase==='peak'&&!['peak','recovery'].includes(w.phase))
+            return fail('SHARED_POST_PEAK_RESTORATION_REVIEW_REQUIRED',i+1);
         priorBlock=w.block;priorPhase=w.phase;inBlock=w.weekInBlock;
         const context=special?{blockId:'shared-block-'+w.block,week:w.weekInBlock,weeks:blockLengths.get(w.block)}:null;
         const checked=validatePayload(w.week,EXERCISES,context);
@@ -279,13 +281,14 @@ function validateCyclePayload(payload){
                 if(!int(ref,1,21840)||usedSlots.has(ref)||
                     !slots.has(ref)&&ref!==slots.size+1||slots.has(ref)&&slots.get(ref)!==identity)
                     return fail('SHARED_CYCLE_SLOT_LINEAGE_REVIEW_REQUIRED',{week:i+1,day:di+1,slot:si+1});
-                if(special&&w.phase==='recovery'&&!lastSlotPhase.has(ref))
+                if(special&&w.phase==='recovery'&&lastSlotPhase.get(ref)?.index!==i-1)
                     return fail('SHARED_RECOVERY_REQUIRES_PREDECESSOR',{week:i+1,day:di+1,slot:si+1});
                 const curve=ex.straightCurve??ex.strengthScheme?.curve;
-                if(special&&curve?.stage==='taper'&&lastSlotPhase.get(ref)?.block!==w.block)
+                if(special&&curve?.stage==='taper'&&(lastSlotPhase.get(ref)?.block!==w.block||
+                    lastSlotPhase.get(ref)?.index!==i-1||lastSlotPhase.get(ref)?.stage==='taper'))
                     return fail('SHARED_TAPER_REQUIRES_PRODUCTIVE_PREDECESSOR',{week:i+1,day:di+1,slot:si+1});
                 usedSlots.add(ref);slots.set(ref,identity);
-                lastSlotPhase.set(ref,{block:w.block,phase:w.phase});
+                lastSlotPhase.set(ref,{block:w.block,phase:w.phase,index:i,stage:curve?.stage??null});
             }
         }
     }

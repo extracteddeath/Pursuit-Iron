@@ -923,8 +923,17 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     assert.equal(ordinary.reason,'AMPLIFIER_CARRYOVER_REVIEW_REQUIRED',JSON.stringify(ordinary));
     q.amplifierSuspension={approved:true,weekId:w.plans[0].weeks.at(-1).id,dayId:'upper',
         slotId:'upper:overhead_cable_triceps',type:'lengthened_partials',receiptIds:triceps.receiptIds};
+    const renewal={...renewalRequest(w),asOf,templates:{review_maintain_structure:q.construction}};
+    const blocked=await reviewContinuousRenewal(w,renewal);
+    assert.equal(blocked.reason,'RENEWAL_CONSTRUCTION_UNRESOLVED',JSON.stringify(blocked));
+    assert.equal(blocked.detail.exerciseEffectiveness.exercises.find(e=>e.identity.slotId===q.amplifierSuspension.slotId)
+        .performanceAdvice.recommendation,'REVIEW_LOCAL_RECOVERY_AND_DOSE');
+    const offered=await reviewContinuousRenewal(w,{...renewal,amplifierSuspension:q.amplifierSuspension});
+    assert.equal(offered.status,'renewal_review_ready',JSON.stringify(offered));
+    assert.equal(offered.mayAutoApply,false);
     const before=structuredClone(w),review=await reviewPlanOperation(w,q);
     assert.equal(review.status,'operation_review',JSON.stringify(review));
+    assert.deepEqual(offered.review.proposal,review.proposal);
     const week=review.proposal.plan.weeks.at(-1);
     assert.equal(week.audit.workingSets,8);
     assert.equal(week.amplifierSuspension.type,'lengthened_partials');
@@ -1012,8 +1021,12 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     const restore=req(w,'review_maintain_structure',{asOf:restoreAsOf,construction:construction('restored-amplifier',1),
         amplifierRestoration:{approved:true,weekId:exitId,suspensionWeekId:suspensionId,dayId:'upper',
             slotId:'upper:overhead_cable_triceps',type:'lengthened_partials',receiptIds:current.receiptIds.slice(-2)}});
+    const offeredRestore=await reviewContinuousRenewal(w,{...renewalRequest(w),asOf:restoreAsOf,
+        templates:{review_maintain_structure:restore.construction},amplifierRestoration:restore.amplifierRestoration});
+    assert.equal(offeredRestore.status,'renewal_review_ready',JSON.stringify(offeredRestore));
     const reviewed=await reviewPlanOperation(w,restore);
     assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+    assert.deepEqual(offeredRestore.review.proposal,reviewed.proposal);
     const restored=reviewed.proposal.plan.weeks.at(-1);
     assert.equal(restored.audit.workingSets,8);
     assert.equal(restored.amplifierRestoration.suspensionWeekId,suspensionId);

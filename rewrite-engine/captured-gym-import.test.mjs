@@ -4,6 +4,7 @@ import {fingerprint} from './plan-operations.mjs';
 import {captureLegacySettings,reviewLegacyGymStock} from './legacy-settings.mjs';
 import {reviewCapturedLegacyGyms,commitCapturedLegacyGyms,verifyLegacyGymArchive} from './captured-gym-import.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
+import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore} from './workspace-backup.mjs';
 test('source-bound gym migration preserves explicit stock, machine identities, default and limits atomically',async()=>{
     const old={id:'home',name:'Home',equipment:['barbell','smith','machine','dumbbell'],limitUnit:'lb',
         inventory:{dumbbell:[5,12.5,25]},limits:{machine:100},barWeights:{unit:'lb',barbell:35,smith:0},
@@ -19,10 +20,10 @@ test('source-bound gym migration preserves explicit stock, machine identities, d
     assert.equal(stock.status,'legacy_gym_stock_review');
     const gym={id:'home',label:'Home',active:true,equipment:old.equipment,stocks:[...stock.gyms[0].stocks,
         {id:'stack',label:'Machine stack',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}}],
-        movements:[{exerciseId:'machine_chest_press',defaultId:'A',legacyHistoryMachineId:'B',
+        movements:[{exerciseId:'machine_press',defaultId:'A',legacyHistoryMachineId:'B',
             variants:['A','B'].map(id=>({id,label:id,active:id==='A',stockId:'stack',attachments:['none'],defaultAttachmentId:'none'}))}]};
     const q={operationId:'import-gyms',expectedWorkspaceRevision:0,defaultGymId:'home',gyms:[gym],
-        mappings:[{gymId:'home',legacyExerciseId:'machine-press',exerciseId:'machine_chest_press'}],
+        mappings:[{gymId:'home',legacyExerciseId:'machine-press',exerciseId:'machine_press'}],
         resolutions:[{gymId:'home',kind:'limit',id:'machine',stockId:'stack',note:'Confirmed physical stack'}]};
     const bad=structuredClone(q);bad.gyms[0].stocks.find(s=>s.id==='bar:smith').inventory.barWeight=35;
     assert.equal((await reviewCapturedLegacyGyms(saved,storage,ownership,capture,bad)).reason,'EXPLICIT_LEGACY_STOCK_CHANGED');
@@ -36,9 +37,14 @@ test('source-bound gym migration preserves explicit stock, machine identities, d
     assert.equal((await commitCapturedLegacyGyms(store,storage,ownership,args)).status,'legacy_gym_import_ready');
     assert.equal(saved.revision,1);assert.deepEqual(saved.history,source.history);
     assert.deepEqual(saved.legacyGymImport.sourceGyms,source.gyms);assert.equal(await verifyLegacyGymArchive(saved),true);
-    const bind=reviewGymBinding(saved,{slotId:'chest',exerciseId:'machine_chest_press'});
+    const bind=reviewGymBinding(saved,{slotId:'chest',exerciseId:'machine_press'});
     assert.equal(bind.binding.equipmentInstanceId,'A');assert.equal(bind.legacyHistoryMachineId,'B');
     assert.equal((await commitCapturedLegacyGyms(store,storage,ownership,args)).status,'legacy_gym_import_already_applied');
     const damaged=structuredClone(saved);damaged.legacyGymImport.sourceGyms[0].name='changed';
     assert.equal(await verifyLegacyGymArchive(damaged),false);assert.equal(bytes,JSON.stringify(source));
+    const password='test gym archive passphrase';
+    const backup=await createEncryptedWorkspaceBackup(saved,password);
+    assert.equal(backup.status,'encrypted_backup_ready');assert.equal(backup.summary.legacyGymImported,true);
+    assert.equal((await createEncryptedWorkspaceBackup(damaged,password)).reason,'INVALID_LEGACY_GYM_ARCHIVE');
+    assert.equal((await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,password)).status,'workspace_restore_review');
 });

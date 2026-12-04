@@ -36,6 +36,57 @@ try{
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));
         await context.close();
     }
+    // Independent actual saved-app settings migration with origin ownership
+    // and durable IndexedDB. No production app routing or source writes.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+        const result=await page.evaluate(async()=>{
+            const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
+            const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
+            const {captureLegacySettings,reviewLegacyGymStock}=await import('/rewrite-engine/legacy-settings.mjs');
+            const {reviewCapturedLegacyGyms,commitCapturedLegacyGyms}=await import('/rewrite-engine/captured-gym-import.mjs');
+            const {reviewCapturedLegacyInjuries,commitCapturedLegacyInjuries}=await import('/rewrite-engine/captured-injury-import.mjs');
+            const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('/rewrite-engine/workspace-backup.mjs');
+            const check=(v,m)=>{if(!v)throw Error(m);};
+            const old={id:'home',name:'Home',equipment:['smith','barbell','dumbbell'],limitUnit:'lb',inventory:{dumbbell:[5,12.5,25]},
+                barWeights:{unit:'lb',barbell:35,smith:0},platePairs:{lb:{45:0,25:2,5:1}}};
+            const raw=JSON.stringify({v:13,gyms:[old],activeGymId:'home',injuryLog:[{id:'old-injury',part:'biceps',region:'elbow',
+                level:'sharp',impact:'reduce',side:'right',at:100,adjustments:[{action:'skip',at:200}]}]});
+            localStorage.setItem('wpb:v1',raw);
+            const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();let store;
+            try{
+                const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+                store=await open();check(await store.initializeEmpty({accepted:true}),'initialize');
+                const capture=await captureLegacySettings(localStorage),stock=await reviewLegacyGymStock(capture);
+                check(stock.status==='legacy_gym_stock_review',JSON.stringify(stock));
+                const gym={id:'home',label:'Home',active:true,equipment:old.equipment,stocks:stock.gyms[0].stocks,
+                    movements:[{exerciseId:'barbell_bench',defaultId:'bar',variants:[{id:'bar',label:'Bar',active:true,stockId:'bar:barbell',attachments:['none'],defaultAttachmentId:'none'}]}]};
+                const q={operationId:'gym',expectedWorkspaceRevision:0,defaultGymId:'home',gyms:[gym],mappings:[],resolutions:[]};
+                const gr=await reviewCapturedLegacyGyms(await store.read(),localStorage,owner,capture,q);
+                check(gr.status==='captured_gym_import_review',JSON.stringify(gr));
+                const g=await commitCapturedLegacyGyms(store,localStorage,owner,{capture,request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}});
+                check(g.status==='legacy_gym_import_ready',JSON.stringify(g));
+                const ir=await reviewCapturedLegacyInjuries(await store.read(),localStorage,owner,capture,'injuries');
+                check(ir.status==='captured_injury_import_review',JSON.stringify(ir));
+                const i=await commitCapturedLegacyInjuries(store,localStorage,owner,{capture,operationId:'injuries',review:ir,approval:{accepted:true,fingerprint:ir.approvalFingerprint}});
+                check(i.status==='legacy_injury_import_ready',JSON.stringify(i));
+                store.close();store=await open();const w=await store.read();
+                check(w.revision===2&&w.gymRegistry.gyms[0].stocks.find(s=>s.id==='bar:smith').inventory.barWeight===0,'persisted gym');
+                check(w.injuryEvents[0].report.impact==='reduce'&&w.legacyInjuryImports[0].source[0].adjustments.length===1,'persisted injury history');
+                const password='isolated browser migration passphrase';
+                const backup=await createEncryptedWorkspaceBackup(w,password);
+                check(backup.status==='encrypted_backup_ready',JSON.stringify(backup));
+                const restored=await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,password);
+                check(restored.status==='workspace_restore_review',JSON.stringify(restored));
+                return {revision:w.revision,gymImported:true,injuriesImported:true,archiveBackup:true,
+                    legacyUnchanged:localStorage.getItem('wpb:v1')===raw&&localStorage.getItem('wpb:live')===null};
+            }finally{store?.close();owner.release();}
+        });
+        assert.equal(result.revision,2);assert.equal(result.legacyUnchanged,true);
+        console.log('REWRITE_LEGACY_SETTINGS_IMPORT',JSON.stringify(result));await context.close();
+    }
     for(const percentage of [false,true]){
     const context=await browser.createBrowserContext();
     const page=await context.newPage();

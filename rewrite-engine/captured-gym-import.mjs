@@ -2,6 +2,8 @@ import {fingerprint} from './plan-operations.mjs';
 import {verifyLegacySettings,reviewLegacyGymStock} from './legacy-settings.mjs';
 import {reviewGymRegistryUpdate,applyGymRegistryUpdate} from './gym-registry.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+const canonicalIds=new Set(EXERCISES.map(e=>e.id));
 
 const fail=(reason,detail=null)=>({status:'captured_gym_import_unresolved',reason,detail});
 const owned=o=>typeof o?.require==='function'&&typeof o?.writable==='function'&&o.writable();
@@ -35,7 +37,7 @@ async function checkCandidate(source,target,mappings,resolutions){
         for(const m of old.machineVariants){
             const id=scope(old.gymId,m.exerciseId);
             const binding=mappings.find(x=>x.gymId===old.gymId&&x.legacyExerciseId===m.exerciseId);
-            if(!binding||!key(binding.exerciseId))return fail('LEGACY_MOVEMENT_MAPPING_REQUIRED',id);
+            if(!binding||!key(binding.exerciseId)||!canonicalIds.has(binding.exerciseId))return fail('LEGACY_CANONICAL_MOVEMENT_MAPPING_REQUIRED',id);
             consumedMappings.add(id);
             const next=gym.movements.find(x=>x.exerciseId===binding.exerciseId);
             if(!next||next.defaultId!==m.defaultId||

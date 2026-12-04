@@ -5,6 +5,7 @@ import {injuryJournalIndex} from './injury-journal.mjs';
 import {verifyInjuryAdjustmentHistory} from './injury-adjustment.mjs';
 import {validGymWorkspace} from './gym-registry.mjs';
 import {verifyLegacyInjuryImports} from './legacy-injury-import.mjs';
+import {verifyLegacyGymArchive} from './captured-gym-import.mjs';
 
 const VERSION='pursuit-iron-encrypted-workspace-v1',ITERATIONS=600000,MAX=32*1024*1024;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
@@ -27,7 +28,7 @@ const summary=w=>({revision:w.revision,plans:w.plans.length,
     notes:(w.trainingNotes??[]).filter(n=>!n.deleted).length,
     injuryReports:(w.injuryEvents??[]).filter(e=>e.action==='report').length,
     activeInjuries:[...injuryJournalIndex(w.injuryEvents).latest.values()].filter(e=>e.action==='report').length,
-    legacyInjuryImports:(w.legacyInjuryImports??[]).length,
+    legacyInjuryImports:(w.legacyInjuryImports??[]).length,legacyGymImported:!!w.legacyGymImport,
     injuryAdjustments:(w.injuryAdjustmentJournal??[]).length,gyms:w.gymRegistry?.gyms.length??0,activeWorkout:!!w.activeWorkout});
 async function inspect(w){
     if(!validateWorkspace(w)||w.legacyPercentageShadow===true)return fail('INVALID_BACKUP_WORKSPACE');
@@ -38,6 +39,7 @@ async function inspect(w){
     if(!verifyInjuryAdjustmentHistory(w))return fail('INVALID_INJURY_ADJUSTMENT_HISTORY');
     if(!validGymWorkspace(w))return fail('INVALID_GYM_REGISTRY_HISTORY');
     if(!await verifyLegacyInjuryImports(w))return fail('INVALID_LEGACY_INJURY_IMPORT_HISTORY');
+    if(!await verifyLegacyGymArchive(w))return fail('INVALID_LEGACY_GYM_ARCHIVE');
     const finished=w.finishedWorkouts??[],ids=new Set();
     for(const snapshot of finished){
         if(!snapshot||typeof snapshot.workoutId!=='string'||ids.has(snapshot.workoutId))
@@ -91,6 +93,7 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(!verifyInjuryAdjustmentHistory(current))return fail('INVALID_CURRENT_INJURY_ADJUSTMENT_HISTORY');
     if(!validGymWorkspace(current))return fail('INVALID_CURRENT_GYM_REGISTRY_HISTORY');
     if(!await verifyLegacyInjuryImports(current))return fail('INVALID_CURRENT_LEGACY_INJURY_IMPORT_HISTORY');
+    if(!await verifyLegacyGymArchive(current))return fail('INVALID_CURRENT_LEGACY_GYM_ARCHIVE');
     const imported=await decrypt(backup,password);
     if(imported.status!=='backup_integrity_ready')return imported;
     const proposal={policyVersion:'workspace-restore-v1',currentRevision:current.revision,

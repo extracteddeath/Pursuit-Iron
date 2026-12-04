@@ -46,6 +46,7 @@ test('encrypted backup preserves injury journal lineage and rejects corrupt hist
     assert.equal(encrypted.status,'encrypted_backup_ready');assert.equal(encrypted.summary.injuryReports,1);
     assert.equal(encrypted.summary.activeInjuries,0);assert.ok(!encrypted.backup.includes(report.note));
     assert.equal((await createEncryptedWorkspaceBackup({...current,injuryEvents:[resolved]},password)).reason,'INVALID_INJURY_HISTORY');
+    assert.equal((await reviewWorkspaceRestore({...before,injuryEvents:[resolved]},encrypted.backup,password)).reason,'INVALID_CURRENT_INJURY_HISTORY');
     const review=await reviewWorkspaceRestore(before,encrypted.backup,password);
     assert.equal(review.status,'workspace_restore_review');assert.equal(review.proposal.after.injuryReports,1);
     let saved=before;

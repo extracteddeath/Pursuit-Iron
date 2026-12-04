@@ -80,6 +80,7 @@ async function decrypt(backup,password){
 }
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
+    if(injuryJournalIndex(current.injuryEvents).status!=='injury_index_ready')return fail('INVALID_CURRENT_INJURY_HISTORY');
     const imported=await decrypt(backup,password);
     if(imported.status!=='backup_integrity_ready')return imported;
     const proposal={policyVersion:'workspace-restore-v1',currentRevision:current.revision,

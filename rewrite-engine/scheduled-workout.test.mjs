@@ -327,8 +327,17 @@ test('approved lighter strength session retains original intent, actual receipts
     const lighter=startScheduledWorkout(a,req);
     assert.equal(lighter.status,'training_ready',JSON.stringify(lighter));
     assert.equal(lighter.workspace.activeWorkout.issuance.temporarySession,true);
+    const prior=a.finishedWorkouts[0],priorRow=prior.rows.find(r=>r.kind==='working'&&r.status==='performed');
+    const edit=workspace=>({expectedWorkspaceRevision:workspace.revision,event:{
+        id:'edit-readiness-source',workoutId:prior.workoutId,type:'correct_finished_actual',
+        expectedRevision:prior.revision,at:prior.lastEventAt+1000,rowId:priorRow.id,
+        before:structuredClone(priorRow.actual),actual:{...priorRow.actual,reps:priorRow.actual.reps+1}}});
+    assert.equal(applyScheduledWorkoutEvent(a,edit(a)).status,'training_ready');
     const failed=finishAsIssued(lighter.workspace,-3);
     a=finishAsIssued(lighter.workspace,1);
+    const protectedHistory=structuredClone(a);
+    assert.equal(applyScheduledWorkoutEvent(a,edit(a)).reason,'HISTORY_RECOVERY_DECISION_REASSESSMENT_REQUIRED');
+    assert.deepEqual(a,protectedHistory);
     const receipt=a.coachingReceipts.at(-1);
     assert.equal(receipt.temporarySession,true);assert.ok(receipt.temporaryLoad);
     assert.deepEqual(receipt.sets.map(t=>t.load),[37.5,37.5,37.5]);
@@ -375,6 +384,15 @@ test('prolonged interruption returns both split days to bounded actual loads wit
         assert.deepEqual(loads,[35,35,35]);trace.push(loads);
         assert.equal(started.reviews[0].reason,'APPROVED_INTERRUPTION_RETURN');
         w=complete(started.workspace).result.workspace;
+    }
+    for(const snapshot of before.finishedWorkouts){
+        const row=snapshot.rows.find(r=>r.kind==='working'&&r.status==='performed');
+        const correction=workspace=>({expectedWorkspaceRevision:workspace.revision,event:{
+            id:'edit-interruption-source',workoutId:snapshot.workoutId,type:'correct_finished_actual',
+            expectedRevision:snapshot.revision,at:snapshot.lastEventAt+1000,rowId:row.id,
+            before:structuredClone(row.actual),actual:{...row.actual,reps:row.actual.reps+1}}});
+        assert.equal(applyScheduledWorkoutEvent(before,correction(before)).status,'training_ready');
+        assert.equal(applyScheduledWorkoutEvent(w,correction(w)).reason,'HISTORY_RECOVERY_DECISION_REASSESSMENT_REQUIRED');
     }
     assert.deepEqual(w.coachingReceipts.slice(0,2),before.coachingReceipts);
     assert.ok(w.coachingReceipts.slice(2).every(r=>r.interruptionReturn&&r.sets.every(s=>s.load===35)));

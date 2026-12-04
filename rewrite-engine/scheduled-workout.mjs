@@ -594,6 +594,15 @@ function correctFinishedWorkout(workspace,request,snapshot){
             e.amplifierReentry?.adverseReceiptId===correctedReceiptId||
             e.amplifierReentry?.heldReceiptIds?.includes(correctedReceiptId))))
         return fail('HISTORY_AMPLIFIER_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
+    // Explicit lighter-session and interruption-return decisions have
+    // receipt-bound or workout-wide readiness evidence. Do not allow
+    // edits to silently change the basis of those accepted prescriptions.
+    if(workspace.finishedWorkouts.some(w=>w.workoutId!==snapshot.workoutId&&(
+        (w.issuance?.temporarySession===true&&
+            w.issuance?.readiness?.reviewedWorkoutIds?.includes(snapshot.workoutId))||
+        w.issuance?.exercises?.some(e=>e.temporaryLoad?.referenceId===correctedReceiptId||
+            e.interruptionReturn?.referenceId===correctedReceiptId))))
+        return fail('HISTORY_RECOVERY_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
     // The dose experiment's stable baseline includes the entire working
     // roster, not just the selected muscle. Keep approved evidence intact
     // until an explicit decision reassessment can reconcile it. Follow-up

@@ -17,7 +17,7 @@ import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
 import {validatePlanHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
-import {constrainAmplifierProgression} from './amplifier-progression.mjs';
+import {constrainAmplifierProgression,reviewAutomaticAmplifierHold} from './amplifier-progression.mjs';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
@@ -356,14 +356,15 @@ function startWorkout(workspace,request,shadow){
             if(temporaryLoad.status!=='temporary_load_review')return fail('TEMPORARY_LOAD_UNRESOLVED',{slotId:e.slotId,review:temporaryLoad});
             temporaryReviews.push({slotId:e.slotId,review:temporaryLoad});
         }
-        // For the next issued exposure only, omit an automatic extension
-        // following verified adverse extension work. Keep planned straight
-        // targets and the original program unchanged; record the reason in
-        // immutable issuance so reopens cannot silently re-add the technique.
-        const amplifierHold=p.advancedTechnique&&p.techniqueContext?.source==='automatic'&&
-            reviewed.evidence?.amplifierGuard?.exposure?.adverse===true?
-            {policyVersion:'amplifier-exposure-hold-v1',type:p.advancedTechnique.type,
-                receiptId:reviewed.evidence.amplifierGuard.receiptId,reason:'ADVERSE_PREVIOUS_EXTENSION'}:null;
+        // Retain a local exposure hold until the exact prior adverse
+        // receipt and two consecutive tolerated held workouts are reviewed.
+        const holdReview=p.advancedTechnique&&p.techniqueContext?.source==='automatic'?
+            reviewAutomaticAmplifierHold({workspace,identity,unit:inventory.unit,context:progressionContext,
+                asOf:request.issuedAt,type:p.advancedTechnique.type,guard:reviewed.evidence?.amplifierGuard}):
+            {status:'hold_review',hold:null};
+        if(holdReview.status!=='hold_review')
+            return fail('AMPLIFIER_EXPOSURE_HOLD_REVIEW_REQUIRED',{slotId:e.slotId,review:holdReview});
+        const amplifierHold=holdReview.hold;
         const targets=(temporaryLoad?.targets??reviewed.targets).map(({position,...t})=>({...t,kind:'working',
             owner:'prescription',restSeconds:p.restSeconds}));
         const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
@@ -398,6 +399,7 @@ function startWorkout(workspace,request,shadow){
             ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{}),
             ...(reviewed.evidence?.amplifierGuard?{amplifierGuard:structuredClone(reviewed.evidence.amplifierGuard)}:{}),
             ...(amplifierHold?{amplifierHold:structuredClone(amplifierHold)}:{}),
+            ...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),
             ...(reviewed.evidence?.sharedStrength?{sharedStrength:structuredClone(reviewed.evidence.sharedStrength)}:{})});
     }
     if(temporaryRequest!==undefined){

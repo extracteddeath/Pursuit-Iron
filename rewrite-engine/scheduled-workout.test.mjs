@@ -1103,3 +1103,52 @@ test('rest alert reconciliation survives reopening and deduplicates exact expiry
     assert.equal(reboot.cancelAlertId,replacement.schedule.id);assert.equal(reboot.schedule,null);
     assert.equal(reboot.review.reason,'CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED');
 });
+
+import {compilePairSchedule} from './pair-policy.mjs';
+for(const kind of ['superset','ordered_sequence'])test('actual-only correction of a completed '+kind+' preserves issued group and all original timing',async()=>{
+    let w=setup();
+    const p=w.plans[0],day=p.weeks[0].sessions[0];
+    p.preferences.allowSupersets=kind==='superset';
+    day.exercises.push(exercise('upper:triceps','overhead_cable_triceps'));
+    day.executionGroups=[{id:'pair',kind,optionIds:day.exercises.map(e=>e.slotId),
+        schedule:kind==='superset'?compilePairSchedule({activeSeconds:35,restSeconds:90},
+            {activeSeconds:35,restSeconds:90},3,10):null}];
+    const started=startScheduledWorkout(w,startReq(w));
+    assert.equal(started.status,'training_ready',JSON.stringify(started));w=started.workspace;
+    for(const id of w.activeWorkout.executionGroups[0].rowIds){
+        const row=w.activeWorkout.rows.find(r=>r.id===id);
+        const applied=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:id,
+            actual:{load:row.target.load,reps:10,rir:2,unit:'lb'}}));
+        assert.equal(applied.status,'training_ready',JSON.stringify(applied));w=applied.workspace;
+    }
+    const finished=applyScheduledWorkoutEvent(w,event(w,'finish'));
+    assert.equal(finished.status,'training_ready',JSON.stringify(finished));w=finished.workspace;
+    const old=structuredClone(w),snap=w.finishedWorkouts[0],row=snap.rows[0];
+    const correction={expectedWorkspaceRevision:w.revision,event:{id:'paired-correction',
+        workoutId:snap.workoutId,type:'correct_finished_actual',expectedRevision:snap.revision,
+        at:snap.lastEventAt+1000,rowId:row.id,before:structuredClone(row.actual),actual:{...row.actual,reps:9}}};
+    const result=applyScheduledWorkoutEvent(w,correction);
+    assert.equal(result.status,'training_ready',JSON.stringify(result));
+    const changed=result.workspace.finishedWorkouts[0];
+    assert.deepEqual(changed.issuance,snap.issuance);
+    assert.deepEqual(changed.executionGroups,snap.executionGroups);
+    assert.equal(changed.finishedAt,snap.finishedAt);
+    assert.equal(changed.timer,null);
+    assert.deepEqual(changed.events.slice(0,-1),snap.events);
+    assert.deepEqual(changed.rows.slice(1),snap.rows.slice(1));
+    assert.equal(changed.rows[0].completedAt,row.completedAt);
+    assert.equal(changed.rows[0].actual.reps,9);
+    assert.equal(result.workspace.coachingReceipts[0].sets[0].reps,9);
+    assert.deepEqual(result.workspace.coachingReceipts[1].sets,w.coachingReceipts[1].sets);
+    assert.deepEqual(result.workspace.plans,w.plans);
+    assert.deepEqual(w,old);
+    assert.equal(result.correction.notifyNewPR,false);
+    assert.deepEqual(reviewScheduledPerformance(JSON.parse(JSON.stringify(result.workspace))),result.performance);
+    assert.equal(applyScheduledWorkoutEvent(result.workspace,correction).reason,'ALREADY_APPLIED');
+    let saved=w;
+    const store={read:async()=>saved,compareAndSwap:async(expected,next)=>{
+        assert.equal(expected.fingerprint,await fingerprint(saved));saved=next;return true;
+    }};
+    assert.equal((await commitScheduledTraining(store,correction,'event')).status,'training_ready');
+    assert.deepEqual(saved,result.workspace);
+});

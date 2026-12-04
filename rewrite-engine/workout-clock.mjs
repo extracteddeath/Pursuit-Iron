@@ -11,7 +11,7 @@ const validState=s=>s?.status==='active'&&key(s.workoutId)&&int(s.revision,0,500
     (!s.timer||(key(s.timer.sourceRowId)||typeof s.timer.sourceRowId==='string')&&
         int(s.timer.startedAt,1,s.lastEventAt)&&int(s.timer.deadline,s.timer.startedAt,Number.MAX_SAFE_INTEGER));
 const fail=reason=>({status:'workout_clock_unresolved',reason,remainingSeconds:null,mayAutoApply:false});
-const timerIdentity=s=>s.timer?JSON.stringify([s.timer.sourceRowId,s.timer.startedAt,s.timer.deadline,
+export const timerIdentity=s=>s.timer?JSON.stringify([s.timer.sourceRowId,s.timer.startedAt,s.timer.deadline,
     s.timer.executionGroupId??null]):null;
 
 // Capture the clock observation paired with a committed event, not a
@@ -39,4 +39,30 @@ export function projectWorkoutClock(state,anchor,sample){
         remainingSeconds:state.timer?Math.max(0,Math.ceil((state.timer.deadline-logicalNow)/1000)):null,
         wallDiscontinuity:Math.abs(driftMs)>2000,wallDriftMs:driftMs,
         timerIdentity:timerIdentity(state),mayAutoApply:false};
+}
+
+// Explicit recovery when elapsed continuity is unavailable. Never count
+// the unknown interval as measured rest. Restart only the remaining
+// countdown at the last committed event, or explicitly dismiss it.
+export function reviewWorkoutClockRecovery(state,anchor,sample,choice){
+    if(!validState(state)||!validSample(sample)||!['restart_remaining','dismiss_countdown'].includes(choice))
+        return fail('INVALID_CLOCK_RECOVERY_REQUEST');
+    let reason='LEGACY_CLOCK_ANCHOR_MISSING';
+    if(anchor!==undefined){
+        const projection=projectWorkoutClock(state,anchor,sample);
+        if(projection.status==='workout_clock_ready')return fail('CLOCK_CONTINUITY_ALREADY_AVAILABLE');
+        reason=projection.reason;
+        if(!['CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED','MONOTONIC_CLOCK_ROLLBACK'].includes(reason))
+            return fail(reason);
+    }
+    if(choice==='dismiss_countdown'&&state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
+        return fail('PENDING_EXTENSION_REST_REQUIRES_RESTART');
+    const at=Math.max(state.lastEventAt,sample.wallMs);
+    const remainingMs=state.timer?Math.max(0,state.timer.deadline-state.lastEventAt):0;
+    if(!int(remainingMs,0,900000)||!int(at,1,Number.MAX_SAFE_INTEGER-900000))
+        return fail('CLOCK_RECOVERY_RANGE');
+    return {status:'workout_clock_recovery_review',policyVersion:'clock-recovery-v1',
+        workoutId:state.workoutId,revision:state.revision,reason,choice,at,
+        timerIdentity:timerIdentity(state),remainingMs,previousEventAt:state.lastEventAt,
+        sample:structuredClone(sample),measuredElapsedTime:false,mayAutoApply:false};
 }

@@ -18,12 +18,12 @@ const supported=new Set(['review_recovery_week','review_volume_reduction','revie
 // The supplied template provides reviewed equipment, day limits and athlete
 // bounds, not the desired set counts. The coach determines those counts.
 // No mutation, no synthetic history, no arbitrary replacement exercises.
-export function compileCoachAdaptation({plan,receipts,asOf,action,template,volumeExperiment,amplifierSuspension,amplifierRestoration,recoveryAmplifierSuspensions=[]}={}){
+export function compileCoachAdaptation({plan,receipts,asOf,action,template,volumeExperiment,amplifierSuspension,amplifierRestoration,recoveryAmplifierSuspensions=[],finishedWorkouts}={}){
     if(!supported.has(action)||!template||!Array.isArray(template.catalog)||
         !Array.isArray(template.athleteDoseBounds)||!Array.isArray(template.phases)||
         template.phases.length!==1)return fail('INVALID_ADAPTATION_TEMPLATE');
     const restoring=action==='review_productive_restoration',maintaining=action==='review_maintain_structure';
-    const assessment=restoring?reviewRecoveryExit({plan,receipts,asOf}):assessContinuousCoaching({plan,receipts,asOf});
+    const assessment=restoring?reviewRecoveryExit({plan,receipts,asOf,finishedWorkouts}):assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts});
     if(assessment.status!=='coach_assessment_ready'||!assessment.recommendations.some(r=>
         r.kind===(maintaining?'continue_current_structure':action)&&r.authority==='coach'))return fail('COACH_ACTION_NOT_SUPPORTED_BY_EVIDENCE',assessment);
     const history=planWeekHistory(plan),boundary=history.at(-1),exit=restoring?history.at(-2):boundary,recovery=action==='review_recovery_week';

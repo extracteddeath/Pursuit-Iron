@@ -6,6 +6,7 @@ import {loadHundredths} from './load-inventory.mjs';
 // These versioned conservative thresholds are policy defaults, not measured
 // individual recovery limits or medical diagnoses.
 import {validContinuous} from './continuous-policy.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
@@ -64,7 +65,38 @@ function inspectWeek(plan,week,receipts){
     if(seen.size!==expected.size)return null;
     return {weekId:week.id,planned,performed,comparable,hardMisses,pain,interrupted,timeLimited,temporarySession,signals};
 }
-export function assessContinuousCoaching({plan,receipts,asOf}={}){
+// Validate known event-stream sources in the exact evidence window. Legacy
+// receipt-only histories retain their existing structural review path;
+// never substitute a stale projection for an available replay.
+function verifyKnownCoachEvidence(plan,weeks,receipts,finishedWorkouts){
+    if(finishedWorkouts===undefined)return null;
+    if(!Array.isArray(finishedWorkouts))return 'INVALID_COACH_REPLAY_HISTORY';
+    const weekIds=new Set(weeks.map(w=>w.id)),byWorkout=new Map(),known=new Set();
+    for(const r of receipts){
+        if(!r?.workoutId)continue;
+        const rows=byWorkout.get(r.workoutId)??[];rows.push(r);byWorkout.set(r.workoutId,rows);
+        if(r.planId===plan.id&&weekIds.has(r.weekId))known.add(r.workoutId);
+    }
+    const matched=new Set();
+    for(const snapshot of finishedWorkouts){
+        const issuance=snapshot?.issuance;
+        if(!known.has(snapshot?.workoutId)&&
+            !(issuance?.planId===plan.id&&weekIds.has(issuance.weekId)))continue;
+        if(matched.has(snapshot.workoutId))return 'AMBIGUOUS_COACH_REPLAY_HISTORY';
+        matched.add(snapshot.workoutId);
+        const replay=restoreWorkout(snapshot);
+        if(replay.status!=='session_ready'||replay.state.status!=='finished'||
+            replay.state.finishedAt!==snapshot.finishedAt||replay.state.issuance.planId!==plan.id||
+            !weekIds.has(replay.state.issuance.weekId))return 'COACH_WORKOUT_REPLAY_REQUIRED';
+        const projected=workoutReceipts(replay.state),stored=byWorkout.get(snapshot.workoutId)??[];
+        if(projected.status!=='receipts_ready'||projected.receipts.length!==stored.length||
+            new Set(stored.map(r=>r.receiptId)).size!==stored.length||
+            projected.receipts.some(r=>!stored.some(s=>JSON.stringify(s)===JSON.stringify(r))))
+            return 'COACH_WORKOUT_RECEIPT_REPAIR_REQUIRED';
+    }
+    return null;
+}
+export function assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts}={}){
     if(!validContinuous(plan?.continuous)||!key(plan.id)||!int(plan.revision,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(plan.weeks)||
         !Array.isArray(receipts)||receipts.length>20000||!int(asOf,1,Number.MAX_SAFE_INTEGER))
         return fail('INVALID_COACH_ASSESSMENT_INPUT');
@@ -75,6 +107,8 @@ export function assessContinuousCoaching({plan,receipts,asOf}={}){
     if(history.indexOf(b)!==history.indexOf(a)+1||a.phase!==b.phase||
         history.slice(history.indexOf(b)+1).some(w=>w.status==='completed'))
         return result(plan,'collecting_evidence','FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED',[]);
+    const replayProblem=verifyKnownCoachEvidence(plan,recent,receipts,finishedWorkouts);
+    if(replayProblem)return fail(replayProblem);
     const evidence=[],ids=new Set();let previousEnd=0;
     for(const w of recent){
         const rows=receipts.filter(r=>r?.planId===plan.id&&r.weekId===w.id);
@@ -118,7 +152,7 @@ export function assessContinuousCoaching({plan,receipts,asOf}={}){
 // A successful recovery exposure supports REVIEW of return to the last
 // productive prescription. It is not proof of physiological recovery.
 // Never recycle pre-deload misses as a new recovery recommendation.
-export function reviewRecoveryExit({plan,receipts,asOf}={}){
+export function reviewRecoveryExit({plan,receipts,asOf,finishedWorkouts}={}){
     if(!validContinuous(plan?.continuous)||!key(plan.id)||!int(plan.revision,1,Number.MAX_SAFE_INTEGER)||
         !Array.isArray(plan.weeks)||!Array.isArray(receipts)||receipts.length>20000||
         !int(asOf,1,Number.MAX_SAFE_INTEGER))return fail('INVALID_RECOVERY_EXIT_INPUT');
@@ -126,6 +160,8 @@ export function reviewRecoveryExit({plan,receipts,asOf}={}){
     if(exit?.phase!=='recovery'||exit.status!=='completed'||!baseline||
         baseline.phase==='recovery'||baseline.status!=='completed')
         return result(plan,'collecting_evidence','COMPLETED_SINGLE_RECOVERY_BOUNDARY_REQUIRED',[]);
+    const replayProblem=verifyKnownCoachEvidence(plan,[baseline,exit],receipts,finishedWorkouts);
+    if(replayProblem)return fail(replayProblem);
     const prior=receipts.filter(r=>r?.planId===plan.id&&r.weekId===baseline.id);
     const recovery=receipts.filter(r=>r?.planId===plan.id&&r.weekId===exit.id);
     const all=[...prior,...recovery];

@@ -26,7 +26,7 @@ export async function reviewContinuousRenewal(workspace,request){
     const active=workspace.activeWorkout;
     if(active&&active.status!=='finished'&&(!active.planId||active.planId===plan.id))
         return hold('ACTIVE_WORKOUT_LOCK');
-    const exit=plan.weeks.at(-1),context={plan,receipts:workspace.coachingReceipts,asOf:request.asOf};
+    const exit=plan.weeks.at(-1),context={plan,receipts:workspace.coachingReceipts,asOf:request.asOf,finishedWorkouts:workspace.finishedWorkouts};
     const assessment=exit.phase==='recovery'?reviewRecoveryExit(context):assessContinuousCoaching(context);
     const exerciseEffectiveness=reviewExerciseEffectiveness({workspace,planId:plan.id,asOf:request.asOf,
         productiveBeforeRecovery:exit.phase==='recovery'});

@@ -20,7 +20,7 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
         !Array.isArray(constraints.excludedExerciseIds)||!Array.isArray(constraints.days)||
         !Array.isArray(constraints.athleteDoseBounds)||!plan.weeks?.length||
         plan.weeks.some(w=>w.status!=='completed'))return fail('COMPLETED_RECOVERY_BOUNDARY_REQUIRED');
-    const assessment=(restoring?reviewRecoveryExit:assessContinuousCoaching)({plan,receipts:workspace.coachingReceipts,asOf});
+    const assessment=(restoring?reviewRecoveryExit:assessContinuousCoaching)({plan,receipts:workspace.coachingReceipts,asOf,finishedWorkouts:workspace.finishedWorkouts});
     if(assessment.status!=='coach_assessment_ready'||!assessment.recommendations.some(r=>
         r.kind===action&&r.authority==='coach'))return fail('RECOVERY_EVIDENCE_OR_PERMISSION_REQUIRED',assessment);
     const history=planWeekHistory(plan),exit=restoring?history.at(-2):history.at(-1),weeks=history.slice(-2);

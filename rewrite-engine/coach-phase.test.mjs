@@ -6,6 +6,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {compileAutomaticIntent} from './automatic-intent.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {selectCoachPhase,compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
+import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
@@ -342,6 +343,28 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
         counts.push({lastWeek,workouts:ordinal-startCount,workingSets,warmups});
     };
     finishThrough(4);
+    // Verify the actual completed boundary, not merely plausible receipt
+    // fields. A changed or missing projection must block both entry paths.
+    const phaseRequest=nextRequest(w);phaseRequest.asOf=lastCompletion+1000;
+    const normal=await reviewPlanOperation(w,phaseRequest);
+    assert.equal(normal.status,'operation_review',JSON.stringify(normal.detail));
+    const renewal={planId:'p1',expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
+        targetPolicyVersion:'rewrite-v1',asOf:phaseRequest.asOf,templates:{review_next_phase:phaseRequest.construction}};
+    const offered=await reviewContinuousRenewal(w,renewal);
+    assert.equal(offered.status,'renewal_review_ready',JSON.stringify(offered.detail));
+    for(const kind of ['changed','missing','duplicate_snapshot']){
+        const damaged=structuredClone(w);
+        if(kind==='changed')damaged.coachingReceipts.at(-1).sets[0].reps++;
+        if(kind==='missing')damaged.coachingReceipts.pop();
+        if(kind==='duplicate_snapshot')damaged.finishedWorkouts.push(structuredClone(damaged.finishedWorkouts.at(-1)));
+        const refusal=await reviewPlanOperation(damaged,phaseRequest);
+        assert.equal(refusal.reason,'COACH_PHASE_UNRESOLVED',JSON.stringify(refusal));
+        assert.equal(refusal.detail.detail.reason,kind==='duplicate_snapshot'?
+            'AMBIGUOUS_COACH_REPLAY_HISTORY':'COACH_WORKOUT_RECEIPT_REPAIR_REQUIRED');
+        const blocked=await reviewContinuousRenewal(damaged,renewal);
+        assert.equal(blocked.reason,'COACH_ASSESSMENT_UNRESOLVED',JSON.stringify(blocked));
+        assert.equal(blocked.detail.reason,refusal.detail.detail.reason);
+    }
     // Inject a previously reviewed suspension seed at a completed
     // boundary to isolate the cross-phase lifecycle from the separate
     // real suspension/restore journey in coach-adaptation.test.mjs.

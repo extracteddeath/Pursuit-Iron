@@ -403,7 +403,7 @@ async function reviewPlanOperationOnce(workspace,request){
             if(op!=='advance_continuous'||request.userDirectedChanges?.length)
                 return fail('INVALID_COACH_ACTION_SCOPE');
             const context={plan:source,receipts:workspace.coachingReceipts,
-                asOf:request.asOf,template:constructionInput};
+                asOf:request.asOf,template:constructionInput,finishedWorkouts:workspace.finishedWorkouts};
             if(request.coachAction==='review_next_phase'){
                 if(request.construction.kind!=='automatic')return fail('AUTOMATIC_PHASE_TEMPLATE_REQUIRED');
                 const compiled=compileCoachPhase(context);

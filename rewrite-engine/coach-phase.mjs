@@ -57,7 +57,7 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 // the next eligible phase at a real completed boundary, never merely by date.
 // Initial rotation is explicit and bounded; event-specific taper selection
 // and individualized phase durations are later policies.
-export function selectCoachPhase({plan,receipts,asOf}={}){
+export function selectCoachPhase({plan,receipts,asOf,finishedWorkouts}={}){
     if(plan?.continuous?.permissions?.phase!==true)return refuse('COACH_PHASE_PERMISSION_REQUIRED');
     const strategy=plan.preferences?.phaseStrategy,sequence=cycles[plan.preferences?.goal];
     if(!sequence||strategy?.schemaVersion!==1||!strategy.weeksByPhase||
@@ -75,7 +75,7 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
     }
     if(productiveWeeks<strategy.weeksByPhase[exit.phase])
         return refuse('MINIMUM_PHASE_DURATION_NOT_MET');
-    const assessment=assessContinuousCoaching({plan,receipts,asOf});
+    const assessment=assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts});
     // Chronology belongs to the shared assessment. Retain the public
     // phase-specific refusal code while exposing the common evidence cause.
     if(assessment.reason==='PRODUCTIVE_RECEIPT_CHRONOLOGY_CONFLICT')
@@ -119,8 +119,8 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
         fromPhase:exit.phase,nextPhase,weeks:strategy.weeksByPhase[nextPhase],
         sourceWeekId:exit.id,productiveWeeks,requiredAnchors,productiveAnchorWeekId,rosterEvidence,assessment,mayAutoApply:false};
 }
-export function compileCoachPhase({plan,receipts,asOf,template}={}){
-    const selection=selectCoachPhase({plan,receipts,asOf});
+export function compileCoachPhase({plan,receipts,asOf,template,finishedWorkouts}={}){
+    const selection=selectCoachPhase({plan,receipts,asOf,finishedWorkouts});
     if(selection.status!=='phase_selection_ready')return selection;
     if(!template||!Array.isArray(template.phases)||template.phases.length!==1||
         !Array.isArray(template.days))return refuse('ONE_PHASE_TEMPLATE_REQUIRED');

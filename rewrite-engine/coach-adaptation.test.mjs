@@ -1,3 +1,4 @@
+import {validAmplifierHistory} from './amplifier-history.mjs';
 import {reviewExerciseEffectiveness} from './exercise-effectiveness.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
@@ -964,6 +965,23 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     assert.deepEqual(w,before);
     w=applied.workspace;
     const suspensionId=w.plans[0].weeks[2].id;
+    assert.equal(validAmplifierHistory(w.plans[0]),true);
+    for(const mutate of [
+        p=>p.weeks[2].amplifierSuspension.sourceWeekId=p.weeks[2].id,
+        p=>p.weeks[2].amplifierSuspension.receiptIds=[],
+        p=>p.weeks[2].amplifierSuspension.context.source='manual',
+        p=>p.weeks[2].sessions[0].exercises.find(e=>e.slotId==='upper:overhead_cable_triceps').prescription.advancedTechnique=
+            structuredClone(p.weeks[2].amplifierSuspension.protocol),
+        p=>p.weeks[2].recoveryAmplifierSuspensions=[structuredClone(p.weeks[2].amplifierSuspension)],
+        p=>p.weeks[2].amplifierRestoration={policyVersion:'amplifier-restoration-v1',
+            suspensionWeekId:p.weeks[0].id,dayId:'upper',slotId:'upper:overhead_cable_triceps',
+            exerciseId:'overhead_cable_triceps',type:'lengthened_partials',receiptIds:['bad1','bad2']}
+    ]){
+        const bad=structuredClone(w);mutate(bad.plans[0]);
+        assert.equal(validAmplifierHistory(bad.plans[0]),false);
+        assert.equal((await reviewPlanOperation(bad,req(bad))).status,'operation_unresolved');
+    }
+
     // Completed historical amplifier work is not a license to regenerate
     // it in a suspended future week or drop its consent record on copy.
     const copyTemplate=structuredClone(initial);
@@ -983,6 +1001,7 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
         const plan=safe.proposal.plan;
         assert.ok(plan.weeks.every(x=>x.sessions.every(d=>d.exercises.every(e=>!e.prescription.advancedTechnique))));
         assert.equal(plan.amplifierSuspensionSeeds.length,1);
+        assert.equal(validAmplifierHistory(plan),true);
         const seed=plan.amplifierSuspensionSeeds[0];
         assert.equal(seed.suspensionWeekId,plan.weeks[0].id);
         assert.deepEqual(seed.receiptIds,[]);
@@ -1047,6 +1066,7 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     const restored=reviewed.proposal.plan.weeks.at(-1);
     assert.equal(restored.audit.workingSets,8);
     assert.equal(restored.amplifierRestoration.suspensionWeekId,suspensionId);
+    assert.equal(validAmplifierHistory(reviewed.proposal.plan),true);
     assert.equal(restored.sessions[0].exercises.find(e=>e.slotId==='upper:overhead_cable_triceps').prescription.advancedTechnique.type,'lengthened_partials');
     assert.equal((await accept(w,reviewed)).status,'operation_applied_for_persistence');
 

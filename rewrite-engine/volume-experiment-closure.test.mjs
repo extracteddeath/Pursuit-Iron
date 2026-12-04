@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewVolumeExperiment,reviewVolumeExperimentOutcome} from './observed-volume.mjs';
+import {reviewVolumeExperiment,reviewVolumeExperimentOutcome,experimentRosterUnchanged} from './observed-volume.mjs';
 
 function fixture({changed=true, invalid=false}={}){
     const baseline=Array.from({length:4},(_,i)=>({id:'b'+i,phase:'hypertrophy_accumulation',status:'completed'}));
@@ -33,4 +33,27 @@ test('pending or invalid experiment cannot be closed as inconclusive',()=>{
         input.feedback.priorExperimentDisposition='close_without_conclusion';
         assert.equal(reviewVolumeExperiment(input).reason,'PRIOR_VOLUME_EXPERIMENT_REVIEW_REQUIRED');
     }
+});
+
+test('isolated trial refuses unrelated work changes despite unchanged target dose',()=>{
+    const metadata={slotId:'curl',dayId:'upper',exerciseId:'curl',beforeSets:3};
+    const receipt=(id,n)=>({dayId:'upper',identity:{slotId:id,exerciseId:id,gymId:'g',
+        equipmentInstanceId:id,attachmentId:'none'},unit:'lb',plannedWorkingSets:n,
+        sets:Array.from({length:n},(_,i)=>({position:i+1,status:'performed'}))});
+    const baseline=()=>Array.from({length:8},(_,j)=>[receipt('curl',j<4?3:4),receipt('press',4),receipt('row',3)]);
+    assert.equal(experimentRosterUnchanged(baseline(),metadata),true);
+    const increased=baseline();increased[6][1]=receipt('press',5);
+    assert.equal(experimentRosterUnchanged(increased,metadata),false);
+    const redistributed=baseline();redistributed[5][1]=receipt('press',5);redistributed[5][2]=receipt('row',2);
+    assert.equal(experimentRosterUnchanged(redistributed,metadata),false);
+    const baselineDrift=baseline();baselineDrift[0][2]=receipt('row',4);
+    assert.equal(experimentRosterUnchanged(baselineDrift,metadata),false);
+    const extra=baseline();extra[7][0]=receipt('curl',5);
+    assert.equal(experimentRosterUnchanged(extra,metadata),false);
+    const skipped=baseline();skipped[5][2].sets[0].status='skipped';
+    assert.equal(experimentRosterUnchanged(skipped,metadata),false);
+    const duplicate=baseline();duplicate[2][2]=receipt('press',4);
+    assert.equal(experimentRosterUnchanged(duplicate,metadata),false);
+    const changed=baseline();changed[7][1].identity.equipmentInstanceId='other';
+    assert.equal(experimentRosterUnchanged(changed,metadata),false);
 });

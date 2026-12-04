@@ -74,6 +74,24 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
     if(experiment){
         if(phase.weeks!==1||exit.audit?.status!=='pass'||!Array.isArray(exit.audit.ledgers)||
             !Array.isArray(exit.audit.days))return fail('AUDITED_SINGLE_WEEK_EXPERIMENT_REQUIRED');
+        // An audit's observed duration is not its approved maximum.
+        // Require the saved construction caps; do not invent them for
+        // legacy plans or accept a caller-supplied larger limit.
+        const limits=exit.constructionLimits;
+        if(limits?.schemaVersion!==1||!Array.isArray(limits.days)||
+            !Array.isArray(phase.days)||limits.days.length!==phase.days.length||
+            new Set(limits.days.map(d=>d.dayId)).size!==limits.days.length||
+            limits.days.some(d=>!int(d.maximumSeconds,1,14400)||
+                !int(d.overheadSeconds,0,d.maximumSeconds)||!int(d.minVisits,0,30)||
+                !int(d.maxVisits,1,30)||!int(d.maxBarbellVisits,0,30)))
+            return fail('EXPERIMENT_ORIGINAL_CONSTRAINTS_REQUIRED');
+        if(phase.days.some(d=>{
+            const old=limits.days.find(x=>x.dayId===d.id);
+            return !old||d.maximumSeconds>old.maximumSeconds||
+                d.overheadSeconds!==old.overheadSeconds||
+                d.maxVisits>old.maxVisits||(d.minVisits??0)<old.minVisits||
+                d.maxBarbellVisits>old.maxBarbellVisits;
+        }))return fail('EXPERIMENT_CONSTRAINT_RELAXATION');
         // The original audited dose bounds cannot be relaxed, including
         // recovery/window ledgers, which are checked after construction.
         const sourceBounds=new Map(exit.audit.ledgers.map(t=>[t.id,t]));

@@ -1,3 +1,4 @@
+import {clockInterruptedExposure} from './workout-clock.mjs';
 import {exerciseFeedbackIndex,summarizeExerciseFeedback} from './exercise-feedback.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {amplifierExposure} from './exercise-effectiveness.mjs';
@@ -21,15 +22,17 @@ export function constrainAmplifierProgression({workspace,reviewed,identity,unit,
     if(!snapshots.length)return reviewed; // legacy receipts have no extension replay authority
     if(snapshots.length!==1)return fail('AMBIGUOUS_AMPLIFIER_HISTORY',baseline.receiptId);
     const snapshot=snapshots[0];
-    if(!snapshot.issuance?.exercises?.some(e=>e.identity?.slotId===identity.slotId&&e.technique))
-        return reviewed;
+    const hasTechnique=snapshot.issuance?.exercises?.some(e=>e.identity?.slotId===identity.slotId&&e.technique);
+    const hasRecovery=snapshot.events?.some(e=>e.type==='recover_clock');
+    if(!hasTechnique&&!hasRecovery)return reviewed;
     const replay=restoreWorkout(snapshot);
     if(replay.status!=='session_ready'||replay.state.status!=='finished')
         return fail('AMPLIFIER_PROGRESSION_REPLAY_REQUIRED',baseline.receiptId);
     const result=workoutReceipts(replay.state),receipt=result.receipts?.find(r=>r.receiptId===baseline.receiptId);
     if(!same(receipt,baseline))return fail('AMPLIFIER_PROGRESSION_RECEIPT_MISMATCH',baseline.receiptId);
     const exposure=amplifierExposure(replay.state,receipt);
-    if(!exposure.adverse)return reviewed;
+    const clockInterrupted=clockInterruptedExposure(replay.state,identity.slotId);
+    if(!exposure.adverse&&!clockInterrupted)return reviewed;
     if(exposure.pain)return fail('AMPLIFIER_DISCOMFORT_LOAD_REVIEW_REQUIRED',baseline.receiptId);
     if(receipt.sets.length!==context.sets||reviewed.targets.length!==context.sets||
         receipt.sets.some(s=>s.status!=='performed'||s.pain||s.interrupted||s.nonComparable||s.techniqueBreakdown||s.recordIneligible))
@@ -55,9 +58,9 @@ export function constrainAmplifierProgression({workspace,reviewed,identity,unit,
         const reps=Math.min(...targets.map(t=>t.reps));
         for(const t of targets){if(t.reps!==reps){t.reps=reps;delete t.repBridge;limited=true;}}
     }
-    return {...reviewed,reason:limited?'HOLD_AFTER_ADVERSE_AMPLIFIER':reviewed.reason,targets,
+    return {...reviewed,reason:limited?(exposure.adverse?'HOLD_AFTER_ADVERSE_AMPLIFIER':'HOLD_AFTER_CLOCK_INTERRUPTION'):reviewed.reason,targets,
         evidence:{...reviewed.evidence,amplifierGuard:{policyVersion:'amplifier-progression-v1',
-            receiptId:receipt.receiptId,exposure,limited}}};
+            receiptId:receipt.receiptId,exposure,limited,...(clockInterrupted?{clockInterrupted:true}:{})}}};
 }
 
 // Runtime hold is not a permanent plan edit. Follow the exact local
@@ -99,7 +102,7 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         return retained;
     const states=recent.map(replayFor);
     if(states.some(state=>!state||issuedFor(state)?.amplifierHold?.receiptId!==prior.receiptId||
-        issuedFor(state)?.technique))return retained;
+        issuedFor(state)?.technique||clockInterruptedExposure(state,identity.slotId)))return retained;
     const comparable=recent.every(r=>same(r.progressionContext,context)&&r.plannedWorkingSets===context.sets&&
         r.sets.length===context.sets&&r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&
             !s.nonComparable&&!s.techniqueBreakdown&&!s.recordIneligible&&s.rir!==null&&s.rir>=context.rir&&

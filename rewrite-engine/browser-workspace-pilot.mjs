@@ -93,20 +93,20 @@ export async function runBrowserWorkspacePilot(){
             previousEventId:null,at:injuryAt,action:'report',report:{region:'elbow',side:'left',level:'sharp',impact:'skip',note:'Test restriction'}}});
         check(injury.status==='injury_event_ready',JSON.stringify(injury));w=await store.read();
         const beforeAdjustment=structuredClone(w);
-        const restriction=await controller.reviewInjuryRestrictions(parts);
+        const restriction=await controller.reviewCatalogInjuryRestrictions();
         check(restriction.slots[0].proposedSkipRowIds.length===2,'two remaining rows only');
         const iq={operationId:'browser-injury-apply',action:'apply',slotIds:[restriction.slots[0].slotId],expectedWorkspaceRevision:w.revision};
-        const ir=await controller.reviewInjuryAdjustment(iq,parts);
+        const ir=await controller.reviewCatalogInjuryAdjustment(iq);
         const ia={request:iq,review:ir,approval:{accepted:true,fingerprint:ir.approvalFingerprint},exerciseParts:parts,at:injuryAt};
-        const appliedInjury=await controller.applyInjuryAdjustment(ia);
+        const appliedInjury=await controller.applyCatalogInjuryAdjustment(ia);
         check(appliedInjury.status==='injury_adjustment_ready',JSON.stringify(appliedInjury));w=await store.read();
         check(w.revision===beforeAdjustment.revision+1&&w.activeWorkout.rows.filter(r=>r.status==='skipped').length===2,'atomic multi-row IndexedDB revision');
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(w,await store.read()),'injury adjustment survives cold reopen');
-        check((await controller.applyInjuryAdjustment(ia)).status==='injury_adjustment_already_applied','injury retry is idempotent');
+        check((await controller.applyCatalogInjuryAdjustment(ia)).status==='injury_adjustment_already_applied','injury retry is idempotent');
         const uq={operationId:'browser-injury-undo',action:'undo',sourceOperationId:iq.operationId,expectedWorkspaceRevision:w.revision};
-        const ur=await controller.reviewInjuryAdjustment(uq,parts);
-        const undoInjury=await controller.applyInjuryAdjustment({request:uq,review:ur,approval:{accepted:true,fingerprint:ur.approvalFingerprint},exerciseParts:parts,at:injuryAt+1000});
+        const ur=await controller.reviewCatalogInjuryAdjustment(uq);
+        const undoInjury=await controller.applyCatalogInjuryAdjustment({request:uq,review:ur,approval:{accepted:true,fingerprint:ur.approvalFingerprint},exerciseParts:parts,at:injuryAt+1000});
         check(undoInjury.status==='injury_adjustment_ready',JSON.stringify(undoInjury));w=await store.read();
         check(same(w.activeWorkout.rows,beforeAdjustment.activeWorkout.rows),'undo preserves actuals and exact row targets');
         const resolved=await controller.saveInjury({expectedWorkspaceRevision:w.revision,event:{id:'browser-resolve',injuryId:'browser-injury',previousEventId:'browser-report',at:injuryAt+1000,action:'resolve',report:null}});
@@ -206,7 +206,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

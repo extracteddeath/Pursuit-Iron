@@ -1,4 +1,4 @@
-import {amplifierExposure,reviewAmplifierEffectiveness} from './exercise-effectiveness.mjs';
+import {amplifierExposure,reviewAmplifierEffectiveness,auditAmplifierCarryover} from './exercise-effectiveness.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -112,4 +112,29 @@ test('amplifier advisory distinguishes completed, changed, stopped and adverse r
     assert.equal(review([full,full],'review_stalled_high_fatigue').recommendation,'review_recovery_before_extension');
     assert.equal(review([full,full],'no_specific_review_signal',{status:'progressing'}).recommendation,'maintain_reviewed_protocol');
     assert.equal(review([full,full]).mayAutoApply,false);
+});
+
+test('carryover audit refuses flagged extensions without removing straight sets or editing owned prescriptions',()=>{
+    const week={id:'next-week',sessions:[{dayId:'upper',exercises:[
+        {slotId:'new:triceps',exerciseId:'overhead_cable_triceps',sets:4,
+            prescription:{advancedTechnique:{type:'myo_reps'},techniqueContext:{source:'authored'}}},
+        {slotId:'curl',exerciseId:'db_curl',sets:4,prescription:{}}]}]};
+    const feedback={fatigue:{low:0,moderate:0,high:2}};
+    const assessment={status:'effectiveness_review',exercises:[
+        {dayId:'upper',identity:{exerciseId:'overhead_cable_triceps',slotId:'old:triceps'},
+            receiptIds:['actual-1','actual-2'],
+            amplifier:reviewAmplifierEffectiveness([{type:'myo_reps',status:'adverse',adverse:true}],
+                'review_discomfort',null,feedback)}]};
+    const before=structuredClone(week);
+    const blocked=auditAmplifierCarryover([week],assessment);
+    assert.equal(blocked.status,'amplifier_carryover_review_required');
+    assert.equal(blocked.conflicts[0].slotId,'new:triceps');
+    assert.equal(blocked.conflicts[0].source,'authored');
+    assert.deepEqual(blocked.conflicts[0].receiptIds,['actual-1','actual-2']);
+    assert.deepEqual(week,before);
+    const straight=structuredClone(week);delete straight.sessions[0].exercises[0].prescription.advancedTechnique;
+    assert.equal(auditAmplifierCarryover([straight],assessment).status,'amplifier_carryover_pass');
+    assert.equal(auditAmplifierCarryover([week],{status:'effectiveness_unresolved',reason:'NO_HISTORY'}).status,'amplifier_carryover_unavailable');
+    const changedDay=structuredClone(week);changedDay.sessions[0].dayId='lower';
+    assert.equal(auditAmplifierCarryover([changedDay],assessment).status,'amplifier_carryover_pass');
 });

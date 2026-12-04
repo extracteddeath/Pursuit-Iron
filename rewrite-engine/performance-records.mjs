@@ -7,8 +7,13 @@ import {validProgressionContext} from './phase-load-continuity.mjs';
 const key=v=>typeof v==='string'&&v.length>0;
 const integer=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const scope=r=>JSON.stringify(['exerciseId','gymId','equipmentInstanceId','attachmentId'].map(k=>r.identity[k]).concat(r.unit));
-const slotScope=r=>JSON.stringify([scope(r),r.identity.slotId]);
-const stream=r=>JSON.stringify([slotScope(r),r.progressionContext?.phase,
+const slotScope=r=>JSON.stringify([scope(r),r.dayId??null,r.identity.slotId]);
+// Track slot continuity separately from equipment-scoped record history.
+// Returning to an old machine or movement after an intervening change
+// must not resume its previous plateau window.
+const continuitySlot=r=>JSON.stringify([r.planId??null,r.dayId??null,r.identity.slotId]);
+const MAX_COMPARABLE_GAP_MS=42*86400000;
+const stream=r=>JSON.stringify([r.planId??null,slotScope(r),r.progressionContext?.phase,
     r.progressionContext?.method,r.progressionContext?.reps,r.progressionContext?.rir,
     r.progressionContext?.straightCurve?.exposure??null,r.progressionContext?.repFlex??null,
     r.plannedWorkingSets,r.observedRest??null,r.observedTechnique??null]);
@@ -80,16 +85,17 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
         if(g.completedAt!==r.completedAt)return {status:'performance_unresolved',reason:'AMBIGUOUS_WORKOUT_TIME'};
         g.sets.push(...r.sets.filter(s=>s.status==='performed'&&!bad(s)));
         groups.set(id,g);
-        const k=stream(r),slot=slotScope(r),last=lastStreams.get(slot);
+        const k=stream(r),slot=continuitySlot(r),last=lastStreams.get(slot);
         if(last&&last!==k){streams.delete(last);plateaus.delete(last);}
         lastStreams.set(slot,k);
-        const series=streams.get(k)??[];
+        let series=streams.get(k)??[];
+        if(series.length&&r.completedAt-series.at(-1).completedAt>MAX_COMPARABLE_GAP_MS)series=[];
         // An interrupted/noncomparable exposure resets a plateau window.
         if(!plateauEligible(r)){streams.set(k,[]);plateaus.set(k,{status:'insufficient_comparable_history',receiptId:r.receiptId});continue;}
         if(series.at(-1)?.completedAt===r.completedAt)return {status:'performance_unresolved',reason:'AMBIGUOUS_EXPOSURE_TIME'};
         series.push(r);streams.set(k,series.slice(-minimumExposures));
         const window=series.slice(-minimumExposures);
-        if(window.length<2){plateaus.set(k,{status:'insufficient_comparable_history'});continue;}
+        if(window.length<2){plateaus.set(k,{status:'insufficient_comparable_history',exposures:window.length,receiptId:r.receiptId});continue;}
         const gains=compare(r,window.at(-2));
         const priorGains=window.slice(1).flatMap((x,i)=>compare(x,window[i]));
         const decline=compare(window.at(-2),r);

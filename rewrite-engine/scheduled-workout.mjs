@@ -1,4 +1,4 @@
-import {captureWorkoutClock,projectWorkoutClock} from './workout-clock.mjs';
+import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery} from './workout-clock.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
 import {reviewInterruptionReturn} from './interruption-return.mjs';
 import {percentageBasisHistory} from './percentage-recalibration.mjs';
@@ -581,6 +581,11 @@ export function reviewScheduledWorkoutClock(workspace,sample){
     if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
     return projectWorkoutClock(replay.state,workspace.workoutClockAnchor,sample);
 }
+export function reviewScheduledClockRecovery(workspace,sample,choice){
+    const replay=restoreWorkout(workspace?.activeWorkout);
+    if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+    return reviewWorkoutClockRecovery(replay.state,workspace.workoutClockAnchor,sample,choice);
+}
 export function applyClockedScheduledTraining(workspace,request,kind){
     if(kind==='start'){
         const sample=request?.clockSample;
@@ -598,9 +603,16 @@ export function applyClockedScheduledTraining(workspace,request,kind){
     const previous=workspace?.activeWorkout?.events?.find(e=>e.id===event?.id)||
         workspace?.finishedWorkouts?.find(w=>w.workoutId===event?.workoutId)?.events?.find(e=>e.id===event?.id);
     if(previous)return applyScheduledWorkoutEvent(workspace,request);
-    const clock=reviewScheduledWorkoutClock(workspace,sample);
-    if(clock.status!=='workout_clock_ready')return fail(clock.reason,clock);
-    if(event?.at!==clock.logicalNow)return fail('EXACT_PROJECTED_EVENT_TIME_REQUIRED',clock);
+    if(event?.type==='recover_clock'){
+        const reviewed=reviewScheduledClockRecovery(workspace,sample,event.recovery?.choice);
+        if(reviewed.status!=='workout_clock_recovery_review')return fail(reviewed.reason,reviewed);
+        if(event.approved!==true||JSON.stringify(event.recovery)!==JSON.stringify(reviewed)||event.at!==reviewed.at)
+            return fail('EXACT_APPROVED_CLOCK_RECOVERY_REQUIRED',reviewed);
+    }else{
+        const clock=reviewScheduledWorkoutClock(workspace,sample);
+        if(clock.status!=='workout_clock_ready')return fail(clock.reason,clock);
+        if(event?.at!==clock.logicalNow)return fail('EXACT_PROJECTED_EVENT_TIME_REQUIRED',clock);
+    }
     const result=applyScheduledWorkoutEvent(workspace,request);
     if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;
     const next={...result.workspace};

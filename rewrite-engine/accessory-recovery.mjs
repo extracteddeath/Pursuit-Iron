@@ -222,15 +222,24 @@ export function reviewCrossPlanPeakBoundary(args){
     if(prior?.id!==latest.weekId||prior.phase!=='peak'||productive?.phase!=='peak'||
         productive.blockId!==prior.blockId||productive.weekInBlock!==prior.weekInBlock-1)
         return fail('CROSS_PLAN_PEAK_HISTORY_REVIEW_REQUIRED',exercise.slotId);
+    // Receipt IDs alone are not consent to transfer to a different
+    // destination or a changed prescription. Bind the review to both
+    // plan revisions, the exact destination visit and physical stock.
+    const binding={sourcePlanId:source.id,sourcePlanRevision:source.revision,
+        destinationPlanId:plan.id,destinationPlanRevision:plan.revision,
+        destinationWeekId:week.id,destinationDayId:args.session.dayId,
+        destinationContext:structuredClone(args.context),
+        destinationScheme:structuredClone(exercise.prescription.strengthScheme??null),
+        inventory:structuredClone(inventory)};
     const scoped={...args,evidencePlan:source,
-        restoration:restoration?.sourcePlanId===source.id?restoration:undefined};
+        restoration:Object.entries(binding).every(([k,v])=>eq(restoration?.[k],v))?restoration:undefined};
     const reviewed=isCurveTaper?
         reviewPostPeakStrengthBoundary({...scoped,priorOverride:prior,productiveOverride:productive}):
         reviewPostPeakAccessoryBoundary({...scoped,prior,productive});
     if(!reviewed)return fail('CROSS_PLAN_PEAK_HISTORY_REVIEW_REQUIRED',exercise.slotId);
     if(reviewed.status!=='progression_review'){
         if(reviewed.reason.endsWith('_RESTORATION_APPROVAL_REQUIRED'))
-            return {...reviewed,detail:{...reviewed.detail,sourcePlanId:source.id,destinationPlanId:plan.id}};
+            return {...reviewed,detail:{...reviewed.detail,...binding}};
         return reviewed;
     }
     return {...reviewed,evidence:{...reviewed.evidence,sourcePlanId:source.id,destinationPlanId:plan.id}};

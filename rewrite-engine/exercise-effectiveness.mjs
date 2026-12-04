@@ -45,6 +45,20 @@ export function reviewAmplifierEffectiveness(exposures,flag,performance,feedback
 // Local advisory evidence only. Never infer measured growth or alter a
 // program from subjective reports. Keep machine, attachment, day and slot
 // identities separate; do not combine across phases or interrupted weeks.
+export function reviewExercisePerformanceAdvice(performance,flag){
+    const trend=performance?.trend??null;
+    const recommendation=flag==='review_discomfort'?'REVIEW_DISCOMFORT_BEFORE_PROGRESSING':
+        ['review_stalled_high_fatigue','review_reported_fatigue'].includes(flag)?'REVIEW_LOCAL_RECOVERY_AND_DOSE':
+        flag==='review_preference'?'REVIEW_EXERCISE_ALTERNATIVES':
+        trend==='repeated_regression'?'REVIEW_LOCAL_REGRESSION_AND_RECOVERY':
+        trend==='mixed_performance'?'REVIEW_TRADEOFFS_KEEP_CURRENT_DOSE':
+        trend==='single_regression'?'COLLECT_ANOTHER_COMPARABLE_EXPOSURE':
+        performance?.status==='plateau_candidate'?'REVIEW_PLATEAU_CAUSES_BEFORE_DOSE_CHANGE':
+        ['progressing','recent_progress'].includes(performance?.status)?'MAINTAIN_PRODUCTIVE_PRESCRIPTION':
+        'COLLECT_COMPARABLE_EVIDENCE';
+    return {policyVersion:'exercise-performance-advice-v1',recommendation,trend,
+        receiptId:performance?.receiptId??null,mayAutoApply:false};
+}
 export function reviewExerciseEffectiveness({workspace,planId,asOf,productiveBeforeRecovery=false}={}){
     const plan=workspace?.plans?.find(p=>p.id===planId);
     if(!plan||!Number.isSafeInteger(asOf)||asOf<1)return fail('INVALID_EFFECTIVENESS_REQUEST');
@@ -122,10 +136,12 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf,productiveBef
             summary.preference.avoid>=2?'review_preference':
             repeated&&plateau?.status==='plateau_candidate'?'review_stalled_high_fatigue':
             repeated?'review_reported_fatigue':
+            plateau?.trend==='repeated_regression'?'review_repeated_regression':
             plateau?.status==='plateau_candidate'?'review_plateau':'no_specific_review_signal';
         exercises.push({identity:structuredClone(latest.identity),dayId:latest.dayId,unit:latest.unit,
             exposures:series.length,receiptIds:series.map(r=>r.receiptId),feedback:summary,
             performance:plateau??{status:'insufficient_comparable_history'},flag,
+            performanceAdvice:reviewExercisePerformanceAdvice(plateau,flag),
             amplifier:reviewAmplifierEffectiveness(exposures,flag,plateau,summary),mayAutoApply:false});
     }
     return {status:'effectiveness_review',policyVersion:'exercise-effectiveness-v1',planId,phase:exit.phase,

@@ -62,11 +62,21 @@ function retainsIdentities(before,after){
     });
 }
 const empty=()=>({schemaVersion:1,revision:0,defaultGymId:null,gyms:[]});
+export function validGymWorkspace(workspace){
+    if(!workspace)return false;
+    const r=workspace.gymRegistry,j=workspace.gymRegistryJournal??[];
+    if(!Array.isArray(j)||j.length>5000)return false;
+    if(r===undefined)return j.length===0;
+    if(!validGymRegistry(r)||j.length!==r.revision||!unique(j,x=>x?.operationId))return false;
+    const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+    return j.every((x,i)=>fields(x,['operationId','registryRevision','requestFingerprint','approvalFingerprint'])&&
+        key(x.operationId)&&x.registryRevision===i+1&&digest(x.requestFingerprint)&&digest(x.approvalFingerprint));
+}
 export function readGymRegistry(workspace){
+    if(!validGymWorkspace(workspace))return fail('INVALID_SAVED_GYM_REGISTRY');
     const r=workspace?.gymRegistry;
     if(r===undefined)return {status:'gym_registry_ready',registry:empty(),workspaceRevision:workspace?.revision};
-    return validGymRegistry(r)?{status:'gym_registry_ready',registry:clone(r),workspaceRevision:workspace.revision}:
-        fail('INVALID_SAVED_GYM_REGISTRY');
+    return {status:'gym_registry_ready',registry:clone(r),workspaceRevision:workspace.revision};
 }
 export async function reviewGymRegistryUpdate(workspace,request){
     try{
@@ -92,6 +102,7 @@ export async function reviewGymRegistryUpdate(workspace,request){
 }
 export async function applyGymRegistryUpdate(workspace,{request,review,approval}={}){
     try{
+        if(!validGymWorkspace(workspace))return fail('INVALID_SAVED_GYM_REGISTRY');
         const old=workspace?.gymRegistryJournal??[],prior=old.find(x=>x.operationId===request?.operationId);
         if(prior)return prior.requestFingerprint===await fingerprint(request)&&approval?.accepted===true&&
             approval.fingerprint===prior.approvalFingerprint&&review?.approvalFingerprint===prior.approvalFingerprint&&
@@ -124,8 +135,11 @@ export async function commitGymRegistryUpdate(store,args){
 export function reviewGymBinding(workspace,request){
     const saved=readGymRegistry(workspace);
     if(saved.status!=='gym_registry_ready')return saved;
+    return resolveBinding(saved.registry,request);
+}
+function resolveBinding(registry,request){
     if(!key(request?.slotId)||!key(request.exerciseId))return fail('EXACT_MOVEMENT_BINDING_REQUIRED');
-    const gym=saved.registry.gyms.find(g=>g.id===(request.gymId??saved.registry.defaultGymId)&&g.active);
+    const gym=registry.gyms.find(g=>g.id===(request.gymId??registry.defaultGymId)&&g.active);
     if(!gym)return fail('ACTIVE_GYM_REQUIRED');
     const movement=gym.movements.find(m=>m.exerciseId===request.exerciseId);
     if(!movement)return fail('GYM_MOVEMENT_NOT_CONFIGURED',request.exerciseId);
@@ -136,19 +150,19 @@ export function reviewGymBinding(workspace,request){
     const stock=gym.stocks.find(s=>s.id===variant.stockId);
     const binding={slotId:request.slotId,gymId:gym.id,equipmentInstanceId:variant.id,attachmentId,
         inventory:clone(stock.inventory)};
-    return {status:'gym_binding_ready',registryRevision:saved.registry.revision,exerciseId:movement.exerciseId,
+    return {status:'gym_binding_ready',registryRevision:registry.revision,exerciseId:movement.exerciseId,
         gymLabel:gym.label,equipmentLabel:variant.label,stockId:stock.id,binding,
         // Legacy association is metadata for a separate migration review,
         // never authority to use unverified legacy receipts for progression.
         legacyHistoryMachineId:movement.legacyHistoryMachineId??null,mayAutoApply:false};
 }
 export function validateGymBindings(workspace,session,bindings){
+    if(!validGymWorkspace(workspace))return fail('INVALID_SAVED_GYM_REGISTRY');
     if(workspace.gymRegistry===undefined)return {status:'gym_bindings_unconfigured'};
-    if(!validGymRegistry(workspace.gymRegistry))return fail('INVALID_SAVED_GYM_REGISTRY');
     for(const ex of session.exercises){
         const b=bindings.find(x=>x.slotId===ex.slotId);
         if(!b||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))return fail('EXACT_GYM_BINDING_REQUIRED',ex.slotId);
-        const r=reviewGymBinding(workspace,{slotId:ex.slotId,exerciseId:ex.exerciseId,
+        const r=resolveBinding(workspace.gymRegistry,{slotId:ex.slotId,exerciseId:ex.exerciseId,
             gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId});
         if(r.status!=='gym_binding_ready')return r;
         if(!same(r.binding.inventory,b.inventory))return fail('GYM_STOCK_CHANGED_OR_UNREVIEWED',ex.slotId);

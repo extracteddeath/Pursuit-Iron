@@ -1384,3 +1384,23 @@ test('ordinary progression refuses a missing or corrupted latest known receipt w
     assert.equal(recovered.status,'training_ready',JSON.stringify(recovered));
     assert.deepEqual(recovered.workspace.activeWorkout.rows,control.workspace.activeWorkout.rows);
 });
+
+
+test('registered gym inventory binds actual scheduled issuance and cannot be bypassed by forged stock',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding}=await import('./gym-registry.mjs');
+    const initial=setup(),gym={id:'g',label:'Gym',active:true,equipment:['dumbbell'],
+        stocks:[{id:'rack',label:'rack',inventory:{kind:'exact',unit:'lb',loads:[20,30,40,50]}}],
+        movements:[{exerciseId:'db_curl',defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'rack',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const request={operationId:'gym',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const review=await reviewGymRegistryUpdate(initial,request);assert.equal(review.status,'gym_registry_review');
+    const w=(await applyGymRegistryUpdate(initial,{request,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}})).workspace;
+    const start=startReq(w),binding=reviewGymBinding(w,{slotId:'upper:curl',exerciseId:'db_curl'});
+    assert.equal(binding.status,'gym_binding_ready');
+    start.equipment=[{...binding.binding,calibrationLoad:40}];
+    assert.equal(startScheduledWorkout(w,{...start,equipment:[{...start.equipment[0],inventory:{kind:'exact',unit:'lb',loads:[40,999]}}]}).reason,'GYM_STOCK_CHANGED_OR_UNREVIEWED');
+    assert.equal(startScheduledWorkout(w,{...start,equipment:[{...start.equipment[0],equipmentInstanceId:'B'}]}).reason,'ACTIVE_EQUIPMENT_INSTANCE_REQUIRED');
+    const issued=startScheduledWorkout(w,start);assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    assert.equal(issued.workspace.activeWorkout.issuance.exercises[0].identity.equipmentInstanceId,'A');
+    assert.deepEqual(issued.workspace.activeWorkout.rows.map(x=>x.issuedTarget.load),[40,40,40]);
+    assert.deepEqual(issued.workspace.gymRegistry,w.gymRegistry);
+});

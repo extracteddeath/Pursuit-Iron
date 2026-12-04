@@ -30,6 +30,7 @@ import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {fingerprint} from './plan-operations.mjs';
+import {validateGymBindings} from './gym-registry.mjs';
 
 const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -144,6 +145,8 @@ function startWorkout(workspace,request,shadow){
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
+    const bindings=validateGymBindings(workspace,session,request.equipment);
+    if(bindings.status==='gym_registry_unresolved')return fail(bindings.reason,bindings.detail);
     const interruption=reviewInterruptionReturn({workspace,plan,session,week,sessionId:today.next.id,
         equipment:request.equipment,asOf:request.issuedAt});
     if(interruption.status==='interruption_unresolved')return fail('INTERRUPTION_REPLAN_REQUIRED',interruption);

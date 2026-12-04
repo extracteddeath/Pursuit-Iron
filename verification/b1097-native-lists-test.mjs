@@ -24,4 +24,12 @@ assert.match(css,/\.wpb-profile-avatar\{--wpb-cookie-9:url\("data:image\/svg\+xm
 for(const id of ['exercise-info','add-exercise','swap-exercise','whats-new'])
   assert.ok(app.includes(`_jsx(UiSheet, { id: "${id}"`),'UiSheet owns '+id);
 for(const n of ['05','07','15']) assert.ok(!app.includes('wpb-b961-overlay-'+n),'overlay-'+n+' retired');
+// Round 8: program overflow menu, day-card trailing column, history filter chips, connected history,
+// shared lift search, exercise stats.
+assert.ok(app.includes('id: "program-more-menu"')&&!app.includes('UiAssistChip,{icon:Layers,"aria-label":"Switch program"'),'Program management lives in the editor overflow menu');
+assert.ok(app.includes('_jsxs("div", { className: "wpb-day-trailing", children: ['),'Day card Start sits over its options');
+assert.ok(!app.includes('as: "select", "aria-label": "Filter history by')&&app.includes('id: "history-filter-menu"'),'History filters are filter chips with menus');
+assert.match(css,/\.wpb-progress \.wpb-history-session\{--wpb-history-gap:2px;--wpb-history-radius:6px\}/,'History sessions are connected segments');
+assert.ok(app.includes('_jsx(UiSearchField, { className: "wpb-progress-lift-search"'),'Lift search is the shared search bar');
+assert.ok(app.includes('className: "wpb-ui-stat-row wpb-exercise-stats"'),'Exercise detail opens with best, sessions and last');
 console.log('PASS B1097 native lists, segmented settings, wavy ring, cookie avatar, shared sheets');

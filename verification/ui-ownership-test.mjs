@@ -544,7 +544,7 @@ assert.ok(!app.includes('function HistoryEditSheet('), 'History correction must 
 assert.ok(historyEditor.includes('normalizeEditedHistoryEntry(entry, draft)') && historyEditor.includes('onSave(corrected)'), 'Corrections are reviewed and saved through the canonical normalizer');
 assert.ok(app.includes('portalTarget: historyRoot.current?.closest(".wpb")'), 'The shared Exit portal owns history-modal placement outside contained rows');
 assert.ok(!contextMenus.includes('style:') && !contextMenus.includes('localStorage'), 'Context menus own presentation without private positioning or persistence');
-assert.equal((app.match(/_jsx\(ContextMenu,/g)||[]).length,3,'Home actions, Program actions and the day picker share one menu renderer');
+assert.equal((app.match(/_jsx\(ContextMenu,/g)||[]).length,5,'Home actions, Program actions, the day picker, the program overflow and the History filter chips (B1097) share one menu renderer');
 assert.ok(!app.includes('MENU_H') && !app.includes('dayOpts.top') && !app.includes('progOpts.top'),'Menu placement measures actual rows and anchors instead of guessed heights');
 assert.ok(!trainingMaxes.includes('style:') && !trainingMaxes.includes('localStorage'), 'Training-max presentation has no private styles or persistence');
 assert.ok(!app.includes('oneRmEdit') && !app.includes('setOneRmEdit'), 'One-rep conversion has one transient owner');
@@ -903,8 +903,9 @@ assert.ok(historySurfaceCss.includes('gap:var(--pi-space-3)!important;'),
     'History heading and session spacing share one 12px section rhythm');
 assert.ok(historySurfaceCss.includes('padding:var(--pi-space-3) var(--pi-space-1) var(--pi-space-2)!important;'),
     'History group header uses the shared spatial scale without an exposed sticky margin');
-assert.ok(historySurfaceCss.includes('margin:0 0 var(--pi-space-3)!important;'),
-    'History session gap uses the same scale as the section heading');
+// B1097: sessions in a phase are connected 2px segments; the group's end keeps the section gap.
+assert.ok(historySurfaceCss.includes('margin:0 0 var(--wpb-history-gap,var(--pi-space-3))!important;'),
+    'History session gap falls back to the same scale as the section heading');
 assert.ok(historySurfaceCss.includes('border-radius:0!important;'),
     'Expanded History detail inherits outer clipping instead of drawing a second corner');
 assert.ok(!css.includes('.wpb-progress .wpb-history-session{\n  margin-bottom:7px!important;'),

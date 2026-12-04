@@ -1296,7 +1296,8 @@ try{
  await page.locator('[data-tab="plan"]').click();
  await page.locator('.wpb-plan-open-program').click(); // B1091: "Edit program"
  await page.waitForSelector('button[title="Program details"]',{visible:true});
- await page.locator('[aria-label="Switch program"]').click();
+ await page.locator('.wpb-program-more').click(); // B1097: Switch program lives in the editor's overflow menu
+ await page.locator('#program-more-menu [aria-label="Switch program"]').click();
  await page.waitForSelector('.wpb-switcher-sheet',{visible:true});
  await page.locator('.wpb-switcher-sheet .wpb-switcher-row[data-switch-program="'+rotated.source.id+'"]').click();
  await page.waitForFunction(id=>JSON.parse(localStorage.getItem('wpb:v1')).pinnedId===id,{timeout:30000},rotated.source.id);

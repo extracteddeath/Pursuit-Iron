@@ -1077,15 +1077,16 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
   line-height:1.22!important;
   border-radius:var(--pi-shape-pill)!important;
 }
+/* B1097: each logged session of a lift is its own card: date and estimate on top, sets beneath. */
 #root[data-pi-motion="expressive"] .wpb .wpb-exercise-history-session{
-  margin-bottom:0!important;
-  padding:11px 3px 12px!important;
-  border-radius:0!important;
-  background:transparent!important;
-  border-bottom:1px solid var(--section-rule)!important;
+  margin-bottom:8px!important;
+  padding:12px 16px 8px!important;
+  border-radius:var(--pi-shape-card)!important;
+  background:var(--pi-color-card,var(--wpb-theme-card))!important;
+  border-bottom:0!important;
 }
 #root[data-pi-motion="expressive"] .wpb .wpb-exercise-history-session:first-child{
-  border-top:1px solid var(--section-rule)!important;
+  border-top:0!important;
 }
 #root[data-pi-motion="expressive"] .wpb .wpb-exercise-history-session>div:first-child{
   gap:10px;
@@ -3076,9 +3077,9 @@ body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-r
 /* Expanded sessions are ONE surface: rows are differentiated by subtle
    separators, not another much lighter floating rectangle inside the card. */
 #root[data-pi-motion="expressive"] .wpb-progress .wpb-history-session{
-  margin:0 0 var(--pi-space-3)!important;
+  margin:0 0 var(--wpb-history-gap,var(--pi-space-3))!important;
   border:1px solid var(--pi-r11-edge)!important;
-  border-radius:var(--pi-shape-card)!important;
+  border-radius:var(--wpb-history-radius,var(--pi-shape-card))!important;
   background-color:light-dark(var(--pi-m3e-surface-container-low),var(--pi-r41-surface-1))!important;
   background-image:none!important;
   box-shadow:none!important;
@@ -6681,8 +6682,6 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-ui-clickable{cursor:pointer;-webkit-tap-highlight-color:transparent;}
 #root .wpb .wpb-ui-clickable:focus-visible{outline:2px solid var(--wpb-focus,var(--wpb-theme-accent));outline-offset:2px;}
 #root .wpb .wpb-ui-clickable:disabled{cursor:not-allowed;}
-#root .wpb .wpb-progress .wpb-progress-filter-row>.wpb-ui-control{width:auto;min-width:0;flex:1 1 0;}
-#root .wpb .wpb-progress .wpb-progress-filter-row>.wpb-progress-filter-program{flex-grow:1.6;}
 /* B1092: the welcome pair shares one 52px height (M3E paired actions). */
 #root .wpb .wpb-onboarding-primary.wpb-ui-action,#root .wpb .wpb-onboarding-secondary.wpb-ui-action{--pi-control-min:52px;width:100%}
 /* B1093: a dialog or sheet's confirm, the wizard step action and the welcome CTA are the one primary
@@ -6691,8 +6690,6 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-advance-review-row{border-radius:16px;overflow:hidden}
 #root .wpb .wpb-cycle-manage{padding-block:4px}
 #root .wpb .wpb-session-dialog .wpb-dialog-tip{padding:10px 12px;border-radius:12px;background:var(--wpb-theme-card);color:var(--wpb-theme-faint,var(--wpb-theme-muted))}
-#root .wpb .wpb-progress .wpb-progress-filter-row>.wpb-progress-filter-program{flex:1.6 1 0;width:auto}
-#root .wpb .wpb-progress .wpb-progress-filter-row>.wpb-progress-filter-period{flex:1 1 0;width:auto}
 /* B1096: one section rhythm on the cycle screen — ~24px above a section title, 8px to its content. */
 #root .wpb .wpb-cycle-scroll .wpb-cycle-section-title{margin:24px 0 8px}
 #root .wpb .wpb-cycle-scroll .wpb-coach>.wpb-cycle-section-title{margin:16px 0 0}
@@ -6815,6 +6812,20 @@ background:var(--pi-color-card)!important;
    at the page gutter. */
 #root .wpb .wpb-program-manage-chips{margin-inline:calc(-1*var(--pi-page-inset));padding-inline:var(--pi-page-inset);scroll-padding-inline:var(--pi-page-inset);scrollbar-width:none}
 #root .wpb .wpb-program-manage-chips::-webkit-scrollbar{display:none}
+/* B1097: a day card's Start sits over its options, so the day's name gets the row's full width
+   instead of wrapping beside two side-by-side controls. DOM order (options, Start) is unchanged. */
+#root .wpb .wpb-program .wpb-day-trailing{display:flex;flex:none;flex-direction:column-reverse;align-items:center;align-self:stretch;justify-content:space-between;gap:2px}
+#root .wpb .wpb-program .wpb-day-trailing>.wpb-day-options .wpb-ui-icon-action{width:40px;height:40px;min-height:40px}
+#root .wpb .wpb-progress .wpb-progress-lift-search{margin-bottom:var(--pi-space-2)}
+/* B1097: each phase's workouts are one connected M3 Expressive list. An opened workout lifts out of
+   the run as a fully rounded segment, as Plan's next session does. */
+#root .wpb .wpb-progress .wpb-history-session{--wpb-history-gap:2px;--wpb-history-radius:6px}
+#root .wpb .wpb-progress :not(.wpb-history-session)+.wpb-history-session{--wpb-history-radius:var(--pi-shape-card) var(--pi-shape-card) 6px 6px}
+#root .wpb .wpb-progress .wpb-history-session:not(:has(+.wpb-history-session)){--wpb-history-gap:var(--pi-space-3);--wpb-history-radius:6px 6px var(--pi-shape-card) var(--pi-shape-card)}
+#root .wpb .wpb-progress :not(.wpb-history-session)+.wpb-history-session:not(:has(+.wpb-history-session)),
+#root .wpb .wpb-progress .wpb-history-session[data-open="1"]{--wpb-history-radius:var(--pi-shape-card)}
+#root .wpb .wpb-progress .wpb-history-session[data-open="1"]{--wpb-history-gap:8px;margin-top:6px}
+#root .wpb .wpb-exercise-stats{margin:0 0 12px;padding:12px 0;border-radius:var(--pi-shape-card);background:var(--pi-color-card,var(--wpb-theme-card))}
 #root .wpb .wpb-calculator-percentages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:var(--pi-space-2)}
 /* B1080: calculators — load by reps and RIR. */
 .wpb-calculator-rir{width:100%;margin-top:var(--pi-space-3);border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -6899,9 +6910,7 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-progress .wpb-progress-trend-value{font-size:14px;font-weight:700;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-progress .wpb-progress-body-form{display:flex;gap:var(--pi-space-2);margin-bottom:var(--pi-space-4);}
 #root .wpb .wpb-progress .wpb-progress-body-input,
-#root .wpb .wpb-progress .wpb-progress-measure-input,
-#root .wpb .wpb-progress .wpb-progress-filter-program,
-#root .wpb .wpb-progress .wpb-progress-filter-period{border:1px solid var(--wpb-theme-border);color:var(--wpb-theme-text)}
+#root .wpb .wpb-progress .wpb-progress-measure-input{border:1px solid var(--wpb-theme-border);color:var(--wpb-theme-text)}
 #root .wpb .wpb-progress .wpb-progress-body-input{flex:1;padding:13px 14px;border-radius:12px;background:var(--wpb-theme-card);font-size:16px;font-weight:600;}
 #root .wpb .wpb-progress .wpb-progress-body-log{padding:0 var(--pi-space-5);border-radius:12px;border:none;font-weight:700;font-size:16px;cursor:pointer;background:var(--wpb-theme-card);color:var(--wpb-theme-faint);}
 #root .wpb .wpb-progress .wpb-progress-empty-body{margin-top:var(--pi-space-6);text-align:center;color:var(--wpb-theme-faint);}
@@ -6932,9 +6941,9 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-progress .wpb-progress-consistency-label{display:block;font-size:12px;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-progress .wpb-progress-search-label{display:block;font-size:14px;font-weight:700;margin-bottom:6px;}
 
-#root .wpb .wpb-progress .wpb-progress-filter-row{display:flex;gap:var(--pi-space-2);margin-top:var(--pi-space-2);}
-#root .wpb .wpb-progress .wpb-progress-filter-program{flex:1;min-width:0;padding:11px;border-radius:12px;background:var(--wpb-theme-card);}
-#root .wpb .wpb-progress .wpb-progress-filter-period{min-width:0;padding:11px;border-radius:12px;background:var(--wpb-theme-card);}
+#root .wpb .wpb-progress .wpb-progress-filter-row{display:flex;flex-wrap:wrap;gap:var(--pi-space-2);margin-top:var(--pi-space-2);}
+#root .wpb .wpb-progress .wpb-progress-filter-row>.wpb-ui-choice{max-width:100%;min-width:0}
+#root .wpb .wpb-progress .wpb-progress-filter-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #root .wpb .wpb-progress .wpb-history-filter-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;}
 #root .wpb .wpb-progress .wpb-progress-clear-filters{border:none;background:none;color:var(--wpb-theme-accent-ink);padding:var(--pi-space-2) 0;font-weight:700;}
 #root .wpb .wpb-progress .wpb-history-filter-help{font-size:12px;line-height:1.5;}
@@ -7096,9 +7105,6 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-progress .wpb-progress-volume-change-muscle{width:62px;flex-shrink:0;font-size:14px;font-weight:600;}
 #root .wpb .wpb-progress .wpb-progress-volume-change-value{width:52px;flex-shrink:0;text-align:center;font-size:14px;font-weight:700;border-radius:8px;padding:3px 0;color:var(--wpb-theme-muted);background:var(--wpb-theme-bg-tint);}
 #root .wpb .wpb-progress .wpb-progress-volume-change-reason{flex:1;font-size:11px;color:var(--wpb-theme-muted);line-height:1.35;}
-#root .wpb .wpb-progress .wpb-progress-lift-search{display:flex;align-items:center;gap:var(--pi-space-2);padding:9px var(--pi-space-3);margin-bottom:var(--pi-space-2);border-radius:12px;background:var(--wpb-theme-bg-tint);}
-#root .wpb .wpb-progress .wpb-progress-lift-search-input{flex:1;min-width:0;background:none;border:none;outline:none;color:var(--wpb-theme-text);font-size:16px;font-weight:500;}
-#root .wpb .wpb-progress .wpb-progress-lift-search-clear{background:none;border:none;color:var(--wpb-theme-muted);cursor:pointer;padding:0;display:flex;}
 #root .wpb .wpb-progress .wpb-progress-lift-search-empty{padding:22px var(--pi-space-4);text-align:center;font-size:14px;color:var(--wpb-theme-muted);line-height:1.5;}
 #root .wpb .wpb-progress .wpb-progress-lift-row{display:block;width:100%;text-align:left;background:var(--wpb-theme-card);border-radius:16px;padding:var(--pi-space-3);margin-bottom:var(--pi-space-2);color:var(--wpb-theme-text);cursor:pointer;border:1px solid transparent;}
 #root .wpb .wpb-progress .wpb-progress-lift-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--pi-space-2);}

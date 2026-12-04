@@ -499,11 +499,12 @@ export function applyScheduledWorkoutEvent(workspace,request){
     // ALREADY_APPLIED above and cannot award the same PR again.
     // A damaged history must not prevent the athlete saving today's work.
     const performance=reviewScheduledPerformance(next);
+    const replayedWorkoutIds=new Set(next.finishedWorkouts.map(w=>w.workoutId));
     const performanceUpdate=performance.status==='performance_review'?{
         status:performance.status,historyCoverage:performance.historyCoverage,
         events:performance.events.filter(e=>e.workoutId===applied.state.workoutId),
         prNotifications:reviewPRNotifications({events:performance.events,workoutId:applied.state.workoutId,
-            unmatchedReceipts:next.coachingReceipts.filter(r=>!next.finishedWorkouts.some(w=>w.workoutId===r.workoutId))}),
+            unmatchedReceipts:next.coachingReceipts.filter(r=>!replayedWorkoutIds.has(r.workoutId))}),
         plateaus:Object.fromEntries(Object.entries(performance.plateaus)
             .filter(([,p])=>receipts.receipts.some(r=>r.receiptId===p.receiptId)))
     }:performance;

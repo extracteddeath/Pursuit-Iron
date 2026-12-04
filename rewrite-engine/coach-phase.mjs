@@ -1,3 +1,4 @@
+import {openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching} from './coach-assessment.mjs';
 import {validReviewedRest} from './prescription-policy.mjs';
@@ -146,11 +147,15 @@ export function compileCoachPhase({plan,receipts,asOf,template}={}){
             repUpper:p.reps[1],sourceWeekId:week.id});
     }
     const reviewedRestChoices=[...restChoices.values()];
-    const next={...structuredClone(phase),phase:selection.nextPhase,weeks:selection.weeks,reviewedRestChoices,
+    // Carry a pending suspension into the next phase's optional
+    // amplifier selection. Do not exclude the movement itself.
+    const suspendedAmplifiers=openAmplifierSuspensions(plan).map(a=>({dayId:a.dayId,exerciseId:a.exerciseId}));
+
+    const next={...structuredClone(phase),phase:selection.nextPhase,weeks:selection.weeks,reviewedRestChoices,suspendedAmplifiers,
         anchors:nextAnchors,allowSplitChangeFromPrevious:false};
     delete next.progressionContexts; // future phase does not own verified load/effort evidence
     return {status:'phase_compiled',input:{...structuredClone(template),phases:[next]},
-        evidence:{...selection,reviewedRestChoices,action:'review_next_phase'}};
+        evidence:{...selection,reviewedRestChoices,suspendedAmplifiers,action:'review_next_phase'}};
 }
 export function auditCoachPhase(weeks,selection,previous){
     if(!Array.isArray(weeks)||weeks.length!==selection.weeks||
@@ -159,6 +164,11 @@ export function auditCoachPhase(weeks,selection,previous){
     const peak=selection.nextPhase==='peak';
     let last=null;
     for(const w of weeks){
+        for(const suspended of selection.suspendedAmplifiers??[]){
+            if(w.sessions.some(d=>d.dayId===suspended.dayId&&d.exercises.some(e=>
+                e.exerciseId===suspended.exerciseId&&e.prescription.advancedTechnique)))
+                return refuse('PHASE_SUSPENDED_AMPLIFIER_REINTRODUCED',{week:w.absoluteWeek,exerciseId:suspended.exerciseId});
+        }
         for(const choice of selection.reviewedRestChoices??[]){
             const matching=w.sessions.find(s=>s.dayId===choice.dayId)?.exercises.filter(e=>e.exerciseId===choice.exerciseId)??[];
             if(matching.some(e=>e.prescription.role!==choice.role||!validReviewedRest(e.prescription)||

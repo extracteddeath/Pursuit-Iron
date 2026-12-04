@@ -30,6 +30,8 @@ import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {fingerprint} from './plan-operations.mjs';
+import {reviewUnstartedEquipmentSwitch} from './equipment-switch.mjs';
+import {reviewGymBinding} from './gym-registry.mjs';
 import {validateGymBindings} from './gym-registry.mjs';
 
 const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
@@ -63,8 +65,9 @@ function knownProgressionEvidence(workspace,asOf){
         const group=byWorkout.get(snapshot.workoutId)??[];
         group.push(snapshot);byWorkout.set(snapshot.workoutId,group);
         if(!Number.isSafeInteger(snapshot.finishedAt)||snapshot.finishedAt>asOf)continue;
+        const switched=new Map((snapshot.events??[]).filter(e=>e.type==='switch_equipment').map(e=>[e.review?.slotId,e.review?.identity]));
         for(const ex of snapshot.issuance?.exercises??[]){
-            const k=scope(ex.identity,ex.unit),prior=latest.get(k);
+            const k=scope(switched.get(ex.identity.slotId)??ex.identity,ex.unit),prior=latest.get(k);
             if(!prior||snapshot.finishedAt>prior.finishedAt)latest.set(k,{snapshot,finishedAt:snapshot.finishedAt,ambiguous:false});
             else if(snapshot.finishedAt===prior.finishedAt)prior.ambiguous=true;
         }
@@ -550,6 +553,27 @@ function startWorkout(workspace,request,shadow){
 // Persist every runtime event against the workspace revision. Finishing
 // the runtime, publishing receipts and resolving the calendar are one
 // replacement value for an atomic store, never three independent writes.
+// Only registered equipment with no prior matching exposure may use
+// explicit new-machine calibration. Returning to a known scope needs
+// the normal history/progression review rather than a manual shortcut.
+export function reviewScheduledEquipmentSwitch(workspace,request){
+    if(workspace?.gymRegistry===undefined||request?.expectedWorkspaceRevision!==workspace.revision)
+        return fail('REGISTERED_GYM_AND_CURRENT_WORKSPACE_REQUIRED');
+    const replay=restoreWorkout(workspace.activeWorkout);
+    if(replay.status!=='session_ready'||replay.state.status!=='active')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+    const state=replay.state,row=state.rows.find(r=>r.identity.slotId===request.slotId);
+    if(!row)return fail('ACTIVE_SLOT_REQUIRED');
+    const b=reviewGymBinding(workspace,{slotId:request.slotId,exerciseId:row.identity.exerciseId,
+        gymId:row.identity.gymId,equipmentInstanceId:request.equipmentInstanceId,attachmentId:request.attachmentId});
+    if(b.status!=='gym_binding_ready')return b;
+    const {inventory,...binding}=b.binding,identity={exerciseId:row.identity.exerciseId,...binding};
+    const sameScope=x=>['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>x?.[k]===identity[k]);
+    if((workspace.coachingReceipts??[]).some(r=>sameScope(r.identity))||
+        (workspace.finishedWorkouts??[]).some(w=>w.rows?.some(r=>sameScope(r.identity))||
+            w.issuance?.exercises?.some(e=>sameScope(e.identity))))return fail('EXISTING_EQUIPMENT_HISTORY_REQUIRES_PROGRESSION_REVIEW');
+    return reviewUnstartedEquipmentSwitch(state,{expectedRevision:request.expectedRevision,slotId:request.slotId,
+        identity,inventory,calibrationLoad:request.calibrationLoad});
+}
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);
 }
@@ -578,6 +602,14 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
     if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
         return fail('ISSUED_CALENDAR_LINK_MISSING');
+    if(event.type==='switch_equipment'){
+        const q=event.review;
+        const reviewed=reviewScheduledEquipmentSwitch(workspace,{expectedWorkspaceRevision:workspace.revision,
+            expectedRevision:state.revision,slotId:q?.slotId,equipmentInstanceId:q?.identity?.equipmentInstanceId,
+            attachmentId:q?.identity?.attachmentId,calibrationLoad:q?.calibrationLoad});
+        if(reviewed.status!=='equipment_switch_review'||event.approved!==true||JSON.stringify(reviewed)!==JSON.stringify(q))
+            return fail(reviewed.reason??'EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED',reviewed);
+    }
     const applied=reduceWorkout(state,event);
     if(applied.status!=='session_ready')return fail(applied.reason);
     if(applied.state.status!=='finished'){

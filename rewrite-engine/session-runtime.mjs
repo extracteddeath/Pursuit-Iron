@@ -1,3 +1,4 @@
+import {applyUnstartedEquipmentSwitch} from './equipment-switch.mjs';
 import {timerIdentity} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
 import {validReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
@@ -248,6 +249,12 @@ export function reduceWorkout(state,event){
         return ok(next,'HISTORY_ACTUAL_CORRECTED');
     }
     switch(event.type){
+        case 'switch_equipment': {
+            const switched=applyUnstartedEquipmentSwitch(state,event);
+            if(switched.status!=='equipment_switch_applied')return refuse(switched.reason);
+            next.rows=switched.state.rows;
+            break;
+        }
         case 'recover_clock': {
             const q=event.recovery;
             const t=next.timer,remaining=t?Math.max(0,t.deadline-state.lastEventAt):0;

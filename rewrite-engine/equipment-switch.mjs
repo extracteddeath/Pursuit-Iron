@@ -1,0 +1,58 @@
+import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
+const fail=reason=>({status:'equipment_switch_unresolved',reason});
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const keys=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
+const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
+const equalIdentity=(a,b)=>keys.every(k=>a?.[k]===b?.[k]);
+// Safe first scope: an unstarted ordinary isolation slot. The immutable
+// issuance stays in the event stream. No work, technique, warmup, manual
+// target, group, temporary or strength prescription can be rewritten.
+export function reviewUnstartedEquipmentSwitch(state,request){
+    if(state?.status!=='active'||request?.expectedRevision!==state.revision||
+        !key(request.slotId)||!keys.every(k=>key(request.identity?.[k])))
+        return fail('INVALID_OR_STALE_EQUIPMENT_SWITCH');
+    const ex=state.issuance.exercises.find(e=>e.identity.slotId===request.slotId),
+        rows=state.rows.filter(r=>r.identity.slotId===request.slotId);
+    if(!ex||!rows.length||!['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||
+        !['double','dynamic'].includes(ex.progressionContext?.method)||
+        ex.progressionContext.sets!==rows.length||ex.technique||ex.strengthScheme||ex.percentageProtocol||
+        ex.legacyPercentage||ex.livePolicy||ex.manualEffort||ex.temporaryLoad||ex.interruptionReturn||
+        ex.amplifierHold||ex.amplifierReentry||state.issuance.shortSession||state.issuance.temporarySession||
+        state.issuance.interruptionReturn||state.executionGroups?.some(g=>g.optionIds.includes(request.slotId)))
+        return fail('SPECIALIZED_EQUIPMENT_SWITCH_REVIEW_REQUIRED');
+    if(rows.some(r=>r.kind!=='working'||r.status!=='pending'||r.target.owner!=='prescription'||
+        r.issuedTarget.owner!=='prescription'||!same(r.target,r.issuedTarget)||
+        r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.percentage||r.issuedTarget.failure))
+        return fail('UNSTARTED_ORDINARY_WORK_REQUIRED');
+    const from=rows[0].identity,to=request.identity;
+    if(rows.some(r=>!equalIdentity(r.identity,from))||from.exerciseId!==to.exerciseId||
+        from.slotId!==to.slotId||equalIdentity(from,to))return fail('DISTINCT_SAME_MOVEMENT_EQUIPMENT_REQUIRED');
+    // Changing a slot within a workout must not silently change gyms.
+    if(from.gymId!==to.gymId)return fail('MID_WORKOUT_GYM_CHANGE_REQUIRES_REVIEW');
+    const stock=resolveLoadInventory(request.inventory),load=loadHundredths(request.calibrationLoad);
+    if(stock.status!=='inventory_ready'||load===null||load<=0||!stock.loads.includes(load))
+        return fail('EXACT_NEW_EQUIPMENT_CALIBRATION_REQUIRED');
+    if(stock.unit!==rows[0].issuedTarget.unit)return fail('MID_WORKOUT_UNIT_CHANGE_REQUIRES_REVIEW');
+    const targets=rows.map(r=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
+        load:load/100,reps:ex.progressionContext.reps[0],rir:ex.progressionContext.rir}}));
+    return {status:'equipment_switch_review',policyVersion:'unstarted-equipment-switch-v1',
+        workoutId:state.workoutId,revision:state.revision,slotId:request.slotId,
+        from:structuredClone(from),identity:structuredClone(to),inventory:structuredClone(request.inventory),
+        calibrationLoad:load/100,targets,mayAutoApply:false};
+}
+export function applyUnstartedEquipmentSwitch(state,event){
+    const q=event?.review;
+    if(event.approved!==true||q?.status!=='equipment_switch_review')
+        return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
+    const fresh=reviewUnstartedEquipmentSwitch(state,{expectedRevision:state.revision,slotId:q.slotId,
+        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad});
+    if(fresh.status!=='equipment_switch_review')return fresh;
+    if(!same(fresh,q))return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
+    const next=structuredClone(state);
+    for(const t of q.targets){
+        const row=next.rows.find(r=>r.id===t.rowId);
+        row.identity=structuredClone(q.identity);
+        row.issuedTarget=structuredClone(t.target);row.target=structuredClone(t.target);
+    }
+    return {status:'equipment_switch_applied',state:next};
+}

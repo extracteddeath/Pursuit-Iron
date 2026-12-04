@@ -9,7 +9,7 @@ import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './conti
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperimentDecision} from './observed-volume.mjs';
-import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
+import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
@@ -85,11 +85,19 @@ function protectedSlots(week){
     if([...ids].some(id=>!slots.has(id)))return null;
     return [...ids].sort(order);
 }
-function checkProtection(before,after){
+function checkProtection(before,after,recordedSwap=null){
     if(!same(before.accessoryRecoverySlotIds??null,after.accessoryRecoverySlotIds??null))return 'PROTECTED_ACCESSORY_RECOVERY_CHANGED';
     const ids=protectedSlots(before),a=bySlot(before),b=bySlot(after);
     if(!ids||!a||!b)return 'INVALID_PROTECTED_ROSTER';
-    for(const id of ids)if(!b.has(id)||!same(a.get(id),b.get(id)))return 'PROTECTED_SLOT_CHANGED:'+id;
+    for(const id of ids){
+        if(b.has(id)&&same(a.get(id),b.get(id)))continue;
+        const old=a.get(id),next=b.get(id);
+        if(recordedSwap&&id===recordedSwap.slotId&&old&&next&&!manual(old.exercise)&&
+            canReplaceRecordedSwap(old.exercise,before,recordedSwap.replaceRecordedExerciseId)&&
+            next.exercise.exerciseId===recordedSwap.exerciseId&&
+            same({...old,exercise:{...old.exercise,exerciseId:recordedSwap.exerciseId}},next))continue;
+        return 'PROTECTED_SLOT_CHANGED:'+id;
+    }
     // Same-phase edits and copies preserve authored techniques. A phase
     // transition may legitimately omit them; its review still shows changes.
     if(before.phase===after.phase)for(const [id,row] of a)if(authoredTechnique(row.exercise)){
@@ -369,7 +377,8 @@ async function reviewPlanOperationOnce(workspace,request){
                 !q||(q.weekIds!==undefined&&q.weekId!==undefined)||
                 !Array.isArray(ids)||!ids.length||ids.length>104||ids.some(id=>!key(id))||
                 new Set(ids).size!==ids.length||!same(request.scopeWeekIds??null,ids)||
-                !key(q.exerciseId)||workspace.activeWorkout&&workspace.activeWorkout.status!=='finished')
+                !key(q.exerciseId)||(q.replaceRecordedExerciseId!==undefined&&
+                    (!key(q.replaceRecordedExerciseId)||q.replaceRecordedExerciseId===q.exerciseId))||workspace.activeWorkout&&workspace.activeWorkout.status!=='finished')
                 return fail('INVALID_SWAP_SCOPE_OR_ACTIVE_WORKOUT');
             const reviews=[];
             for(const weekId of ids){
@@ -381,7 +390,7 @@ async function reviewPlanOperationOnce(workspace,request){
                     slotId:q.slotId,catalog:constructionInput.catalog,
                     equipment:day.equipmentOverride??constructionInput.equipment,
                     allowBodyweight:constructionInput.allowBodyweight,excludedExerciseIds:constructionInput.excludedExerciseIds,
-                    bindings:q.bindings??[],asOf:q.asOf});
+                    bindings:q.bindings??[],asOf:q.asOf,replaceRecordedExerciseId:q.replaceRecordedExerciseId});
                 const chosen=evidence.candidates?.find(c=>c.exerciseId===q.exerciseId);
                 if(evidence.status!=='swap_review_ready'||!chosen||chosen.history.status==='discomfort_review')
                     return fail('ELIGIBLE_SWAP_REVIEW_REQUIRED',evidence);
@@ -546,7 +555,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 proposed.push(structuredClone(old));continue;
             }
             if(old){
-                const conflict=checkProtection(old,w);
+                const conflict=checkProtection(old,w,swapEvidence?request.exerciseSwap:null);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});
                 const loss=contraction(old,w,catalog);
                 if(loss)return fail('DOSE_REDUCTION_REQUIRES_REVIEW',{week:old.id,...loss});
@@ -572,6 +581,8 @@ async function reviewPlanOperationOnce(workspace,request){
                 // The athlete explicitly chose this exercise. A later
                 // automatic edit must not replace it without review.
                 next.protectedSlotIds=[...new Set([...next.protectedSlotIds,q.slotId])].sort(order);
+                next.exerciseSwapSelections=[...(old.exerciseSwapSelections??[]).filter(x=>x.slotId!==q.slotId),
+                    {policyVersion:'exercise-swap-selection-v1',slotId:q.slotId,exerciseId:q.exerciseId}];
             }
             proposed.push(next);diff.push(summarize(old,next));
         }
@@ -690,7 +701,7 @@ export async function applyPlanOperation(workspace,review,approval){
                 const allowed=new Set(p.scopeWeekIds??[]);
                 if(current.weeks.some((w,i)=>!allowed.has(w.id)&&!same(w,p.plan.weeks[i])||
                     locked.has(w.status)&&!same(w,p.plan.weeks[i])))return fail('PROTECTED_WEEK_CHANGED');
-                for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i]))return fail('PROTECTED_SLOT_CHANGED');
+                for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i],p.operation==='swap_exercise'?p.transition?.swapRequest?.exerciseSwap:null))return fail('PROTECTED_SLOT_CHANGED');
             }
         }else if(current)return fail('PLAN_ID_CONFLICT');
         const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?structuredClone(p.plan):structuredClone(x)):

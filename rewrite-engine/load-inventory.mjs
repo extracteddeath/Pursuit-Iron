@@ -20,30 +20,10 @@ export function resolveLoadInventory(input){
             return failure('INVALID_LOAD_GRID');
         values=[];
         for(let n=lo;n<=hi;n+=step)values.push(n);
-    }else if(input.kind==='barbell'){
-        const bar=amount(input.barWeight);
-        if(bar===null||bar===0||!Array.isArray(input.platePairs)||input.platePairs.length>30)
-            return failure('INVALID_BAR_INVENTORY');
-        const pairs=new Map();
-        for(const p of input.platePairs){
-            const w=amount(p?.weight);
-            if(w===null||w===0||!int(p.pairs,0,100)||pairs.has(w))
-                return failure('INVALID_PLATE_PAIRS');
-            pairs.set(w,p.pairs);
-        }
-        let reachable=new Set([bar]),work=0;
-        for(const [w,count] of [...pairs].sort((a,b)=>a[0]-b[0])){
-            const next=new Set();
-            for(const load of reachable)for(let n=0;n<=count;n++){
-                if(++work>MAX_WORK)return failure('INVENTORY_SEARCH_LIMIT');
-                const total=load+2*w*n;
-                if(total>MAX_LOAD)break;
-                next.add(total);
-                if(next.size>MAX_STATES)return failure('INVENTORY_SEARCH_LIMIT');
-            }
-            reachable=next;
-        }
-        values=[...reachable];
+    }else if(['barbell','smith'].includes(input.kind)){
+        const result=plateSearch(input,false);
+        if(result.status!=='plate_search_ready')return result;
+        values=[...result.reachable.keys()];
     }else return failure('UNSUPPORTED_INVENTORY');
     const loads=[...new Set(values)].sort((a,b)=>a-b);
     if(!loads.length)return failure('NO_AVAILABLE_LOAD');
@@ -59,4 +39,60 @@ export function nextLoadAbove(loads,base){
     let lo=0,hi=loads.length;
     while(lo<hi){const mid=(lo+hi)>>>1;if(loads[mid]<=base)lo=mid+1;else hi=mid;}
     return lo===loads.length?null:loads[lo];
+}
+
+// The same bounded exact search supplies available loads and loading
+// instructions. A Smith machine may have an explicitly zero effective
+// starting weight; a free bar must have positive weight. No conversion
+// or assumed stock. Preview tie-break: fewest pairs, then heavier first.
+function plateSearch(input,withLayout){
+    const bar=amount(input.barWeight);
+    if(bar===null||(bar===0&&input.kind!=='smith')||!Array.isArray(input.platePairs)||input.platePairs.length>30)
+        return failure('INVALID_BAR_INVENTORY');
+    const pairs=new Map();
+    for(const p of input.platePairs){
+        const w=amount(p?.weight);
+        if(w===null||w===0||!int(p.pairs,0,100)||pairs.has(w))return failure('INVALID_PLATE_PAIRS');
+        pairs.set(w,p.pairs);
+    }
+    // Descending weight makes the tie-break deterministic regardless of
+    // input order. Search stores only counts for an optimal layout.
+    const stock=[...pairs].sort((a,b)=>b[0]-a[0]);
+    let reachable=new Map([[bar,withLayout?{count:0,counts:[]}:null]]),work=0;
+    for(const [w,count] of stock){
+        const next=new Map();
+        for(const [load,layout] of reachable)for(let n=0;n<=count;n++){
+            if(++work>MAX_WORK)return failure('INVENTORY_SEARCH_LIMIT');
+            const total=load+2*w*n;
+            if(total>MAX_LOAD)break;
+            if(!withLayout){next.set(total,null);}
+            else{
+                const candidate={count:layout.count+n,counts:[...layout.counts,n]},prior=next.get(total);
+                const better=prior&&candidate.count===prior.count&&candidate.counts.some((v,i)=>
+                    v>prior.counts[i]&&candidate.counts.slice(0,i).every((x,j)=>x===prior.counts[j]));
+                if(!prior||candidate.count<prior.count||better)next.set(total,candidate);
+            }
+            if(next.size>MAX_STATES)return failure('INVENTORY_SEARCH_LIMIT');
+        }
+        reachable=next;
+    }
+    return {status:'plate_search_ready',reachable,stock,bar};
+}
+export function reviewPlateLoading(input,target){
+    if(!input||!['lb','kg'].includes(input.unit)||!['barbell','smith'].includes(input.kind))
+        return failure('PLATE_INVENTORY_REQUIRED');
+    const requested=amount(target);
+    if(requested===null)return failure('INVALID_TARGET_LOAD');
+    const search=plateSearch(input,true);
+    if(search.status!=='plate_search_ready')return search;
+    const loads=[...search.reachable.keys()].sort((a,b)=>a-b);
+    const lower=loadAtOrBelow(loads,requested),higher=nextLoadAbove(loads,requested);
+    const describe=load=>load===null?null:{total:load/100,
+        perSide:search.stock.map(([w],i)=>({weight:w/100,count:search.reachable.get(load).counts[i]}))
+            .filter(p=>p.count>0),totalPlates:2*search.reachable.get(load).count};
+    return {status:'plate_loading_review',unit:input.unit,kind:input.kind,barWeight:search.bar/100,
+        target:requested/100,exact:lower===requested,atOrBelow:describe(lower),
+        nextAbove:describe(higher),shortfall:lower===null?null:(requested-lower)/100,
+        // The upper option is informational only, never authorized load.
+        mayAutoApply:false};
 }

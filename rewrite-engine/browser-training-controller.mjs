@@ -1,3 +1,4 @@
+import {reviewPlateLoading} from './load-inventory.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
@@ -79,6 +80,7 @@ export function createBrowserTrainingController(store){
             return reviewScheduledRestAlert(await store.read(),sample,previous);},
         async reviewClockRecovery(sample,choice){sample=clone(sample);choice=clone(choice);
             return reviewScheduledClockRecovery(await store.read(),sample,choice);},
+        reviewPlates(inventory,target){return reviewPlateLoading(clone(inventory),target);},
         async exportBackup(password){return createEncryptedWorkspaceBackup(await store.read(),password);},
         async reviewRestore(backup,password){return reviewWorkspaceRestore(await store.read(),backup,password);},
         async restoreBackup(request){return restoreWorkspaceBackup(store,clone(request));},

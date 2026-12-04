@@ -423,14 +423,27 @@ export function workoutReceipts(state){
 export function restoreWorkout(snapshot){
     if(!snapshot||!Array.isArray(snapshot.events)||snapshot.events.length>5000)
         return refuse('INVALID_RESTORED_SESSION');
-    let result=issueWorkoutWithPolicy(snapshot.issuance,true);
-    if(result.status!=='session_ready')return result;
-    for(const event of snapshot.events){
-        result=reduceWorkout(result.state,event);
-        if(result.status!=='session_ready'||result.reason==='ALREADY_APPLIED')
-            return refuse('RESTORED_EVENT_REPLAY_FAILED');
+    function replay(issuance){
+        let result=issueWorkoutWithPolicy(issuance,true);
+        if(result.status!=='session_ready')return result;
+        for(const event of snapshot.events){
+            result=reduceWorkout(result.state,event);
+            if(result.status!=='session_ready'||result.reason==='ALREADY_APPLIED')
+                return refuse('RESTORED_EVENT_REPLAY_FAILED');
+        }
+        if(result.state.workoutId!==snapshot.workoutId||result.state.revision!==snapshot.revision)
+            return refuse('RESTORED_REVISION_MISMATCH');
+        return ok(result.state,'REPLAYED');
     }
-    if(result.state.workoutId!==snapshot.workoutId||result.state.revision!==snapshot.revision)
-        return refuse('RESTORED_REVISION_MISMATCH');
-    return ok(result.state,'REPLAYED');
+    const original=replay(snapshot.issuance);
+    if(snapshot.issuance?.amplifierTriggerPolicy!==undefined||
+        !snapshot.issuance?.exercises?.some(e=>e.technique))return original;
+    // Some experimental snapshots used the stricter rule before it
+    // received a version marker. Only recover that interpretation when
+    // the old event sequence fails and the strict replay succeeds.
+    if(original.status!=='session_ready'){
+        const strict=replay({...snapshot.issuance,amplifierTriggerPolicy:'all-working-sets-v2'});
+        if(strict.status==='session_ready')return strict;
+    }
+    return original;
 }

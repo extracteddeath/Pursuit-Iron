@@ -132,8 +132,8 @@ export function createBrowserTrainingController(store){
         async exportSharedWeek({planId,weekId,title}={}){
             const w=await store.read();return exportSharedWeek(w.plans.find(p=>p.id===planId),weekId,title);
         },
-        async exportSharedCycle({planId,title}={}){
-            const w=await store.read();return exportSharedCycle(w.plans.find(p=>p.id===planId),title);
+        async exportSharedCycle({planId,title,includeSpecialized=false}={}){
+            const w=await store.read();return exportSharedCycle(w.plans.find(p=>p.id===planId),title,{includeSpecialized});
         },
         async decodeSharedCycle(code){return decodeSharedCycle(code);},
         async decodeSharedWeek(code){return typeof code==='string'&&/^\s*PI2-/i.test(code)?decodeLegacySharedWeek(code):decodeSharedWeek(code);},

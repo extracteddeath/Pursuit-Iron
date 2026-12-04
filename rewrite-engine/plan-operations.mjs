@@ -702,6 +702,12 @@ async function reviewPlanOperationOnce(workspace,request){
             scope=new Set(request.scopeWeekIds);
         }
         const catalog=new Map(request.construction.input.catalog.map(e=>[e.id,e]));
+        const pendingSuspensions=source?openAmplifierSuspensions(source):[];
+        // A copied plan has new week/receipt identities. Until the copy
+        // adapter can remap suspension provenance, do not silently drop
+        // the outstanding decision or reuse its historical receipts.
+        if(isCopy&&pendingSuspensions.length)
+            return fail('OPEN_AMPLIFIER_SUSPENSION_COPY_REVIEW_REQUIRED',{suspensions:pendingSuspensions});
         const proposed=[],diff=[];
         for(const [i,w] of weeks.entries()){
             const old=source?.weeks[i];
@@ -714,6 +720,12 @@ async function reviewPlanOperationOnce(workspace,request){
                 proposed.push(structuredClone(old));continue;
             }
             if(old){
+                for(const day of w.sessions)for(const row of day.exercises){
+                    const suspended=pendingSuspensions.find(a=>a.dayId===day.dayId&&a.exerciseId===row.exerciseId);
+                    if(suspended&&row.prescription?.advancedTechnique)
+                        return fail('AMPLIFIER_SUSPENSION_STILL_OPEN',{weekId:old.id,slotId:row.slotId,
+                            suspensionWeekId:suspended.suspensionWeekId});
+                }
                 const conflict=checkProtection(old,w,swapEvidence?request.exerciseSwap:null,swapEvidence);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});
                 const loss=contraction(old,w,catalog);

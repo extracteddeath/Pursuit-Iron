@@ -431,6 +431,13 @@ test('completed scheduled workouts emit new performance records once and expose 
     assert.ok(finish.result.performance.events.some(e=>e.metric==='heaviestLoad'));
     assert.ok(finish.result.performance.events.some(e=>e.metric==='totalLoadVolume'));
     assert.ok(finish.result.performance.events.every(e=>e.workoutId==='record-second'));
+    const alerts=finish.result.performance.prNotifications;
+    assert.equal(alerts.status,'pr_notifications_ready');
+    assert.equal(alerts.notifications.length,1);
+    assert.equal(alerts.notifications[0].workoutId,'record-second');
+    assert.equal(alerts.notifications[0].metrics.length,finish.result.performance.events.length);
+    assert.deepEqual(alerts.withheldEventIds,[]);
+
     const repeat=applyScheduledWorkoutEvent(w,finish.finish);
     assert.equal(repeat.reason,'ALREADY_APPLIED');assert.equal(repeat.performance,undefined);
     const historical=reviewScheduledPerformance(w);

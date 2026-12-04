@@ -5,6 +5,7 @@ import {readInjuryJournal,commitInjuryEvent,reviewInjuryRestrictions} from './in
 import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCatalogInjuryAdjustment} from './injury-catalog.mjs';
 import {reviewInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment.mjs';
 import {reviewStrengthClub} from './strength-club.mjs';
+import {reviewAchievements} from './achievements.mjs';
 import {decodeLegacySharedWeek} from './legacy-program-share.mjs';
 import {exportSharedWeek,decodeSharedWeek} from './program-sharing.mjs';
 import {projectStrengthProfile} from './strength-profile.mjs';
@@ -134,6 +135,14 @@ export function createBrowserTrainingController(store){
         async decodeSharedWeek(code){return typeof code==='string'&&/^\s*PI2-/i.test(code)?decodeLegacySharedWeek(code):decodeSharedWeek(code);},
         async strengthProfile(options){options=clone(options);return projectStrengthProfile(reviewScheduledPerformance(await store.read()),options);},
         async strengthClub(options){return reviewStrengthClub((await store.read()).finishedWorkouts??[],clone(options));},
+        async achievements(options){
+            const w=await store.read(),finished=w.finishedWorkouts??[],ids=new Set(finished.map(s=>s.workoutId));
+            const unmatched=new Set((w.coachingReceipts??[]).filter(r=>!ids.has(r.workoutId)).map(r=>r.workoutId));
+            // Imported raw history is not independently replayable yet.
+            // Do not present a partial board as the user's complete lifetime level.
+            const raw=(w.history??[]).filter(r=>!ids.has(r.workoutId??r.id)&&!unmatched.has(r.workoutId??r.id));
+            return reviewAchievements(finished,{...clone(options),unmatchedHistoryCount:unmatched.size+raw.length});
+        },
         async reviewEquipmentSwitchUndo(request){return reviewScheduledEquipmentSwitchUndo(await store.read(),clone(request));},
         async reviewEquipmentSwitch(request){return reviewScheduledEquipmentSwitch(await store.read(),clone(request));},
         async readGyms(){return readGymRegistry(await store.read());},

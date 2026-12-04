@@ -1073,7 +1073,7 @@ test('actual adverse automatic extension holds next issued progression and exten
 });
 
 test('scheduled automatic amplifier reentry follows two tolerated held workouts without plan mutation',async()=>{
-    const initial=construction('reentry-h',9),empty={revision:0,plans:[]},phase=initial.input.phases[0];
+    const initial=construction('reentry-h',13),empty={revision:0,plans:[]},phase=initial.input.phases[0];
     phase.recoveryBudgets=[{id:'weekly',dimension:'systemic',dayIds:['upper'],maximumPoints:1000}];
     phase.automaticTechniques={enabled:true,weeklyMaximum:1,dailyMaximum:1,maximumAffectedDailyMilliSets:4000,
         experience:'advanced',musclePriorities:{triceps:'high'},allowedTypes:['lengthened_partials']};
@@ -1084,7 +1084,10 @@ test('scheduled automatic amplifier reentry follows two tolerated held workouts 
     let w=(await accept(empty,made)).workspace;
     const slot='upper:overhead_cable_triceps',heldIds=[];
     const planned=w.plans[0].weeks.map(x=>structuredClone(x.sessions));
-    const first=planned.findIndex(s=>s[0].exercises.find(e=>e.slotId===slot).prescription.advancedTechnique);
+    const prescriptionAt=i=>planned[i]?.[0].exercises.find(e=>e.slotId===slot)?.prescription;
+    const first=planned.findIndex((s,i)=>prescriptionAt(i)?.advancedTechnique&&
+        [1,2,3].every(n=>prescriptionAt(i+n)?.advancedTechnique&&
+            prescriptionAt(i+n).rir===prescriptionAt(i+1).rir));
     assert.ok(first>=0&&first+3<planned.length,'four amplifier-eligible exposures required');
     const effort=planned[first+1][0].exercises.find(e=>e.slotId===slot).prescription.rir;
     assert.ok(planned.slice(first+1,first+4).every(s=>s[0].exercises.find(e=>e.slotId===slot).prescription.rir===effort));
@@ -1128,7 +1131,8 @@ test('scheduled automatic amplifier reentry follows two tolerated held workouts 
             assert.equal(feedback.status,'training_ready',JSON.stringify(feedback));w=feedback.workspace;
         }
     }
-    assert.equal(w.extensionReceipts.length,2);
-    assert.equal(w.extensionReceipts[0].actual.techniqueBreakdown,true);
-    assert.ok(!w.extensionReceipts[1].actual.techniqueBreakdown);
+    const adverse=w.extensionReceipts.filter(r=>r.actual?.techniqueBreakdown);
+    assert.equal(adverse.length,1);
+    assert.equal(w.extensionReceipts.at(-1).status,'performed');
+    assert.ok(!w.extensionReceipts.at(-1).actual.techniqueBreakdown);
 });

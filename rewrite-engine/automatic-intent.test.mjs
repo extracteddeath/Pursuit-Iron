@@ -363,7 +363,9 @@ test('automatic accumulation effort guards preserve constructed dose and roster 
             assert.equal(e.slotId,a.slotId);assert.equal(e.sets,a.sets);
             assert.deepEqual(p.reps,a.prescription.reps);
             if(w.phase!=='hypertrophy_accumulation'||p.role!=='hypertrophy_isolation'){
-                assert.deepEqual(p,a.prescription);continue;
+                const {effortContext,...prescribed}=p;
+                assert.deepEqual(effortContext,{experience:'advanced',volumeApproach:'high_volume'});
+                assert.deepEqual(prescribed,a.prescription);continue;
             }
             assert.ok(p.rir>=1);
             if(a.prescription.rir===0)beforeFailure+=a.sets;

@@ -2,6 +2,7 @@ import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
+import {compileTechnique} from './technique-policy.mjs';
 
 const fail=(reason,detail=null)=>({status:'adaptation_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -78,7 +79,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
     const observations=new Map();
     for(const ev of assessment.evidence)for(const s of ev.signals)
         observations.set(s.slotId,(observations.get(s.slotId)??0)+s.hardMisses);
-    const rows=[];
+    const rows=[],techniqueChanges=[];
     for(const {dayId,e} of source){
         const v=visits.get(e.slotId),p=e.prescription,ex=catalog.get(e.exerciseId);
         if(!v||!ex||v.exerciseId!==e.exerciseId||v.dayId!==dayId||v.role!==p.role||
@@ -86,15 +87,36 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
             !int(v.minimumVisitSets,1,e.sets)||v.setupSeconds!==e.setupSeconds||
             v.activeSeconds!==e.activeSeconds||v.restSeconds!==p.restSeconds)
             return fail('ADAPTATION_ROSTER_TEMPLATE_MISMATCH',e.slotId);
-        if(p.advancedTechnique||v.techniqueType!==undefined||['wave','e1rm'].includes(p.progressionMethod))
+        if(['wave','e1rm','percentage'].includes(p.progressionMethod)||p.percentageProtocol||
+            p.strengthScheme||p.straightCurve)
             return fail('ADVANCED_PRESCRIPTION_ADAPTATION_REQUIRES_REVIEW',e.slotId);
+        // The executed productive baseline, not the caller's template,
+        // owns amplifier type and provenance. Legacy ambiguous context
+        // requires explicit review rather than fabricated provenance.
+        let technique=null;
+        if(p.advancedTechnique){
+            const ctx=p.techniqueContext;
+            const compiled=ctx&&ctx.phase===exit.phase&&['manual','authored','automatic'].includes(ctx.source)?
+                compileTechnique(ex,p.role,ctx.phase,ctx.experience,p.advancedTechnique.type):null;
+            if(compiled?.status!=='technique_compiled'||JSON.stringify(compiled.proposal)!==JSON.stringify(p.advancedTechnique))
+                return fail('AMPLIFIER_ADAPTATION_CONTEXT_REQUIRED',e.slotId);
+            if(v.techniqueType!==undefined&&v.techniqueType!==p.advancedTechnique.type)
+                return fail('AMPLIFIER_ADAPTATION_TEMPLATE_CONFLICT',e.slotId);
+            const suspend=recovery||(!restoring&&!maintaining&&ctx.source==='automatic');
+            if(!suspend)technique={techniqueType:p.advancedTechnique.type,techniquePhase:ctx.phase,
+                techniqueExperience:ctx.experience,techniqueSource:ctx.source};
+            techniqueChanges.push({slotId:e.slotId,type:p.advancedTechnique.type,source:ctx.source,
+                action:suspend?'suspend':restoring?'restore':'retain',
+                reason:recovery?'RECOVERY_WEEK':suspend?'REVIEWED_VOLUME_REDUCTION':restoring?
+                    'PRODUCTIVE_BASELINE_RESTORATION':'PRODUCTIVE_CONTINUITY'});
+        }else if(v.techniqueType!==undefined)return fail('AMPLIFIER_ADAPTATION_TEMPLATE_CONFLICT',e.slotId);
         const proposed=visitPrescription(ex,p.role,targetPhase,1,phase.weeks,p.effortContext);
         if(!proposed||proposed.restSeconds!==p.restSeconds)
             return fail('ADAPTATION_PRESCRIPTION_UNAVAILABLE',e.slotId);
         const locked=protectedRow(e,exit);
         if(locked&&recovery)return fail('PROTECTED_RECOVERY_PRESCRIPTION',e.slotId);
         const floor=Math.min(e.sets,Math.max(2,v.minimumVisitSets));
-        rows.push({v,e,locked,floor,sets:e.sets,signal:observations.get(e.slotId)??0,
+        rows.push({v,e,locked,floor,technique,sets:e.sets,signal:observations.get(e.slotId)??0,
             strength:p.role==='primary_strength'||p.role==='secondary_strength'});
     }
     const original=rows.reduce((n,r)=>n+r.sets,0);
@@ -159,8 +181,10 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
             dose.get(t.id)>(t.max)||dose.get(t.id)<(recovery?Math.ceil(t.min*.5):t.min))
             return fail('ADAPTATION_REVIEWED_DOSE_CONFLICT',{targetId:t.id,actual:dose.get(t.id)});
     }
-    const nextVisits=rows.map(({v,e,sets})=>{
+    const nextVisits=rows.map(({v,e,sets,technique})=>{
         const copy={...structuredClone(v),requiredSets:sets,minimumVisitSets:sets,maximumSets:sets};
+        for(const field of ['techniqueType','techniquePhase','techniqueExperience','techniqueSource'])delete copy[field];
+        if(technique)Object.assign(copy,technique);
         // Preserve the original selected progression authority. No
         // evidence-driven method change is part of a dose adjustment.
         delete copy.progressionSelection;delete copy.loadingMode;delete copy.effortContext;
@@ -182,7 +206,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template}={}){
             minimumPreviousDoseRatios:recovery?[]:structuredClone(phase.minimumPreviousDoseRatios??[]),
             automaticTechniques:false,retainPreviousVisits:true,allowSplitChangeFromPrevious:false}]};
     return {status:'adaptation_compiled',input,evidence:{action,assessment,originalSets:original,
-        proposedSets,...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:boundary.id,
+        proposedSets,techniqueChanges,...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:boundary.id,
             recoverySets:boundary.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0)}:{}),
         changes:rows.map(r=>({slotId:r.e.slotId,before:restoring?
             boundary.sessions.flatMap(s=>s.exercises).find(e=>e.slotId===r.e.slotId)?.sets??0:r.e.sets,after:r.sets}))

@@ -197,7 +197,10 @@ for(const reviewedRest of [false,true])test('automatic recovery derives roster f
             planId:p.id,sessionId:calendarToday(p,today).next.id,workoutId:'actual-recovery-'+i,today,
             issuedAt:Date.parse(today+'T15:00Z'),equipment:session.exercises.map(e=>({
                 slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
-                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50,
+                ...(i===3?{restoration:{approved:true,
+                    recoveryReceiptId:w.coachingReceipts.find(r=>r.weekId===p.weeks[2].id&&r.identity.slotId===e.slotId)?.receiptId,
+                    productiveReceiptId:w.coachingReceipts.find(r=>r.weekId===p.weeks[1].id&&r.identity.slotId===e.slotId)?.receiptId}}:{})}))});
     }
     function finish(i,miss){
         const s=start(i);assert.equal(s.status,'training_ready',JSON.stringify(s));w=s.workspace;

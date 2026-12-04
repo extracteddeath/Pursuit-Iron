@@ -717,3 +717,39 @@ test('one-set dose experiment appends an audited executable week after four actu
     const stale=structuredClone(w);stale.revision++;
     assert.equal((await accept(stale,r)).reason,'STALE_REVIEW');
 });
+
+test('reviewed longer accessory rest survives recovery and restoration without template overrides',async()=>{
+    const initial=construction();
+    Object.assign(initial.input.phases[0].visits[0],{restSeconds:120,reviewedRestSeconds:120});
+    const w=await start('auto_coach',initial),before=structuredClone(w);
+    const reduction=await reviewPlanOperation(w,req(w));
+    assert.equal(reduction.status,'operation_review',JSON.stringify(reduction));
+    assert.ok(reduction.proposal.plan.weeks.slice(2).every(x=>x.sessions[0].exercises[0].prescription.restSeconds===120));
+    const r=await reviewPlanOperation(w,req(w,'review_recovery_week'));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const recovery=r.proposal.plan.weeks.at(-1);
+    assert.equal(recovery.sessions[0].exercises[0].prescription.restSeconds,120);
+    assert.equal(recovery.sessions[0].exercises[0].prescription.rir,5);
+    assert.equal(recovery.audit.workingSets,4);
+    const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence');
+    const next=JSON.parse(JSON.stringify(applied.workspace)),p=next.plans[0],week=p.weeks.at(-1);
+    week.status='completed';
+    for(const session of week.sessions)for(const e of session.exercises)
+        next.coachingReceipts.push({planId:p.id,weekId:week.id,dayId:session.dayId,
+            identity:{slotId:e.slotId,exerciseId:e.exerciseId},receiptId:week.id+':'+e.slotId,
+            verified:true,completed:true,completedAt:2000,plannedWorkingSets:e.sets,
+            sets:Array.from({length:e.sets},(_,i)=>({position:i+1,status:'performed',
+                load:35,reps:e.prescription.reps[0],rir:5}))});
+    const restored=await reviewPlanOperation(next,req(next,'review_productive_restoration',{construction:construction('restored',2)}));
+    assert.equal(restored.status,'operation_review',JSON.stringify(restored));
+    for(const week of restored.proposal.plan.weeks.slice(3)){
+        assert.equal(week.audit.workingSets,8);
+        const p=week.sessions[0].exercises[0].prescription;
+        assert.equal(p.restSeconds,120);
+        assert.equal(p.restAdjustment.referenceSeconds,90);
+    }
+    const override=req(w,'review_recovery_week');
+    Object.assign(override.construction.input.phases[0].visits[0],{restSeconds:150,reviewedRestSeconds:150});
+    assert.equal((await reviewPlanOperation(w,override)).detail.reason,'REVIEWED_REST_CONTINUITY_CONFLICT');
+    assert.deepEqual(w,before);
+});

@@ -185,6 +185,13 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
         new Set(choices.map(c=>JSON.stringify([c.dayId,c.exerciseId]))).size!==choices.length)
         return fail('INVALID_PHASE_REVIEWED_REST_CHOICES');
     const restChoices=new Map(choices.map(c=>[JSON.stringify([c.dayId,c.exerciseId]),c]));
+    const suspended=phase.suspendedAmplifiers??[];
+    if(!Array.isArray(suspended)||suspended.length>600||suspended.some(c=>
+        !c||!id(c.dayId)||!id(c.exerciseId))||
+        new Set(suspended.map(c=>JSON.stringify([c.dayId,c.exerciseId]))).size!==suspended.length)
+        return fail('INVALID_PHASE_SUSPENDED_AMPLIFIERS');
+    const suspendedKeys=new Set(suspended.map(c=>JSON.stringify([c.dayId,c.exerciseId])));
+
     let selectionFailure=null;
     function visit(ex,day,sets,maximumSets,anchorRole,exposure){
         const role=anchorRole??(ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation');
@@ -238,6 +245,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
             setupSeconds:Math.max(anchor?405:ex.flags.compound?165:45,restChoice?.setupSeconds??0),
             activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
+            ...(suspendedKeys.has(JSON.stringify([day.id,ex.id]))?{amplifierSuspended:true}:{}),
             restSeconds:prescription.restSeconds};
     }
     for(const a of phase.anchors){

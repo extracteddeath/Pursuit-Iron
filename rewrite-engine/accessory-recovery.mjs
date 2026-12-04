@@ -9,6 +9,8 @@ const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const fail=(reason,detail=null)=>({status:'accessory_recovery_unresolved',reason,detail});
 const same=(a,b)=>['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>a?.[k]===b?.[k]);
 const validTime=(t,asOf)=>Number.isSafeInteger(t)&&t>0&&t<=asOf&&asOf-t<=42*86400000;
+const userOwned=e=>e?.userOwned===true||e?.protected===true||e?.prescription?.owner==='manual'||
+    e?.prescription?.progressionSelection?.source==='manual'||Object.values(e?.prescription?.ownership??{}).includes('user');
 
 export function validAccessoryRecoveryWeek(week){
     const ids=week.accessoryRecoverySlotIds;
@@ -23,8 +25,7 @@ export function validAccessoryRecoveryWeek(week){
         rows.filter(e=>ids.includes(e.slotId)).every(e=>{
             const p=e.prescription;
             return !p.percentageProtocol&&!p.legacyPercentageReference&&!p.advancedTechnique&&!p.legacyEffortProfile&&
-                !p.strengthScheme&&!p.straightCurve&&!p.manualRirRange&&p.owner!=='manual'&&
-                !Object.values(p.ownership??{}).includes('user')&&!week.protectedSlotIds.includes(e.slotId)&&
+                !p.strengthScheme&&!p.straightCurve&&!p.manualRirRange&&!userOwned(e)&&!week.protectedSlotIds.includes(e.slotId)&&
                 ['double','dynamic','linear'].includes(p.progressionMethod)&&p.loadingMode==='external_load'&&
                 Number.isInteger(p.rir)&&p.rir>=4&&p.rir<=10;
         });
@@ -117,7 +118,7 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
     const ordinary=e=>e&&!e.prescription.strengthScheme&&!e.prescription.straightCurve&&
         !e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&
         !e.prescription.advancedTechnique&&!e.prescription.legacyEffortProfile&&
-        e.prescription.owner!=='manual'&&!Object.values(e.prescription.ownership??{}).includes('user')&&
+        !userOwned(e)&&
         !e.prescription.manualRirRange&&(e.prescription.loadingMode??'external_load')==='external_load'&&
         ['double','dynamic','linear'].includes(e.prescription.progressionMethod);
     if(!ordinary(exercise)||!ordinary(taperRow)||!ordinary(sourceRow)||
@@ -172,8 +173,7 @@ export function reviewPostPeakStrengthBoundary({workspace,plan,week,session,exer
     const exposure=c=>c?.exposure??'heavy';
     const ordinary=e=>e&&e.prescription.role?.endsWith('_strength')&&!e.prescription.percentageProtocol&&
         !e.prescription.legacyPercentageReference&&!e.prescription.advancedTechnique&&
-        !e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange&&e.prescription.owner!=='manual'&&
-        !Object.values(e.prescription.ownership??{}).includes('user')&&
+        !e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange&&!userOwned(e)&&
         (e.prescription.loadingMode??'external_load')==='external_load';
     if(!ordinary(exercise)||!ordinary(sourceRow)||!ordinary(taperRow)||strengthBasis!==undefined||
         !['double','linear','dynamic','e1rm'].includes(p.progressionMethod)||

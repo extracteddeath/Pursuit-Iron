@@ -8,7 +8,7 @@ import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconc
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
-import {reviewVolumeExperiment,reviewVolumeExperimentReversal} from './observed-volume.mjs';
+import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperimentDecision} from './observed-volume.mjs';
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
@@ -38,11 +38,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','swap_exercise']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','resolve_volume_experiment']);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
 function validateWorkspace(w){
@@ -200,6 +200,16 @@ async function reviewPlanOperationOnce(workspace,request){
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        if(op==='resolve_volume_experiment'){
+            if(request.targetPolicyVersion!==source.policyVersion)return fail('VOLUME_DECISION_CANNOT_UPGRADE_ENGINE');
+            const reviewed=reviewVolumeExperimentDecision({workspace,planId:source.id,catalog:request.catalog,
+                asOf:request.asOf,decision:request.decision});
+            if(reviewed.status!=='volume_decision_review')return fail('VOLUME_DECISION_UNRESOLVED',reviewed);
+            const next={...structuredClone(source),revision:source.revision+1,
+                volumeExperimentDecisions:[...structuredClone(source.volumeExperimentDecisions??[]),reviewed.record]};
+            return await envelopeReview(workspace,request,source,next,[{kind:'volume_experiment_decision',record:reviewed.record}],
+                null,{volumeDecisionRequest:structuredClone(request)});
+        }
         if(op==='recalibrate_percentage'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('RECALIBRATION_CANNOT_UPGRADE_ENGINE');
             const reviewed=reviewPercentageRecalibration({workspace,plan:source,request:request.recalibration});
@@ -595,7 +605,11 @@ export async function applyPlanOperation(workspace,review,approval){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
             if(!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
-            if(p.operation==='recalibrate_percentage'){
+            if(p.operation==='resolve_volume_experiment'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.volumeDecisionRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('VOLUME_DECISION_REVIEW_CHANGED');
+            }else if(p.operation==='recalibrate_percentage'){
                 const reviewed=reviewPercentageRecalibration({workspace,plan:current,request:p.transition?.request});
                 if(reviewed.status!=='percentage_recalibration_review'||!same(reviewed,p.transition.recalibration)||
                     !same(p.plan,{...structuredClone(current),revision:current.revision+1,

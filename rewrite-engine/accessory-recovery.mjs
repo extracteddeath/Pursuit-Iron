@@ -61,7 +61,8 @@ export function reviewAccessoryRecoveryBoundary({workspace,plan,week,session,exe
     const weeks=planWeekHistory(plan),i=weeks.findIndex(w=>w.id===week.id),prior=weeks[i-1],productive=weeks[i-2];
     const slot=exercise.slotId,entering=week.accessoryRecoverySlotIds?.includes(slot)===true,
         returning=prior?.accessoryRecoverySlotIds?.includes(slot)===true;
-    if(!entering&&!returning)return null;
+    if(!entering&&!returning)return reviewPostPeakAccessoryBoundary({
+        workspace,plan,week,session,exercise,identity,context,inventory,asOf,restoration,prior,productive});
     if(!validAccessoryRecoveryWeek(week)||!prior||!validAccessoryRecoveryWeek(prior)||
         (entering?(prior.blockId!==week.blockId||prior.weekInBlock!==3||context.phase!=='recovery'):
             (!productive||productive.blockId!==prior.blockId||productive.weekInBlock!==3||week.weekInBlock!==1||
@@ -86,4 +87,53 @@ export function reviewAccessoryRecoveryBoundary({workspace,plan,week,session,exe
     const reviewed=reviewBoundaryLoads({identity,context,inventory,history:matching,asOf,restoration,
         loadingMode:exercise.prescription.loadingMode,role:exercise.prescription.role});
     return reviewed.status==='progression_review'?reviewed:fail('ACCESSORY_RECOVERY_LOAD_UNRESOLVED',reviewed);
+}
+
+
+// The final peak week keeps its peak phase (unlike a standalone recovery
+// week). Its reduced-effort accessory receipt must not become the next
+// block's productive baseline. This authority is deliberately limited to
+// retained ordinary externally loaded accessories in the same plan.
+function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,identity,
+    context,inventory,asOf,restoration,prior,productive}){
+    const p=exercise.prescription,slot=exercise.slotId;
+    if(!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
+        context.phase==='peak'||context.phase==='recovery'||week.weekInBlock!==1||
+        prior?.phase!=='peak'||prior.blockId===week.blockId||prior.weekInBlock<2||
+        productive?.phase!=='peak'||productive.blockId!==prior.blockId||
+        productive.weekInBlock!==prior.weekInBlock-1)return null;
+    const taperSession=prior.sessions.find(s=>s.dayId===session.dayId),
+        taperRow=taperSession?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
+    if(!taperRow||taperRow.prescription.rir<4)return null;
+    const sourceSession=productive.sessions.find(s=>s.dayId===session.dayId),
+        sourceRow=sourceSession?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
+    const ordinary=e=>e&&!e.prescription.strengthScheme&&!e.prescription.straightCurve&&
+        !e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&
+        !e.prescription.advancedTechnique&&!e.prescription.legacyEffortProfile&&
+        e.prescription.owner!=='manual'&&!Object.values(e.prescription.ownership??{}).includes('user')&&
+        !e.prescription.manualRirRange&&(e.prescription.loadingMode??'external_load')==='external_load'&&
+        ['double','dynamic','linear'].includes(e.prescription.progressionMethod);
+    if(!ordinary(exercise)||!ordinary(taperRow)||!ordinary(sourceRow)||
+        prior.protectedSlotIds.includes(slot)||productive.protectedSlotIds.includes(slot)||week.protectedSlotIds.includes(slot)||
+        sourceRow.prescription.rir>=taperRow.prescription.rir)
+        return fail('POST_PEAK_ACCESSORY_REASSESSMENT_REQUIRED',slot);
+    const matching=(workspace.coachingReceipts??[]).filter(r=>same(r.identity,identity)&&r.unit===inventory.unit)
+        .sort((a,b)=>b.completedAt-a.completedAt);
+    const [taper,source]=matching;
+    if(!exactReceipt(workspace,plan,productive,sourceSession,identity,source,asOf,false))
+        return fail('VERIFIED_PRE_TAPER_ACCESSORY_REQUIRED',slot);
+    if(!exactReceipt(workspace,plan,prior,taperSession,identity,taper,asOf,false))
+        return fail('POST_PEAK_ACCESSORY_REASSESSMENT_REQUIRED',slot);
+    if(restoration?.approved!==true||restoration.recoveryReceiptId!==taper.receiptId||
+        restoration.productiveReceiptId!==source.receiptId)
+        return fail('POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED',{slotId:slot,
+            recoveryReceiptId:taper.receiptId,productiveReceiptId:source.receiptId});
+    // Re-use the ordinary boundary authority, including capacity and
+    // added-position limits. Exclude the taper from progression evidence;
+    // no restoration may exceed the pre-taper verified loading capacity.
+    const reviewed=reviewBoundaryLoads({identity,context,inventory,history:[source],asOf,
+        loadingMode:p.loadingMode??'external_load',role:p.role});
+    if(reviewed.status!=='progression_review')return fail('POST_PEAK_ACCESSORY_LOAD_UNRESOLVED',reviewed);
+    return {...reviewed,reason:'RESTORE_PRE_PEAK_ACCESSORY_BASELINE',evidence:{...reviewed.evidence,
+        taperReceiptId:taper.receiptId,productiveReceiptId:source.receiptId}};
 }

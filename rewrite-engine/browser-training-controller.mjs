@@ -7,7 +7,7 @@ import {reviewInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment
 import {reviewStrengthClub} from './strength-club.mjs';
 import {reviewAchievements} from './achievements.mjs';
 import {decodeLegacySharedWeek} from './legacy-program-share.mjs';
-import {exportSharedWeek,decodeSharedWeek} from './program-sharing.mjs';
+import {exportSharedWeek,decodeSharedWeek,exportSharedCycle,decodeSharedCycle} from './program-sharing.mjs';
 import {projectStrengthProfile} from './strength-profile.mjs';
 import {projectStrengthStandards,projectStrengthStandardsTrend,projectStrengthScoreAttribution} from './strength-standards.mjs';
 import {reviewPlanComparison} from './plan-comparison.mjs';
@@ -132,6 +132,10 @@ export function createBrowserTrainingController(store){
         async exportSharedWeek({planId,weekId,title}={}){
             const w=await store.read();return exportSharedWeek(w.plans.find(p=>p.id===planId),weekId,title);
         },
+        async exportSharedCycle({planId,title}={}){
+            const w=await store.read();return exportSharedCycle(w.plans.find(p=>p.id===planId),title);
+        },
+        async decodeSharedCycle(code){return decodeSharedCycle(code);},
         async decodeSharedWeek(code){return typeof code==='string'&&/^\s*PI2-/i.test(code)?decodeLegacySharedWeek(code):decodeSharedWeek(code);},
         async strengthProfile(options){options=clone(options);return projectStrengthProfile(reviewScheduledPerformance(await store.read()),options);},
         async strengthClub(options){return reviewStrengthClub((await store.read()).finishedWorkouts??[],clone(options));},

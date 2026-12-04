@@ -61,3 +61,43 @@ export function measureProgramming(weeks,{catalog,focus=[],intents,maximumMinute
         focusFractionalTotals:Object.fromEntries(focus.map(m=>[m,sum(weekly.map(w=>w.fractional[m]??0))]))
     }};
 }
+
+
+// Evaluate both projections against the SAME predeclared phase bands.
+// These are rewrite reference-policy targets, not an independent
+// physiological gold standard. Dynamic predecessor floors are excluded
+// here so the comparator cannot move the goalposts for either engine.
+export function measureReferenceDose(measured,referenceWeeks){
+    if(!Array.isArray(measured?.weeks)||!Array.isArray(referenceWeeks)||
+        measured.weeks.length!==referenceWeeks.length||
+        measured.weeks.some((w,i)=>w.phase!==referenceWeeks[i].phase))
+        return {status:'incomparable',reason:'REFERENCE_PHASE_OR_WEEK_MISMATCH'};
+    const observations=[];
+    for(const [i,w] of measured.weeks.entries()){
+        for(const t of referenceWeeks[i].targets){
+            const [kind,muscle]=t.id.split('.');
+            if(!['direct','fractional'].includes(kind))continue;
+            const dose=w[kind][muscle];
+            if(!Number.isFinite(dose))return {status:'incomparable',reason:'UNKNOWN_MUSCLE',muscle};
+            const actual=Math.round(dose*1000);
+            observations.push({week:i+1,phase:w.phase,id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max,
+                below:Math.max(0,t.min-actual),above:Math.max(0,actual-t.max),
+                preferredShortfall:Math.max(0,t.preferred-actual)});
+        }
+    }
+    const summarize=rows=>({checks:rows.length,belowMinimum:rows.filter(t=>t.below>0).length,
+        aboveMaximum:rows.filter(t=>t.above>0).length,
+        deficitMilliSets:sum(rows.map(t=>t.below)),excessMilliSets:sum(rows.map(t=>t.above)),
+        preferredShortfallMilliSets:sum(rows.map(t=>t.preferredShortfall))});
+    const byMuscle=Object.fromEntries(unique(observations.map(t=>t.id.split('.')[1])).map(m=>[m,{
+        direct:summarize(observations.filter(t=>t.id==='direct.'+m)),
+        fractional:summarize(observations.filter(t=>t.id==='fractional.'+m)),
+        directRange:[Math.min(...measured.weeks.map(w=>w.direct[m])),Math.max(...measured.weeks.map(w=>w.direct[m]))],
+        fractionalRange:[Math.min(...measured.weeks.map(w=>w.fractional[m])),Math.max(...measured.weeks.map(w=>w.fractional[m]))],
+        directFrequencyRange:[Math.min(...measured.weeks.map(w=>w.frequency[m])),Math.max(...measured.weeks.map(w=>w.frequency[m]))]
+    }]));
+    const byPhase=Object.fromEntries(unique(observations.map(t=>t.phase)).map(p=>[p,
+        summarize(observations.filter(t=>t.phase===p))]));
+    return {status:'measured',summary:summarize(observations),byMuscle,byPhase,
+        violations:observations.filter(t=>t.below||t.above)};
+}

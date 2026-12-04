@@ -111,3 +111,24 @@ export function acknowledgeRestAlert(review,alertId,previousId){
     if(previousId===alertId)return {status:'rest_alert_ack_ready',reason:'ALREADY_ACKNOWLEDGED',acknowledgedId:alertId};
     return {status:'rest_alert_ack_ready',reason:'REST_ALERT_ACKNOWLEDGED',acknowledgedId:alertId};
 }
+
+
+// Derive interruption evidence from the replayed event order, not from
+// wall-clock differences (a clock correction can create a large jump).
+// Recovery between actual sets of a slot is not comparable continuous
+// work. Recovery before its first set or after its last set is not by
+// itself evidence that the slot was interrupted.
+export function clockInterruptedExposure(state,slotId){
+    const rowIds=new Set(state.rows.filter(r=>r.identity.slotId===slotId&&
+        ['working','extension'].includes(r.kind)&&r.status==='performed').map(r=>r.id));
+    const finalCompletions=new Map();
+    for(const [i,e] of state.events.entries()){
+        if(!rowIds.has(e.rowId))continue;
+        if(e.type==='complete')finalCompletions.set(e.rowId,i);
+        if(e.type==='undo')finalCompletions.delete(e.rowId);
+    }
+    const positions=[...finalCompletions.values()];
+    if(positions.length<2)return false;
+    const first=Math.min(...positions),last=Math.max(...positions);
+    return state.events.some((e,i)=>e.type==='recover_clock'&&i>first&&i<last);
+}

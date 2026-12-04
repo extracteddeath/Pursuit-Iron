@@ -86,6 +86,11 @@ export async function runBrowserWorkspacePilot(){
         const finish=command('finish'),finished=await controller.event(finish);
         check(finished.status==='training_ready',JSON.stringify(finished));w=await store.read();
         check(w.activeWorkout===null&&w.finishedWorkouts.length===1&&w.coachingReceipts.length===1,'atomic finish');
+        const exerciseScope={kind:'exercise',exerciseId:'overhead_cable_triceps'};
+        const note=await controller.saveNote({operationId:'browser-note',noteId:'browser-pinned',action:'save',
+            scope:exerciseScope,text:'Controlled eccentric',pinned:true,expectedWorkspaceRevision:w.revision,
+            expectedNoteRevision:0,at:Date.parse(today+'T17:00Z')});
+        check(note.status==='training_note_ready',JSON.stringify(note));w=await store.read();
         const saved=structuredClone(w);
         store.close();store=await open();
         check(same(await store.read(),saved),'cold finished reopen');
@@ -101,14 +106,35 @@ export async function runBrowserWorkspacePilot(){
         const b={...structuredClone(w),revision:w.revision+1,history:[{id:'two'}]};
         const writes=await Promise.all([store.compareAndSwap(expected,a),second.compareAndSwap(expected,b)]);
         check(writes.filter(Boolean).length===1,'exactly one concurrent transaction wins');
-        const final=await store.read();
-        check(same(final,writes[0]?a:b),'no lost update');
+        const raceResult=await store.read();
+        check(same(raceResult,writes[0]?a:b),'no lost update');
         second.close();
+        const password='browser test passphrase only';
+        check((await controller.readNotes(exerciseScope)).notes[0].text==='Controlled eccentric','pinned note survives reopen');
+        const exported=await controller.exportBackup(password);
+        check(exported.status==='encrypted_backup_ready',JSON.stringify(exported));
+        const modified=await controller.saveNote({operationId:'browser-note-edit',noteId:'browser-pinned',action:'save',
+            scope:exerciseScope,text:'Modified after backup',pinned:false,
+            expectedWorkspaceRevision:raceResult.revision,expectedNoteRevision:1,at:Date.parse(today+'T18:00Z')});
+        check(modified.status==='training_note_ready',JSON.stringify(modified));
+        const safety=await controller.exportBackup(password);
+        const restore=await controller.reviewRestore(exported.backup,password);
+        check(restore.status==='workspace_restore_review',JSON.stringify(restore));
+        check(restore.proposal.after.finishedWorkouts===1&&restore.proposal.after.notes===1,'restore preview counts');
+        const restored=await controller.restoreBackup({backup:exported.backup,password,review:restore,
+            approval:{accepted:true,fingerprint:restore.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
+        check(restored.status==='workspace_restored'&&!restored.notifyNewPR,JSON.stringify(restored));
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        const final=await store.read();
+        const expectedRestored={...structuredClone(raceResult),revision:modified.workspace.revision+1};
+        delete expectedRestored.operationUndo;
+        check(same(final,expectedRestored),'encrypted restore preserved exact saved actuals and notes');
+        check((await controller.readNotes(exerciseScope)).notes[0].pinned,'restored note ownership');
         check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'legacy keys untouched');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

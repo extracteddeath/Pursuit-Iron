@@ -1404,3 +1404,30 @@ test('registered gym inventory binds actual scheduled issuance and cannot be byp
     assert.deepEqual(issued.workspace.activeWorkout.rows.map(x=>x.issuedTarget.load),[40,40,40]);
     assert.deepEqual(issued.workspace.gymRegistry,w.gymRegistry);
 });
+
+
+test('new physical machine and gym require independent load calibration while the original scope retains actual progression',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding}=await import('./gym-registry.mjs');
+    const initial=setup();initial.plans[0].weeks.forEach(w=>{w.sessions=w.sessions.filter(s=>s.dayId==='upper');});
+    initial.plans[0].calendar=initializeCalendar(initial.plans[0],{}).calendar;
+    const gym=id=>({id,label:id,active:true,equipment:['dumbbell'],stocks:[{id:'rack',label:'rack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
+        movements:[{exerciseId:'db_curl',defaultId:'A',variants:['A','B'].map(id=>({id,label:id,active:true,stockId:'rack',attachments:['none'],defaultAttachmentId:'none'}))}]});
+    const request={operationId:'gyms',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym('g'),gym('other')]};
+    const review=await reviewGymRegistryUpdate(initial,request);
+    assert.equal(review.status,'gym_registry_review');
+    const w=(await applyGymRegistryUpdate(initial,{request,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}})).workspace;
+    function start(state,date,id,options,calibration){
+        const q=startReq(state,date,id),binding=reviewGymBinding(state,{slotId:'upper:curl',exerciseId:'db_curl',...options});
+        assert.equal(binding.status,'gym_binding_ready');q.equipment=[{...binding.binding,...(calibration!==undefined?{calibrationLoad:calibration}:{})}];
+        return startScheduledWorkout(state,q);
+    }
+    const first=start(w,'2026-12-01','first',{},40);assert.equal(first.status,'training_ready',JSON.stringify(first));
+    const done=complete(first.workspace).result.workspace;
+    assert.equal(start(done,'2026-12-08','other-machine',{equipmentInstanceId:'B'}).reason,'LOAD_REVIEW_REQUIRED');
+    assert.equal(start(done,'2026-12-08','other-gym',{gymId:'other'}).reason,'LOAD_REVIEW_REQUIRED');
+    const a=start(done,'2026-12-08','original',{});assert.equal(a.status,'training_ready',JSON.stringify(a));
+    assert.equal(a.workspace.activeWorkout.rows[0].issuedTarget.load,42.5);
+    const b=start(done,'2026-12-08','different',{equipmentInstanceId:'B'},25);assert.equal(b.status,'training_ready',JSON.stringify(b));
+    assert.equal(b.workspace.activeWorkout.rows[0].issuedTarget.load,25);
+    assert.deepEqual(b.workspace.coachingReceipts,done.coachingReceipts);
+});

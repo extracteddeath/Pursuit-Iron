@@ -77,3 +77,5 @@ Backup/pinned-note browser verification 47417861513: 394/394, six jobs, encrypte
 ### Existing-app parity checkpoint
 
 Strength-club legacy tiers and actual-lifted versus estimated views: 400/400, six jobs (47420721376). Injury journal, remaining-work review and encrypted injury-history backup/restore: 403/403, six jobs (47421869495). Atomic approved ordinary-work restriction adjustments/undo with clock authority and receipt replay integrity are subsequent candidates; CI pending. Existing app source-contract taper (b1078) and program browser (b890) still fail in 47419852222. Do not change acceptance tests to mask them. Existing application routing remains inactive.
+
+Gym and equipment feature parity: explicit registry, historical identity retention, default gym/physical machine/attachment and exact stock, scheduled issuance checks and backup validation. Real isolated Chromium gym and injury-transaction journey and independent scope calibration test added; verification pending. Injury adjustment 405/405 (47422473064) and corrected batch-CAS workflow 47423089525 green. No production activation.

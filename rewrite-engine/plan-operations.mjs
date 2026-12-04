@@ -386,6 +386,10 @@ async function reviewPlanOperationOnce(workspace,request){
                 const day=constructionInput.phases?.find(p=>p.id===old?.blockId)?.days?.find(d=>d.id===q.dayId);
                 if(!day||old?.constructionLimits?.schemaVersion!==1||!old.constructionLimits.swapPolicy||old.audit?.status!=='pass')
                     return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED',weekId);
+                if(q.replaceRecordedExerciseId!==undefined&&
+                    !canReplaceRecordedSwap(old.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.slotId===q.slotId),
+                        old,q.replaceRecordedExerciseId))
+                    return fail('RECORDED_SWAP_CHOICE_REQUIRED',weekId);
                 const evidence=reviewExerciseAlternatives({workspace,planId:source.id,weekId,dayId:q.dayId,
                     slotId:q.slotId,catalog:constructionInput.catalog,
                     equipment:day.equipmentOverride??constructionInput.equipment,

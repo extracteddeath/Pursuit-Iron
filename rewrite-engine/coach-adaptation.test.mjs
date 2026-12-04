@@ -587,6 +587,14 @@ test('one-set dose experiment appends an audited executable week after four actu
     assert.equal((await reviewPlanOperation(w,capped)).detail.reason,'ADAPTATION_REVIEWED_DOSE_CONFLICT');
     const noConsent=structuredClone(request);noConsent.volumeExperiment.feedback.wantsDoseExperiment=false;
     assert.equal((await reviewPlanOperation(w,noConsent)).reason,'VOLUME_EXPERIMENT_EVIDENCE_REQUIRED');
+    const renewal=await reviewContinuousRenewal(w,{planId:'p1',expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',asOf:request.asOf,
+        templates:{review_maintain_structure:construction('maintain',1),review_volume_experiment:next},
+        volumeExperiment:request.volumeExperiment});
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal));
+    assert.equal(renewal.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
+    assert.equal(renewal.experimentReview.status,'operation_review',JSON.stringify(renewal.experimentReview));
+    assert.equal(renewal.experimentReview.approvalFingerprint,r.approvalFingerprint);
     const stale=structuredClone(w);stale.revision++;
     assert.equal((await accept(stale,r)).reason,'STALE_REVIEW');
 });

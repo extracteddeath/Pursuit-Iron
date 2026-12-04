@@ -76,3 +76,16 @@ test('four and five straight sets may receive extensions without losing required
         assert.deepEqual(limited.rows,enhanced.rows);
     }
 });
+
+test('open suspension prevents automatic amplification without sacrificing required straight work',()=>{
+    const r=fixture(),normal=get(r),w=r.blocks[0].weeks[0];
+    w.visits[0].amplifierSuspended=true;
+    const suspended=get(r);
+    assert.equal(suspended.techniqueEvidence.added.length,0);
+    assert.ok(suspended.techniqueEvidence.ineligible.some(x=>x.reason==='OPEN_AMPLIFIER_SUSPENSION'));
+    assert.deepEqual(suspended.rows,normal.rows);
+    assert.equal(suspended.audit.workingSets,normal.audit.workingSets);
+    assert.equal(suspended.audit.ledgers.find(x=>x.id==='direct.triceps').actual,3000);
+    assert.equal(suspended.sessions[0].exercises[0].prescription.advancedTechnique,undefined);
+    assert.equal(normal.audit.days[0].seconds-suspended.audit.days[0].seconds,25);
+});

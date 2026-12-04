@@ -23,8 +23,10 @@ const validBand=v=>Array.isArray(v)&&v.length===2&&v.every(n=>Number.isSafeInteg
 const intersect=(a,b)=>[Math.max(a[0],b[0]),Math.min(a[1],b[1])];
 const order=(a,b)=>a<b?-1:a>b?1:0;
 
-// Automatic prescriptions use a conservative effort floor for novices
-// and high-volume accumulation. It changes effort, never the set budget.
+// Automatic accumulation uses a conservative effort floor for novices
+// and ordinary isolation work. It changes effort, never the set budget.
+// Failure remains a separately reviewed authored or technique choice;
+// a terminal hypertrophy week is not permission for blanket failure.
 // Explicit templates retain their authored/default prescription behavior.
 // This is a provisional coaching guard, not an individual recovery limit.
 export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
@@ -55,7 +57,7 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
         Math.max(1,baseRir):Math.max(0,baseRir-1);
     const accumulating=['hypertrophy_accumulation','mixed_accumulation'].includes(phase);
     const floor=accumulating&&!strength&&effortContext?
-        effortContext.experience==='novice'?2:effortContext.volumeApproach==='high_volume'&&kind==='isolation'?1:0:0;
+        effortContext.experience==='novice'?2:kind==='isolation'?1:0:0;
     const rir=Math.max(referenceRir,floor);
     const restSeconds=kind==='primary'?240:kind==='secondary'?180:kind==='compound'?150:90;
     const repFlex=compileRepFlex(ex,role,phase,reps);
@@ -65,8 +67,12 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
         repSource:validBand(overlap)?'phase_and_catalog_preference':'phase_and_practical_range',
         policyVersion:'reference-prescription-v1',
         ...(effortContext?{effortContext:structuredClone(effortContext)}:{}),
-        ...(rir>referenceRir?{effortAdjustment:{policyVersion:'automatic-effort-floor-v1',referenceRir,floor,
-            reason:effortContext.experience==='novice'?'NOVICE_ACCUMULATION':'HIGH_VOLUME_ACCUMULATION'}}:{})};
+        ...(rir>referenceRir?{effortAdjustment:{
+            policyVersion:effortContext.experience==='novice'||effortContext.volumeApproach==='high_volume'?
+                'automatic-effort-floor-v1':'automatic-effort-floor-v2',referenceRir,floor,
+            reason:effortContext.experience==='novice'?'NOVICE_ACCUMULATION':
+                effortContext.volumeApproach==='high_volume'?'HIGH_VOLUME_ACCUMULATION':
+                    'ORDINARY_ISOLATION_ACCUMULATION'}}:{})};
 }
 
 // A reviewed longer rest interval is an explicit hypertrophy prescription,

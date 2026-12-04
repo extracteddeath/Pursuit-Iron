@@ -33,3 +33,27 @@ test('independent realization rejects rest drift and missing selected role',()=>
     assert.equal(realizePrescriptionRows(policy,'peak',1,2,rows,EXERCISES).reason,'PRESCRIPTION_OR_TIME_MISMATCH');
     assert.equal(realizePrescriptionRows(policy,'peak',1,2,[{optionId:'unknown',sets:3}],EXERCISES).reason,'MISSING_ROLE_OR_ID');
 });
+
+test('ordinary automatic isolation accumulation avoids blanket failure without changing authored or recovery effort',()=>{
+    const curl=find('db_curl'),compound=find('incline_db_press');
+    for(const phase of ['hypertrophy_accumulation','mixed_accumulation']){
+        for(const experience of ['novice','intermediate','advanced']){
+            for(const volumeApproach of ['minimalist','balanced','high_volume']){
+                const context={experience,volumeApproach};
+                const p=visitPrescription(curl,'hypertrophy_isolation',phase,4,4,context);
+                assert.equal(p.rir,experience==='novice'?2:1);
+                assert.equal(p.restSeconds,90);
+                assert.deepEqual(p.reps,visitPrescription(curl,'hypertrophy_isolation',phase,4,4).reps);
+                assert.equal(p.effortAdjustment.reason,experience==='novice'?'NOVICE_ACCUMULATION':
+                    volumeApproach==='high_volume'?'HIGH_VOLUME_ACCUMULATION':'ORDINARY_ISOLATION_ACCUMULATION');
+                assert.equal(visitPrescription(compound,'hypertrophy_compound',phase,4,4,context).rir,
+                    experience==='novice'?2:1);
+                assert.equal(visitPrescription(curl,'hypertrophy_isolation','recovery',1,1,context).rir,5);
+                assert.equal(visitPrescription(curl,'hypertrophy_isolation','peak',3,3,context).rir,4);
+                assert.equal(visitPrescription(curl,'hypertrophy_isolation',phase,1,4,context).rir,2);
+            }
+        }
+        assert.equal(visitPrescription(curl,'hypertrophy_isolation',phase,4,4).rir,0,
+            'explicit no-context template behavior retained');
+    }
+});

@@ -61,3 +61,7 @@ Each applicable row must have exact-head behavioral test, app entry point, persi
 1. Fix or explicitly resolve Q01–06 against existing policies and full fixtures; publish reproducible before/after audit, not just pass counts. Prioritize high-volume and typical balanced profiles, preserve user choices.
 2. Complete migration and safe cutover with one active storage/compute owner; real existing app UI using rewrite controller, no hidden fallback. Cover all F01–20 and F22.
 3. Run exact-head regression, browser and offline acceptance including long-history backup/restore, full release identity and real mobile evidence. Deploy only on verified acceptance and release approval. Physiological superiority cannot be established by simulated programming tests alone.
+
+### Q01 first correction candidate
+
+Ordinary automatic accumulation isolation now has a 1 RIR minimum across balanced/minimalist/high-volume non-novice profiles; novice 2 RIR, explicit template behavior and authored technique policy retained. Former balanced automatic output compared with same compiled plan without effort context; gate exact audited dose, rows, roster, timing, reps, and non-effort fields, plus zero routine automatic accessory failure. This is a conservative provisional prescription correction, not proof of optimal effort. Per-set failure selection and real recovery evidence remain open. Exact-head verification pending.

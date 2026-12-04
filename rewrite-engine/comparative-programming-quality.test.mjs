@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {measureProgramming,measureReferenceDose,measurePrescriptions} from './programming-quality.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planAutomaticCycle,compileAutomaticIntent,referenceAthleteBounds} from './automatic-intent.mjs';
-import {compileCyclePolicy} from './phase-policy.mjs';
+import {compileCyclePolicy,planCycle} from './phase-policy.mjs';
 import {commonIntentFixture} from './benchmark-fixture.mjs';
 import {generateNextProgramForShell,generateNextCycleForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
 import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
@@ -98,6 +98,43 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
     assert.equal(rewrite.status,'generated',JSON.stringify(rewrite));
     assert.equal(rewritePrescriptions.summary.invalidRows,0,JSON.stringify(rewritePrescriptions.invalid));
     assert.equal(rewritePrescriptions.summary.workingSets,rewrite.summary.workingSets);
+    assert.equal(rewritePrescriptions.weekly.filter(w=>['hypertrophy_accumulation','mixed_accumulation'].includes(w.phase))
+        .reduce((n,w)=>n+w.accessoryZeroRirSets,0),0,'ordinary automatic accumulation must not prescribe blanket failure');
+    // Compare against the exact former balanced prescription rule, not a
+    // changed allocator, lower volume or looser time limit. No-context
+    // templates previously used that same ordinary effort in this profile.
+    if(p.volume==='balanced'&&p.experience!=='novice'){
+        const original=structuredClone(compiled.contract);
+        for(const phase of original.phases)for(const v of phase.visits)delete v.effortContext;
+        const control=planCycle(original);
+        assert.equal(control.status,'cycle_constructed_for_review',JSON.stringify(control.detail));
+        let before=0,after=0,changed=0;
+        for(const [i,w] of r.proposal.weeks.entries()){
+            const prior=control.proposal.weeks[i];
+            assert.deepEqual(w.audit,prior.audit);
+            assert.deepEqual(w.rows,prior.rows);
+            const a=prior.sessions.flatMap(s=>s.exercises),b=w.sessions.flatMap(s=>s.exercises);
+            assert.equal(a.length,b.length);
+            for(const [j,e] of b.entries()){
+                const old=a[j],{effortContext,effortAdjustment,rir,repFlex,...rest}=e.prescription;
+                const {rir:oldRir,repFlex:oldFlex,...oldRest}=old.prescription;
+                assert.deepEqual({...e,prescription:rest},{...old,prescription:oldRest});
+                if(['hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)&&
+                    e.prescription.role==='hypertrophy_isolation'&&oldRir===0){
+                    before+=e.sets;after+=rir===0?e.sets:0;changed+=e.sets;
+                    assert.equal(rir,1);
+                    assert.equal(effortAdjustment.reason,'ORDINARY_ISOLATION_ACCUMULATION');
+                }else{
+                    assert.equal(rir,oldRir);
+                    assert.deepEqual(repFlex,oldFlex);
+                }
+            }
+        }
+        assert.ok(before>0);assert.equal(after,0);assert.equal(changed,before);
+        console.log('BALANCED_EFFORT_QUALITY',JSON.stringify({id:p.id,formerFailureSets:before,
+            revisedFailureSets:after,identicalDose:true,identicalRoster:true,identicalTiming:true,
+            explicitTechniquePolicyUnchanged:true}));
+    }
     // Verify phase-specific prescriptions on the same exact named primary
     // lift and day, rather than comparing aggregate averages across
     // changing exercise rosters. Peak taper may retain low repetitions

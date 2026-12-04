@@ -2,6 +2,7 @@ import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {injuryJournalIndex} from './injury-journal.mjs';
+import {verifyInjuryAdjustmentHistory} from './injury-adjustment.mjs';
 
 const VERSION='pursuit-iron-encrypted-workspace-v1',ITERATIONS=600000,MAX=32*1024*1024;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
@@ -24,13 +25,14 @@ const summary=w=>({revision:w.revision,plans:w.plans.length,
     notes:(w.trainingNotes??[]).filter(n=>!n.deleted).length,
     injuryReports:(w.injuryEvents??[]).filter(e=>e.action==='report').length,
     activeInjuries:[...injuryJournalIndex(w.injuryEvents).latest.values()].filter(e=>e.action==='report').length,
-    activeWorkout:!!w.activeWorkout});
+    injuryAdjustments:(w.injuryAdjustmentJournal??[]).length,activeWorkout:!!w.activeWorkout});
 function inspect(w){
     if(!validateWorkspace(w)||w.legacyPercentageShadow===true)return fail('INVALID_BACKUP_WORKSPACE');
     if(w.activeWorkout)return fail('ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
     for(const name of ['finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','trainingNotes','history'])
         if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
     if(injuryJournalIndex(w.injuryEvents).status!=='injury_index_ready')return fail('INVALID_INJURY_HISTORY');
+    if(!verifyInjuryAdjustmentHistory(w))return fail('INVALID_INJURY_ADJUSTMENT_HISTORY');
     const finished=w.finishedWorkouts??[],ids=new Set();
     for(const snapshot of finished){
         if(!snapshot||typeof snapshot.workoutId!=='string'||ids.has(snapshot.workoutId))
@@ -81,6 +83,7 @@ async function decrypt(backup,password){
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
     if(injuryJournalIndex(current.injuryEvents).status!=='injury_index_ready')return fail('INVALID_CURRENT_INJURY_HISTORY');
+    if(!verifyInjuryAdjustmentHistory(current))return fail('INVALID_CURRENT_INJURY_ADJUSTMENT_HISTORY');
     const imported=await decrypt(backup,password);
     if(imported.status!=='backup_integrity_ready')return imported;
     const proposal={policyVersion:'workspace-restore-v1',currentRevision:current.revision,

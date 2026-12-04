@@ -29,10 +29,33 @@ export function validInjuryAdjustmentJournal(workspace){
     }
     return true;
 }
+// Journal receipts must reference real replayable workout events, not
+// just a structurally plausible list of row IDs.
+export function verifyInjuryAdjustmentHistory(workspace){
+    if(!validInjuryAdjustmentJournal(workspace))return false;
+    const snapshots=[...(workspace.finishedWorkouts??[]),...(workspace.activeWorkout?[workspace.activeWorkout]:[])],cache=new Map();
+    for(const receipt of workspace.injuryAdjustmentJournal??[]){
+        if(!cache.has(receipt.workoutId)){
+            const matches=snapshots.filter(w=>w.workoutId===receipt.workoutId);
+            if(matches.length!==1)return false;
+            const replay=restoreWorkout(matches[0]);
+            if(replay.status!=='session_ready')return false;
+            cache.set(receipt.workoutId,replay.state.events);
+        }
+        const events=cache.get(receipt.workoutId),first=events.findIndex(e=>e.id===receipt.eventIds[0]);
+        if(first<0||receipt.eventIds.some((id,i)=>{
+            const e=events[first+i];return !e||e.id!==id||e.rowId!==receipt.rowIds[i]||
+                e.type!==(receipt.action==='apply'?'skip':'undo')||e.expectedRevision!==receipt.workoutRevision-receipt.eventIds.length+i;
+        }))return false;
+    }
+    return true;
+}
 export async function reviewInjuryAdjustment(workspace,request,exerciseParts){
     try{
         const journal=workspace?.injuryAdjustmentJournal??[];
-        if(!validInjuryAdjustmentJournal(workspace)||journal.length>=5000||
+        if(workspace?.legacyPercentageShadow===true||workspace?.activeWorkout?.issuance?.legacyPercentageShadow===true)
+            return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
+        if(!verifyInjuryAdjustmentHistory(workspace)||journal.length>=5000||
             !key(request?.operationId)||!['apply','undo'].includes(request.action)||
             journal.some(x=>x.operationId===request.operationId))return fail('INVALID_ADJUSTMENT_REQUEST');
         if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
@@ -70,9 +93,14 @@ export async function reviewInjuryAdjustment(workspace,request,exerciseParts){
 }
 export async function applyInjuryAdjustment(workspace,{request,review,approval,exerciseParts,clockSample,at}={}){
     try{
-        if(!validInjuryAdjustmentJournal(workspace))return fail('INVALID_ADJUSTMENT_JOURNAL');
+        if(workspace?.legacyPercentageShadow===true||workspace?.activeWorkout?.issuance?.legacyPercentageShadow===true)
+            return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
+        if(!verifyInjuryAdjustmentHistory(workspace))return fail('INVALID_ADJUSTMENT_JOURNAL');
         const old=workspace.injuryAdjustmentJournal??[],prior=old.find(x=>x.operationId===request?.operationId);
-        if(prior)return review?.approvalFingerprint===prior.approvalFingerprint&&approval?.accepted===true&&
+        if(prior)return request.action===prior.action&&(request.action==='apply'?
+            JSON.stringify(request.slotIds)===JSON.stringify(review?.proposal?.slots?.map(s=>s.slotId)):
+            request.sourceOperationId===prior.sourceOperationId)&&
+            review?.approvalFingerprint===prior.approvalFingerprint&&approval?.accepted===true&&
             approval.fingerprint===prior.approvalFingerprint&&
             await fingerprint(review.proposal)===prior.approvalFingerprint?
             {status:'injury_adjustment_already_applied',workspace,receipt:structuredClone(prior)}:fail('ADJUSTMENT_ID_CONFLICT');
@@ -102,7 +130,7 @@ export async function applyInjuryAdjustment(workspace,{request,review,approval,e
             workoutId:p.workoutId,approvalFingerprint:fresh.approvalFingerprint,rowIds:p.rowIds,eventIds,
             workoutRevision:next.activeWorkout.revision};
         next={...next,injuryAdjustmentJournal:[...structuredClone(old),receipt]};
-        if(!validInjuryAdjustmentJournal(next))return fail('INVALID_ADJUSTMENT_RESULT');
+        if(!verifyInjuryAdjustmentHistory(next))return fail('INVALID_ADJUSTMENT_RESULT');
         return {status:'injury_adjustment_ready',workspace:next,receipt};
     }catch{return fail('ADJUSTMENT_APPLICATION_UNRESOLVED');}
 }

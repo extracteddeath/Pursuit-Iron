@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {applyClockedScheduledTraining,applyScheduledWorkoutEvent,startScheduledWorkout,reviewScheduledWorkoutClock} from './scheduled-workout.mjs';
 import {applyInjuryEvent} from './injury-journal.mjs';
-import {reviewInjuryAdjustment,applyInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment.mjs';
+import {reviewInjuryAdjustment,applyInjuryAdjustment,commitInjuryAdjustment,verifyInjuryAdjustmentHistory} from './injury-adjustment.mjs';
 import {fingerprint} from './plan-operations.mjs';
 const parts={db_curl:['biceps','forearms'],seated_leg_curl:['hamstrings']};
 const makeExercise=(id,slotId)=>({slotId,exerciseId:id,sets:4,activeSeconds:35,setupSeconds:45,
@@ -54,11 +54,16 @@ test('approved injury adjustment atomically skips only selected pending work and
         assert.deepEqual(stored.plans,before.plans);
         assert.deepEqual(stored.activeWorkout.timer,before.activeWorkout.timer);
         assert.equal((await commitInjuryAdjustment(store,args)).status,'injury_adjustment_already_applied');
+        assert.equal(verifyInjuryAdjustmentHistory(stored),true);
+        const corrupted=structuredClone(stored);corrupted.injuryAdjustmentJournal[0].rowIds[0]='fake';
+        assert.equal(verifyInjuryAdjustmentHistory(corrupted),false);
+        assert.equal((await commitInjuryAdjustment(store,{...args,request:{...q,slotIds:['legs']}})).reason,'ADJUSTMENT_ID_CONFLICT');
         if(clocked)assert.equal(reviewScheduledWorkoutClock(stored,sample(3500)).status,'workout_clock_ready');
         const undo=await proposal(stored,{operationId:'undo',action:'undo',sourceOperationId:'adjust',expectedWorkspaceRevision:stored.revision},clocked,4000);
         assert.equal((await commitInjuryAdjustment(store,undo)).status,'injury_adjustment_ready');
         assert.deepEqual(stored.activeWorkout.rows,before.activeWorkout.rows);
         assert.deepEqual(stored.injuryEvents,before.injuryEvents);
+        assert.equal(verifyInjuryAdjustmentHistory(stored),true);
         assert.equal((await reviewInjuryAdjustment(stored,{operationId:'undo2',action:'undo',sourceOperationId:'adjust',expectedWorkspaceRevision:stored.revision},parts)).reason,'UNDO_REQUIRES_LATEST_UNCHANGED_ADJUSTMENT');
     }
 });

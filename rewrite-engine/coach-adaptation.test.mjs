@@ -1108,6 +1108,12 @@ test('scheduled automatic amplifier reentry follows two tolerated held workouts 
         if(i===first+3){
             assert.equal(ex.technique.protocol.type,'lengthened_partials');
             assert.deepEqual(review.amplifierReentry.heldReceiptIds,heldIds);
+            assert.deepEqual(ex.amplifierReentry,review.amplifierReentry);
+            const reopened=restoreWorkout(JSON.parse(JSON.stringify(w.activeWorkout)));
+            assert.equal(reopened.status,'session_ready');
+            assert.deepEqual(reopened.state.issuance.exercises.find(e=>e.identity.slotId===slot).amplifierReentry,
+                ex.amplifierReentry);
+
         }
         assert.equal(ex.targets.filter(t=>t.kind==='working').length,4);
         assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),planned);

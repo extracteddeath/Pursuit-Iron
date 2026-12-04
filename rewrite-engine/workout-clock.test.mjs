@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {issueWorkout,reduceWorkout,restoreWorkout} from './session-runtime.mjs';
-import {captureWorkoutClock,projectWorkoutClock} from './workout-clock.mjs';
+import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,clockInterruptedExposure} from './workout-clock.mjs';
+import {workoutReceipts} from './session-runtime.mjs';
+import {performanceComparisonContext,reviewPerformanceReceipts} from './performance-records.mjs';
+import {constrainAmplifierProgression} from './amplifier-progression.mjs';
+import {resolveLoadInventory} from './load-inventory.mjs';
 const wall=Date.UTC(2026,11,4,15),identity={slotId:'upper:curl',exerciseId:'db_curl',
     gymId:'gym',equipmentInstanceId:'db',attachmentId:'none'};
 const target={kind:'working',load:35,reps:8,rir:2,unit:'lb',restSeconds:90,owner:'prescription'};
@@ -54,4 +58,35 @@ test('normalized event timestamps continue logging after wall rollback without c
     assert.equal(resumed.remainingSeconds,80);
     assert.equal(projectWorkoutClock(logged.state,anchor,observation).reason,'STALE_WORKOUT_CLOCK_ANCHOR');
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(logged.state))).state,logged.state);
+});
+
+test('clock-interrupted straight work remains logged but cannot award automatic overload or comparable plateau evidence',()=>{
+    let s=setup();
+    const anchor=captureWorkoutClock(s,sample(1000)).anchor;
+    const q=reviewWorkoutClockRecovery(s,anchor,sample(2000,wall+600000,'boot-b'),'restart_remaining');
+    const apply=(type,extra={})=>{
+        const r=reduceWorkout(s,{id:'event-'+s.revision,type,workoutId:s.workoutId,
+            expectedRevision:s.revision,at:s.lastEventAt+1000,...extra});
+        assert.equal(r.status,'session_ready',JSON.stringify(r));s=r.state;
+    };
+    apply('recover_clock',{at:q.at,recovery:q,approved:true});
+    assert.equal(clockInterruptedExposure(s,identity.slotId),false);
+    for(const row of s.rows.filter(r=>r.status==='pending'))apply('complete',{rowId:row.id,
+        actual:{load:35,reps:10,rir:2,unit:'lb'}});
+    apply('finish');
+    s=restoreWorkout(JSON.parse(JSON.stringify(s))).state;
+    const r=workoutReceipts(s).receipts[0];
+    assert.equal(clockInterruptedExposure(s,identity.slotId),true);
+    assert.equal(clockInterruptedExposure(s,'unrelated-slot'),false);
+    assert.equal(r.sets.length,3);assert.ok(r.sets.every(x=>x.status==='performed'));
+    const context={phase:'hypertrophy_accumulation',method:'double',sets:3,reps:[8,10],rir:2};
+    const review=reviewPerformanceReceipts([{...r,progressionContext:context,...performanceComparisonContext(s,r)}]);
+    assert.equal(Object.values(review.plateaus)[0].status,'insufficient_comparable_history');
+    const candidate={status:'progression_review',reason:'ALL_SETS_EARNED_NEXT_INCREMENT',
+        referenceId:r.receiptId,targets:[1,2,3].map(position=>({position,load:40,reps:8,rir:2,unit:'lb'}))};
+    const constrained=constrainAmplifierProgression({workspace:{finishedWorkouts:[s],coachingReceipts:[r]},
+        reviewed:candidate,identity,unit:'lb',context,inventory:resolveLoadInventory({kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5})});
+    assert.equal(constrained.reason,'HOLD_AFTER_CLOCK_INTERRUPTION',JSON.stringify(constrained));
+    assert.ok(constrained.targets.every(x=>x.load===35));
+    assert.equal(constrained.evidence.amplifierGuard.clockInterrupted,true);
 });

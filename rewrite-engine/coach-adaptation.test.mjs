@@ -1,4 +1,5 @@
 import {calendarToday} from './training-calendar.mjs';
+import {reviewVolumeExperiment,reviewVolumeExperimentOutcome} from './observed-volume.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import test from 'node:test';
@@ -602,6 +603,66 @@ test('one-set dose experiment appends an audited executable week after four actu
     assert.equal(renewal.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
     assert.equal(renewal.experimentReview.status,'operation_review',JSON.stringify(renewal.experimentReview));
     assert.equal(renewal.experimentReview.approvalFingerprint,r.approvalFingerprint);
+    let experiment=JSON.parse(JSON.stringify((await accept(w,r)).workspace));
+    const experimentWeek=experiment.plans[0].weeks.at(-1);
+    assert.equal(experimentWeek.volumeExperiment.baselineMilliSets,4000);
+    assert.equal(experimentWeek.volumeExperiment.proposedMilliSets,5000);
+    assert.deepEqual(experimentWeek.volumeExperiment.baselineWeekIds,w.plans[0].weeks.map(x=>x.id));
+    const outcomeArgs={planId:'p1',catalog:EXERCISES};
+    assert.equal(reviewVolumeExperimentOutcome({...outcomeArgs,workspace:experiment,
+        asOf:request.asOf}).outcome,'collecting_followup');
+    for(let j=0;j<4;j++){
+        const today=new Date(Date.parse('2026-12-29T00:00Z')+j*7*86400000).toISOString().slice(0,10);
+        const p=experiment.plans[0],session=calendarToday(p,today).next;
+        const started=startScheduledWorkout(experiment,{expectedWorkspaceRevision:experiment.revision,
+            expectedPlanRevision:p.revision,planId:p.id,sessionId:session.id,workoutId:'followup-'+j,today,
+            issuedAt:Date.parse(today+'T15:00Z'),equipment:exercises.map(e=>({
+                slotId:'upper:'+e,gymId:'g',equipmentInstanceId:e,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
+        assert.equal(started.status,'training_ready',JSON.stringify(started));experiment=started.workspace;
+        const apply=(type,extra={})=>{
+            const a=experiment.activeWorkout,done=applyScheduledWorkoutEvent(experiment,{
+                expectedWorkspaceRevision:experiment.revision,today,
+                event:{id:'followup-e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,
+                    at:a.lastEventAt+1000,...extra}});
+            assert.equal(done.status,'training_ready',JSON.stringify(done));experiment=done.workspace;
+        };
+        for(const row of experiment.activeWorkout.rows){
+            const prior=w.coachingReceipts.findLast(x=>x.identity.slotId===row.identity.slotId);
+            const actual=prior.sets[Math.min(row.position??1,prior.sets.length)-1];
+            apply('complete',{rowId:row.id,actual:{load:actual.load,reps:actual.reps,rir:actual.rir,unit:'lb'}});
+        }
+        apply('finish');
+        const asOf=Date.parse(today+'T23:00Z'),outcome=reviewVolumeExperimentOutcome({
+            ...outcomeArgs,workspace:experiment,asOf});
+        assert.equal(outcome.completedFollowupWeeks,j+1);
+        if(j<3){
+            assert.equal(outcome.outcome,'collecting_followup');
+            const blocked=reviewVolumeExperiment({...outcomeArgs,workspace:experiment,asOf,
+                target:'direct.biceps',feedback:{...request.volumeExperiment.feedback,
+                    weekId:experiment.plans[0].weeks.at(-1).id}});
+            assert.equal(blocked.reason,'PRIOR_VOLUME_EXPERIMENT_REVIEW_REQUIRED');
+            const continuation=construction('followup-block-'+j,1);
+            continuation.input.phases[0].visits[0].maximumSets=5;
+            const renewal=await reviewPlanOperation(experiment,req(experiment,'review_maintain_structure',{
+                construction:continuation,asOf}));
+            assert.equal(renewal.status,'operation_review',JSON.stringify(renewal));
+            experiment=(await accept(experiment,renewal)).workspace;
+        }else{
+            assert.equal(outcome.outcome,'no_sustained_matched_improvement',JSON.stringify(outcome));
+            assert.deepEqual(outcome.observedMilliSets,[4000,4000,4000,4000,5000,5000,5000,5000]);
+            assert.equal(outcome.slots[0].matchedWorkingSets,4);
+            assert.deepEqual(outcome.slots[0].gains,[[],[],[],[]]);
+            assert.equal(outcome.measuredCausality,false);
+            const renewed=await reviewContinuousRenewal(experiment,{
+                planId:'p1',expectedWorkspaceRevision:experiment.revision,
+                expectedPlanRevision:experiment.plans[0].revision,targetPolicyVersion:'rewrite-v1',asOf,
+                templates:{review_maintain_structure:{...structuredClone(next),
+                    input:{...structuredClone(next.input),phases:[{...structuredClone(next.input.phases[0]),id:'after-experiment'}]}}}});
+            assert.equal(renewed.status,'renewal_review_ready',JSON.stringify(renewed));
+            assert.deepEqual(renewed.experimentOutcome,outcome);
+        }
+    }
     const stale=structuredClone(w);stale.revision++;
     assert.equal((await accept(stale,r)).reason,'STALE_REVIEW');
 });

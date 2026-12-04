@@ -225,10 +225,38 @@ export async function runBrowserWorkspacePilot(){
         const afterShare=await store.read();
         check(same(afterShare.plans,final.plans)&&same(afterShare.finishedWorkouts,final.finishedWorkouts),'share undo preserves original plans and actuals');
         check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'sharing leaves incumbent keys untouched');
+        const portable=await controller.exportSharedCycle({planId:p.id,title:'Shared two-week program'});
+        check(portable.status==='program_cycle_share_ready'&&portable.weekCount===2,JSON.stringify(portable));
+        const decoded=await controller.decodeSharedCycle(portable.code);
+        check(decoded.status==='shared_cycle_decoded'&&same(decoded.payload,portable.payload),'exact multiweek decode');
+        const cycleReview=await controller.reviewPlan({operation:'import_shared_cycle',expectedWorkspaceRevision:afterShare.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-shared-cycle',code:portable.code,equipment:['cable'],
+            allowBodyweight:false,allowSupersets:false,includeWarmups:false,maximumSessionSeconds:1800,calendar:{}});
+        check(cycleReview.status==='operation_review',JSON.stringify(cycleReview));
+        check(same(afterShare,await store.read()),'multiweek import review is read only');
+        const cycleApproval={accepted:true,fingerprint:cycleReview.approvalFingerprint};
+        const cycleApplied=await controller.acceptPlan(cycleReview,cycleApproval,'browser-cycle-import');
+        check(cycleApplied.status==='transaction_committed',JSON.stringify(cycleApplied));
+        const cycleSnapshot=await store.read(),received=cycleSnapshot.plans.find(x=>x.id==='browser-shared-cycle');
+        check(received.weeks.length===2&&received.weeks.every(x=>x.status==='planned')&&
+            received.weeks[0].sessions[0].exercises[0].slotId===received.weeks[1].sessions[0].exercises[0].slotId,
+            'independent planned weeks preserve slot lineage');
+        check(same(cycleSnapshot.finishedWorkouts,afterShare.finishedWorkouts)&&same(cycleSnapshot.coachingReceipts,afterShare.coachingReceipts),
+            'multiweek import leaves actual history untouched');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(cycleSnapshot,await store.read()),'multiweek import survives cold reopen');
+        check((await controller.acceptPlan(cycleReview,cycleApproval,'browser-cycle-import')).status==='transaction_already_applied',
+            'multiweek import retry');
+        const cycleUndo=await controller.undoPlan({operationId:'browser-cycle-import',undoId:'browser-cycle-undo',
+            accepted:true,expectedWorkspaceRevision:cycleSnapshot.revision});
+        check(cycleUndo.status==='transaction_undone',JSON.stringify(cycleUndo));
+        const finalShare=await store.read();
+        check(same(finalShare.plans,afterShare.plans)&&same(finalShare.finishedWorkouts,afterShare.finishedWorkouts),
+            'multiweek import undo preserves original programs and history');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

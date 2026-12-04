@@ -441,9 +441,23 @@ export function restoreWorkout(snapshot){
     // Some experimental snapshots used the stricter rule before it
     // received a version marker. Only recover that interpretation when
     // the old event sequence fails and the strict replay succeeds.
-    if(original.status!=='session_ready'){
-        const strict=replay({...snapshot.issuance,amplifierTriggerPolicy:'all-working-sets-v2'});
-        if(strict.status==='session_ready')return strict;
+    const strict=replay({...snapshot.issuance,amplifierTriggerPolicy:'all-working-sets-v2'});
+    if(original.status!=='session_ready')return strict.status==='session_ready'?strict:original;
+    if(strict.status!=='session_ready')return original;
+    // Two valid active replays can disagree about pending extension rows
+    // and their rest timer. Never select the more permissive result by
+    // default. The saved execution projection can disambiguate only if
+    // it exactly matches one of the independently replayed states.
+    const projection=s=>({rows:s.rows,timer:s.timer,status:s.status,finishedAt:s.finishedAt});
+    const old=JSON.stringify(projection(original.state)),modern=JSON.stringify(projection(strict.state));
+    if(old===modern){
+        // With identical historical effects, use the stricter version
+        // for future events of an active workout. Finished snapshots
+        // preserve their original issuance identity.
+        return original.state.status==='active'?strict:original;
     }
-    return original;
+    const saved=JSON.stringify(projection(snapshot));
+    if(saved===modern)return strict;
+    if(saved===old)return original;
+    return refuse('AMBIGUOUS_AMPLIFIER_TRIGGER_REPLAY');
 }

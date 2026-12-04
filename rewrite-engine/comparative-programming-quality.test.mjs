@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {measureProgramming,measureReferenceDose} from './programming-quality.mjs';
+import {measureProgramming,measureReferenceDose,measurePrescriptions} from './programming-quality.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planAutomaticCycle,compileAutomaticIntent} from './automatic-intent.mjs';
 import {compileCyclePolicy} from './phase-policy.mjs';
@@ -56,7 +56,7 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
     const f=fixture(p),start=performance.now(),r=planAutomaticCycle(f.input),rewriteMs=performance.now()-start;
     const rewriteWeeks=r.proposal?.weeks.map(w=>({phase:w.phase,days:w.sessions.map(s=>({
         intent:s.intent,minutes:w.audit.days.find(d=>d.dayId===s.dayId).seconds/60,
-        exercises:s.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.prescription.role}))}))}));
+        exercises:s.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.prescription.role,prescription:e.prescription}))}))}));
     let incumbent,incumbentMs;
     try{
         let seq=0;const t=performance.now();
@@ -70,9 +70,9 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
             const snap=captureShellVolumeSnapshot(p,i+1,EXERCISES);
             if(!snap||snap.missing)throw new Error('UNRESOLVED_INCUMBENT_PROJECTION');
             return {phase:p.nextEngine.program.phase,days:snap.sessions.map(s=>({intent:s.intent,minutes:s.estimatedMinutes,
-                exercises:s.exercises.filter(e=>e.sets>0).map(e=>({id:e.exerciseId,sets:e.sets,role:e.role}))}))};
+                exercises:s.exercises.filter(e=>e.sets>0).map(e=>({id:e.exerciseId,sets:e.sets,role:e.role,prescription:e.prescription}))}))};
         }));
-        incumbent={status:'generated',...measureProgramming(weeks,f.options)};
+        incumbent={status:'generated',...measureProgramming(weeks,f.options),prescriptions:measurePrescriptions(weeks,f.input.catalog)};
     }catch(error){incumbent={status:'unresolved',reason:String(error?.message??error)};}
     const compiled=compileAutomaticIntent(f.input);
     assert.equal(compiled.status,'automatic_intent_compiled');
@@ -87,11 +87,16 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
         incumbent:{status:incumbent.status,reason:incumbent.reason,summary:incumbent.summary,
             transitions:incumbent.transitions,weeklySets:incumbent.weeks?.map(w=>w.workingSets)},limitations:['engine-specific time estimates','anchor claims are rewrite policy targets',
             'distinct volume bands and prescription policies','no clinical or longitudinal outcome inference']}));
+    const rewritePrescriptions=rewriteWeeks?measurePrescriptions(rewriteWeeks,f.input.catalog):null;
+    console.log('COMPARATIVE_PRESCRIPTION_QUALITY',JSON.stringify({id:p.id,
+        rewrite:rewritePrescriptions,incumbent:incumbent.prescriptions}));
     const rewriteDose=measureReferenceDose(rewrite,referenceWeeks),incumbentDose=measureReferenceDose(incumbent,referenceWeeks);
     console.log('COMPARATIVE_REFERENCE_DOSE',JSON.stringify({id:p.id,
         reference:'rewrite phase bands, fixed before generation; not physiological outcome evidence',
         rewrite:rewriteDose,incumbent:incumbentDose}));
     assert.equal(rewrite.status,'generated',JSON.stringify(rewrite));
+    assert.equal(rewritePrescriptions.summary.invalidRows,0,JSON.stringify(rewritePrescriptions.invalid));
+    assert.equal(rewritePrescriptions.summary.workingSets,rewrite.summary.workingSets);
     assert.equal(rewriteDose.status,'measured');
     assert.equal(rewriteDose.summary.belowMinimum,0,JSON.stringify(rewriteDose.violations));
     assert.equal(rewriteDose.summary.aboveMaximum,0,JSON.stringify(rewriteDose.violations));

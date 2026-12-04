@@ -24,7 +24,8 @@ export function amplifierExposure(state,receipt){
         'completed':performed.length?'partial':'not_performed';
     return {type:protocol?.type??null,status,performedStages:performed.length,
         plannedStages:protocol?.stages.length??0,pain,adverse,
-        resolution:work.at(-1)?.extensionResolution??null};
+        resolution:work.at(-1)?.extensionResolution??null,
+        ...(issued?.amplifierHold?{hold:structuredClone(issued.amplifierHold)}:{})};
 }
 export function reviewAmplifierEffectiveness(exposures,flag,performance,feedback){
     const latest=exposures.at(-1);

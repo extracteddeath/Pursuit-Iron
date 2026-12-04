@@ -240,7 +240,7 @@ test('equal aggregate back work cannot mask direct lat contraction during optimi
             (part==='lats'?e.movementFamily==='vertical_pull':e.movementFamily==='horizontal_pull'));
         assert.ok(ex,part);
         c.input.athleteDoseBounds=[{id:'direct.back',min:3000,preferred:3000,max:3000,weight:3}];
-        p.visits[0]={...p.visits[0],id:'upper:back',exerciseId:ex.id,role:'hypertrophy_compound'};
+        p.visits[0]={...p.visits[0],id:'upper:back',exerciseId:ex.id,role:'hypertrophy_compound',restSeconds:150};
         return c;
     };
     const made=await reviewPlanOperation(w,request(w,'create_program',{construction:make('lats')}));

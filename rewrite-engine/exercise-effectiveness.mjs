@@ -125,3 +125,25 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf}={}){
     return {status:'effectiveness_review',policyVersion:'exercise-effectiveness-v1',planId,phase:exit.phase,
         weekIds:weeks.map(w=>w.id),exercises,measuredMuscleGrowth:false,mayAutoApply:false};
 }
+
+// Gate proposed intensity only; straight-set training is not blocked.
+// Match exact day and movement even if a new phase assigns a new slot ID.
+// History remains advisory and never authorizes unreviewed removal of
+// athlete-owned protocols. A blocked proposal needs a separate review.
+export function auditAmplifierCarryover(weeks,review){
+    if(review?.status!=='effectiveness_review')return {status:'amplifier_carryover_unavailable',
+        reason:review?.reason??'EXACT_EFFECTIVENESS_EVIDENCE_REQUIRED',mayAutoApply:false};
+    const blocked=review.exercises.filter(e=>['review_suspend_extension','review_recovery_before_extension',
+        'hold_extension_changes_until_comparable','review_incomplete_extension','review_plateau_before_extension']
+        .includes(e.amplifier?.recommendation));
+    const conflicts=[];
+    for(const week of weeks)for(const day of week.sessions)for(const e of day.exercises){
+        if(!e.prescription?.advancedTechnique)continue;
+        const prior=blocked.find(x=>x.dayId===day.dayId&&x.identity.exerciseId===e.exerciseId);
+        if(prior)conflicts.push({weekId:week.id,dayId:day.dayId,slotId:e.slotId,exerciseId:e.exerciseId,
+            type:e.prescription.advancedTechnique.type,source:e.prescription.techniqueContext?.source??'unclassified',
+            recommendation:prior.amplifier.recommendation,receiptIds:[...prior.receiptIds]});
+    }
+    return conflicts.length?{status:'amplifier_carryover_review_required',conflicts,mayAutoApply:false}:
+        {status:'amplifier_carryover_pass',conflicts:[],mayAutoApply:false};
+}

@@ -1070,6 +1070,61 @@ test('flagged automatic amplifier can be suspended by exact reviewed consent wit
     assert.equal(restored.sessions[0].exercises.find(e=>e.slotId==='upper:overhead_cable_triceps').prescription.advancedTechnique.type,'lengthened_partials');
     assert.equal((await accept(w,reviewed)).status,'operation_applied_for_persistence');
 
+    // A legitimate copy can regenerate an unprotected slot identity.
+    // Its seed retains the original decision but cannot borrow source
+    // receipts. Execute new straight work before approving restoration.
+    const remapped=structuredClone(copyTemplate),slot='upper:triceps-remapped',copyId='remapped-suspended-copy';
+    remapped.input.phases.push(structuredClone(construction('suspended-followup',1).input.phases[0]));
+    for(const phase of remapped.input.phases)for(const visit of phase.visits){
+        delete visit.techniqueType;delete visit.techniquePhase;delete visit.techniqueExperience;delete visit.techniqueSource;
+        if(visit.exerciseId==='overhead_cable_triceps')visit.id=slot;
+    }
+    const copied=await reviewPlanOperation(w,{operation:'duplicate',expectedWorkspaceRevision:w.revision,
+        sourcePlanId:'p1',expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',
+        newPlanId:copyId,construction:remapped,calendar:{}});
+    assert.equal(copied.status,'operation_review',JSON.stringify(copied));
+    let copyWorkspace=(await accept(w,copied)).workspace;
+    const copiedPlan=()=>copyWorkspace.plans.find(p=>p.id===copyId),seed=copiedPlan().amplifierSuspensionSeeds[0];
+    assert.equal(seed.slotId,'upper:overhead_cable_triceps');
+    assert.deepEqual(seed.receiptIds,[]);
+    const ids=[];
+    for(let i=0;i<4;i++){
+        const today=new Date(Date.UTC(2027,0,5+7*i)).toISOString().slice(0,10);
+        const p=copiedPlan(),entry=calendarToday(p,today).next,session=p.weeks.find(x=>x.id===entry.weekId).sessions[0];
+        const started=startScheduledWorkout(copyWorkspace,{expectedWorkspaceRevision:copyWorkspace.revision,
+            expectedPlanRevision:p.revision,planId:p.id,sessionId:entry.id,workoutId:'remapped-'+i,today,
+            issuedAt:Date.parse(today+'T15:00Z'),equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',
+                equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
+        assert.equal(started.status,'training_ready',JSON.stringify(started));copyWorkspace=started.workspace;
+        assert.ok(copyWorkspace.activeWorkout.issuance.exercises.every(e=>!e.technique));
+        function apply(type,extra={}){
+            const a=copyWorkspace.activeWorkout,result=applyScheduledWorkoutEvent(copyWorkspace,{expectedWorkspaceRevision:copyWorkspace.revision,today,
+                event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result));copyWorkspace=result.workspace;
+        }
+        for(const row of copyWorkspace.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
+            load:row.target.load,reps:row.target.reps+(i===3?1:0),rir:row.target.rir,unit:row.target.unit}});
+        apply('finish');
+        const snap=copyWorkspace.finishedWorkouts.at(-1),recorded=applyExerciseFeedback(copyWorkspace,{expectedWorkspaceRevision:copyWorkspace.revision,
+            event:{id:'remapped-feedback-'+i,workoutId:snap.workoutId,slotId:slot,at:snap.finishedAt+1000,
+                previousEventId:null,feedback:{stimulus:'moderate',fatigue:'moderate',discomfort:'none'}}});
+        assert.equal(recorded.status,'training_ready',JSON.stringify(recorded));copyWorkspace=recorded.workspace;
+        ids.push(copyWorkspace.coachingReceipts.find(r=>r.workoutId===snap.workoutId&&r.identity.slotId===slot).receiptId);
+    }
+    const asOfCopy=Date.parse('2027-02-02T12:00Z'),cp=copiedPlan(),nextTemplate=construction('remapped-restore',1);
+    nextTemplate.input.phases[0].visits[1].id=slot;
+    const copyRestore={operation:'advance_continuous',expectedWorkspaceRevision:copyWorkspace.revision,sourcePlanId:copyId,
+        expectedPlanRevision:cp.revision,targetPolicyVersion:'rewrite-v1',predecessorWeekId:cp.weeks.at(-1).id,
+        coachAction:'review_maintain_structure',asOf:asOfCopy,construction:nextTemplate,
+        amplifierRestoration:{approved:true,weekId:cp.weeks.at(-1).id,suspensionWeekId:seed.suspensionWeekId,
+            dayId:'upper',slotId:slot,type:'lengthened_partials',receiptIds:ids.slice(-2)}};
+    const remappedReview=await reviewPlanOperation(copyWorkspace,copyRestore);
+    assert.equal(remappedReview.status,'operation_review',JSON.stringify(remappedReview));
+    assert.equal(remappedReview.proposal.transition.adaptation.amplifierRestoration.originalSlotId,seed.slotId);
+    assert.equal(remappedReview.proposal.plan.weeks.at(-1).amplifierRestoration.slotId,slot);
+    assert.equal((await accept(copyWorkspace,remappedReview)).status,'operation_applied_for_persistence');
+
 });
 
 test('actual adverse automatic extension holds next issued progression and extension without rewriting plan',async()=>{

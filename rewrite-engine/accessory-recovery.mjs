@@ -45,9 +45,15 @@ function exactReceipt(workspace,plan,week,session,identity,receipt,asOf,recovery
     const rebuilt=workoutReceipts(replay.state).receipts?.find(r=>same(r.identity,identity));
     const prescription=session.exercises.find(e=>e.slotId===identity.slotId&&e.exerciseId===identity.exerciseId);
     const c=receipt.progressionContext;
-    if(!eq(rebuilt,receipt)||!prescription||c?.phase!==(recovery?'recovery':week.phase)||
-        c.sets!==prescription.sets||c.method!==prescription.prescription.progressionMethod||
-        !eq(c.reps,prescription.prescription.reps)||c.rir!==prescription.prescription.rir)return false;
+    if(!eq(rebuilt,receipt)||!prescription)return false;
+    const p=prescription.prescription;
+    if(p.strengthScheme){
+        if(recovery||!eq(receipt.strengthScheme,p.strengthScheme)||receipt.plannedWorkingSets!==prescription.sets||
+            receipt.strengthScheme.phase!==week.phase)return false;
+    }else if(receipt.strengthScheme||c?.phase!==(recovery?'recovery':week.phase)||
+        c.sets!==prescription.sets||c.method!==p.progressionMethod||
+        !eq(c.reps,p.reps)||c.rir!==p.rir||
+        !eq(c.straightCurve??null,p.straightCurve??null))return false;
     const rows=snapshot.rows.filter(r=>r.kind==='working'&&same(r.identity,identity));
     return rows.length===prescription.sets&&rows.every(r=>r.status==='performed'&&
         r.actual.load===r.issuedTarget.load&&r.actual.reps>=r.issuedTarget.reps&&
@@ -135,5 +141,57 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
         loadingMode:p.loadingMode??'external_load',role:p.role});
     if(reviewed.status!=='progression_review')return fail('POST_PEAK_ACCESSORY_LOAD_UNRESOLVED',reviewed);
     return {...reviewed,reason:'RESTORE_PRE_PEAK_ACCESSORY_BASELINE',evidence:{...reviewed.evidence,
+        taperReceiptId:taper.receiptId,productiveReceiptId:source.receiptId}};
+}
+
+
+// Same-plan main-lift return after a confirmed terminal peak curve.
+// The latest taper is a safety gate, never a new progression baseline.
+// A new rep prescription is recalculated from the last productive
+// exposure; this is not blanket restoration of the old peak weight.
+export function reviewPostPeakStrengthBoundary({workspace,plan,week,session,exercise,identity,
+    context,inventory,asOf,restoration,strengthBasis}){
+    const weeks=planWeekHistory(plan),i=weeks.findIndex(w=>w.id===week.id),
+        prior=weeks[i-1],productive=weeks[i-2],slot=exercise.slotId,p=exercise.prescription;
+    if(!p.role?.endsWith('_strength')||['peak','recovery'].includes(week.phase)||week.weekInBlock!==1||
+        prior?.phase!=='peak'||prior.blockId===week.blockId)return null;
+    const find=w=>w?.sessions.find(s=>s.dayId===session.dayId);
+    const taperSession=find(prior),taperRow=taperSession?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
+    const curve=e=>e?.prescription.strengthScheme?.curve??e?.prescription.straightCurve;
+    const taperCurve=curve(taperRow);
+    if(taperCurve?.stage!=='taper')return null;
+    const sourceSession=find(productive),sourceRow=sourceSession?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
+    const sourceCurve=curve(sourceRow),nextCurve=curve(exercise);
+    const exposure=c=>c?.exposure??'heavy';
+    const ordinary=e=>e&&e.prescription.role?.endsWith('_strength')&&!e.prescription.percentageProtocol&&
+        !e.prescription.legacyPercentageReference&&!e.prescription.advancedTechnique&&
+        !e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange&&e.prescription.owner!=='manual'&&
+        !Object.values(e.prescription.ownership??{}).includes('user')&&
+        (e.prescription.loadingMode??'external_load')==='external_load';
+    if(!ordinary(exercise)||!ordinary(sourceRow)||!ordinary(taperRow)||strengthBasis!==undefined||
+        !['double','linear','dynamic','e1rm'].includes(p.progressionMethod)||
+        prior.protectedSlotIds.includes(slot)||productive?.protectedSlotIds.includes(slot)||week.protectedSlotIds.includes(slot)||
+        productive?.phase!=='peak'||productive.blockId!==prior.blockId||productive.weekInBlock!==prior.weekInBlock-1||
+        !sourceCurve||sourceCurve.stage==='taper'||sourceCurve.blockId!==prior.blockId||
+        sourceCurve.week!==productive.weekInBlock||sourceCurve.weeks!==taperCurve.weeks||
+        taperCurve.blockId!==prior.blockId||taperCurve.week!==prior.weekInBlock||
+        exposure(sourceCurve)!==exposure(taperCurve)||(nextCurve&&exposure(nextCurve)!==exposure(sourceCurve))||
+        taperRow.prescription.role!==sourceRow.prescription.role)
+        return fail('POST_PEAK_STRENGTH_REASSESSMENT_REQUIRED',slot);
+    const matching=(workspace.coachingReceipts??[]).filter(r=>same(r.identity,identity)&&r.unit===inventory.unit)
+        .sort((a,b)=>b.completedAt-a.completedAt);
+    const [taper,source]=matching;
+    if(!exactReceipt(workspace,plan,productive,sourceSession,identity,source,asOf,false))
+        return fail('VERIFIED_PRE_TAPER_STRENGTH_REQUIRED',slot);
+    if(!exactReceipt(workspace,plan,prior,taperSession,identity,taper,asOf,false))
+        return fail('POST_PEAK_STRENGTH_REASSESSMENT_REQUIRED',slot);
+    if(restoration?.approved!==true||restoration.recoveryReceiptId!==taper.receiptId||
+        restoration.productiveReceiptId!==source.receiptId)
+        return fail('POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED',{slotId:slot,
+            recoveryReceiptId:taper.receiptId,productiveReceiptId:source.receiptId});
+    const reviewed=reviewBoundaryLoads({identity,context,scheme:p.strengthScheme,inventory,history:[source],asOf,
+        loadingMode:p.loadingMode??'external_load',role:p.role});
+    if(reviewed.status!=='progression_review')return fail('POST_PEAK_STRENGTH_LOAD_UNRESOLVED',reviewed);
+    return {...reviewed,reason:'RESTORE_PRE_PEAK_STRENGTH_CAPACITY',evidence:{...reviewed.evidence,
         taperReceiptId:taper.receiptId,productiveReceiptId:source.receiptId}};
 }

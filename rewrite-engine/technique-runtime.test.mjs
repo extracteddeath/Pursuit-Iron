@@ -374,3 +374,22 @@ test('stopping pending extensions after clock recovery preserves ordinary rest w
     assert.ok(s.rows.slice(3).every(r=>r.status==='skipped'&&r.actual===null));
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
 });
+
+test('amplifier correction cannot turn an earlier performed stage into a stop or remove a recorded stop',()=>{
+    let s=base('myo_reps');
+    for(const i of [3,4,5])s=complete(s,i,actual(90,4));
+    s=apply(s,'finish');
+    const fix=(state,row,changes)=>event(state,'correct_finished_actual',{rowId:row.id,
+        before:structuredClone(row.actual),actual:{...row.actual,...changes}});
+    assert.equal(reduceWorkout(s,fix(s,s.rows[3],{reps:2})).reason,'CORRECTION_CHANGES_EXTENSION_SEQUENCE');
+    const final=reduceWorkout(s,fix(s,s.rows[5],{reps:2}));
+    assert.equal(final.status,'session_ready');
+    assert.equal(final.state.rows[5].actual.reps,2);
+    assert.deepEqual(restoreWorkout(final.state).state,final.state);
+    let stopped=base('myo_reps');
+    stopped=complete(stopped,3,actual(90,2));stopped=apply(stopped,'finish');
+    assert.equal(reduceWorkout(stopped,fix(stopped,stopped.rows[3],{reps:4})).reason,'CORRECTION_CHANGES_EXTENSION_STOP');
+    const safe=reduceWorkout(stopped,fix(stopped,stopped.rows[3],{reps:1}));
+    assert.equal(safe.status,'session_ready');
+    assert.deepEqual(safe.state.rows.slice(4),stopped.rows.slice(4));
+});

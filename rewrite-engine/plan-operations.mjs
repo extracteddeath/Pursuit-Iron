@@ -377,6 +377,10 @@ async function reviewPlanOperationOnce(workspace,request){
                 !q||(q.weekIds!==undefined&&q.weekId!==undefined)||
                 !Array.isArray(ids)||!ids.length||ids.length>104||ids.some(id=>!key(id))||
                 new Set(ids).size!==ids.length||!same(request.scopeWeekIds??null,ids)||
+                (q.prescriptionMode!==undefined&&(q.prescriptionMode!=='review_catalog_prescription'||
+                    q.replaceRecordedExerciseId!==undefined||!q.reviewedTiming||
+                    !int(q.reviewedTiming.activeSeconds,1,600)||!int(q.reviewedTiming.setupSeconds,0,7200)))||
+                (q.prescriptionMode===undefined&&q.reviewedTiming!==undefined)||
                 !key(q.exerciseId)||(q.replaceRecordedExerciseId!==undefined&&
                     (!key(q.replaceRecordedExerciseId)||q.replaceRecordedExerciseId===q.exerciseId))||workspace.activeWorkout&&workspace.activeWorkout.status!=='finished')
                 return fail('INVALID_SWAP_SCOPE_OR_ACTIVE_WORKOUT');
@@ -394,7 +398,7 @@ async function reviewPlanOperationOnce(workspace,request){
                     slotId:q.slotId,catalog:constructionInput.catalog,
                     equipment:day.equipmentOverride??constructionInput.equipment,
                     allowBodyweight:constructionInput.allowBodyweight,excludedExerciseIds:constructionInput.excludedExerciseIds,
-                    bindings:q.bindings??[],asOf:q.asOf,replaceRecordedExerciseId:q.replaceRecordedExerciseId});
+                    bindings:q.bindings??[],asOf:q.asOf,replaceRecordedExerciseId:q.replaceRecordedExerciseId,prescriptionMode:q.prescriptionMode});
                 const chosen=evidence.candidates?.find(c=>c.exerciseId===q.exerciseId);
                 if(evidence.status!=='swap_review_ready'||!chosen||chosen.history.status==='discomfort_review')
                     return fail('ELIGIBLE_SWAP_REVIEW_REQUIRED',evidence);
@@ -569,9 +573,19 @@ async function reviewPlanOperationOnce(workspace,request){
             if(swapEvidence){
                 const q=request.exerciseSwap,a=bySlot(old),b=bySlot(next);
                 const selected=a.get(q.slotId),replacement=b.get(q.slotId);
+                let expected=selected?{...selected,exercise:{...selected.exercise,exerciseId:q.exerciseId}}:null;
+                if(q.prescriptionMode==='review_catalog_prescription'){
+                    const evidence=(swapEvidence.reviews??[swapEvidence]).find(v=>v.weekId===old.id);
+                    const adapted=evidence?.candidates.find(c=>c.exerciseId===q.exerciseId)?.adaptation;
+                    if(!expected||!adapted||q.reviewedTiming.activeSeconds<adapted.minimumActiveSeconds||
+                        q.reviewedTiming.setupSeconds<adapted.minimumSetupSeconds)
+                        return fail('SWAP_REVIEWED_TIMING_REQUIRED',old.id);
+                    expected={...expected,exercise:{...expected.exercise,prescription:adapted.prescription,
+                        activeSeconds:q.reviewedTiming.activeSeconds,setupSeconds:q.reviewedTiming.setupSeconds}};
+                }
                 if(!(q.weekIds??[q.weekId]).includes(old.id)||!selected||!replacement||selected.dayId!==q.dayId||
                     replacement.exercise.exerciseId!==q.exerciseId||
-                    !same({...selected,exercise:{...selected.exercise,exerciseId:q.exerciseId}},replacement)||
+                    !same(expected,replacement)||
                     a.size!==b.size||[...a].some(([id,row])=>id!==q.slotId&&(!b.has(id)||!same(row,b.get(id))))||
                     !same(old.sessions.map(s=>[s.dayId,s.exercises.map(e=>e.slotId),s.executionGroups??[]]),
                         next.sessions.map(s=>[s.dayId,s.exercises.map(e=>e.slotId),s.executionGroups??[]])))

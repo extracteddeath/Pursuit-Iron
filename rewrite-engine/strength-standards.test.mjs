@@ -78,3 +78,26 @@ test('actual finished workouts supply exact scope maturity evidence through repl
     assert.equal(projectStrengthStandards(reviewScheduledPerformance({...workspace,finishedWorkouts:[...workouts,workouts[0]]},
         {includeStrengthEvidence:true}),base).status,'strength_standards_unresolved');
 });
+
+
+test('fixed-roster strength trend and bodyweight attribution separate training changes from mass changes',async()=>{
+    const {projectStrengthStandardsTrend,projectStrengthScoreAttribution}=await import('./strength-standards.mjs');
+    const p={status:'performance_review',records:{[bench]:row(20000,'bench')},strengthEvidence:[
+        {scope:bench,workoutId:'past',completedAt:50,estimated1RM:18000},
+        {scope:bench,workoutId:'bench',completedAt:100,estimated1RM:20000}]};
+    const options={...base,bodyWeight:{value:180,unit:'lb'},selections:{'bb-bench':bench}};
+    const trend=projectStrengthStandardsTrend(p,options);
+    assert.equal(trend.status,'strength_standards_trend_ready');assert.deepEqual(trend.points.map(r=>r.overall),[60,64]);
+    assert.equal(trend.points.at(-1).overall,projectStrengthStandards(p,options).overall);
+    assert.equal(trend.fixedBodyweight,true);assert.equal(trend.fixedMaturityWeights,true);
+    const a=projectStrengthScoreAttribution(p,options,{at:50,bodyWeight:{value:200,unit:'lb'}});
+    assert.equal(a.status,'strength_score_attribution_ready');assert.deepEqual([a.scoreThen,a.scoreNow,a.total,a.fromBodyweight,a.fromTraining],[52,64,12,8,4]);
+    assert.equal(a.causalClaim,false);assert.equal(a.total,a.fromTraining+a.fromBodyweight);
+    assert.equal(projectStrengthScoreAttribution(p,options,{at:49,bodyWeight:{value:200,unit:'lb'}}).reason,'HISTORICAL_SELECTED_SCOPE_COVERAGE_REQUIRED');
+    const all=structuredClone(p);all.records[squat]=row(30000,'squat');
+    all.strengthEvidence.push({scope:squat,workoutId:'squat',completedAt:100,estimated1RM:30000});
+    const selected={...options,selections:{...options.selections,'back-squat':squat}};
+    const covered=projectStrengthStandardsTrend(all,selected);
+    assert.deepEqual(covered.points.map(r=>r.at),[100]);
+    assert.equal(covered.points[0].overall,projectStrengthStandards(all,selected).overall);
+});

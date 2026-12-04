@@ -226,8 +226,9 @@ export function projectStrengthScoreAttribution(performance,options={},historica
             .3*weightedMean(view.selected,r=>continuous(r)*20,r=>liftWeights.get(r.scope)));
     };
     const past={status:'performance_review',records:oldRecords};
-    const then=projectStrengthStandards(past,{...options,bodyWeight:historical.bodyWeight});
-    const counter=projectStrengthStandards(past,options);
+    const scopedOptions={...options,equivalentScopes:(options.equivalentScopes??[]).filter(scope=>selected.has(scope))};
+    const then=projectStrengthStandards(past,{...scopedOptions,bodyWeight:historical.bodyWeight});
+    const counter=projectStrengthStandards(past,scopedOptions);
     if(then.status!=='strength_standards_ready'||counter.status!=='strength_standards_ready')return fail('HISTORICAL_STRENGTH_PROJECTION_REQUIRED');
     const before=compose(then),sameLiftsNewMass=compose(counter),after=now.overall;
     return {status:'strength_score_attribution_ready',at:historical.at,scoreThen:before,scoreNow:after,

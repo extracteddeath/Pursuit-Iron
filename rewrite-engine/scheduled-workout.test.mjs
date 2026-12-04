@@ -1355,3 +1355,32 @@ test('fully missing older workout receipts insert before later known workouts wi
     assert.equal(next.status,'training_ready',JSON.stringify(next));
     assert.deepEqual(next.workspace.activeWorkout.rows,control.workspace.activeWorkout.rows);
 });
+
+test('ordinary progression refuses a missing or corrupted latest known receipt without blocking unrelated slots',()=>{
+    let w=setup();
+    for(const [date,id] of [['2026-12-01','known-first'],['2026-12-03','known-other']]){
+        const started=startScheduledWorkout(w,startReq(w,date,id));
+        assert.equal(started.status,'training_ready',JSON.stringify(started));
+        w=complete(started.workspace).result.workspace;
+    }
+    const control=startScheduledWorkout(w,startReq(w,'2026-12-05','known-next'));
+    assert.equal(control.status,'training_ready',JSON.stringify(control));
+    const source=w.coachingReceipts.find(r=>r.workoutId==='known-first');
+    const missing=structuredClone(w);missing.coachingReceipts=missing.coachingReceipts.filter(r=>r.receiptId!==source.receiptId);
+    assert.equal(startScheduledWorkout(missing,startReq(missing,'2026-12-05','known-next')).reason,
+        'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED');
+    const corrupt=structuredClone(w);corrupt.coachingReceipts.find(r=>r.receiptId===source.receiptId).sets[0].reps=99;
+    assert.equal(startScheduledWorkout(corrupt,startReq(corrupt,'2026-12-05','known-next')).reason,
+        'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED');
+    const unrelated=structuredClone(w);unrelated.coachingReceipts.find(r=>r.workoutId==='known-other').sets[0].reps=99;
+    const independent=startScheduledWorkout(unrelated,startReq(unrelated,'2026-12-05','known-next'));
+    assert.equal(independent.status,'training_ready',JSON.stringify(independent));
+    assert.deepEqual(independent.workspace.activeWorkout.rows,control.workspace.activeWorkout.rows);
+    const review=reviewFinishedReceiptRepair(missing,'known-first');
+    const repaired=applyFinishedReceiptRepair(missing,{expectedWorkspaceRevision:missing.revision,
+        workoutId:'known-first',accepted:true,review});
+    assert.equal(repaired.status,'training_ready',JSON.stringify(repaired));
+    const recovered=startScheduledWorkout(repaired.workspace,startReq(repaired.workspace,'2026-12-05','known-next'));
+    assert.equal(recovered.status,'training_ready',JSON.stringify(recovered));
+    assert.deepEqual(recovered.workspace.activeWorkout.rows,control.workspace.activeWorkout.rows);
+});

@@ -253,3 +253,28 @@ test('equal aggregate back work cannot mask direct lat contraction during optimi
         assert.equal(review.detail.before,3);assert.equal(review.detail.after,0);
     }
 });
+
+test('reviewed rest survives optimize refresh restart and duplicate through constructive retention',async()=>{
+    const initial=workspace(),c=construction();
+    Object.assign(c.input.phases[0].visits[0],{restSeconds:120,reviewedRestSeconds:120});
+    const made=await reviewPlanOperation(initial,request(initial,'create_program',{construction:c}));
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    const applied=await accept(initial,made);
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    const w=applied.workspace,before=structuredClone(w);
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const q=operation==='optimize'||operation==='refresh'?edit(w,{operation,targetPolicyVersion:'rewrite-v2'}):
+            request(w,operation,{sourcePlanId:'p1',expectedPlanRevision:w.plans[0].revision,newPlanId:operation+'-rest'});
+        const review=await reviewPlanOperation(w,q);
+        assert.equal(review.status,'operation_review',JSON.stringify(review));
+        for(const week of review.proposal.plan.weeks){
+            const p=week.sessions[0].exercises[0].prescription;
+            assert.equal(p.restSeconds,120);
+            assert.equal(p.restAdjustment.referenceSeconds,90);
+            assert.equal(week.audit.workingSets,3);
+            assert.equal(week.audit.days[0].seconds,w.plans[0].weeks[0].audit.days[0].seconds);
+        }
+        assert.equal((await accept(w,review)).status,'operation_applied_for_persistence');
+    }
+    assert.deepEqual(w,before);
+});

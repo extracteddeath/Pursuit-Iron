@@ -19,9 +19,28 @@ const roster=w=>new Set(w.sessions.flatMap(s=>s.exercises.map(e=>JSON.stringify(
 const schedule=w=>w.sessions.map(s=>[s.dayId,s.intent??null]);
 function comparableRoster(a,b){
     const x=roster(a),y=roster(b),shared=[...x].filter(id=>y.has(id)).length;
-    const anchorIdentity=w=>anchors(w).map(({dayId,exerciseId,role})=>[dayId,exerciseId,role]);
-    return same(schedule(a),schedule(b))&&same(anchorIdentity(a),anchorIdentity(b))&&
-        shared*100>=Math.max(x.size,y.size)*80;
+    const anchorIdentity=w=>anchors(w).map(({dayId,exerciseId,slotId,role})=>[dayId,exerciseId,slotId,role]);
+    if(!same(schedule(a),schedule(b))||!same(anchorIdentity(a),anchorIdentity(b)))return null;
+    if(shared*100>=Math.max(x.size,y.size)*80)return {kind:'ordinary',previousSlots:x.size,currentSlots:y.size,shared};
+    // A planned peak taper can remove accessory visits while keeping the
+    // remaining work highly familiar. Do not apply this exception to
+    // productive blocks, changed anchors, nonadjacent weeks or unaudited
+    // forecasts. Require both slot and actual working-set coverage.
+    const rows=w=>w.sessions.flatMap(s=>s.exercises.map(e=>({
+        id:JSON.stringify([s.dayId,e.slotId,e.exerciseId]),sets:e.sets})));
+    const before=rows(a),after=rows(b),total=rs=>rs.reduce((n,r)=>n+r.sets,0);
+    const priorSets=total(before),currentSets=total(after),
+        familiarSets=total(after.filter(r=>x.has(r.id)));
+    if(a.phase!=='peak'||b.phase!=='peak'||a.blockId!==b.blockId||
+        b.weekInBlock!==a.weekInBlock+1||b.absoluteWeek!==a.absoluteWeek+1||
+        a.audit?.status!=='pass'||b.audit?.status!=='pass'||
+        a.audit.workingSets!==priorSets||b.audit.workingSets!==currentSets||
+        before.length!==x.size||after.length!==y.size||!priorSets||!currentSets||
+        currentSets>=priorSets||y.size>x.size||
+        shared*100<x.size*60||shared*100<y.size*90||familiarSets*100<currentSets*90)
+        return null;
+    return {kind:'planned_peak_taper',previousSlots:x.size,currentSlots:y.size,shared,
+        previousSets:priorSets,currentSets,familiarSets};
 }
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 
@@ -60,7 +79,8 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
         assessment.evidence.some(e=>e.performed!==e.planned||e.comparable!==e.performed||
             e.hardMisses!==0))return refuse('PHASE_TRANSITION_EVIDENCE_REQUIRED',assessment);
     const lastTwo=history.slice(-2);
-    if(!comparableRoster(lastTwo[0],lastTwo[1]))return refuse('PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
+    const rosterEvidence=comparableRoster(lastTwo[0],lastTwo[1]);
+    if(!rosterEvidence)return refuse('PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
     const nextPhase=sequence[(sequence.indexOf(exit.phase)+1)%sequence.length];
     const exitAnchors=anchors(exit);
     let requiredAnchors=exitAnchors,productiveAnchorWeekId=exit.id;
@@ -88,7 +108,7 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
         return refuse('REVIEWED_STRENGTH_ANCHORS_REQUIRED');
     return {status:'phase_selection_ready',policyVersion:'coach-phase-rotation-v1',
         fromPhase:exit.phase,nextPhase,weeks:strategy.weeksByPhase[nextPhase],
-        sourceWeekId:exit.id,productiveWeeks,requiredAnchors,productiveAnchorWeekId,assessment,mayAutoApply:false};
+        sourceWeekId:exit.id,productiveWeeks,requiredAnchors,productiveAnchorWeekId,rosterEvidence,assessment,mayAutoApply:false};
 }
 export function compileCoachPhase({plan,receipts,asOf,template}={}){
     const selection=selectCoachPhase({plan,receipts,asOf});

@@ -63,8 +63,8 @@ for(const interrupted of [false,true])test('scheduled top/backoff issuer preserv
     assert.deepEqual(a.activeWorkout.rows.map(r=>[r.target.load,r.target.reps,r.target.rir]),[[225,3,2],[200,4,3],[200,4,3],[200,4,3]]);
     const invalid=structuredClone(a.activeWorkout.issuance);invalid.exercises[0].targets[1].load=225;
     assert.equal(issueWorkout(invalid).reason,'INVALID_ISSUED_STRENGTH_SCHEME');
-    const apply=(type,extra={})=>{
-        const s=a.activeWorkout,r=applyScheduledWorkoutEvent(a,{expectedWorkspaceRevision:a.revision,today,
+    const apply=(type,extra={},completionDate=today)=>{
+        const s=a.activeWorkout,r=applyScheduledWorkoutEvent(a,{expectedWorkspaceRevision:a.revision,today:completionDate,
             event:{id:'event-'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra}});
         assert.equal(r.status,'training_ready',JSON.stringify(r));a=r.workspace;
     };
@@ -135,7 +135,7 @@ for(const interrupted of [false,true])test('scheduled top/backoff issuer preserv
         // A subsequent completed exposure locks the previous strength basis.
         a=next.workspace;
         for(const r of a.activeWorkout.rows)apply('complete',{rowId:r.id,actual:{load:r.target.load,reps:r.target.repRange[1],rir:r.target.rir,unit:'lb'}});
-        apply('finish');
+        apply('finish',{},nextDay);
         const locked=applyScheduledWorkoutEvent(a,{...correction,expectedWorkspaceRevision:a.revision});
         assert.equal(locked.reason,'HISTORY_STRENGTH_DECISION_REASSESSMENT_REQUIRED');
     }

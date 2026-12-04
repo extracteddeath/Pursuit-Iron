@@ -10,7 +10,7 @@ import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs'
 import {reviewSessionReadiness} from './session-readiness.mjs';
 import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
 import {reviewBoundaryLoads} from './boundary-load.mjs';
-import {validAccessoryRecoveryWeek,reviewAccessoryRecoveryBoundary,reviewPostPeakStrengthBoundary} from './accessory-recovery.mjs';
+import {validAccessoryRecoveryWeek,reviewAccessoryRecoveryBoundary,reviewPostPeakStrengthBoundary,reviewCrossPlanPeakBoundary} from './accessory-recovery.mjs';
 import {reviewTopBackoff} from './strength-scheme.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
@@ -228,8 +228,9 @@ function startWorkout(workspace,request,shadow){
         const progressionContext=loadContext(week,e);
         const boundaryRequest={workspace,plan,week,session,exercise:e,identity,
             context:progressionContext,inventory:b.inventory,asOf:request.issuedAt,restoration:b.restoration};
-        const accessoryBoundary=reviewAccessoryRecoveryBoundary(boundaryRequest)??reviewPostPeakStrengthBoundary({
-            ...boundaryRequest,strengthBasis:b.strengthBasis});
+        const peakBoundaryRequest={...boundaryRequest,strengthBasis:b.strengthBasis};
+        const accessoryBoundary=reviewCrossPlanPeakBoundary(peakBoundaryRequest)??
+            reviewAccessoryRecoveryBoundary(boundaryRequest)??reviewPostPeakStrengthBoundary(peakBoundaryRequest);
         if(accessoryBoundary&&accessoryBoundary.status!=='progression_review')
             return fail(accessoryBoundary.reason,accessoryBoundary.detail);
         if(accessoryBoundary&&(returning||temporaryRequest!==undefined||request.shortSession!==undefined))

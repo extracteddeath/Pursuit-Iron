@@ -45,7 +45,8 @@ export function validAmplifierHistory(plan){
             if(prior){
                 if(!same(prior.decision,a))return false;
             }else{
-                if(!rowAt(w,a))return false;
+                // A reviewed swap may remove the suspended movement from
+                // the anchor week; keep its decision for later re-entry.
                 active.set(k,{decision:a,weekId:w.id});
                 closed.delete(k);
             }

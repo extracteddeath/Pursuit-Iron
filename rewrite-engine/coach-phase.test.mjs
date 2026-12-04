@@ -1,3 +1,5 @@
+import {compileTechnique} from './technique-policy.mjs';
+import {openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -340,6 +342,25 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
         counts.push({lastWeek,workouts:ordinal-startCount,workingSets,warmups});
     };
     finishThrough(4);
+    // Inject a previously reviewed suspension seed at a completed
+    // boundary to isolate the cross-phase lifecycle from the separate
+    // real suspension/restore journey in coach-adaptation.test.mjs.
+    // Choose a different eligible accessory than the reviewed-rest one.
+    const exit=w.plans[0].weeks.at(-1);
+    const suspended=exit.sessions.flatMap(d=>d.exercises.map(e=>({dayId:d.dayId,e})))
+        .find(({dayId,e})=>e.prescription.role==='hypertrophy_isolation'&&
+            !(dayId===restChoice.dayId&&e.exerciseId===restChoice.exerciseId)&&
+            compileTechnique(EXERCISES.find(x=>x.id===e.exerciseId),e.prescription.role,exit.phase,'advanced','lengthened_partials').status==='technique_compiled'&&
+            ordinary.proposal.plan.weeks.slice(4).some(n=>n.sessions.find(d=>d.dayId===dayId)?.exercises.some(x=>x.exerciseId===e.exerciseId)));
+    assert.ok(suspended,'shared eligible amplifier accessory required');
+    const protocol=compileTechnique(EXERCISES.find(x=>x.id===suspended.e.exerciseId),suspended.e.prescription.role,
+        exit.phase,'advanced','lengthened_partials').proposal;
+    exit.amplifierSuspension={policyVersion:'amplifier-suspension-v1',sourceWeekId:w.plans[0].weeks[2].id,
+        dayId:suspended.dayId,slotId:suspended.e.slotId,exerciseId:suspended.e.exerciseId,type:protocol.type,
+        receiptIds:w.coachingReceipts.filter(r=>r.identity.slotId===suspended.e.slotId).map(r=>r.receiptId),
+        reason:'review_recovery_before_extension',protocol,context:{source:'automatic',phase:exit.phase,experience:'advanced'}};
+    const suspensionId=exit.id;
+    let suspendedExposures=0;
     for(const [blockId,phase,lastWeek] of [['runtime-s','strength_accumulation',7],
         ['runtime-p','peak',9],['runtime-h','hypertrophy_accumulation',10]]){
         const request=nextRequest(w);request.asOf=lastCompletion+1000;
@@ -347,13 +368,22 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
         const r=await reviewPlanOperation(w,request);
         assert.equal(r.status,'operation_review',JSON.stringify({phase,reason:r.reason,detail:r.detail}));
         assert.equal(r.proposal.transition.phaseSelection.nextPhase,phase);
+        assert.deepEqual(r.proposal.transition.phaseSelection.suspendedAmplifiers,
+            [{dayId:suspended.dayId,exerciseId:suspended.e.exerciseId}]);
+        for(const week of r.proposal.plan.weeks.slice(w.plans[0].weeks.length)){
+            const matching=week.sessions.find(d=>d.dayId===suspended.dayId)?.exercises.filter(e=>e.exerciseId===suspended.e.exerciseId)??[];
+            suspendedExposures+=matching.length;
+            assert.ok(matching.every(e=>!e.prescription.advancedTechnique&&e.sets>=2));
+        }
         const before=structuredClone(w),applied=await accept(w,r);
         assert.equal(applied.status,'operation_applied_for_persistence');
         assert.deepEqual(applied.workspace.finishedWorkouts,before.finishedWorkouts);
         assert.deepEqual(applied.workspace.coachingReceipts,before.coachingReceipts);
         assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,before.plans[0].weeks.length),before.plans[0].weeks);
         w=applied.workspace;finishThrough(lastWeek);
+        assert.equal(openAmplifierSuspensions(w.plans[0])[0].suspensionWeekId,suspensionId);
     }
+    assert.ok(suspendedExposures>0,'suspended movement remains available for straight-set work');
     assert.ok(restExposures.get('hypertrophy_accumulation')>0,'reviewed rest was actually issued in initial block');
     assert.ok(restExposures.get('strength_accumulation')>0,'reviewed rest was actually issued after phase change');
     console.log('REVIEWED_REST_PHASE_EXPOSURES',JSON.stringify([...restExposures]));

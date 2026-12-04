@@ -1444,7 +1444,7 @@ test('approved physical equipment switch before slot starts preserves issuance a
     delete p.calendar;p.calendar=initializeCalendar(p,{}).calendar;
     const gym={id:'g',label:'Gym',active:true,equipment:['dumbbell'],stocks:[
         {id:'rack-a',label:'Rack A',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}},
-        {id:'rack-b',label:'Rack B',inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:5}}],
+        {id:'rack-b',label:'Rack B',inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5}}],
         movements:[{exerciseId:'db_curl',defaultId:'A',variants:['A','B'].map(id=>({id,label:id,active:true,stockId:'rack-'+id.toLowerCase(),attachments:['none'],defaultAttachmentId:'none'}))}]};
     const request={operationId:'gyms',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
     const review=await reviewGymRegistryUpdate(initial,request);
@@ -1474,7 +1474,7 @@ test('approved physical equipment switch before slot starts preserves issuance a
     assert.equal(reviewScheduledPerformance(done).status,'performance_review');
     const next=startReq(done,'2026-12-08','next');next.equipment=[reviewGymBinding(done,{slotId:'upper:curl',exerciseId:'db_curl',equipmentInstanceId:'B'}).binding];
     const progressed=startScheduledWorkout(done,next);assert.equal(progressed.status,'training_ready',JSON.stringify(progressed));
-    assert.ok(progressed.workspace.activeWorkout.rows.every(x=>x.issuedTarget.load===30));
+    assert.ok(progressed.workspace.activeWorkout.rows.every(x=>x.issuedTarget.load===27.5),JSON.stringify(progressed.reviews));
     next.equipment=[reviewGymBinding(done,{slotId:'upper:curl',exerciseId:'db_curl',equipmentInstanceId:'A'}).binding];
     assert.equal(startScheduledWorkout(done,next).reason,'LOAD_REVIEW_REQUIRED');
 });

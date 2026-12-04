@@ -63,9 +63,19 @@ export function referenceAthleteBounds(athlete){
         const directPreferred=optional||!directRequired?0:Math.round(preferred*(weight>=3?.8:.65));
         bounds.push(band('direct.'+muscle,directMin,directPreferred,max,weight));
         if(muscle==='back'){
-            for(const region of ['lats','upper_back'])
+            for(const region of ['lats','upper_back']){
                 bounds.push(band('region.'+region,Math.round(min*.4),
                     Math.round(preferred*.55),max,weight));
+                // Provisional direct regional floors: do not substitute partial rows/pulls.
+                // Advanced high-volume normal/focused lats use a distinct reference band;
+                // ordinary phase curves still scale this dose for strength/peak/recovery.
+                const higherLatDose=region==='lats'&&athlete.experience==='advanced'&&
+                    athlete.volumeApproach==='high_volume'&&p!=='maintenance';
+                const directRegionMin=Math.min(max,higherLatDose?Math.round(12000*mult/1000):Math.round(min*.3));
+                const directRegionPreferred=Math.min(max,Math.max(directRegionMin,
+                    higherLatDose?Math.round(14000*mult/1000):Math.round(preferred*.45)));
+                bounds.push(band('direct.'+region,directRegionMin,directRegionPreferred,max,weight));
+            }
         }
     }
     // Optional reviewed athlete-specific bounds in integer milli-sets.
@@ -90,7 +100,15 @@ export function referenceAthleteBounds(athlete){
         const fractional=merged.find(t=>t.id==='fractional.'+muscle);
         if(direct.min>fractional.max)return fail('REVIEWED_DIRECT_FRACTIONAL_CONFLICT',muscle);
     }
-    return {status:'bounds_ready',bounds:merged,source:'reference-athlete-v1',
+    for(const region of ['lats','upper_back']){
+        const direct=merged.find(t=>t.id==='direct.'+region);
+        const fractional=merged.find(t=>t.id==='region.'+region);
+        const back=merged.find(t=>t.id==='fractional.back');
+        const directBack=merged.find(t=>t.id==='direct.back');
+        if(direct.min>Math.min(fractional.max,back.max,directBack.max))
+            return fail('REVIEWED_DIRECT_REGION_CONFLICT',region);
+    }
+    return {status:'bounds_ready',bounds:merged,source:'reference-athlete-v2-direct-region',
         assumptions:{experience:athlete.experience,volumeApproach:athlete.volumeApproach,
             empiricalIndividualLimits:false,
             ...(overrides.length?{reviewedDoseBounds:structuredClone(overrides)}:{})}};

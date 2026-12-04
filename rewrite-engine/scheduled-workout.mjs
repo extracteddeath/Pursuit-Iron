@@ -10,6 +10,7 @@ import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs'
 import {reviewSessionReadiness} from './session-readiness.mjs';
 import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
 import {reviewBoundaryLoads} from './boundary-load.mjs';
+import {validAccessoryRecoveryWeek,reviewAccessoryRecoveryBoundary} from './accessory-recovery.mjs';
 import {reviewTopBackoff} from './strength-scheme.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
@@ -36,7 +37,7 @@ const ready=(workspace,reason,extra={})=>({status:'training_ready',reason,worksp
 const owned=p=>p.owner==='manual'||Object.values(p.ownership??{}).includes('user');
 function loadContext(week,e){
     const p=e.prescription;
-    return {phase:week.phase,method:p.progressionMethod,sets:e.sets,reps:[...p.reps],rir:p.rir,
+    return {phase:week.accessoryRecoverySlotIds?.includes(e.slotId)?'recovery':week.phase,method:p.progressionMethod,sets:e.sets,reps:[...p.reps],rir:p.rir,
         ...(p.repFlex?{repFlex:structuredClone(p.repFlex)}:{}),
         ...(p.straightCurve?{straightCurve:structuredClone(p.straightCurve)}:{})};
 }
@@ -76,6 +77,7 @@ function startWorkout(workspace,request,shadow){
     if(!today.issueEligible||today.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE',today);
     const week=plan.weeks.find(w=>w.id===today.next.weekId),session=week?.sessions.find(s=>s.dayId===today.next.dayId);
     if(!week||!session||week.status==='completed'||!session.exercises.length)return fail('PLANNED_SESSION_REQUIRED');
+    if(!validAccessoryRecoveryWeek(week))return fail('INVALID_ACCESSORY_RECOVERY_WEEK');
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
@@ -224,6 +226,12 @@ function startWorkout(workspace,request,shadow){
             continue;
         }
         const progressionContext=loadContext(week,e);
+        const accessoryBoundary=reviewAccessoryRecoveryBoundary({workspace,plan,week,session,exercise:e,identity,
+            context:progressionContext,inventory:b.inventory,asOf:request.issuedAt,restoration:b.restoration});
+        if(accessoryBoundary&&accessoryBoundary.status!=='progression_review')
+            return fail(accessoryBoundary.reason,accessoryBoundary.detail);
+        if(accessoryBoundary&&(returning||temporaryRequest!==undefined||request.shortSession!==undefined))
+            return fail('ACCESSORY_RECOVERY_SESSION_CONFLICT',e.slotId);
         const curve=p.straightCurve??p.strengthScheme?.curve;
         if(curve&&(curve.blockId!==week.blockId||curve.week!==week.weekInBlock))
             return fail('STRENGTH_CURVE_WEEK_MISMATCH',e.slotId);
@@ -250,11 +258,11 @@ function startWorkout(workspace,request,shadow){
             history:workspace.coachingReceipts??[],asOf:request.issuedAt});
         if(returnHistory.status==='temporary_load_unresolved')return fail('TEMPORARY_RETURN_UNRESOLVED',{slotId:e.slotId,review:returnHistory});
         const history=returnHistory.history;
-        let reviewed=p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
+        let reviewed=accessoryBoundary??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
             inventory:b.inventory,basis:b.strengthBasis,history,asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
-            restoration:b.restoration,history});
+            restoration:b.restoration,history}));
         // Only known prescription-boundary refusals can invoke the
         // conservative transfer authority. Never bypass bad history,
         // manual ownership, pain, incomplete work or explicit basis errors.
@@ -277,7 +285,7 @@ function startWorkout(workspace,request,shadow){
         }
         if(reviewed.status==='progression_review'&&reviewed.referenceId&&
             (curve||p.strengthScheme||p.progressionMethod==='e1rm')&&b.strengthBasis===undefined&&
-            b.restoration?.approved!==true&&week.phase!=='recovery'&&curve?.stage!=='taper'){
+            b.restoration?.approved!==true&&progressionContext.phase!=='recovery'&&curve?.stage!=='taper'){
             const evidence=reviewStrengthEvidence({identity,unit:inventory.unit,
                 history,asOf:request.issuedAt,
                 scheme:p.strengthScheme,progressionContext});
@@ -298,7 +306,7 @@ function startWorkout(workspace,request,shadow){
                 !p.progressionSelection?.source?.startsWith('manual')&&
                 (curve||p.strengthScheme||p.progressionMethod==='e1rm')&&
                 b.strengthBasis===undefined&&b.restoration?.approved!==true&&
-                week.phase!=='recovery'&&curve?.stage!=='taper'){
+                progressionContext.phase!=='recovery'&&curve?.stage!=='taper'){
                 const baseline=history.find(r=>r.receiptId===reviewed.referenceId&&
                     Object.keys(identity).every(k=>r.identity?.[k]===identity[k])&&r.unit===inventory.unit);
                 reviewed=constrainSharedStrength(reviewed,shared,inventory,baseline,p.strengthScheme);

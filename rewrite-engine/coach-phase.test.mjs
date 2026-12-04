@@ -301,7 +301,13 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
     }
     assert.equal(ordinal,50);
     assert.equal(w.finishedWorkouts.length,ordinal);
-    assert.ok(restorations.length>0);
+    const mainRestorations=restorations.filter(r=>r.reason==='RESTORE_PRE_PEAK_STRENGTH_CAPACITY');
+    const accessoryRestorations=restorations.filter(r=>r.reason==='RESTORE_PRE_PEAK_ACCESSORY_BASELINE');
+    assert.equal(mainRestorations.length,4);
+    assert.ok(accessoryRestorations.length>0);
+    const nextWeek=w.plans[0].weeks[9];
+    assert.deepEqual(mainRestorations.map(r=>r.slot).sort(),nextWeek.sessions.flatMap(s=>s.exercises
+        .filter(e=>e.prescription.role.endsWith('_strength')).map(e=>e.slotId)).sort());
     assert.equal(w.plans[0].weeks.filter(x=>x.status==='completed').length,10);
     assert.equal(w.plans[0].weeks[9].audit.workingSets,counts.at(-1).workingSets);
     console.log('COACH_ISSUED_ROTATION',JSON.stringify({counts,restorations,workouts:ordinal,

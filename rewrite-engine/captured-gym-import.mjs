@@ -1,6 +1,6 @@
 import {fingerprint} from './plan-operations.mjs';
 import {verifyLegacySettings,reviewLegacyGymStock} from './legacy-settings.mjs';
-import {reviewGymRegistryUpdate,applyGymRegistryUpdate} from './gym-registry.mjs';
+import {reviewGymRegistryUpdate,applyGymRegistryUpdate,validGymRegistry,validGymWorkspace,retainsIdentities} from './gym-registry.mjs';
 import {resolveLoadInventory} from './load-inventory.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 const canonicalIds=new Set(EXERCISES.map(e=>e.id));
@@ -104,7 +104,7 @@ export async function reviewCapturedLegacyGyms(workspace,storage,ownership,captu
         if(inner.status!=='gym_registry_review')return inner;
         const proposal={policyVersion:'captured-legacy-gym-v1',captureFingerprint:capture.approvalFingerprint,
             sourceFingerprint:verified.packet.sourceFingerprint,sourceGyms:clone(verified.packet.gyms),
-            sourceActiveGymId:verified.packet.activeGymId,request:clone(request),innerRequest,inner,mayAutoApply:false};
+            sourceActiveGymId:verified.packet.activeGymId,sourceUnit:verified.packet.unit,sourceGlobalPlates:clone(verified.packet.globalPlates),request:clone(request),innerRequest,inner,mayAutoApply:false};
         return {status:'captured_gym_import_review',proposal,approvalFingerprint:await fingerprint(proposal)};
     }catch{return fail('CAPTURED_GYM_REVIEW_FAILED');}
 }
@@ -121,6 +121,7 @@ export async function commitCapturedLegacyGyms(store,storage,ownership,{capture,
         const verified=await verifyLegacySettings(storage,capture);
         if(verified.status!=='legacy_settings_verified')return verified;
         if(w.legacyGymImport){
+            if(!await verifyLegacyGymArchive(w))return fail('INVALID_LEGACY_GYM_ARCHIVE');
             return w.legacyGymImport.approvalFingerprint===review.approvalFingerprint?
                 {status:'legacy_gym_import_already_applied',workspace:w}:fail('LEGACY_GYM_ALREADY_IMPORTED');
         }
@@ -130,10 +131,15 @@ export async function commitCapturedLegacyGyms(store,storage,ownership,{capture,
         const p=fresh.proposal,r=await applyGymRegistryUpdate(w,{request:p.innerRequest,review:p.inner,
             approval:{accepted:true,fingerprint:p.inner.approvalFingerprint}});
         if(r.status!=='gym_registry_update_ready')return r;
-        const archive={schemaVersion:1,operationId:p.innerRequest.operationId,approvalFingerprint:fresh.approvalFingerprint,
+        const archive={schemaVersion:2,operationId:p.innerRequest.operationId,approvalFingerprint:fresh.approvalFingerprint,
             sourceFingerprint:p.sourceFingerprint,sourceGyms:clone(p.sourceGyms),sourceActiveGymId:p.sourceActiveGymId,
-            mappings:clone(request.mappings),resolutions:clone(request.resolutions),registryReceipt:clone(r.receipt)};
-        const next={...r.workspace,legacyGymImport:{...archive,archiveFingerprint:await fingerprint(archive)}};
+            sourceUnit:p.sourceUnit,sourceGlobalPlates:clone(p.sourceGlobalPlates),
+            mappings:clone(request.mappings),resolutions:clone(request.resolutions),registryReceipt:clone(r.receipt),
+            initialRegistry:clone(r.workspace.gymRegistry),initialRequest:clone(p.innerRequest)};
+        const archiveFingerprint=await fingerprint(archive);
+        const next={...r.workspace,legacyGymImport:{...archive,archiveFingerprint},
+            gymRegistryJournal:[{...r.receipt,legacyArchiveFingerprint:archiveFingerprint}]};
+        if(!await verifyLegacyGymArchive(next))return fail('INVALID_LEGACY_GYM_IMPORT_RESULT');
         const again=await verifyLegacySettings(storage,capture);
         if(again.status!=='legacy_settings_verified')return again;
         ownership.require();
@@ -146,11 +152,27 @@ export async function commitCapturedLegacyGyms(store,storage,ownership,{capture,
 export async function verifyLegacyGymArchive(workspace){
     try{
         const a=workspace?.legacyGymImport;
-        if(a===undefined)return true;
+        if(!validGymWorkspace(workspace))return false;
+        const journal=workspace.gymRegistryJournal??[],marked=journal.find(x=>x.legacyArchiveFingerprint!==undefined);
+        if(a===undefined)return !marked;
         const {archiveFingerprint,...rest}=a;
-        const receipt=(workspace.gymRegistryJournal??[]).find(x=>x.operationId===a.operationId);
-        return a.schemaVersion===1&&Array.isArray(a.sourceGyms)&&Array.isArray(a.mappings)&&Array.isArray(a.resolutions)&&
-            receipt?.registryRevision===1&&await eq(receipt,a.registryReceipt)&&
-            await fingerprint(rest)===archiveFingerprint;
+        const receipt=journal.find(x=>x.operationId===a.operationId);
+        if(!receipt||receipt.registryRevision!==1||!Array.isArray(a.sourceGyms)||!Array.isArray(a.mappings)||!Array.isArray(a.resolutions)||
+            await fingerprint(rest)!==archiveFingerprint)return false;
+        // Read old archives without inventing missing original registry bytes.
+        if(a.schemaVersion===1)return !marked&&await eq(receipt,a.registryReceipt);
+        if(a.schemaVersion!==2||marked!==receipt||receipt.legacyArchiveFingerprint!==archiveFingerprint)return false;
+        const {legacyArchiveFingerprint,...originalReceipt}=receipt;
+        if(!await eq(originalReceipt,a.registryReceipt)||!validGymRegistry(a.initialRegistry)||
+            a.initialRegistry.revision!==1||!retainsIdentities(a.initialRegistry,workspace.gymRegistry)||
+            a.initialRequest?.operationId!==a.operationId||a.initialRequest.expectedRegistryRevision!==0||
+            a.initialRequest.defaultGymId!==a.initialRegistry.defaultGymId||!await eq(a.initialRequest.gyms,a.initialRegistry.gyms)||
+            await fingerprint(a.initialRequest)!==receipt.requestFingerprint||
+            a.sourceActiveGymId!==null&&a.sourceActiveGymId!==a.initialRegistry.defaultGymId)return false;
+        const packet={schemaVersion:1,sourceFingerprint:a.sourceFingerprint,gyms:clone(a.sourceGyms),
+            activeGymId:a.sourceActiveGymId,unit:a.sourceUnit,globalPlates:clone(a.sourceGlobalPlates),mayWrite:false};
+        const reviewed=await reviewLegacyGymStock({status:'legacy_settings_captured',packet,approvalFingerprint:await fingerprint(packet)});
+        if(reviewed.status!=='legacy_gym_stock_review')return false;
+        return (await checkCandidate(reviewed,a.initialRegistry.gyms,a.mappings,a.resolutions)).status==='legacy_gym_candidate_ready';
     }catch{return false;}
 }

@@ -49,7 +49,7 @@ export function validGymRegistry(registry){
 }
 // IDs remain in the registry after deactivation. Never reuse a previous
 // physical machine ID for another movement or silently discard a scope.
-function retainsIdentities(before,after){
+export function retainsIdentities(before,after){
     return before.gyms.every(g=>{
         const next=after.gyms.find(x=>x.id===g.id);
         return next&&g.stocks.every(s=>next.stocks.some(x=>x.id===s.id))&&g.movements.every(m=>{
@@ -69,7 +69,8 @@ export function validGymWorkspace(workspace){
     if(r===undefined)return j.length===0;
     if(!validGymRegistry(r)||j.length!==r.revision||!unique(j,x=>x?.operationId))return false;
     const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
-    return j.every((x,i)=>fields(x,['operationId','registryRevision','requestFingerprint','approvalFingerprint'])&&
+    return j.every((x,i)=>fields(x,['operationId','registryRevision','requestFingerprint','approvalFingerprint','legacyArchiveFingerprint'])&&
+        (x.legacyArchiveFingerprint===undefined||i===0&&digest(x.legacyArchiveFingerprint))&&
         key(x.operationId)&&x.registryRevision===i+1&&digest(x.requestFingerprint)&&digest(x.approvalFingerprint));
 }
 export function readGymRegistry(workspace){

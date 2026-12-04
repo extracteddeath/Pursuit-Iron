@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {fingerprint} from './plan-operations.mjs';
 import {captureLegacySettings,reviewLegacyGymStock} from './legacy-settings.mjs';
 import {reviewCapturedLegacyGyms,commitCapturedLegacyGyms,verifyLegacyGymArchive} from './captured-gym-import.mjs';
-import {reviewGymBinding} from './gym-registry.mjs';
+import {reviewGymBinding,reviewGymRegistryUpdate,applyGymRegistryUpdate} from './gym-registry.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore} from './workspace-backup.mjs';
 test('source-bound gym migration preserves explicit stock, machine identities, default and limits atomically',async()=>{
     const old={id:'home',name:'Home',equipment:['barbell','smith','machine','dumbbell'],limitUnit:'lb',
@@ -42,9 +42,25 @@ test('source-bound gym migration preserves explicit stock, machine identities, d
     assert.equal((await commitCapturedLegacyGyms(store,storage,ownership,args)).status,'legacy_gym_import_already_applied');
     const damaged=structuredClone(saved);damaged.legacyGymImport.sourceGyms[0].name='changed';
     assert.equal(await verifyLegacyGymArchive(damaged),false);assert.equal(bytes,JSON.stringify(source));
+    assert.equal(saved.legacyGymImport.schemaVersion,2);
+    assert.equal(saved.gymRegistryJournal[0].legacyArchiveFingerprint,saved.legacyGymImport.archiveFingerprint);
+    const missing=structuredClone(saved);delete missing.legacyGymImport;
+    assert.equal(await verifyLegacyGymArchive(missing),false);
+    const altered=structuredClone(saved);altered.legacyGymImport.initialRegistry.gyms[0].movements[0].defaultId='B';
+    const {archiveFingerprint:ignored,...forged}=altered.legacyGymImport;
+    altered.legacyGymImport.archiveFingerprint=await fingerprint(forged);
+    altered.gymRegistryJournal[0].legacyArchiveFingerprint=altered.legacyGymImport.archiveFingerprint;
+    assert.equal(await verifyLegacyGymArchive(altered),false);
+    const edited=structuredClone(saved.gymRegistry.gyms);edited[0].label='Renamed gym';
+    const editRequest={operationId:'rename',expectedWorkspaceRevision:saved.revision,expectedRegistryRevision:1,defaultGymId:'home',gyms:edited};
+    const editReview=await reviewGymRegistryUpdate(saved,editRequest);
+    const edit=await applyGymRegistryUpdate(saved,{request:editRequest,review:editReview,approval:{accepted:true,fingerprint:editReview.approvalFingerprint}});
+    assert.equal(edit.status,'gym_registry_update_ready',JSON.stringify(edit));
+    assert.equal(await verifyLegacyGymArchive(edit.workspace),true);
     const password='test gym archive passphrase';
     const backup=await createEncryptedWorkspaceBackup(saved,password);
     assert.equal(backup.status,'encrypted_backup_ready');assert.equal(backup.summary.legacyGymImported,true);
     assert.equal((await createEncryptedWorkspaceBackup(damaged,password)).reason,'INVALID_LEGACY_GYM_ARCHIVE');
+    assert.equal((await createEncryptedWorkspaceBackup(missing,password)).reason,'INVALID_LEGACY_GYM_ARCHIVE');
     assert.equal((await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,password)).status,'workspace_restore_review');
 });

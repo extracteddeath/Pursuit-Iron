@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewVolumeExperiment,reviewVolumeExperimentOutcome,experimentRosterUnchanged,stableExperimentBaseline} from './observed-volume.mjs';
+import {reviewVolumeExperiment,reviewVolumeExperimentOutcome,experimentRosterUnchanged,stableExperimentBaseline,reviewVolumeExperimentDecision} from './observed-volume.mjs';
 
 function fixture({changed=true, invalid=false}={}){
     const baseline=Array.from({length:4},(_,i)=>({id:'b'+i,phase:'hypertrophy_accumulation',status:'completed'}));
@@ -73,4 +73,19 @@ test('before approval, all four baseline weeks must have identical working dose 
     assert.equal(stableExperimentBaseline(baseline().slice(1)),false);
     const duplicate=baseline();duplicate[0][2]=receipt('press',4);
     assert.equal(stableExperimentBaseline(duplicate),false);
+});
+
+test('independent inconclusive closure records evidence and cannot close pending or invalid trials',()=>{
+    const input=fixture(),decision={experimentWeekId:'experiment',disposition:'close_without_conclusion',confirmed:true};
+    const result=reviewVolumeExperimentDecision({...input,decision});
+    assert.equal(result.status,'volume_decision_review');
+    assert.equal(result.record.outcome.outcome,'phase_changed');
+    assert.equal(result.mayAutoApply,false);
+    const plan=input.workspace.plans[0];plan.volumeExperimentDecisions=[result.record];
+    assert.equal(reviewVolumeExperimentDecision({...input,decision}).reason,'EXPERIMENT_ALREADY_RESOLVED');
+    assert.equal(reviewVolumeExperiment(input).reason,'FOUR_COMPARABLE_TRAINING_WEEKS_REQUIRED');
+    for(const x of [fixture({changed:false}),fixture({invalid:true})])
+        assert.equal(reviewVolumeExperimentDecision({...x,decision}).status,'volume_decision_unresolved');
+    assert.equal(reviewVolumeExperimentDecision({...fixture(),decision:{...decision,confirmed:false}}).reason,
+        'EXPLICIT_CURRENT_EXPERIMENT_DECISION_REQUIRED');
 });

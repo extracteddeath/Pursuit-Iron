@@ -467,6 +467,30 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
         assert.equal(constructed.status,'legacy_531_week_construction_review',JSON.stringify(constructed));
         assert.equal(constructed.proposal.mayActivate,false);
         assert.equal(constructed.proposal.weeks.length,4);
+        const effortReview=await reviewLegacy531WeekConstruction(capture,current,derived.contract,candidate,state,
+            {...constructionRequest,deloadAccessoryRirFloor:5});
+        assert.equal(effortReview.status,'legacy_531_week_construction_review',JSON.stringify(effortReview));
+        assert.deepEqual(effortReview.proposal.weeks.slice(0,3),constructed.proposal.weeks.slice(0,3));
+        const lighter=effortReview.proposal.weeks[3],retained=constructed.proposal.weeks[3];
+        assert.equal(lighter.workingSets,retained.workingSets);
+        assert.equal(lighter.accessoryWorkingSets,retained.accessoryWorkingSets);
+        assert.deepEqual(lighter.audit,retained.audit);
+        assert.deepEqual(lighter.mainLiftChanges,retained.mainLiftChanges);
+        assert.equal(lighter.accessoryEffortChanges.reduce((n,c)=>n+c.sets,0),lighter.accessoryWorkingSets);
+        assert.ok(lighter.accessoryEffortChanges.every(c=>c.nextRir>=5&&c.nextRir>c.productiveRir&&c.nextRir>=c.sourceRir));
+        const withoutEffort=w=>w.sessions.map(d=>({...d,exercises:d.exercises.map(e=>{
+            const p=structuredClone(e.prescription);
+            if(!p.percentageProtocol)delete p.rir;
+            return {...e,prescription:p};
+        })}));
+        assert.deepEqual(withoutEffort(lighter),withoutEffort(retained));
+        assert.ok(effortReview.proposal.blockers.includes('ACCESSORY_DELOAD_RUNTIME_LOAD_REVIEW_REQUIRED'));
+        assert.equal(effortReview.proposal.mayActivate,false);
+        assert.equal((await reviewLegacy531WeekConstruction(capture,current,derived.contract,candidate,state,
+            {...constructionRequest,deloadAccessoryRirFloor:2})).reason,'INVALID_ACCESSORY_DELOAD_EFFORT_FLOOR');
+        console.log('LEGACY_531_ACCESSORY_DELOAD_EFFORT',JSON.stringify({sets:lighter.accessoryWorkingSets,
+            effort:lighter.accessoryEffortChanges.map(c=>[c.productiveRir,c.sourceRir,c.nextRir]),activationBlocked:true}));
+
         for(const next of constructed.proposal.weeks){
             const source=plan.weeks.find(w=>w.id===next.sourceWeekId);
             const ordinary=s=>s.flatMap(d=>d.exercises.filter(e=>!e.prescription.legacyPercentageReference&&!e.prescription.percentageProtocol));

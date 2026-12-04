@@ -537,3 +537,39 @@ for(const minutes of [90,120])test('higher focus continuity experiment: '+minute
     assert.equal(planAutomaticCycle({...raw,reviewedStrengthContinuity:{focusDirectPermille:1100}}).reason,'INVALID_REVIEWED_STRENGTH_CONTINUITY');
     console.log('HIGH_VOLUME_CONTINUITY_EXPERIMENT',JSON.stringify({minutes,baseline:describe(a),candidate:describe(b)}));
 });
+
+
+test('reviewed strength continuity is identical through creation, refresh, optimize and restart',async()=>{
+    const {input:raw,preferences:initial}=focusedCycleFixture(120);
+    const reviewedStrengthContinuity={focusDirectPermille:800};
+    const preferences={...initial,reviewedStrengthContinuity};
+    const construction={kind:'automatic',preferences,input:{...raw,reviewedStrengthContinuity}};
+    const empty={revision:0,plans:[],history:[{id:'retained-history'}]};
+    const request={operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'continuity',preferences,construction};
+    const reviewed=await reviewPlanOperation(empty,request);
+    assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed.detail));
+    const created=await applyPlanOperation(empty,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint});
+    assert.equal(created.status,'operation_applied_for_persistence');
+    const w=created.workspace,p=w.plans[0],snapshot=structuredClone(w);
+    assert.deepEqual(p.preferences.reviewedStrengthContinuity,reviewedStrengthContinuity);
+    const edit={...request,expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,
+        expectedPlanRevision:p.revision,scopeWeekIds:p.weeks.map(x=>x.id),targetPolicyVersion:'rewrite-v2'};
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const r=await reviewPlanOperation(w,{...edit,operation,newPlanId:operation+'-continuity'});
+        assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
+        assert.deepEqual(r.proposal.plan.preferences,p.preferences);
+        assert.deepEqual(r.proposal.plan.weeks.map(x=>x.sessions),p.weeks.map(x=>x.sessions));
+        const applied=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+        assert.equal(applied.status,'operation_applied_for_persistence');
+        assert.deepEqual(applied.workspace.history,w.history);
+    }
+    const tampered=structuredClone(construction);delete tampered.input.reviewedStrengthContinuity;
+    assert.equal((await reviewPlanOperation(w,{...edit,operation:'optimize',construction:tampered})).reason,
+        'REVIEWED_STRENGTH_CONTINUITY_PREFERENCE_MISMATCH');
+    assert.equal((await reviewPlanOperation(empty,{...request,construction:tampered})).reason,
+        'REVIEWED_STRENGTH_CONTINUITY_PREFERENCE_MISMATCH');
+    assert.deepEqual(w,snapshot);
+    console.log('HIGH_VOLUME_CONTINUITY_OPERATION_PARITY',JSON.stringify({operations:5,
+        entrySets:p.weeks[10].audit.workingSets,entryChest:count(p.weeks[10],'chest'),historyPreserved:true}));
+});

@@ -800,6 +800,32 @@ test('reviewed exercise swap preserves previous actuals, exact constraints and u
     const adaptedApplied=await applyPlanOperation(w,adapted,{accepted:true,fingerprint:adapted.approvalFingerprint});
     assert.equal(adaptedApplied.status,'operation_applied_for_persistence',JSON.stringify(adaptedApplied));
     assert.deepEqual(adaptedApplied.workspace.finishedWorkouts,w.finishedWorkouts);
+    const adaptiveReswapWorkspace=JSON.parse(JSON.stringify(adaptedApplied.workspace));
+    const adaptiveReswap={...structuredClone(request),expectedWorkspaceRevision:adaptiveReswapWorkspace.revision,
+        expectedPlanRevision:adaptiveReswapWorkspace.plans[0].revision,construction:structuredClone(construction)};
+    adaptiveReswap.exerciseSwap.exerciseId='db_curl';
+    adaptiveReswap.exerciseSwap.replaceRecordedExerciseId='fixture_high_rep_curl';
+    adaptiveReswap.exerciseSwap.prescriptionMode='review_catalog_prescription';
+    adaptiveReswap.exerciseSwap.reviewedTiming={activeSeconds:47,setupSeconds:60};
+    Object.assign(adaptiveReswap.construction.input.phases[1].visits[0],adaptiveReswap.exerciseSwap.reviewedTiming);
+    const adaptedAgain=await reviewPlanOperation(adaptiveReswapWorkspace,adaptiveReswap);
+    assert.equal(adaptedAgain.status,'operation_review',JSON.stringify(adaptedAgain));
+    const adaptedAgainApplied=await applyPlanOperation(adaptiveReswapWorkspace,adaptedAgain,
+        {accepted:true,fingerprint:adaptedAgain.approvalFingerprint});
+    assert.equal(adaptedAgainApplied.status,'operation_applied_for_persistence',JSON.stringify(adaptedAgainApplied));
+    const againWeek=adaptedAgainApplied.workspace.plans[0].weeks[1];
+    assert.equal(againWeek.sessions[0].exercises[0].exerciseId,'db_curl');
+    assert.deepEqual(againWeek.sessions[0].exercises[0].prescription.reps,[10,15]);
+    assert.equal(againWeek.sessions[0].exercises[0].sets,3);
+    assert.deepEqual(againWeek.protectedSlotIds,['upper:curl']);
+    assert.deepEqual(againWeek.sessions[0].exercises[1],old.sessions[0].exercises[1]);
+    assert.deepEqual(adaptedAgainApplied.workspace.finishedWorkouts,w.finishedWorkouts);
+    const adaptiveNoConsent=structuredClone(adaptiveReswap);delete adaptiveNoConsent.exerciseSwap.replaceRecordedExerciseId;
+    assert.equal((await reviewPlanOperation(adaptiveReswapWorkspace,adaptiveNoConsent)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');
+    const adaptiveManual=structuredClone(adaptiveReswapWorkspace);
+    adaptiveManual.plans[0].weeks[1].sessions[0].exercises[0].userOwned=true;
+    assert.equal((await reviewPlanOperation(adaptiveManual,adaptiveReswap)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');
+
     const insufficientTime=structuredClone(adaptedRequest);
     insufficientTime.exerciseSwap.reviewedTiming.activeSeconds=35;
     insufficientTime.construction.input.phases[1].visits[0].activeSeconds=35;

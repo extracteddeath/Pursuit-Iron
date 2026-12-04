@@ -33,6 +33,9 @@ function contribution(ex,target){
     const [kind,name,...extra]=target.split('.');
     if(extra.length||!name)return null;
     if(kind==='region')return Object.hasOwn(regions,name)?milli(regionalCredit(ex,name)):null;
+    // Regional direct dose is not the aggregate back ledger or partial regional credit.
+    if(kind==='direct'&&['lats','upper_back'].includes(name))
+        return regionalCredit(ex,name)===1&&ex.muscles.back?.credit===1?1000:0;
     const credit=milli(ex.muscles[name]?.credit??0);
     if(credit===null)return null;
     if(kind==='fractional')return credit;

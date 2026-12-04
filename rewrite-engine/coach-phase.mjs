@@ -21,7 +21,8 @@ function comparableRoster(a,b){
     const x=roster(a),y=roster(b),shared=[...x].filter(id=>y.has(id)).length;
     const anchorIdentity=w=>anchors(w).map(({dayId,exerciseId,slotId,role})=>[dayId,exerciseId,slotId,role]);
     if(!same(schedule(a),schedule(b))||!same(anchorIdentity(a),anchorIdentity(b)))return null;
-    if(shared*100>=Math.max(x.size,y.size)*80)return {kind:'ordinary',previousSlots:x.size,currentSlots:y.size,shared};
+    const ordinary=shared*100>=Math.max(x.size,y.size)*80?
+        {kind:'ordinary',previousSlots:x.size,currentSlots:y.size,shared}:null;
     // A planned peak taper can remove accessory visits while keeping the
     // remaining work highly familiar. Do not apply this exception to
     // productive blocks, changed anchors, nonadjacent weeks or unaudited
@@ -32,7 +33,13 @@ function comparableRoster(a,b){
     const priorSets=total(before),currentSets=total(after),
         familiarSets=total(after.filter(r=>x.has(r.id)));
     if(a.phase!=='peak'||b.phase!=='peak'||a.blockId!==b.blockId||
-        b.weekInBlock!==a.weekInBlock+1||b.absoluteWeek!==a.absoluteWeek+1||
+        b.weekInBlock!==a.weekInBlock+1||b.absoluteWeek!==a.absoluteWeek+1)return ordinary;
+    // A flat, identical roster remains ordinary comparability, not a
+    // claimed taper exception (including historical unaudited plans).
+    if(shared===x.size&&shared===y.size&&currentSets===priorSets)return ordinary;
+    // A genuine taper is classified by its actual dose reduction even when
+    // the roster also meets the ordinary overlap threshold.
+    if(
         a.audit?.status!=='pass'||b.audit?.status!=='pass'||
         a.audit.workingSets!==priorSets||b.audit.workingSets!==currentSets||
         before.length!==x.size||after.length!==y.size||!priorSets||!currentSets||

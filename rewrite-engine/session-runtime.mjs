@@ -22,9 +22,16 @@ const ok=(state,reason)=>({status:'session_ready',reason,state});
 const validActual=a=>a&&loadHundredths(a.load)!==null&&int(a.reps,1,100)&&
     (a.rir===null||int(a.rir,0,10))&&['lb','kg'].includes(a.unit);
 const identityKey=i=>JSON.stringify(fields.map(k=>i[k]));
-export function issueWorkout(input){
+export function issueWorkout(input){return issueWorkoutWithPolicy(input,false);}
+function issueWorkoutWithPolicy(input,replaying){
     if(!input||!key(input.workoutId)||!key(input.planRevision)||!int(input.issuedAt,1,Number.MAX_SAFE_INTEGER)||
         !Array.isArray(input.exercises)||!int(input.exercises.length,1,30))return refuse('INVALID_ISSUANCE');
+    if(input.amplifierTriggerPolicy!==undefined&&input.amplifierTriggerPolicy!=='all-working-sets-v2')
+        return refuse('INVALID_AMPLIFIER_TRIGGER_POLICY');
+    // New sessions always use the stricter rule. Legacy unversioned
+    // issuance is preserved only when reconstructing recorded events.
+    if(!replaying&&input.exercises.some(e=>e?.technique))
+        input={...input,amplifierTriggerPolicy:'all-working-sets-v2'};
     const contextFields=['planId','weekId','dayId'];
     if(contextFields.some(k=>input[k]!==undefined)&&!contextFields.every(k=>key(input[k])))
         return refuse('INCOMPLETE_WORKOUT_PLAN_CONTEXT');
@@ -416,7 +423,7 @@ export function workoutReceipts(state){
 export function restoreWorkout(snapshot){
     if(!snapshot||!Array.isArray(snapshot.events)||snapshot.events.length>5000)
         return refuse('INVALID_RESTORED_SESSION');
-    let result=issueWorkout(snapshot.issuance);
+    let result=issueWorkoutWithPolicy(snapshot.issuance,true);
     if(result.status!=='session_ready')return result;
     for(const event of snapshot.events){
         result=reduceWorkout(result.state,event);

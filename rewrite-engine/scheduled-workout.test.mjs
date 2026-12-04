@@ -1663,6 +1663,35 @@ test('straight strength equipment switch recomputes untouched warmup ramp withou
         equipmentInstanceId:'B',attachmentId:'none',calibrationLoad:50,allowWarmups:true};
     assert.equal(reviewScheduledEquipmentSwitch(w,{...request,allowWarmups:false}).reason,'UNSTARTED_WARMUP_EQUIPMENT_REVIEW_REQUIRED');
     assert.equal(reviewScheduledEquipmentSwitch(w,{...request,calibrationLoad:25}).reason,'EQUIPMENT_WARMUP_ROW_COUNT_REVIEW_REQUIRED');
+    const resized=reviewScheduledEquipmentSwitch(w,{...request,calibrationLoad:25,allowRampResize:true});
+    assert.equal(resized.status,'equipment_switch_review',JSON.stringify(resized));
+    assert.equal(resized.rampReplacement.removedRowIds.length,3);
+    assert.deepEqual(resized.rampReplacement.addedRows.map(r=>r.issuedTarget.load),[20]);
+    const resizeCommand=event(w,'switch_equipment',{review:resized,approved:true});
+    const smaller=applyScheduledWorkoutEvent(w,resizeCommand);
+    assert.equal(smaller.status,'training_ready',JSON.stringify(smaller));
+    const small=smaller.workspace.activeWorkout;
+    assert.deepEqual(small.rows.filter(r=>r.kind==='working').map(r=>r.id),original.rows.filter(r=>r.kind==='working').map(r=>r.id));
+    assert.equal(small.rows.length,4);assert.deepEqual(restoreWorkout(small).state,small);
+    const smallerUndo=reviewScheduledEquipmentSwitchUndo(smaller.workspace,{expectedWorkspaceRevision:smaller.workspace.revision,
+        expectedRevision:small.revision,slotId:'upper:bench',sourceEventId:resizeCommand.event.id});
+    assert.equal(smallerUndo.status,'equipment_switch_undo_review',JSON.stringify(smallerUndo));
+    const undoneSmall=applyScheduledWorkoutEvent(smaller.workspace,event(smaller.workspace,'undo_equipment_switch',{review:smallerUndo,approved:true}));
+    assert.equal(undoneSmall.status,'training_ready',JSON.stringify(undoneSmall));assert.deepEqual(undoneSmall.workspace.activeWorkout.rows,original.rows);
+    const grow=reviewScheduledEquipmentSwitch(smaller.workspace,{...request,expectedWorkspaceRevision:smaller.workspace.revision,
+        expectedRevision:small.revision,equipmentInstanceId:'A',calibrationLoad:40,allowRampResize:true});
+    assert.equal(grow.status,'equipment_switch_review',JSON.stringify(grow));
+    assert.equal(grow.rampReplacement.removedRowIds.length,1);assert.equal(grow.rampReplacement.addedRows.length,3);
+    const grown=applyScheduledWorkoutEvent(smaller.workspace,event(smaller.workspace,'switch_equipment',{review:grow,approved:true}));
+    assert.equal(grown.status,'training_ready',JSON.stringify(grown));
+    assert.deepEqual(grown.workspace.activeWorkout.rows.filter(r=>r.kind==='warmup').map(r=>r.issuedTarget.load),[20,27.5,32.5]);
+    assert.deepEqual(restoreWorkout(grown.workspace.activeWorkout).state,grown.workspace.activeWorkout);
+    const zero=reviewScheduledEquipmentSwitch(w,{...request,calibrationLoad:20,allowRampResize:true});
+    assert.equal(zero.status,'equipment_switch_review',JSON.stringify(zero));assert.equal(zero.rampReplacement.addedRows.length,0);
+    const noRamp=applyScheduledWorkoutEvent(w,event(w,'switch_equipment',{review:zero,approved:true}));
+    assert.equal(noRamp.status,'training_ready',JSON.stringify(noRamp));
+    assert.ok(noRamp.workspace.activeWorkout.rows.every(r=>r.kind==='working'));
+    assert.deepEqual(restoreWorkout(noRamp.workspace.activeWorkout).state,noRamp.workspace.activeWorkout);
     const review=reviewScheduledEquipmentSwitch(w,request);assert.equal(review.status,'equipment_switch_review',JSON.stringify(review));
     assert.equal(review.warmupAware,true);
     const command=event(w,'switch_equipment',{review,approved:true}),changed=applyScheduledWorkoutEvent(w,command);

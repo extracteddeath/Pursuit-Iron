@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readTrainingProfile,reviewHistoricalBodyWeight,projectBodyWeightTrend,savedStrengthOptions,applyProfileEvent,commitProfileEvent,trainingProfileIndex} from './training-profile.mjs';
+import {readTrainingProfile,reviewHistoricalBodyWeight,projectBodyWeightTrend,projectBodyMeasurementTrend,savedStrengthOptions,applyProfileEvent,commitProfileEvent,trainingProfileIndex} from './training-profile.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore} from './workspace-backup.mjs';
 import {fingerprint} from './plan-operations.mjs';
 const date=s=>Date.parse(s+'T12:00Z');
@@ -58,5 +58,44 @@ test('profile transaction is revision safe, idempotent, and encrypted restore re
     const restore=await reviewWorkspaceRestore(initial,backup.backup,pass);
     assert.equal(restore.status,'workspace_restore_review');assert.equal(restore.proposal.after.bodyWeightMeasurements,1);
     const malformed=structuredClone(saved);malformed.profileEvents[1].value.mass.unit='unknown';
+    assert.equal((await createEncryptedWorkspaceBackup(malformed,pass)).reason,'INVALID_TRAINING_PROFILE_HISTORY');
+});
+
+test('body measurements preserve independent sites, dimensions, explicit units, edits and backup integrity',async()=>{
+    let w=structuredClone(initial);
+    const body=(id,at,observedAt,site,measurement,previousEventId=null,measurementId=id)=>
+        event(id,'body_measurement',at,previousEventId,{measurementId,observedAt:date(observedAt),site,measurement});
+    const request=async e=>applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:e});
+    const apply=async e=>{const r=await request(e);assert.equal(r.status,'profile_event_ready',JSON.stringify(r));w=r.workspace;};
+    await apply(body('waist1','2026-11-01','2026-11-01','waist',{value:30,unit:'in'}));
+    await apply(body('waist2','2026-11-15','2026-11-15','waist',{value:80,unit:'cm'}));
+    await apply(body('arm1','2026-11-15','2026-11-15','left_arm',{value:35,unit:'cm'}));
+    await apply(body('fat1','2026-11-15','2026-11-15','body_fat',{value:20,unit:'percent'}));
+    const trend=projectBodyMeasurementTrend(w,{site:'waist'});
+    assert.equal(trend.rows.length,2);assert.equal(trend.rows[0].value,76.2);
+    assert.ok(Math.abs(trend.summary.change-3.8)<1e-9);assert.equal(trend.summary.elapsedDays,14);
+    assert.equal(trend.missingNotInterpolated,true);
+    assert.equal(projectBodyMeasurementTrend(w,{site:'body_fat',displayUnit:'cm'}).reason,'BODY_MEASUREMENT_DIMENSION_MISMATCH');
+    assert.equal(projectBodyMeasurementTrend(w,{site:'body_fat',displayUnit:'percent'}).rows[0].value,20);
+    assert.equal((await request(body('duplicate','2026-11-16','2026-11-15','waist',{value:82,unit:'cm'}))).reason,'AMBIGUOUS_BODY_MEASUREMENT_SCOPE');
+    assert.equal((await request(body('mixed','2026-11-16','2026-11-16','waist',{value:21,unit:'percent'}))).reason,'AMBIGUOUS_BODY_MEASUREMENT_SCOPE');
+    assert.equal((await request(body('wrong-site','2026-11-16','2026-11-15','chest',{value:80,unit:'cm'},'waist2','waist2'))).reason,'INVALID_BODY_MEASUREMENT');
+    assert.equal((await request(body('wrong-date','2026-11-16','2026-11-16','waist',{value:80,unit:'cm'},'waist2','waist2'))).reason,'INVALID_BODY_MEASUREMENT');
+    assert.equal((await request(body('future','2026-11-16','2026-11-17','waist',{value:80,unit:'cm'}))).reason,'INVALID_BODY_MEASUREMENT');
+    const correction=body('correct-waist','2026-11-16','2026-11-15','waist',{value:31,unit:'in'},'waist2','waist2');
+    await apply(correction);
+    assert.equal((await request(correction)).status,'profile_already_applied');
+    assert.equal(projectBodyMeasurementTrend(w,{site:'waist',displayUnit:'in'}).summary.change,1);
+    await apply(event('remove-arm','remove_body_measurement','2026-11-17','arm1',{measurementId:'arm1'}));
+    assert.equal(projectBodyMeasurementTrend(w,{site:'left_arm'}).rows.length,0);
+    assert.equal((await request(body('resurrect-arm','2026-11-17','2026-11-15','left_arm',{value:36,unit:'cm'},'remove-arm','arm1'))).reason,'INVALID_BODY_MEASUREMENT_LINEAGE');
+    assert.equal(readTrainingProfile(w,date('2026-12-04')).bodyMeasurements.length,3);
+    assert.deepEqual(w.history,initial.history);assert.equal(readTrainingProfile(w,date('2026-12-04')).bodyWeight,null);
+    const pass='measurement test passphrase';
+    const backup=await createEncryptedWorkspaceBackup(w,pass);
+    assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));assert.equal(backup.summary.bodyMeasurements,3);
+    const restore=await reviewWorkspaceRestore(initial,backup.backup,pass);
+    assert.equal(restore.status,'workspace_restore_review');assert.equal(restore.proposal.after.bodyMeasurements,3);
+    const malformed=structuredClone(w);malformed.profileEvents[0].value.measurement.unit='lb';
     assert.equal((await createEncryptedWorkspaceBackup(malformed,pass)).reason,'INVALID_TRAINING_PROFILE_HISTORY');
 });

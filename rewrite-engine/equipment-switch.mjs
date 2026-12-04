@@ -2,6 +2,7 @@ import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {reviewProgression} from './double-progression.mjs';
 import {nonComparable} from './load-transition.mjs';
 import {reviewWarmups} from './warmup-policy.mjs';
+import {validStrengthScheme,reviewTopBackoff} from './strength-scheme.mjs';
 import {validEquipmentReceiptPartition,outsideEquipmentPosition} from './mixed-equipment-receipts.mjs';
 const fail=reason=>({status:'equipment_switch_unresolved',reason});
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -22,9 +23,11 @@ export function reviewUnstartedEquipmentSwitch(state,request){
     const straightStrength=['primary_strength','secondary_strength'].includes(ex?.role)&&
         ex?.progressionContext?.method==='double'&&!ex.progressionContext.straightCurve&&
         ['strength_accumulation','hypertrophy_accumulation','mixed_accumulation','foundation'].includes(ex.progressionContext.phase);
-    if(!ex||!working.length||(!ordinary&&!straightStrength)||
-        !['double','dynamic'].includes(ex.progressionContext?.method)||
-        ex.progressionContext.sets!==working.length||ex.strengthScheme||ex.percentageProtocol||
+    const topBackoff=ex?.role==='primary_strength'&&validStrengthScheme(ex.strengthScheme)&&
+        ex.strengthScheme.phase==='strength_accumulation'&&(!ex.strengthScheme.curve||ex.strengthScheme.curve.week===1);
+    if(!ex||!working.length||(!ordinary&&!straightStrength&&!topBackoff)||
+        (topBackoff?ex.strengthScheme.sets!==working.length:(!['double','dynamic'].includes(ex.progressionContext?.method)||
+        ex.progressionContext.sets!==working.length))||ex.percentageProtocol||
         ex.legacyPercentage||ex.manualEffort||ex.temporaryLoad||ex.interruptionReturn||
         ex.amplifierHold||ex.amplifierReentry||state.issuance.shortSession||state.issuance.temporarySession||
         state.issuance.interruptionReturn||state.executionGroups?.some(g=>g.optionIds.includes(request.slotId)))
@@ -32,12 +35,16 @@ export function reviewUnstartedEquipmentSwitch(state,request){
     // Strength slots with warmups are eligible only before the first
     // warmup or working set. Keep the original number of row identities;
     // changed ramp length requires a separate insertion/omission review.
+    if(topBackoff&&(request.allowTopBackoff!==true||request.historyReceipt!==undefined||request.historyPartition!==undefined||
+        request.calibrationLoad!==undefined||rows.some(r=>r.kind==='working'&&r.status!=='pending')))
+        return fail('NEW_TOP_BACKOFF_BASIS_REVIEW_REQUIRED');
+    if(!topBackoff&&request.strengthBasis!==undefined)return fail('STRENGTH_BASIS_NOT_APPLICABLE');
     if(ex.technique&&(request.allowTechnique!==true||!ordinary||rows.some(r=>r.status!=='pending')||request.historyReceipt!==undefined))
         return fail('UNSTARTED_NEW_EQUIPMENT_TECHNIQUE_REVIEW_REQUIRED');
     if(ex.livePolicy&&request.allowLiveCoaching!==true)return fail('EQUIPMENT_LIVE_POLICY_REVIEW_REQUIRED');
     const completedWarmups=warmups.filter(r=>r.status!=='pending'),pendingWarmups=warmups.filter(r=>r.status==='pending');
     const restartingWarmups=completedWarmups.length>0;
-    if((warmups.length||straightStrength)&&(request.allowWarmups!==true||working.some(r=>r.status!=='pending')||
+    if((warmups.length||straightStrength||topBackoff)&&(request.allowWarmups!==true||working.some(r=>r.status!=='pending')||
         (restartingWarmups&&(request.allowWarmupRestart!==true||completedWarmups.some(r=>r.status!=='performed')||
             warmups.some((r,i)=>i<completedWarmups.length?r.status!=='performed':r.status!=='pending')))))
         return fail('UNSTARTED_WARMUP_EQUIPMENT_REVIEW_REQUIRED');
@@ -61,7 +68,18 @@ export function reviewUnstartedEquipmentSwitch(state,request){
     if(stock.unit!==rows[0].issuedTarget.unit)return fail('MID_WORKOUT_UNIT_CHANGE_REQUIRES_REVIEW');
     let evidence=null,targets;
     const local=resolved.filter(r=>equalIdentity(r.identity,to));
-    if(local.length){
+    if(topBackoff){
+        const basis=request.strengthBasis;
+        if(!basis||!equalIdentity(basis.identity,to)||basis.referenceReceiptId!==null||basis.approved!==true)
+            return fail('NEW_TOP_BACKOFF_BASIS_REVIEW_REQUIRED');
+        const reviewed=reviewTopBackoff({scheme:ex.strengthScheme,identity:to,inventory:request.inventory,
+            basis,history:[],asOf:state.issuance.issuedAt});
+        if(reviewed.status!=='progression_review'||reviewed.targets.length!==working.length)
+            return fail(reviewed.reason??'NEW_TOP_BACKOFF_BASIS_REVIEW_REQUIRED');
+        targets=pending.map((r,i)=>{const {position,...prescription}=reviewed.targets[i];
+            return {rowId:r.id,target:{...structuredClone(r.issuedTarget),...prescription}};});
+        evidence={strengthBasis:structuredClone(basis),progressionReason:reviewed.reason,referenceId:null};
+    }else if(local.length){
         if(request.historyReceipt!==undefined||request.historyPartition!==undefined||request.calibrationLoad!==undefined)
             return fail('CURRENT_EQUIPMENT_ACTUALS_TAKE_PRECEDENCE');
         if(local.some(r=>!r.actual||r.actual.unit!==stock.unit||nonComparable(r.actual)||r.actual.recordIneligible||
@@ -115,7 +133,8 @@ export function reviewUnstartedEquipmentSwitch(state,request){
     return {status:'equipment_switch_review',policyVersion:'unstarted-equipment-switch-v1',
         workoutId:state.workoutId,revision:state.revision,slotId:request.slotId,
         ...(partial?{partial:true,preservedRowIds:resolved.map(r=>r.id)}:{}),
-        ...(straightStrength||warmups.length?{warmupAware:true}:{}),
+        ...(straightStrength||topBackoff||warmups.length?{warmupAware:true}:{}),
+        ...(topBackoff?{topBackoffAware:true}:{}),
         ...(restartingWarmups?{warmupRestart:true,preservedWarmupRowIds:completedWarmups.map(r=>r.id)}:{}),
         ...(ex.technique?{techniqueInventory:structuredClone(request.inventory)}:{}),
         ...(ex.livePolicy?{liveInventory:structuredClone(request.inventory)}:{}),
@@ -128,7 +147,7 @@ export function applyUnstartedEquipmentSwitch(state,event){
     if(event.approved!==true||q?.status!=='equipment_switch_review')
         return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const fresh=reviewUnstartedEquipmentSwitch(state,{expectedRevision:state.revision,slotId:q.slotId,
-        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt,historyPartition:q.historyPartition,allowPartial:q.partial===true,allowWarmups:q.warmupAware===true,allowRampResize:q.rampReplacement!==undefined,allowWarmupRestart:q.warmupRestart===true,allowTechnique:q.techniqueInventory!==undefined,allowLiveCoaching:q.liveInventory!==undefined});
+        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt,historyPartition:q.historyPartition,allowPartial:q.partial===true,allowWarmups:q.warmupAware===true,allowRampResize:q.rampReplacement!==undefined,allowWarmupRestart:q.warmupRestart===true,allowTechnique:q.techniqueInventory!==undefined,allowLiveCoaching:q.liveInventory!==undefined,allowTopBackoff:q.topBackoffAware===true,strengthBasis:q.strengthBasis});
     if(fresh.status!=='equipment_switch_review')return fresh;
     if(!same(fresh,q))return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const next=structuredClone(state);

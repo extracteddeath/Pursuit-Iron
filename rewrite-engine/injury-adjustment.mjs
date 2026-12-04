@@ -33,10 +33,11 @@ export function validInjuryAdjustmentJournal(workspace){
 // just a structurally plausible list of row IDs.
 export function verifyInjuryAdjustmentHistory(workspace){
     if(!validInjuryAdjustmentJournal(workspace))return false;
+    if(!workspace||workspace.finishedWorkouts!==undefined&&!Array.isArray(workspace.finishedWorkouts))return false;
     const snapshots=[...(workspace.finishedWorkouts??[]),...(workspace.activeWorkout?[workspace.activeWorkout]:[])],cache=new Map();
     for(const receipt of workspace.injuryAdjustmentJournal??[]){
         if(!cache.has(receipt.workoutId)){
-            const matches=snapshots.filter(w=>w.workoutId===receipt.workoutId);
+            const matches=snapshots.filter(w=>w?.workoutId===receipt.workoutId);
             if(matches.length!==1)return false;
             const replay=restoreWorkout(matches[0]);
             if(replay.status!=='session_ready')return false;

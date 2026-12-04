@@ -114,7 +114,8 @@ export async function reviewLegacy531WeekConstruction(capture,current,contract,c
             weeks.push({week,sourceWeekId:template.id,deload:week===4,sessions,audit:built.proposal.audit,
                 previousWorkingSets:before.predecessor.workingSets,workingSets:after.predecessor.workingSets,
                 accessoryWorkingSets:after.predecessor.workingSets-changes.reduce((n,c)=>n+c.to,0),
-                mainLiftChanges:changes,accessoryEffortChanges,knownWarmups,ledgerChanges:after.predecessor.ledger.map((t,i)=>({
+                mainLiftChanges:changes,accessoryEffortChanges,knownWarmups,
+                ...(accessoryEffortChanges.length?{accessoryRecoverySlotIds:accessoryEffortChanges.map(c=>c.slotId)}:{}),ledgerChanges:after.predecessor.ledger.map((t,i)=>({
                     id:t.id,previous:before.predecessor.ledger[i].actual,next:t.actual}))});
         }
         const proposal={schemaVersion:1,renewalFingerprint:renewal.reviewFingerprint,accessoryPolicy:request.accessoryPolicy,

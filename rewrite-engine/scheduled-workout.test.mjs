@@ -9,7 +9,7 @@ import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery,reviewScheduledRestAlert} from './scheduled-workout.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
 
 const exercise=(slotId,exerciseId)=>({slotId,exerciseId,sets:3,activeSeconds:35,setupSeconds:45,
@@ -1054,4 +1054,47 @@ for(const mode of ['reboot','legacy'])test('explicit clock recovery resumes '+mo
         actual:{load:40,reps:11,rir:2,unit:'lb'}}),clockSample:nextSample};
     assert.equal((await commitScheduledTraining(store,next,'event')).status,'training_ready');
     assert.deepEqual(current.activeWorkout.rows[0],before.activeWorkout.rows[0]);
+});
+
+test('rest alert reconciliation survives reopening and deduplicates exact expiry acknowledgement',async()=>{
+    let current=setup(),writes=0;
+    const store={read:async()=>JSON.parse(JSON.stringify(current)),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=JSON.parse(JSON.stringify(next));writes++;return true;
+    }};
+    const request=startReq(current),wall=request.issuedAt;
+    const sample=(elapsedMs,wallMs=wall+elapsedMs,timebaseId='boot-a')=>({elapsedMs,wallMs,timebaseId});
+    assert.equal((await commitScheduledTraining(store,{...request,clockSample:sample(0)},'start')).status,'training_ready');
+    assert.equal(reviewScheduledRestAlert(current,sample(0)).activeAlert,null);
+    const completeFirst={...event(current,'complete',{rowId:current.activeWorkout.rows[0].id,
+        actual:{load:40,reps:10,rir:2,unit:'lb'}}),clockSample:sample(1000)};
+    assert.equal((await commitScheduledTraining(store,completeFirst,'event')).status,'training_ready');
+    const intent=reviewScheduledRestAlert(current,sample(1000)),alert=intent.schedule;
+    assert.equal(alert.deadlineElapsedMs,91000);
+    const read=reviewScheduledRestAlert(current,sample(31000,wall-3600000),alert);
+    assert.equal(read.schedule,null);assert.equal(read.cancelAlertId,null);
+    assert.equal(read.activeAlert.id,alert.id);
+    const early={expectedWorkspaceRevision:current.revision,clockSample:sample(31000),alertId:alert.id};
+    assert.equal((await commitScheduledTraining(store,early,'rest_alert_ack')).reason,'STALE_OR_EARLY_REST_ALERT');
+    const due=reviewScheduledRestAlert(current,sample(91000),alert);
+    assert.equal(due.dueAlert.id,alert.id);
+    const before=structuredClone(current.activeWorkout);
+    const ack={...early,clockSample:sample(91000)};
+    assert.equal((await commitScheduledTraining(store,ack,'rest_alert_ack')).status,'training_ready');
+    assert.deepEqual(current.activeWorkout,before);
+    assert.equal(reviewScheduledRestAlert(current,sample(92000),alert).dueAlert,null);
+    assert.equal((await commitScheduledTraining(store,{...ack,expectedWorkspaceRevision:current.revision},'rest_alert_ack')).reason,'ALREADY_APPLIED');
+    assert.equal(writes,3);
+    const secondSample=sample(93000),projection=reviewScheduledWorkoutClock(current,secondSample);
+    const second={...event(current,'complete',{rowId:current.activeWorkout.rows[1].id,at:projection.logicalNow,
+        actual:{load:40,reps:11,rir:2,unit:'lb'}}),clockSample:secondSample};
+    assert.equal((await commitScheduledTraining(store,second,'event')).status,'training_ready');
+    const replacement=reviewScheduledRestAlert(current,secondSample,alert);
+    assert.equal(replacement.cancelAlertId,alert.id);
+    assert.notEqual(replacement.schedule.id,alert.id);
+    const stale={...ack,expectedWorkspaceRevision:current.revision,clockSample:sample(183000)};
+    assert.equal((await commitScheduledTraining(store,stale,'rest_alert_ack')).reason,'STALE_OR_EARLY_REST_ALERT');
+    const reboot=reviewScheduledRestAlert(current,sample(100,wall+190000,'boot-b'),replacement.schedule);
+    assert.equal(reboot.cancelAlertId,replacement.schedule.id);assert.equal(reboot.schedule,null);
+    assert.equal(reboot.review.reason,'CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED');
 });

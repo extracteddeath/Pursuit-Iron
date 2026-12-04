@@ -786,3 +786,66 @@ test('reviewed longer accessory rest survives recovery and restoration without t
     assert.equal((await reviewPlanOperation(w,override)).detail.reason,'REVIEWED_REST_CONTINUITY_CONFLICT');
     assert.deepEqual(w,before);
 });
+
+test('recorded exercise choice survives actual continuous renewal and permits only explicit re-swap',async()=>{
+    const empty={revision:0,plans:[]},initial=construction();
+    const made=await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('guided').configuration,
+        construction:initial,calendar:{}});
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    let w=(await accept(empty,made)).workspace;
+    const chosen=structuredClone(initial);chosen.input.phases[0].visits[0].exerciseId='cable_curl';
+    const scope=w.plans[0].weeks.map(x=>x.id),swap=await reviewPlanOperation(w,{
+        operation:'swap_exercise',expectedWorkspaceRevision:w.revision,sourcePlanId:'p1',
+        expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',scopeWeekIds:scope,
+        construction:chosen,exerciseSwap:{weekIds:scope,dayId:'upper',slotId:'upper:db_curl',
+            exerciseId:'cable_curl',asOf:Date.parse('2026-12-01T12:00Z')}});
+    assert.equal(swap.status,'operation_review',JSON.stringify(swap));
+    const swapped=await accept(w,swap);
+    assert.equal(swapped.status,'operation_applied_for_persistence',JSON.stringify(swapped));w=swapped.workspace;
+    for(const [i,today] of ['2026-12-01','2026-12-08'].entries()){
+        const p=w.plans[0],entry=calendarToday(p,today).next,session=p.weeks.find(x=>x.id===entry.weekId).sessions[0];
+        const issued=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:entry.id,workoutId:'ownership-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
+        assert.equal(issued.status,'training_ready',JSON.stringify(issued));w=issued.workspace;
+        function apply(type,extra={}){
+            const a=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+                event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result));w=result.workspace;
+        }
+        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
+            load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+        apply('finish');
+    }
+    const next=construction('ownership-renewal',2);next.input.phases[0].visits[0].exerciseId='cable_curl';
+    const renewal=await reviewPlanOperation(w,req(w,'review_maintain_structure',{
+        construction:next,asOf:Date.parse('2026-12-15T12:00Z')}));
+    assert.equal(renewal.status,'operation_review',JSON.stringify(renewal));
+    const appended=renewal.proposal.plan.weeks.slice(2);
+    for(const week of appended){
+        assert.deepEqual(week.protectedSlotIds,['upper:db_curl']);
+        assert.deepEqual(week.exerciseSwapSelections,[{policyVersion:'exercise-swap-selection-v1',
+            slotId:'upper:db_curl',exerciseId:'cable_curl'}]);
+    }
+    const renewed=await accept(w,renewal);assert.equal(renewed.status,'operation_applied_for_persistence');
+    const reopened=JSON.parse(JSON.stringify(renewed.workspace));
+    assert.deepEqual(reopened.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(reopened.coachingReceipts,w.coachingReceipts);
+    assert.deepEqual(reopened.plans[0].weeks.slice(0,2),w.plans[0].weeks);
+    const ids=appended.map(x=>x.id),template=structuredClone(chosen);
+    template.input.phases.push({...structuredClone(next.input.phases[0]),visits:structuredClone(initial.input.phases[0].visits)});
+    const request={operation:'swap_exercise',expectedWorkspaceRevision:reopened.revision,sourcePlanId:'p1',
+        expectedPlanRevision:reopened.plans[0].revision,targetPolicyVersion:'rewrite-v1',scopeWeekIds:ids,
+        construction:template,exerciseSwap:{weekIds:ids,dayId:'upper',slotId:'upper:db_curl',
+            exerciseId:'db_curl',asOf:Date.parse('2026-12-15T12:00Z')}};
+    assert.equal((await reviewPlanOperation(reopened,request)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');
+    request.exerciseSwap.replaceRecordedExerciseId='cable_curl';
+    const again=await reviewPlanOperation(reopened,request);
+    assert.equal(again.status,'operation_review',JSON.stringify(again));
+    const accepted=await accept(reopened,again);assert.equal(accepted.status,'operation_applied_for_persistence');
+    assert.deepEqual(accepted.workspace.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(accepted.workspace.plans[0].weeks.slice(0,2),w.plans[0].weeks);
+    assert.ok(accepted.workspace.plans[0].weeks.slice(2).every(x=>x.exerciseSwapSelections[0].exerciseId==='db_curl'));
+});

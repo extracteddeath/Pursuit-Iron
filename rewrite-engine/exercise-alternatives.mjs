@@ -2,6 +2,7 @@ import {catalogExerciseEligible,executablePredecessor} from './catalog-contract.
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts} from './performance-records.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
+import {exerciseFeedbackIndex,summarizeExerciseFeedback} from './exercise-feedback.mjs';
 
 const fail=(reason,detail=null)=>({status:'swap_review_unresolved',reason,detail,mayAutoApply:false});
 const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
@@ -84,22 +85,26 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
         receipts.push(...workoutReceipts(replay.state).receipts.filter(r=>relevantIds.has(r.identity.exerciseId)&&
             sameScope(r.identity,byBinding.get(r.identity.exerciseId))&&r.unit===byBinding.get(r.identity.exerciseId).unit));
     }
+    const feedback=exerciseFeedbackIndex(workspace.exerciseFeedbackEvents??[]);
+    if(feedback.status!=='feedback_index_ready')return fail('EXERCISE_FEEDBACK_HISTORY_UNRESOLVED',feedback.reason);
     for(const c of candidates){
         const matches=receipts.filter(r=>r.identity.exerciseId===c.exerciseId).slice(0,12);
+        c.reportedFeedback=summarizeExerciseFeedback(feedback,matches,asOf);
         if(!matches.length)continue;
         const discomfort=matches.filter(r=>r.sets.some(s=>s.pain===true)).length;
         const performance=reviewPerformanceReceipts(matches);
         if(performance.status!=='performance_review')return fail('ALTERNATIVE_PERFORMANCE_UNRESOLVED',c.exerciseId);
         const latest=matches[0],plateau=Object.values(performance.plateaus).find(p=>p.receiptId===latest.receiptId);
-        c.history={status:discomfort?'discomfort_review':plateau?.status??'insufficient_comparable_history',
+        c.history={status:discomfort||c.reportedFeedback.discomfort.limiting?'discomfort_review':plateau?.status??'insufficient_comparable_history',
             exposures:matches.length,discomfortExposures:discomfort,latestReceiptId:latest.receiptId,
             gains:plateau?.gains??[]};
     }
     // Discomfort is a review flag, not diagnosis. Among unflagged
     // candidates prefer observed progress, then catalog suitability.
-    const rank=c=>c.history.status==='discomfort_review'?0:
+    const rank=c=>c.history.status==='discomfort_review'||c.reportedFeedback.preference.avoid>0?0:
         ['progressing','recent_progress'].includes(c.history.status)?2:1;
-    candidates.sort((a,b)=>rank(b)-rank(a)||b.catalogScore-a.catalogScore||order(a.exerciseId,b.exerciseId));
+    const preference=c=>c.reportedFeedback.preference.prefer>=2&&c.reportedFeedback.preference.avoid===0?1:0;
+    candidates.sort((a,b)=>rank(b)-rank(a)||preference(b)-preference(a)||b.catalogScore-a.catalogScore||order(a.exerciseId,b.exerciseId));
     return {status:'swap_review_ready',policyVersion:'exercise-alternatives-v1',
         workspaceRevision:workspace.revision,planId,planRevision:plan.revision,weekId,dayId,slotId,
         sourceExerciseId:source.id,candidates,rejected,historyScope:'exact_equipment_recent_replay',

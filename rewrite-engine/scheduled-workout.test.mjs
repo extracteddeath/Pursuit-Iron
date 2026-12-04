@@ -1152,3 +1152,59 @@ for(const kind of ['superset','ordered_sequence'])test('actual-only correction o
     assert.equal((await commitScheduledTraining(store,correction,'event')).status,'training_ready');
     assert.deepEqual(saved,result.workspace);
 });
+
+import {compileTechnique} from './technique-policy.mjs';
+for(const type of ['myo_reps','drop_set','lengthened_partials'])test('completed '+type+' actual correction preserves immutable extension execution and rebuilds receipts',async()=>{
+    let w=setup();
+    const p=w.plans[0],e=p.weeks[0].sessions[0].exercises[0];
+    e.exerciseId='overhead_cable_triceps';e.prescription.rir=1;
+    e.prescription.advancedTechnique=compileTechnique(EXERCISES.find(x=>x.id===e.exerciseId),
+        e.prescription.role,'hypertrophy_accumulation','advanced',type).proposal;
+    e.prescription.techniqueContext={source:'automatic',phase:'hypertrophy_accumulation',experience:'advanced'};
+    const started=startScheduledWorkout(w,startReq(w));
+    assert.equal(started.status,'training_ready',JSON.stringify(started));w=started.workspace;
+    while(w.activeWorkout.rows.some(r=>r.status==='pending')){
+        const row=w.activeWorkout.rows.find(r=>r.status==='pending');
+        const actual={load:row.target.load,reps:row.kind==='extension'?row.target.repRange[0]+1:10,
+            rir:row.target.rir,unit:'lb'};
+        const done=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual}));
+        assert.equal(done.status,'training_ready',JSON.stringify(done));w=done.workspace;
+    }
+    const finished=applyScheduledWorkoutEvent(w,event(w,'finish'));
+    assert.equal(finished.status,'training_ready',JSON.stringify(finished));w=finished.workspace;
+    const snapshot=w.finishedWorkouts[0],extension=snapshot.rows.find(r=>r.kind==='extension');
+    assert.ok(extension);
+    const original=structuredClone(w);
+    const correction=(row,actual)=>({expectedWorkspaceRevision:w.revision,event:{id:'fix-'+row.id,
+        workoutId:snapshot.workoutId,type:'correct_finished_actual',expectedRevision:snapshot.revision,
+        at:snapshot.lastEventAt+1000,rowId:row.id,before:structuredClone(row.actual),actual}});
+    const base=snapshot.rows.filter(r=>r.kind==='working').at(-1);
+    assert.equal(applyScheduledWorkoutEvent(w,correction(base,{...base.actual,load:base.actual.load+5})).reason,
+        'CORRECTION_CHANGES_ORIGINAL_EXTENSION_TRIGGER');
+    assert.equal(applyScheduledWorkoutEvent(w,correction(base,{...base.actual,pain:true})).reason,
+        'CORRECTION_CHANGES_ORIGINAL_EXTENSION_TRIGGER');
+    assert.equal(applyScheduledWorkoutEvent(w,correction(extension,{...extension.actual,load:extension.actual.load+2.5})).reason,
+        'CORRECTION_CHANGES_EXTENSION_SEQUENCE');
+    const req=correction(extension,{...extension.actual,reps:extension.actual.reps-1});
+    const changed=applyScheduledWorkoutEvent(w,req);
+    assert.equal(changed.status,'training_ready',JSON.stringify(changed));
+    assert.deepEqual(w,original);
+    assert.equal(changed.workspace.extensionReceipts[0].actual.reps,extension.actual.reps-1);
+    assert.deepEqual(changed.workspace.extensionReceipts.slice(1),w.extensionReceipts.slice(1));
+    const next=changed.workspace.finishedWorkouts[0];
+    assert.equal(next.finishedAt,snapshot.finishedAt);
+    assert.deepEqual(next.issuance,snapshot.issuance);
+    assert.deepEqual(next.events.slice(0,-1),snapshot.events);
+    assert.deepEqual(next.rows.map(r=>r.issuedTarget),snapshot.rows.map(r=>r.issuedTarget));
+    assert.deepEqual(changed.workspace.plans,w.plans);
+    assert.equal(changed.correction.notifyNewPR,false);
+    assert.deepEqual(reviewScheduledPerformance(JSON.parse(JSON.stringify(changed.workspace))),changed.performance);
+    const corrupt=structuredClone(w);corrupt.extensionReceipts[0].actual.reps=99;
+    assert.equal(applyScheduledWorkoutEvent(corrupt,req).reason,'HISTORY_AUXILIARY_RECEIPT_RECONCILIATION_REQUIRED');
+    let saved=w;
+    const store={read:async()=>saved,compareAndSwap:async(expected,next)=>{
+        assert.equal(expected.fingerprint,await fingerprint(saved));saved=next;return true;
+    }};
+    assert.equal((await commitScheduledTraining(store,req,'event')).status,'training_ready');
+    assert.deepEqual(saved,changed.workspace);
+});

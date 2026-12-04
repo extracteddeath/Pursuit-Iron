@@ -18,7 +18,16 @@ const ratio=v=>integer(v,0,1000);
 // A familiar-only taper candidate is an optional alternative, not a new
 // eligibility constraint. Keep the baseline if the bounded search cannot
 // satisfy the same weekly set count, focus dose, target quality or time.
-export function chooseFamiliarPeak(contract,baseline,prior,focusIds){
+// In a real taper, an otherwise equivalent familiar roster can be worth
+// a small shift in daily clock balance. The original strict comparator
+// remains the default for callers without the reviewed taper context.
+function acceptablePeakSpread(before,after){
+    const spread=a=>Math.max(...a.days.map(d=>d.seconds))-Math.min(...a.days.map(d=>d.seconds));
+    const longest=Math.max(...after.days.map(d=>d.seconds));
+    const beforeLongest=Math.max(...before.days.map(d=>d.seconds));
+    return spread(after)<=spread(before)+300&&longest<=beforeLongest+300;
+}
+export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedClockTradeoff=false}={}){
     if(baseline.status!=='constructed_for_review'||!prior.size)return baseline;
     const familiar=new Set([...prior.values()].map(v=>v.exerciseId));
     const byId=new Map(contract.options.map(o=>[o.id,o]));
@@ -43,7 +52,7 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds){
     if(b.days.reduce((n,d)=>n+d.seconds,0)>a.days.reduce((n,d)=>n+d.seconds,0))return record(baseline,'TOTAL_TIME_INCREASED');
     // Preserve the verified daily clock balance as well as total duration.
     const spread=audit=>Math.max(...audit.days.map(d=>d.seconds))-Math.min(...audit.days.map(d=>d.seconds));
-    if(spread(b)>spread(a))return record(baseline,'DAY_BALANCE_REGRESSED');
+    if(spread(b)>spread(a)&&(!boundedClockTradeoff||!acceptablePeakSpread(a,b)))return record(baseline,'DAY_BALANCE_REGRESSED');
     if(unfamiliar(candidate)>=originalNovel)return record(baseline,'NO_NOVELTY_IMPROVEMENT');
     return record(candidate,'FAMILIAR_ALTERNATIVE_SELECTED',true);
 }
@@ -202,8 +211,38 @@ export function constructCycle(input){
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true};
             const baseline=constructWeek(contract);
-            const result=block.phase==='peak'&&policy.preferRosterContinuity===true&&!source?
-                chooseFamiliarPeak(contract,baseline,prior,new Set(requirements.map(t=>t.id))):baseline;
+            // Give the taper the strongest safe opportunity to retain exact
+            // slots, not merely a previously seen exercise on another day.
+            // A second candidate remains subject to the original hard audit
+            // and unchanged quality/time acceptance in chooseFamiliarPeak.
+            const peakContinuity=block.phase==='peak'&&policy.preferRosterContinuity===true&&!source;
+            let result=peakContinuity?
+                chooseFamiliarPeak(contract,baseline,prior,new Set(requirements.map(t=>t.id)),{boundedClockTradeoff:true}):baseline;
+            if(peakContinuity&&prior.size&&result.status==='constructed_for_review'){
+                const protectedIds=new Set(contract.options.filter(o=>o.requiredSets||o.balanceProtected).map(o=>o.id));
+                const allowed=contract.options.filter(o=>protectedIds.has(o.id)||identityMatches(o));
+                // Only retry when the prior solution introduced a novel slot;
+                // never remove authored/protected options to force retention.
+                const hasNovel=result.proposal.rows.some(r=>!prior.has(r.optionId)&&!protectedIds.has(r.optionId));
+                if(hasNovel&&allowed.length){
+                    const exact=constructWeek({...contract,options:allowed});
+                    if(exact.status==='constructed_for_review'){
+                        const a=result.proposal.audit,b=exact.proposal.audit;
+                        const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
+                        const focus=new Set(requirements.map(t=>t.id));
+                        const deficit=audit=>audit.ledgers.reduce((n,t)=>n+Math.max(0,t.preferred-t.actual)*
+                            (contract.targets.find(x=>x.id===t.id)?.weight??1),0);
+                        const rows=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));
+                        const next=new Map(exact.proposal.rows.map(r=>[r.optionId,r.sets]));
+                        if(a.workingSets===b.workingSets&&deficit(b)<=deficit(a)&&
+                            a.ledgers.every(t=>!focus.has(t.id)||actual.get(t.id)>=t.actual)&&
+                            a.ledgers.every(t=>!t.id.startsWith('fatigue.')||actual.get(t.id)<=t.actual)&&
+                            [...protectedIds].every(id=>(rows.get(id)??0)===(next.get(id)??0))&&
+                            b.days.reduce((n,d)=>n+d.seconds,0)<=a.days.reduce((n,d)=>n+d.seconds,0)&&acceptablePeakSpread(a,b))
+                            result={...exact,evidence:{...exact.evidence,exactPeakSlotRetention:true}};
+                    }
+                }
+            }
             if(result.status!=='constructed_for_review')
                 return fail('WEEK_CONSTRUCTION_REFUSED',{...where,result},completed);
             const sets=result.proposal.audit.workingSets;

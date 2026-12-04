@@ -98,3 +98,31 @@ test('fully skipped slot remains latest exposure rather than granting progressio
         inventory:{kind:'exact',unit:'lb',loads:[30,35,40]}});
     assert.equal(review.reason,'NO_PERFORMED_WORK');
 });
+
+test('rest adjustment is bound to the active source, deadline and completion generation',()=>{
+    let s=start(),row=s.rows[1];
+    s=apply(s,'complete',{rowId:row.id,actual:actual()});
+    const original=structuredClone(s.timer);
+    const change=event(s,'adjust_rest',{sourceRowId:original.sourceRowId,startedAt:original.startedAt,
+        expectedDeadline:original.deadline,remainingSeconds:120});
+    s=reduceWorkout(s,change).state;
+    assert.equal(restRemainingSeconds(s,change.at),120);
+    assert.equal(restRemainingSeconds(s,change.at+75000),45);
+    assert.equal(restRemainingSeconds(s,change.at+125000),0);
+    assert.equal(reduceWorkout(s,change).reason,'ALREADY_APPLIED');
+    assert.equal(reduceWorkout(s,event(s,'adjust_rest',{...original,expectedDeadline:original.deadline,
+        remainingSeconds:30})).reason,'STALE_REST_TIMER');
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state.timer,s.timer);
+    const old=structuredClone(s.timer);
+    s=apply(s,'undo',{rowId:row.id});
+    s=apply(s,'complete',{rowId:row.id,actual:actual()});
+    assert.equal(reduceWorkout(s,event(s,'dismiss_rest',{sourceRowId:row.id,startedAt:old.startedAt,
+        expectedDeadline:old.deadline})).reason,'STALE_REST_SOURCE');
+    assert.equal(reduceWorkout(s,event(s,'adjust_rest',{sourceRowId:row.id,startedAt:old.startedAt,
+        expectedDeadline:old.deadline,remainingSeconds:0})).reason,'STALE_REST_TIMER');
+    const timer=s.timer;
+    s=apply(s,'adjust_rest',{sourceRowId:timer.sourceRowId,startedAt:timer.startedAt,
+        expectedDeadline:timer.deadline,remainingSeconds:0});
+    assert.equal(s.timer,null);
+    assert.equal(restRemainingSeconds(s,s.lastEventAt),null);
+});

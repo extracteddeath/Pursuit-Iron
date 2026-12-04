@@ -50,6 +50,12 @@ const recordOK=r=>r&&Number.isSafeInteger(r.value)&&r.value>0&&typeof r.workoutI
     Number.isSafeInteger(r.completedAt)&&r.completedAt>0;
 const continuous=x=>x.levelIndex+(x.levelIndex===5?0:x.within);
 const percent=x=>Math.round(x*20);
+const maturity=n=>Math.max(0,Math.min(1,(n-1)/4));
+const weightedMean=(rows,value,weight)=>{
+    const total=rows.reduce((n,r)=>n+weight(r),0);
+    return !rows.length?null:total>0?rows.reduce((n,r)=>n+value(r)*weight(r),0)/total:
+        rows.reduce((n,r)=>n+value(r),0)/rows.length;
+};
 export function projectStrengthStandards(performance,options={}){
     const {bodyWeight,reference,age,selections={},equivalentScopes=[],displayUnit='lb'}=options;
     if(performance?.status!=='performance_review'||!performance.records||!bodyWeight||!unitOK(bodyWeight.unit)||
@@ -100,6 +106,21 @@ export function projectStrengthStandards(performance,options={}){
     }
     if(equivalentScopes.some(scope=>!Object.values(choices).flat().some(r=>r.scope===scope&&r.crossExerciseEstimate)))
         return fail('UNKNOWN_EQUIVALENCE_SCOPE');
+    const evidence=performance.strengthEvidence;
+    if(evidence!==undefined&&(!Array.isArray(evidence)||evidence.some(r=>!scopeOf(r.scope)||
+        typeof r.workoutId!=='string'||!r.workoutId||!Number.isSafeInteger(r.completedAt)||r.completedAt<=0||
+        !Number.isSafeInteger(r.estimated1RM)||r.estimated1RM<=0)||
+        new Set(evidence.map(r=>JSON.stringify([r.scope,r.workoutId]))).size!==evidence.length))
+        return fail('INVALID_STRENGTH_MATURITY_EVIDENCE');
+    const byScope=new Map(),patternSessions=new Map();
+    for(const r of evidence??[]){const list=byScope.get(r.scope)??[];list.push(r);byScope.set(r.scope,list);}
+    if(evidence!==undefined)for(const row of selected){
+        const history=byScope.get(row.scope)??[];
+        if(!history.some(r=>r.workoutId===row.provenance.workoutId&&r.completedAt===row.provenance.completedAt&&r.estimated1RM===row.provenance.recordValue)||
+            Math.max(...history.map(r=>r.estimated1RM))!==row.provenance.recordValue)return fail('STRENGTH_MATURITY_RECORD_MISMATCH');
+        row.sessionCount=history.length;row.maturityWeight=maturity(history.length);
+        const sessions=patternSessions.get(row.pattern)??new Set();for(const r of history)sessions.add(r.workoutId);patternSessions.set(row.pattern,sessions);
+    }
     const byPattern={};
     for(const row of selected){
         const before=byPattern[row.pattern];
@@ -108,16 +129,18 @@ export function projectStrengthStandards(performance,options={}){
             byPattern[row.pattern]=row;
     }
     const patterns=Object.entries(byPattern).map(([pattern,row])=>({pattern,score:percent(continuous(row)),scope:row.scope,
-        level:row.level,crossExerciseEstimate:row.crossExerciseEstimate}));
+        level:row.level,crossExerciseEstimate:row.crossExerciseEstimate,
+        ...(evidence!==undefined?{sessionCount:patternSessions.get(pattern).size,maturityWeight:maturity(patternSessions.get(pattern).size)}:{})}));
     // This first projection is an explicitly selected snapshot, not the
     // old maturity-weighted time series. No invented missing patterns.
-    const overall=patterns.length?Math.round(.7*patterns.reduce((n,r)=>n+r.score,0)/patterns.length+
-        .3*selected.reduce((n,r)=>n+percent(continuous(r)),0)/selected.length):null;
+    const patternMean=weightedMean(patterns,r=>r.score,r=>r.maturityWeight??1);
+    const liftMean=weightedMean(selected,r=>continuous(r)*20,r=>r.maturityWeight??1);
+    const overall=patterns.length?Math.round(.7*patternMean+.3*liftMean):null;
     return {status:'strength_standards_ready',policyVersion:'pursuit-legacy-heuristic-v1',displayUnit,reference,
         age:age??null,choices,selected,unavailable,patterns,overall,
         overallLevel:overall===null?null:levels[Math.min(5,Math.floor(overall/20))],
         missingPatterns:['push','pull','squat','hinge'].filter(k=>!byPattern[k]),
         historyCoverage:performance.historyCoverage??{scope:'available_replay_history'},
         normativePercentile:false,competitionStandard:false,estimatedSnapshot:true,
-        weighting:'selected_snapshot_70_pattern_30_lift',mayAutoApply:false};
+        weighting:evidence===undefined?'selected_snapshot_70_pattern_30_lift':'replayed_maturity_70_pattern_30_lift',mayAutoApply:false};
 }

@@ -976,10 +976,10 @@ export function applyFinishedReceiptRepair(workspace,request){
 
 // Explicit history read also supports a reopened application. Do not
 // mistake missing historical replay coverage for an all-time record.
-export function reviewScheduledPerformance(workspace){
+export function reviewScheduledPerformance(workspace,options){
     if(!validWorkspace(workspace))return {status:'performance_unresolved',reason:'INVALID_WORKSPACE'};
     const snapshots=workspace.finishedWorkouts??[];
-    const result=reviewFinishedPerformance(snapshots);
+    const result=reviewFinishedPerformance(snapshots,options);
     if(result.status!=='performance_review')return result;
     const known=new Set(snapshots.map(s=>s.workoutId));
     const unmatched=(workspace.coachingReceipts??[]).filter(r=>!known.has(r.workoutId)).length;

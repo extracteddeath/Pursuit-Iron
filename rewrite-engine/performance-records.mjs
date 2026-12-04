@@ -62,7 +62,7 @@ function compare(a,b){
 }
 // Receipts must be replay-verified by the caller. This pure review is also
 // reusable by a migrated-history adapter after separate provenance checks.
-export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
+export function reviewPerformanceReceipts(receipts,{minimumExposures=4,includeStrengthEvidence=false}={}){
     if(!Array.isArray(receipts)||!integer(minimumExposures,3,12)||receipts.some(r=>!valid(r))||
         new Set(receipts.map(r=>r.receiptId)).size!==receipts.length)
         return {status:'performance_unresolved',reason:'INVALID_RECEIPT_HISTORY'};
@@ -119,9 +119,12 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
         plateaus.set(k,{status,gains,declines:decline,exposures:window.length,receiptId:r.receiptId,
             trend,directions,mayAutoApply:false});
     }
+    const strengthEvidence=[];
     for(const g of groups.values()){
         if(!g.sets.length)continue;
         const prev=records.get(g.scope)??{},m=metrics(g.sets);
+        if(includeStrengthEvidence===true&&m.estimated1RM>0)strengthEvidence.push({scope:g.scope,workoutId:g.workoutId,
+            completedAt:g.completedAt,estimated1RM:m.estimated1RM});
         const next={...prev};
         for(const [metric,value] of Object.entries(m)){
             if(value<=0)continue;
@@ -132,6 +135,7 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
         records.set(g.scope,next);
     }
     return {status:'performance_review',records:Object.fromEntries(records),events,plateaus:Object.fromEntries(plateaus),
+        ...(includeStrengthEvidence===true?{strengthEvidence}:{}),
         units:{load:'hundredths of receipt unit',loadVolume:'hundredths of receipt unit × reps',estimated1RM:'hundredths of receipt unit'}};
 }
 // Derived only from an independently replayed workout; these fields are

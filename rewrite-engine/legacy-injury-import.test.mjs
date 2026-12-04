@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reviewLegacyInjuryImport,applyLegacyInjuryImport,commitLegacyInjuryImport,verifyLegacyInjuryImports} from './legacy-injury-import.mjs';
-import {readInjuryJournal} from './injury-journal.mjs';
+import {readInjuryJournal,applyInjuryEvent} from './injury-journal.mjs';
 import {fingerprint} from './plan-operations.mjs';
 const source=[{id:'injury-1',region:'elbow',part:'biceps',side:'right',level:'sharp',impact:'reduce',
     note:'Original restriction',onset:'2026-10-01',at:100,updatedAt:200,
@@ -31,6 +31,12 @@ test('legacy injury migration preserves severity, independent restrictions, reso
     const changed=structuredClone(stored);changed.legacyInjuryImports[0].source[0].note='changed';
     assert.equal(await verifyLegacyInjuryImports(changed),false);
     const missing=structuredClone(stored);missing.injuryEvents.pop();assert.equal(await verifyLegacyInjuryImports(missing),false);
+    const removedArchive=structuredClone(stored);delete removedArchive.legacyInjuryImports;
+    assert.equal(await verifyLegacyInjuryImports(removedArchive),false);
+    const duplicate=structuredClone(stored);duplicate.injuryEvents.push(duplicate.injuryEvents[0]);
+    assert.equal(await verifyLegacyInjuryImports(duplicate),false);
+    const forged={...journal.active[0],id:'legacy-injury:forged',injuryId:'forged',previousEventId:null};
+    assert.equal((await applyInjuryEvent(stored,{expectedWorkspaceRevision:stored.revision,event:forged})).reason,'RESERVED_INJURY_IMPORT_EVENT_ID');
     assert.equal((await reviewLegacyInjuryImport(stored,{...request,operationId:'other',expectedWorkspaceRevision:1})).reason,'LEGACY_INJURIES_ALREADY_IMPORTED');
 });
 test('legacy injury import refuses invalid rows, ambiguous IDs, stale approvals and active workout',async()=>{

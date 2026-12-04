@@ -66,6 +66,7 @@ export async function applyInjuryEvent(w,request){
         const events=w.injuryEvents??[],prior=events.find(x=>x.id===e.id);
         if(prior)return await fingerprint(prior)===await fingerprint(e)?
             {status:'injury_already_applied',workspace:w}:fail('INJURY_EVENT_ID_CONFLICT');
+        if(e.id.startsWith('legacy-injury:'))return fail('RESERVED_INJURY_IMPORT_EVENT_ID');
         if(request.expectedWorkspaceRevision!==w.revision)return fail('STALE_WORKSPACE');
         const nextEvents=[...events,structuredClone(e)],checked=injuryJournalIndex(nextEvents);
         if(checked.status!=='injury_index_ready')return checked;

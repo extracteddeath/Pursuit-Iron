@@ -105,7 +105,7 @@ export async function verifyLegacyInjuryImports(workspace){
     try{
         const imports=workspace?.legacyInjuryImports??[],events=workspace?.injuryEvents??[];
         if(!Array.isArray(imports)||imports.length>100||!Array.isArray(events)||
-            new Set(imports.map(x=>x?.operationId)).size!==imports.length)return false;
+            new Set(imports.map(x=>x?.operationId)).size!==imports.length||injuryJournalIndex(events).status!=='injury_index_ready')return false;
         const byId=new Map(events.map(e=>[e.id,e])),seen=new Set();
         for(const entry of imports){
             if(!key(entry.operationId)||!Array.isArray(entry.eventIds)||
@@ -119,6 +119,6 @@ export async function verifyLegacyInjuryImports(workspace){
                 seen.add(e.id);
             }
         }
-        return true;
+        return events.every(e=>!e.id.startsWith('legacy-injury:')||seen.has(e.id));
     }catch{return false;}
 }

@@ -80,7 +80,7 @@ async function decrypt(backup,password){
             await key(password,s),c);
         const payload=JSON.parse(decoder.decode(bytes)),w=payload.workspace;
         if(await fingerprint(w)!==payload.fingerprint)return fail('BACKUP_FINGERPRINT_CONFLICT');
-        const checked=inspect(w);
+        const checked=await inspect(w);
         if(checked.status!=='backup_integrity_ready')return checked;
         return {...checked,workspace:w,fingerprint:payload.fingerprint};
     }catch{return fail('BACKUP_DECRYPTION_OR_INTEGRITY_FAILED');}

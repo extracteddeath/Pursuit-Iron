@@ -35,7 +35,7 @@ export function reviewUnstartedEquipmentSwitch(state,request){
     // Strength slots with warmups are eligible only before the first
     // warmup or working set. Keep the original number of row identities;
     // changed ramp length requires a separate insertion/omission review.
-    if(topBackoff&&(request.allowTopBackoff!==true||request.historyReceipt!==undefined||request.historyPartition!==undefined||
+    if(topBackoff&&(request.allowTopBackoff!==true||request.historyPartition!==undefined||
         request.calibrationLoad!==undefined||rows.some(r=>r.kind==='working'&&r.status!=='pending')))
         return fail('NEW_TOP_BACKOFF_BASIS_REVIEW_REQUIRED');
     if(!topBackoff&&request.strengthBasis!==undefined)return fail('STRENGTH_BASIS_NOT_APPLICABLE');
@@ -70,15 +70,22 @@ export function reviewUnstartedEquipmentSwitch(state,request){
     const local=resolved.filter(r=>equalIdentity(r.identity,to));
     if(topBackoff){
         const basis=request.strengthBasis;
-        if(!basis||!equalIdentity(basis.identity,to)||basis.referenceReceiptId!==null||basis.approved!==true)
+        const h=request.historyReceipt;
+        if(h&&(!equalIdentity(h.identity,to)||h.unit!==stock.unit||h.verified!==true||h.completed!==true||
+            !validStrengthScheme(h.strengthScheme)||h.mixedEquipment||h.shortened||h.timeLimitedSession||h.temporarySession||
+            h.temporaryLoad||h.interruptionReturn||h.manualEffort||h.clockInterruptedExposure||h.percentageProtocol||
+            h.plannedWorkingSets!==h.strengthScheme.sets||!Array.isArray(h.sets)||h.sets.length!==h.plannedWorkingSets||
+            h.sets.some(r=>r.status!=='performed'||nonComparable(r)||r.recordIneligible||r.rir===null)))
+            return fail('EXISTING_EQUIPMENT_HISTORY_REQUIRES_SPECIALIZED_REVIEW');
+        if((!h||basis!==undefined)&&(!basis||!equalIdentity(basis.identity,to)||basis.referenceReceiptId!==(h?.receiptId??null)||basis.approved!==true))
             return fail('NEW_TOP_BACKOFF_BASIS_REVIEW_REQUIRED');
         const reviewed=reviewTopBackoff({scheme:ex.strengthScheme,identity:to,inventory:request.inventory,
-            basis,history:[],asOf:state.issuance.issuedAt});
+            basis,history:h?[h]:[],asOf:state.issuance.issuedAt});
         if(reviewed.status!=='progression_review'||reviewed.targets.length!==working.length)
             return fail(reviewed.reason??'NEW_TOP_BACKOFF_BASIS_REVIEW_REQUIRED');
         targets=pending.map((r,i)=>{const {position,...prescription}=reviewed.targets[i];
             return {rowId:r.id,target:{...structuredClone(r.issuedTarget),...prescription}};});
-        evidence={strengthBasis:structuredClone(basis),progressionReason:reviewed.reason,referenceId:null};
+        evidence={...(basis!==undefined?{strengthBasis:structuredClone(basis)}:{}),...(h?{historyReceipt:structuredClone(h)}:{}),progressionReason:reviewed.reason,referenceId:reviewed.referenceId};
     }else if(local.length){
         if(request.historyReceipt!==undefined||request.historyPartition!==undefined||request.calibrationLoad!==undefined)
             return fail('CURRENT_EQUIPMENT_ACTUALS_TAKE_PRECEDENCE');

@@ -9,7 +9,7 @@ import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
-import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension} from './technique-runtime.mjs';
+import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection} from './technique-runtime.mjs';
 
 // Pure runtime state machine. The UI supplies time and event IDs; no wall
 // clock, background interval, storage, or implicit progression side effects.
@@ -211,17 +211,21 @@ export function reduceWorkout(state,event){
         // completion times and the issued group schedule. Ordinary paired
         // work is eligible because its timer depends on completion times,
         // not corrected reps or loads. Advanced protocols remain separate.
-        if(!row||row.kind!=='working'||row.status!=='performed'||!issued||
+        if(!row||!['working','extension'].includes(row.kind)||row.status!=='performed'||!issued||
             (group&&!['superset','ordered_sequence'].includes(group.kind))||
-            issued.technique||issued.strengthScheme||issued.percentageProtocol||issued.legacyPercentage||
+            (row.kind==='extension'&&!issued.technique)||issued.strengthScheme||issued.percentageProtocol||issued.legacyPercentage||
             issued.temporaryLoad||issued.interruptionReturn||issued.manualEffort||
             next.issuance.shortSession||next.issuance.temporarySession||next.issuance.interruptionReturn||
-            next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))
+            (!issued.technique&&next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId)))
             return refuse('HISTORY_CORRECTION_REQUIRES_SPECIALIZED_REVIEW');
         if(!validActual(event.actual)||event.actual.unit!==row.issuedTarget.unit||
             JSON.stringify(event.before)!==JSON.stringify(row.actual))
             return refuse('STALE_OR_INVALID_HISTORY_CORRECTION');
         if(JSON.stringify(event.actual)===JSON.stringify(row.actual))return refuse('HISTORY_CORRECTION_UNCHANGED');
+        if(issued.technique){
+            const review=reviewTechniqueActualCorrection(state,row,event.actual);
+            if(review.status!=='technique_correction_ready')return refuse(review.reason);
+        }
         // Append the correction rather than rewriting original events.
         // Preserve completion time, issued target, calendar and all
         // subsequent historical workout decisions.

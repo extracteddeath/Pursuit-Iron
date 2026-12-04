@@ -147,3 +147,25 @@ export function reviewFinishedPerformance(snapshots,options){
     }
     return reviewPerformanceReceipts(receipts,options);
 }
+
+// Notification presentation is separate from historical metric records.
+// Several independently earned metrics in one movement/workout become
+// one stable notification; incomplete older scope coverage is explicitly
+// withheld rather than claiming an unverified all-time personal record.
+export function reviewPRNotifications({events,workoutId,unmatchedReceipts=[]}={}){
+    if(!Array.isArray(events)||!key(workoutId)||!Array.isArray(unmatchedReceipts))
+        return {status:'pr_notifications_unresolved',reason:'INVALID_PR_NOTIFICATION_INPUT'};
+    const unknown=unmatchedReceipts.some(r=>!['lb','kg'].includes(r?.unit)||
+        !['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(r.identity?.[k])));
+    const incomplete=new Set(unknown?[]:unmatchedReceipts.map(scope));
+    const groups=new Map(),withheld=[];
+    for(const e of events.filter(e=>e.workoutId===workoutId)){
+        if(unknown||incomplete.has(e.scope)){withheld.push(e.id);continue;}
+        const id=JSON.stringify([e.scope,workoutId]);
+        const g=groups.get(id)??{id,scope:e.scope,workoutId,completedAt:e.completedAt,metrics:[]};
+        g.metrics.push({eventId:e.id,metric:e.metric,value:e.value,previous:e.previous});
+        groups.set(id,g);
+    }
+    return {status:'pr_notifications_ready',notifications:[...groups.values()],
+        withheldEventIds:withheld,coverage:unknown?'unknown_legacy_scope':incomplete.size?'partial_scope_coverage':'available_replay_history'};
+}

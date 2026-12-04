@@ -313,3 +313,55 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
     console.log('COACH_ISSUED_ROTATION',JSON.stringify({counts,restorations,workouts:ordinal,
         completedWeeks:10,receipts:w.coachingReceipts.length}));
 });
+
+
+test('automatic effort provenance survives optimize refresh restart duplicate and phase renewal',async()=>{
+    const raw=input(),context={experience:'advanced',volumeApproach:'high_volume'};
+    const prefs={...preferences,...context};
+    const construction={kind:'automatic',preferences:prefs,input:raw};
+    const empty={revision:0,plans:[],history:[{id:'preserved'}]};
+    const request={operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'effort',preferences:prefs,construction};
+    const r=await reviewPlanOperation(empty,request);
+    assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
+    const applied=await accept(empty,r);
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    const w=applied.workspace,p=w.plans[0],before=structuredClone(w);
+    assert.ok(p.weeks.every(x=>x.sessions.every(s=>s.exercises.every(e=>
+        e.prescription.effortContext?.experience===context.experience&&
+        e.prescription.effortContext?.volumeApproach===context.volumeApproach&&e.prescription.rir>=1))));
+    const base={...request,expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,
+        expectedPlanRevision:p.revision,scopeWeekIds:p.weeks.map(x=>x.id),targetPolicyVersion:'rewrite-v2'};
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const q={...base,operation,newPlanId:operation+'-effort'};
+        const reviewed=await reviewPlanOperation(w,q);
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed.detail));
+        assert.deepEqual(reviewed.proposal.plan.weeks.map(x=>x.sessions),p.weeks.map(x=>x.sessions));
+        assert.deepEqual(reviewed.proposal.plan.weeks.map(x=>x.audit),p.weeks.map(x=>x.audit));
+        const next=await accept(w,reviewed);
+        assert.equal(next.status,'operation_applied_for_persistence');
+        assert.deepEqual(next.workspace.history,w.history);
+        for(const [field,value] of [['experience','novice'],['volumeApproach','balanced']]){
+            const bad=structuredClone(q);bad.construction.input.athlete[field]=value;
+            assert.equal((await reviewPlanOperation(w,bad)).reason,'AUTOMATIC_EFFORT_PREFERENCE_MISMATCH',operation+':'+field);
+        }
+    }
+    // The original preference snapshot may lack these normalized fields.
+    // Source prescription evidence still prevents a transient downgrade.
+    const old=structuredClone(w);
+    delete old.plans[0].preferences.experience;delete old.plans[0].preferences.volumeApproach;
+    const bad={...base,operation:'optimize',construction:structuredClone(construction)};
+    bad.construction.preferences=structuredClone(old.plans[0].preferences);
+    bad.construction.input.athlete.volumeApproach='balanced';
+    assert.equal((await reviewPlanOperation(old,bad)).reason,'AUTOMATIC_EFFORT_PREFERENCE_MISMATCH');
+    const explicit=compileAutomaticIntent(raw).contract;
+    for(const phase of explicit.phases)for(const v of phase.visits)delete v.effortContext;
+    assert.equal((await reviewPlanOperation(w,{...base,operation:'refresh',
+        construction:{kind:'explicit',preferences:prefs,input:explicit}})).reason,'AUTOMATIC_EFFORT_PREFERENCE_MISMATCH');
+    const continuous=await start(),q=nextRequest(continuous);
+    q.construction.input.athlete.volumeApproach='balanced';
+    assert.equal((await reviewPlanOperation(continuous,q)).reason,'AUTOMATIC_EFFORT_PREFERENCE_MISMATCH');
+    assert.deepEqual(w,before);
+    console.log('EFFORT_OPERATION_PARITY',JSON.stringify({operations:4,generatedWeeks:p.weeks.length,
+        preservedSets:p.weeks.map(x=>x.audit.workingSets),context,conflictingRequestsRejected:true}));
+});

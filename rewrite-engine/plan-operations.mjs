@@ -8,6 +8,7 @@ import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconc
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
+import {reviewExerciseEffectiveness,auditAmplifierCarryover} from './exercise-effectiveness.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperimentDecision} from './observed-volume.mjs';
 import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
@@ -587,6 +588,13 @@ async function reviewPlanOperationOnce(workspace,request){
                 w.protectedSlotIds=[...new Set([...protectedSlots(prior),...protectedSlots(baseline)])].sort(order);
                 const selections=inheritedSwapSelections(w,baseline,prior);
                 if(selections.length)w.exerciseSwapSelections=selections;
+            }
+            if(request.coachAction!==undefined&&appended.some(w=>w.sessions.some(d=>d.exercises.some(e=>e.prescription?.advancedTechnique)))){
+                const reviewed=reviewExerciseEffectiveness({workspace,planId:source.id,asOf:request.asOf});
+                const amplifierCarryover=auditAmplifierCarryover(appended,reviewed);
+                if(amplifierCarryover.status==='amplifier_carryover_review_required')
+                    return fail('AMPLIFIER_CARRYOVER_REVIEW_REQUIRED',amplifierCarryover);
+                transition.amplifierCarryover=amplifierCarryover;
             }
             const rolling=appendContinuousWeeks(source,appended);
             if(rolling.status!=='history_ready')return fail('CONTINUOUS_HISTORY_UNRESOLVED',rolling);

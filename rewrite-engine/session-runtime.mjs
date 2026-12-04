@@ -168,13 +168,36 @@ export function reduceWorkout(state,event){
     // another payload is a conflict. Revisions cannot be bypassed.
     if(prior)return JSON.stringify(prior)===JSON.stringify(event)?ok(state,'ALREADY_APPLIED'):
         refuse('EVENT_ID_CONFLICT');
-    if(state.status!=='active')return refuse('WORKOUT_ALREADY_FINISHED');
+    const correcting=state.status==='finished'&&event.type==='correct_finished_actual';
+    if(state.status!=='active'&&!correcting)return refuse('WORKOUT_ALREADY_FINISHED');
     if(event.expectedRevision!==state.revision)return refuse('STALE_SESSION_REVISION');
     if(!int(event.at,state.lastEventAt,Number.MAX_SAFE_INTEGER-900000)||state.events.length>=5000)
         return refuse('INVALID_EVENT_TIME_OR_LIMIT');
     const next=structuredClone(state);
     const row=next.rows.find(r=>r.id===event.rowId);
     const group=row?groupFor(next,row.id):null;
+    if(correcting){
+        const issued=next.issuance.exercises.find(e=>e.identity.slotId===row?.identity.slotId);
+        // Bounded first history correction: completed ordinary straight
+        // working sets only. Complex percentage, amplifier, temporary
+        // and paired exposures require their own correction authority.
+        if(!row||row.kind!=='working'||row.status!=='performed'||!issued||group||
+            issued.technique||issued.strengthScheme||issued.percentageProtocol||issued.legacyPercentage||
+            issued.temporaryLoad||issued.interruptionReturn||issued.manualEffort||
+            next.issuance.shortSession||next.issuance.temporarySession||next.issuance.interruptionReturn||
+            next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))
+            return refuse('HISTORY_CORRECTION_REQUIRES_SPECIALIZED_REVIEW');
+        if(!validActual(event.actual)||event.actual.unit!==row.issuedTarget.unit||
+            JSON.stringify(event.before)!==JSON.stringify(row.actual))
+            return refuse('STALE_OR_INVALID_HISTORY_CORRECTION');
+        if(JSON.stringify(event.actual)===JSON.stringify(row.actual))return refuse('HISTORY_CORRECTION_UNCHANGED');
+        // Append the correction rather than rewriting original events.
+        // Preserve completion time, issued target, calendar and all
+        // subsequent historical workout decisions.
+        row.actual=structuredClone(event.actual);
+        next.revision++;next.lastEventAt=event.at;next.events.push(structuredClone(event));
+        return ok(next,'HISTORY_ACTUAL_CORRECTED');
+    }
     switch(event.type){
         case 'complete':{
             if(!row||row.status!=='pending'||!validActual(event.actual)||

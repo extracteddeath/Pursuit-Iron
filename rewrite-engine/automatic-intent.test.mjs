@@ -380,3 +380,37 @@ test('automatic accumulation effort guards preserve constructed dose and roster 
     console.log('HIGH_VOLUME_EFFORT_GUARD',JSON.stringify({weeks:weeks.length,beforeFailure,afterFailure,
         adjusted,workingSets:weeks.map(w=>w.audit.workingSets),identicalDose:true,identicalRoster:true}));
 });
+
+test('advanced high-volume lat work has a distinct direct floor and cannot be hidden by fractional rows',()=>{
+    const raw=input();
+    const bounds=referenceAthleteBounds(raw.athlete);
+    const byId=id=>bounds.bounds.find(b=>b.id===id);
+    assert.equal(byId('direct.lats').min,12000);
+    assert.equal(byId('direct.lats').preferred,14000);
+    assert.ok(byId('direct.lats').min>byId('region.lats').min);
+    assert.ok(byId('direct.upper_back').min>0);
+    const impossible=structuredClone(raw.athlete);
+    impossible.reviewedDoseBounds=[{id:'region.lats',min:4000,preferred:6000,max:7000}];
+    assert.equal(referenceAthleteBounds(impossible).reason,'REVIEWED_DIRECT_REGION_CONFLICT');
+    const result=planAutomaticCycle(raw);
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    const weeks=result.proposal.weeks;
+    assert.equal(weeks.length,18);
+    const defs=new Map(raw.catalog.map(e=>[e.id,e]));
+    const actual=w=>w.sessions.flatMap(s=>s.exercises).reduce((n,e)=>{
+        const ex=defs.get(e.exerciseId);
+        const lat=ex.legacyPart!=='upper_back'&&(ex.legacyPart==='lats'||
+            ['vertical_pull','shoulder_extension'].includes(ex.movementFamily));
+        return n+(lat&&ex.muscles.back?.credit===1?e.sets:0);
+    },0);
+    for(const w of weeks){
+        const direct=w.audit.ledgers.find(t=>t.id==='direct.lats');
+        const total=w.audit.ledgers.find(t=>t.id==='region.lats');
+        assert.equal(direct.actual,1000*actual(w));
+        assert.ok(direct.actual>=direct.min&&direct.actual<=total.actual);
+        assert.ok(w.audit.days.every(d=>d.seconds<=7200));
+    }
+    assert.ok(weeks.slice(0,10).every(w=>actual(w)>=10));
+    assert.ok(actual(weeks[9])>=12);
+    console.log('DIRECT_LAT_DOSE',JSON.stringify(weeks.map(w=>({phase:w.phase,sets:w.audit.workingSets,directLats:actual(w)}))));
+});

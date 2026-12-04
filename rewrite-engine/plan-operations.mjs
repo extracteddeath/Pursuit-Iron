@@ -8,6 +8,7 @@ import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconc
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
+import {reviewVolumeExperiment} from './observed-volume.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
@@ -314,6 +315,8 @@ async function reviewPlanOperationOnce(workspace,request){
             // reviewed constraints and protection gates.
             return fail('REVIEWED_DOSE_AUTOMATIC_CONSTRUCTION_REQUIRED');
         }
+        if(request.volumeExperiment!==undefined&&(op!=='advance_continuous'||request.coachAction!=='review_maintain_structure'||request.construction.kind!=='explicit'))
+            return fail('INVALID_VOLUME_EXPERIMENT_SCOPE');
         if(request.coachAction!==undefined){
             if(op!=='advance_continuous'||request.userDirectedChanges?.length)
                 return fail('INVALID_COACH_ACTION_SCOPE');
@@ -326,7 +329,16 @@ async function reviewPlanOperationOnce(workspace,request){
                 constructionInput=compiled.input;phaseSelection=compiled.evidence;
             }else{
                 if(request.construction.kind!=='explicit')return fail('EXPLICIT_ADAPTATION_TEMPLATE_REQUIRED');
-                const compiled=compileCoachAdaptation({...context,action:request.coachAction});
+                let volumeExperiment;
+                if(request.volumeExperiment!==undefined){
+                    const q=request.volumeExperiment;
+                    const reviewed=reviewVolumeExperiment({workspace,planId:source.id,catalog:constructionInput.catalog,
+                        asOf:request.asOf,target:q?.target,feedback:q?.feedback});
+                    if(reviewed.status!=='volume_experiment_review'||!reviewed.candidates.some(c=>c.slotId===q?.selectedSlotId))
+                        return fail('VOLUME_EXPERIMENT_EVIDENCE_REQUIRED',reviewed);
+                    volumeExperiment={...reviewed,selectedSlotId:q.selectedSlotId};
+                }
+                const compiled=compileCoachAdaptation({...context,action:request.coachAction,volumeExperiment});
                 if(compiled.status!=='adaptation_compiled')return fail('COACH_ADAPTATION_UNRESOLVED',compiled);
                 constructionInput=compiled.input;adaptation=compiled.evidence;
             }
@@ -396,6 +408,18 @@ async function reviewPlanOperationOnce(workspace,request){
             if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
             if(adaptation){
                 if(appended.some(w=>w.audit.workingSets!==adaptation.proposedSets))return fail('ADAPTATION_DOSE_MISMATCH');
+                if(adaptation.volumeExperiment){
+                    const baseline=constructionInput.predecessorWeek,chosen=adaptation.volumeExperiment.selectedSlotId;
+                    if(appended.length!==1||!baseline?.audit||baseline.audit.status!=='pass')return fail('EXPERIMENT_BASELINE_AUDIT_REQUIRED');
+                    const a=bySlot(baseline),b=bySlot(appended[0]);
+                    if(!a||!b||a.size!==b.size||[...a].some(([id,row])=>!b.has(id)||
+                        !same({...row,exercise:{...row.exercise,sets:row.exercise.sets+(id===chosen?1:0)}},b.get(id))))
+                        return fail('EXPERIMENT_CHANGED_OTHER_PROGRAMMING');
+                    const before=baseline.audit.ledgers,after=new Map(appended[0].audit.ledgers.map(t=>[t.id,t]));
+                    if(before.some(t=>!after.has(t.id)||after.get(t.id).max>t.max||after.get(t.id).actual>t.max||after.get(t.id).actual<t.min))
+                        return fail('EXPERIMENT_BASELINE_LEDGER_CONFLICT');
+                    transition.volumeExperimentRequest=structuredClone(request);
+                }
                 transition.adaptation=adaptation;
                 transition.observedAdaptationCertified=true;
             }
@@ -541,6 +565,11 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(continuousUpdates.has(p.operation)){
                 if(!validContinuous(p.plan.continuous)||!validatePlanHistory(p.plan))return fail('INVALID_CONTINUOUS_HISTORY');
                 if(p.operation==='advance_continuous'){
+                    if(p.transition?.volumeExperimentRequest){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition.volumeExperimentRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('VOLUME_EXPERIMENT_REVIEW_CHANGED');
+                    }
                     if(p.transition?.automaticRecoveryRequest){
                         const rebuilt=await reviewPlanOperation(workspace,p.transition.automaticRecoveryRequest);
                         if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

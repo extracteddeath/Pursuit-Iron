@@ -211,8 +211,8 @@ export function openAmplifierSuspensions(plan){
             active.set(JSON.stringify([seed.dayId,seed.exerciseId]),structuredClone(seed));
     }
     for(const week of history){
-        const a=week.amplifierSuspension,b=week.amplifierRestoration;
-        if(a?.policyVersion==='amplifier-suspension-v1'){
+        const b=week.amplifierRestoration;
+        for(const a of [week.amplifierSuspension,...(week.recoveryAmplifierSuspensions??[])])if(a?.policyVersion==='amplifier-suspension-v1'){
             const key=JSON.stringify([a.dayId,a.exerciseId]),prior=active.get(key);
             // A multi-week suspension is one decision, not a new decision
             // every week. Preserve the first suspended week's identity.
@@ -265,4 +265,35 @@ export function reviewAmplifierRestoration({workspace,planId,asOf,selection}={})
         planId,planRevision:plan.revision,weekId:week.id,suspensionWeekId:prior.suspensionWeekId,
         dayId:prior.dayId,slotId:prior.slotId,exerciseId:prior.exerciseId,type:prior.type,
         protocol:structuredClone(prior.protocol),context:structuredClone(prior.context),receiptIds:recent,mayAutoApply:false};
+}
+
+// A recovery boundary may restore productive straight work while keeping
+// adverse automatic extensions suspended. Derive decisions from the
+// completed productive evidence and exact baseline, never from a template.
+export function reviewRecoveryAmplifierSuspensions({workspace,plan,asOf}={}){
+    const history=planWeekHistory(plan),boundary=history.at(-1),baseline=history.at(-2);
+    if(boundary?.phase!=='recovery'||boundary.status!=='completed'||!baseline||baseline.status!=='completed')
+        return fail('COMPLETED_RECOVERY_BOUNDARY_REQUIRED');
+    const candidates=baseline.sessions.flatMap(d=>d.exercises.filter(e=>
+        e.prescription?.advancedTechnique&&e.prescription.techniqueContext?.source==='automatic'&&
+        !baseline.protectedSlotIds?.includes(e.slotId)&&!e.userOwned&&!e.protected&&
+        e.prescription.owner!=='manual'&&e.prescription.progressionSelection?.source!=='manual'&&
+        !Object.values(e.prescription.ownership??{}).includes('user')&&
+        !d.executionGroups?.some(g=>g.optionIds.includes(e.slotId))).map(e=>({d,e})));
+    if(!candidates.length)return {status:'recovery_amplifier_review',suspensions:[]};
+    const evidence=reviewExerciseEffectiveness({workspace,planId:plan.id,asOf,productiveBeforeRecovery:true});
+    if(evidence.status!=='effectiveness_review')
+        return {status:'recovery_amplifier_review',suspensions:[],evidenceUnavailable:evidence.reason};
+    const suspensions=[];
+    for(const {d,e} of candidates){
+        const observed=evidence.exercises.find(x=>x.dayId===d.dayId&&x.identity.slotId===e.slotId&&x.identity.exerciseId===e.exerciseId);
+        const reason=observed?.amplifier?.recommendation;
+        if(!['review_suspend_extension','review_recovery_before_extension','hold_extension_changes_until_comparable',
+            'review_incomplete_extension','review_plateau_before_extension'].includes(reason))continue;
+        suspensions.push({policyVersion:'amplifier-suspension-v1',sourceWeekId:baseline.id,dayId:d.dayId,
+            slotId:e.slotId,exerciseId:e.exerciseId,type:e.prescription.advancedTechnique.type,
+            receiptIds:[...observed.receiptIds],reason,protocol:structuredClone(e.prescription.advancedTechnique),
+            context:structuredClone(e.prescription.techniqueContext)});
+    }
+    return {status:'recovery_amplifier_review',suspensions,mayAutoApply:false};
 }

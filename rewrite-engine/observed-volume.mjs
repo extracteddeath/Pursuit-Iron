@@ -133,6 +133,29 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},interna
 
 
 export function reviewObservedVolume(input){return observeVolume(input);}
+ 
+// An isolated dose trial requires every slot's planned and performed
+// working-set count to stay fixed except the explicitly selected slot.
+// A change elsewhere may alter fatigue even when the target's direct
+// ledger is unchanged. Receipt eligibility and replay are checked first.
+export function experimentRosterUnchanged(groups,metadata){
+    if(!Array.isArray(groups)||groups.length!==8||groups.some(g=>!Array.isArray(g)))return false;
+    const original=groups[3],keys=original.map(identity);
+    if(new Set(keys).size!==keys.length||groups.some(g=>g.length!==keys.length||
+        new Set(g.map(identity)).size!==keys.length))return false;
+    const selected=original.filter(r=>r.identity.slotId===metadata.slotId&&r.dayId===metadata.dayId);
+    if(selected.length!==1||selected[0].identity.exerciseId!==metadata.exerciseId||
+        selected[0].plannedWorkingSets!==metadata.beforeSets)return false;
+    const indexes=groups.map(g=>new Map(g.map(r=>[identity(r),r])));
+    return original.every(r=>{
+        const chosen=r===selected[0],key=identity(r);
+        return indexes.every((g,j)=>{
+            const x=g.get(key),expected=r.plannedWorkingSets+(chosen&&j>=4?1:0);
+            return x?.plannedWorkingSets===expected&&x.sets.length===expected&&
+                x.sets.every(set=>set.status==='performed');
+        });
+    });
+}
 
 // Compare equal numbers of actual working sets at the same exercise,
 // equipment, prescription and effort context. The extra set's own work
@@ -172,6 +195,9 @@ export function reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf}={}
     if(doses.slice(0,4).some(n=>n!==m.baselineMilliSets)||doses.slice(4).some(n=>n!==m.proposedMilliSets))
         return {...base,status:'volume_experiment_review',outcome:'dose_changed',observedMilliSets:doses};
     const groups=evidence.comparableReceipts,original=groups[3],slots=[];
+    if(!experimentRosterUnchanged(groups,m))
+        return {...base,status:'volume_experiment_review',outcome:'programming_changed',
+            reason:'UNRELATED_OR_SELECTED_WORKING_DOSE_CHANGED'};
     for(const r of original){
         const key=identity(r),count=r.plannedWorkingSets;
         const direct=executablePredecessor({sessions:[{dayId:r.dayId,exercises:[{

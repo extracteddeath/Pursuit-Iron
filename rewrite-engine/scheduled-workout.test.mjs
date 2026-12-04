@@ -1545,6 +1545,27 @@ test('approved between-set equipment switch preserves actuals and timer, publish
     assert.equal((await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,'equipment switch backup test')).status,'workspace_restore_review');
     // Branch from the same earlier state: A actual, B actual, then
     // back to A without borrowing history or re-calibrating.
+    const {reviewScheduledEquipmentSwitchUndo}=await import('./scheduled-workout.mjs');
+    const undoRequest={expectedWorkspaceRevision:applied.workspace.revision,
+        expectedRevision:applied.workspace.activeWorkout.revision,slotId:'upper:curl',sourceEventId:command.event.id};
+    const undo=reviewScheduledEquipmentSwitchUndo(applied.workspace,undoRequest);
+    assert.equal(undo.status,'equipment_switch_undo_review',JSON.stringify(undo));
+    assert.equal(undo.restoredTargets.length,2);
+    const undoCommand=event(applied.workspace,'undo_equipment_switch',{review:undo,approved:true});
+    const undone=applyScheduledWorkoutEvent(applied.workspace,undoCommand);
+    assert.equal(undone.status,'training_ready',JSON.stringify(undone));
+    assert.deepEqual(undone.workspace.activeWorkout.rows,performed.activeWorkout.rows);
+    assert.deepEqual(undone.workspace.activeWorkout.timer,performed.activeWorkout.timer);
+    assert.deepEqual(restoreWorkout(undone.workspace.activeWorkout).state,undone.workspace.activeWorkout);
+    assert.equal(applyScheduledWorkoutEvent(undone.workspace,undoCommand).reason,'ALREADY_APPLIED');
+    const uncheck=applyScheduledWorkoutEvent(undone.workspace,event(undone.workspace,'undo',{rowId:first}));
+    assert.equal(uncheck.status,'training_ready',JSON.stringify(uncheck));
+    const undoFinished=complete(undone.workspace).result.workspace;
+    assert.equal(undoFinished.coachingReceipts.length,1);
+    assert.equal(undoFinished.coachingReceipts[0].identity.equipmentInstanceId,'A');
+    const unused=startReq(undoFinished,'2026-12-08','unused-B');
+    unused.equipment=[{...binding(undoFinished,'B'),calibrationLoad:25}];
+    assert.equal(startScheduledWorkout(undoFinished,unused).status,'training_ready');
     const bRow=applied.workspace.activeWorkout.rows[1];
     const bLogged=applyScheduledWorkoutEvent(applied.workspace,event(applied.workspace,'complete',{rowId:bRow.id,
         actual:{load:25,reps:12,rir:2,unit:'lb'}})).workspace;
@@ -1556,10 +1577,15 @@ test('approved between-set equipment switch preserves actuals and timer, publish
     assert.deepEqual(back.currentActualRowIds,[first]);assert.equal(back.targets.length,1);
     assert.equal(back.targets[0].target.load,40);
     assert.equal(reviewScheduledEquipmentSwitch(bLogged,{...backRequest,calibrationLoad:100}).reason,'CURRENT_EQUIPMENT_ACTUALS_TAKE_PRECEDENCE');
+    assert.equal(reviewScheduledEquipmentSwitchUndo(bLogged,{...undoRequest,expectedWorkspaceRevision:bLogged.revision,
+        expectedRevision:bLogged.activeWorkout.revision}).reason,'EQUIPMENT_SWITCH_ROWS_CHANGED');
     const returned=applyScheduledWorkoutEvent(bLogged,event(bLogged,'switch_equipment',{review:back,approved:true}));
     assert.equal(returned.status,'training_ready',JSON.stringify(returned));
     assert.deepEqual(returned.workspace.activeWorkout.rows.map(r=>r.identity.equipmentInstanceId),['A','B','A']);
     assert.deepEqual(restoreWorkout(returned.workspace.activeWorkout).state,returned.workspace.activeWorkout);
+    const dependency=applyScheduledWorkoutEvent(returned.workspace,event(returned.workspace,'edit_actual',{rowId:first,
+        actual:{load:30,reps:12,rir:2,unit:'lb'}}));
+    assert.equal(dependency.reason,'EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
     const completed=completeLast(returned.workspace);
     function completeLast(w){
         const row=w.activeWorkout.rows.find(r=>r.status==='pending');

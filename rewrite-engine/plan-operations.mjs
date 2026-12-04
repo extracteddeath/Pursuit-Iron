@@ -12,6 +12,7 @@ import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from 
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
+import {executablePredecessor} from './catalog-contract.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
 // bytes reject unsupported values; Web Crypto works in modern browsers
@@ -117,6 +118,11 @@ function doseFor(week,catalog){
         for(const [m,c] of Object.entries(ex.muscles))if(c.credit===1)
             direct.set(m,(direct.get(m)??0)+exercise.sets);
     }
+    // Aggregate back alone cannot certify preservation of lat or upper
+    // back direct work. Use the same regional credit authority as planning.
+    const regional=executablePredecessor(week,[...catalog.values()],['direct.lats','direct.upper_back']);
+    if(regional.status!=='predecessor_ready')return null;
+    for(const t of regional.predecessor.ledger)direct.set(t.id.slice(7),t.actual/1000);
     return {sets,direct};
 }
 function contraction(before,after,catalog){

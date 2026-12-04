@@ -106,4 +106,35 @@ class UnifiedPlanDomainTest {
         assertEquals(PlanReviewStatus.INVALID_REQUEST,invalid.status)
         assertNull(invalid.candidate)
     }
+
+    @Test fun exactRestartAndDuplicatePreserveAllAuditedProgrammingAndRefuseStaleOrReusedIdentity() {
+        val source=checkNotNull(generated.candidate)
+        val before=source.copy()
+        val request=PlanCommand.CopyPlan(source,source.revision,"unified-copy","Copy",
+            PlanCopyIntent.DUPLICATE,setOf(source.cycleId,"occupied"),
+            seed.setup,seed.catalog,coaching)
+        for(intent in PlanCopyIntent.entries){
+            val command=request.copy(intent=intent,newCycleId="copy-"+intent.name)
+            val reviewed=UnifiedPlanDomain.review(command)
+            assertEquals(reviewed.explanation,PlanReviewStatus.REVIEWABLE,reviewed.status)
+            val copied=checkNotNull(reviewed.candidate)
+            assertEquals(source.copy(cycleId=command.newCycleId,revision=1L,title=command.title),copied)
+            assertEquals(generated.audit?.weeks,reviewed.audit?.weeks)
+            assertEquals(source.revision,reviewed.sourceRevision)
+            assertFalse(reviewed.mayApplyAutomatically)
+            assertFalse(reviewed.mayIssueWorkout)
+            assertEquals(before,source)
+        }
+        for(id in listOf(source.cycleId,"occupied","")){
+            val refused=UnifiedPlanDomain.review(request.copy(newCycleId=id))
+            assertEquals(PlanReviewStatus.INVALID_REQUEST,refused.status)
+            assertNull(refused.candidate)
+        }
+        val stale=UnifiedPlanDomain.review(request.copy(expectedRevision=source.revision+1))
+        assertEquals(PlanReviewStatus.STALE_SOURCE,stale.status)
+        assertNull(stale.candidate)
+        val noPolicy=UnifiedPlanDomain.review(request.copy(coaching=CustomCoachAuditInputs()))
+        assertEquals(PlanReviewStatus.AUDIT_UNRESOLVED,noPolicy.status)
+        assertNull(noPolicy.candidate)
+    }
 }

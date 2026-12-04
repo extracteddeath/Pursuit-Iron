@@ -40,6 +40,24 @@ sealed interface PlanCommand {
         val includeRemainingWeeks:Boolean=false
     ):PlanCommand
 
+    /**
+     * Exact new draft only. Both intents preserve executable programming;
+     * no source history, calendar, approved load evidence or active session
+     * is copied. A later persistence owner must check the live ID registry
+     * and explicitly approve the new independent plan.
+     */
+    data class CopyPlan(
+        val source:CustomTrainingCycle,
+        val expectedRevision:Long,
+        val newCycleId:String,
+        val title:String,
+        val intent:PlanCopyIntent,
+        val knownCycleIds:Set<String>,
+        val setup:AthleteSetupReview,
+        val catalog:List<CatalogMovement>,
+        val coaching:CustomCoachAuditInputs
+    ):PlanCommand
+
     /** This slice only supports unchanged-policy verification. Refreshing
      * into a new policy needs a separate protected reconstruction command. */
     data class Refresh(
@@ -50,6 +68,8 @@ sealed interface PlanCommand {
         val coaching:CustomCoachAuditInputs
     ):PlanCommand
 }
+
+enum class PlanCopyIntent { RESTART_FROM_WEEK_ONE, DUPLICATE }
 
 enum class PlanReviewStatus {
     REVIEWABLE, UNCHANGED, INVALID_REQUEST, STALE_SOURCE,
@@ -76,6 +96,7 @@ object UnifiedPlanDomain {
         is PlanCommand.GenerateCycle -> generateCycle(command)
         is PlanCommand.Optimize -> optimize(command)
         is PlanCommand.Refresh -> refresh(command)
+        is PlanCommand.CopyPlan -> copyPlan(command)
     }
 
     private fun refused(status:PlanReviewStatus,reason:String,
@@ -178,6 +199,38 @@ object UnifiedPlanDomain {
                 optimizationEvidence=evidence)
         else refused(PlanReviewStatus.AUDIT_UNRESOLVED,
             "The final executable candidate failed independent review.",source.revision,audit,evidence)
+    }
+
+    private fun copyPlan(command:PlanCommand.CopyPlan):PlanReview {
+        val source=command.source
+        if(command.expectedRevision!=source.revision)
+            return refused(PlanReviewStatus.STALE_SOURCE,"The source revision changed.",source.revision)
+        if(command.newCycleId==source.cycleId || command.newCycleId in command.knownCycleIds ||
+            command.newCycleId.isBlank() || command.title.isBlank() || command.title.length>120)
+            return refused(PlanReviewStatus.INVALID_REQUEST,
+                "Choose a distinct unused cycle identity and a valid title.",source.revision)
+        val sourceAudit=CustomCycleCoachAuditDomain.review(source,command.setup,
+            command.catalog,command.coaching)
+        val verified=sourceAudit.structuralReview?.verifiedDraft
+        if(!ready(sourceAudit) || verified==null)
+            return refused(PlanReviewStatus.AUDIT_UNRESOLVED,
+                "The original executable cycle did not pass review.",source.revision,sourceAudit)
+        // Block/day/slot identities are scoped to the cycle. Keep them
+        // intact, including week overrides and authored set details, so
+        // the copied draft has exactly the same executable topology.
+        val copy=verified.copy(cycleId=command.newCycleId,revision=1L,title=command.title)
+        val audit=CustomCycleCoachAuditDomain.review(copy,command.setup,
+            command.catalog,command.coaching)
+        val draft=audit.structuralReview?.verifiedDraft
+        if(!ready(audit) || draft!=copy || audit.weeks!=sourceAudit.weeks)
+            return refused(PlanReviewStatus.AUDIT_UNRESOLVED,
+                "The new draft did not preserve the complete audited prescription.",source.revision,audit)
+        val intent=when(command.intent){
+            PlanCopyIntent.RESTART_FROM_WEEK_ONE -> "Restart from week one"
+            PlanCopyIntent.DUPLICATE -> "Duplicate"
+        }
+        return PlanReview(PlanReviewStatus.REVIEWABLE,source.revision,draft,audit,
+            "$intent: exact independent draft; persistence and issuance require separate approval.")
     }
 
     private fun refresh(command:PlanCommand.Refresh):PlanReview {

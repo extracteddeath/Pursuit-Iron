@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {measureProgramming} from './programming-quality.mjs';
+import {measureProgramming,measureReferenceDose} from './programming-quality.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
-import {planAutomaticCycle} from './automatic-intent.mjs';
+import {planAutomaticCycle,compileAutomaticIntent} from './automatic-intent.mjs';
+import {compileCyclePolicy} from './phase-policy.mjs';
 import {commonIntentFixture} from './benchmark-fixture.mjs';
 import {generateNextProgramForShell,generateNextCycleForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
 import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
@@ -73,6 +74,11 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
         }));
         incumbent={status:'generated',...measureProgramming(weeks,f.options)};
     }catch(error){incumbent={status:'unresolved',reason:String(error?.message??error)};}
+    const compiled=compileAutomaticIntent(f.input);
+    assert.equal(compiled.status,'automatic_intent_compiled');
+    const policy=compileCyclePolicy(compiled.contract);
+    assert.equal(policy.status,'policy_compiled');
+    const referenceWeeks=policy.contract.blocks.flatMap(b=>b.weeks.map(w=>({phase:b.phase,targets:w.targets})));
     const rewrite=rewriteWeeks?{status:'generated',...measureProgramming(rewriteWeeks,f.options)}:{status:r.status,reason:r.reason,detail:r.detail};
     console.log('COMPARATIVE_PROGRAMMING_QUALITY',JSON.stringify({id:p.id,volume:{rewrite:p.volume,incumbent:f.config.volumeApproach},
         comparableVolumeIntent:p.volume!=='high_volume',rewriteMs,incumbentMs,
@@ -81,7 +87,14 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
         incumbent:{status:incumbent.status,reason:incumbent.reason,summary:incumbent.summary,
             transitions:incumbent.transitions,weeklySets:incumbent.weeks?.map(w=>w.workingSets)},limitations:['engine-specific time estimates','anchor claims are rewrite policy targets',
             'distinct volume bands and prescription policies','no clinical or longitudinal outcome inference']}));
+    const rewriteDose=measureReferenceDose(rewrite,referenceWeeks),incumbentDose=measureReferenceDose(incumbent,referenceWeeks);
+    console.log('COMPARATIVE_REFERENCE_DOSE',JSON.stringify({id:p.id,
+        reference:'rewrite phase bands, fixed before generation; not physiological outcome evidence',
+        rewrite:rewriteDose,incumbent:incumbentDose}));
     assert.equal(rewrite.status,'generated',JSON.stringify(rewrite));
+    assert.equal(rewriteDose.status,'measured');
+    assert.equal(rewriteDose.summary.belowMinimum,0,JSON.stringify(rewriteDose.violations));
+    assert.equal(rewriteDose.summary.aboveMaximum,0,JSON.stringify(rewriteDose.violations));
     assert.equal(rewrite.summary.weekCount,f.input.phases.reduce((n,p)=>n+p.weeks,0));
     for(const k of ['singleSetAccessoryVisits','invalidSetRows','unknownVisits','duplicateVisits','excludedVisits',
         'unavailableVisits','barbellCapViolations','timeCapViolations','emptySessions','scheduleMismatchWeeks','missingAnchorClaims'])

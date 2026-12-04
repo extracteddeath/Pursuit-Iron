@@ -18,7 +18,7 @@ import {reviewTopBackoff} from './strength-scheme.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
-import {validatePlanHistory} from './continuous-history.mjs';
+import {validatePlanHistory,planWeekHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
 import {constrainAmplifierProgression,reviewAutomaticAmplifierHold} from './amplifier-progression.mjs';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
@@ -572,6 +572,15 @@ function correctFinishedWorkout(workspace,request,snapshot){
     // depend on this movement's earlier history. Do not silently change
     // the evidence behind an approved basis; specialized review follows.
     const edited=replay.state.rows.find(r=>r.id===request.event.rowId);
+    const correctedReceiptId=JSON.stringify([snapshot.workoutId,edited.identity.slotId]);
+    if(workspace.plans.some(p=>planWeekHistory(p).some(w=>
+        [w.amplifierSuspension,w.amplifierRestoration,...(w.recoveryAmplifierSuspensions??[])]
+            .some(a=>a?.receiptIds?.includes(correctedReceiptId))))||
+        workspace.finishedWorkouts.some(w=>w.issuance?.exercises?.some(e=>
+            e.amplifierHold?.receiptId===correctedReceiptId||
+            e.amplifierReentry?.adverseReceiptId===correctedReceiptId||
+            e.amplifierReentry?.heldReceiptIds?.includes(correctedReceiptId))))
+        return fail('HISTORY_AMPLIFIER_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
     if(workspace.plans.some(p=>(p.trainingMaxBases??[]).some(b=>
         b.identity?.exerciseId===edited.identity.exerciseId&&b.identity?.gymId===edited.identity.gymId&&
         b.identity?.equipmentInstanceId===edited.identity.equipmentInstanceId&&

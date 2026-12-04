@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {issueWorkout,reduceWorkout} from './session-runtime.mjs';
-import {applyInjuryEvent,commitInjuryEvent,readInjuryJournal,reviewInjuryRestrictions} from './injury-journal.mjs';
+import {applyInjuryEvent,commitInjuryEvent,readInjuryJournal,reviewInjuryRestrictions,defaultInjuryImpact} from './injury-journal.mjs';
 import {fingerprint} from './plan-operations.mjs';
 const report=(region='elbow',level='sore',impact='reduce')=>({region,side:'left',level,impact,note:'Athlete report'});
 const event=(id,injuryId,previousEventId,at,r=report(),action='report')=>({id,injuryId,previousEventId,at,report:r,action});
@@ -17,7 +17,7 @@ test('injury journal: persistent report, edit, resolve, reopen, remove, duplicat
     assert.equal((await commitInjuryEvent(store,first)).status,'injury_already_applied');
     assert.equal((await commitInjuryEvent(store,{...first,event:{...first.event,at:200}})).reason,'INJURY_EVENT_ID_CONFLICT');
     assert.equal((await commitInjuryEvent(store,req(event('e2','injury','e1',200),0))).reason,'STALE_WORKSPACE');
-    assert.equal((await commitInjuryEvent(store,req(event('e2','injury','e1',200,report('elbow','sharp','monitor')),1))).reason,'INVALID_INJURY_EVENT');
+    assert.equal((await commitInjuryEvent(store,req(event('e2','injury','e1',200,report('elbow','invalid','monitor')),1))).reason,'INVALID_INJURY_EVENT');
     assert.equal((await commitInjuryEvent(store,req(event('e2','injury','e1',200,report('elbow','sharp','skip')),1))).status,'injury_event_ready');
     assert.equal((await commitInjuryEvent(store,req(event('e3','injury','e2',300,null,'resolve'),2))).status,'injury_event_ready');
     assert.equal(readInjuryJournal(saved).active.length,0);
@@ -56,4 +56,17 @@ test('injury review preserves actuals and unrelated slots, reduces remaining wor
     assert.equal(stronger.slots[0].impact,'skip');assert.equal(stronger.slots[0].proposedSkipRowIds.length,3);
     assert.equal(stronger.slots[0].injuryEventIds.length,2);
     assert.deepEqual(w.activeWorkout,activeWorkout);
+});
+
+
+test('reported severity remains independent from athlete restriction and exact legacy part does not broaden region',async()=>{
+    const w={revision:0,plans:[],activeWorkout:session()};
+    const r={region:null,part:'biceps',side:'right',level:'sharp',impact:'reduce',note:'Original choice',onset:'2026-12-01'};
+    assert.equal(defaultInjuryImpact('sharp'),'skip');
+    const applied=await applyInjuryEvent(w,req(event('legacy','old',null,3000,r),0));
+    assert.equal(applied.status,'injury_event_ready');
+    assert.deepEqual(readInjuryJournal(applied.workspace).active[0].report,r);
+    const onlyBiceps=reviewInjuryRestrictions(applied.workspace,{curl:['biceps'],squat:['triceps'],unknown:['forearms']});
+    assert.deepEqual(onlyBiceps.slots.map(s=>s.slotId),['curl']);assert.equal(onlyBiceps.slots[0].impact,'reduce');
+    assert.equal((await applyInjuryEvent(w,req(event('bad','old',null,3000,{...r,onset:'2026-02-30'}),0))).reason,'INVALID_INJURY_EVENT');
 });

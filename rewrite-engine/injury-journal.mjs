@@ -10,16 +10,23 @@ export const INJURY_REGIONS=Object.freeze({
     chest:['chest'],core:['abs']
 });
 const impactOf={twinge:'monitor',sore:'reduce',sharp:'skip'};
+export const defaultInjuryImpact=level=>Object.hasOwn(impactOf,level)?impactOf[level]:null;
+const parts=new Set(Object.values(INJURY_REGIONS).flat());
+function validOnset(s){
+    if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;
+    const date=new Date(s+'T00:00:00Z');return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===s;
+}
 const sides=['left','right','both','unspecified'];
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const fail=reason=>({status:'injury_unresolved',reason});
 function validReport(r){
-    return r&&Object.keys(r).every(k=>['region','side','level','impact','note'].includes(k))&&
-        Object.hasOwn(INJURY_REGIONS,r.region)&&sides.includes(r.side)&&
+    return r&&Object.keys(r).every(k=>['region','part','side','level','impact','note','onset'].includes(k))&&
+        (Object.hasOwn(INJURY_REGIONS,r.region)?(r.part===undefined||parts.has(r.part)):
+            r.region===null&&parts.has(r.part))&&sides.includes(r.side)&&
+        (r.onset===undefined||r.onset===null||validOnset(r.onset))&&
         (r.level===null||Object.hasOwn(impactOf,r.level))&&
         ['monitor','reduce','skip'].includes(r.impact)&&
-        (r.level===null||impactOf[r.level]===r.impact)&&
         typeof r.note==='string'&&r.note.length<=4000;
 }
 export function injuryJournalIndex(events=[]){
@@ -93,7 +100,7 @@ export function reviewInjuryRestrictions(workspace,exerciseParts){
     for(const e of state.issuance.exercises){
         const {slotId,exerciseId}=e.identity,parts=Object.hasOwn(exerciseParts,exerciseId)?exerciseParts[exerciseId]:null;
         if(!parts){unknownExerciseIds.push(exerciseId);continue;}
-        const matches=journal.active.filter(x=>INJURY_REGIONS[x.report.region].some(p=>parts.includes(p)));
+        const matches=journal.active.filter(x=>(INJURY_REGIONS[x.report.region]??[x.report.part]).some(p=>parts.includes(p)));
         if(!matches.length)continue;
         const rank={monitor:0,reduce:1,skip:2};
         const impact=matches.reduce((a,b)=>rank[b.report.impact]>rank[a]?b.report.impact:a,'monitor');

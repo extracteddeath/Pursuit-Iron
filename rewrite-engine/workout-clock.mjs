@@ -57,6 +57,8 @@ export function reviewWorkoutClockRecovery(state,anchor,sample,choice){
     }
     if(choice==='dismiss_countdown'&&state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
         return fail('PENDING_EXTENSION_REST_REQUIRES_RESTART');
+    if(choice==='dismiss_countdown'&&state.timer?.executionGroupId&&state.timer.nextRowId)
+        return fail('PENDING_GROUP_REST_REQUIRES_RESTART');
     const at=Math.max(state.lastEventAt,sample.wallMs);
     const remainingMs=state.timer?Math.max(0,state.timer.deadline-state.lastEventAt):0;
     if(!int(remainingMs,0,900000)||!int(at,1,Number.MAX_SAFE_INTEGER-900000))

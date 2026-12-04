@@ -160,9 +160,15 @@ export function reviewPostPeakStrengthBoundary({workspace,plan,week,session,exer
     const taperSession=find(prior),taperRow=taperSession?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
     const curve=e=>e?.prescription.strengthScheme?.curve??e?.prescription.straightCurve;
     const taperCurve=curve(taperRow);
-    if(taperCurve?.stage!=='taper')return null;
     const sourceSession=find(productive),sourceRow=sourceSession?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
     const sourceCurve=curve(sourceRow),nextCurve=curve(exercise);
+    // Ordinary automatic strength prescriptions also taper effort in the
+    // terminal peak week. They have no explicit intensity curve, but the
+    // actual adjacent authored prescriptions are still authoritative.
+    const genericTaper=!taperCurve&&taperRow?.prescription.role?.endsWith('_strength')&&
+        taperRow.prescription.policyVersion==='reference-prescription-v1'&&
+        taperRow.prescription.rir>=4;
+    if(taperCurve?.stage!=='taper'&&!genericTaper)return null;
     const exposure=c=>c?.exposure??'heavy';
     const ordinary=e=>e&&e.prescription.role?.endsWith('_strength')&&!e.prescription.percentageProtocol&&
         !e.prescription.legacyPercentageReference&&!e.prescription.advancedTechnique&&
@@ -173,10 +179,13 @@ export function reviewPostPeakStrengthBoundary({workspace,plan,week,session,exer
         !['double','linear','dynamic','e1rm'].includes(p.progressionMethod)||
         prior.protectedSlotIds.includes(slot)||productive?.protectedSlotIds.includes(slot)||week.protectedSlotIds.includes(slot)||
         productive?.phase!=='peak'||productive.blockId!==prior.blockId||productive.weekInBlock!==prior.weekInBlock-1||
-        !sourceCurve||sourceCurve.stage==='taper'||sourceCurve.blockId!==prior.blockId||
-        sourceCurve.week!==productive.weekInBlock||sourceCurve.weeks!==taperCurve.weeks||
-        taperCurve.blockId!==prior.blockId||taperCurve.week!==prior.weekInBlock||
-        exposure(sourceCurve)!==exposure(taperCurve)||(nextCurve&&exposure(nextCurve)!==exposure(sourceCurve))||
+        (genericTaper?(!!sourceCurve||sourceRow.prescription.policyVersion!=='reference-prescription-v1'||
+            sourceRow.prescription.rir>=taperRow.prescription.rir||
+            (nextCurve&&exposure(nextCurve)!=='heavy')):
+            (!sourceCurve||sourceCurve.stage==='taper'||sourceCurve.blockId!==prior.blockId||
+            sourceCurve.week!==productive.weekInBlock||sourceCurve.weeks!==taperCurve.weeks||
+            taperCurve.blockId!==prior.blockId||taperCurve.week!==prior.weekInBlock||
+            exposure(sourceCurve)!==exposure(taperCurve)||(nextCurve&&exposure(nextCurve)!==exposure(sourceCurve))))||
         taperRow.prescription.role!==sourceRow.prescription.role)
         return fail('POST_PEAK_STRENGTH_REASSESSMENT_REQUIRED',slot);
     const matching=(workspace.coachingReceipts??[]).filter(r=>same(r.identity,identity)&&r.unit===inventory.unit)
@@ -208,9 +217,12 @@ export function reviewCrossPlanPeakBoundary(args){
     const latest=matching[0];
     if(!latest||latest.planId===plan.id)return null;
     const isCurveTaper=(latest.strengthScheme?.curve??latest.progressionContext?.straightCurve)?.stage==='taper';
+    const isGenericStrengthTaper=!latest.strengthScheme&&!latest.progressionContext?.straightCurve&&
+        exercise.prescription.role?.endsWith('_strength')&&latest.progressionContext?.phase==='peak'&&
+        latest.progressionContext.rir>=4;
     const isAccessoryTaper=['hypertrophy_compound','hypertrophy_isolation'].includes(exercise.prescription.role)&&
         latest.progressionContext?.phase==='peak'&&latest.progressionContext.rir>=4;
-    if(!isCurveTaper&&!isAccessoryTaper)return null;
+    if(!isCurveTaper&&!isGenericStrengthTaper&&!isAccessoryTaper)return null;
     const source=workspace.plans.find(p=>p.id===latest.planId);
     if(!source||!validatePlanHistory(source)||!source.calendar||!validateCalendar(source)||
         source.weeks.some(w=>w.status!=='completed')||week.absoluteWeek!==1||week.weekInBlock!==1||
@@ -233,7 +245,7 @@ export function reviewCrossPlanPeakBoundary(args){
         inventory:structuredClone(inventory)};
     const scoped={...args,evidencePlan:source,
         restoration:Object.entries(binding).every(([k,v])=>eq(restoration?.[k],v))?restoration:undefined};
-    const reviewed=isCurveTaper?
+    const reviewed=isCurveTaper||isGenericStrengthTaper?
         reviewPostPeakStrengthBoundary({...scoped,priorOverride:prior,productiveOverride:productive}):
         reviewPostPeakAccessoryBoundary({...scoped,prior,productive});
     if(!reviewed)return fail('CROSS_PLAN_PEAK_HISTORY_REVIEW_REQUIRED',exercise.slotId);

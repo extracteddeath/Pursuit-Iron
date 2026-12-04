@@ -422,9 +422,14 @@ function startWorkout(workspace,request,shadow){
             }
             reviewed={...reviewed,evidence:{...reviewed.evidence,sharedStrength:reviewed.evidence?.sharedStrength??{...shared,limited:false}}};
         }
+        // Shared snapshots protect authored set/rep prescriptions, not an
+        // unsafe progression after a local adverse extension. Preserve the
+        // same replay-based guard on portable ordinary accessory exposures.
+        const portableAccessory=plan.sharedImport?.policyVersion==='pursuit-shared-cycle-v2'&&
+            p.policyVersion==='shared-prescription-v1'&&['hypertrophy_compound','hypertrophy_isolation'].includes(p.role);
         if(!accessoryBoundary&&!p.strengthScheme&&!curve&&!owned(p)&&
-            p.progressionSelection?.source!=='manual'&&!e.userOwned&&!e.protected&&
-            !week.protectedSlotIds?.includes(e.slotId)&&
+            p.progressionSelection?.source!=='manual'&&!e.userOwned&&
+            (portableAccessory||!e.protected&&!week.protectedSlotIds?.includes(e.slotId))&&
             returnHistory.status==='ordinary_history'){
             reviewed=constrainAmplifierProgression({workspace,reviewed,identity,unit:inventory.unit,
                 context:progressionContext,inventory});

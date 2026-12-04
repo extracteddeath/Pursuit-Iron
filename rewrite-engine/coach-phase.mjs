@@ -1,5 +1,6 @@
 import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching} from './coach-assessment.mjs';
+import {validReviewedRest} from './prescription-policy.mjs';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const refuse=(reason,detail=null)=>({status:'phase_selection_unresolved',reason,detail});
@@ -131,11 +132,25 @@ export function compileCoachPhase({plan,receipts,asOf,template}={}){
     // by the common phase/athlete policy.
     const nextAnchors=selection.requiredAnchors.map(({dayId,exerciseId,role,sets})=>({
         dayId,exerciseId,role,sets:selection.nextPhase==='peak'?Math.max(1,Math.ceil(sets*.67)):sets}));
-    const next={...structuredClone(phase),phase:selection.nextPhase,weeks:selection.weeks,
+    // The productive baseline owns reviewed rest. A temporary peak
+    // omission must not erase it when the movement returns next cycle.
+    const history=planWeekHistory(plan),baseline=history.find(w=>w.id===selection.productiveAnchorWeekId);
+    const restChoices=new Map();
+    for(const week of new Set([baseline,exit]))for(const day of week.sessions)for(const e of day.exercises){
+        const p=e.prescription;
+        if(!p.restAdjustment)continue;
+        if(!validReviewedRest(p)||!int(e.activeSeconds,1,600)||!int(e.setupSeconds,0,7200))
+            return refuse('PHASE_REVIEWED_REST_PROVENANCE_REQUIRED',e.slotId);
+        restChoices.set(JSON.stringify([day.dayId,e.exerciseId]),{dayId:day.dayId,exerciseId:e.exerciseId,
+            role:p.role,restSeconds:p.restSeconds,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
+            repUpper:p.reps[1],sourceWeekId:week.id});
+    }
+    const reviewedRestChoices=[...restChoices.values()];
+    const next={...structuredClone(phase),phase:selection.nextPhase,weeks:selection.weeks,reviewedRestChoices,
         anchors:nextAnchors,allowSplitChangeFromPrevious:false};
     delete next.progressionContexts; // future phase does not own verified load/effort evidence
     return {status:'phase_compiled',input:{...structuredClone(template),phases:[next]},
-        evidence:{...selection,action:'review_next_phase'}};
+        evidence:{...selection,reviewedRestChoices,action:'review_next_phase'}};
 }
 export function auditCoachPhase(weeks,selection,previous){
     if(!Array.isArray(weeks)||weeks.length!==selection.weeks||
@@ -144,6 +159,14 @@ export function auditCoachPhase(weeks,selection,previous){
     const peak=selection.nextPhase==='peak';
     let last=null;
     for(const w of weeks){
+        for(const choice of selection.reviewedRestChoices??[]){
+            const matching=w.sessions.find(s=>s.dayId===choice.dayId)?.exercises.filter(e=>e.exerciseId===choice.exerciseId)??[];
+            if(matching.some(e=>e.prescription.role!==choice.role||!validReviewedRest(e.prescription)||
+                e.prescription.restSeconds!==choice.restSeconds||
+                e.activeSeconds<Math.ceil(choice.activeSeconds*Math.max(1,e.prescription.reps[1]/choice.repUpper))||
+                e.setupSeconds<choice.setupSeconds))
+                return refuse('PHASE_REVIEWED_REST_CHANGED',{week:w.absoluteWeek,exerciseId:choice.exerciseId});
+        }
         const rows=anchors(w),sets=w.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0);
         if(rows.length!==selection.requiredAnchors.length||selection.requiredAnchors.some(a=>
             !rows.some(r=>r.dayId===a.dayId&&r.exerciseId===a.exerciseId&&r.role===a.role&&

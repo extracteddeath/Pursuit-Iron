@@ -663,6 +663,17 @@ async function reviewPlanOperationOnce(workspace,request){
                 }
                 transition.adaptation=adaptation;
                 transition.observedAdaptationCertified=true;
+                // Maintenance has independent experiment and amplifier
+                // provenance. Recovery/reduction/return decisions depend
+                // on the entire immediate two-week training window.
+                if(adaptation.action!=='review_maintain_structure'){
+                    appended[0].coachRecoveryDecision={policyVersion:'coach-recovery-decision-v1',
+                        action:adaptation.action,sourceWeekId:source.weeks.at(-1).id,
+                        evidenceWeekIds:priorWeeks.slice(-2).map(w=>w.id),
+                        fromPhase:source.weeks.at(-1).phase,nextPhase:appended[0].phase,
+                        asOf:request.asOf};
+                    if(!derivedRecovery)transition.coachRecoveryRequest=structuredClone(request);
+                }
             }
             if(phaseSelection){
                 const checked=auditCoachPhase(appended,phaseSelection,constructionInput.predecessorWeek);
@@ -921,6 +932,12 @@ export async function applyPlanOperation(workspace,review,approval){
                             return fail('AUTOMATIC_RECOVERY_REVIEW_CHANGED');
                     }
                     const old=planWeekHistory(current),next=planWeekHistory(p.plan);
+                    if(p.transition?.coachRecoveryRequest||
+                        (next.slice(old.length).some(w=>w.coachRecoveryDecision)&&!p.transition?.automaticRecoveryRequest)){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition?.coachRecoveryRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('COACH_RECOVERY_REVIEW_CHANGED');
+                    }
                     if(p.transition?.phaseSelection||p.transition?.coachPhaseRequest||
                         next.slice(old.length).some(w=>w.coachPhaseDecision)){
                         const rebuilt=await reviewPlanOperation(workspace,p.transition?.coachPhaseRequest);

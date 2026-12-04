@@ -369,6 +369,9 @@ for(const reviewed of [false,true])test('five-day 120-set ULPPL recovery retains
     const d=await reviewContinuousRenewal(w,request);assert.equal(d.status,'renewal_review_ready',JSON.stringify(d.detail));
     const rec=d.review.proposal.plan.weeks.at(-1),prior=w.plans[0].weeks.at(-1);
     assert.equal(rec.audit.workingSets,60);assert.equal(rec.audit.status,'pass');
+    assert.deepEqual(rec.coachRecoveryDecision,{policyVersion:'coach-recovery-decision-v1',
+        action:'review_recovery_week',sourceWeekId:prior.id,evidenceWeekIds:w.plans[0].weeks.map(x=>x.id),
+        fromPhase:prior.phase,nextPhase:'recovery',asOf:request.asOf});
     assert.deepEqual(rec.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId])),
         prior.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId])));
     assert.ok(rec.sessions.every(s=>s.exercises.length===6&&s.exercises.every(e=>e.sets===2&&e.prescription.rir===5)));
@@ -385,6 +388,16 @@ for(const reviewed of [false,true])test('five-day 120-set ULPPL recovery retains
     const applied=await accept(w,d.review);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
     w=applied.workspace;assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
     assert.deepEqual(w.plans[0].weeks.slice(0,2),before.plans[0].weeks);
+    const correction=(workspace,snapshot)=>{
+        const row=snapshot.rows.find(r=>r.kind==='working'&&r.status==='performed');
+        return {expectedWorkspaceRevision:workspace.revision,event:{id:'recovery-evidence-correction',
+            workoutId:snapshot.workoutId,type:'correct_finished_actual',expectedRevision:snapshot.revision,
+            at:snapshot.lastEventAt+1000,rowId:row.id,before:structuredClone(row.actual),
+            actual:{...row.actual,reps:row.actual.reps+1}}};
+    };
+    const source=before.finishedWorkouts.at(-1);
+    assert.equal(applyScheduledWorkoutEvent(before,correction(before,source)).status,'training_ready');
+    assert.equal(applyScheduledWorkoutEvent(w,correction(w,source)).reason,'HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED');
     for(let i=10;i<15;i++)train(i,false);
     assert.equal(w.plans[0].weeks.at(-1).status,'completed');assert.equal(w.finishedWorkouts.length,15);
     const recoveryDone=structuredClone(w);
@@ -404,6 +417,11 @@ for(const reviewed of [false,true])test('five-day 120-set ULPPL recovery retains
     assert.equal(restored.action,'review_productive_restoration');
     const preview=restored.review.proposal.plan;
     assert.deepEqual(preview.weeks.map(x=>x.audit.workingSets),[120,120,60,120,120]);
+    assert.deepEqual(preview.weeks[3].coachRecoveryDecision,{policyVersion:'coach-recovery-decision-v1',
+        action:'review_productive_restoration',sourceWeekId:w.plans[0].weeks[2].id,
+        evidenceWeekIds:w.plans[0].weeks.slice(-2).map(x=>x.id),
+        fromPhase:'recovery',nextPhase:prior.phase,asOf:restoreRequest.asOf});
+    assert.equal(preview.weeks[4].coachRecoveryDecision,undefined);
     assert.deepEqual(preview.weeks.slice(0,3),w.plans[0].weeks);
     for(const week of preview.weeks.slice(3)){
         assert.equal(week.audit.status,'pass');assert.equal(week.phase,prior.phase);
@@ -436,6 +454,9 @@ for(const reviewed of [false,true])test('five-day 120-set ULPPL recovery retains
     assert.equal(acceptRestore.status,'operation_applied_for_persistence',JSON.stringify(acceptRestore));
     w=acceptRestore.workspace;
     assert.deepEqual(w.coachingReceipts,recoveryDone.coachingReceipts);
+    const recoverySource=recoveryDone.finishedWorkouts.at(-1);
+    assert.equal(applyScheduledWorkoutEvent(recoveryDone,correction(recoveryDone,recoverySource)).status,'training_ready');
+    assert.equal(applyScheduledWorkoutEvent(w,correction(w,recoverySource)).reason,'HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED');
     const returnLoads=[];
     for(let i=15;i<20;i++)returnLoads.push(train(i,false));
     assert.equal(w.plans[0].weeks[3].status,'completed');

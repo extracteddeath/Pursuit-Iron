@@ -45,28 +45,32 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
         used++;dailyCounts.set(visit.dayId,(dailyCounts.get(visit.dayId)??0)+1);
         for(const m of muscles(defs.get(visit.exerciseId)))affected.add(visit.dayId+':'+m);
     }
-    const candidates=[];
+    const candidates=[],ineligible=[];
     for(const {row,visit} of selected){
         const ex=defs.get(visit.exerciseId);
-        if(visit.techniqueType!==undefined||paired.has(visit.id)||
-            visit.userOwned===true||visit.protected===true||
-            visit.role!=='hypertrophy_isolation'||row.sets<2||row.sets>3||
-            !Object.entries(ex.muscles).some(([m,v])=>v.credit===1&&focus.has(settings.musclePriorities[m])))
-            continue;
+        const reject=reason=>ineligible.push({slotId:visit.id,reason});
+        if(visit.techniqueType!==undefined){reject('ALREADY_ASSIGNED');continue;}
+        if(paired.has(visit.id)||visit.userOwned===true||visit.protected===true){reject('PROTECTED_OR_PAIRED');continue;}
+        if(visit.role!=='hypertrophy_isolation'||row.sets<2){reject('ROLE_OR_SET_COUNT');continue;}
+        // No arbitrary three-set ceiling: the reviewed affected-muscle
+        // daily dose and fatigue/time budgets already limit extension use.
+        if(!Object.entries(ex.muscles).some(([m,v])=>v.credit===1&&focus.has(settings.musclePriorities[m]))){reject('MUSCLE_PRIORITY');continue;}
         const prescription=visitPrescription(ex,visit.role,phase,week,weeks,visit.effortContext);
-        if(!prescription||prescription.rir>2)continue;
+        if(!prescription||prescription.rir>2){reject('EFFORT_NOT_ELIGIBLE');continue;}
         // Require a reviewed systemic budget covering this day. Other
         // declared dimensions also remain hard constraints.
-        if(!recovery.budgets.some(b=>b.dimension==='systemic'&&b.dayIds.has(visit.dayId)))continue;
+        if(!recovery.budgets.some(b=>b.dimension==='systemic'&&b.dayIds.has(visit.dayId))){reject('NO_DAY_RECOVERY_BUDGET');continue;}
         const ms=muscles(ex);
         const dose=ms.map(m=>selected.filter(x=>x.visit.dayId===visit.dayId)
             .reduce((n,x)=>n+x.row.sets*Math.round((defs.get(x.visit.exerciseId).muscles[m]?.credit??0)*1000),0));
-        if(dose.some(d=>d>settings.maximumAffectedDailyMilliSets))continue;
+        if(dose.some(d=>d>settings.maximumAffectedDailyMilliSets)){reject('DAILY_MUSCLE_DOSE_LIMIT');continue;}
+        const before=candidates.length;
         for(const type of types.filter(t=>settings.allowedTypes.includes(t))){
             const compiled=compileTechnique(ex,visit.role,phase,settings.experience,type);
             if(compiled.status==='technique_compiled')
                 candidates.push({visit,ex,ms,technique:compiled.proposal});
         }
+        if(candidates.length===before)reject('NO_ELIGIBLE_TECHNIQUE');
     }
     candidates.sort((a,b)=>a.technique.extraFatigueSetUnits-b.technique.extraFatigueSetUnits||
         a.technique.extraSeconds-b.technique.extraSeconds||order(a.visit.id,b.visit.id)||order(a.technique.type,b.technique.type));
@@ -97,5 +101,5 @@ export function selectWeekTechniques({policy,contract,rows,catalog,phase,week,we
         added.push({slotId:visit.id,type:technique.type,extraSeconds:technique.extraSeconds});
     }
     return {status:'ready',policy:currentPolicy,contract:current,audit,
-        evidence:{reason:'REVIEWED_OPTIONAL_EXTENSIONS',added,rejected}};
+        evidence:{reason:'REVIEWED_OPTIONAL_EXTENSIONS',added,rejected,ineligible,candidateCount:candidates.length}};
 }

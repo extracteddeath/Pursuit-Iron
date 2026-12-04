@@ -87,7 +87,8 @@ try{
             const rows=[...pane.querySelectorAll('.wpb-settings-row')];
             const paint=e=>getComputedStyle(e).backgroundColor;
             return {count:cards.length,shared:cards.every(c=>c.classList.contains('wpb-ui-card')),
-              opaque:cards.every(c=>paint(c)===paint(cards[0])&&paint(c)!=='rgba(0, 0, 0, 0)'),
+              // B1097: segmented groups — every segment paints the same opaque card surface.
+              opaque:cards.every(c=>[...c.children].every(s=>paint(s)===paint(cards[0].firstElementChild)&&paint(s)!=='rgba(0, 0, 0, 0)')),
               owned:rows.every(r=>r.parentElement.classList.contains('wpb-settings-card')),
               min:Math.min(...rows.map(r=>r.getBoundingClientRect().height))};
           });

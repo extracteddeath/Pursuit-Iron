@@ -5,7 +5,7 @@
 // tab bar above it. Focus trap, Escape and restore come from the shared sheet-focus owner.
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { createPortal } from '../vendor/react-dom.js';
-import { UiSheetClose, UiSheetHeading } from './ui-primitives.js';
+import { UiSheetClose, UiSheetHeading, UiOverline } from './ui-primitives.js';
 import { useProgramSheetFocus } from './program-sheet-focus.js';
 
 const appRoot = () => (typeof document !== 'undefined' && (document.querySelector('#root .wpb') || document.body)) || null;
@@ -22,7 +22,7 @@ export function UiSheet({ id, title, kicker, onClose, footer, toolbar, children,
                 _jsx('div', { className: 'wpb-ui-sheet-handle', 'aria-hidden': true }),
                 _jsxs(UiSheetHeading, { as: 'header', className: `wpb-ui-modal-sheet-heading ${headingClassName}`.trim(), children: [
                     _jsxs('div', { className: 'wpb-ui-modal-sheet-copy', children: [
-                        kicker && _jsx('p', { className: 'wpb-ui-modal-sheet-kicker', children: kicker }),
+                        kicker && _jsx(UiOverline, { as: 'p', className: 'wpb-ui-modal-sheet-kicker', children: kicker }),
                         _jsx('h2', { id: titleId, className: 'wpb-ui-sheet-title', children: title })
                     ] }),
                     _jsx(UiSheetClose, { onClick: onClose, 'aria-label': closeLabel, className: closeClassName })

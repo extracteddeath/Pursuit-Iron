@@ -69,8 +69,9 @@ try{
         assert.equal(nav.length,3,'All three Settings destinations use the same shared action');
         assert.ok(nav.some(row=>row.text.includes('Your gyms')),'Gym navigation keeps its reachable entry point');
         assert.ok(nav.every(row=>row.height>=48) && nav.filter(row=>row.selected==='tonal').length===2 &&
-          nav.some(row=>row.text.includes('Your gyms')&&row.selected==='text'),
-          'Two standalone tonal actions and a contained text action retain 48px hit targets: '+JSON.stringify(nav));
+          nav.some(row=>row.text.includes('Your gyms')&&row.selected===null),
+          // B1097: Your gyms is a segmented settings list row (UiClickable), not a text action.
+          'Two standalone tonal actions and a gyms list row retain 48px hit targets: '+JSON.stringify(nav));
         if(width===320||width===834||width===900){
           await page.screenshot({path:path.join(root,`verification/shared-pilot-settings-top-${theme}-${width}.png`)});
         }

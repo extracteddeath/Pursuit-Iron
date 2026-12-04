@@ -157,6 +157,32 @@ export function UiStatTile({ value, label, delta, deltaLabel, className = "", ..
             children: [delta > 0 ? "\u25B2" : "\u25BC", Math.abs(delta), "%"] })] })
     ] });
 }
+// M3 search bar: one pill container (role=search) with a leading search icon and a bare field. The
+// field ref and every input prop (value, onChange, autoFocus, aria-label) pass straight to the input.
+export const UiSearchField = forwardRef(function UiSearchField({ className = "", onClear = null, clearLabel = "Clear search", ...props }, ref) {
+    // Trailing clear action (M3 search bar trailing icon) appears only while there is a query.
+    const hasQuery = props.value != null && String(props.value) !== "";
+    return _jsxs("div", { role: "search", className: `wpb-ui-search ${className}`.trim(), children: [
+        _jsx(Search, { size: 18, "aria-hidden": true, className: "wpb-ui-search-icon" }),
+        _jsx("input", { type: "search", enterKeyHint: "search", autoComplete: "off", ...props, ref, className: "wpb-ui-basic-field wpb-ui-search-input" }),
+        onClear && hasQuery && _jsx(UiIconAction, { "aria-label": clearLabel, className: "wpb-ui-search-clear", onClick: onClear, children: _jsx(X, { size: 18, "aria-hidden": true }) })
+    ] });
+});
+// Page section title (M3 title-large role inside a screen): "Schedule overview", "Training roadmap",
+// "Recent records", "Tools", "All programs". Screens keep spacing on their own class only.
+export const UiSectionTitle = forwardRef(function UiSectionTitle({ as: Element = "h2", className = "", ...props }, ref) {
+    return _jsx(Element, { ...props, ref, className: `wpb-ui-section-title ${className}`.trim() });
+});
+// M3 overline: the one kicker above a title ("Up next · Today", "Strength score"). Accent tone marks
+// the screen's subject; neutral labels a value or group. Screens keep only layout on their own class.
+export const UiOverline = forwardRef(function UiOverline({ as: Element = "div", tone = "accent", className = "", ...props }, ref) {
+    return _jsx(Element, { ...props, ref, "data-tone": tone, className: `wpb-ui-overline ${className}`.trim() });
+});
+// Status tag: a short, non-interactive state label ("Now", "Next", "Current", "Key lift"). Accent for the
+// live/primary state, neutral for everything else. Identifiers (superset A1) and chips are not tags.
+export const UiTag = forwardRef(function UiTag({ as: Element = "span", tone = "neutral", className = "", ...props }, ref) {
+    return _jsx(Element, { ...props, ref, "data-tone": tone, className: `wpb-ui-tag ${className}`.trim() });
+});
 export const UiStatus = forwardRef(function UiStatus({ className = "", children, ...props }, ref) {
     // Static guidance is not a live announcement. Dynamic save/failure announcements keep their
     // existing status owner rather than repeating every time a view mounts.
@@ -201,4 +227,33 @@ export const UiSegmented = forwardRef(function UiSegmented({ label, options, val
             kind: "tab", selected: Object.is(value, key),
             onClick: () => onChange(key), children: text
         }, String(key))) });
+});
+/* Compose Material 3 1.5 WavyCircularProgressIndicator. The active arc is a sine-modulated
+   circle; the flat track resumes after a small gap, so the two never touch. The svg starts at
+   3 o'clock; owners rotate it -90deg to start at the top. Paths are memoised per geometry. */
+const wavyRingPaths = new Map();
+function wavyRingPath(radius, amplitude, waves) {
+    const key = `${radius}:${amplitude}:${waves}`;
+    let d = wavyRingPaths.get(key);
+    if (!d) {
+        const steps = 240, points = [];
+        for (let i = 0; i <= steps; i += 1) {
+            const angle = (i / steps) * Math.PI * 2;
+            const r = radius + amplitude * Math.sin(waves * angle);
+            points.push(`${(32 + r * Math.cos(angle)).toFixed(2)} ${(32 + r * Math.sin(angle)).toFixed(2)}`);
+        }
+        d = `M${points.join(" L")}`;
+        wavyRingPaths.set(key, d);
+    }
+    return d;
+}
+export const UiWavyRing = forwardRef(function UiWavyRing({ value = 0, className = "", ...props }, ref) {
+    const v = Math.max(0, Math.min(100, Number(value) || 0));
+    const gap = v > 0 && v < 100 ? 4 : 0;
+    return _jsxs("svg", { ...props, ref, viewBox: "0 0 64 64", className: `wpb-ui-wavy-ring ${className}`.trim(), children: [
+        v < 100 && _jsx("circle", { cx: 32, cy: 32, r: 27, pathLength: 100, className: "wpb-ui-wavy-ring-track",
+            strokeDasharray: `${Math.max(0, 100 - v - gap * 2)} 100`, strokeDashoffset: -(v + gap) }),
+        v > 0 && _jsx("path", { d: wavyRingPath(27, 1, 10), pathLength: 100, className: "wpb-ui-wavy-ring-fill",
+            strokeDasharray: `${v} 100` })
+    ] });
 });

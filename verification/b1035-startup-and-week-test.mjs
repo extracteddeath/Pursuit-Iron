@@ -34,6 +34,6 @@ assert.ok(!/" min", _jsx\("span", \{ className: "wpb-type-faint", children: "\\u
     'Hero meta does not repeat the outline exercise count');
 
 // 5. Plan's bleeding week rail keeps its first chip on the page gutter.
-assert.ok(css.includes('#root .wpb .wpb-plan-view>.wpb-plan-week-picker{top:calc(-1*var(--pi-space-3));margin-inline:calc(-1*var(--pi-page-inset));padding-inline:calc(var(--pi-page-inset) + 4px)'),
+assert.ok(css.includes('#root .wpb .wpb-plan-week-scope>.wpb-plan-week-picker{top:calc(-1*var(--pi-space-3));margin-inline:calc(-1*var(--pi-page-inset));padding-inline:calc(var(--pi-page-inset) + 4px)'),
     'Week rail padding outranks the shared choice-rail padding');
 console.log('PASS B1035: parallel module preload, lazy palettes, Monday-first weeks, focused Home hero, aligned week rail.');

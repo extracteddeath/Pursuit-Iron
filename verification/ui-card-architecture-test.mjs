@@ -40,8 +40,8 @@ assert.ok(extractedCoachCards.includes('export function SecondPressingChoice(') 
 assert.equal((extractedCoachCards.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,1,'One shared card in the extracted owner; coaching action and evidence are UiListItem rows inside the Auto Coach hero card');
 // B1080: You's two grouped settings lists are shared Card calls.
 // B1091: Today's "Quick workout / Switch program" group is one more shared Card.
-assert.equal(report.shared.Card.appCalls,66,'B1092: progress, cycle, gym, compare, recovery, state, finish and profile surfaces adopt the shared card');
-assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,68,'Previously audited card calls plus the new shared cycle explanation remain covered');
+assert.equal(report.shared.Card.appCalls,68,'B1092: progress, cycle, gym, compare, recovery, state, finish and profile surfaces adopt the shared card');
+assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,70,'Previously audited card calls plus the new shared cycle explanation remain covered');
 assert.equal(report.screens.Settings.sharedCardCalls,15,'Settings grouped cards, plates inventory and the gym card share UiCard');
 assert.ok(app.includes('_jsxs(UiCard, { as: "section", className: "wpb-profile-share-card"'),
  'Profile share card must remain a semantic section');

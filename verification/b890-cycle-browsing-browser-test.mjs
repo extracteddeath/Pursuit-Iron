@@ -546,9 +546,9 @@ try{
    });
    assert.ok(geometry.length>=2&&geometry.every(r=>Math.abs(r.width-r.expected)<=2&&Math.abs(r.offset)<=2&&r.height>=48),
      'Cycle option controls have consistent full-width alignment: '+JSON.stringify(geometry));
-   await page.$eval('.wpb-cycle-option-actions button',bs=>bs.find(b=>b.textContent.startsWith('Complete')).click());
+   await page.$$eval('.wpb-cycle-option-actions button',bs=>bs.find(b=>b.textContent.startsWith('Complete')).click());
    await page.waitForSelector('.wpb-advance-dialog');
-   await page.$eval('.wpb-advance-dialog button',(bs,final)=>bs.find(b=>b.textContent.trim()===(final?'Roll new cycle':'Complete block')).click(),final);
+   await page.$$eval('.wpb-advance-dialog button',(bs,final)=>bs.find(b=>b.textContent.trim()===(final?'Roll new cycle':'Complete block')).click(),final);
   };
   await complete();
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')).cycles[0].activeBlock===1,{timeout:60000});
@@ -557,9 +557,12 @@ try{
   assert.deepEqual(entered.saved.find(p=>p.id===live.blocks[0].id),live.blocks[0],'completed blocks stay intact');
   assert.equal(entered.program.nextEngine.request.goal.liftFrequency.bench_press,2);
   // Browse the completed predecessor without presenting it as the active training week.
+  // Completing a block leaves the app on the full-screen cycle view (no tab bar); return to the root first.
+  for(let i=0;i<4&&!(await page.$('.wpb-tabbar [data-tab="plan"]'));i++){await page.click('[aria-label="Back"]');await new Promise(r=>setTimeout(r,400));}
+  await page.waitForSelector('.wpb-tabbar [data-tab="plan"]');
   await page.click('[data-tab="plan"]');
   await page.waitForSelector('.wpb-plan-block-nav');
-  await page.$eval('.wpb-plan-block-choice',buttons=>buttons[0].click());
+  await page.$$eval('.wpb-plan-block-choice',buttons=>buttons[0].click());
   await page.waitForSelector('.wpb-plan-preview-notice');
   const historicalWeek=await page.$eval('.wpb-plan-week-card',card=>({
     status:card.dataset.weekStatus,current:card.dataset.currentWeek,

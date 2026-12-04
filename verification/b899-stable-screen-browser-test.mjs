@@ -267,20 +267,20 @@ try{
    await menu.evaluate(n=>n.scrollIntoView({block:'center'}));await menu.click();await click('Delete day');
    // Confirm inside the dialog: the day menu's own "Delete day" item can still be in the DOM
    // while its sheet closes, and a page-wide text match would press it instead of the confirm.
-   await page.waitForSelector('.wpb-dialog');
-   await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-dialog button')].some(b=>b.textContent.trim()==='Delete day'));
-   await page.evaluate(()=>[...document.querySelectorAll('.wpb-dialog button')].find(b=>b.textContent.trim()==='Delete day').click());
+   await page.waitForSelector('.wpb-confirm-dialog');
+   await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-confirm-dialog button')].some(b=>b.textContent.trim()==='Delete day'));
+   await page.evaluate(()=>[...document.querySelectorAll('.wpb-confirm-dialog button')].find(b=>b.textContent.trim()==='Delete day').click());
    await page.waitForFunction(id=>!document.getElementById('pv-day-'+id),{},expectedPreview.dayId);
-   await page.waitForSelector('.wpb-dialog',{hidden:true});
+   await page.waitForSelector('.wpb-confirm-dialog',{hidden:true});
    const deletedDayDraft=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
    await page.evaluate(()=>window.history.back());
-   await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-dialog')].some(n=>n.textContent.includes('Keep your changes?')));
+   await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-confirm-dialog')].some(n=>n.textContent.includes('Keep your changes?')));
    assert.equal(await page.$('.wpb-preview-unavailable'),null,'Native Back reviews the pending deletion before leaving Program');
-   await click('Keep editing');await page.waitForSelector('.wpb-dialog',{hidden:true});
+   await click('Keep editing');await page.waitForSelector('.wpb-confirm-dialog',{hidden:true});
    assert.equal(await page.$eval('#pv-day-'+expectedPreview.dayId,n=>!!n).catch(()=>false),false,'Keep editing retains the deleted-day draft');
    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).saved),deletedDayDraft.saved,'Native Back and Keep editing do not save the deletion');
    await page.evaluate(()=>window.history.back());
-   await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-dialog')].some(n=>n.textContent.includes('Keep your changes?')));
+   await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-confirm-dialog')].some(n=>n.textContent.includes('Keep your changes?')));
    await click('Keep draft & leave');
    await page.waitForSelector('.wpb-preview-unavailable');
    assert.equal(await page.$('.wpb-preview-start'),null,'A removed selected day cannot silently become Up Next');

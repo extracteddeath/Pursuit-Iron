@@ -746,8 +746,14 @@ async function verifyBrowseMemory(browser,theme,width){
     await page.evaluate(()=>history.back());await page.waitForSelector('[data-view-frame="home"]');
 
     await openHistory(page);await page.waitForSelector('#history-search');
-    await page.type('#history-search','Upper');await page.select('select[aria-label="Filter history by program"]',program.id);
-    await page.select('select[aria-label="Filter history by time"]','90');await clickText('By month');
+    // B1097: History filters are Compose filter chips that open a menu (no browser <select>).
+    const pickFilter=async(label,option)=>{
+      await page.click(`button[aria-label="${label}"]`);await page.waitForSelector('#history-filter-menu');
+      await page.evaluate(text=>[...document.querySelectorAll('#history-filter-menu [role="menuitem"]')].find(b=>b.textContent.trim()===text).click(),option);
+      await page.waitForSelector('#history-filter-menu',{hidden:true});
+    };
+    await page.type('#history-search','Upper');await pickFilter('Filter history by program',program.name);
+    await pickFilter('Filter history by time','Last 90 days');await clickText('By month');
     await clickText('Show 14 more workouts');
     await page.$eval('[data-history-id="r60-history-0"] button[aria-expanded]',button=>button.scrollIntoView({block:'center'}));
     await settle();
@@ -756,8 +762,8 @@ async function verifyBrowseMemory(browser,theme,width){
     const sessionsScroll=await setScroll(150);assert.ok(sessionsScroll>50);
     await page.click('[data-tab="profile"]');await openHistory(page);
     assert.equal(await page.$eval('#history-search',input=>input.value),'Upper','History search survives a destination change');
-    assert.equal(await page.$eval('select[aria-label="Filter history by program"]',input=>input.value),program.id);
-    assert.equal(await page.$eval('select[aria-label="Filter history by time"]',input=>input.value),'90');
+    assert.equal(await page.$eval('button[aria-label="Filter history by program"]',chip=>chip.dataset.value),program.id);
+    assert.equal(await page.$eval('button[aria-label="Filter history by time"]',chip=>chip.dataset.value),'90');
     assert.equal(await page.$$eval('.wpb-history-session',rows=>rows.length),64,'The expanded history page is retained');
     assert.equal(await page.$eval('[data-history-id="r60-history-0"]',row=>row.dataset.open),'1','The expanded session is retained');
     assert.equal(await page.$$eval('.wpb-progress button',buttons=>buttons.find(b=>b.textContent==='By month').getAttribute('aria-pressed')),'true');
@@ -804,8 +810,8 @@ async function verifyBrowseMemory(browser,theme,width){
     await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-tabbar');
     await openHistory(page);await page.waitForSelector('#history-search');
     assert.equal(await page.$eval('#history-search',input=>input.value),'','A new app visit starts with fresh browsing choices');
-    assert.equal(await page.$eval('select[aria-label="Filter history by program"]',input=>input.value),'all');
-    assert.equal(await page.$eval('select[aria-label="Filter history by time"]',input=>input.value),'all');
+    assert.equal(await page.$eval('button[aria-label="Filter history by program"]',chip=>chip.dataset.value),'all');
+    assert.equal(await page.$eval('button[aria-label="Filter history by time"]',chip=>chip.dataset.value),'all');
     assert.equal(await page.$$eval('.wpb-history-session',rows=>rows.length),50,'A new visit uses the standard first history page');
     // The existing startup normalizer refreshes history updatedAt through the stamped setter.
     // Every record identity and training field must still match; in-visit checks above include stamps.

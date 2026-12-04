@@ -11,6 +11,7 @@ import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
+import {authoredTechnique} from './constructive-retention.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
 // bytes reject unsupported values; Web Crypto works in modern browsers
@@ -86,6 +87,15 @@ function checkProtection(before,after){
     const ids=protectedSlots(before),a=bySlot(before),b=bySlot(after);
     if(!ids||!a||!b)return 'INVALID_PROTECTED_ROSTER';
     for(const id of ids)if(!b.has(id)||!same(a.get(id),b.get(id)))return 'PROTECTED_SLOT_CHANGED:'+id;
+    // Same-phase edits and copies preserve authored techniques. A phase
+    // transition may legitimately omit them; its review still shows changes.
+    if(before.phase===after.phase)for(const [id,row] of a)if(authoredTechnique(row.exercise)){
+        const proposed=b.get(id);
+        if(!proposed||proposed.dayId!==row.dayId||proposed.exercise.exerciseId!==row.exercise.exerciseId||
+            !same(row.exercise.prescription.advancedTechnique,proposed.exercise.prescription.advancedTechnique??null)||
+            !same(row.exercise.prescription.techniqueContext??null,proposed.exercise.prescription.techniqueContext??null))
+            return 'PROTECTED_AMPLIFIER_CHANGED:'+id;
+    }
     // Explicit authored order/paired groups are protected as a whole.
     for(const session of before.sessions)if(session.executionGroups?.length){
         const next=after.sessions.find(s=>s.dayId===session.dayId);
@@ -120,7 +130,21 @@ function contraction(before,after,catalog){
 function summarize(before,after){
     const a=before?bySlot(before):new Map(),b=bySlot(after);
     const sets=m=>[...m.values()].reduce((n,r)=>n+r.exercise.sets,0);
+    const technique=r=>r?.exercise.prescription.advancedTechnique;
+    const describe=(id,row)=>({slotId:id,type:technique(row).type,
+        source:row.exercise.prescription.techniqueContext?.source??'unclassified'});
+    const removedTechniques=[...a].filter(([id,r])=>technique(r)&&
+        (!technique(b.get(id))||!same(technique(r),technique(b.get(id)))||
+            r.exercise.exerciseId!==b.get(id).exercise.exerciseId))
+        .map(([id,r])=>({...describe(id,r),reason:before.phase!==after.phase?'PHASE_TRANSITION':
+            !b.has(id)?'ROSTER_CHANGED':'NOT_SELECTED_IN_PROPOSED_PROGRAM'}));
+    const addedTechniques=[...b].filter(([id,r])=>technique(r)&&
+        (!technique(a.get(id))||!same(technique(r),technique(a.get(id)))||
+            r.exercise.exerciseId!==a.get(id).exercise.exerciseId))
+        .map(([id,r])=>describe(id,r));
     return {week:after.absoluteWeek,previousSets:sets(a),proposedSets:sets(b),
+        amplifiers:{before:[...a.values()].filter(technique).length,after:[...b.values()].filter(technique).length,
+            removed:removedTechniques,added:addedTechniques},
         added:[...b.keys()].filter(id=>!a.has(id)),removed:[...a.keys()].filter(id=>!b.has(id)),
         changed:[...b.keys()].filter(id=>a.has(id)&&!same(a.get(id),b.get(id)))};
 }

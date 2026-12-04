@@ -5,6 +5,8 @@ import {compileAutomaticIntent} from './automatic-intent.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {selectCoachPhase,compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {calendarToday} from './training-calendar.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 
 const preferences={goal:'powerbuilding',split:'ulppl',phaseStrategy:{schemaVersion:1,weeksByPhase:{
     hypertrophy_accumulation:4,strength_accumulation:3,peak:2}}};
@@ -27,7 +29,7 @@ function receipts(plan){
             status:'performed',load:100,reps:e.prescription.reps[0],rir:e.prescription.rir}))
     }))));
 }
-async function start(){
+async function start(simulatedCompletion=true){
     const compiled=compileAutomaticIntent(input());
     assert.equal(compiled.status,'automatic_intent_compiled');
     compiled.contract.phases[0].doseCurve={entryPermille:850,exitPermille:850};
@@ -35,13 +37,16 @@ async function start(){
     const r=await reviewPlanOperation(w,{operation:'create_continuous',expectedWorkspaceRevision:0,
         targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,
         configuration:continuousPreset('auto_coach').configuration,
+        ...(!simulatedCompletion?{calendar:{mode:'flexible'}}:{}),
         construction:{kind:'explicit',preferences,input:compiled.contract}});
     assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
     const applied=await accept(w,r);
     assert.equal(applied.status,'operation_applied_for_persistence');
     const result=applied.workspace,p=result.plans[0];
-    for(const w of p.weeks)w.status='completed';
-    result.coachingReceipts=receipts(p);
+    if(simulatedCompletion){
+        for(const w of p.weeks)w.status='completed';
+        result.coachingReceipts=receipts(p);
+    }
     return result;
 }
 const nextRequest=w=>{
@@ -225,4 +230,80 @@ test('actual Auto Coach construction restores productive muscle continuity after
         w.coachingReceipts=receipts(w.plans[0]);
     }
     console.log('COACH_PRODUCTIVE_DOSE_ROTATION',JSON.stringify(traces));
+});
+
+
+test('issued Auto Coach cycle logs productive blocks and taper before reviewed renewal',async()=>{
+    let w=await start(false),ordinal=0,lastCompletion=0;
+    const inventory={kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5};
+    const counts=[],restorations=[];
+    const finishThrough=lastWeek=>{
+        const startCount=ordinal;let workingSets=0,warmups=0;
+        while(true){
+            const plan=w.plans[0],entry=plan.calendar.entries.find(e=>e.status==='planned');
+            if(!entry||entry.absoluteWeek>lastWeek)break;
+            const week=plan.weeks.find(x=>x.id===entry.weekId),session=week.sessions.find(s=>s.dayId===entry.dayId);
+            const dayIndex=week.sessions.indexOf(session);
+            const today=new Date(Date.UTC(2027,0,1+7*(entry.absoluteWeek-1)+dayIndex)).toISOString().slice(0,10);
+            assert.equal(calendarToday(plan,today).next.id,entry.id);
+            const equipment=session.exercises.map(e=>{
+                const b={slotId:e.slotId,gymId:'sim-gym',equipmentInstanceId:'sim:'+e.exerciseId,
+                    attachmentId:'none',inventory};
+                const seen=(w.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId);
+                return {...b,...(!seen?{calibrationLoad:100}:{})};
+            });
+            const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
+                planId:plan.id,sessionId:entry.id,workoutId:'rotation-workout:'+(++ordinal),
+                today,issuedAt:Date.parse(today+'T15:00:00Z'),equipment};
+            let issued=startScheduledWorkout(w,req),approvals=0;
+            while(issued.status!=='training_ready'&&
+                ['POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED','POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED'].includes(issued.reason)){
+                const b=equipment.find(x=>x.slotId===issued.detail.slotId);
+                assert.ok(b&&!b.restoration&&++approvals<=equipment.length);
+                b.restoration={approved:true,...structuredClone(issued.detail)};
+                issued=startScheduledWorkout(w,req);
+            }
+            assert.equal(issued.status,'training_ready',JSON.stringify({week:entry.absoluteWeek,day:entry.dayId,
+                reason:issued.reason,detail:issued.detail}));
+            w=issued.workspace;
+            const rows=w.activeWorkout.rows;
+            workingSets+=rows.filter(r=>r.kind==='working').length;
+            warmups+=rows.filter(r=>r.kind==='warmup').length;
+            assert.equal(rows.filter(r=>r.kind==='working').length,session.exercises.reduce((n,e)=>n+e.sets,0));
+            restorations.push(...issued.reviews.filter(r=>r.reason.startsWith('RESTORE_PRE_PEAK')).map(r=>({
+                week:entry.absoluteWeek,slot:r.slotId,reason:r.reason})));
+            const apply=(type,extra={})=>{
+                const live=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+                    event:{id:'e'+live.revision,type,workoutId:live.workoutId,expectedRevision:live.revision,
+                        at:live.lastEventAt+1000,...extra}});
+                assert.equal(r.status,'training_ready',JSON.stringify({type,reason:r.reason,detail:r.detail}));w=r.workspace;
+            };
+            for(const row of rows)apply('complete',{rowId:row.id,actual:{
+                load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+            apply('finish');lastCompletion=w.finishedWorkouts.at(-1).finishedAt;
+        }
+        counts.push({lastWeek,workouts:ordinal-startCount,workingSets,warmups});
+    };
+    finishThrough(4);
+    for(const [blockId,phase,lastWeek] of [['runtime-s','strength_accumulation',7],
+        ['runtime-p','peak',9],['runtime-h','hypertrophy_accumulation',10]]){
+        const request=nextRequest(w);request.asOf=lastCompletion+1000;
+        request.construction.input.phases[0].id=blockId;
+        const r=await reviewPlanOperation(w,request);
+        assert.equal(r.status,'operation_review',JSON.stringify({phase,reason:r.reason,detail:r.detail}));
+        assert.equal(r.proposal.transition.phaseSelection.nextPhase,phase);
+        const before=structuredClone(w),applied=await accept(w,r);
+        assert.equal(applied.status,'operation_applied_for_persistence');
+        assert.deepEqual(applied.workspace.finishedWorkouts,before.finishedWorkouts);
+        assert.deepEqual(applied.workspace.coachingReceipts,before.coachingReceipts);
+        assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,before.plans[0].weeks.length),before.plans[0].weeks);
+        w=applied.workspace;finishThrough(lastWeek);
+    }
+    assert.equal(ordinal,50);
+    assert.equal(w.finishedWorkouts.length,ordinal);
+    assert.ok(restorations.length>0);
+    assert.equal(w.plans[0].weeks.filter(x=>x.status==='completed').length,10);
+    assert.equal(w.plans[0].weeks[9].audit.workingSets,counts.at(-1).workingSets);
+    console.log('COACH_ISSUED_ROTATION',JSON.stringify({counts,restorations,workouts:ordinal,
+        completedWeeks:10,receipts:w.coachingReceipts.length}));
 });

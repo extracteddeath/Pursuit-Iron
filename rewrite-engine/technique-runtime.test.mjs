@@ -360,3 +360,17 @@ for(const type of ['myo_reps','drop_set','lengthened_partials'])test('clock reco
     assert.equal(receipts.extensionReceipts.length,old.rows.length-3);
     assert.ok(receipts.extensionReceipts.every(r=>r.status==='performed'));
 });
+
+test('stopping pending extensions after clock recovery preserves ordinary rest without counting unknown interval',()=>{
+    let s=base('myo_reps');
+    const sample={wallMs:s.lastEventAt+600000,elapsedMs:1000,timebaseId:'boot-b'};
+    const anchor=captureWorkoutClock(s,{wallMs:s.lastEventAt,elapsedMs:s.lastEventAt,timebaseId:'boot-a'}).anchor;
+    const q=reviewWorkoutClockRecovery(s,anchor,sample,'restart_remaining');
+    const old=structuredClone(s.rows.slice(0,3));
+    s=apply(s,'recover_clock',{at:q.at,approved:true,recovery:q});
+    s=apply(s,'stop_extensions',{rowId:s.rows[3].id,at:q.at+1000});
+    assert.deepEqual(s.rows.slice(0,3),old);
+    assert.equal(restRemainingSeconds(s,q.at+1000),89);
+    assert.ok(s.rows.slice(3).every(r=>r.status==='skipped'&&r.actual===null));
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+});

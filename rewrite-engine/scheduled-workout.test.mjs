@@ -171,6 +171,28 @@ test('shortened issuance preserves full plan, records explicit omissions and res
     assert.equal(receipt.plannedWorkingSets,4);assert.equal(receipt.shortened,true);
     assert.equal(receipt.sets.filter(r=>r.status==='performed').length,2);
     assert.ok(receipt.sets.slice(2).every(r=>r.omissionReason==='TIME_LIMIT'&&r.issuedLoad===40));
+    const snapshot=a.finishedWorkouts[0],before=structuredClone(a);
+    const actualRow=snapshot.rows.find(r=>r.identity.slotId==='upper:pushdown'&&r.status==='performed');
+    const skipped=snapshot.rows.find(r=>r.omissionReason==='TIME_LIMIT');
+    const correction={expectedWorkspaceRevision:a.revision,event:{
+        id:'short-session-history-correction',type:'correct_finished_actual',workoutId:snapshot.workoutId,
+        expectedRevision:snapshot.revision,at:snapshot.lastEventAt+1000,rowId:actualRow.id,
+        before:structuredClone(actualRow.actual),actual:{...actualRow.actual,reps:11}}};
+    const invalid=structuredClone(correction);invalid.event.rowId=skipped.id;invalid.event.before=null;
+    assert.equal(applyScheduledWorkoutEvent(a,invalid).reason,'HISTORY_CORRECTION_REQUIRES_SPECIALIZED_REVIEW');
+    const corrected=applyScheduledWorkoutEvent(a,correction);
+    assert.equal(corrected.status,'training_ready',JSON.stringify(corrected));
+    assert.deepEqual(a,before);
+    a=JSON.parse(JSON.stringify(corrected.workspace));
+    const fixed=a.finishedWorkouts[0],fixedReceipt=a.coachingReceipts.find(r=>r.identity.slotId==='upper:pushdown');
+    assert.deepEqual(fixed.issuance,snapshot.issuance);
+    assert.deepEqual(fixed.rows.filter(r=>r.omissionReason==='TIME_LIMIT'),snapshot.rows.filter(r=>r.omissionReason==='TIME_LIMIT'));
+    assert.deepEqual(a.plans,before.plans);
+    assert.equal(fixedReceipt.timeLimitedSession,true);assert.equal(fixedReceipt.shortened,true);
+    assert.equal(fixedReceipt.sets[0].reps,11);
+    assert.deepEqual(fixedReceipt.sets.slice(2),receipt.sets.slice(2));
+    assert.equal(corrected.correction.notifyNewPR,false);
+    assert.equal(applyScheduledWorkoutEvent(a,correction).reason,'ALREADY_APPLIED');
     a=complete(startScheduledWorkout(a,startReq(a,'2026-12-03','lower')).workspace).result.workspace;
     const next=startScheduledWorkout(a,startReq(a,'2026-12-06','next-upper'));
     assert.equal(next.status,'training_ready',JSON.stringify(next));

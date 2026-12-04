@@ -1,4 +1,4 @@
-import {amplifierExposure,reviewAmplifierEffectiveness,auditAmplifierCarryover} from './exercise-effectiveness.mjs';
+import {amplifierExposure,reviewAmplifierEffectiveness,auditAmplifierCarryover,openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -137,4 +137,33 @@ test('carryover audit refuses flagged extensions without removing straight sets 
     assert.equal(auditAmplifierCarryover([week],{status:'effectiveness_unresolved',reason:'NO_HISTORY'}).status,'amplifier_carryover_unavailable');
     const changedDay=structuredClone(week);changedDay.sessions[0].dayId='lower';
     assert.equal(auditAmplifierCarryover([changedDay],assessment).status,'amplifier_carryover_pass');
+});
+
+import {appendContinuousWeeks,planWeekHistory} from './continuous-history.mjs';
+
+test('open amplifier decisions remain stable through archive rollover and close only by original identity',()=>{
+    const row={policyVersion:'amplifier-suspension-v1',sourceWeekId:'w1',dayId:'upper',
+        slotId:'triceps',exerciseId:'overhead_cable_triceps',type:'lengthened_partials',receiptIds:['prior'],
+        protocol:{type:'lengthened_partials'},context:{source:'automatic',phase:'hypertrophy_accumulation'}};
+    const make=(n,blockId='block-'+n,extra={})=>({id:'w'+n,absoluteWeek:n,blockId,weekInBlock:1,
+        phase:'hypertrophy_accumulation',status:'completed',sessions:[],protectedSlotIds:[],...extra});
+    const plan={id:'archive-suspension',continuous:{},weeks:Array.from({length:104},(_,i)=>make(i+1))};
+    plan.weeks[1].amplifierSuspension=row;
+    plan.weeks[2].amplifierSuspension=structuredClone(row);
+    assert.equal(openAmplifierSuspensions(plan)[0].suspensionWeekId,'w2');
+    const next=appendContinuousWeeks(plan,[make(105,'block-105',{status:'planned'}),
+        make(106,'block-106',{status:'planned'}),make(107,'block-107',{status:'planned'})]);
+    assert.equal(next.status,'history_ready',JSON.stringify(next));
+    const rolled=JSON.parse(JSON.stringify({...plan,weeks:next.weeks,archivedBlocks:next.archivedBlocks}));
+    assert.equal(rolled.archivedBlocks.length,3);
+    assert.equal(openAmplifierSuspensions(rolled)[0].suspensionWeekId,'w2');
+    const copied={...rolled,amplifierSuspensionSeeds:[{...row,dayId:'lower',receiptIds:[],
+        suspensionWeekId:'w1',sourceWeekId:'w1',copyOrigin:{planId:'original',suspensionWeekId:'source-week'}}]};
+    assert.equal(planWeekHistory(copied)[0].id,'w1');
+    assert.equal(openAmplifierSuspensions(copied).length,2);
+    rolled.weeks.at(-1).amplifierRestoration={policyVersion:'amplifier-restoration-v1',
+        suspensionWeekId:'w3',dayId:'upper',exerciseId:row.exerciseId};
+    assert.equal(openAmplifierSuspensions(rolled).length,1);
+    rolled.weeks.at(-1).amplifierRestoration.suspensionWeekId='w2';
+    assert.deepEqual(openAmplifierSuspensions(rolled),[]);
 });

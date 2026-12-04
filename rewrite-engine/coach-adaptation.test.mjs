@@ -881,3 +881,59 @@ test('recorded exercise choice survives actual continuous renewal and permits on
     assert.deepEqual(accepted.workspace.plans[0].weeks.slice(0,2),w.plans[0].weeks);
     assert.ok(accepted.workspace.plans[0].weeks.slice(2).every(x=>x.exerciseSwapSelections[0].exerciseId==='db_curl'));
 });
+
+test('flagged automatic amplifier can be suspended by exact reviewed consent without cutting straight-set work',async()=>{
+    const initial=construction(),empty={revision:0,plans:[]};
+    Object.assign(initial.input.phases[0].visits[1],{techniqueType:'lengthened_partials',
+        techniquePhase:'hypertrophy_accumulation',techniqueExperience:'advanced',techniqueSource:'automatic'});
+    const made=await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,
+        construction:initial,calendar:{}});
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    let w=(await accept(empty,made)).workspace;
+    for(const [i,today] of ['2026-12-01','2026-12-08'].entries()){
+        const p=w.plans[0],entry=calendarToday(p,today).next,session=p.weeks.find(x=>x.id===entry.weekId).sessions[0];
+        const issued=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:entry.id,workoutId:'suspend-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
+        assert.equal(issued.status,'training_ready',JSON.stringify(issued));w=issued.workspace;
+        function apply(type,extra={}){
+            const a=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+                event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result));w=result.workspace;
+        }
+        while(w.activeWorkout.rows.some(r=>r.status==='pending')){
+            const row=w.activeWorkout.rows.find(r=>r.status==='pending');
+            apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,
+                rir:row.kind==='working'?Math.min(2,row.target.rir):row.target.rir,unit:'lb'}});
+        }
+        apply('finish');
+        const snapshot=w.finishedWorkouts.at(-1),recorded=applyExerciseFeedback(w,{expectedWorkspaceRevision:w.revision,
+            event:{id:'suspend-feedback-'+i,workoutId:snapshot.workoutId,slotId:'upper:overhead_cable_triceps',
+                at:snapshot.finishedAt+1000,previousEventId:null,feedback:{stimulus:'low',fatigue:'high'}}});
+        assert.equal(recorded.status,'training_ready',JSON.stringify(recorded));w=recorded.workspace;
+    }
+    const asOf=Date.parse('2026-12-15T12:00Z'),evidence=reviewExerciseEffectiveness({workspace:w,planId:'p1',asOf});
+    assert.equal(evidence.status,'effectiveness_review',JSON.stringify(evidence));
+    const triceps=evidence.exercises.find(e=>e.identity.exerciseId==='overhead_cable_triceps');
+    assert.equal(triceps.amplifier.recommendation,'review_recovery_before_extension');
+    const q=req(w,'review_maintain_structure',{asOf,construction:construction('suspended',1)});
+    const ordinary=await reviewPlanOperation(w,q);
+    assert.equal(ordinary.reason,'AMPLIFIER_CARRYOVER_REVIEW_REQUIRED',JSON.stringify(ordinary));
+    q.amplifierSuspension={approved:true,weekId:w.plans[0].weeks.at(-1).id,dayId:'upper',
+        slotId:'upper:overhead_cable_triceps',type:'lengthened_partials',receiptIds:triceps.receiptIds};
+    const before=structuredClone(w),review=await reviewPlanOperation(w,q);
+    assert.equal(review.status,'operation_review',JSON.stringify(review));
+    const week=review.proposal.plan.weeks.at(-1);
+    assert.equal(week.audit.workingSets,8);
+    assert.equal(week.amplifierSuspension.type,'lengthened_partials');
+    assert.ok(week.sessions[0].exercises.every(e=>e.sets===4&&!e.prescription.advancedTechnique));
+    const stale=structuredClone(q);stale.amplifierSuspension.receiptIds.pop();
+    assert.equal((await reviewPlanOperation(w,stale)).reason,'AMPLIFIER_SUSPENSION_EVIDENCE_REQUIRED');
+    const applied=await accept(w,review);
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    assert.deepEqual(applied.workspace.finishedWorkouts,before.finishedWorkouts);
+    assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,2),before.plans[0].weeks);
+    assert.deepEqual(w,before);
+});

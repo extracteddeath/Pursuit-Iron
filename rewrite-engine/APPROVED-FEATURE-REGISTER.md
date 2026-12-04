@@ -42,3 +42,5 @@ Each of the following must be checked against applicable feature IDs: standalone
 When a feature is approved or user says continue on a proposed set, add it here (or update existing ID) with explicit acceptance criteria before declaring work complete. Update evidence after exact-head verification; keep all open conditions visible. Never silently remove a feature to get green CI. For a feature impossible to infer accurately offline, document the limitation and implement a bounded user-confirmed alternative where feasible.
 
 See OFFLINE-COACHING-ACCEPTANCE.md for evidence and offline constraints.
+
+Web-first acceptance addendum (2026-12-04): [WEB-RELEASE-ACCEPTANCE.md](WEB-RELEASE-ACCEPTANCE.md) records exact combined comparative evidence, open programming concerns Q01–Q06 and a web delivery gate for every F01–F22. All rows remain open; F21 native is deferred to its own release, not removed. Isolated IndexedDB persistence verified at cdede25 (47367473189, six jobs). Recovery reassessment verified at 342c3f9 (47362077880). Web app must pass its own full feature/quality/compatibility gates before release. No production defaults changed by this audit.

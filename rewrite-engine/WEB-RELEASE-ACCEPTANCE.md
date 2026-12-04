@@ -1,0 +1,63 @@
+# Web rewrite — feature and programming superiority release gate
+
+User reaffirmed on 2026-12-04: complete every agreed feature and make the engine better, not merely green. Web delivery is first; Kotlin work remains in scope but paused and is not a dependency of an independently accepted web release. No production merge/deploy until web gates pass. Native APK/AAB/store freeze continues.
+
+## Exact evidence and limitations
+
+Combined web checkpoint cdede25a44a5010484b6c12348e012656971d767, workflow 47367473189, kernel job 145161072253: 390/390 tests, six jobs passed. Mobile Chromium IndexedDB create, log, close/reopen, finish, concurrent CAS and legacy keys unchanged. That is an isolated browser runtime, not acceptance of the incumbent application's screens or actual athlete data. Compare against the incumbent code in that checkout (including consolidation changes), not a fetched deployed artifact. Seven comparative profiles, six nominally matched volume intents, one deliberately unmatched high-volume case. Both calculators use engine-specific time models. Measured generation time is CI single-fixture observation, not phone latency.
+
+| Profile | Incumbent sets | Rewrite sets | Incumbent / rewrite single-set accessories | Incumbent / rewrite ms |
+|---|---:|---:|---:|---:|
+| Full body 3 novice 60 |217|330|18 / 0|159 / 114|
+| Upper/lower 4 intermediate 60 |392|552|2 / 0|168 / 54|
+| PPL 3 intermediate 120 |235|368|0 / 0|130 / 48|
+| PPL 6 intermediate 90 |619|596|15 / 0|302 / 60|
+| ULPPL 5 advanced balanced 90 |1166|1033|22 / 0|1774 / 79|
+| PPLUL 5 advanced balanced 120 |1188|1032|35 / 0|494 / 64|
+| ULPPL 5 advanced high volume 120 (unmatched) |1190|1269|39 / 0|569 / 76|
+
+Rewrite: 2,200 individual direct/fractional target checks across these profiles, 0 below/above declared bands; incumbent 147 below, 62 above relative to REWRITE bands. Neither meeting the rewrite's self-defined policy nor generating more sets proves superior programming. Six reviewed chest override cases passed without hard violations; candidate not default, not blanket approval. At 120-minute high-volume ULPPL, default rewrite chest 96 direct sets versus incumbent 141, reviewed candidate 112; other focus totals unchanged from default rewrite in this fixture. Need compare all muscles, actual preferences, recoverability, exercise order/selection, and independent reviewed programming criteria before deciding default policy.
+
+## Open programming-quality findings (must disposition, not tune away assertions)
+
+- Q01 effort concentration: final hypertrophy week balanced intermediate UL4: 57 accessory sets at prescribed 0 RIR; PPL3: 58; PPL6: 63; balanced advanced ULPPL5: 96; PPLUL5: 95. Average accessory RIR 0.20–0.35. High-volume ULPPL and novice tested profiles had none. Review role-specific effort, per-set distribution, failure eligibility, systemic/muscle fatigue, amplifier interactions and recovery. Passing validity checks does not justify this concentration. Compare conservative candidate(s) with unchanged dose/time/ownership and explicitly justify bounds; avoid replacing this with another arbitrary universal rule.
+- Q02 dose intent: larger novice/intermediate set totals may be excessive, lower balanced five-day totals may be appropriate or insufficient. Review absolute per-muscle weekly and per-session distribution, direct/fractional/regional separation, frequency and duration. No automatic increase just to beat old total. High-volume vs standard comparison is not matched.
+- Q03 phase continuity and specificity: PPL6 rewrite strength entry ratio 0.781 vs incumbent 0.864; reviewed ULPPL/PPLUL balanced 0.773 vs 0.809/0.806. Roster retention in these fixtures lower than incumbent; distinguish intentional variation from loss of named/user-owned exercises. Check actual programmed loads, effort-adjusted capacity, lift frequency, incline/bench/squat preference, no automatic deadlift/OHP, optional third exposure, taper and restoration. Full long 10/10/3 and 10/5/3 plus all execution weeks must pass.
+- Q04 incumbent application regression: workflow 47366867981, source contracts b1078-optimize-dead-ends-test: final peak dose 41 vs expected 37 (s60), 55 vs 50 (s120), triceps [2,2] vs expected [3] at s120. Do not relax old assertions merely because rewrite exists; disposition using actual quality contract and replacement routing. Other merged-app metadata/CSS/preload fixes e97d6a8 pending verification.
+- Q05 external reference: professional principles in docs/ENGINE_PROFESSIONAL_PROGRAMMING_ACCEPTANCE.md; original uploaded Nippard spreadsheets not re-recovered in that checkpoint. Cannot claim faithful comparative review or outcomes. Use athlete-supplied materials when available, independently reviewed principles and actual executable examples; don't reproduce commercial tables.
+- Q06 broader matrix: 40–60/60–90/90–120/120+ budgets, all supported splits/frequencies/experience/goals, equipment availability and increments, focus/reduce, custom/manual ownership, optional supersets/techniques, strict/flexible schedules, short sessions, fixed cycles, Auto Coach/Endless, creation/Optimize/Refresh/Restart/Duplicate, completed history and migrated cycle. Verify each executable week and issued workout with controlled performance trajectories. Add matched old-versus-new and policy-independent audit; report unresolved/infeasible explicitly.
+
+## Feature acceptance map (all open for web unless separately proven)
+Status: K/I = substantial kernel or isolated lifecycle evidence; partial = incomplete behavior; app = real app acceptance outstanding. F21 native separate; preserve scope. Existing feature register is authority for exact obligations, this document does not replace or narrow it.
+
+| ID | Web delivery gate |
+|---|---|
+| F01 | K/I; all real creation routes, goal/split/length/lift preference parity, full quality matrix Q01–06 |
+| F02 | K/I; direct/fractional/regional volume, actual focus retention, balanced/high-volume policy, peak/recovery continuity Q01–06 |
+| F03 | K/I; all Optimize/Refresh/Restart/Duplicate/bulk routes, authored finisher, no-op/version/undo and actual migrated cycle |
+| F04 | K/I; continuous modes/permissions/preferences, advanced prescriptions and pairs, repeated real renewal and recovery |
+| F05 | K/I; progression and exact loads/rounding/bar/Smith/rep flex, percentage/waves and interruption reassessment, migration |
+| F06 | K/I; actual PR metrics and grouping, migrated records, correct scoped notifications and history indexing |
+| F07 | K/I; matched multi-marker plateau/regression, longitudinal comparison and actionable UI |
+| F08 | K/I; timer identity and recovery verified in kernel; web screen/background/offline and actual alert behavior |
+| F09 | K/I; amplifier eligibility and final base load; verify rest-pause support/selection breadth and authored finisher migration |
+| F10 | K/I; adaptive rest/live fatigue, controls, real timer and longer-term evidence |
+| F11 | K/I; measured volume feedback/experiments/reversal and recovery, clear limits, actual app persistence |
+| F12 | K/I; recovery and restoration provenance/eligible history correction verified; manual deload removal, changed-decision reconciliation |
+| F13 | K/I; stable exercise/machine/attachment identity, ranked swaps and feedback, preferences, actual UI/legacy paths |
+| F14 | partial; calibration/identity, gym switching, bar/Smith and plate tools, end-to-end equipment history |
+| F15 | K/I; flexible/strict, missed/short sessions, event/peak calendar, availability and actual reschedule UI |
+| F16 | K/I; isolated IndexedDB lifecycle verified; actual legacy migration, history notes/edit breadth, encrypted backup and restore |
+| F17 | partial; analytics, direct/fractional charts, block comparisons, strength standards and 1000-lb club, game plan/why |
+| F18 | partial; actual workout UI incl. Focus, Target/Last, previous RIR, injury/notes, warmups, finishers |
+| F19 | partial; distinct Plan/Program, switcher, comparison, reliable optimize access and banner lifecycle |
+| F20 | K/I; bounded generation benchmarks; matched repeat measurements, optimize latency, long histories, device UI stalls/memory |
+| F21 | native separate; preserve Kotlin-only parity/superiority and M3E obligations; not web dependency |
+| F22 | partial; deterministic local rules; app offline cache, restore, privacy and airplane-mode journey |
+
+Each applicable row must have exact-head behavioral test, app entry point, persistent migration/compatibility, failure/restart/undo evidence and quality/performance acceptance where applicable. Record explicit decisions and evidence in register. No unlisted fallback to the incumbent. Retain historical replay intentionally where needed, not as a competing active planning authority. Do not declare complete on CI count alone.
+
+## Work order
+1. Fix or explicitly resolve Q01–06 against existing policies and full fixtures; publish reproducible before/after audit, not just pass counts. Prioritize high-volume and typical balanced profiles, preserve user choices.
+2. Complete migration and safe cutover with one active storage/compute owner; real existing app UI using rewrite controller, no hidden fallback. Cover all F01–20 and F22.
+3. Run exact-head regression, browser and offline acceptance including long-history backup/restore, full release identity and real mobile evidence. Deploy only on verified acceptance and release approval. Physiological superiority cannot be established by simulated programming tests alone.

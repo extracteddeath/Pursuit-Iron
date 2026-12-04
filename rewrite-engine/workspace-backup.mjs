@@ -31,6 +31,7 @@ const summary=w=>({revision:w.revision,plans:w.plans.length,
     injuryReports:(w.injuryEvents??[]).filter(e=>e.action==='report').length,
     activeInjuries:[...injuryJournalIndex(w.injuryEvents).latest.values()].filter(e=>e.action==='report').length,
     legacyInjuryImports:(w.legacyInjuryImports??[]).length,legacyGymImported:!!w.legacyGymImport,
+    bodyMeasurements:trainingProfileIndex(w.profileEvents).bodyMeasurements.length,
     bodyWeightMeasurements:trainingProfileIndex(w.profileEvents).weights.length,profileConfigured:trainingProfileIndex(w.profileEvents).profileEventId!==null,
     injuryAdjustments:(w.injuryAdjustmentJournal??[]).length,gyms:w.gymRegistry?.gyms.length??0,activeWorkout:!!w.activeWorkout});
 async function inspect(w){

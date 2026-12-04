@@ -134,3 +134,27 @@ test('set dose, rest and extension changes restart plateau evidence but preserve
     assert.equal(plateau(review(r1,r2,r3,changed,...flat,receipt(8,a,{observedRest:rest(120),
         observedTechnique:changed.observedTechnique,observedTechniqueAdverse:true}))).status,'insufficient_comparable_history');
 });
+
+test('returning to a previously used machine starts fresh plateau evidence without resetting PR history',()=>{
+    const switched=receipt(3,a,{identity:{...identity,equipmentInstanceId:'other-rack'}});
+    const returned=receipt(4,[[230,8],[205,8],[205,8]]);
+    const result=review(receipt(1,a),receipt(2,a),switched,returned);
+    assert.equal(plateau(result).status,'insufficient_comparable_history');
+    assert.equal(plateau(result).exposures,1);
+    assert.equal(plateau(result).receiptId,returned.receiptId);
+    assert.ok(result.events.some(e=>e.workoutId===returned.workoutId&&e.metric==='heaviestLoad'));
+    const later=receipt(5,a,{completedAt:returned.completedAt+43*86400000});
+    assert.equal(plateau(review(returned,later)).exposures,1);
+    const next=receipt(6,a,{completedAt:later.completedAt+7*86400000});
+    assert.equal(plateau(review(returned,later,next)).exposures,2);
+});
+test('identical slot IDs on different days and plans cannot merge plateau streams',()=>{
+    const history=[receipt(1,a,{planId:'p',dayId:'upper-a'}),
+        receipt(2,a,{planId:'p',dayId:'upper-b'}),
+        receipt(3,a,{planId:'q',dayId:'upper-a'}),
+        receipt(4,a,{planId:'q',dayId:'upper-b'})];
+    const result=review(...history);
+    assert.equal(Object.keys(result.plateaus).length,4);
+    assert.ok(Object.values(result.plateaus).every(x=>x.status==='insufficient_comparable_history'&&x.exposures===1));
+    assert.equal(Object.keys(result.records).length,1);
+});

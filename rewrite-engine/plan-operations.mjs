@@ -8,7 +8,7 @@ import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconc
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
-import {reviewExerciseEffectiveness,auditAmplifierCarryover} from './exercise-effectiveness.mjs';
+import {reviewExerciseEffectiveness,auditAmplifierCarryover,reviewAmplifierSuspension} from './exercise-effectiveness.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperimentDecision} from './observed-volume.mjs';
 import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
@@ -382,6 +382,9 @@ async function reviewPlanOperationOnce(workspace,request){
             // reviewed constraints and protection gates.
             return fail('REVIEWED_DOSE_AUTOMATIC_CONSTRUCTION_REQUIRED');
         }
+        if(request.amplifierSuspension!==undefined&&(op!=='advance_continuous'||
+            request.coachAction!=='review_maintain_structure'||request.construction.kind!=='explicit'||
+            request.volumeExperiment!==undefined))return fail('INVALID_AMPLIFIER_SUSPENSION_SCOPE');
         if(request.volumeExperiment!==undefined&&(op!=='advance_continuous'||request.coachAction!=='review_maintain_structure'||request.construction.kind!=='explicit'))
             return fail('INVALID_VOLUME_EXPERIMENT_SCOPE');
         if(request.coachAction!==undefined){
@@ -405,7 +408,14 @@ async function reviewPlanOperationOnce(workspace,request){
                         return fail('VOLUME_EXPERIMENT_EVIDENCE_REQUIRED',reviewed);
                     volumeExperiment={...reviewed,selectedSlotId:q.selectedSlotId};
                 }
-                const compiled=compileCoachAdaptation({...context,action:request.coachAction,volumeExperiment});
+                let amplifierSuspension;
+                if(request.amplifierSuspension!==undefined){
+                    amplifierSuspension=reviewAmplifierSuspension({workspace,planId:source.id,asOf:request.asOf,
+                        selection:request.amplifierSuspension});
+                    if(amplifierSuspension.status!=='amplifier_suspension_review')
+                        return fail('AMPLIFIER_SUSPENSION_EVIDENCE_REQUIRED',amplifierSuspension);
+                }
+                const compiled=compileCoachAdaptation({...context,action:request.coachAction,volumeExperiment,amplifierSuspension});
                 if(compiled.status!=='adaptation_compiled')return fail('COACH_ADAPTATION_UNRESOLVED',compiled);
                 constructionInput=compiled.input;adaptation=compiled.evidence;
             }
@@ -567,6 +577,26 @@ async function reviewPlanOperationOnce(workspace,request){
                         baselineMilliSets,proposedMilliSets:baselineMilliSets+1000};
                     }
                     transition.volumeExperimentRequest=structuredClone(request);
+                }
+                if(adaptation.amplifierSuspension){
+                    const review=adaptation.amplifierSuspension,baseline=source.weeks.at(-1),a=bySlot(baseline);
+                    for(const week of appended){
+                        const b=bySlot(week);
+                        if(!a||!b||a.size!==b.size||[...a].some(([id,old])=>{
+                            const next=b.get(id);
+                            if(!next||old.dayId!==next.dayId||old.exercise.exerciseId!==next.exercise.exerciseId||
+                                old.exercise.sets!==next.exercise.sets)return true;
+                            const p=old.exercise.prescription,q=next.exercise.prescription;
+                            if(id===review.slotId)return !!q.advancedTechnique||!!q.techniqueContext;
+                            return !same(p.advancedTechnique??null,q.advancedTechnique??null)||
+                                !same(p.techniqueContext??null,q.techniqueContext??null);
+                        }))return fail('AMPLIFIER_SUSPENSION_CHANGED_OTHER_PROGRAMMING');
+                        week.amplifierSuspension={policyVersion:review.policyVersion,sourceWeekId:review.weekId,
+                            dayId:review.dayId,slotId:review.slotId,exerciseId:review.exerciseId,type:review.type,
+                            receiptIds:[...review.receiptIds],reason:review.reason,protocol:structuredClone(review.protocol),
+                            context:structuredClone(review.context)};
+                    }
+                    transition.amplifierSuspensionRequest=structuredClone(request);
                 }
                 transition.adaptation=adaptation;
                 transition.observedAdaptationCertified=true;
@@ -763,6 +793,11 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(continuousUpdates.has(p.operation)){
                 if(!validContinuous(p.plan.continuous)||!validatePlanHistory(p.plan))return fail('INVALID_CONTINUOUS_HISTORY');
                 if(p.operation==='advance_continuous'){
+                    if(p.transition?.amplifierSuspensionRequest){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition.amplifierSuspensionRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('AMPLIFIER_SUSPENSION_REVIEW_CHANGED');
+                    }
                     if(p.transition?.volumeExperimentRequest){
                         const rebuilt=await reviewPlanOperation(workspace,p.transition.volumeExperimentRequest);
                         if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

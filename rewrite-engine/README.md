@@ -22,3 +22,7 @@ The current public modules/engine-api.js and modules/generation-worker.js are co
 ## Current implementation and limits
 
 rewrite-engine/construct-week.mjs is intentionally outside production runtime and offline manifest. Numeric limits and independent audit are tested in construct-week.test.mjs. Initial objective uses deterministic lexicographic minimum-dose improvement, then preferred-dose gain per second. It is a bounded local constructive search, not a complete solver, and cannot yet certify an actual training program. Next: real catalog/request adapter and shared real ULPPL/PPLUL fixture with 10/5/3 weeks, incumbent comparison, exact exposure/retention and recovery constraints, constructive alternatives and runtime measurements. Do not label any new output production-ready until those gates pass.
+
+## Web application integration branch
+
+The verified reference kernel and latest production UI are reconciled on `rewrite/web-app-integration` (draft #1291). `browser-workspace-store.mjs` is the first real IndexedDB implementation of the exact plan/workout CAS contract. Explicit empty initialization, origin ownership, integrity-checked envelopes, strict-durability transactions, active workout replay, and cold reopen are covered by the mobile Chromium pilot. It is not yet connected to the production UI or authorized to initialize from legacy data. Do not activate until migration, application routing, offline cache/backup and full acceptance are complete. No fallback or silent reset. Verification pending.

@@ -265,6 +265,24 @@ test('issued warmups are accounted for in shortened-session review, logged separ
     assert.deepEqual(saved.warmupReceipts.filter(r=>r.rowId!==row.id),before.warmupReceipts.filter(r=>r.rowId!==row.id));
     const working=r=>r.map(({sessionRevision,...v})=>v);
     assert.deepEqual(working(saved.coachingReceipts),working(before.coachingReceipts));
+    // A missing warmup must be restored to its original slot, not appended.
+    const missing=structuredClone(completed);missing.warmupReceipts.shift();
+    const repair=reviewFinishedReceiptRepair(missing,snapshot.workoutId);
+    assert.equal(repair.status,'receipt_repair_review',JSON.stringify(repair));
+    const repaired=applyFinishedReceiptRepair(missing,{expectedWorkspaceRevision:missing.revision,
+        workoutId:snapshot.workoutId,accepted:true,review:repair});
+    assert.deepEqual(repaired.workspace.warmupReceipts,completed.warmupReceipts);
+    // A valid but shuffled projection is also explicitly repairable.
+    const shuffled=structuredClone(completed);shuffled.warmupReceipts.reverse();
+    const order=reviewFinishedReceiptRepair(shuffled,snapshot.workoutId);
+    assert.equal(order.status,'receipt_repair_review',JSON.stringify(order));
+    assert.deepEqual(order.missing.warmupReceipts,[]);
+    assert.deepEqual(order.orderRepair,['warmupReceipts']);
+    const ordered=applyFinishedReceiptRepair(shuffled,{expectedWorkspaceRevision:shuffled.revision,
+        workoutId:snapshot.workoutId,accepted:true,review:order});
+    assert.deepEqual(ordered.workspace.warmupReceipts,completed.warmupReceipts);
+    const tampered=structuredClone(completed);tampered.finishedWorkouts[0].rows[0].actual.reps=99;
+    assert.equal(applyScheduledWorkoutEvent(tampered,correction).reason,'FINISHED_WORKOUT_REPLAY_REQUIRED');
     assert.equal(result.correction.notifyNewPR,false);
     assert.equal(applyScheduledWorkoutEvent(saved,correction).reason,'ALREADY_APPLIED');
 });
@@ -1262,6 +1280,17 @@ for(const type of ['myo_reps','drop_set','lengthened_partials'])test('completed 
     assert.deepEqual(reviewScheduledPerformance(JSON.parse(JSON.stringify(changed.workspace))),changed.performance);
     const corrupt=structuredClone(w);corrupt.extensionReceipts[0].actual.reps=99;
     assert.equal(applyScheduledWorkoutEvent(corrupt,req).reason,'HISTORY_AUXILIARY_RECEIPT_RECONCILIATION_REQUIRED');
+    assert.equal(reviewFinishedReceiptRepair(corrupt,snapshot.workoutId).reason,'CONFLICTING_STORED_RECEIPT');
+    const missing=structuredClone(w);missing.extensionReceipts.shift();
+    const repair=reviewFinishedReceiptRepair(missing,snapshot.workoutId);
+    assert.equal(repair.status,'receipt_repair_review',JSON.stringify(repair));
+    assert.deepEqual(repair.missing.extensionReceipts,[w.extensionReceipts[0]]);
+    const repaired=applyFinishedReceiptRepair(missing,{expectedWorkspaceRevision:missing.revision,
+        workoutId:snapshot.workoutId,accepted:true,review:repair});
+    assert.equal(repaired.status,'training_ready',JSON.stringify(repaired));
+    assert.deepEqual(repaired.workspace.extensionReceipts,w.extensionReceipts);
+    assert.equal(applyScheduledWorkoutEvent(repaired.workspace,{...req,
+        expectedWorkspaceRevision:repaired.workspace.revision}).status,'training_ready');
     let saved=w;
     const store={read:async()=>saved,compareAndSwap:async(expected,next)=>{
         assert.equal(expected.fingerprint,await fingerprint(saved));saved=next;return true;
@@ -1304,4 +1333,25 @@ test('missing derived working receipts repair only from exact finished replay wi
     assert.deepEqual(reviewScheduledPerformance(JSON.parse(JSON.stringify(saved))),reviewScheduledPerformance(completeWorkspace));
     assert.equal(reviewFinishedReceiptRepair(saved,workoutId).status,'receipt_repair_not_needed');
     assert.equal(applyFinishedReceiptRepair(saved,{...request,expectedWorkspaceRevision:saved.revision}).reason,'ALREADY_APPLIED');
+});
+
+test('fully missing older workout receipts insert before later known workouts without changing unrelated records',()=>{
+    let w=setup();
+    for(const [date,id] of [['2026-12-01','repair-first'],['2026-12-03','repair-second'],['2026-12-05','repair-third']]){
+        const started=startScheduledWorkout(w,startReq(w,date,id));
+        assert.equal(started.status,'training_ready',JSON.stringify(started));
+        w=complete(started.workspace).result.workspace;
+    }
+    const original=structuredClone(w),damaged=structuredClone(w),workoutId='repair-first';
+    damaged.coachingReceipts=damaged.coachingReceipts.filter(r=>r.workoutId!==workoutId);
+    const review=reviewFinishedReceiptRepair(damaged,workoutId);
+    assert.equal(review.status,'receipt_repair_review',JSON.stringify(review));
+    const fixed=applyFinishedReceiptRepair(damaged,{expectedWorkspaceRevision:damaged.revision,workoutId,accepted:true,review});
+    assert.equal(fixed.status,'training_ready',JSON.stringify(fixed));
+    assert.deepEqual(fixed.workspace.coachingReceipts,original.coachingReceipts);
+    assert.deepEqual(fixed.workspace.finishedWorkouts,original.finishedWorkouts);
+    const next=startScheduledWorkout(fixed.workspace,startReq(fixed.workspace,'2026-12-07','repair-fourth'));
+    const control=startScheduledWorkout(original,startReq(original,'2026-12-07','repair-fourth'));
+    assert.equal(next.status,'training_ready',JSON.stringify(next));
+    assert.deepEqual(next.workspace.activeWorkout.rows,control.workspace.activeWorkout.rows);
 });

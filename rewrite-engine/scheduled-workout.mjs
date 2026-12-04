@@ -549,7 +549,9 @@ function correctFinishedWorkout(workspace,request,snapshot){
     if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
     if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
     const replay=restoreWorkout(snapshot);
-    if(replay.status!=='session_ready'||replay.state.status!=='finished')
+    if(replay.status!=='session_ready'||replay.state.status!=='finished'||
+        JSON.stringify(replay.state)!==JSON.stringify(snapshot)||
+        workspace.finishedWorkouts.filter(w=>w.workoutId===snapshot.workoutId).length!==1)
         return fail('FINISHED_WORKOUT_REPLAY_REQUIRED');
     const before=workoutReceipts(replay.state);
     const stored=(workspace.coachingReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId);
@@ -682,7 +684,7 @@ export function reviewFinishedReceiptRepair(workspace,workoutId){
     if(links.length!==1)return fail('FINISHED_CALENDAR_LINK_REQUIRED');
     const derived=workoutReceipts(r.state);
     if(derived.status!=='receipts_ready')return fail('WORKOUT_RECEIPTS_UNRESOLVED');
-    const missing={};
+    const missing={},orderRepair=[];
     const groups=[
         ['coachingReceipts',derived.receipts,v=>v.receiptId],
         ['extensionReceipts',derived.extensionReceipts,v=>JSON.stringify([v.workoutId,v.baseRowId,v.stage])],
@@ -704,11 +706,15 @@ export function reviewFinishedReceiptRepair(workspace,workoutId){
             seen.add(k);
         }
         missing[name]=expected.filter(v=>!seen.has(id(v))).map(v=>structuredClone(v));
+        const actualOrder=all.filter(v=>v.workoutId===workoutId).map(id);
+        const expectedOrder=expected.filter(v=>seen.has(id(v))).map(id);
+        if(!eq(actualOrder,expectedOrder))orderRepair.push(name);
     }
-    if(Object.values(missing).every(rows=>rows.length===0))
+    if(Object.values(missing).every(rows=>rows.length===0)&&orderRepair.length===0)
         return {status:'receipt_repair_not_needed',workoutId,mayAutoApply:false};
     return {status:'receipt_repair_review',policyVersion:'missing-receipt-repair-v1',
-        workspaceRevision:workspace.revision,workoutId,snapshotRevision:snapshot.revision,missing,mayAutoApply:false};
+        workspaceRevision:workspace.revision,workoutId,snapshotRevision:snapshot.revision,
+        missing,orderRepair,mayAutoApply:false};
 }
 export function applyFinishedReceiptRepair(workspace,request){
     if(request?.expectedWorkspaceRevision!==workspace?.revision)return fail('STALE_WORKSPACE');
@@ -724,11 +730,14 @@ export function applyFinishedReceiptRepair(workspace,request){
         warmupReceipts:derived.warmupReceipts};
     // Replace only the target workout's derived projection, in canonical
     // replay order. Preserve every unrelated receipt and its relative order.
+    const later=new Set(workspace.finishedWorkouts.filter(w=>w.finishedAt>source.finishedAt).map(w=>w.workoutId));
     for(const name of Object.keys(reviewed.missing)){
-        if(!reviewed.missing[name].length)continue;
+        if(!reviewed.missing[name].length&&!reviewed.orderRepair.includes(name))continue;
         const existing=workspace[name]??[],first=existing.findIndex(v=>v.workoutId===reviewed.workoutId);
         const unrelated=existing.filter(v=>v.workoutId!==reviewed.workoutId);
-        unrelated.splice(first<0?unrelated.length:first,0,...canonical[name]);
+        const nextKnown=unrelated.findIndex(v=>later.has(v.workoutId));
+        const insert=first<0?(nextKnown<0?unrelated.length:nextKnown):first;
+        unrelated.splice(insert,0,...canonical[name]);
         next[name]=structuredClone(unrelated);
     }
     return ready(next,'MISSING_HISTORY_RECEIPTS_REPAIRED',{repair:reviewed,notifyNewPR:false});

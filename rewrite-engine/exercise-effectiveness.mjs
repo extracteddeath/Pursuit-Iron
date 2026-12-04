@@ -183,6 +183,11 @@ export function reviewAmplifierSuspension({workspace,planId,asOf,selection}={}){
 // across rolling history. Later automatic generation cannot forget it.
 export function openAmplifierSuspensions(plan){
     const active=new Map();
+    for(const seed of plan.amplifierSuspensionSeeds??[]){
+        if(seed.policyVersion==='amplifier-suspension-v1'&&seed.copyOrigin&&
+            seed.suspensionWeekId===planWeekHistory(plan)[0]?.id)
+            active.set(JSON.stringify([seed.dayId,seed.exerciseId]),structuredClone(seed));
+    }
     for(const week of planWeekHistory(plan)){
         const a=week.amplifierSuspension,b=week.amplifierRestoration;
         if(a?.policyVersion==='amplifier-suspension-v1'){

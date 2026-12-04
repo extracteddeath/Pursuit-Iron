@@ -1,6 +1,7 @@
 import {validContinuous} from './continuous-policy.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
+import {reviewExerciseEffectiveness} from './exercise-effectiveness.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
 import {reviewObservedVolume,reviewVolumeExperiment,reviewVolumeExperimentOutcome,reviewVolumeExperimentReversal} from './observed-volume.mjs';
 
@@ -27,6 +28,7 @@ export async function reviewContinuousRenewal(workspace,request){
         return hold('ACTIVE_WORKOUT_LOCK');
     const exit=plan.weeks.at(-1),context={plan,receipts:workspace.coachingReceipts,asOf:request.asOf};
     const assessment=exit.phase==='recovery'?reviewRecoveryExit(context):assessContinuousCoaching(context);
+    const exerciseEffectiveness=reviewExerciseEffectiveness({workspace,planId:plan.id,asOf:request.asOf});
     if(assessment.status!=='coach_assessment_ready')return hold('COACH_ASSESSMENT_UNRESOLVED',assessment);
     let action=null,phaseSelection=null;
     if(assessment.state==='return_review'){
@@ -74,7 +76,7 @@ export async function reviewContinuousRenewal(workspace,request){
             targetPolicyVersion:request.targetPolicyVersion,predecessorWeekId:exit.id,
             coachAction:'review_maintain_structure',asOf:request.asOf,
             construction:experimentTemplate,volumeExperiment:structuredClone(request.volumeExperiment)}):null;
-    return {status:'renewal_review_ready',action,assessment,review,...(volumeEvidence?{volumeEvidence}:{}),
+    return {status:'renewal_review_ready',action,assessment,review,exerciseEffectiveness,...(volumeEvidence?{volumeEvidence}:{}),
         ...(volumeExperiment?{volumeExperiment}:{}),...(experimentReview?{experimentReview}:{}),
         ...(experimentOutcome&&experimentOutcome.status!=='no_volume_experiment'?{experimentOutcome}:{}),mayAutoApply:false};
 }

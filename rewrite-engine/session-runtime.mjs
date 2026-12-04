@@ -242,6 +242,8 @@ export function reduceWorkout(state,event){
                 return refuse('INVALID_CLOCK_RECOVERY_EVENT');
             if(q.choice==='dismiss_countdown'&&next.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
                 return refuse('PENDING_EXTENSION_REST_REQUIRES_RESTART');
+            if(q.choice==='dismiss_countdown'&&t?.executionGroupId&&t.nextRowId)
+                return refuse('PENDING_GROUP_REST_REQUIRES_RESTART');
             next.timer=q.choice==='restart_remaining'&&t&&remaining>0?
                 {...t,startedAt:event.at,deadline:event.at+remaining}:null;
             break;

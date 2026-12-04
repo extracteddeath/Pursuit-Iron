@@ -29,10 +29,15 @@ function receipts(plan){
             status:'performed',load:100,reps:e.prescription.reps[0],rir:e.prescription.rir}))
     }))));
 }
-async function start(simulatedCompletion=true){
+async function start(simulatedCompletion=true,restChoice=null){
     const compiled=compileAutomaticIntent(input());
     assert.equal(compiled.status,'automatic_intent_compiled');
     compiled.contract.phases[0].doseCurve={entryPermille:850,exitPermille:850};
+    if(restChoice){
+        const visit=compiled.contract.phases[0].visits.find(v=>v.dayId===restChoice.dayId&&v.exerciseId===restChoice.exerciseId);
+        assert.ok(visit&&visit.role==='hypertrophy_isolation');
+        Object.assign(visit,{reviewedRestSeconds:120,restSeconds:120});
+    }
     const w={revision:0,plans:[]};
     const r=await reviewPlanOperation(w,{operation:'create_continuous',expectedWorkspaceRevision:0,
         targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,
@@ -264,6 +269,19 @@ test('actual Auto Coach construction restores productive muscle continuity after
 
 test('issued Auto Coach cycle logs productive blocks and taper before reviewed renewal',async()=>{
     let w=await start(false),ordinal=0,lastCompletion=0;
+    // Choose a familiar isolation from the ordinary forecast that is
+    // present at both productive boundaries, then construct the initial
+    // block again with its explicitly reviewed rest before issuing work.
+    const forecast=await start(),ordinary=await reviewPlanOperation(forecast,nextRequest(forecast));
+    assert.equal(ordinary.status,'operation_review',JSON.stringify(ordinary.detail));
+    const common=forecast.plans[0].weeks.at(-1).sessions.flatMap(d=>d.exercises.map(e=>({dayId:d.dayId,e})))
+        .find(({dayId,e})=>e.prescription.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&
+            e.prescription.progressionSelection?.source!=='manual'&&ordinary.proposal.plan.weeks.slice(4).every(n=>
+                n.sessions.find(d=>d.dayId===dayId)?.exercises.some(x=>x.exerciseId===e.exerciseId)));
+    assert.ok(common,'shared productive accessory required');
+    const restChoice={dayId:common.dayId,exerciseId:common.e.exerciseId};
+    w=await start(false,restChoice);
+    const restExposures=new Map();
     const inventory={kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5};
     const counts=[],restorations=[];
     const finishThrough=lastWeek=>{
@@ -307,8 +325,16 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
                         at:live.lastEventAt+1000,...extra}});
                 assert.equal(r.status,'training_ready',JSON.stringify({type,reason:r.reason,detail:r.detail}));w=r.workspace;
             };
-            for(const row of rows)apply('complete',{rowId:row.id,actual:{
-                load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+            for(const row of rows){
+                apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+                if(row.kind==='working'&&session.dayId===restChoice.dayId&&row.identity.exerciseId===restChoice.exerciseId&&
+                    session.exercises.find(e=>e.slotId===row.identity.slotId)?.prescription.restAdjustment){
+                    assert.equal(row.target.restSeconds,120);
+                    const timer=w.activeWorkout.timer;
+                    assert.equal(timer.deadline-timer.startedAt,120000);
+                    restExposures.set(week.phase,(restExposures.get(week.phase)??0)+1);
+                }
+            }
             apply('finish');lastCompletion=w.finishedWorkouts.at(-1).finishedAt;
         }
         counts.push({lastWeek,workouts:ordinal-startCount,workingSets,warmups});
@@ -328,6 +354,9 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
         assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,before.plans[0].weeks.length),before.plans[0].weeks);
         w=applied.workspace;finishThrough(lastWeek);
     }
+    assert.ok(restExposures.get('hypertrophy_accumulation')>0,'reviewed rest was actually issued in initial block');
+    assert.ok(restExposures.get('strength_accumulation')>0,'reviewed rest was actually issued after phase change');
+    console.log('REVIEWED_REST_PHASE_EXPOSURES',JSON.stringify([...restExposures]));
     assert.equal(ordinal,50);
     assert.equal(w.finishedWorkouts.length,ordinal);
     const mainRestorations=restorations.filter(r=>r.reason==='RESTORE_PRE_PEAK_STRENGTH_CAPACITY');

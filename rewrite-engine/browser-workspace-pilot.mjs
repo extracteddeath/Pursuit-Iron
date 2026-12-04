@@ -203,10 +203,32 @@ export async function runBrowserWorkspacePilot(){
         check((await controller.readGyms()).registry.defaultGymId==='g'&&(await controller.readInjuries()).active.length===0,
             'restored gym and resolved injury');
         check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'legacy keys untouched');
+        const shared=await controller.exportSharedWeek({planId:p.id,weekId:p.weeks[0].id,title:'Shared triceps'});
+        check(shared.status==='program_share_ready',JSON.stringify(shared));
+        const shareReview=await controller.reviewPlan({operation:'import_shared_week',expectedWorkspaceRevision:final.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-shared',code:shared.code,repeatWeeks:2,equipment:['cable'],
+            allowBodyweight:false,allowSupersets:false,includeWarmups:false,maximumSessionSeconds:1800,calendar:{}});
+        check(shareReview.status==='operation_review',JSON.stringify(shareReview));
+        check(same(final,await store.read()),'share review read only');
+        const shareApproval={accepted:true,fingerprint:shareReview.approvalFingerprint};
+        const imported=await controller.acceptPlan(shareReview,shareApproval,'browser-share-import');
+        check(imported.status==='transaction_committed',JSON.stringify(imported));
+        const sharedSnapshot=await store.read();
+        check(sharedSnapshot.plans.length===final.plans.length+1&&same(sharedSnapshot.plans[0],final.plans[0])&&
+            same(sharedSnapshot.finishedWorkouts,final.finishedWorkouts)&&same(sharedSnapshot.coachingReceipts,final.coachingReceipts),
+            'shared plan does not duplicate history or alter original');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(sharedSnapshot,await store.read()),'shared import survives cold reopen');
+        check((await controller.acceptPlan(shareReview,shareApproval,'browser-share-import')).status==='transaction_already_applied','import retry');
+        const shareUndo=await controller.undoPlan({operationId:'browser-share-import',undoId:'browser-share-undo',accepted:true,expectedWorkspaceRevision:sharedSnapshot.revision});
+        check(shareUndo.status==='transaction_undone',JSON.stringify(shareUndo));
+        const afterShare=await store.read();
+        check(same(afterShare.plans,final.plans)&&same(afterShare.finishedWorkouts,final.finishedWorkouts),'share undo preserves original plans and actuals');
+        check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'sharing leaves incumbent keys untouched');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

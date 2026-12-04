@@ -23,7 +23,15 @@ const validBand=v=>Array.isArray(v)&&v.length===2&&v.every(n=>Number.isSafeInteg
 const intersect=(a,b)=>[Math.max(a[0],b[0]),Math.min(a[1],b[1])];
 const order=(a,b)=>a<b?-1:a>b?1:0;
 
-export function visitPrescription(ex,role,phase,week=1,weeks=1){
+// Automatic prescriptions use a conservative effort floor for novices
+// and high-volume accumulation. It changes effort, never the set budget.
+// Explicit templates retain their authored/default prescription behavior.
+// This is a provisional coaching guard, not an individual recovery limit.
+export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
+    if(effortContext!==undefined&&(!effortContext||
+        Object.keys(effortContext).length!==2||
+        !['novice','intermediate','advanced'].includes(effortContext.experience)||
+        !['minimalist','balanced','high_volume'].includes(effortContext.volumeApproach)))return null;
     if(!ex||!roles.has(role)||!Object.hasOwn(phaseRules,phase)||
         !validBand(ex.practicalReps)||!Number.isSafeInteger(week)||
         !Number.isSafeInteger(weeks)||week<1||week>weeks)return null;
@@ -42,16 +50,22 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1){
     // workload. A lower set count alone is not a recovery prescription.
     // This is an explicit provisional policy, not an individual MRV claim.
     const terminalTaper=phase==='peak'&&weeks>1&&week===weeks;
-    const rir=terminalTaper?Math.max(4,baseRir):phase==='recovery'?baseRir:
+    const referenceRir=terminalTaper?Math.max(4,baseRir):phase==='recovery'?baseRir:
         strength?Math.max(1,baseRir):kind==='compound'?
         Math.max(1,baseRir):Math.max(0,baseRir-1);
+    const accumulating=['hypertrophy_accumulation','mixed_accumulation'].includes(phase);
+    const floor=accumulating&&!strength&&effortContext?
+        effortContext.experience==='novice'?2:effortContext.volumeApproach==='high_volume'&&kind==='isolation'?1:0:0;
+    const rir=Math.max(referenceRir,floor);
     const restSeconds=kind==='primary'?240:kind==='secondary'?180:kind==='compound'?150:90;
     const repFlex=compileRepFlex(ex,role,phase,reps);
     return {role,reps,rir,restSeconds,...(repFlex&&rir>=1?{repFlex}:{}),
         progressionMethod:'double',
         loadStatus:'calibration_or_verified_history_required',
         repSource:validBand(overlap)?'phase_and_catalog_preference':'phase_and_practical_range',
-        policyVersion:'reference-prescription-v1'};
+        policyVersion:'reference-prescription-v1',
+        ...(rir>referenceRir?{effortAdjustment:{policyVersion:'automatic-effort-floor-v1',referenceRir,floor,
+            reason:effortContext.experience==='novice'?'NOVICE_ACCUMULATION':'HIGH_VOLUME_ACCUMULATION'}}:{})};
 }
 
 /** Resolve final chosen rows by stable IDs and independently verify the
@@ -69,7 +83,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
     for(const {row,visit} of selected){
         if(!visit||!byDay.has(visit.dayId)||!roles.has(visit.role))
             return {status:'unresolved',reason:'MISSING_ROLE_OR_ID'};
-        const prescription=visitPrescription(definitions.get(visit.exerciseId),visit.role,phase,week,weeks);
+        const prescription=visitPrescription(definitions.get(visit.exerciseId),visit.role,phase,week,weeks,visit.effortContext);
         if(!prescription||prescription.restSeconds!==visit.restSeconds)
             return {status:'unresolved',reason:'PRESCRIPTION_OR_TIME_MISMATCH',optionId:row.optionId};
         if(visit.progressionSelection!==undefined){

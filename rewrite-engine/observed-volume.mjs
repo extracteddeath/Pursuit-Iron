@@ -216,9 +216,17 @@ export function reviewVolumeExperiment({workspace,planId,catalog,asOf,target,fee
     const existing=planWeekHistory(p).findLast(w=>w.volumeExperiment);
     if(existing){
         const outcome=reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf});
-        if(outcome.status!=='volume_experiment_review'||!['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome.outcome)||
-            feedback?.reviewedExperimentWeekId!==existing.id)
-            return refused('PRIOR_VOLUME_EXPERIMENT_REVIEW_REQUIRED',outcome);
+        const measured=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance'];
+        const inconclusive=['phase_changed','insufficient_comparable_followup','dose_changed','programming_changed'];
+        // Acknowledge an interrupted experiment without claiming a result.
+        // Pending evidence and corrupt provenance are never closable here.
+        // The fresh experiment still requires its own four-week baseline,
+        // explicit athlete feedback, construction audit and exact approval.
+        const reviewed=outcome.status==='volume_experiment_review'&&
+            feedback?.reviewedExperimentWeekId===existing.id&&
+            (measured.includes(outcome.outcome)||
+                (inconclusive.includes(outcome.outcome)&&feedback.priorExperimentDisposition==='close_without_conclusion'));
+        if(!reviewed)return refused('PRIOR_VOLUME_EXPERIMENT_REVIEW_REQUIRED',outcome);
     }
     if(!feedback||feedback.target!==target||feedback.weekId!==p.weeks.at(-1).id||
         feedback.recovery!=='adequate'||feedback.discomfort!=='none'||feedback.availableTime!==true||

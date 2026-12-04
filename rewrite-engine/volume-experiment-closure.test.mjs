@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewVolumeExperiment,reviewVolumeExperimentOutcome,experimentRosterUnchanged} from './observed-volume.mjs';
+import {reviewVolumeExperiment,reviewVolumeExperimentOutcome,experimentRosterUnchanged,stableExperimentBaseline} from './observed-volume.mjs';
 
 function fixture({changed=true, invalid=false}={}){
     const baseline=Array.from({length:4},(_,i)=>({id:'b'+i,phase:'hypertrophy_accumulation',status:'completed'}));
@@ -56,4 +56,21 @@ test('isolated trial refuses unrelated work changes despite unchanged target dos
     assert.equal(experimentRosterUnchanged(duplicate,metadata),false);
     const changed=baseline();changed[7][1].identity.equipmentInstanceId='other';
     assert.equal(experimentRosterUnchanged(changed,metadata),false);
+});
+
+test('before approval, all four baseline weeks must have identical working dose and identities',()=>{
+    const receipt=(id,n)=>({dayId:'upper',identity:{slotId:id,exerciseId:id,gymId:'g',
+        equipmentInstanceId:id,attachmentId:'none'},unit:'lb',plannedWorkingSets:n,
+        sets:Array.from({length:n},(_,i)=>({position:i+1,status:'performed'}))});
+    const baseline=()=>Array.from({length:4},()=>[receipt('curl',3),receipt('press',4),receipt('row',3)]);
+    assert.equal(stableExperimentBaseline(baseline()),true);
+    const redistributed=baseline();redistributed[0][1]=receipt('press',5);redistributed[0][2]=receipt('row',2);
+    assert.equal(stableExperimentBaseline(redistributed),false);
+    const differentMachine=baseline();differentMachine[1][2].identity.equipmentInstanceId='other';
+    assert.equal(stableExperimentBaseline(differentMachine),false);
+    const skipped=baseline();skipped[2][1].sets[0].status='skipped';
+    assert.equal(stableExperimentBaseline(skipped),false);
+    assert.equal(stableExperimentBaseline(baseline().slice(1)),false);
+    const duplicate=baseline();duplicate[0][2]=receipt('press',4);
+    assert.equal(stableExperimentBaseline(duplicate),false);
 });

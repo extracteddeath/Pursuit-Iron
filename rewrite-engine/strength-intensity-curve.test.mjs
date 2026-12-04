@@ -153,7 +153,9 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
     const restoredWeek=structuredClone(plan.weeks[1]);
     Object.assign(restoredWeek,{id:'light-peak:week:4',absoluteWeek:4,weekInBlock:1,
         blockId:'next-hypertrophy',phase:'hypertrophy_accumulation'});
-    restoredWeek.sessions[0].exercises=restoredWeek.sessions[0].exercises.filter(e=>e.slotId===accessory.slotId);
+    const main=restoredWeek.sessions[0].exercises.find(e=>e.slotId===identity.slotId);
+    delete main.prescription.straightCurve;
+    main.prescription.reps=[5,6];main.prescription.rir=3;main.sets=3;
     plan.weeks.push(restoredWeek);
     plan.calendar=initializeCalendar(plan).calendar;
     let w={revision:0,plans:[plan]};const trace=[];
@@ -164,21 +166,23 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
                 ...(i===0?{calibrationLoad:225}:{})},
             {slotId:accessory.slotId,gymId:'g',equipmentInstanceId:'db',attachmentId:'none',inventory:accessoryInventory,
                 ...(i===0?{calibrationLoad:40}:{})}];
-        if(i===3)equipment.shift();
         const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
             planId:p.id,sessionId:calendarToday(p,today).next.id,workoutId:'light-taper-'+i,today,
             issuedAt:Date.parse(today+'T15:00:00Z'),equipment};
         if(i===3){
-            const before=structuredClone(w),review=startScheduledWorkout(w,req);
-            assert.equal(review.reason,'POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED',JSON.stringify(review));
-            const detail=review.detail;
-            equipment[0].restoration={approved:true,recoveryReceiptId:detail.recoveryReceiptId,
-                productiveReceiptId:detail.productiveReceiptId};
-            const wrong=structuredClone(req);wrong.equipment[0].restoration.productiveReceiptId='wrong';
-            assert.equal(startScheduledWorkout(w,wrong).reason,'POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED');
-            const damaged=structuredClone(w);
-            damaged.coachingReceipts.find(r=>r.receiptId===detail.recoveryReceiptId).sets[0].rir=0;
-            assert.equal(startScheduledWorkout(damaged,req).reason,'POST_PEAK_ACCESSORY_REASSESSMENT_REQUIRED');
+            const before=structuredClone(w);
+            for(const [j,kind] of ['STRENGTH','ACCESSORY'].entries()){
+                const review=startScheduledWorkout(w,req);
+                assert.equal(review.reason,'POST_PEAK_'+kind+'_RESTORATION_APPROVAL_REQUIRED',JSON.stringify(review));
+                const detail=review.detail;
+                equipment[j].restoration={approved:true,recoveryReceiptId:detail.recoveryReceiptId,
+                    productiveReceiptId:detail.productiveReceiptId};
+                const wrong=structuredClone(req);wrong.equipment[j].restoration.productiveReceiptId='wrong';
+                assert.equal(startScheduledWorkout(w,wrong).reason,'POST_PEAK_'+kind+'_RESTORATION_APPROVAL_REQUIRED');
+                const damaged=structuredClone(w);
+                damaged.coachingReceipts.find(r=>r.receiptId===detail.recoveryReceiptId).sets[0].rir=0;
+                assert.equal(startScheduledWorkout(damaged,req).reason,'POST_PEAK_'+kind+'_REASSESSMENT_REQUIRED');
+            }
             assert.deepEqual(w,before);
         }
         const started=startScheduledWorkout(w,req);
@@ -208,6 +212,13 @@ test('light peak exposure and reduced-effort accessory taper issue lower real lo
     assert.equal(trace[2].accessory.rir,4);
     assert.equal(trace[2].accessory.sets,2);
     assert.ok(trace[2].accessory.load<trace[1].accessory.load);
+    assert.equal(trace[3].primary.reason,'RESTORE_PRE_PEAK_STRENGTH_CAPACITY');
+    assert.equal(trace[3].primary.reps,5);
+    assert.equal(trace[3].primary.rir,3);
+    const source=trace[1].primary;
+    const expected=Math.floor(Math.min(source.load,source.load*(30+source.reps+source.rir)/(30+5+3))/5)*5;
+    assert.equal(trace[3].primary.load,expected);
+    assert.ok(trace[3].primary.load>trace[2].primary.load);
     assert.equal(trace[3].accessory.load,trace[1].accessory.load);
     assert.equal(trace[3].accessory.rir,2);
     assert.equal(trace[3].accessory.sets,3);

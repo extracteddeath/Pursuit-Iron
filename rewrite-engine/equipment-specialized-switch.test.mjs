@@ -99,4 +99,21 @@ test('first strength-block top/backoff switch requires a new exact equipment bas
     const result=workoutReceipts(s);assert.equal(result.receipts.length,1);
     assert.deepEqual(result.receipts[0].identity,dest);assert.deepEqual(result.receipts[0].strengthScheme,scheme);
     assert.deepEqual(result.receipts[0].sets.map(r=>r.load),[80,70,70]);
+    const prior=result.receipts[0];
+    const next=issueWorkout({...issued.state.issuance,workoutId:'return-strength',issuedAt:s.finishedAt+1000});
+    assert.equal(next.status,'session_ready');
+    const request={...q,strengthBasis:undefined,historyReceipt:prior,expectedRevision:0};
+    // A new block is not an automatic progression exposure. Require
+    // an exact, history-bound destination basis for this boundary.
+    assert.equal(reviewUnstartedEquipmentSwitch(next.state,request).reason,'CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');
+    const accepted={...request,strengthBasis:{...q.strengthBasis,referenceReceiptId:prior.receiptId}};
+    const reviewed=reviewUnstartedEquipmentSwitch(next.state,accepted);
+    assert.equal(reviewed.status,'equipment_switch_review',JSON.stringify(reviewed));
+    assert.equal(reviewed.referenceId,prior.receiptId);
+    assert.deepEqual(reviewed.targets.filter(t=>t.target.kind==='working').map(t=>t.target.load),[80,70,70]);
+    assert.deepEqual(restoreWorkout(apply(next.state,'switch_equipment',{review:reviewed,approved:true})).state.rows.filter(r=>r.kind==='working').map(r=>r.identity),[dest,dest,dest]);
+    assert.equal(reviewUnstartedEquipmentSwitch(next.state,{...accepted,strengthBasis:{...accepted.strengthBasis,referenceReceiptId:null}}).reason,'NEW_TOP_BACKOFF_BASIS_REVIEW_REQUIRED');
+    assert.equal(reviewUnstartedEquipmentSwitch(next.state,{...accepted,strengthBasis:{...accepted.strengthBasis,load:100}}).reason,'TOP_SET_CAPACITY_REVIEW_REQUIRED');
+    const corrupt=structuredClone(prior);corrupt.sets[1].pain=true;
+    assert.equal(reviewUnstartedEquipmentSwitch(next.state,{...accepted,historyReceipt:corrupt}).reason,'EXISTING_EQUIPMENT_HISTORY_REQUIRES_SPECIALIZED_REVIEW');
 });

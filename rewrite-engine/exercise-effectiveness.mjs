@@ -44,10 +44,14 @@ export function reviewAmplifierEffectiveness(exposures,flag,performance,feedback
 // Local advisory evidence only. Never infer measured growth or alter a
 // program from subjective reports. Keep machine, attachment, day and slot
 // identities separate; do not combine across phases or interrupted weeks.
-export function reviewExerciseEffectiveness({workspace,planId,asOf}={}){
+export function reviewExerciseEffectiveness({workspace,planId,asOf,productiveBeforeRecovery=false}={}){
     const plan=workspace?.plans?.find(p=>p.id===planId);
     if(!plan||!Number.isSafeInteger(asOf)||asOf<1)return fail('INVALID_EFFECTIVENESS_REQUEST');
-    const history=planWeekHistory(plan),exit=history.findLast(w=>w.status==='completed');
+    const history=planWeekHistory(plan),boundary=history.findLast(w=>w.status==='completed');
+    // A recovery week is not evidence that an adverse amplifier response
+    // has resolved. Review the preceding productive block on restoration.
+    const exit=productiveBeforeRecovery&&boundary?.phase==='recovery'?
+        history.slice(0,history.indexOf(boundary)).findLast(w=>w.status==='completed'&&w.phase!=='recovery'):boundary;
     if(!exit||['recovery','peak'].includes(exit.phase))return fail('PRODUCTIVE_EVIDENCE_REQUIRED');
     const weeks=[];
     for(let i=history.indexOf(exit);i>=0&&weeks.length<4;i--){

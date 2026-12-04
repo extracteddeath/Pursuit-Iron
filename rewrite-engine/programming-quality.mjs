@@ -5,6 +5,22 @@
 const sum=xs=>xs.reduce((a,b)=>a+b,0);
 const ratio=(a,b)=>b?Math.round(1000*a/b)/1000:null;
 const unique=xs=>[...new Set(xs)].sort();
+const backRegions=['lats','upper_back'];
+// Independently recompute the regional contribution from each executed row.
+function regionCredit(ex,region){
+    if(!ex)return 0;
+    const f=ex.movementFamily,p=ex.legacyPart;
+    if(region==='lats'){
+        if(p==='upper_back')return .4;
+        if(p==='lats'||f==='vertical_pull'||f==='shoulder_extension')return 1;
+        return f==='horizontal_pull'?.4:0;
+    }
+    if(p==='lats')return f==='shoulder_extension'?0:.4;
+    if(p==='upper_back'||f==='horizontal_pull')return 1;
+    return f==='vertical_pull'?.4:0;
+}
+const directRegion=(ex,m)=>regionCredit(ex,m)===1&&ex?.muscles.back?.credit===1;
+
 export function measureProgramming(weeks,{catalog,focus=[],intents,maximumMinutes,barbellCap,
     excluded=[],equipment,eligible,allowBodyweight=false,anchorsByPhase={}}){
     const defs=new Map(catalog.map(e=>[e.id,e]));
@@ -26,6 +42,11 @@ export function measureProgramming(weeks,{catalog,focus=[],intents,maximumMinute
         const direct=Object.fromEntries(muscles.map(m=>[m,sum(rows.map(e=>defs.get(e.id)?.muscles[m]?.credit===1?e.sets:0))]));
         const fractional=Object.fromEntries(muscles.map(m=>[m,Math.round(sum(rows.map(e=>e.sets*(defs.get(e.id)?.muscles[m]?.credit??0)))*1000)/1000]));
         const frequency=Object.fromEntries(muscles.map(m=>[m,w.days.filter(d=>d.exercises.some(e=>defs.get(e.id)?.muscles[m]?.credit===1)).length]));
+        for(const m of backRegions){
+            direct[m]=sum(rows.map(e=>directRegion(defs.get(e.id),m)?e.sets:0));
+            fractional[m]=Math.round(sum(rows.map(e=>e.sets*regionCredit(defs.get(e.id),m)))*1000)/1000;
+            frequency[m]=w.days.filter(d=>d.exercises.some(e=>directRegion(defs.get(e.id),m))).length;
+        }
         const anchors=anchorsByPhase[w.phase]??[];
         const missingAnchors=anchors.filter(a=>!w.days[a.day]?.exercises.some(e=>e.id===a.id&&e.role?.endsWith('_strength')&&e.sets>=a.minimumSets));
         const keys=unique(w.days.flatMap((d,j)=>d.exercises.map(e=>JSON.stringify([j,e.id]))));
@@ -76,8 +97,8 @@ export function measureReferenceDose(measured,referenceWeeks){
     for(const [i,w] of measured.weeks.entries()){
         for(const t of referenceWeeks[i].targets){
             const [kind,muscle]=t.id.split('.');
-            if(!['direct','fractional'].includes(kind))continue;
-            const dose=w[kind][muscle];
+            if(!['direct','fractional','region'].includes(kind))continue;
+            const dose=w[kind==='region'?'fractional':kind][muscle];
             if(!Number.isFinite(dose))return {status:'incomparable',reason:'UNKNOWN_MUSCLE',muscle};
             const actual=Math.round(dose*1000);
             observations.push({week:i+1,phase:w.phase,id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max,
@@ -91,7 +112,7 @@ export function measureReferenceDose(measured,referenceWeeks){
         preferredShortfallMilliSets:sum(rows.map(t=>t.preferredShortfall))});
     const byMuscle=Object.fromEntries(unique(observations.map(t=>t.id.split('.')[1])).map(m=>[m,{
         direct:summarize(observations.filter(t=>t.id==='direct.'+m)),
-        fractional:summarize(observations.filter(t=>t.id==='fractional.'+m)),
+        fractional:summarize(observations.filter(t=>t.id==='fractional.'+m||t.id==='region.'+m)),
         directRange:[Math.min(...measured.weeks.map(w=>w.direct[m])),Math.max(...measured.weeks.map(w=>w.direct[m]))],
         fractionalRange:[Math.min(...measured.weeks.map(w=>w.fractional[m])),Math.max(...measured.weeks.map(w=>w.fractional[m]))],
         directFrequencyRange:[Math.min(...measured.weeks.map(w=>w.frequency[m])),Math.max(...measured.weeks.map(w=>w.frequency[m]))]

@@ -690,3 +690,66 @@ test('exercise alternatives preserve dose, use exact equipment performance and d
     assert.equal(flagged.candidates.find(x=>x.exerciseId==='cable_curl').history.status,'discomfort_review');
     assert.notEqual(flagged.candidates[0].exerciseId,'cable_curl');
 });
+
+
+test('reviewed exercise swap preserves previous actuals, exact constraints and unrelated programming',async()=>{
+    const preferences={split:'full_body'},visit=(id,exerciseId)=>({id,exerciseId,dayId:'upper',
+        requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,
+        restSeconds:90,role:'hypertrophy_isolation'});
+    const phase=id=>({id,phase:'hypertrophy_accumulation',weeks:1,
+        doseCurve:{entryPermille:1000,exitPermille:1000},
+        days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:3,maxBarbellVisits:0}],
+        visits:[visit('upper:curl','db_curl'),visit('upper:extension','overhead_cable_triceps')],
+        minimumWorkingSets:6,maximumWorkingSets:6,minimumPreviousSetRatioPermille:1000,
+        maximumPreviousSetRatioPermille:1000});
+    const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',
+        catalog:EXERCISES,equipment:['dumbbell','cable'],allowBodyweight:false,excludedExerciseIds:[],
+        athleteDoseBounds:['biceps','triceps'].map(m=>({id:'direct.'+m,min:3000,preferred:3000,max:4000,weight:3})),
+        phases:[phase('h1'),phase('h2')]}};
+    const initial={revision:0,plans:[]},created=await reviewPlanOperation(initial,{
+        operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'v1',newPlanId:'p',
+        preferences,construction,calendar:{}});
+    assert.equal(created.status,'operation_review',JSON.stringify(created));
+    let w=(await applyPlanOperation(initial,created,{accepted:true,fingerprint:created.approvalFingerprint})).workspace;
+    const first=startScheduledWorkout(w,startReq(w,'2026-12-01','old-curl'));
+    assert.equal(first.status,'training_ready',JSON.stringify(first));w=complete(first.workspace).result.workspace;
+    const p=w.plans[0],old=p.weeks[1],before=structuredClone(w),proposed=structuredClone(construction);
+    proposed.input.phases[1].visits[0].exerciseId='cable_curl';
+    const request={operation:'swap_exercise',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,
+        expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:[old.id],
+        construction:proposed,exerciseSwap:{weekId:old.id,dayId:'upper',slotId:'upper:curl',
+            exerciseId:'cable_curl',asOf:Date.parse('2026-12-02T12:00Z')}};
+    const reviewed=await reviewPlanOperation(w,request);
+    assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+    const next=reviewed.proposal.plan,we=next.weeks[1];
+    assert.deepEqual(next.weeks[0],p.weeks[0]);
+    assert.deepEqual(we.constructionLimits,old.constructionLimits);
+    assert.deepEqual(we.audit,old.audit);
+    assert.equal(we.sessions[0].exercises[0].exerciseId,'cable_curl');
+    assert.deepEqual(we.sessions[0].exercises[1],old.sessions[0].exercises[1]);
+    assert.deepEqual(we.protectedSlotIds,['upper:curl']);
+    assert.deepEqual(next.calendar,p.calendar);
+    assert.deepEqual(w,before);
+    const applied=await applyPlanOperation(w,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    assert.deepEqual(applied.workspace.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(applied.workspace.coachingReceipts,w.coachingReceipts);
+    const relaxed=structuredClone(request);relaxed.construction.input.phases[1].days[0].maximumSeconds++;
+    assert.equal((await reviewPlanOperation(w,relaxed)).reason,'SWAP_CONSTRAINT_CHANGE');
+    const equipment=structuredClone(request);equipment.construction.input.equipment.push('machine');
+    assert.equal((await reviewPlanOperation(w,equipment)).reason,'SWAP_CONSTRAINT_CHANGE');
+    const altered=structuredClone(request);altered.construction.input.phases[1].visits[1].exerciseId='cable_triceps';
+    assert.equal((await reviewPlanOperation(w,altered)).reason,'SWAP_CHANGED_UNRELATED_PROGRAMMING');
+    const legacy=structuredClone(w);delete legacy.plans[0].weeks[1].constructionLimits.swapPolicy;
+    assert.equal((await reviewPlanOperation(legacy,request)).reason,'SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+    const start=startReq(applied.workspace,'2026-12-03','new-curl');
+    start.equipment[0].calibrationLoad=35;
+    const issued=startScheduledWorkout(applied.workspace,start);
+    assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    const rows=issued.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.identity.slotId==='upper:curl');
+    assert.equal(rows.length,3);
+    assert.ok(rows.every(r=>r.identity.exerciseId==='cable_curl'&&r.issuedTarget.load===35));
+    const logged=complete(issued.workspace).result.workspace;
+    assert.equal(logged.coachingReceipts.findLast(r=>r.identity.slotId==='upper:curl').identity.exerciseId,'cable_curl');
+    assert.equal(logged.plans[0].weeks[1].status,'completed');
+});

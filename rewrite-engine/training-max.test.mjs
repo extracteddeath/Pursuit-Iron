@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {reviewTrainingMax} from './training-max.mjs';
+import {restoreWorkout} from './session-runtime.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,reviewScheduledClockRecovery} from './scheduled-workout.mjs';
@@ -63,9 +64,9 @@ function finish(w,req,extra,interrupted=false){
     }
     apply('finish');return w;
 }
-async function run(extra,interruptWeek=-1){
+async function run(extra,interruptWeek=-1,count=4){
     let w=await bind(setup(),initial);
-    for(let i=0;i<4;i++){
+    for(let i=0;i<count;i++){
         const req=start(w,i),s=startScheduledWorkout(w,req);
         assert.equal(s.status,'training_ready',JSON.stringify(s));w=finish(s.workspace,req,extra,i===interruptWeek);
     }
@@ -122,4 +123,44 @@ test('interrupted percentage exposure preserves fixed subsequent weeks but canno
     assert.equal(issued.status,'training_ready',JSON.stringify(issued));
     assert.deepEqual(issued.workspace.activeWorkout.rows.map(r=>r.target.load),[160,185,210]);
     assert.equal(w.plans[0].trainingMaxBases.length,1);
+});
+
+test('latest registered unshared percentage actual correction preserves basis and recomputes next block evidence',async()=>{
+    const w=await run(4,-1,3),before=structuredClone(w),snapshot=w.finishedWorkouts.at(-1),row=snapshot.rows.at(-1);
+    const request={expectedWorkspaceRevision:w.revision,event:{id:'correct-percent-actual',workoutId:snapshot.workoutId,
+        type:'correct_finished_actual',expectedRevision:snapshot.revision,at:snapshot.lastEventAt+1000,
+        rowId:row.id,before:structuredClone(row.actual),actual:{...row.actual,reps:1}}};
+    assert.equal(row.issuedTarget.amrap,true);
+    assert.equal(row.actual.reps,5);
+    const r=applyScheduledWorkoutEvent(w,request);
+    assert.equal(r.status,'training_ready',JSON.stringify(r));
+    assert.deepEqual(w,before);
+    assert.deepEqual(r.workspace.plans,w.plans);
+    assert.equal(r.correction.notifyNewPR,false);
+    const saved=JSON.parse(JSON.stringify(r.workspace)),fixed=saved.finishedWorkouts.at(-1);
+    assert.deepEqual(restoreWorkout(fixed).state,fixed);
+    assert.deepEqual(fixed.issuance,snapshot.issuance);
+    assert.equal(fixed.rows.at(-1).completedAt,row.completedAt);
+    assert.equal(fixed.rows.at(-1).actual.reps,1);
+    const receipt=saved.coachingReceipts.at(-1);
+    assert.equal(receipt.percentageBasis.load,250);
+    assert.equal(receipt.sets.at(-1).issuedReps,1);
+    assert.equal(receipt.sets.at(-1).reps,1);
+    assert.equal(receipt.sets.at(-1).nonComparable,true);
+    assert.equal(applyScheduledWorkoutEvent(saved,request).reason,'ALREADY_APPLIED');
+    const nextReq=start(saved,3),s=startScheduledWorkout(saved,nextReq);
+    assert.equal(s.status,'training_ready',JSON.stringify(s));
+    assert.deepEqual(s.workspace.activeWorkout.rows.map(r=>r.target.load),[100,125,150]);
+    const completed=finish(s.workspace,nextReq,0);
+    const reviewed=reviewTrainingMax({workspace:completed,plan:completed.plans[0],request:advance});
+    assert.equal(reviewed.status,'training_max_review',JSON.stringify(reviewed));
+    assert.equal(reviewed.basis.load,250);
+    assert.equal(reviewed.evidence.reason,'TRAINING_MAX_HOLD_CAPACITY');
+    const approved=await bind(completed,advance);
+    const deload=approved.finishedWorkouts.at(-1),last=deload.rows.at(-1);
+    const blocked=applyScheduledWorkoutEvent(approved,{expectedWorkspaceRevision:approved.revision,
+        event:{id:'correct-after-advance',type:'correct_finished_actual',workoutId:deload.workoutId,
+            expectedRevision:deload.revision,at:Date.parse('2026-12-28T13:00Z'),
+            rowId:last.id,before:structuredClone(last.actual),actual:{...last.actual,reps:last.actual.reps+1}}});
+    assert.equal(blocked.reason,'HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
 });

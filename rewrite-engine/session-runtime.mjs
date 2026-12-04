@@ -212,10 +212,15 @@ export function reduceWorkout(state,event){
         // work is eligible because its timer depends on completion times,
         // not corrected reps or loads. Top/backoff actuals preserve the
         // issued row role; scheduled persistence separately guards dependent
-        // strength history. Percentage and other specialized protocols remain separate.
+        // strength history. Unshared 5/3/1 main work preserves its fixed
+        // issued percentage and basis; the workspace guards later decisions.
         if(!row||!['working','extension'].includes(row.kind)||row.status!=='performed'||!issued||
             (group&&!['superset','ordered_sequence'].includes(group.kind))||
-            (row.kind==='extension'&&!issued.technique)||issued.percentageProtocol||issued.legacyPercentage||
+            (row.kind==='extension'&&!issued.technique)||issued.legacyPercentage||
+            (issued.percentageProtocol&&(
+                row.kind!=='working'||row.target.owner!=='prescription'||
+                !['531','531beg'].includes(issued.percentageProtocol.scheme)||
+                issued.percentageProtocol.tier!=='t1'||issued.percentageBasis?.sharedGroup!==undefined))||
             (issued.strengthScheme&&(row.kind!=='working'||row.target.owner!=='prescription'))||
             issued.temporaryLoad||issued.interruptionReturn||issued.manualEffort||
             next.issuance.shortSession||next.issuance.temporarySession||next.issuance.interruptionReturn||

@@ -579,7 +579,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
     // receipts (including imported ones) may underpin an approved load basis.
     const sameMovement=i=>i?.exerciseId===edited.identity.exerciseId&&i?.gymId===edited.identity.gymId&&
         i?.equipmentInstanceId===edited.identity.equipmentInstanceId&&i?.attachmentId===edited.identity.attachmentId;
-    if(editedExercise?.strengthScheme&&(
+    if((editedExercise?.strengthScheme||editedExercise?.percentageProtocol)&&(
         (workspace.coachingReceipts??[]).some(r=>r.receiptId!==correctedReceiptId&&sameMovement(r.identity)&&
             (!Number.isSafeInteger(r.completedAt)||r.completedAt>=snapshot.finishedAt))||
         workspace.finishedWorkouts.some(w=>w.workoutId!==snapshot.workoutId&&
@@ -594,11 +594,21 @@ function correctFinishedWorkout(workspace,request,snapshot){
             e.amplifierReentry?.adverseReceiptId===correctedReceiptId||
             e.amplifierReentry?.heldReceiptIds?.includes(correctedReceiptId))))
         return fail('HISTORY_AMPLIFIER_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
-    if(workspace.plans.some(p=>(p.trainingMaxBases??[]).some(b=>
-        b.identity?.exerciseId===edited.identity.exerciseId&&b.identity?.gymId===edited.identity.gymId&&
-        b.identity?.equipmentInstanceId===edited.identity.equipmentInstanceId&&
-        b.identity?.attachmentId===edited.identity.attachmentId)))
-        return fail('HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
+    const relatedBases=workspace.plans.flatMap(p=>(p.trainingMaxBases??[]).filter(b=>sameMovement(b.identity)));
+    if(editedExercise?.percentageProtocol){
+        // Initial athlete-selected main-lift basis is independent of actual
+        // performance. Keep it unchanged. Limit this path to one registered
+        // unshared basis and no recalibration; later or cross-plan bases
+        // may depend on the original exposure and need separate review.
+        const plan=planFor(workspace,replay.state.issuance.planId);
+        const basis=editedExercise.percentageBasis;
+        if(!plan||!validTrainingMaxRegistry(plan)||relatedBases.length!==1||
+            !equalRows(relatedBases[0],basis)||basis.planId!==plan.id||
+            basis.blockId!==editedExercise.percentageProtocol.blockId||
+            workspace.plans.some(p=>(p.percentageRecalibrations??[]).some(r=>
+                r.receiptId===correctedReceiptId||sameMovement(r.basis?.identity))))
+            return fail('HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
+    }else if(relatedBases.length)return fail('HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
     const next={...structuredClone(workspace),revision:workspace.revision+1,
         finishedWorkouts:workspace.finishedWorkouts.map(w=>w.workoutId===snapshot.workoutId?
             corrected.state:structuredClone(w)),

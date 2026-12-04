@@ -1,5 +1,5 @@
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
-import {reviewPerformanceReceipts} from './performance-records.mjs';
+import {reviewPerformanceReceipts,performanceComparisonContext} from './performance-records.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
@@ -14,7 +14,7 @@ const phases=new Set(['hypertrophy_accumulation','mixed_accumulation','strength_
 const identity=r=>JSON.stringify([r.dayId,r.identity.slotId,r.identity.exerciseId,r.identity.gymId,
     r.identity.equipmentInstanceId,r.identity.attachmentId,r.unit,r.progressionContext?.method,
     r.progressionContext?.phase,r.progressionContext?.reps,r.progressionContext?.rir,r.progressionContext?.repFlex??null,
-    r.observedTechnique??null]);
+    r.observedTechnique??null,r.observedRest??null]);
 const eligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&
     !r.observedTechniqueAdverse&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
     r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&s.recordIneligible!==true&&s.rir!==null);
@@ -57,14 +57,7 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},interna
             if(firstCompletion===null)firstCompletion=snap.finishedAt;
             const actual=workoutReceipts(replay.state).receipts;
             for(const r of actual){
-                const protocol=replay.state.issuance.exercises.find(e=>e.identity.slotId===r.identity.slotId)?.technique?.protocol;
-                const extensions=replay.state.rows.filter(x=>x.kind==='extension'&&x.identity.slotId===r.identity.slotId);
-                if(protocol||extensions.length){
-                    techniques.set(r.receiptId,{observedTechnique:{protocol:protocol??null,
-                        stages:extensions.map(x=>[x.stage,x.status])},
-                        observedTechniqueAdverse:extensions.some(x=>x.actual?.pain||x.actual?.interrupted||
-                            x.actual?.nonComparable||x.actual?.techniqueBreakdown)});
-                }
+                techniques.set(r.receiptId,performanceComparisonContext(replay.state,r));
             }
             if(actual.length!==session.exercises.length||session.exercises.some(e=>!actual.some(r=>
                 r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.plannedWorkingSets===e.sets)))
@@ -224,7 +217,8 @@ export function reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf}={}
             (selected&&(count!==m.beforeSets||r.identity.exerciseId!==m.exerciseId)))
             return {...base,status:'volume_experiment_review',outcome:'programming_changed'};
         const matched=matches.map(x=>({...x,plannedWorkingSets:count,
-            progressionContext:{...x.progressionContext,sets:count},sets:x.sets.filter(s=>s.position<=count)}));
+            progressionContext:{...x.progressionContext,sets:count},sets:x.sets.filter(s=>s.position<=count),
+             ...(x.observedRest?{observedRest:{...x.observedRest,working:x.observedRest.working.slice(0,count)}}:{})}));
         // Compare each follow-up exposure with the last pre-experiment
         // exposure; use the existing independent-metric comparator.
         const outcomes=matched.slice(4).map(x=>{

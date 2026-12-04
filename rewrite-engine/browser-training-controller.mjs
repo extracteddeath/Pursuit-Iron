@@ -1,3 +1,4 @@
+import {projectStrengthProfile} from './strength-profile.mjs';
 import {reviewPlanComparison} from './plan-comparison.mjs';
 import {reviewPlateLoading} from './load-inventory.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
@@ -88,6 +89,7 @@ export function createBrowserTrainingController(store){
         async restoreBackup(request){return restoreWorkspaceBackup(store,clone(request));},
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
         async saveNote(request){return commitTrainingNote(store,clone(request));},
+        async strengthProfile(options){options=clone(options);return projectStrengthProfile(reviewScheduledPerformance(await store.read()),options);},
         async reviewPerformance(){return reviewScheduledPerformance(await store.read());},
         async reviewReceiptRepair(workoutId){return reviewFinishedReceiptRepair(await store.read(),workoutId);},
         async repairReceipts(request){return commitScheduledTraining(store,clone(request),'history_receipt_repair');}

@@ -1,3 +1,4 @@
+import {verifyLegacyProfileArchive} from './legacy-profile-import.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
@@ -38,6 +39,7 @@ async function inspect(w){
     for(const name of ['finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','trainingNotes','history'])
         if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
     if(trainingProfileIndex(w.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_TRAINING_PROFILE_HISTORY');
+    if(!await verifyLegacyProfileArchive(w))return fail('INVALID_LEGACY_PROFILE_ARCHIVE');
     if(injuryJournalIndex(w.injuryEvents).status!=='injury_index_ready')return fail('INVALID_INJURY_HISTORY');
     if(!verifyInjuryAdjustmentHistory(w))return fail('INVALID_INJURY_ADJUSTMENT_HISTORY');
     if(!validGymWorkspace(w))return fail('INVALID_GYM_REGISTRY_HISTORY');
@@ -93,6 +95,7 @@ async function decrypt(backup,password){
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
     if(trainingProfileIndex(current.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_CURRENT_TRAINING_PROFILE_HISTORY');
+    if(!await verifyLegacyProfileArchive(current))return fail('INVALID_CURRENT_LEGACY_PROFILE_ARCHIVE');
     if(injuryJournalIndex(current.injuryEvents).status!=='injury_index_ready')return fail('INVALID_CURRENT_INJURY_HISTORY');
     if(!verifyInjuryAdjustmentHistory(current))return fail('INVALID_CURRENT_INJURY_ADJUSTMENT_HISTORY');
     if(!validGymWorkspace(current))return fail('INVALID_CURRENT_GYM_REGISTRY_HISTORY');

@@ -33,8 +33,11 @@ test('profile journal uses explicit bodyweight units, preserves observed dates, 
     assert.equal(reviewHistoricalBodyWeight(w,{at:date('2026-11-23')}).bodyWeight.value,191);
     await apply(event('remove','remove_weigh_in','2026-11-25','correct',{measurementId:'third'}));
     assert.equal(trainingProfileIndex(w.profileEvents).weights.length,2);
+    await apply(weigh('new-current','2026-11-26','2026-11-26',{value:194,unit:'lb'}));
+    assert.equal(readTrainingProfile(w,date('2026-12-04')).bodyWeight.value,194);
+    assert.equal(readTrainingProfile(w,date('2026-12-04')).bodyWeightSource,'latest_weigh_in');
     assert.deepEqual(w.history,initial.history);
-    assert.equal((await applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:weigh('resurrect','2026-11-26','2026-11-22',{value:192,unit:'lb'},'remove','third')})).reason,'INVALID_WEIGH_IN_LINEAGE');
+    assert.equal((await applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:weigh('resurrect','2026-11-27','2026-11-22',{value:192,unit:'lb'},'remove','third')})).reason,'INVALID_WEIGH_IN_LINEAGE');
 });
 test('profile transaction is revision safe, idempotent, and encrypted restore rejects invalid history',async()=>{
     let saved=structuredClone(initial);

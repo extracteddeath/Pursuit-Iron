@@ -9,7 +9,16 @@ const key=x=>typeof x==='string'&&x.length>0&&x.length<=160;
 const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 const order=(a,b)=>a<b?-1:a>b?1:0;
 const identityFields=['exerciseId','gymId','equipmentInstanceId','attachmentId'];
-const protectedSlot=(e,w,s)=>e.protected||e.userOwned||w.protectedSlotIds?.includes(e.slotId)||
+// Only a choice recorded by the exact swap transaction can be replaced
+// through renewed consent. Arbitrary/manual protected slots stay locked.
+export function canReplaceRecordedSwap(e,w,expectedExerciseId){
+    return typeof expectedExerciseId==='string'&&e?.exerciseId===expectedExerciseId&&
+        w?.protectedSlotIds?.includes(e.slotId)&&
+        w.exerciseSwapSelections?.some(x=>x.slotId===e.slotId&&x.exerciseId===expectedExerciseId&&
+            x.policyVersion==='exercise-swap-selection-v1')===true;
+}
+const protectedSlot=(e,w,s,replaceRecorded)=>e.protected||e.userOwned||
+    (w.protectedSlotIds?.includes(e.slotId)&&!replaceRecorded)||
     e.prescription.owner==='manual'||e.prescription.progressionSelection?.source==='manual'||
     Object.values(e.prescription.ownership??{}).includes('user')||e.prescription.advancedTechnique||
     e.prescription.strengthScheme||e.prescription.straightCurve||e.prescription.percentageProtocol||
@@ -23,7 +32,7 @@ const score=e=>Math.round(10*e.suitability.hypertrophy+4*e.stability+2*e.loadabi
 // discomfort are separate. Exact equipment evidence is optional;
 // absence of evidence does not count as a bad outcome.
 export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId,catalog,
-    equipment,allowBodyweight,excludedExerciseIds=[],bindings=[],asOf}={}){
+    equipment,allowBodyweight,excludedExerciseIds=[],bindings=[],asOf,replaceRecordedExerciseId}={}){
     const plan=workspace?.plans?.find(p=>p.id===planId);
     if(!plan||!Array.isArray(catalog)||!int(catalog.length,1,5000)||
         catalog.some(e=>!key(e?.id)||!e.muscles)||new Set(catalog.map(e=>e.id)).size!==catalog.length||
@@ -35,7 +44,7 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
     const week=planWeekHistory(plan).find(w=>w.id===weekId),session=week?.sessions.find(s=>s.dayId===dayId),
         row=session?.exercises.find(e=>e.slotId===slotId);
     if(!row||week.status!=='planned'||!['hypertrophy_isolation','hypertrophy_compound'].includes(row.prescription?.role)||
-        protectedSlot(row,week,session))return fail('UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED');
+        protectedSlot(row,week,session,canReplaceRecordedSwap(row,week,replaceRecordedExerciseId)))return fail('UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED');
     const source=catalog.find(e=>e.id===row.exerciseId);
     if(!source||!key(source.movementFamily))return fail('SOURCE_CATALOG_REQUIRED');
     const targets=[...new Set([...Object.keys(source.muscles).flatMap(m=>['direct.'+m,'fractional.'+m]),

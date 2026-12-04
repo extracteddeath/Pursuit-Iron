@@ -48,6 +48,7 @@ export async function reviewLegacyInjuryImport(workspace,request){
             request.expectedWorkspaceRevision!==workspace.revision)
             return fail('INVALID_OR_STALE_INJURY_IMPORT');
         if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_IMPORT_LOCK');
+        if(!await verifyLegacyInjuryImports(workspace))return fail('INVALID_LEGACY_INJURY_IMPORT_HISTORY');
         const existing=injuryJournalIndex(workspace.injuryEvents);
         if(existing.status!=='injury_index_ready')return existing;
         const archive=workspace.legacyInjuryImports??[];
@@ -72,6 +73,7 @@ export async function reviewLegacyInjuryImport(workspace,request){
 }
 export async function applyLegacyInjuryImport(workspace,{request,review,approval}={}){
     try{
+        if(!await verifyLegacyInjuryImports(workspace))return fail('INVALID_LEGACY_INJURY_IMPORT_HISTORY');
         const archive=workspace?.legacyInjuryImports??[],prior=archive.find(x=>x.operationId===request?.operationId);
         if(prior)return await fingerprint(request.rows)===prior.sourceFingerprint&&
             approval?.accepted===true&&approval.fingerprint===prior.approvalFingerprint&&

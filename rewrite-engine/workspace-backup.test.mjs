@@ -58,3 +58,23 @@ test('encrypted backup preserves injury journal lineage and rejects corrupt hist
         approval:{accepted:true,fingerprint:review.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
     assert.equal(r.status,'workspace_restored');assert.deepEqual(saved.injuryEvents,current.injuryEvents);
 });
+
+
+test('encrypted backup preserves verified original legacy injury records and refuses archive tampering',async()=>{
+    const {reviewLegacyInjuryImport,applyLegacyInjuryImport}=await import('./legacy-injury-import.mjs');
+    const before={revision:0,plans:[]},password='legacy injury test passphrase';
+    const request={operationId:'import',expectedWorkspaceRevision:0,rows:[{id:'old',region:'elbow',part:'biceps',at:100,
+        level:'sharp',impact:'reduce',side:'right',note:'Original private note',adjustments:[{action:'skip',at:200}]}]};
+    const review=await reviewLegacyInjuryImport(before,request);
+    assert.equal(review.status,'legacy_injury_import_review');
+    const r=await applyLegacyInjuryImport(before,{request,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}});
+    assert.equal(r.status,'legacy_injury_import_ready');
+    const exported=await createEncryptedWorkspaceBackup(r.workspace,password);
+    assert.equal(exported.status,'encrypted_backup_ready');assert.equal(exported.summary.legacyInjuryImports,1);
+    assert.ok(!exported.backup.includes('Original private note'));
+    const bad=structuredClone(r.workspace);bad.legacyInjuryImports[0].source[0].note='tampered';
+    assert.equal((await createEncryptedWorkspaceBackup(bad,password)).reason,'INVALID_LEGACY_INJURY_IMPORT_HISTORY');
+    assert.equal((await reviewWorkspaceRestore(bad,exported.backup,password)).reason,'INVALID_CURRENT_LEGACY_INJURY_IMPORT_HISTORY');
+    const restore=await reviewWorkspaceRestore(before,exported.backup,password);
+    assert.equal(restore.status,'workspace_restore_review');assert.equal(restore.proposal.after.legacyInjuryImports,1);
+});

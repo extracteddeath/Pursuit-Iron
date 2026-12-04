@@ -1,4 +1,5 @@
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
+import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
 import {reviewInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment.mjs';
 import {reviewStrengthClub} from './strength-club.mjs';
@@ -100,6 +101,8 @@ export function createBrowserTrainingController(store){
         async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},
         async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},
         async readInjuries(){return readInjuryJournal(await store.read());},
+        async reviewLegacyInjuries(request){return reviewLegacyInjuryImport(await store.read(),clone(request));},
+        async importLegacyInjuries(args){return commitLegacyInjuryImport(store,clone(args));},
         async saveInjury(request){return commitInjuryEvent(store,clone(request));},
         async reviewInjuryRestrictions(parts){return reviewInjuryRestrictions(await store.read(),clone(parts));},
         async reviewInjuryAdjustment(request,parts){return reviewInjuryAdjustment(await store.read(),clone(request),clone(parts));},

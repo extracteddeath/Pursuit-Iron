@@ -813,6 +813,29 @@ test('reviewed exercise swap preserves previous actuals, exact constraints and u
     assert.deepEqual(longerWeek.constructionLimits,old.constructionLimits);
     const restApplied=await applyPlanOperation(w,restReview,{accepted:true,fingerprint:restReview.approvalFingerprint});
     assert.equal(restApplied.status,'operation_applied_for_persistence',JSON.stringify(restApplied));
+    const restStart=startReq(restApplied.workspace,'2026-12-03','reviewed-rest-swap');
+    restStart.equipment[0].calibrationLoad=35;
+    const restIssued=startScheduledWorkout(restApplied.workspace,restStart);
+    assert.equal(restIssued.status,'training_ready',JSON.stringify(restIssued));
+    let live=restIssued.workspace;
+    const firstRow=live.activeWorkout.rows.find(r=>r.kind==='working'&&r.identity.slotId==='upper:curl');
+    assert.equal(firstRow.issuedTarget.restSeconds,120);
+    assert.equal(firstRow.issuedTarget.load,35);
+    const loggedRest=applyScheduledWorkoutEvent(live,event(live,'complete',{rowId:firstRow.id,
+        actual:{load:firstRow.target.load,reps:firstRow.target.reps,rir:firstRow.target.rir,unit:'lb'}}));
+    assert.equal(loggedRest.status,'training_ready',JSON.stringify(loggedRest));
+    live=JSON.parse(JSON.stringify(loggedRest.workspace));
+    assert.equal(live.activeWorkout.timer.deadline-live.activeWorkout.timer.startedAt,120000);
+    const remaining=live.activeWorkout.rows.filter(r=>r.status==='pending');
+    for(const row of remaining){
+        const done=applyScheduledWorkoutEvent(live,event(live,'complete',{rowId:row.id,
+            actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}}));
+        assert.equal(done.status,'training_ready',JSON.stringify(done));live=done.workspace;
+    }
+    const restFinished=applyScheduledWorkoutEvent(live,event(live,'finish'));
+    assert.equal(restFinished.status,'training_ready',JSON.stringify(restFinished));
+    assert.equal(restFinished.workspace.coachingReceipts.findLast(r=>r.identity.slotId==='upper:curl').identity.exerciseId,'fixture_high_rep_curl');
+
     const shorterRest=structuredClone(longerRest);shorterRest.exerciseSwap.reviewedRestSeconds=60;
     Object.assign(shorterRest.construction.input.phases[1].visits[0],{restSeconds:60,reviewedRestSeconds:60});
     assert.equal((await reviewPlanOperation(w,shorterRest)).reason,'ELIGIBLE_SWAP_REVIEW_REQUIRED');

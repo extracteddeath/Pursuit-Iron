@@ -1,0 +1,62 @@
+name: Independent web rewrite kernel
+on:
+  pull_request:
+    paths:
+      - 'rewrite-engine/**'
+      - '.github/workflows/web-rewrite-kernel.yml'
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test rewrite-engine/*.test.mjs
+      - name: Repeatable isolated engine benchmark
+        run: node rewrite-engine/benchmark.mjs
+  incumbent-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        minutes: [90, 120]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Diagnostic comparison against consolidation baseline
+        run: timeout 240s node rewrite-engine/incumbent-pilot.mjs ${{ matrix.minutes }}
+  paired-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        minutes: [90, 120]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Paired common-intent comparison
+        run: timeout 480s node rewrite-engine/paired-benchmark.mjs ${{ matrix.minutes }}
+  migration-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Isolated mobile Chromium persistence acceptance
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node rewrite-engine/legacy-browser-staging-pilot.mjs

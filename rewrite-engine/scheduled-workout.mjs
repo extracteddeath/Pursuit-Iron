@@ -1,0 +1,470 @@
+import {reviewInterruptionReturn} from './interruption-return.mjs';
+import {percentageBasisHistory} from './percentage-recalibration.mjs';
+import {requiresSupplementalBasis} from './supplemental-basis.mjs';
+import {texasSlots} from './texas-progression.mjs';
+import {findTrainingMaxBasis,validTrainingMaxRegistry} from './training-max.mjs';
+import {reviewProtocolLoads} from './percentage-prescription.mjs';
+import {reviewPeakEvent,validPeakEvent} from './peak-event.mjs';
+import {reviewSharedStrength,constrainSharedStrength} from './shared-strength.mjs';
+import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs';
+import {reviewSessionReadiness} from './session-readiness.mjs';
+import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
+import {reviewBoundaryLoads} from './boundary-load.mjs';
+import {validAccessoryRecoveryWeek,reviewAccessoryRecoveryBoundary,reviewPostPeakStrengthBoundary,reviewCrossPlanPeakBoundary} from './accessory-recovery.mjs';
+import {reviewTopBackoff} from './strength-scheme.mjs';
+import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
+import {reviewShortSession} from './short-session.mjs';
+import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
+import {validatePlanHistory} from './continuous-history.mjs';
+import {reviewProgression} from './double-progression.mjs';
+import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
+import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
+import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {fingerprint} from './plan-operations.mjs';
+
+const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
+const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
+const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
+const resolved=e=>e.status==='completed'||e.status==='skipped';
+const validWorkspace=w=>w&&int(w.revision,0,Number.MAX_SAFE_INTEGER-1)&&Array.isArray(w.plans)&&
+    Array.isArray(w.coachingReceipts??[])&&Array.isArray(w.finishedWorkouts??[])&&
+    new Set(w.plans.map(p=>p.id)).size===w.plans.length;
+const planFor=(w,id)=>w.plans.find(p=>p.id===id);
+const nextState=(w,plan)=>({...structuredClone(w),revision:w.revision+1,
+    plans:w.plans.map(p=>p.id===plan.id?plan:structuredClone(p))});
+const ready=(workspace,reason,extra={})=>({status:'training_ready',reason,workspace,...extra});
+const owned=p=>p.owner==='manual'||Object.values(p.ownership??{}).includes('user');
+function loadContext(week,e){
+    const p=e.prescription;
+    return {phase:week.accessoryRecoverySlotIds?.includes(e.slotId)?'recovery':week.phase,method:p.progressionMethod,sets:e.sets,reps:[...p.reps],rir:p.rir,
+        ...(p.repFlex?{repFlex:structuredClone(p.repFlex)}:{}),
+        ...(p.straightCurve?{straightCurve:structuredClone(p.straightCurve)}:{})};
+}
+
+// A verified issue is generated from the exact current planned session,
+// not a second program generation or an arbitrary UI-provided roster.
+// Equipment binding and calibration are explicit adapter inputs. Named
+// percentage/wave and manual-owned targets require dedicated authorities.
+export function startScheduledWorkout(workspace,request){return startWorkout(workspace,request,false);}
+// Explicit detached pilot entry. Never called by the persistent command adapter.
+export function startLegacyPercentageShadowWorkout(workspace,request){return startWorkout(workspace,request,true);}
+function startWorkout(workspace,request,shadow){
+    if(!validWorkspace(workspace)||!request||request.expectedWorkspaceRevision!==workspace.revision||
+        dayNumber(request.today)===null||!key(request.workoutId)||!int(request.issuedAt,1,Number.MAX_SAFE_INTEGER))
+        return fail('INVALID_OR_STALE_START_REQUEST');
+    const active=workspace.activeWorkout;
+    if(active)return fail('ACTIVE_WORKOUT_REQUIRES_RESUME');
+    if((workspace.finishedWorkouts??[]).some(w=>w.workoutId===request.workoutId)||
+        (workspace.coachingReceipts??[]).some(r=>r.workoutId===request.workoutId))
+        return fail('WORKOUT_ID_ALREADY_USED');
+    const source=planFor(workspace,request.planId);
+    if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validateCalendar(source)||!validPeakEvent(source)||!validTrainingMaxRegistry(source))
+        return fail('STALE_OR_INVALID_PLAN');
+    const migrated=source.legacyPercentageMigration!==undefined||source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyPercentageReference!==undefined)));
+    if(migrated&&!shadow)return fail('LEGACY_PERCENTAGE_SCHEDULED_ISSUANCE_NOT_READY');
+    if(shadow&&(!migrated||source.legacyPercentageMigration?.activationBlocked!==true||
+        workspace.legacyPercentageShadow!==true||workspace.plans.length!==1||typeof source.preferences.includeWarmups!=='boolean'||
+        request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined))
+        return fail('LEGACY_PERCENTAGE_SHADOW_CONTEXT_REQUIRED');
+    const plan=structuredClone(source);
+    if(!plan.calendar){
+        const created=initializeCalendar(plan);
+        if(created.status!=='calendar_ready')return fail('CALENDAR_MIGRATION_REQUIRED',created);
+        plan.calendar=created.calendar;
+    }
+    const today=calendarToday(plan,request.today);
+    if(!today.issueEligible||today.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE',today);
+    const week=plan.weeks.find(w=>w.id===today.next.weekId),session=week?.sessions.find(s=>s.dayId===today.next.dayId);
+    if(!week||!session||week.status==='completed'||!session.exercises.length)return fail('PLANNED_SESSION_REQUIRED');
+    if(!validAccessoryRecoveryWeek(week))return fail('INVALID_ACCESSORY_RECOVERY_WEEK');
+    if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
+        new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
+        return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
+    const interruption=reviewInterruptionReturn({workspace,plan,session,week,sessionId:today.next.id,
+        equipment:request.equipment,asOf:request.issuedAt});
+    if(interruption.status==='interruption_unresolved')return fail('INTERRUPTION_REPLAN_REQUIRED',interruption);
+    const returning=interruption.status==='interruption_review';
+    if(returning&&(request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined))
+        return fail('INTERRUPTION_RETURN_CONFLICT');
+    if(returning&&(request.interruptionReturn?.accepted!==true||
+        JSON.stringify(request.interruptionReturn.review)!==JSON.stringify(interruption)))
+        return fail('INTERRUPTION_RETURN_REVIEW_REQUIRED',interruption);
+    let peakEvent=null;
+    if(plan.peakEvent&&week.absoluteWeek<=Math.max(...plan.weeks.filter(w=>w.blockId===plan.peakEvent.blockId).map(w=>w.absoluteWeek))){
+        const forecast=scheduleMode(plan.calendar)==='flexible'?
+            [{sessionId:today.next.id,date:request.today}]:[];
+        peakEvent=reviewPeakEvent({plan,today:request.today,forecast});
+        if(peakEvent.status!=='peak_event_review')return fail('PEAK_EVENT_REVIEW_UNRESOLVED',peakEvent);
+        const immediate=peakEvent.conflicts.some(c=>c.kind==='EVENT_DATE_PASSED'||
+            (c.kind==='TRAINING_INSIDE_REST_WINDOW'&&c.sessionId===today.next.id));
+        if(immediate&&(request.peakEvent?.accepted!==true||
+            JSON.stringify(request.peakEvent.review)!==JSON.stringify(peakEvent)))
+            return fail('PEAK_EVENT_TIMING_REVIEW_REQUIRED',peakEvent);
+    }
+    const sharedStrengthMode=plan.preferences.sharedStrengthMode??'off';
+    if(!['off','advisory','guard'].includes(sharedStrengthMode))return fail('INVALID_SHARED_STRENGTH_MODE');
+    const readinessMode=plan.preferences.readinessMode??'off';
+    if(!['off','advisory','review'].includes(readinessMode))return fail('INVALID_READINESS_MODE');
+    let readiness=null;
+    if(readinessMode!=='off'){
+        readiness=reviewSessionReadiness({session,catalog:request.readiness?.catalog,
+            budgets:plan.preferences.readinessBudgets,muscleBudgets:plan.preferences.readinessMuscleBudgets,finishedWorkouts:workspace.finishedWorkouts??[],
+            coachingReceipts:workspace.coachingReceipts??[],asOf:request.issuedAt,
+            workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,sessionId:today.next.id});
+        if(readiness.status!=='readiness_ready')return fail('READINESS_EVIDENCE_UNRESOLVED',readiness);
+        if(readinessMode==='review'&&readiness.reviewRequired&&
+            (request.readiness?.accepted!==true||JSON.stringify(request.readiness.review)!==JSON.stringify(readiness)))
+            return fail('SESSION_READINESS_REVIEW_REQUIRED',readiness);
+    }
+    const temporaryRequest=request.readiness?.temporaryLoads;
+    if(temporaryRequest!==undefined&&(!readiness?.reviewRequired||!readiness.historyComplete||
+        readiness.signals.some(s=>s.kind==='recent_discomfort')||request.shortSession!==undefined||week.phase==='recovery'||
+        !Array.isArray(temporaryRequest.slotIds)||!temporaryRequest.slotIds.length||
+        new Set(temporaryRequest.slotIds).size!==temporaryRequest.slotIds.length||
+        temporaryRequest.slotIds.some(id=>!session.exercises.some(e=>e.slotId===id))))
+        return fail('TEMPORARY_LOAD_REVIEW_NOT_AVAILABLE');
+    let shortReview=null;
+    const temporaryReviews=[];
+    const exercises=[],reviews=[],timingExercises=[];
+    for(const e of session.exercises){
+        const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
+        if(!b||!p||!Array.isArray(p.reps)||p.progressionMethod==='wave'||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
+            return fail('PRESCRIPTION_REQUIRES_DEDICATED_ISSUER',e.slotId);
+        const inventory=resolveLoadInventory(b.inventory);
+        if(inventory.status!=='inventory_ready'||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))
+            return fail('EQUIPMENT_BINDING_UNRESOLVED',e.slotId);
+        const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
+            equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
+        if(p.legacyPercentageReference!==undefined){
+            const o=p.legacyPercentageReference,d=o.destination,r=o.reference;
+            if(!shadow||returning||temporaryRequest!==undefined||request.shortSession!==undefined||
+                !week.protectedSlotIds.includes(e.slotId)||p.loadingMode!=='external_load'||
+                d.weekId!==week.id||d.blockId!==week.blockId||d.absoluteWeek!==week.absoluteWeek||
+                d.weekInBlock!==week.weekInBlock||d.dayId!==session.dayId||d.slotId!==e.slotId||d.exerciseId!==e.exerciseId||
+                r.setBudget!==e.sets||r.restSeconds!==p.restSeconds||r.phase!==week.phase||
+                r.equipment.loadingMode!==p.legacyLoadingConvention||
+                r.equipment.gymId!==b.gymId||r.equipment.machineInstanceId!==b.equipmentInstanceId||
+                r.equipment.attachmentId!==b.attachmentId||JSON.stringify(r.inventory)!==JSON.stringify(b.inventory)||
+                b.manualPrescription!==undefined||b.percentageBasis!==undefined||
+                (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
+                return fail('LEGACY_PERCENTAGE_SHADOW_BINDING_MISMATCH',e.slotId);
+            const consent=b.legacyPercentageApproval;
+            const compiled=compileReviewedLegacyPercentage({reference:r,referenceFingerprint:o.referenceFingerprint,
+                role:p.role,rirByPosition:consent?.rirByPosition,occurrence:{workoutId:request.workoutId,
+                    planRevision:String(plan.revision),issuedAt:request.issuedAt,shadowDestination:{
+                        planId:plan.id,weekId:week.id,dayId:session.dayId,slotId:e.slotId,
+                        manifestFingerprint:plan.legacyPercentageMigration.manifestFingerprint,includeWarmups:plan.preferences.includeWarmups}}});
+            if(compiled.status!=='legacy_percentage_issuance_compiled'||consent?.accepted!==true||
+                JSON.stringify(consent.review)!==JSON.stringify(compiled.exercise)||
+                typeof consent.approvalFingerprint!=='string'||!/^[0-9a-f]{64}$/.test(consent.approvalFingerprint))
+                return fail('EXACT_LEGACY_PERCENTAGE_SHADOW_APPROVAL_REQUIRED',{slotId:e.slotId,compiled});
+            compiled.exercise.legacyPercentage.approvalFingerprint=consent.approvalFingerprint;
+            const setupSeconds=warmupSetupSeconds(e,compiled.exercise.targets.filter(t=>t.kind==='warmup'));
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            exercises.push({...compiled.exercise,activeSeconds:e.activeSeconds});timingExercises.push({...e,setupSeconds});
+            reviews.push({slotId:e.slotId,reason:'REVIEWED_LEGACY_PERCENTAGE_SHADOW',referenceId:o.referenceFingerprint});
+            continue;
+        }
+        if(b.legacyPercentageApproval!==undefined)return fail('LEGACY_PERCENTAGE_APPROVAL_NOT_APPLICABLE',e.slotId);
+        if(owned(p)||p.legacyEffortProfile!==undefined){
+            if(returning||temporaryRequest!==undefined||request.shortSession!==undefined)
+                return fail('MANUAL_PRESCRIPTION_SESSION_CONFLICT',e.slotId);
+            const reviewed=reviewManualPrescriptionIssuance({workspaceRevision:workspace.revision,plan,week,session,
+                exercise:e,identity,inventory:b.inventory,targets:b.manualPrescription?.targets,issuedAt:request.issuedAt});
+            if(reviewed.status!=='manual_issuance_review'||b.manualPrescription?.accepted!==true||
+                JSON.stringify(b.manualPrescription.review)!==JSON.stringify(reviewed))
+                return fail('EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+            const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',owner:'manual',restSeconds:p.restSeconds}));
+            const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
+                enabled:plan.preferences.includeWarmups!==false,loadingMode:p.loadingMode??'external_load',paired:false});
+            if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
+            const setupSeconds=warmupSetupSeconds(e,warmups.targets);
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            timingExercises.push({...e,setupSeconds});
+            exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                progressionContext:reviewed.context,...(reviewed.manualEffort?{manualEffort:structuredClone(reviewed.manualEffort)}:{}),
+                targets:[...warmups.targets,...targets]});
+            reviews.push({slotId:e.slotId,reason:'MANUAL_TARGETS_PRESERVED',referenceId:null});
+            continue;
+        }
+        if(b.manualPrescription!==undefined||p.manualRirRange!==undefined)return fail('MANUAL_PRESCRIPTION_NOT_OWNED',e.slotId);
+        if(p.percentageProtocol){
+            const protocol=p.percentageProtocol;
+            if(protocol.blockId!==week.blockId||protocol.week!==week.weekInBlock||protocol.phase!==week.phase||
+                p.loadingMode!=='external_load'||p.advancedTechnique||p.strengthScheme||p.straightCurve||
+                p.repFlex||p.progressionSelection?.reason!=='AUTHORED_PERCENTAGE_PROTOCOL'||
+                temporaryRequest?.slotIds.includes(e.slotId)||
+                (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
+                return fail('PERCENTAGE_ISSUANCE_CONFLICT',e.slotId);
+            const basisHistory=percentageBasisHistory(plan,protocol.blockId,identity);
+            const registered=basisHistory.filter(x=>x.fromWeek<=protocol.week).at(-1)?.basis;
+            if(protocol.scheme==='531beg'&&requiresSupplementalBasis(plan,protocol.blockId,identity.exerciseId)&&
+                registered?.sharedGroup!=='531beg-fsl-v1')return fail('SUPPLEMENTAL_SHARED_BASIS_REQUIRED',e.slotId);
+            if(protocol.scheme==='texas'&&texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3&&registered?.sharedGroup!=='texas-v1')return fail('TEXAS_SHARED_BASIS_REQUIRED',e.slotId);
+            if(plan.trainingMaxBases!==undefined&&(!registered||
+                (b.percentageBasis!==undefined&&JSON.stringify(b.percentageBasis)!==JSON.stringify(registered))))
+                return fail('REGISTERED_TRAINING_MAX_REQUIRED',e.slotId);
+            const basis=registered??b.percentageBasis;
+            const reviewed=reviewProtocolLoads({protocol,basis,identity,planId:plan.id,
+                inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,requireHistory:true,...(basisHistory.length?{basisHistory}:{})});
+            if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
+                return fail('PERCENTAGE_LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+            const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',
+                owner:'prescription',restSeconds:p.restSeconds}));
+            const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
+                enabled:plan.preferences.includeWarmups!==false,loadingMode:'external_load',paired:false});
+            if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
+            const setupSeconds=warmupSetupSeconds(e,warmups.targets);
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            timingExercises.push({...e,setupSeconds});
+            exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                percentageProtocol:structuredClone(protocol),percentageBasis:structuredClone(basis),
+                percentageInventory:structuredClone(b.inventory),targets:[...warmups.targets,...targets]});
+            reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId,
+                percentageBasis:structuredClone(basis)});
+            continue;
+        }
+        const progressionContext=loadContext(week,e);
+        const boundaryRequest={workspace,plan,week,session,exercise:e,identity,
+            context:progressionContext,inventory:b.inventory,asOf:request.issuedAt,restoration:b.restoration};
+        const peakBoundaryRequest={...boundaryRequest,strengthBasis:b.strengthBasis};
+        const accessoryBoundary=reviewCrossPlanPeakBoundary(peakBoundaryRequest)??
+            reviewAccessoryRecoveryBoundary(boundaryRequest)??reviewPostPeakStrengthBoundary(peakBoundaryRequest);
+        if(accessoryBoundary&&accessoryBoundary.status!=='progression_review')
+            return fail(accessoryBoundary.reason,accessoryBoundary.detail);
+        if(accessoryBoundary&&(returning||temporaryRequest!==undefined||request.shortSession!==undefined))
+            return fail('ACCESSORY_RECOVERY_SESSION_CONFLICT',e.slotId);
+        const curve=p.straightCurve??p.strengthScheme?.curve;
+        if(curve&&(curve.blockId!==week.blockId||curve.week!==week.weekInBlock))
+            return fail('STRENGTH_CURVE_WEEK_MISMATCH',e.slotId);
+        if(curve&&p.role!=='primary_strength'&&!(p.role==='secondary_strength'&&
+            ['moderate','light'].includes(curve.exposure)))return fail('STRENGTH_CURVE_ROLE_MISMATCH',e.slotId);
+        const returnAdjustment=returning?interruption.adjustments.find(a=>a.slotId===e.slotId):null;
+        if(returnAdjustment){
+            const targets=returnAdjustment.targets.map(({position,...t})=>({...t,kind:'working',
+                owner:'prescription',restSeconds:p.restSeconds}));
+            const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
+                enabled:plan.preferences.includeWarmups!==false,loadingMode:p.loadingMode??'external_load',paired:false});
+            if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
+            const setupSeconds=warmupSetupSeconds(e,warmups.targets);
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            timingExercises.push({...e,setupSeconds});
+            exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),
+                interruptionReturn:structuredClone(returnAdjustment),
+                targets:[...warmups.targets,...targets]});
+            reviews.push({slotId:e.slotId,reason:'APPROVED_INTERRUPTION_RETURN',referenceId:returnAdjustment.referenceId});
+            continue;
+        }
+        const returnHistory=temporaryReturnHistory({identity,unit:inventory.unit,
+            history:workspace.coachingReceipts??[],asOf:request.issuedAt});
+        if(returnHistory.status==='temporary_load_unresolved')return fail('TEMPORARY_RETURN_UNRESOLVED',{slotId:e.slotId,review:returnHistory});
+        const history=returnHistory.history;
+        let reviewed=accessoryBoundary??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
+            inventory:b.inventory,basis:b.strengthBasis,history,asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
+            progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
+            inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
+            restoration:b.restoration,history}));
+        // Only known prescription-boundary refusals can invoke the
+        // conservative transfer authority. Never bypass bad history,
+        // manual ownership, pain, incomplete work or explicit basis errors.
+        if(reviewed.status!=='progression_review'&&[
+            'APPROVED_RECOVERY_LOAD_REQUIRED','CHANGED_PRESCRIPTION_CALIBRATION_REQUIRED',
+            'CHANGED_PRESCRIPTION_CAPACITY_REVIEW_REQUIRED','VERIFIED_PRESCRIPTION_CONTEXT_REQUIRED',
+            'CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED','CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED',
+            'REVIEWED_PRODUCTIVE_RESTORATION_REQUIRED',
+            ...(b.strengthBasis===undefined?['APPROVED_TOP_SET_BASIS_REQUIRED']:[])
+        ].includes(reviewed.reason)){
+            reviewed=reviewBoundaryLoads({identity,context:progressionContext,scheme:p.strengthScheme,
+                inventory:b.inventory,history,asOf:request.issuedAt,
+                restoration:b.restoration,loadingMode:p.loadingMode??'external_load',role:p.role});
+        }else if(reviewed.reason==='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD'&&p.role==='primary_strength'){
+            const transition=reviewBoundaryLoads({identity,context:progressionContext,
+                inventory:b.inventory,history,asOf:request.issuedAt,
+                loadingMode:p.loadingMode??'external_load',role:p.role});
+            if(transition.status==='progression_review'&&transition.evidence.intensificationEligible)
+                reviewed=transition;
+        }
+        if(reviewed.status==='progression_review'&&reviewed.referenceId&&
+            (curve||p.strengthScheme||p.progressionMethod==='e1rm')&&b.strengthBasis===undefined&&
+            b.restoration?.approved!==true&&progressionContext.phase!=='recovery'&&curve?.stage!=='taper'){
+            const evidence=reviewStrengthEvidence({identity,unit:inventory.unit,
+                history,asOf:request.issuedAt,
+                scheme:p.strengthScheme,progressionContext});
+            if(evidence.status==='evidence_unresolved')return fail('STRENGTH_EVIDENCE_REVIEW_REQUIRED',evidence);
+            reviewed=constrainStrengthIncrease(reviewed,evidence,inventory,p.strengthScheme);
+            if(reviewed.status==='progression_review'&&evidence.status==='evidence_limited')
+                reviewed={...reviewed,evidence:{...reviewed.evidence,strengthTrend:evidence}};
+        }
+        if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
+            return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+        if(reviewed.targets.some(t=>!inventory.loads.includes(loadHundredths(t.load))))
+            return fail('TARGET_LOAD_NOT_AVAILABLE',e.slotId);
+        if(sharedStrengthMode!=='off'&&p.role?.endsWith('_strength')){
+            const shared=reviewSharedStrength({identity,unit:inventory.unit,history:workspace.coachingReceipts??[],
+                asOf:request.issuedAt,catalog:request.sharedStrength?.catalog??[]});
+            if(shared.status!=='shared_strength_ready')return fail('SHARED_STRENGTH_REVIEW_REQUIRED',{slotId:e.slotId,shared});
+            if(sharedStrengthMode==='guard'&&returnHistory.status==='ordinary_history'&&
+                !p.progressionSelection?.source?.startsWith('manual')&&
+                (curve||p.strengthScheme||p.progressionMethod==='e1rm')&&
+                b.strengthBasis===undefined&&b.restoration?.approved!==true&&
+                progressionContext.phase!=='recovery'&&curve?.stage!=='taper'){
+                const baseline=history.find(r=>r.receiptId===reviewed.referenceId&&
+                    Object.keys(identity).every(k=>r.identity?.[k]===identity[k])&&r.unit===inventory.unit);
+                reviewed=constrainSharedStrength(reviewed,shared,inventory,baseline,p.strengthScheme);
+            }
+            reviewed={...reviewed,evidence:{...reviewed.evidence,sharedStrength:reviewed.evidence?.sharedStrength??{...shared,limited:false}}};
+        }
+        if(returnHistory.status==='temporary_return_review'){
+            // Prior normal performance can be reconsidered, but a temporary
+            // exposure cannot award an increase. Explicit approval includes
+            // the actual next prescription, not a blanket return toggle.
+            if(reviewed.targets.some((t,i)=>!returnHistory.originalTargets[i]||
+                t.load>returnHistory.originalTargets[i].load))
+                return fail('TEMPORARY_RETURN_REQUIRES_CALIBRATION',e.slotId);
+            const review={policyVersion:'temporary-return-v1',workspaceRevision:workspace.revision,
+                planId:plan.id,planRevision:plan.revision,sessionId:today.next.id,issuedAt:request.issuedAt,
+                slotId:e.slotId,temporaryReceiptIds:returnHistory.temporaryReceiptIds,
+                baselineReceiptId:returnHistory.baselineReceiptId,targets:structuredClone(reviewed.targets)};
+            if(b.temporaryReturn?.accepted!==true||JSON.stringify(b.temporaryReturn.review)!==JSON.stringify(review))
+                return fail('TEMPORARY_RETURN_REVIEW_REQUIRED',review);
+        }
+        let temporaryLoad=null;
+        if(temporaryRequest?.slotIds.includes(e.slotId)){
+            if(!p.role?.endsWith('_strength')||p.progressionSelection?.source==='manual'||
+                p.advancedTechnique||curve?.stage==='taper'||b.restoration?.approved||
+                (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))
+                return fail('TEMPORARY_LOAD_SLOT_UNSUPPORTED',e.slotId);
+            if(!readiness.signals.some(s=>s.kind==='combined_stress_budget'||
+                (s.kind==='recent_overlapping_hard_work'&&s.slotId===e.slotId)))
+                return fail('TEMPORARY_LOAD_NO_RELEVANT_SIGNAL',e.slotId);
+            temporaryLoad=reviewTemporaryLoads({targets:reviewed.targets,inventory:b.inventory,
+                referenceId:reviewed.referenceId??null,topBackoff:!!p.strengthScheme});
+            if(temporaryLoad.status!=='temporary_load_review')return fail('TEMPORARY_LOAD_UNRESOLVED',{slotId:e.slotId,review:temporaryLoad});
+            temporaryReviews.push({slotId:e.slotId,review:temporaryLoad});
+        }
+        const targets=(temporaryLoad?.targets??reviewed.targets).map(({position,...t})=>({...t,kind:'working',
+            owner:'prescription',restSeconds:p.restSeconds}));
+        const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
+            enabled:plan.preferences.includeWarmups!==false,loadingMode:p.loadingMode??'external_load',
+            paired:(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))});
+        if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
+        const setupSeconds=warmupSetupSeconds(e,warmups.targets);
+        if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+        timingExercises.push({...e,setupSeconds});
+        exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+            ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
+            ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
+                protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
+        reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
+            ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{}),
+            ...(reviewed.evidence?.sharedStrength?{sharedStrength:structuredClone(reviewed.evidence.sharedStrength)}:{})});
+    }
+    if(temporaryRequest!==undefined){
+        const review={policyVersion:'temporary-session-v1',readiness,adjustments:temporaryReviews};
+        if(temporaryRequest.accepted!==true||JSON.stringify(temporaryRequest.review)!==JSON.stringify(review))
+            return fail('EXACT_TEMPORARY_LOAD_REVIEW_REQUIRED',review);
+    }
+    if(request.shortSession!==undefined){
+        const q=request.shortSession;
+        shortReview=reviewShortSession({session:{...session,exercises:timingExercises},protectedSlotIds:week.protectedSlotIds,
+            catalog:q.catalog,focus:plan.preferences.focus??[],maximumMinutes:q.maximumMinutes,
+            overheadSeconds:week.audit?.days?.find(d=>d.dayId===session.dayId)?.overheadSeconds??420});
+        if(shortReview.status!=='short_session_review'||q.accepted!==true||
+            JSON.stringify(q.review)!==JSON.stringify(shortReview))return fail('EXACT_SHORT_SESSION_REVIEW_REQUIRED',shortReview);
+    }
+    if(shadow){
+        const caps=plan.legacyPercentageMigration.sessionCaps;
+        const cap=Array.isArray(caps)&&caps.find(c=>c.weekId===week.id&&c.dayId===session.dayId);
+        const audit=week.audit?.days?.find(d=>d.dayId===session.dayId);
+        const added=timingExercises.reduce((n,e)=>n+Math.max(0,e.setupSeconds-session.exercises.find(x=>x.slotId===e.slotId).setupSeconds),0);
+        if(!cap||!int(cap.maximumSeconds,1,14400)||!audit||!int(audit.seconds,1,14400)||!int(added,0,14400)||
+            audit.seconds+added>cap.maximumSeconds)
+            return fail('LEGACY_PERCENTAGE_SHADOW_CLOCK_EXCEEDS_CAP',{dayId:session.dayId,plannedSeconds:audit?.seconds,added,maximumSeconds:cap?.maximumSeconds});
+    }
+    const issued=issueWorkout({workoutId:request.workoutId,planRevision:String(plan.revision),
+        planId:plan.id,weekId:week.id,dayId:session.dayId,issuedAt:request.issuedAt,
+        exercises,executionGroups:structuredClone(session.executionGroups??[]),
+        allowSupersets:plan.preferences.allowSupersets===true,
+        ...(shadow?{legacyPercentageShadow:true}:{}),
+        ...(shortReview?{shortSession:shortReview}:{}),
+        ...(readiness?{readiness:structuredClone(readiness)}:{}),
+        ...(temporaryReviews.length?{temporarySession:true}:{}),
+        ...(peakEvent?{peakEvent:structuredClone(peakEvent)}:{}),
+        ...(returning?{interruptionReturn:structuredClone(interruption)}:{})});
+    if(issued.status!=='session_ready')return fail('ISSUANCE_UNRESOLVED',issued.reason);
+    const entry=plan.calendar.entries.find(e=>e.id===today.next.id);
+    entry.status='issued';entry.workoutId=request.workoutId;entry.startedOn=request.today;
+    if(scheduleMode(plan.calendar)==='flexible')entry.date=request.today;
+    week.status='issued';plan.revision++;
+    if(!validateCalendar(plan))return fail('ISSUED_CALENDAR_CONFLICT');
+    const next=nextState(workspace,plan);next.activeWorkout=issued.state;
+    return ready(next,'WORKOUT_ISSUED',{reviews,recoveryAdvisory:today.recoveryAdvisory,...(readiness?{readiness}:{}),...(peakEvent?{peakEvent}:{})});
+}
+
+// Persist every runtime event against the workspace revision. Finishing
+// the runtime, publishing receipts and resolving the calendar are one
+// replacement value for an atomic store, never three independent writes.
+export function applyScheduledWorkoutEvent(workspace,request){
+    if(!validWorkspace(workspace)||!request||!request.event)return fail('INVALID_TRAINING_EVENT');
+    const event=request.event;
+    const finished=(workspace.finishedWorkouts??[]).find(w=>w.workoutId===event.workoutId);
+    if(finished){
+        const prior=finished.events.find(e=>e.id===event.id);
+        return prior&&JSON.stringify(prior)===JSON.stringify(event)?
+            ready(workspace,'ALREADY_APPLIED'):fail('FINISHED_WORKOUT_EVENT_CONFLICT');
+    }
+    if(!workspace.activeWorkout)return fail('ACTIVE_WORKOUT_REQUIRED');
+    const restored=restoreWorkout(workspace.activeWorkout);
+    if(restored.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_FAILED',restored.reason);
+    const prior=restored.state.events.find(e=>e.id===event.id);
+    if(prior)return JSON.stringify(prior)===JSON.stringify(event)?
+        ready(workspace,'ALREADY_APPLIED'):fail('EVENT_ID_CONFLICT');
+    if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+    const state=restored.state,source=planFor(workspace,state.issuance.planId);
+    if(!source||!validateCalendar(source))return fail('ISSUED_PLAN_MISSING');
+    const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
+    if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
+        return fail('ISSUED_CALENDAR_LINK_MISSING');
+    const applied=reduceWorkout(state,event);
+    if(applied.status!=='session_ready')return fail(applied.reason);
+    if(applied.state.status!=='finished'){
+        return ready({...structuredClone(workspace),revision:workspace.revision+1,
+            activeWorkout:applied.state},'EVENT_APPLIED');
+    }
+    if(dayNumber(request.today)===null||request.today<entry.startedOn)return fail('COMPLETION_DATE_REQUIRED');
+    const receipts=workoutReceipts(applied.state);
+    if(receipts.status!=='receipts_ready')return fail('WORKOUT_RECEIPTS_UNRESOLVED');
+    const old=workspace.coachingReceipts??[],ids=new Set(old.map(r=>r.receiptId));
+    if(receipts.receipts.some(r=>ids.has(r.receiptId)))return fail('DUPLICATE_WORKOUT_RECEIPT');
+    const plan=structuredClone(source),done=plan.calendar.entries.find(e=>e.id===entry.id);
+    done.status='completed';done.completedOn=request.today;
+    const week=plan.weeks.find(w=>w.id===entry.weekId);
+    if(!week)return fail('ISSUED_WEEK_MISSING');
+    if(plan.calendar.entries.filter(e=>e.weekId===week.id).every(resolved))week.status='completed';
+    plan.revision++;
+    if(!validateCalendar(plan))return fail('COMPLETED_CALENDAR_CONFLICT');
+    const next=nextState(workspace,plan);
+    next.activeWorkout=null;
+    next.finishedWorkouts=[...structuredClone(workspace.finishedWorkouts??[]),applied.state];
+    next.coachingReceipts=[...structuredClone(old),...receipts.receipts];
+    next.extensionReceipts=[...structuredClone(workspace.extensionReceipts??[]),...receipts.extensionReceipts];
+    next.warmupReceipts=[...structuredClone(workspace.warmupReceipts??[]),...receipts.warmupReceipts];
+    return ready(next,'WORKOUT_COMPLETED',{weekCompleted:week.status==='completed',receipts:receipts.receipts});
+}
+
+export async function commitScheduledTraining(store,request,kind){
+    if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
+        !['start','event'].includes(kind))return fail('INVALID_TRAINING_STORE');
+    try{
+        const current=await store.read();
+        if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
+            return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
+        const result=kind==='start'?startScheduledWorkout(current,request):applyScheduledWorkoutEvent(current,request);
+        if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;
+        if(await store.compareAndSwap({revision:current.revision,fingerprint:await fingerprint(current)},result.workspace)!==true)
+            return fail('CONCURRENT_WORKSPACE_CHANGE');
+        return result;
+    }catch(e){return fail('PERSISTENCE_RESULT_UNKNOWN',String(e?.message??e));}
+}

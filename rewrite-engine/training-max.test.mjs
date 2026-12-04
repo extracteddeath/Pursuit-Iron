@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compilePercentagePrescription} from './percentage-prescription.mjs';
+import {reviewTrainingMax} from './training-max.mjs';
+import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {initializeCalendar,calendarToday} from './training-calendar.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
+const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
+function setup(){
+    const p={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},trainingMaxBases:[],
+        weeks:Array.from({length:8},(_,i)=>{
+            const blockId=i<4?'s1':'s2',week=i%4+1;
+            const protocol=compilePercentagePrescription({scheme:'531',blockId,week,weeks:4,phase:'strength_accumulation'});
+            return {id:'p:week:'+(i+1),absoluteWeek:i+1,weekInBlock:week,blockId,phase:'strength_accumulation',
+                status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
+                    slotId:identity.slotId,exerciseId:identity.exerciseId,sets:3,activeSeconds:35,setupSeconds:405,
+                    prescription:{role:'primary_strength',reps:[1,5],rir:2,restSeconds:240,loadingMode:'external_load',
+                        progressionMethod:'percentage',progressionSelection:{source:'manual',reason:'AUTHORED_PERCENTAGE_PROTOCOL'},
+                        percentageProtocol:protocol}}]}]};
+        })};
+    p.calendar=initializeCalendar(p).calendar;
+    return {revision:0,plans:[p]};
+}
+const initial={action:'initialize',identity,blockId:'s1',revision:'tm1',load:250,unit:'lb',asOf:Date.parse('2026-12-01T12:00Z')};
+const advance={action:'advance',identity,blockId:'s2',predecessorBlockId:'s1',revision:'tm2',increment:5,unit:'lb',
+    asOf:Date.parse('2026-12-28T12:00Z')};
+const op=(w,trainingMax)=>({operation:'configure_training_max',sourcePlanId:'p',targetPolicyVersion:'v1',
+    expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,trainingMax});
+async function bind(w,request){
+    const r=await reviewPlanOperation(w,op(w,request));assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+    assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));return a.workspace;
+}
+function start(w,i){
+    const today=['2026-12-01','2026-12-08','2026-12-15','2026-12-22','2026-12-29'][i];
+    const p=w.plans[0];
+    return {expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
+        sessionId:calendarToday(p,today).next.id,workoutId:'tm-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+        equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory}]};
+}
+function finish(w,req,extra){
+    const apply=(type,more={})=>{
+        const s=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:req.today,
+            event:{id:'e'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...more}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+    };
+    for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,
+        reps:row.target.reps+(row.position===3&&row.target.amrap?extra:0),rir:row.target.rir,unit:'lb'}});
+    apply('finish');return w;
+}
+async function run(extra){
+    let w=await bind(setup(),initial);
+    for(let i=0;i<4;i++){
+        const req=start(w,i),s=startScheduledWorkout(w,req);
+        assert.equal(s.status,'training_ready',JSON.stringify(s));w=finish(s.workspace,req,extra);
+    }
+    return w;
+}
+test('registered training max cannot be injected, replaced, or advanced before prior block completion',async()=>{
+    const w=setup();assert.equal(startScheduledWorkout(w,start(w,0)).reason,'REGISTERED_TRAINING_MAX_REQUIRED');
+    const a=await bind(w,initial);
+    assert.equal(a.plans[0].trainingMaxBases[0].load,250);
+    assert.deepEqual(a.plans[0].weeks,w.plans[0].weeks);
+    const req=start(a,0);req.equipment[0].percentageBasis={...a.plans[0].trainingMaxBases[0],load:300};
+    assert.equal(startScheduledWorkout(a,req).reason,'REGISTERED_TRAINING_MAX_REQUIRED');
+    assert.equal(reviewTrainingMax({workspace:a,plan:a.plans[0],request:advance}).reason,'COMPATIBLE_COMPLETED_MAIN_LIFT_BLOCK_REQUIRED');
+    assert.equal(reviewTrainingMax({workspace:a,plan:a.plans[0],request:{...initial,blockId:'s2'}}).reason,'PRIOR_PERCENTAGE_BLOCK_REQUIRES_ADVANCEMENT_REVIEW');
+});
+test('actual two-block training max review advances only when multiple productive results support the step',async()=>{
+    const strong=await run(4),steady=await run(0);
+    const r=reviewTrainingMax({workspace:strong,plan:strong.plans[0],request:advance});
+    assert.equal(r.status,'training_max_review',JSON.stringify(r));
+    assert.equal(r.basis.load,255);assert.equal(r.evidence.reason,'TRAINING_MAX_EARNED_INCREMENT');
+    assert.equal(r.evidence.samples[3].estimated1RM,null);
+    const hold=reviewTrainingMax({workspace:steady,plan:steady.plans[0],request:advance});
+    assert.equal(hold.basis.load,250);assert.equal(hold.evidence.reason,'TRAINING_MAX_HOLD_CAPACITY');
+    const a=await bind(strong,advance);
+    assert.equal(a.plans[0].trainingMaxBases.length,2);
+    const s=startScheduledWorkout(a,start(a,4));assert.equal(s.status,'training_ready',JSON.stringify(s));
+    assert.deepEqual(s.workspace.activeWorkout.rows.map(r=>r.target.load),[165,190,215]);
+    assert.deepEqual(a.plans[0].weeks,strong.plans[0].weeks);
+    const bad={...strong,finishedWorkouts:strong.finishedWorkouts.slice(0,3)};
+    assert.equal(reviewTrainingMax({workspace:bad,plan:bad.plans[0],request:advance}).reason,'EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED');
+    const stale={...advance,asOf:Date.parse('2027-03-01T12:00Z')};
+    assert.equal(reviewTrainingMax({workspace:strong,plan:strong.plans[0],request:stale}).reason,'STALE_OR_INCOMPATIBLE_TRAINING_MAX');
+    console.log('TRAINING_MAX_RENEWAL',JSON.stringify({previous:250,earned:r.basis.load,held:hold.basis.load,
+        supported:r.evidence.supportedTrainingMax,next:s.workspace.activeWorkout.rows.map(r=>r.target.load)}));
+});

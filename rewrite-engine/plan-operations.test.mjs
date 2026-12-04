@@ -1,0 +1,198 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+const preferences={split:'upper_lower',focus:['triceps'],allowSupersets:false};
+const workspace=()=>({revision:0,plans:[],history:[{id:'history-1',actual:100}],activeWorkout:{id:'issued-1'}});
+function construction(sets=3){
+    const visits=[{id:'upper:extension',exerciseId:'overhead_cable_triceps',dayId:'upper',
+        requiredSets:sets,minimumVisitSets:sets,maximumSets:sets,setupSeconds:45,
+        activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}];
+    const input={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,
+        equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],
+        athleteDoseBounds:[{id:'direct.triceps',min:sets*1000,preferred:sets*1000,max:sets*1000,weight:3}],
+        phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:2,
+            doseCurve:{entryPermille:1000,exitPermille:1000},
+            days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
+            visits,minimumWorkingSets:sets,maximumWorkingSets:sets,
+            minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]};
+    return {kind:'explicit',preferences:structuredClone(preferences),input};
+}
+const request=(w,operation='create_program',extra={})=>({operation,
+    expectedWorkspaceRevision:w.revision,targetPolicyVersion:'rewrite-v1',
+    newPlanId:'p1',preferences,construction:construction(),...extra});
+const accept=(w,r)=>applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+async function created(){
+    const w=workspace(),r=await reviewPlanOperation(w,request(w));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence');
+    return applied.workspace;
+}
+const edit=(w,extra={})=>request(w,'optimize',{sourcePlanId:'p1',expectedPlanRevision:w.plans[0].revision,
+    scopeWeekIds:w.plans[0].weeks.map(x=>x.id),...extra});
+test('create uses exact reviewed executable bytes and leaves source workspace untouched',async()=>{
+    const w=workspace(),before=structuredClone(w),r=await reviewPlanOperation(w,request(w));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    assert.equal(r.mayAutoApply,false);
+    assert.equal(r.approvalFingerprint.length,64);
+    assert.equal(r.proposal.plan.weeks.length,2);
+    assert.equal(r.proposal.diff[0].proposedSets,3);
+    assert.equal((await applyPlanOperation(w,r,{accepted:false,fingerprint:r.approvalFingerprint})).reason,'EXACT_APPROVAL_REQUIRED');
+    const tampered=structuredClone(r);tampered.proposal.plan.weeks[0].sessions[0].exercises[0].sets=1;
+    assert.equal((await accept(w,tampered)).reason,'EXACT_APPROVAL_REQUIRED');
+    const applied=await accept(w,r);
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    assert.deepEqual(applied.workspace.plans[0],r.proposal.plan);
+    assert.deepEqual(applied.workspace.history,w.history);
+    assert.deepEqual(applied.workspace.activeWorkout,w.activeWorkout);
+    assert.deepEqual(w,before);
+    assert.equal((await accept(applied.workspace,r)).reason,'STALE_REVIEW');
+});
+test('optimize rejects contraction and protected slot changes, converges on same-policy no-op',async()=>{
+    const w=await created();
+    assert.equal((await reviewPlanOperation(w,edit(w))).status,'operation_unchanged');
+    const reduced=await reviewPlanOperation(w,edit(w,{construction:construction(2)}));
+    assert.equal(reduced.reason,'DOSE_REDUCTION_REQUIRES_REVIEW');
+    assert.equal(reduced.detail.before,3);
+    assert.equal(reduced.detail.after,2);
+    assert.equal(reduced.retentionAttempt.reason,'CONSTRUCTION_UNRESOLVED');
+    const protectedW=structuredClone(w);protectedW.plans[0].weeks[0].protectedSlotIds=['upper:extension'];
+    const protectedR=await reviewPlanOperation(protectedW,edit(protectedW,{construction:construction(4)}));
+    assert.equal(protectedR.reason,'PROTECTED_PROGRAMMING_CHANGED');
+    assert.equal(protectedR.retentionAttempt.reason,'CONSTRUCTION_UNRESOLVED');
+    const grown=await reviewPlanOperation(w,edit(w,{construction:construction(4)}));
+    assert.equal(grown.status,'operation_review');
+    assert.equal(grown.proposal.diff[0].proposedSets,4);
+    const next=(await accept(w,grown)).workspace;
+    assert.equal(next.plans[0].revision,2);
+    assert.equal((await reviewPlanOperation(next,edit(next,{construction:construction(4)}))).status,'operation_unchanged');
+});
+test('refresh locks issued and completed weeks, refuses mismatched predecessors, preserves metadata',async()=>{
+    const w=await created();w.plans[0].weeks[0].status='completed';
+    w.plans[0].weeks[0].actualReceipt={id:'locked-actual'};
+    w.plans[0].name='Original plan';
+    const scope=[w.plans[0].weeks[1].id];
+    const r=await reviewPlanOperation(w,edit(w,{operation:'refresh',scopeWeekIds:scope,targetPolicyVersion:'rewrite-v2'}));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    assert.deepEqual(r.proposal.plan.weeks[0],w.plans[0].weeks[0]);
+    assert.equal(r.proposal.plan.name,'Original plan');
+    const changed=await reviewPlanOperation(w,edit(w,{operation:'refresh',scopeWeekIds:scope,construction:construction(4)}));
+    assert.equal(changed.status,'operation_review',JSON.stringify(changed));
+    assert.deepEqual(changed.proposal.plan.weeks[0],w.plans[0].weeks[0]);
+    assert.equal(changed.proposal.plan.weeks[1].audit.workingSets,4);
+    assert.equal((await reviewPlanOperation(w,edit(w))).reason,'INVALID_OR_LOCKED_SCOPE');
+    const stale=structuredClone(w);stale.history.push({id:'new-history'});
+    assert.equal((await accept(stale,r)).reason,'STALE_REVIEW');
+});
+test('restart and duplicate use distinct IDs and keep source completed weeks and history unchanged',async()=>{
+    const w=await created();w.plans[0].weeks[0].status='completed';
+    for(const operation of ['restart','duplicate']){
+        const r=await reviewPlanOperation(w,request(w,operation,{sourcePlanId:'p1',expectedPlanRevision:1,newPlanId:operation+'-p2'}));
+        assert.equal(r.status,'operation_review',JSON.stringify(r));
+        const next=(await accept(w,r)).workspace;
+        assert.deepEqual(next.plans[0],w.plans[0]);
+        assert.deepEqual(next.history,w.history);
+        assert.ok(next.plans[1].weeks.every(x=>x.status==='planned'));
+        assert.ok(next.plans[1].weeks.every(x=>!w.plans[0].weeks.some(y=>y.id===x.id)));
+    }
+});
+test('preference snapshot and topology cannot silently change during optimization',async()=>{
+    const w=await created(),c=construction();
+    c.preferences={...preferences,allowSupersets:true};
+    assert.equal((await reviewPlanOperation(w,edit(w,{construction:c}))).reason,'PREFERENCE_SNAPSHOT_MISMATCH');
+    const t=construction();t.input.phases[0].id='different-block';
+    assert.equal((await reviewPlanOperation(w,edit(w,{construction:t}))).reason,'UNAUTHORIZED_PLAN_TOPOLOGY_CHANGE');
+});
+
+function replacementWithGrowth(){
+    const c=construction(5);
+    const p=c.input.phases[0];
+    p.visits=[{...p.visits[0],id:'upper:replacement',exerciseId:'cable_pushdown',
+        requiredSets:0,minimumVisitSets:2,maximumSets:5}];
+    return c;
+}
+test('constructive optimize reserves manually protected rows absent from candidate roster and allocates remaining dose',async()=>{
+    const w=await created(),p=w.plans[0];
+    for(const week of p.weeks){
+        week.protectedSlotIds=['upper:extension'];
+        week.sessions[0].exercises[0].prescription.owner='manual';
+        week.sessions[0].exercises[0].prescription.reps=[11,14];
+    }
+    const before=structuredClone(w),c=replacementWithGrowth();
+    // Use a real alternate cable movement distinct from the protected slot.
+    const alternate=EXERCISES.find(e=>e.id!== 'overhead_cable_triceps'&&e.muscles.triceps?.credit===1&&
+        e.equipment.every(x=>x==='cable')&&!e.flags.compound);
+    assert.ok(alternate);
+    c.input.phases[0].visits[0].exerciseId=alternate.id;
+    const r=await reviewPlanOperation(w,edit(w,{construction:c}));
+    assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
+    const explicit=await reviewPlanOperation(w,edit(w,{retentionMode:'constructive',construction:c}));
+    assert.deepEqual(r,explicit);
+    for(const [i,week] of r.proposal.plan.weeks.entries()){
+        assert.equal(week.audit.workingSets,5);
+        assert.equal(week.sessions[0].exercises.length,2);
+        assert.deepEqual(week.sessions[0].exercises.find(e=>e.slotId==='upper:extension'),
+            p.weeks[i].sessions[0].exercises[0]);
+    }
+    const applied=await accept(w,r);
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    assert.deepEqual(w,before);
+});
+test('constructive refresh uses immutable preceding week rather than regenerating it to a new volume',async()=>{
+    const w=await created(),p=w.plans[0];
+    p.weeks[0].status='completed';p.weeks[0].actualReceipt={id:'history-immutable'};
+    const c=construction(4);c.input.phases[0].minimumPreviousDoseRatios=[{id:'direct.triceps',permille:1000}];
+    const r=await reviewPlanOperation(w,edit(w,{operation:'refresh',retentionMode:'constructive',
+        scopeWeekIds:[p.weeks[1].id],construction:c}));
+    assert.equal(r.status,'operation_review',JSON.stringify(r.detail));
+    assert.deepEqual(r.proposal.plan.weeks[0],p.weeks[0]);
+    assert.equal(r.proposal.plan.weeks[1].doseContinuity[0].previous,3000);
+    assert.equal(r.proposal.plan.weeks[1].audit.workingSets,4);
+    assert.equal((await accept(w,r)).status,'operation_applied_for_persistence');
+});
+test('constructive constraints never drop protected work to satisfy incompatible reviewed caps',async()=>{
+    const w=await created();w.plans[0].weeks[0].protectedSlotIds=['upper:extension'];
+    const c=construction(2);
+    const r=await reviewPlanOperation(w,edit(w,{retentionMode:'constructive',construction:c}));
+    assert.equal(r.reason,'CONSTRUCTION_UNRESOLVED');
+    assert.equal(r.detail.reason,'RETENTION_CONSTRAINT_REFUSED');
+    assert.equal(r.detail.detail.retained.reason,'RETAINED_SET_BOUND_CONFLICT');
+    c.input.phases[0].visits[0].maximumSets=3;
+    const dose=await reviewPlanOperation(w,edit(w,{retentionMode:'constructive',construction:c}));
+    assert.equal(dose.detail.detail.retained.reason,'SOURCE_DOSE_EXCEEDS_CAP');
+    const blocked=construction();blocked.input.excludedExerciseIds=['overhead_cable_triceps'];
+    const bad=await reviewPlanOperation(w,edit(w,{retentionMode:'constructive',construction:blocked}));
+    assert.equal(bad.reason,'CONSTRUCTION_UNRESOLVED');
+    assert.equal(bad.detail.detail.retained.reason,'RETAINED_CONTRACT_REFUSED');
+});
+
+test('default constructive fallback is equivalent across optimize refresh restart and duplicate',async()=>{
+    const w=await created(),p=w.plans[0],c=replacementWithGrowth();
+    const alternate=EXERCISES.find(e=>e.id!=='overhead_cable_triceps'&&e.muscles.triceps?.credit===1&&
+        e.equipment.every(x=>x==='cable')&&!e.flags.compound);
+    assert.ok(alternate);c.input.phases[0].visits[0].exerciseId=alternate.id;
+    for(const week of p.weeks){
+        week.protectedSlotIds=['upper:extension'];
+        week.sessions[0].exercises[0].prescription.owner='manual';
+        week.sessions[0].exercises[0].prescription.reps=[11,14];
+    }
+    const before=structuredClone(w);let expected;
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const req=edit(w,{operation,construction:c,newPlanId:operation+'-copy'});
+        const r=await reviewPlanOperation(w,req);
+        assert.equal(r.status,'operation_review',JSON.stringify(r));
+        const explicit=await reviewPlanOperation(w,{...req,retentionMode:'constructive'});
+        assert.deepEqual(r,explicit);
+        const rows=r.proposal.plan.weeks.map(x=>x.sessions);
+        if(expected)assert.deepEqual(rows,expected);else expected=rows;
+        assert.ok(r.proposal.plan.weeks.every(x=>x.audit.workingSets===5));
+        const applied=await accept(w,r);
+        assert.equal(applied.status,'operation_applied_for_persistence');
+        assert.deepEqual(applied.workspace.history,w.history);
+        if(['restart','duplicate'].includes(operation))assert.deepEqual(applied.workspace.plans[0],p);
+        assert.deepEqual(w,before);
+    }
+    const nonsuffix=await reviewPlanOperation(w,edit(w,{construction:c,scopeWeekIds:[p.weeks[0].id]}));
+    assert.equal(nonsuffix.status,'operation_unresolved');
+    assert.equal(nonsuffix.retentionAttempt,undefined);
+});

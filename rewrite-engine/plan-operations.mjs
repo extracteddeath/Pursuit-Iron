@@ -1,4 +1,6 @@
 import {deriveRecoveryConstruction} from './recovery-construction.mjs';
+import {review531WaveAppend} from './531-wave-append.mjs';
+import {validAccessoryRecoveryWeek} from './accessory-recovery.mjs';
 import {reviewPercentageRecalibration} from './percentage-recalibration.mjs';
 import {reviewTrainingMax,validTrainingMaxRegistry} from './training-max.mjs';
 import {configurePeakEvent,validPeakEvent,reviewPeakEvent} from './peak-event.mjs';
@@ -32,11 +34,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave']);
 const edits=new Set(['optimize','refresh']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave']);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
 function validateWorkspace(w){
@@ -48,12 +50,13 @@ function validateWorkspace(w){
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         ids.add(p.id);
-        if(!validatePlanHistory(p)||!validateCalendar(p)||!validPeakEvent(p)||!validTrainingMaxRegistry(p))return false;
+        if(!validatePlanHistory(p)||!validateCalendar(p)||!validPeakEvent(p)||!validTrainingMaxRegistry(p)||
+            planWeekHistory(p).some(w=>!validAccessoryRecoveryWeek(w)))return false;
     }
     return true;
 }
 const executable=w=>({blockId:w.blockId,phase:w.phase,weekInBlock:w.weekInBlock,
-    absoluteWeek:w.absoluteWeek,sessions:w.sessions});
+    absoluteWeek:w.absoluteWeek,sessions:w.sessions,accessoryRecoverySlotIds:w.accessoryRecoverySlotIds??null});
 const topology=w=>({blockId:w.blockId,phase:w.phase,weekInBlock:w.weekInBlock,
     absoluteWeek:w.absoluteWeek,days:w.sessions.map(s=>s.dayId)});
 function bySlot(w){
@@ -79,6 +82,7 @@ function protectedSlots(week){
     return [...ids].sort(order);
 }
 function checkProtection(before,after){
+    if(!same(before.accessoryRecoverySlotIds??null,after.accessoryRecoverySlotIds??null))return 'PROTECTED_ACCESSORY_RECOVERY_CHANGED';
     const ids=protectedSlots(before),a=bySlot(before),b=bySlot(after);
     if(!ids||!a||!b)return 'INVALID_PROTECTED_ROSTER';
     for(const id of ids)if(!b.has(id)||!same(a.get(id),b.get(id)))return 'PROTECTED_SLOT_CHANGED:'+id;
@@ -172,6 +176,14 @@ async function reviewPlanOperationOnce(workspace,request){
                 percentageRecalibrations:[...structuredClone(source.percentageRecalibrations??[]),...(reviewed.records??[reviewed.record])]};
             return await envelopeReview(workspace,request,source,next,(reviewed.records??[reviewed.record]).map(record=>({kind:'percentage_recalibration',record})),
                 null,{recalibration:reviewed,request:structuredClone(request.recalibration)});
+        }
+        if(op==='renew_531_wave'){
+            if(request.targetPolicyVersion!==source.policyVersion)return fail('WAVE_RENEWAL_CANNOT_UPGRADE_ENGINE');
+            const reviewed=review531WaveAppend(workspace,source,request.wave);
+            if(reviewed.status!=='wave_append_review')return fail('WAVE_APPEND_UNRESOLVED',reviewed);
+            return await envelopeReview(workspace,request,source,reviewed.plan,
+                reviewed.reviews.map(r=>({kind:'training_max',basis:r.basis})),null,
+                {request:structuredClone(request.wave),appendedWeekIds:reviewed.appendedWeekIds,reviews:reviewed.reviews});
         }
         if(op==='configure_training_max'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('TRAINING_MAX_CANNOT_UPGRADE_ENGINE');
@@ -438,6 +450,11 @@ export async function applyPlanOperation(workspace,review,approval){
                     !same(p.plan,{...structuredClone(current),revision:current.revision+1,
                         percentageRecalibrations:[...structuredClone(current.percentageRecalibrations??[]),...(reviewed.records??[reviewed.record])]}))
                     return fail('PERCENTAGE_RECALIBRATION_REVIEW_CHANGED');
+            }else if(p.operation==='renew_531_wave'){
+                const reviewed=review531WaveAppend(workspace,current,p.transition?.request);
+                if(reviewed.status!=='wave_append_review'||!same(reviewed.plan,p.plan)||
+                    !same(reviewed.reviews,p.transition.reviews)||!same(reviewed.appendedWeekIds,p.transition.appendedWeekIds))
+                    return fail('WAVE_APPEND_REVIEW_CHANGED');
             }else if(p.operation==='configure_training_max'){
                 const reviewed=reviewTrainingMax({workspace,plan:current,request:p.transition?.request});
                 if(reviewed.status!=='training_max_review'||!same(reviewed,p.transition.trainingMax)||

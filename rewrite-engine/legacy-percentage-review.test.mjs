@@ -517,17 +517,34 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
         // receipts into native progression evidence. The native scheduler
         // must independently issue and complete every reviewed week.
         const nativePlan={id:adjusted.nextPlanId,revision:1,policyVersion:plan.policyVersion,kind:'program',
-            preferences:structuredClone(plan.preferences),weeks:constructed.proposal.weeks.map(w=>({
+            preferences:structuredClone(plan.preferences),weeks:effortReview.proposal.weeks.map(w=>({
                 id:adjusted.nextPlanId+':week:'+w.week,absoluteWeek:w.week,weekInBlock:w.week,
                 blockId:adjusted.nextBlockId,phase:'strength_accumulation',status:'planned',
                 protectedSlotIds:w.sessions.flatMap(d=>d.exercises.filter(e=>e.prescription.percentageProtocol).map(e=>e.slotId)),
-                sessions:structuredClone(w.sessions),audit:structuredClone(w.audit)})),
+                sessions:structuredClone(w.sessions),audit:structuredClone(w.audit),
+                ...(w.accessoryRecoverySlotIds?{accessoryRecoverySlotIds:structuredClone(w.accessoryRecoverySlotIds)}:{})})),
             trainingMaxBases:preview.proposal.lifts.map(l=>({approved:true,planId:adjusted.nextPlanId,
                 blockId:adjusted.nextBlockId,kind:'training_max',identity:l.identity,revision:adjusted.basisRevision,
                 approvedAt:adjusted.asOf,load:l.proposedBasis,unit:l.unit}))};
         nativePlan.calendar=initializeCalendar(nativePlan).calendar;
         let native={revision:0,plans:[nativePlan],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
-        const nativeWeekly=[],nativeMain=[],nativeWarmups=[];
+        const nativeWeekly=[],nativeMain=[],nativeWarmups=[],accessoryTransitions=[];
+        const verifyAccessoryLoads=(before,issued,week)=>{
+            for(const e of issued.filter(e=>!e.percentageProtocol)){
+                const recovery=week.weekInBlock===4,restoring=week.weekInBlock===1&&week.absoluteWeek>1;
+                if(!recovery&&!restoring)continue;
+                const prior=before.coachingReceipts.filter(r=>r.identity.slotId===e.identity.slotId&&
+                    r.identity.exerciseId===e.identity.exerciseId).sort((a,b)=>b.completedAt-a.completedAt);
+                const productive=prior[restoring?1:0],work=e.targets.filter(t=>t.kind==='working');
+                assert.equal(e.progressionContext.phase,recovery?'recovery':'strength_accumulation');
+                assert.equal(e.progressionContext.rir,recovery?5:2);
+                assert.ok(work.every(t=>t.load===(recovery?30:40)));
+                assert.ok(productive.sets.every(s=>s.load===40));
+                if(restoring)assert.ok(prior[0].sets.every(s=>s.load===30));
+                accessoryTransitions.push({week:week.absoluteWeek,slot:e.identity.slotId,sets:work.length,
+                    load:work[0].load,rir:e.progressionContext.rir,kind:recovery?'deload':'restore'});
+            }
+        };
         const earnedSlot=preview.proposal.lifts.find(l=>!l.failedEffort).identity.slotId;
         let extraProductiveReps=0;
         const nativeCount=nativePlan.weeks.reduce((n,w)=>n+w.sessions.length,0);
@@ -547,6 +564,7 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
             const started=await startScheduledWorkout(native,{expectedWorkspaceRevision:native.revision,expectedPlanRevision:active.revision,
                 planId:active.id,sessionId:next.id,workoutId:'native-renewal-'+i,today:date,issuedAt:Date.parse(date+'T15:00:00Z'),equipment});
             assert.equal(started.status,'training_ready',JSON.stringify({i,reason:started.reason,detail:started.detail}));
+            verifyAccessoryLoads(native,started.workspace.activeWorkout.issuance.exercises,week);
             native=started.workspace;
             const issued=native.activeWorkout.issuance.exercises;
             for(const e of issued.filter(e=>e.percentageProtocol)){
@@ -663,10 +681,40 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                     inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:40};
             });
             const workoutId='native-wave-'+waveNumber+'-'+i;
-            const started=await startScheduledWorkout(native,{expectedWorkspaceRevision:native.revision,
-                expectedPlanRevision:active.revision,planId:active.id,sessionId:next.id,workoutId,today:date,
-                issuedAt:Date.parse(date+'T15:00:00Z'),equipment});
+            const startRequest={expectedWorkspaceRevision:native.revision,expectedPlanRevision:active.revision,
+                planId:active.id,sessionId:next.id,workoutId,today:date,issuedAt:Date.parse(date+'T15:00:00Z'),equipment};
+            if(week.weekInBlock===1){
+                const refused=startScheduledWorkout(native,startRequest);
+                assert.equal(refused.reason,'ACCESSORY_RESTORATION_APPROVAL_REQUIRED',JSON.stringify(refused));
+                for(const b of equipment.filter(b=>!preview.proposal.lifts.some(l=>l.identity.slotId===b.slotId))){
+                    const rows=native.coachingReceipts.filter(r=>r.identity.slotId===b.slotId)
+                        .sort((a,b)=>b.completedAt-a.completedAt);
+                    assert.equal(rows[0].progressionContext.phase,'recovery');
+                    b.restoration={approved:true,recoveryReceiptId:rows[0].receiptId,productiveReceiptId:rows[1].receiptId};
+                }
+                if(i===0){
+                    const damaged=structuredClone(native),selected=equipment.find(b=>b.restoration);
+                    const receipt=damaged.coachingReceipts.find(r=>r.receiptId===selected.restoration.recoveryReceiptId);
+                    receipt.sets[0].rir=0;
+                    assert.equal(startScheduledWorkout(damaged,startRequest).reason,'ACCESSORY_RECOVERY_REASSESSMENT_REQUIRED');
+                    const actualFailure=structuredClone(native);
+                    const original=actualFailure.finishedWorkouts.find(w=>w.workoutId===receipt.workoutId);
+                    const row=original.rows.find(r=>r.kind==='working'&&r.identity.slotId===selected.slotId);
+                    const changed=structuredClone(original);
+                    const completed=changed.events.find(e=>e.type==='complete'&&e.rowId===row.id);
+                    completed.actual.rir=0;
+                    const replay=restoreWorkout(changed);
+                    assert.equal(replay.status,'session_ready');
+                    actualFailure.finishedWorkouts=actualFailure.finishedWorkouts.map(w=>w.workoutId===original.workoutId?replay.state:w);
+                    const rebuilt=workoutReceipts(replay.state).receipts;
+                    actualFailure.coachingReceipts=actualFailure.coachingReceipts.map(r=>r.workoutId===original.workoutId?
+                        rebuilt.find(x=>x.receiptId===r.receiptId):r);
+                    assert.equal(startScheduledWorkout(actualFailure,startRequest).reason,'ACCESSORY_RECOVERY_REASSESSMENT_REQUIRED');
+                }
+            }
+            const started=await startScheduledWorkout(native,startRequest);
             assert.equal(started.status,'training_ready',JSON.stringify({i,reason:started.reason,detail:started.detail}));
+            verifyAccessoryLoads(native,started.workspace.activeWorkout.issuance.exercises,week);
             native=started.workspace;
             for(const e of native.activeWorkout.issuance.exercises.filter(e=>e.percentageProtocol)){
                 const review=renewalReviews.find(r=>r.slot===e.identity.slotId);
@@ -715,6 +763,10 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
             weekly:secondWeekly,warmups:secondWarmups,main:secondMain,productionWrite:false}));
 
         }
+        assert.equal(accessoryTransitions.filter(t=>t.kind==='deload').reduce((n,t)=>n+t.sets,0),37*3);
+        assert.equal(accessoryTransitions.filter(t=>t.kind==='restore').reduce((n,t)=>n+t.sets,0),39*2);
+        console.log('LEGACY_531_ACCESSORY_RECOVERY_RUNTIME',JSON.stringify({deloadSets:111,restoredSets:78,
+            transitions:accessoryTransitions,productionWrite:false}));
         console.log('LEGACY_531_NATIVE_RUNTIME',JSON.stringify({workouts:nativeCount,weekly:nativeWeekly,warmups:nativeWarmups,
             main:nativeMain,productionWrite:false}));
         console.log('LEGACY_531_WEEK_CONSTRUCTION',JSON.stringify(constructed.proposal.weeks.map(w=>({

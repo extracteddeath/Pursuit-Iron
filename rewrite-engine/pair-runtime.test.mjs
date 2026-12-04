@@ -109,3 +109,17 @@ for(const kind of ['superset','ordered_sequence'])test('clock recovery preserves
     s=complete(s,index,q.at+seconds*1000+35000);
     assert.equal(s.rows[index].status,'performed');
 });
+
+test('skip after clock recovery does not count unknown time toward a different superset member',()=>{
+    let s=complete(start(),0,10000);
+    const before=structuredClone(s.rows[0]);
+    const sample={wallMs:600000,elapsedMs:1000,timebaseId:'boot-b'};
+    const anchor=captureWorkoutClock(s,{wallMs:10000,elapsedMs:10000,timebaseId:'boot-a'}).anchor;
+    const q=reviewWorkoutClockRecovery(s,anchor,sample,'restart_remaining');
+    s=apply(s,'recover_clock',{at:q.at,approved:true,recovery:q});
+    s=apply(s,'skip',{rowId:s.rows[3].id,at:q.at+1000});
+    assert.deepEqual(s.rows[0],before);
+    assert.equal(s.timer.nextRowId,s.rows[1].id);
+    assert.equal(restRemainingSeconds(s,q.at+1000),89);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+});

@@ -18,7 +18,7 @@ function family(ex){
 }
 function sample(r){
     const c=r.strengthScheme??r.progressionContext,curve=r.strengthScheme?.curve??c?.straightCurve;
-    if(r.verified!==true||r.completed!==true||r.shortened||r.timeLimitedSession||r.temporarySession||
+    if(r.clockInterruptedExposure||r.verified!==true||r.completed!==true||r.shortened||r.timeLimitedSession||r.temporarySession||
         r.temporaryLoad!==undefined||!c||c.phase==='recovery'||curve?.stage==='taper'||
         !(r.strengthScheme?validStrengthScheme(c):validProgressionContext(c))||
         r.plannedWorkingSets!==c.sets||!Array.isArray(r.sets)||r.sets.length!==c.sets||

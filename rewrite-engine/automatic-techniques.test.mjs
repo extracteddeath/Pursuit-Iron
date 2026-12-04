@@ -55,3 +55,37 @@ test('protected prescriptions, missing recovery budgets, novices and non-focus w
         assert.equal(get(r).techniqueEvidence.added.length,0);
     }
 });
+
+test('four and five straight sets may receive extensions without losing required dose',()=>{
+    for(const sets of [4,5]){
+        const r=fixture(),w=r.blocks[0].weeks[0];
+        w.days[0].maximumSeconds=1000;
+        w.visits[0].requiredSets=sets;w.visits[0].maximumSets=sets;
+        w.targets[0]={...w.targets[0],min:sets*1000,preferred:sets*1000,max:sets*1000};
+        w.minimumWorkingSets=sets;w.maximumWorkingSets=sets;
+        w.automaticTechniques.maximumAffectedDailyMilliSets=sets*1000;
+        w.recoveryBudgets[0].maximumPoints=ex.fatigue.systemic*(sets+3);
+        const enhanced=get(r);
+        assert.equal(enhanced.techniqueEvidence.added.length,1);
+        assert.equal(enhanced.audit.workingSets,sets);
+        assert.equal(enhanced.audit.ledgers.find(t=>t.id==='direct.triceps').actual,sets*1000);
+        w.automaticTechniques.maximumAffectedDailyMilliSets=(sets-1)*1000;
+        const limited=get(r);
+        assert.equal(limited.techniqueEvidence.added.length,0);
+        assert.ok(limited.techniqueEvidence.ineligible.some(x=>x.reason==='DAILY_MUSCLE_DOSE_LIMIT'));
+        assert.deepEqual(limited.rows,enhanced.rows);
+    }
+});
+
+test('open suspension prevents automatic amplification without sacrificing required straight work',()=>{
+    const r=fixture(),normal=get(r),w=r.blocks[0].weeks[0];
+    w.visits[0].amplifierSuspended=true;
+    const suspended=get(r);
+    assert.equal(suspended.techniqueEvidence.added.length,0);
+    assert.ok(suspended.techniqueEvidence.ineligible.some(x=>x.reason==='OPEN_AMPLIFIER_SUSPENSION'));
+    assert.deepEqual(suspended.rows,normal.rows);
+    assert.equal(suspended.audit.workingSets,normal.audit.workingSets);
+    assert.equal(suspended.audit.ledgers.find(x=>x.id==='direct.triceps').actual,3000);
+    assert.equal(suspended.sessions[0].exercises[0].prescription.advancedTechnique,undefined);
+    assert.equal(normal.audit.days[0].seconds-suspended.audit.days[0].seconds,25);
+});

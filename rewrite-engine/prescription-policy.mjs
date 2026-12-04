@@ -69,6 +69,33 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
             reason:effortContext.experience==='novice'?'NOVICE_ACCUMULATION':'HIGH_VOLUME_ACCUMULATION'}}:{})};
 }
 
+// A reviewed longer rest interval is an explicit hypertrophy prescription,
+// not an automatic fatigue inference. It must be included in construction
+// timing, and is not permitted for advanced/paired protocols.
+export function reviewedAccessoryRest(prescription,seconds){
+    if(!prescription||!['hypertrophy_compound','hypertrophy_isolation'].includes(prescription.role)||
+        !Number.isSafeInteger(seconds)||seconds<prescription.restSeconds||
+        seconds>(prescription.role==='hypertrophy_compound'?300:180))return null;
+    if(seconds===prescription.restSeconds)return structuredClone(prescription);
+    return {...structuredClone(prescription),restSeconds:seconds,
+        restAdjustment:{policyVersion:'reviewed-accessory-rest-v1',referenceSeconds:prescription.restSeconds,
+            source:'explicit_review'}};
+}
+
+// A persisted rest choice must match the reviewed policy, not merely
+// contain an arbitrary restAdjustment object.
+export function validReviewedRest(p){
+    const a=p?.restAdjustment;
+    if(!a)return false;
+    const reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
+    return reference!==null&&a.policyVersion==='reviewed-accessory-rest-v1'&&
+        a.source==='explicit_review'&&a.referenceSeconds===reference&&
+        Number.isSafeInteger(p.restSeconds)&&p.restSeconds>reference&&
+        p.restSeconds<=(p.role==='hypertrophy_isolation'?180:300)&&
+        !p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&!p.percentageProtocol&&
+        p.progressionSelection?.source!=='manual';
+}
+
 /** Resolve final chosen rows by stable IDs and independently verify the
  * exact timing and prescription inputs. Does not authorize issuance.
  * A legacy numeric fixture without prescription metadata remains a
@@ -84,7 +111,13 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
     for(const {row,visit} of selected){
         if(!visit||!byDay.has(visit.dayId)||!roles.has(visit.role))
             return {status:'unresolved',reason:'MISSING_ROLE_OR_ID'};
-        const prescription=visitPrescription(definitions.get(visit.exerciseId),visit.role,phase,week,weeks,visit.effortContext);
+        let prescription=visitPrescription(definitions.get(visit.exerciseId),visit.role,phase,week,weeks,visit.effortContext);
+        if(visit.reviewedRestSeconds!==undefined){
+            if(visit.techniqueType!==undefined||visit.strengthStyle!==undefined||visit.percentage!==undefined||
+                visit.progressionSelection?.source==='manual'||(policy.pairs??[]).some(p=>p.optionIds?.includes(visit.id)))
+                return {status:'unresolved',reason:'REVIEWED_REST_PROTOCOL_CONFLICT',optionId:row.optionId};
+            prescription=reviewedAccessoryRest(prescription,visit.reviewedRestSeconds);
+        }
         if(!prescription||prescription.restSeconds!==visit.restSeconds)
             return {status:'unresolved',reason:'PRESCRIPTION_OR_TIME_MISMATCH',optionId:row.optionId};
         if(visit.progressionSelection!==undefined){
@@ -151,6 +184,9 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             if(reviewed.status!=='technique_compiled'||visit.techniquePhase!==phase||prescription.rir>2)
                 return {status:'unresolved',reason:'TECHNIQUE_PRESCRIPTION_MISMATCH',optionId:row.optionId};
             prescription.advancedTechnique=reviewed.proposal;
+            prescription.techniqueContext={source:visit.techniqueSource==='automatic'?'automatic':
+                visit.techniqueSource==='manual'?'manual':'authored',
+                phase,experience:visit.techniqueExperience};
         }
         if(prescription.advancedTechnique||['e1rm','wave'].includes(prescription.progressionMethod))delete prescription.repFlex;
         byDay.get(visit.dayId).exercises.push({slotId:visit.id,exerciseId:visit.exerciseId,

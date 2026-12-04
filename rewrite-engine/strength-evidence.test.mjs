@@ -58,3 +58,18 @@ test('top/backoff trends preserve distinct set roles, exact stock, and no upward
     assert.deepEqual(r.targets.map(t=>t.strengthSetKind),['top','backoff','backoff']);
     assert.ok(r.targets.every((t,i)=>t.load<=p.targets[i].load));
 });
+
+import {constrainClockStrengthProgression} from './clock-training-evidence.mjs';
+test('interrupted strength receipts stop corroboration and preserve deliberate reductions',()=>{
+    const interrupted=history.map(r=>r.receiptId==='r2'?{...r,clockInterruptedExposure:true}:r);
+    assert.equal(evidence(interrupted).sampleCount,1);
+    assert.equal(evidence([...history.slice(0,2),{...history[2],clockInterruptedExposure:true}]).sampleCount,0);
+    const latest={...history[2],clockInterruptedExposure:true};
+    const candidate=proposal(245),hold=constrainClockStrengthProgression(candidate,[latest],inventory);
+    assert.equal(hold.reason,'HOLD_AFTER_CLOCK_INTERRUPTED_STRENGTH');
+    assert.deepEqual(hold.targets.map(t=>t.load),[225,225,225]);
+    assert.equal(hold.evidence.clockStrengthGuard.receiptId,'r3');
+    const reduction=proposal(210);
+    assert.deepEqual(constrainClockStrengthProgression(reduction,[latest],inventory).targets,reduction.targets);
+    assert.deepEqual(constrainClockStrengthProgression(candidate,history,inventory),candidate);
+});

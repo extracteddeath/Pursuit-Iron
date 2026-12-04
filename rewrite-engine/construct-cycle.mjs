@@ -113,7 +113,8 @@ export function constructCycle(input){
                 predecessor=productiveBaseline.sets;previousLedger=productiveBaseline.ledger;
             }
             const historical=input.lockedWeeks?.[where.absoluteWeek-1];
-            const source=input.retentionWeeks?.[where.absoluteWeek-1];
+            const swapSource=input.swapRetentionWeeks?.[where.absoluteWeek-1];
+            const source=input.retentionWeeks?.[where.absoluteWeek-1]??swapSource;
             const protectedBaseline=input.retainProtectedPredecessor===true?input.predecessorWeek:null;
             if(historical){
                 if(historical.blockId!==block.id||historical.phase!==block.phase||historical.weekInBlock!==index+1||
@@ -137,7 +138,7 @@ export function constructCycle(input){
                     return fail('RETENTION_SOURCE_TOPOLOGY_MISMATCH',where,completed);
                 const retained=prepareRetainedWeek({...policy,equipment:input.equipment,
                     excludedExerciseIds:input.excludedExerciseIds,allowBodyweight:input.allowBodyweight},
-                    source,input.catalog);
+                    source,input.catalog,{preserveDose:!swapSource});
                 if(retained.status!=='retention_ready')
                     return fail('RETENTION_CONSTRAINT_REFUSED',{...where,retained},completed);
                 policy=retained.policy;
@@ -291,6 +292,20 @@ export function constructCycle(input){
                 }).map(o=>o.id)
             };
             completed.push({...where,phase:block.phase,rows:result.proposal.rows,rosterChanges,
+                // Persist the reviewed limits separately from measured audit
+                // totals. Legacy weeks without provenance require review.
+                constructionLimits:{schemaVersion:1,days:policy.days.map(d=>({
+                    dayId:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
+                    maxVisits:d.maxVisits,minVisits:d.minVisits??0,maxBarbellVisits:d.maxBarbellVisits
+                })),swapPolicy:{equipment:[...new Set(input.equipment)].sort(),
+                    excludedExerciseIds:[...new Set(input.excludedExerciseIds)].sort(),
+                    allowBodyweight:input.allowBodyweight,
+                    dayEquipment:policy.days.map(d=>({dayId:d.id,
+                        equipment:[...new Set(d.equipmentOverride??input.equipment)].sort()})),
+                    recoveryBudgets:structuredClone(policy.recoveryBudgets??[]),
+                    muscleWindowBudgets:structuredClone(policy.muscleWindowBudgets??[]),
+                    pairs:structuredClone(policy.pairs??[]),
+                    allowSupersets:policy.allowSupersets===true}},
                 audit:enhancements.audit,evidence:result.evidence,doseContinuity:continuity,
                 techniqueEvidence:enhancements.evidence,
                 prescriptionStatus:realized.status,sessions:realized.sessions});

@@ -52,7 +52,7 @@ test('edited or unchecked evidence invalidates old advice without changing unrel
     assert.equal(s.rows[2].target.load,100);
 });
 test('manual targets, unknown RIR, altered loads, skipped and out-of-order work do not authorize live changes',()=>{
-    for(const a of [actual(6,null),actual(6,0,95),{...actual(),pain:true},{...actual(),interrupted:true}]){
+    for(const a of [actual(6,null),actual(6,0,95),{...actual(),pain:true},{...actual(),interrupted:true},{...actual(),techniqueBreakdown:true}]){
         const s=complete(start(),0,a);
         assert.equal(advice(s).status,'live_hold');
     }

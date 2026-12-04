@@ -1,3 +1,6 @@
+import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
+import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
+import {validAmplifierHistory} from './amplifier-history.mjs';
 import {reviewInterruptionReturn} from './interruption-return.mjs';
 import {percentageBasisHistory} from './percentage-recalibration.mjs';
 import {requiresSupplementalBasis} from './supplemental-basis.mjs';
@@ -15,13 +18,17 @@ import {reviewTopBackoff} from './strength-scheme.mjs';
 import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
-import {validatePlanHistory} from './continuous-history.mjs';
+import {validatePlanHistory,planWeekHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
+import {constrainAmplifierProgression,reviewAutomaticAmplifierHold} from './amplifier-progression.mjs';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
-import {reviewFinishedPerformance} from './performance-records.mjs';
+import {reviewFinishedPerformance,reviewPRNotifications} from './performance-records.mjs';
+import {applyExerciseFeedback} from './exercise-feedback.mjs';
+import {selectCoachPhase} from './coach-phase.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {fingerprint} from './plan-operations.mjs';
 
 const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
@@ -43,6 +50,61 @@ function loadContext(week,e){
         ...(p.straightCurve?{straightCurve:structuredClone(p.straightCurve)}:{})};
 }
 
+// Index saved workout projections once per issuance. Only matching recent
+// identities are replayed; a valid legacy receipt without an event stream
+// keeps its existing explicit migration policy. A known missing/corrupt
+// projection must never become a reason to progress from older actuals.
+function knownProgressionEvidence(workspace,asOf){
+    const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
+    const scope=(identity,unit)=>JSON.stringify([...fields.map(k=>identity?.[k]),unit]);
+    const latest=new Map(),byWorkout=new Map(),stored=new Map(),replays=new Map();
+    for(const snapshot of workspace.finishedWorkouts??[]){
+        const group=byWorkout.get(snapshot.workoutId)??[];
+        group.push(snapshot);byWorkout.set(snapshot.workoutId,group);
+        if(!Number.isSafeInteger(snapshot.finishedAt)||snapshot.finishedAt>asOf)continue;
+        for(const ex of snapshot.issuance?.exercises??[]){
+            const k=scope(ex.identity,ex.unit),prior=latest.get(k);
+            if(!prior||snapshot.finishedAt>prior.finishedAt)latest.set(k,{snapshot,finishedAt:snapshot.finishedAt,ambiguous:false});
+            else if(snapshot.finishedAt===prior.finishedAt)prior.ambiguous=true;
+        }
+    }
+    for(const r of workspace.coachingReceipts??[]){
+        const group=stored.get(r.receiptId)??[];
+        group.push(r);stored.set(r.receiptId,group);
+    }
+    function compare(snapshot,identity,unit){
+        if(byWorkout.get(snapshot.workoutId)?.length!==1)return 'AMBIGUOUS_KNOWN_WORKOUT';
+        if(!replays.has(snapshot.workoutId)){
+            const replay=restoreWorkout(snapshot);
+            replays.set(snapshot.workoutId,replay.status==='session_ready'&&replay.state.status==='finished'&&
+                replay.state.finishedAt===snapshot.finishedAt?
+                workoutReceipts(replay.state):null);
+        }
+        const derived=replays.get(snapshot.workoutId);
+        if(derived?.status!=='receipts_ready')return 'KNOWN_WORKOUT_REPLAY_REQUIRED';
+        const id=JSON.stringify([snapshot.workoutId,identity.slotId]),rows=stored.get(id)??[];
+        const receipt=derived.receipts.find(r=>r.receiptId===id&&scope(r.identity,r.unit)===scope(identity,unit));
+        if(!receipt||rows.length!==1||JSON.stringify(rows[0])!==JSON.stringify(receipt))
+            return 'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED';
+        return null;
+    }
+    return (identity,unit,referenceId)=>{
+        const known=latest.get(scope(identity,unit));
+        if(known?.ambiguous)return 'AMBIGUOUS_KNOWN_WORKOUT';
+        const problem=known&&compare(known.snapshot,identity,unit);
+        if(problem)return problem;
+        // A phase/return authority may explicitly select an older receipt.
+        // If that receipt has a known event stream, verify it as well.
+        if(referenceId!==undefined&&referenceId!==null){
+            const rows=stored.get(referenceId)??[];
+            if(rows.length>1)return 'AMBIGUOUS_KNOWN_RECEIPT';
+            const sources=rows.length===1?byWorkout.get(rows[0].workoutId):null;
+            if(sources?.length)return compare(sources[0],identity,unit);
+        }
+        return null;
+    };
+}
+
 // A verified issue is generated from the exact current planned session,
 // not a second program generation or an arbitrary UI-provided roster.
 // Equipment binding and calibration are explicit adapter inputs. Named
@@ -60,7 +122,7 @@ function startWorkout(workspace,request,shadow){
         (workspace.coachingReceipts??[]).some(r=>r.workoutId===request.workoutId))
         return fail('WORKOUT_ID_ALREADY_USED');
     const source=planFor(workspace,request.planId);
-    if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validateCalendar(source)||!validPeakEvent(source)||!validTrainingMaxRegistry(source))
+    if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validAmplifierHistory(source)||!validateCalendar(source)||!validPeakEvent(source)||!validTrainingMaxRegistry(source))
         return fail('STALE_OR_INVALID_PLAN');
     const migrated=source.legacyPercentageMigration!==undefined||source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyPercentageReference!==undefined)));
     if(migrated&&!shadow)return fail('LEGACY_PERCENTAGE_SCHEDULED_ISSUANCE_NOT_READY');
@@ -128,6 +190,17 @@ function startWorkout(workspace,request,shadow){
     let shortReview=null;
     const temporaryReviews=[];
     const exercises=[],reviews=[],timingExercises=[];
+    // Reuse the same annotated evidence once per issuance, not once per
+    // lift. Actual receipts remain the authority for ordinary baselines.
+    let clockStrengthHistory,knownEvidence;
+    const checkKnownEvidence=(identity,unit,referenceId)=>{
+        knownEvidence??=knownProgressionEvidence(workspace,request.issuedAt);
+        return knownEvidence(identity,unit,referenceId)??null;
+    };
+    const strengthHistory=()=>{
+        clockStrengthHistory??=reviewClockTrainingHistory(workspace.coachingReceipts??[],workspace.finishedWorkouts??[]);
+        return clockStrengthHistory;
+    };
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
         if(!b||!p||!Array.isArray(p.reps)||p.progressionMethod==='wave'||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
@@ -211,6 +284,16 @@ function startWorkout(workspace,request,shadow){
                 inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,requireHistory:true,...(basisHistory.length?{basisHistory}:{})});
             if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
                 return fail('PERCENTAGE_LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+            // A percentage block requires consecutive exposures, not just
+            // a plausible last receipt. Verify every known source in this
+            // block against the original workout replay before issuing.
+            const previous=(workspace.coachingReceipts??[]).filter(r=>r.planId===plan.id&&
+                r.percentageProtocol?.blockId===protocol.blockId&&r.unit===inventory.unit&&
+                Object.keys(identity).every(k=>r.identity?.[k]===identity[k]));
+            for(const receipt of previous){
+                const problem=checkKnownEvidence(identity,inventory.unit,receipt.receiptId);
+                if(problem)return fail(problem,e.slotId);
+            }
             const targets=reviewed.targets.map(({position,...t})=>({...t,kind:'working',
                 owner:'prescription',restSeconds:p.restSeconds}));
             const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
@@ -258,6 +341,8 @@ function startWorkout(workspace,request,shadow){
             reviews.push({slotId:e.slotId,reason:'APPROVED_INTERRUPTION_RETURN',referenceId:returnAdjustment.referenceId});
             continue;
         }
+        const knownProblem=checkKnownEvidence(identity,inventory.unit);
+        if(knownProblem)return fail(knownProblem,e.slotId);
         const returnHistory=temporaryReturnHistory({identity,unit:inventory.unit,
             history:workspace.coachingReceipts??[],asOf:request.issuedAt});
         if(returnHistory.status==='temporary_load_unresolved')return fail('TEMPORARY_RETURN_UNRESOLVED',{slotId:e.slotId,review:returnHistory});
@@ -290,8 +375,11 @@ function startWorkout(workspace,request,shadow){
         if(reviewed.status==='progression_review'&&reviewed.referenceId&&
             (curve||p.strengthScheme||p.progressionMethod==='e1rm')&&b.strengthBasis===undefined&&
             b.restoration?.approved!==true&&progressionContext.phase!=='recovery'&&curve?.stage!=='taper'){
+            const clock=strengthHistory();
+            if(clock.status!=='clock_evidence_ready')return fail('STRENGTH_CLOCK_EVIDENCE_REQUIRED',clock);
+            const annotated=new Map(clock.history.map(r=>[r.receiptId,r]));
             const evidence=reviewStrengthEvidence({identity,unit:inventory.unit,
-                history,asOf:request.issuedAt,
+                history:history.map(r=>annotated.get(r.receiptId)??r),asOf:request.issuedAt,
                 scheme:p.strengthScheme,progressionContext});
             if(evidence.status==='evidence_unresolved')return fail('STRENGTH_EVIDENCE_REVIEW_REQUIRED',evidence);
             reviewed=constrainStrengthIncrease(reviewed,evidence,inventory,p.strengthScheme);
@@ -300,10 +388,14 @@ function startWorkout(workspace,request,shadow){
         }
         if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
             return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+        const sourceProblem=checkKnownEvidence(identity,inventory.unit,reviewed.referenceId);
+        if(sourceProblem)return fail(sourceProblem,e.slotId);
         if(reviewed.targets.some(t=>!inventory.loads.includes(loadHundredths(t.load))))
             return fail('TARGET_LOAD_NOT_AVAILABLE',e.slotId);
         if(sharedStrengthMode!=='off'&&p.role?.endsWith('_strength')){
-            const shared=reviewSharedStrength({identity,unit:inventory.unit,history:workspace.coachingReceipts??[],
+            const clock=strengthHistory();
+            if(clock.status!=='clock_evidence_ready')return fail('STRENGTH_CLOCK_EVIDENCE_REQUIRED',clock);
+            const shared=reviewSharedStrength({identity,unit:inventory.unit,history:clock.history,
                 asOf:request.issuedAt,catalog:request.sharedStrength?.catalog??[]});
             if(shared.status!=='shared_strength_ready')return fail('SHARED_STRENGTH_REVIEW_REQUIRED',{slotId:e.slotId,shared});
             if(sharedStrengthMode==='guard'&&returnHistory.status==='ordinary_history'&&
@@ -316,6 +408,24 @@ function startWorkout(workspace,request,shadow){
                 reviewed=constrainSharedStrength(reviewed,shared,inventory,baseline,p.strengthScheme);
             }
             reviewed={...reviewed,evidence:{...reviewed.evidence,sharedStrength:reviewed.evidence?.sharedStrength??{...shared,limited:false}}};
+        }
+        if(!accessoryBoundary&&!p.strengthScheme&&!curve&&!owned(p)&&
+            p.progressionSelection?.source!=='manual'&&!e.userOwned&&!e.protected&&
+            !week.protectedSlotIds?.includes(e.slotId)&&
+            returnHistory.status==='ordinary_history'){
+            reviewed=constrainAmplifierProgression({workspace,reviewed,identity,unit:inventory.unit,
+                context:progressionContext,inventory});
+            if(reviewed.status!=='progression_review')
+                return fail('AMPLIFIER_PROGRESSION_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+        }
+        if(!accessoryBoundary&&(p.strengthScheme||curve||p.progressionMethod==='e1rm')&&
+            !owned(p)&&p.progressionSelection?.source!=='manual'&&!e.userOwned&&!e.protected&&
+            !week.protectedSlotIds?.includes(e.slotId)&&returnHistory.status==='ordinary_history'&&
+            b.strengthBasis===undefined&&b.restoration?.approved!==true&&progressionContext.phase!=='recovery'&&curve?.stage!=='taper'){
+            const clock=strengthHistory();
+            if(clock.status!=='clock_evidence_ready')return fail('STRENGTH_CLOCK_EVIDENCE_REQUIRED',clock);
+            reviewed=constrainClockStrengthProgression(reviewed,clock.history,inventory,p.strengthScheme);
+            if(reviewed.status!=='progression_review')return fail('STRENGTH_CLOCK_CAPACITY_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
         }
         if(returnHistory.status==='temporary_return_review'){
             // Prior normal performance can be reconsidered, but a temporary
@@ -345,6 +455,15 @@ function startWorkout(workspace,request,shadow){
             if(temporaryLoad.status!=='temporary_load_review')return fail('TEMPORARY_LOAD_UNRESOLVED',{slotId:e.slotId,review:temporaryLoad});
             temporaryReviews.push({slotId:e.slotId,review:temporaryLoad});
         }
+        // Retain a local exposure hold until the exact prior adverse
+        // receipt and two consecutive tolerated held workouts are reviewed.
+        const holdReview=p.advancedTechnique&&p.techniqueContext?.source==='automatic'?
+            reviewAutomaticAmplifierHold({workspace,identity,unit:inventory.unit,context:progressionContext,
+                asOf:request.issuedAt,type:p.advancedTechnique.type,guard:reviewed.evidence?.amplifierGuard}):
+            {status:'hold_review',hold:null};
+        if(holdReview.status!=='hold_review')
+            return fail('AMPLIFIER_EXPOSURE_HOLD_REVIEW_REQUIRED',{slotId:e.slotId,review:holdReview});
+        const amplifierHold=holdReview.hold;
         const targets=(temporaryLoad?.targets??reviewed.targets).map(({position,...t})=>({...t,kind:'working',
             owner:'prescription',restSeconds:p.restSeconds}));
         const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
@@ -354,12 +473,33 @@ function startWorkout(workspace,request,shadow){
         const setupSeconds=warmupSetupSeconds(e,warmups.targets);
         if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
         timingExercises.push({...e,setupSeconds});
+        // Live coaching is optional, locally derived and isolated from
+        // strength schemes, recovery/temporary work and authored protocols.
+        const liveEligible=(plan.preferences.liveAdjustmentEnabled===true||plan.preferences.adaptiveRestEnabled===true)&&
+            ['hypertrophy_accumulation','mixed_accumulation'].includes(progressionContext.phase)&&
+            ['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
+            ['double','dynamic','ladder'].includes(progressionContext.method)&&
+            (p.loadingMode??'external_load')==='external_load'&&
+            !returning&&!accessoryBoundary&&!curve&&!temporaryLoad&&temporaryRequest===undefined&&
+            request.shortSession===undefined&&!p.strengthScheme&&!p.advancedTechnique&&
+            p.owner!=='manual'&&p.progressionSelection?.source!=='manual'&&
+            !Object.values(p.ownership??{}).includes('user')&&!e.userOwned&&!e.protected&&
+            !week.protectedSlotIds?.includes(e.slotId)&&
+            !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))&&
+            targets.every(t=>t.load>0&&!t.repBridge&&!t.failure&&!t.amrap);
         exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+            ...(liveEligible?{livePolicy:{enabled:plan.preferences.liveAdjustmentEnabled===true,
+                ...(plan.preferences.adaptiveRestEnabled===true?{adaptiveRest:true}:{}),role:p.role,method:progressionContext.method,
+                reps:[...p.reps],rir:p.rir,inventory:structuredClone(b.inventory)}}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
-            ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
+            ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
+            ...(reviewed.evidence?.clockStrengthGuard?{clockStrengthGuard:structuredClone(reviewed.evidence.clockStrengthGuard)}:{}),
             ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{}),
+            ...(reviewed.evidence?.amplifierGuard?{amplifierGuard:structuredClone(reviewed.evidence.amplifierGuard)}:{}),
+            ...(amplifierHold?{amplifierHold:structuredClone(amplifierHold)}:{}),
+            ...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),
             ...(reviewed.evidence?.sharedStrength?{sharedStrength:structuredClone(reviewed.evidence.sharedStrength)}:{})});
     }
     if(temporaryRequest!==undefined){
@@ -408,13 +548,18 @@ function startWorkout(workspace,request,shadow){
 // the runtime, publishing receipts and resolving the calendar are one
 // replacement value for an atomic store, never three independent writes.
 export function applyScheduledWorkoutEvent(workspace,request){
+    return applyScheduledWorkoutEventInternal(workspace,request,false);
+}
+function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     if(!validWorkspace(workspace)||!request||!request.event)return fail('INVALID_TRAINING_EVENT');
     const event=request.event;
     const finished=(workspace.finishedWorkouts??[]).find(w=>w.workoutId===event.workoutId);
     if(finished){
         const prior=finished.events.find(e=>e.id===event.id);
-        return prior&&JSON.stringify(prior)===JSON.stringify(event)?
+        if(prior)return JSON.stringify(prior)===JSON.stringify(event)?
             ready(workspace,'ALREADY_APPLIED'):fail('FINISHED_WORKOUT_EVENT_CONFLICT');
+        if(event.type==='correct_finished_actual')return correctFinishedWorkout(workspace,request,finished);
+        return fail('FINISHED_WORKOUT_EVENT_CONFLICT');
     }
     if(!workspace.activeWorkout)return fail('ACTIVE_WORKOUT_REQUIRED');
     const restored=restoreWorkout(workspace.activeWorkout);
@@ -423,6 +568,8 @@ export function applyScheduledWorkoutEvent(workspace,request){
     if(prior)return JSON.stringify(prior)===JSON.stringify(event)?
         ready(workspace,'ALREADY_APPLIED'):fail('EVENT_ID_CONFLICT');
     if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+    if(!clockReviewed&&(workspace.workoutClockAnchor!==undefined||event.type==='recover_clock'))
+        return fail('CLOCKED_EVENT_REQUIRES_CLOCK_AUTHORITY');
     const state=restored.state,source=planFor(workspace,state.issuance.planId);
     if(!source||!validateCalendar(source))return fail('ISSUED_PLAN_MISSING');
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
@@ -457,14 +604,288 @@ export function applyScheduledWorkoutEvent(workspace,request){
     // ALREADY_APPLIED above and cannot award the same PR again.
     // A damaged history must not prevent the athlete saving today's work.
     const performance=reviewScheduledPerformance(next);
+    const replayedWorkoutIds=new Set(next.finishedWorkouts.map(w=>w.workoutId));
     const performanceUpdate=performance.status==='performance_review'?{
         status:performance.status,historyCoverage:performance.historyCoverage,
         events:performance.events.filter(e=>e.workoutId===applied.state.workoutId),
+        prNotifications:reviewPRNotifications({events:performance.events,workoutId:applied.state.workoutId,
+            unmatchedReceipts:next.coachingReceipts.filter(r=>!replayedWorkoutIds.has(r.workoutId))}),
         plateaus:Object.fromEntries(Object.entries(performance.plateaus)
             .filter(([,p])=>receipts.receipts.some(r=>r.receiptId===p.receiptId)))
     }:performance;
     return ready(next,'WORKOUT_COMPLETED',{weekCompleted:week.status==='completed',
         receipts:receipts.receipts,performance:performanceUpdate});
+}
+
+// Corrections update one finished snapshot and its receipts atomically.
+// Existing issued targets, actuals of other workouts, and calendar entries
+// are historical facts; they are never retroactively reissued.
+function correctFinishedWorkout(workspace,request,snapshot){
+    if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
+    if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+    const replay=restoreWorkout(snapshot);
+    if(replay.status!=='session_ready'||replay.state.status!=='finished'||
+        JSON.stringify(replay.state)!==JSON.stringify(snapshot)||
+        workspace.finishedWorkouts.filter(w=>w.workoutId===snapshot.workoutId).length!==1)
+        return fail('FINISHED_WORKOUT_REPLAY_REQUIRED');
+    const before=workoutReceipts(replay.state);
+    const stored=(workspace.coachingReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId);
+    if(before.status!=='receipts_ready'||stored.length!==before.receipts.length||
+        before.receipts.some(r=>!stored.some(s=>JSON.stringify(s)===JSON.stringify(r))))
+        return fail('HISTORY_RECEIPT_RECONCILIATION_REQUIRED');
+    const storedExtensions=(workspace.extensionReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId);
+    const storedWarmups=(workspace.warmupReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId);
+    const equalRows=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    if(!equalRows(storedExtensions,before.extensionReceipts)||!equalRows(storedWarmups,before.warmupReceipts))
+        return fail('HISTORY_AUXILIARY_RECEIPT_RECONCILIATION_REQUIRED');
+    const corrected=reduceWorkout(replay.state,request.event);
+    if(corrected.status!=='session_ready')return fail(corrected.reason);
+    const after=workoutReceipts(corrected.state);
+    if(after.status!=='receipts_ready')return fail('CORRECTED_RECEIPTS_UNRESOLVED');
+    const replacements=new Map(after.receipts.map(r=>[r.receiptId,r]));
+    if(replacements.size!==stored.length||stored.some(r=>!replacements.has(r.receiptId)))
+        return fail('CORRECTION_RECEIPT_IDENTITY_CONFLICT');
+    // Explicit percentage training-max bases and recalibrations may
+    // depend on this movement's earlier history. Do not silently change
+    // the evidence behind an approved basis; specialized review follows.
+    const edited=replay.state.rows.find(r=>r.id===request.event.rowId);
+    const correctedReceiptId=JSON.stringify([snapshot.workoutId,edited.identity.slotId]);
+    const editedExercise=replay.state.issuance.exercises.find(e=>e.identity.slotId===edited.identity.slotId);
+    // Only the latest verified top/backoff exposure can be corrected without
+    // a separate downstream strength review. Later or ambiguous same-equipment
+    // receipts (including imported ones) may underpin an approved load basis.
+    const sameMovement=i=>i?.exerciseId===edited.identity.exerciseId&&i?.gymId===edited.identity.gymId&&
+        i?.equipmentInstanceId===edited.identity.equipmentInstanceId&&i?.attachmentId===edited.identity.attachmentId;
+    if((editedExercise?.strengthScheme||editedExercise?.percentageProtocol)&&(
+        (workspace.coachingReceipts??[]).some(r=>r.receiptId!==correctedReceiptId&&sameMovement(r.identity)&&
+            (!Number.isSafeInteger(r.completedAt)||r.completedAt>=snapshot.finishedAt))||
+        workspace.finishedWorkouts.some(w=>w.workoutId!==snapshot.workoutId&&
+            (!Number.isSafeInteger(w.finishedAt)||w.finishedAt>=snapshot.finishedAt)&&
+            w.issuance?.exercises?.some(e=>sameMovement(e.identity)))))
+        return fail('HISTORY_STRENGTH_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
+    if(workspace.plans.some(p=>planWeekHistory(p).some(w=>
+        [w.amplifierSuspension,w.amplifierRestoration,...(w.recoveryAmplifierSuspensions??[])]
+            .some(a=>a?.receiptIds?.includes(correctedReceiptId))))||
+        workspace.finishedWorkouts.some(w=>w.issuance?.exercises?.some(e=>
+            e.amplifierHold?.receiptId===correctedReceiptId||
+            e.amplifierReentry?.adverseReceiptId===correctedReceiptId||
+            e.amplifierReentry?.heldReceiptIds?.includes(correctedReceiptId))))
+        return fail('HISTORY_AMPLIFIER_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
+    // Explicit lighter-session and interruption-return decisions have
+    // receipt-bound or workout-wide readiness evidence. Do not allow
+    // edits to silently change the basis of those accepted prescriptions.
+    if(workspace.finishedWorkouts.some(w=>w.workoutId!==snapshot.workoutId&&(
+        (w.issuance?.temporarySession===true&&
+            w.issuance?.readiness?.reviewedWorkoutIds?.includes(snapshot.workoutId))||
+        w.issuance?.exercises?.some(e=>e.temporaryLoad?.referenceId===correctedReceiptId||
+            e.interruptionReturn?.referenceId===correctedReceiptId))))
+        return fail('HISTORY_RECOVERY_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
+    // The dose experiment's stable baseline includes the entire working
+    // roster, not just the selected muscle. Keep approved evidence intact
+    // until an explicit decision reassessment can reconcile it. Follow-up
+    // actuals remain editable until a retention/closure/reversal is approved.
+    const experimentPlan=planFor(workspace,replay.state.issuance.planId);
+    let phaseDependencies=[],recoveryDependencies=[];
+    if(experimentPlan){
+        const weeks=planWeekHistory(experimentPlan),weekId=replay.state.issuance.weekId;
+        const depends=weeks.some((w,i)=>{
+            const e=w.volumeExperiment;
+            if(!e)return false;
+            if(e.baselineWeekIds?.includes(weekId))return true;
+            const resolved=(experimentPlan.volumeExperimentDecisions??[]).some(d=>d.experimentWeekId===w.id)||
+                weeks.some(v=>v.volumeExperimentResolution?.experimentWeekId===w.id);
+            return resolved&&weeks.slice(i,i+4).some(v=>v.id===weekId);
+        });
+        if(depends)return fail('HISTORY_VOLUME_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
+        // Phase decisions use ordinary working-set evidence. A warmup
+        // edit or extension-only edit is not itself a phase assessment
+        // input; their independent safety/lineage guards still apply.
+        if(edited.kind==='working'){
+            phaseDependencies=weeks.filter(w=>w.coachPhaseDecision?.evidenceWeekIds.includes(weekId));
+            recoveryDependencies=weeks.filter(w=>w.coachRecoveryDecision?.evidenceWeekIds.includes(weekId));
+        }
+    }
+    const relatedBases=workspace.plans.flatMap(p=>(p.trainingMaxBases??[]).filter(b=>sameMovement(b.identity)));
+    if(editedExercise?.percentageProtocol){
+        // Initial athlete-selected main-lift basis is independent of actual
+        // performance. Keep it unchanged. Limit this path to one registered
+        // unshared basis and no recalibration; later or cross-plan bases
+        // may depend on the original exposure and need separate review.
+        const plan=planFor(workspace,replay.state.issuance.planId);
+        const basis=editedExercise.percentageBasis;
+        if(!plan||!validTrainingMaxRegistry(plan)||relatedBases.length!==1||
+            !equalRows(relatedBases[0],basis)||basis.planId!==plan.id||
+            basis.blockId!==editedExercise.percentageProtocol.blockId||
+            workspace.plans.some(p=>(p.percentageRecalibrations??[]).some(r=>
+                r.receiptId===correctedReceiptId||sameMovement(r.basis?.identity))))
+            return fail('HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
+    }else if(relatedBases.length)return fail('HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
+    const next={...structuredClone(workspace),revision:workspace.revision+1,
+        finishedWorkouts:workspace.finishedWorkouts.map(w=>w.workoutId===snapshot.workoutId?
+            corrected.state:structuredClone(w)),
+        coachingReceipts:(workspace.coachingReceipts??[]).map(r=>r.workoutId===snapshot.workoutId?
+            replacements.get(r.receiptId):structuredClone(r))};
+    if(storedExtensions.length){
+        let i=0;
+        next.extensionReceipts=workspace.extensionReceipts.map(r=>r.workoutId===snapshot.workoutId?
+            structuredClone(after.extensionReceipts[i++]):structuredClone(r));
+    }
+    if(storedWarmups.length){
+        const warmups=new Map(after.warmupReceipts.map(r=>[r.rowId,r]));
+        if(warmups.size!==storedWarmups.length||storedWarmups.some(r=>!warmups.has(r.rowId)))
+            return fail('CORRECTION_WARMUP_IDENTITY_CONFLICT');
+        next.warmupReceipts=workspace.warmupReceipts.map(r=>r.workoutId===snapshot.workoutId?
+            structuredClone(warmups.get(r.rowId)):structuredClone(r));
+    }
+    // Reassessment is permitted only when every original phase selection
+    // remains exactly equivalent under the corrected evidence. Other
+    // dependency guards above still apply. Never rewrite issued plans.
+    const approval=request.event.phaseReassessment;
+    if(phaseDependencies.length){
+        const history=planWeekHistory(experimentPlan),decisions=[];
+        for(const w of phaseDependencies){
+            const decision=w.coachPhaseDecision,i=history.findIndex(x=>x.id===w.id);
+            const prefix={...experimentPlan,weeks:history.slice(0,i),archivedBlocks:[]};
+            const context={plan:prefix,asOf:decision.asOf};
+            const prior=selectCoachPhase({...context,receipts:workspace.coachingReceipts,finishedWorkouts:workspace.finishedWorkouts});
+            const revised=selectCoachPhase({...context,receipts:next.coachingReceipts,finishedWorkouts:next.finishedWorkouts});
+            if(prior.status!=='phase_selection_ready'||revised.status!=='phase_selection_ready'||
+                prior.sourceWeekId!==decision.sourceWeekId||prior.fromPhase!==decision.fromPhase||
+                prior.nextPhase!==decision.nextPhase||
+                !equalRows(prior.assessment.evidence.map(e=>e.weekId),decision.evidenceWeekIds)||
+                !equalRows(prior,revised))
+                return fail('HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED',{
+                    status:'phase_history_reassessment_unresolved',decisionWeekId:w.id,
+                    reason:'ORIGINAL_PHASE_EVIDENCE_CHANGED',prior,revised});
+            decisions.push({decisionWeekId:w.id,decision:structuredClone(decision),assessment:prior.assessment});
+        }
+        const {phaseReassessment:ignored,recoveryReassessment:ignoredRecovery,...event}=request.event;
+        const review={status:'phase_history_reassessment_review',policyVersion:'phase-history-reassessment-v1',
+            workspaceRevision:workspace.revision,event:structuredClone(event),decisions,mayAutoApply:false};
+        if(approval?.accepted!==true||!equalRows(approval.review,review))
+            return fail('HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED',review);
+    }else if(approval!==undefined)return fail('UNEXPECTED_PHASE_HISTORY_REASSESSMENT');
+    const recoveryApproval=request.event.recoveryReassessment;
+    if(recoveryDependencies.length){
+        const history=planWeekHistory(experimentPlan),decisions=[];
+        // A load or adverse-flag correction may change a later productive
+        // restoration baseline even if its broad recovery class is unchanged.
+        // This bounded path therefore permits only rep/RIR actual corrections.
+        const {reps:oldReps,rir:oldRir,...oldActual}=edited.actual;
+        const {reps:newReps,rir:newRir,...newActual}=request.event.actual;
+        if(!equalRows(oldActual,newActual))
+            return fail('HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED',{
+                status:'recovery_history_reassessment_unresolved',reason:'RECOVERY_LOAD_OR_ADVERSE_EVIDENCE_CHANGED'});
+        for(const w of recoveryDependencies){
+            const decision=w.coachRecoveryDecision,i=history.findIndex(x=>x.id===w.id);
+            const prefix={...experimentPlan,weeks:history.slice(0,i),archivedBlocks:[]};
+            const context={plan:prefix,asOf:decision.asOf};
+            const assess=decision.action==='review_productive_restoration'?reviewRecoveryExit:assessContinuousCoaching;
+            const prior=assess({...context,receipts:workspace.coachingReceipts,finishedWorkouts:workspace.finishedWorkouts});
+            const revised=assess({...context,receipts:next.coachingReceipts,finishedWorkouts:next.finishedWorkouts});
+            if(prior.status!=='coach_assessment_ready'||revised.status!=='coach_assessment_ready'||
+                !prior.recommendations.some(r=>r.kind===decision.action&&r.authority==='coach')||
+                !equalRows(prefix.weeks.slice(-2).map(x=>x.id),decision.evidenceWeekIds)||
+                !equalRows(prior,revised))
+                return fail('HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED',{
+                    status:'recovery_history_reassessment_unresolved',decisionWeekId:w.id,
+                    reason:'ORIGINAL_RECOVERY_EVIDENCE_CHANGED',prior,revised});
+            decisions.push({decisionWeekId:w.id,decision:structuredClone(decision),assessment:prior});
+        }
+        const {phaseReassessment:ignoredPhase,recoveryReassessment:ignoredRecovery,...event}=request.event;
+        const review={status:'recovery_history_reassessment_review',policyVersion:'recovery-history-reassessment-v1',
+            workspaceRevision:workspace.revision,event:structuredClone(event),decisions,mayAutoApply:false};
+        if(recoveryApproval?.accepted!==true||!equalRows(recoveryApproval.review,review))
+            return fail('HISTORY_COACH_RECOVERY_REASSESSMENT_REQUIRED',review);
+    }else if(recoveryApproval!==undefined)return fail('UNEXPECTED_RECOVERY_HISTORY_REASSESSMENT');
+    const performance=reviewScheduledPerformance(next);
+    const affectedLaterWorkouts=next.finishedWorkouts.filter(w=>w.finishedAt>snapshot.finishedAt&&
+        w.issuance.exercises.some(e=>e.identity.exerciseId===edited.identity.exerciseId&&
+            e.identity.gymId===edited.identity.gymId&&e.identity.equipmentInstanceId===edited.identity.equipmentInstanceId&&
+            e.identity.attachmentId===edited.identity.attachmentId)).map(w=>w.workoutId);
+    return ready(next,'HISTORY_ACTUAL_CORRECTED',{performance,
+        correction:{workoutId:snapshot.workoutId,rowId:edited.id,affectedLaterWorkouts,
+            priorIssuancePreserved:true,notifyNewPR:false,...(phaseDependencies.length?{phaseReassessmentPreserved:true}:{}),
+            ...(recoveryDependencies.length?{recoveryReassessmentPreserved:true}:{})}});
+}
+
+// A missing derived receipt is repairable only from a complete, exactly
+// replayed and calendar-linked finished workout. Never infer actuals from
+// a legacy summary, overwrite conflicting receipt bytes or issue new work.
+export function reviewFinishedReceiptRepair(workspace,workoutId){
+    if(!validWorkspace(workspace)||!key(workoutId)||workspace.activeWorkout)
+        return fail('INACTIVE_WORKSPACE_AND_WORKOUT_REQUIRED');
+    const snapshots=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===workoutId);
+    if(snapshots.length!==1)return fail('EXACT_FINISHED_SNAPSHOT_REQUIRED');
+    const snapshot=snapshots[0],r=restoreWorkout(snapshot);
+    const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    if(r.status!=='session_ready'||r.state.status!=='finished'||!eq(r.state,snapshot))
+        return fail('EXACT_FINISHED_SNAPSHOT_REPLAY_REQUIRED');
+    const plan=planFor(workspace,r.state.issuance.planId);
+    if(!plan||!validatePlanHistory(plan)||!validateCalendar(plan))
+        return fail('FINISHED_CALENDAR_LINK_REQUIRED');
+    const links=plan.calendar?.entries.filter(e=>e.workoutId===workoutId&&e.status==='completed'&&
+        e.weekId===r.state.issuance.weekId&&e.dayId===r.state.issuance.dayId)??[];
+    if(links.length!==1)return fail('FINISHED_CALENDAR_LINK_REQUIRED');
+    const derived=workoutReceipts(r.state);
+    if(derived.status!=='receipts_ready')return fail('WORKOUT_RECEIPTS_UNRESOLVED');
+    const missing={},orderRepair=[];
+    const groups=[
+        ['coachingReceipts',derived.receipts,v=>v.receiptId],
+        ['extensionReceipts',derived.extensionReceipts,v=>JSON.stringify([v.workoutId,v.baseRowId,v.stage])],
+        ['warmupReceipts',derived.warmupReceipts,v=>JSON.stringify([v.workoutId,v.rowId])]
+    ];
+    for(const [name,expected,id] of groups){
+        const all=workspace[name]??[];
+        if(!Array.isArray(all))return fail('INVALID_RECEIPT_COLLECTION',name);
+        const expectedById=new Map(expected.map(v=>[id(v),v]));
+        if(expectedById.size!==expected.length)return fail('DUPLICATE_DERIVED_RECEIPT',name);
+        const seen=new Set();
+        // A duplicate identity outside the target workout also conflicts.
+        for(const v of all){
+            if(!v||typeof v!=='object')return fail('INVALID_RECEIPT_COLLECTION',name);
+            const k=id(v);
+            if(v.workoutId!==workoutId&&!expectedById.has(k))continue;
+            if(seen.has(k)||!expectedById.has(k)||!eq(expectedById.get(k),v))
+                return fail('CONFLICTING_STORED_RECEIPT',name);
+            seen.add(k);
+        }
+        missing[name]=expected.filter(v=>!seen.has(id(v))).map(v=>structuredClone(v));
+        const actualOrder=all.filter(v=>v.workoutId===workoutId).map(id);
+        const expectedOrder=expected.filter(v=>seen.has(id(v))).map(id);
+        if(!eq(actualOrder,expectedOrder))orderRepair.push(name);
+    }
+    if(Object.values(missing).every(rows=>rows.length===0)&&orderRepair.length===0)
+        return {status:'receipt_repair_not_needed',workoutId,mayAutoApply:false};
+    return {status:'receipt_repair_review',policyVersion:'missing-receipt-repair-v1',
+        workspaceRevision:workspace.revision,workoutId,snapshotRevision:snapshot.revision,
+        missing,orderRepair,mayAutoApply:false};
+}
+export function applyFinishedReceiptRepair(workspace,request){
+    if(request?.expectedWorkspaceRevision!==workspace?.revision)return fail('STALE_WORKSPACE');
+    const reviewed=reviewFinishedReceiptRepair(workspace,request?.workoutId);
+    if(reviewed.status==='receipt_repair_not_needed')return ready(workspace,'ALREADY_APPLIED');
+    if(reviewed.status!=='receipt_repair_review')return reviewed;
+    if(request?.accepted!==true||JSON.stringify(request.review)!==JSON.stringify(reviewed))
+        return fail('EXACT_RECEIPT_REPAIR_APPROVAL_REQUIRED',reviewed);
+    const next={...structuredClone(workspace),revision:workspace.revision+1};
+    const source=workspace.finishedWorkouts.find(w=>w.workoutId===reviewed.workoutId);
+    const derived=workoutReceipts(restoreWorkout(source).state);
+    const canonical={coachingReceipts:derived.receipts,extensionReceipts:derived.extensionReceipts,
+        warmupReceipts:derived.warmupReceipts};
+    // Replace only the target workout's derived projection, in canonical
+    // replay order. Preserve every unrelated receipt and its relative order.
+    const later=new Set(workspace.finishedWorkouts.filter(w=>w.finishedAt>source.finishedAt).map(w=>w.workoutId));
+    for(const name of Object.keys(reviewed.missing)){
+        if(!reviewed.missing[name].length&&!reviewed.orderRepair.includes(name))continue;
+        const existing=workspace[name]??[],first=existing.findIndex(v=>v.workoutId===reviewed.workoutId);
+        const unrelated=existing.filter(v=>v.workoutId!==reviewed.workoutId);
+        const nextKnown=unrelated.findIndex(v=>later.has(v.workoutId));
+        const insert=first<0?(nextKnown<0?unrelated.length:nextKnown):first;
+        unrelated.splice(insert,0,...canonical[name]);
+        next[name]=structuredClone(unrelated);
+    }
+    return ready(next,'MISSING_HISTORY_RECEIPTS_REPAIRED',{repair:reviewed,notifyNewPR:false});
 }
 
 // Explicit history read also supports a reopened application. Do not
@@ -480,14 +901,89 @@ export function reviewScheduledPerformance(workspace){
         scope:unmatched?'replay_history_only':'available_replay_history'}};
 }
 
+// Clock-aware command adapter. The same CAS replacement commits the
+// event and its elapsed-clock anchor. Existing wall-time callers remain
+// compatible, but cannot mutate a clock-bound active workout without
+// supplying its next exact observation.
+export function reviewScheduledWorkoutClock(workspace,sample){
+    const replay=restoreWorkout(workspace?.activeWorkout);
+    if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+    return projectWorkoutClock(replay.state,workspace.workoutClockAnchor,sample);
+}
+// Platform delivery acknowledgement is separate from training events.
+export function reviewScheduledRestAlert(workspace,sample,previous){
+    if(!workspace?.activeWorkout)return reconcileRestAlert({status:'rest_alert_idle'},previous);
+    const replay=restoreWorkout(workspace.activeWorkout);
+    const review=replay.status==='session_ready'?reviewRestAlert(replay.state,workspace.workoutClockAnchor,sample):
+        {status:'rest_alert_unresolved',reason:'ACTIVE_WORKOUT_REPLAY_REQUIRED'};
+    return {...reconcileRestAlert(review,previous,workspace.restAlertAcknowledgedId),review};
+}
+function applyRestAlertAcknowledgement(workspace,request){
+    if(request?.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+    const review=reviewScheduledRestAlert(workspace,request.clockSample).review;
+    const ack=acknowledgeRestAlert(review,request.alertId,workspace.restAlertAcknowledgedId);
+    if(ack.status!=='rest_alert_ack_ready')return fail(ack.reason);
+    if(ack.reason==='ALREADY_ACKNOWLEDGED')return ready(workspace,'ALREADY_APPLIED');
+    return ready({...structuredClone(workspace),revision:workspace.revision+1,
+        restAlertAcknowledgedId:ack.acknowledgedId},ack.reason);
+}
+export function reviewScheduledClockRecovery(workspace,sample,choice){
+    const replay=restoreWorkout(workspace?.activeWorkout);
+    if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+    return reviewWorkoutClockRecovery(replay.state,workspace.workoutClockAnchor,sample,choice);
+}
+export function applyClockedScheduledTraining(workspace,request,kind){
+    if(kind==='start'){
+        const sample=request?.clockSample;
+        if(sample?.wallMs!==request?.issuedAt)return fail('EXACT_ISSUANCE_CLOCK_SAMPLE_REQUIRED');
+        const result=startScheduledWorkout(workspace,request);
+        if(result.status!=='training_ready')return result;
+        const captured=captureWorkoutClock(result.workspace.activeWorkout,sample);
+        if(captured.status!=='workout_clock_anchor')return fail(captured.reason);
+        return {...result,workspace:{...result.workspace,workoutClockAnchor:captured.anchor}};
+    }
+    if(kind!=='event')return fail('INVALID_CLOCKED_TRAINING_COMMAND');
+    const event=request?.event,sample=request?.clockSample;
+    // Retry the original event bytes rather than re-dating a successful
+    // command on a different clock sample after process recovery.
+    const previous=(workspace?.activeWorkout?.workoutId===event?.workoutId?workspace.activeWorkout.events?.find(e=>e.id===event?.id):null)||
+        workspace?.finishedWorkouts?.find(w=>w.workoutId===event?.workoutId)?.events?.find(e=>e.id===event?.id);
+    if(previous)return applyScheduledWorkoutEvent(workspace,request);
+    if(event?.type==='recover_clock'){
+        const reviewed=reviewScheduledClockRecovery(workspace,sample,event.recovery?.choice);
+        if(reviewed.status!=='workout_clock_recovery_review')return fail(reviewed.reason,reviewed);
+        if(event.approved!==true||JSON.stringify(event.recovery)!==JSON.stringify(reviewed)||event.at!==reviewed.at)
+            return fail('EXACT_APPROVED_CLOCK_RECOVERY_REQUIRED',reviewed);
+    }else{
+        const clock=reviewScheduledWorkoutClock(workspace,sample);
+        if(clock.status!=='workout_clock_ready')return fail(clock.reason,clock);
+        if(event?.at!==clock.logicalNow)return fail('EXACT_PROJECTED_EVENT_TIME_REQUIRED',clock);
+    }
+    const result=applyScheduledWorkoutEventInternal(workspace,request,true);
+    if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;
+    const next={...result.workspace};
+    if(next.activeWorkout){
+        const captured=captureWorkoutClock(next.activeWorkout,sample);
+        if(captured.status!=='workout_clock_anchor')return fail(captured.reason);
+        next.workoutClockAnchor=captured.anchor;
+    }else{delete next.workoutClockAnchor;delete next.restAlertAcknowledgedId;}
+    return {...result,workspace:next};
+}
+
 export async function commitScheduledTraining(store,request,kind){
     if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
-        !['start','event'].includes(kind))return fail('INVALID_TRAINING_STORE');
+        !['start','event','exercise_feedback','rest_alert_ack','history_receipt_repair'].includes(kind))return fail('INVALID_TRAINING_STORE');
     try{
         const current=await store.read();
         if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
             return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
-        const result=kind==='start'?startScheduledWorkout(current,request):applyScheduledWorkoutEvent(current,request);
+        const clocked=kind==='start'?request?.clockSample!==undefined:
+            kind==='event'&&(current.workoutClockAnchor!==undefined||request?.clockSample!==undefined);
+        const result=kind==='history_receipt_repair'?applyFinishedReceiptRepair(current,request):
+            kind==='rest_alert_ack'?applyRestAlertAcknowledgement(current,request):
+            clocked?applyClockedScheduledTraining(current,request,kind):
+            kind==='start'?startScheduledWorkout(current,request):kind==='exercise_feedback'?
+            applyExerciseFeedback(current,request):applyScheduledWorkoutEvent(current,request);
         if(result.status!=='training_ready'||result.reason==='ALREADY_APPLIED')return result;
         if(await store.compareAndSwap({revision:current.revision,fingerprint:await fingerprint(current)},result.workspace)!==true)
             return fail('CONCURRENT_WORKSPACE_CHANGE');

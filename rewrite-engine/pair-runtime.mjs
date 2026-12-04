@@ -75,13 +75,18 @@ export function groupRestTimer(state,group,at){
     const rs=orderedRows(state,group),performed=rs.filter(r=>r.status==='performed');
     const source=performed.at(-1),pending=rs.find(r=>r.status==='pending');
     if(!source)return null;
-    let deadline=source.completedAt+source.target.restSeconds*1000;
+    // Clock recovery can move the logical timestamp across an unknown
+    // interval. Do not treat that interval as earned group recovery
+    // when a skip/undo changes the next required member.
+    const recovery=state.events?.findLast(e=>e.type==='recover_clock');
+    const restReference=r=>Math.max(r.completedAt,recovery?.at??0);
+    let deadline=restReference(source)+source.target.restSeconds*1000;
     if(group.kind==='superset'&&pending){
         const same=performed.filter(r=>r.identity.slotId===pending.identity.slotId).at(-1);
-        deadline=source.completedAt+group.schedule.transitionSeconds*1000;
-        if(same)deadline=Math.max(deadline,same.completedAt+
+        deadline=restReference(source)+group.schedule.transitionSeconds*1000;
+        if(same)deadline=Math.max(deadline,restReference(same)+
             Math.max(same.issuedTarget.restSeconds,same.target.restSeconds)*1000);
     }
-    return deadline>at?{sourceRowId:source.id,startedAt:source.completedAt,deadline,
+    return deadline>at?{sourceRowId:source.id,startedAt:restReference(source),deadline,
         executionGroupId:group.id,nextRowId:pending?.id??null}:null;
 }

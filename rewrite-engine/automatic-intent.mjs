@@ -2,7 +2,7 @@ import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planCycle} from './phase-policy.mjs';
-import {visitPrescription} from './prescription-policy.mjs';
+import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
 import {selectProgressionMethod} from './progression-selection.mjs';
 
 // First automatic request producer. These explicit versioned reference
@@ -178,11 +178,29 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
     const contexts=phase.progressionContexts??{};
     if(!contexts||typeof contexts!=='object'||Array.isArray(contexts))
         return fail('INVALID_PROGRESSION_CONTEXTS');
+    const choices=phase.reviewedRestChoices??[];
+    if(!Array.isArray(choices)||choices.some(c=>!c||!byDay.has(c.dayId)||!byId.has(c.exerciseId)||
+        !['hypertrophy_compound','hypertrophy_isolation'].includes(c.role)||!int(c.restSeconds,91,300)||
+        !int(c.activeSeconds,1,600)||!int(c.setupSeconds,0,7200)||!int(c.repUpper,1,100))||
+        new Set(choices.map(c=>JSON.stringify([c.dayId,c.exerciseId]))).size!==choices.length)
+        return fail('INVALID_PHASE_REVIEWED_REST_CHOICES');
+    const restChoices=new Map(choices.map(c=>[JSON.stringify([c.dayId,c.exerciseId]),c]));
+    const suspended=phase.suspendedAmplifiers??[];
+    if(!Array.isArray(suspended)||suspended.length>600||suspended.some(c=>
+        !c||!id(c.dayId)||!id(c.exerciseId))||
+        new Set(suspended.map(c=>JSON.stringify([c.dayId,c.exerciseId]))).size!==suspended.length)
+        return fail('INVALID_PHASE_SUSPENDED_AMPLIFIERS');
+    const suspendedKeys=new Set(suspended.map(c=>JSON.stringify([c.dayId,c.exerciseId])));
+
     let selectionFailure=null;
     function visit(ex,day,sets,maximumSets,anchorRole,exposure){
         const role=anchorRole??(ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation');
-        const prescription=visitPrescription(ex,role,phase.phase);
-        if(!prescription)return null;
+        const base=visitPrescription(ex,role,phase.phase);
+        const restChoice=restChoices.get(JSON.stringify([day.id,ex.id]));
+        const prescription=restChoice&&base&&restChoice.role===role?reviewedAccessoryRest(base,restChoice.restSeconds):base;
+        if(!prescription||restChoice&&(restChoice.role!==role||!prescription.restAdjustment))return null;
+        const activeSeconds=restChoice?Math.max(ex.flags.unilateral?70:35,Math.ceil(restChoice.activeSeconds*Math.max(1,prescription.reps[1]/restChoice.repUpper))):ex.flags.unilateral?70:35;
+        if(activeSeconds>600)return null;
         const anchor=anchorRole!==undefined;
         const slotId=day.id+':'+ex.id;
         const context=Object.hasOwn(contexts,slotId)?contexts[slotId]:{};
@@ -224,8 +242,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
             exclusiveGroup:family(ex),preference:quality(ex),
-            setupSeconds:anchor?405:ex.flags.compound?165:45,
-            activeSeconds:ex.flags.unilateral?70:35,
+            setupSeconds:Math.max(anchor?405:ex.flags.compound?165:45,restChoice?.setupSeconds??0),
+            activeSeconds,
+            ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
+            ...(suspendedKeys.has(JSON.stringify([day.id,ex.id]))?{amplifierSuspended:true}:{}),
             restSeconds:prescription.restSeconds};
     }
     for(const a of phase.anchors){
@@ -269,7 +289,9 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
         }
         for(const rows of groups.values()){
             rows.sort((a,b)=>b.preference-a.preference||order(a.id,b.id));
-            optional.push(...rows.slice(0,3));
+            // Keep reviewed candidates available even if catalog ranking would prune them.
+            const retained=rows.filter(r=>r.reviewedRestSeconds!==undefined);
+            optional.push(...retained,...rows.filter(r=>r.reviewedRestSeconds===undefined).slice(0,Math.max(0,3-retained.length)));
         }
     }
     if(selectionFailure)return fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure);

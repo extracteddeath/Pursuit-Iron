@@ -39,6 +39,35 @@ export function validatePlanHistory(plan){
         }
         if(w.weekInBlock!==++inBlock||w.phase!==phase)return false;
     }
+    // New decision metadata must point to its own immediate completed
+    // source window. Historical plans without this metadata remain readable.
+    const history=planWeekHistory(plan);
+    for(const [i,w] of history.entries()){
+        const recovery=w.coachRecoveryDecision;
+        if(recovery!==undefined){
+            const prior=history.slice(i-2,i),restoring=recovery?.action==='review_productive_restoration';
+            if(!plan.continuous||i<2||w.weekInBlock!==1||!recovery||w.coachPhaseDecision!==undefined||
+                recovery.policyVersion!=='coach-recovery-decision-v1'||!int(recovery.asOf,1,Number.MAX_SAFE_INTEGER)||
+                !['review_recovery_week','review_volume_reduction','review_productive_restoration'].includes(recovery.action)||
+                !Array.isArray(recovery.evidenceWeekIds)||recovery.evidenceWeekIds.length!==2||
+                prior.length!==2||prior.some((p,j)=>p.id!==recovery.evidenceWeekIds[j]||p.status!=='completed')||
+                recovery.sourceWeekId!==prior[1].id||recovery.fromPhase!==prior[1].phase||recovery.nextPhase!==w.phase||
+                (restoring?(prior[1].phase!=='recovery'||prior[0].phase==='recovery'||w.phase!==prior[0].phase):
+                    (prior[0].phase!==prior[1].phase||prior[1].phase==='recovery'||
+                        w.phase!==(recovery.action==='review_recovery_week'?'recovery':prior[1].phase))))
+                return false;
+        }
+        const d=w.coachPhaseDecision;
+        if(d===undefined)continue;
+        const prior=history.slice(i-2,i);
+        if(!plan.continuous||i<2||w.weekInBlock!==1||!d||
+            d.policyVersion!=='coach-phase-decision-v1'||!int(d.asOf,1,Number.MAX_SAFE_INTEGER)||
+            !Array.isArray(d.evidenceWeekIds)||d.evidenceWeekIds.length!==2||
+            prior.length!==2||prior.some((p,j)=>p.id!==d.evidenceWeekIds[j]||
+                p.status!=='completed'||p.phase!==d.fromPhase)||
+            d.sourceWeekId!==prior[1].id||d.nextPhase!==w.phase)
+            return false;
+    }
     return true;
 }
 export function appendContinuousWeeks(plan,appended){

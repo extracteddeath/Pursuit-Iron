@@ -196,3 +196,85 @@ test('default constructive fallback is equivalent across optimize refresh restar
     assert.equal(nonsuffix.status,'operation_unresolved');
     assert.equal(nonsuffix.retentionAttempt,undefined);
 });
+
+test('optimize reconstructs authored amplifier context rather than silently stripping it',async()=>{
+    const w=workspace(),c=construction();
+    const v=c.input.phases[0].visits[0];
+    Object.assign(v,{techniqueType:'lengthened_partials',techniquePhase:'hypertrophy_accumulation',
+        techniqueExperience:'advanced',techniqueSource:'authored'});
+    const created=await reviewPlanOperation(w,request(w,'create_program',{construction:c}));
+    assert.equal(created.status,'operation_review',JSON.stringify(created));
+    assert.equal(created.proposal.diff[0].amplifiers.after,1);
+    const original=(await accept(w,created)).workspace;
+    const next=await reviewPlanOperation(original,edit(original,{targetPolicyVersion:'rewrite-v2'}));
+    assert.equal(next.status,'operation_review',JSON.stringify(next));
+    for(const [i,week] of next.proposal.plan.weeks.entries()){
+        assert.deepEqual(week.sessions[0].exercises[0].prescription.advancedTechnique,
+            original.plans[0].weeks[i].sessions[0].exercises[0].prescription.advancedTechnique);
+        assert.equal(next.proposal.diff[i].amplifiers.before,1);
+        assert.equal(next.proposal.diff[i].amplifiers.after,1);
+        assert.deepEqual(next.proposal.diff[i].amplifiers.removed,[]);
+    }
+});
+test('automatic amplifier removal is visible in a reviewed plan diff',async()=>{
+    const w=workspace(),c=construction();
+    Object.assign(c.input.phases[0].visits[0],{techniqueType:'lengthened_partials',
+        techniquePhase:'hypertrophy_accumulation',techniqueExperience:'advanced',techniqueSource:'automatic'});
+    const created=await reviewPlanOperation(w,request(w,'create_program',{construction:c}));
+    assert.equal(created.status,'operation_review',JSON.stringify(created));
+    const original=(await accept(w,created)).workspace;
+    const next=await reviewPlanOperation(original,edit(original,{targetPolicyVersion:'rewrite-v2'}));
+    assert.equal(next.status,'operation_review',JSON.stringify(next));
+    const d=next.proposal.diff[0].amplifiers;
+    assert.equal(d.before,1);assert.equal(d.after,0);
+    assert.deepEqual(d.removed,[{slotId:'upper:extension',type:'lengthened_partials',
+        source:'automatic',reason:'NOT_SELECTED_IN_PROPOSED_PROGRAM'}]);
+    assert.equal(next.mayAutoApply,false);
+});
+
+test('equal aggregate back work cannot mask direct lat contraction during optimize or refresh',async()=>{
+    const w=workspace(),make=(part)=>{
+        const c=construction(),p=c.input.phases[0];
+        const ex=EXERCISES.find(e=>e.legacyPart===part&&e.muscles?.back?.credit===1&&
+            e.equipment?.every(x=>x==='cable')&&e.flags?.barbell===false&&!e.flags?.bodyweight&&
+            (part==='lats'?e.movementFamily==='vertical_pull':e.movementFamily==='horizontal_pull'));
+        assert.ok(ex,part);
+        c.input.athleteDoseBounds=[{id:'direct.back',min:3000,preferred:3000,max:3000,weight:3}];
+        p.visits[0]={...p.visits[0],id:'upper:back',exerciseId:ex.id,role:'hypertrophy_compound',restSeconds:150};
+        return c;
+    };
+    const made=await reviewPlanOperation(w,request(w,'create_program',{construction:make('lats')}));
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    const saved=(await accept(w,made)).workspace;
+    for(const operation of ['optimize','refresh']){
+        const review=await reviewPlanOperation(saved,edit(saved,{operation,construction:make('upper_back')}));
+        assert.equal(review.reason,'DOSE_REDUCTION_REQUIRES_REVIEW',JSON.stringify(review));
+        assert.equal(review.detail.muscle,'lats');
+        assert.equal(review.detail.before,3);assert.equal(review.detail.after,0);
+    }
+});
+
+test('reviewed rest survives optimize refresh restart and duplicate through constructive retention',async()=>{
+    const initial=workspace(),c=construction();
+    Object.assign(c.input.phases[0].visits[0],{restSeconds:120,reviewedRestSeconds:120});
+    const made=await reviewPlanOperation(initial,request(initial,'create_program',{construction:c}));
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    const applied=await accept(initial,made);
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    const w=applied.workspace,before=structuredClone(w);
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const q=operation==='optimize'||operation==='refresh'?edit(w,{operation,targetPolicyVersion:'rewrite-v2'}):
+            request(w,operation,{sourcePlanId:'p1',expectedPlanRevision:w.plans[0].revision,newPlanId:operation+'-rest'});
+        const review=await reviewPlanOperation(w,q);
+        assert.equal(review.status,'operation_review',JSON.stringify(review));
+        for(const week of review.proposal.plan.weeks){
+            const p=week.sessions[0].exercises[0].prescription;
+            assert.equal(p.restSeconds,120);
+            assert.equal(p.restAdjustment.referenceSeconds,90);
+            assert.equal(week.audit.workingSets,3);
+            assert.equal(week.audit.days[0].seconds,w.plans[0].weeks[0].audit.days[0].seconds);
+        }
+        assert.equal((await accept(w,review)).status,'operation_applied_for_persistence');
+    }
+    assert.deepEqual(w,before);
+});

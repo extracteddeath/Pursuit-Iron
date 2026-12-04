@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewPerformanceReceipts,reviewFinishedPerformance} from './performance-records.mjs';
+import {reviewPerformanceReceipts,reviewFinishedPerformance,reviewPRNotifications} from './performance-records.mjs';
 import {issueWorkout,reduceWorkout} from './session-runtime.mjs';
 const identity={exerciseId:'bench',slotId:'upper:bench',gymId:'gym',equipmentInstanceId:'rack',attachmentId:'none'};
 function receipt(n,rows,extra={}){
@@ -12,10 +12,9 @@ function receipt(n,rows,extra={}){
 const review=(...r)=>reviewPerformanceReceipts(r);
 const plateau=r=>Object.values(r.plateaus).at(-1);
 const a=[[225,8],[205,8],[205,8]];
-test('same top set, more working volume is progress and earns a volume PR',()=>{
+test('additional prescribed sets earn a workload PR but start a new plateau window',()=>{
     const r=review(receipt(1,a),receipt(2,[...a,[205,8]]));
-    assert.equal(plateau(r).status,'progressing');
-    assert.ok(plateau(r).gains.includes('totalLoadVolume'));
+    assert.equal(plateau(r).status,'insufficient_comparable_history');
     assert.ok(r.events.some(e=>e.metric==='totalLoadVolume'&&e.value===672000));
     assert.ok(r.events.some(e=>e.metric==='totalReps'));
     assert.ok(!r.events.some(e=>e.metric==='heaviestLoad'));
@@ -88,11 +87,106 @@ test('replayed completed workout actuals, not warmups, edited targets or snapsho
     const before=make(1,a),after=make(2,[...a,[205,8]]);
     const review=reviewFinishedPerformance([before,after]);
     assert.equal(review.status,'performance_review');
-    assert.equal(plateau(review).status,'progressing');
+    assert.equal(plateau(review).status,'insufficient_comparable_history');
     const records=Object.values(review.records)[0];
     assert.equal(records.heaviestLoad.value,22500);
     assert.equal(records.totalLoadVolume.value,672000);
     assert.ok(review.events.some(e=>e.metric==='totalLoadVolume'));
     const corrupt=structuredClone(after);corrupt.rows[1].actual.load=900;
     assert.deepEqual(reviewFinishedPerformance([before,corrupt]),review);
+});
+
+test('distinct receipt IDs cannot duplicate one workout slot or conflict on finish time',()=>{
+    const one=receipt(1,a),duplicate={...one,receiptId:'alias'};
+    assert.equal(review(one,duplicate).reason,'DUPLICATE_WORKOUT_SLOT');
+    const other=receipt(2,a,{workoutId:one.workoutId,identity:{...identity,slotId:'another'}});
+    assert.equal(review(one,other).reason,'AMBIGUOUS_WORKOUT_TIME');
+});
+test('PRs include valid manual performances but not explicitly incomparable actuals',()=>{
+    const one=receipt(1,a),edited=receipt(2,[[245,8]],{});
+    edited.sets[0].nonComparable=true;
+    assert.ok(review(one,edited).events.some(x=>x.metric==='heaviestLoad'));
+    edited.sets[0].recordIneligible=true;
+    assert.equal(review(one,edited).events.length,0);
+    assert.equal(plateau(review(one,edited)).status,'insufficient_comparable_history');
+});
+test('mixed same-dose performance reports both directions without calling increased workload a plateau',()=>{
+    const r=review(receipt(1,a),receipt(2,[[215,10],[205,9],[205,8]]));
+    assert.equal(plateau(r).status,'progressing');
+    assert.ok(plateau(r).gains.includes('totalLoadVolume'));
+    assert.ok(plateau(r).declines.includes('heaviestLoad'));
+});
+test('invalid progression context never certifies a plateau',()=>{
+    const r=review(...[1,2,3,4].map(n=>receipt(n,a,{progressionContext:{phase:'hypertrophy_accumulation',method:'double',reps:[6,10],rir:2,sets:9}})));
+    assert.equal(plateau(r).status,'insufficient_comparable_history');
+});
+
+test('set dose, rest and extension changes restart plateau evidence but preserve real PRs',()=>{
+    const rest=seconds=>({working:a.map(()=>[seconds,seconds]),group:null});
+    const r1=receipt(1,a,{observedRest:rest(90)}),r2=receipt(2,a,{observedRest:rest(90)});
+    const r3=receipt(3,[[225,9],[205,8],[205,8]],{observedRest:rest(120)});
+    assert.equal(plateau(review(r1,r2,r3)).status,'insufficient_comparable_history');
+    assert.ok(review(r1,r2,r3).events.some(e=>e.metric==='repsAtLoad:22500'));
+    const changed=receipt(4,a,{observedRest:rest(120),observedTechnique:{protocol:{type:'myo_reps'},stages:[[1,'performed']]}});
+    assert.equal(plateau(review(r1,r2,r3,changed)).status,'insufficient_comparable_history');
+    const flat=[5,6,7].map(n=>receipt(n,a,{observedRest:rest(120),observedTechnique:changed.observedTechnique}));
+    assert.equal(plateau(review(r1,r2,r3,changed,...flat)).status,'plateau_candidate');
+    assert.equal(plateau(review(r1,r2,r3,changed,...flat,receipt(8,a,{observedRest:rest(120),
+        observedTechnique:changed.observedTechnique,observedTechniqueAdverse:true}))).status,'insufficient_comparable_history');
+});
+
+test('returning to a previously used machine starts fresh plateau evidence without resetting PR history',()=>{
+    const switched=receipt(3,a,{identity:{...identity,equipmentInstanceId:'other-rack'}});
+    const returned=receipt(4,[[230,8],[205,8],[205,8]]);
+    const result=review(receipt(1,a),receipt(2,a),switched,returned);
+    assert.equal(plateau(result).status,'insufficient_comparable_history');
+    assert.equal(plateau(result).exposures,1);
+    assert.equal(plateau(result).receiptId,returned.receiptId);
+    assert.ok(result.events.some(e=>e.workoutId===returned.workoutId&&e.metric==='heaviestLoad'));
+    const later=receipt(5,a,{completedAt:returned.completedAt+43*86400000});
+    assert.equal(plateau(review(returned,later)).exposures,1);
+    const next=receipt(6,a,{completedAt:later.completedAt+7*86400000});
+    assert.equal(plateau(review(returned,later,next)).exposures,2);
+});
+test('identical slot IDs on different days and plans cannot merge plateau streams',()=>{
+    const history=[receipt(1,a,{planId:'p',dayId:'upper-a'}),
+        receipt(2,a,{planId:'p',dayId:'upper-b'}),
+        receipt(3,a,{planId:'q',dayId:'upper-a'}),
+        receipt(4,a,{planId:'q',dayId:'upper-b'})];
+    const result=review(...history);
+    assert.equal(Object.keys(result.plateaus).length,4);
+    assert.ok(Object.values(result.plateaus).every(x=>x.status==='insufficient_comparable_history'&&x.exposures===1));
+    assert.equal(Object.keys(result.records).length,1);
+});
+
+test('PR notification grouping preserves independent metrics and suppresses incomplete scope coverage',()=>{
+    const prior=receipt(1,a),latest=receipt(2,[[235,9],[205,9],[205,8]]);
+    const result=review(prior,latest);
+    const input={events:result.events,workoutId:latest.workoutId};
+    const clean=reviewPRNotifications(input);
+    assert.equal(clean.notifications.length,1);
+    assert.equal(clean.notifications[0].metrics.length,result.events.length);
+    assert.ok(clean.notifications[0].metrics.length>1);
+    assert.deepEqual(reviewPRNotifications(input),clean);
+    const partial=reviewPRNotifications({...input,unmatchedReceipts:[prior]});
+    assert.equal(partial.notifications.length,0);
+    assert.deepEqual(partial.withheldEventIds,result.events.map(e=>e.id));
+    const different=receipt(3,a,{identity:{...identity,attachmentId:'another'}});
+    assert.deepEqual(reviewPRNotifications({...input,unmatchedReceipts:[different]}).notifications,clean.notifications);
+    const unknown=reviewPRNotifications({...input,unmatchedReceipts:[{}]});
+    assert.equal(unknown.notifications.length,0);
+    assert.equal(unknown.coverage,'unknown_legacy_scope');
+    assert.equal(reviewPRNotifications({...input,workoutId:'unrelated'}).notifications.length,0);
+});
+
+test('directional evidence separates single decline, repeated regression, mixed performance and flat history',()=>{
+    const decline1=[[225,7],[205,7],[205,7]],decline2=[[225,6],[205,6],[205,6]];
+    assert.equal(plateau(review(receipt(1,a),receipt(2,decline1))).trend,'single_regression');
+    const repeated=plateau(review(receipt(1,a),receipt(2,decline1),receipt(3,decline2)));
+    assert.equal(repeated.trend,'repeated_regression');
+    assert.deepEqual(repeated.directions,['declined','declined']);
+    assert.equal(repeated.mayAutoApply,false);
+    const mixed=plateau(review(receipt(1,a),receipt(2,[[215,10],[205,9],[205,8]])));
+    assert.equal(mixed.trend,'mixed_performance');
+    assert.equal(plateau(review(...[1,2,3,4].map(n=>receipt(n,a)))).trend,'stable_plateau');
 });

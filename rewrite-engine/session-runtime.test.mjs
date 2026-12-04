@@ -126,3 +126,28 @@ test('rest adjustment is bound to the active source, deadline and completion gen
     assert.equal(s.timer,null);
     assert.equal(restRemainingSeconds(s,s.lastEventAt),null);
 });
+
+test('new countdown dismissal requires exact generation even after a stale UI command is rebased',()=>{
+    let s=start(),row=s.rows[1];
+    assert.equal(s.issuance.restTimerPolicy,'exact-source-v2');
+    s=apply(s,'complete',{rowId:row.id,actual:actual()});
+    const old=structuredClone(s.timer);
+    s=apply(s,'undo',{rowId:row.id});
+    s=apply(s,'complete',{rowId:row.id,actual:actual()});
+    assert.equal(reduceWorkout(s,event(s,'dismiss_rest',{sourceRowId:row.id})).reason,'STALE_REST_SOURCE');
+    assert.equal(reduceWorkout(s,event(s,'dismiss_rest',{sourceRowId:row.id,startedAt:old.startedAt,
+        expectedDeadline:old.deadline})).reason,'STALE_REST_SOURCE');
+    const current=s.timer;
+    s=apply(s,'dismiss_rest',{sourceRowId:current.sourceRowId,startedAt:current.startedAt,
+        expectedDeadline:current.deadline});
+    assert.equal(s.timer,null);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+    const legacy=structuredClone(s);
+    delete legacy.issuance.restTimerPolicy;
+    delete legacy.events.at(-1).startedAt;delete legacy.events.at(-1).expectedDeadline;
+    const reopened=restoreWorkout(legacy);
+    assert.equal(reopened.status,'session_ready');
+    assert.equal(reopened.state.timer,null);
+    const malformed=structuredClone(s);malformed.issuance.restTimerPolicy='unknown';
+    assert.equal(restoreWorkout(malformed).reason,'INVALID_REST_TIMER_POLICY');
+});

@@ -76,7 +76,7 @@ export function compileCyclePolicy(input){
     return {status:'policy_compiled',policyVersion:input.policyVersion,contract:{
         catalog:input.catalog,equipment:input.equipment,allowBodyweight:input.allowBodyweight,
         excludedExerciseIds:input.excludedExerciseIds,predecessorWeek:input.predecessorWeek,
-        retentionWeeks:input.retentionWeeks,lockedWeeks:input.lockedWeeks,
+        retentionWeeks:input.retentionWeeks,lockedWeeks:input.lockedWeeks,swapRetentionWeeks:input.swapRetentionWeeks,
         retainProtectedPredecessor:input.retainProtectedPredecessor===true,blocks}};
 }
 export function planCycle(input){

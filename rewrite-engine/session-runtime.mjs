@@ -1,3 +1,4 @@
+import {timerIdentity} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
 import {validReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {validTemporaryLoad} from './temporary-load.mjs';
@@ -7,8 +8,8 @@ import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
 import {loadHundredths} from './load-inventory.mjs';
-import {validateLivePolicy,reviewLiveAdjustment} from './live-adjustment.mjs';
-import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension} from './technique-runtime.mjs';
+import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
+import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection} from './technique-runtime.mjs';
 
 // Pure runtime state machine. The UI supplies time and event IDs; no wall
 // clock, background interval, storage, or implicit progression side effects.
@@ -22,9 +23,19 @@ const ok=(state,reason)=>({status:'session_ready',reason,state});
 const validActual=a=>a&&loadHundredths(a.load)!==null&&int(a.reps,1,100)&&
     (a.rir===null||int(a.rir,0,10))&&['lb','kg'].includes(a.unit);
 const identityKey=i=>JSON.stringify(fields.map(k=>i[k]));
-export function issueWorkout(input){
+export function issueWorkout(input){return issueWorkoutWithPolicy(input,false);}
+function issueWorkoutWithPolicy(input,replaying){
     if(!input||!key(input.workoutId)||!key(input.planRevision)||!int(input.issuedAt,1,Number.MAX_SAFE_INTEGER)||
         !Array.isArray(input.exercises)||!int(input.exercises.length,1,30))return refuse('INVALID_ISSUANCE');
+    if(input.amplifierTriggerPolicy!==undefined&&input.amplifierTriggerPolicy!=='all-working-sets-v2')
+        return refuse('INVALID_AMPLIFIER_TRIGGER_POLICY');
+    // New sessions always use the stricter rule. Legacy unversioned
+    // issuance is preserved only when reconstructing recorded events.
+    if(!replaying&&input.exercises.some(e=>e?.technique))
+        input={...input,amplifierTriggerPolicy:'all-working-sets-v2'};
+    if(input.restTimerPolicy!==undefined&&input.restTimerPolicy!=='exact-source-v2')
+        return refuse('INVALID_REST_TIMER_POLICY');
+    if(!replaying)input={...input,restTimerPolicy:'exact-source-v2'};
     const contextFields=['planId','weekId','dayId'];
     if(contextFields.some(k=>input[k]!==undefined)&&!contextFields.every(k=>key(input[k])))
         return refuse('INCOMPLETE_WORKOUT_PLAN_CONTEXT');
@@ -35,6 +46,24 @@ export function issueWorkout(input){
             !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
         if(!validateLivePolicy(exercise.livePolicy,exercise.unit))return refuse('INVALID_LIVE_POLICY');
         if(!validateIssuedTechnique(exercise.technique,exercise.unit))return refuse('INVALID_ISSUED_TECHNIQUE');
+        const hold=exercise.amplifierHold;
+        if(hold!==undefined&&(!hold||hold.policyVersion!=='amplifier-exposure-hold-v1'||
+            !['myo_reps','drop_set','lengthened_partials'].includes(hold.type)||
+            !key(hold.receiptId)||hold.reason!=='ADVERSE_PREVIOUS_EXTENSION'||exercise.technique!==undefined||
+            exercise.livePolicy||exercise.temporaryLoad||exercise.interruptionReturn||
+            exercise.targets.some(t=>t.owner!=='prescription')))
+            return refuse('INVALID_AMPLIFIER_EXPOSURE_HOLD');
+        const reentry=exercise.amplifierReentry;
+        if(reentry!==undefined&&(!reentry||reentry.policyVersion!=='amplifier-reentry-v1'||
+            !exercise.technique||hold!==undefined||!key(reentry.adverseReceiptId)||
+            !Array.isArray(reentry.heldReceiptIds)||reentry.heldReceiptIds.length!==2||
+            reentry.heldReceiptIds.some(id=>!key(id)||id===reentry.adverseReceiptId)||
+            new Set(reentry.heldReceiptIds).size!==2||exercise.livePolicy||
+            exercise.temporaryLoad||exercise.interruptionReturn||
+            exercise.targets.some(t=>t.owner!=='prescription')))
+            return refuse('INVALID_AMPLIFIER_REENTRY');
+
+
         slots.add(exercise.identity.slotId);
         let position=0,workingSeen=false;
         for(const [index,t] of exercise.targets.entries()){
@@ -168,14 +197,77 @@ export function reduceWorkout(state,event){
     // another payload is a conflict. Revisions cannot be bypassed.
     if(prior)return JSON.stringify(prior)===JSON.stringify(event)?ok(state,'ALREADY_APPLIED'):
         refuse('EVENT_ID_CONFLICT');
-    if(state.status!=='active')return refuse('WORKOUT_ALREADY_FINISHED');
+    const correcting=state.status==='finished'&&event.type==='correct_finished_actual';
+    if(state.status!=='active'&&!correcting)return refuse('WORKOUT_ALREADY_FINISHED');
     if(event.expectedRevision!==state.revision)return refuse('STALE_SESSION_REVISION');
     if(!int(event.at,state.lastEventAt,Number.MAX_SAFE_INTEGER-900000)||state.events.length>=5000)
         return refuse('INVALID_EVENT_TIME_OR_LIMIT');
     const next=structuredClone(state);
     const row=next.rows.find(r=>r.id===event.rowId);
     const group=row?groupFor(next,row.id):null;
+    if(correcting){
+        const issued=next.issuance.exercises.find(e=>e.identity.slotId===row?.identity.slotId);
+        // Actual-only corrections preserve original set identity, order,
+        // completion times and the issued group schedule. Ordinary paired
+        // work is eligible because its timer depends on completion times,
+        // not corrected reps or loads. Top/backoff actuals preserve the
+        // issued row role; scheduled persistence separately guards dependent
+        // strength history. Unshared 5/3/1 main work preserves its fixed
+        // issued percentage and basis; the workspace guards later decisions.
+        // Short-session performed ordinary sets retain the original selection
+        // and omissions, so correcting an actual cannot invent missing work.
+        if(!row||!['working','extension','warmup'].includes(row.kind)||row.status!=='performed'||!issued||
+            (row.kind==='warmup'&&(issued.technique||issued.strengthScheme||issued.percentageProtocol||
+                row.target.owner!=='prescription'))||
+            (group&&!['superset','ordered_sequence'].includes(group.kind))||
+            (row.kind==='extension'&&!issued.technique)||issued.legacyPercentage||
+            (issued.percentageProtocol&&(
+                row.kind!=='working'||row.target.owner!=='prescription'||
+                !['531','531beg'].includes(issued.percentageProtocol.scheme)||
+                issued.percentageProtocol.tier!=='t1'||issued.percentageBasis?.sharedGroup!==undefined))||
+            (issued.strengthScheme&&(row.kind!=='working'||row.target.owner!=='prescription'))||
+            issued.temporaryLoad||issued.interruptionReturn||issued.manualEffort||
+            (next.issuance.shortSession&&(!['working','warmup'].includes(row.kind)||issued.technique||issued.strengthScheme||
+                issued.percentageProtocol||row.target.owner!=='prescription'))||
+            next.issuance.temporarySession||next.issuance.interruptionReturn||
+            (!issued.technique&&next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId)))
+            return refuse('HISTORY_CORRECTION_REQUIRES_SPECIALIZED_REVIEW');
+        if(!validActual(event.actual)||event.actual.unit!==row.issuedTarget.unit||
+            JSON.stringify(event.before)!==JSON.stringify(row.actual))
+            return refuse('STALE_OR_INVALID_HISTORY_CORRECTION');
+        if(JSON.stringify(event.actual)===JSON.stringify(row.actual))return refuse('HISTORY_CORRECTION_UNCHANGED');
+        if(issued.technique){
+            const review=reviewTechniqueActualCorrection(state,row,event.actual);
+            if(review.status!=='technique_correction_ready')return refuse(review.reason);
+        }
+        // Append the correction rather than rewriting original events.
+        // Preserve completion time, issued target, calendar and all
+        // subsequent historical workout decisions.
+        row.actual=structuredClone(event.actual);
+        next.revision++;next.lastEventAt=event.at;next.events.push(structuredClone(event));
+        return ok(next,'HISTORY_ACTUAL_CORRECTED');
+    }
     switch(event.type){
+        case 'recover_clock': {
+            const q=event.recovery;
+            const t=next.timer,remaining=t?Math.max(0,t.deadline-state.lastEventAt):0;
+            if(event.approved!==true||q?.status!=='workout_clock_recovery_review'||
+                q.policyVersion!=='clock-recovery-v1'||q.workoutId!==state.workoutId||q.revision!==state.revision||
+                q.previousEventAt!==state.lastEventAt||q.at!==event.at||q.timerIdentity!==timerIdentity(state)||
+                q.remainingMs!==remaining||!int(remaining,0,900000)||q.measuredElapsedTime!==false||
+                !['LEGACY_CLOCK_ANCHOR_MISSING','CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED','MONOTONIC_CLOCK_ROLLBACK'].includes(q.reason)||
+                !['restart_remaining','dismiss_countdown'].includes(q.choice)||
+                !int(q.sample?.wallMs,1,Number.MAX_SAFE_INTEGER-900000)||
+                event.at!==Math.max(state.lastEventAt,q.sample.wallMs))
+                return refuse('INVALID_CLOCK_RECOVERY_EVENT');
+            if(q.choice==='dismiss_countdown'&&next.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
+                return refuse('PENDING_EXTENSION_REST_REQUIRES_RESTART');
+            if(q.choice==='dismiss_countdown'&&t?.executionGroupId&&t.nextRowId)
+                return refuse('PENDING_GROUP_REST_REQUIRES_RESTART');
+            next.timer=q.choice==='restart_remaining'&&t&&remaining>0?
+                {...t,startedAt:event.at,deadline:event.at+remaining}:null;
+            break;
+        }
         case 'complete':{
             if(!row||row.status!=='pending'||!validActual(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_COMPLETION');
@@ -254,9 +346,24 @@ export function reduceWorkout(state,event){
             for(const tail of pending){tail.status='skipped';tail.completedAt=event.at;tail.stopReason='ATHLETE_STOP';}
             const base=next.rows.find(r=>r.id===row.baseRowId);
             const source=next.rows.filter(r=>r.baseRowId===row.baseRowId&&r.status==='performed').at(-1)??base;
-            if(!next.timer||next.timer.sourceRowId===source.id)
-                next.timer=base.target.restSeconds?{sourceRowId:source.id,startedAt:source.completedAt,
-                    deadline:source.completedAt+base.target.restSeconds*1000}:null;
+            if(!next.timer||next.timer.sourceRowId===source.id){
+                const recoveryAt=next.events.findLast(e=>e.type==='recover_clock')?.at??0;
+                const reference=Math.max(source.completedAt,recoveryAt);
+                next.timer=base.target.restSeconds?{sourceRowId:source.id,startedAt:reference,
+                    deadline:reference+base.target.restSeconds*1000}:null;
+            }
+            break;
+        }
+        case 'accept_rest_advice': {
+            if(!row||row.status!=='pending')return refuse('INVALID_REST_ADVICE_TARGET');
+            const reviewed=reviewAdaptiveRest(state,row.identity.slotId,event.at);
+            const advice=reviewed.advice;
+            if(!advice||advice.rowId!==row.id||event.adviceId!==advice.id)
+                return refuse('REST_ADVICE_STALE_OR_UNAVAILABLE');
+            next.timer={...next.timer,deadline:advice.deadline};
+            // The review is recorded as a timer decision, not a change
+            // to prescribed or actual rest, load, RIR or repetitions.
+            row.acceptedRestAdvice=structuredClone(advice);
             break;
         }
         case 'adjust_rest': {
@@ -277,6 +384,8 @@ export function reduceWorkout(state,event){
         }
         case 'dismiss_rest':
             if(!next.timer||event.sourceRowId!==next.timer.sourceRowId||
+                (next.issuance.restTimerPolicy==='exact-source-v2'&&
+                    (event.startedAt!==next.timer.startedAt||event.expectedDeadline!==next.timer.deadline))||
                 (event.startedAt!==undefined&&event.startedAt!==next.timer.startedAt)||
                 (event.expectedDeadline!==undefined&&event.expectedDeadline!==next.timer.deadline))
                 return refuse('STALE_REST_SOURCE');
@@ -338,6 +447,7 @@ export function workoutReceipts(state){
                     issuedRir:r.issuedTarget.rir,issuedAmrap:r.issuedTarget.amrap}:{}),
                 ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
+                ...(r.actual.nonComparable===true?{recordIneligible:true}:{}),
                 ...(percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
                     ...(r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:{})})});
@@ -362,14 +472,41 @@ export function workoutReceipts(state){
 export function restoreWorkout(snapshot){
     if(!snapshot||!Array.isArray(snapshot.events)||snapshot.events.length>5000)
         return refuse('INVALID_RESTORED_SESSION');
-    let result=issueWorkout(snapshot.issuance);
-    if(result.status!=='session_ready')return result;
-    for(const event of snapshot.events){
-        result=reduceWorkout(result.state,event);
-        if(result.status!=='session_ready'||result.reason==='ALREADY_APPLIED')
-            return refuse('RESTORED_EVENT_REPLAY_FAILED');
+    function replay(issuance){
+        let result=issueWorkoutWithPolicy(issuance,true);
+        if(result.status!=='session_ready')return result;
+        for(const event of snapshot.events){
+            result=reduceWorkout(result.state,event);
+            if(result.status!=='session_ready'||result.reason==='ALREADY_APPLIED')
+                return refuse('RESTORED_EVENT_REPLAY_FAILED');
+        }
+        if(result.state.workoutId!==snapshot.workoutId||result.state.revision!==snapshot.revision)
+            return refuse('RESTORED_REVISION_MISMATCH');
+        return ok(result.state,'REPLAYED');
     }
-    if(result.state.workoutId!==snapshot.workoutId||result.state.revision!==snapshot.revision)
-        return refuse('RESTORED_REVISION_MISMATCH');
-    return ok(result.state,'REPLAYED');
+    const original=replay(snapshot.issuance);
+    if(snapshot.issuance?.amplifierTriggerPolicy!==undefined||
+        !snapshot.issuance?.exercises?.some(e=>e.technique))return original;
+    // Some experimental snapshots used the stricter rule before it
+    // received a version marker. Only recover that interpretation when
+    // the old event sequence fails and the strict replay succeeds.
+    const strict=replay({...snapshot.issuance,amplifierTriggerPolicy:'all-working-sets-v2'});
+    if(original.status!=='session_ready')return strict.status==='session_ready'?strict:original;
+    if(strict.status!=='session_ready')return original;
+    // Two valid active replays can disagree about pending extension rows
+    // and their rest timer. Never select the more permissive result by
+    // default. The saved execution projection can disambiguate only if
+    // it exactly matches one of the independently replayed states.
+    const projection=s=>({rows:s.rows,timer:s.timer,status:s.status,finishedAt:s.finishedAt});
+    const old=JSON.stringify(projection(original.state)),modern=JSON.stringify(projection(strict.state));
+    if(old===modern){
+        // With identical historical effects, use the stricter version
+        // for future events of an active workout. Finished snapshots
+        // preserve their original issuance identity.
+        return original.state.status==='active'?strict:original;
+    }
+    const saved=JSON.stringify(projection(snapshot));
+    if(saved===modern)return strict;
+    if(saved===old)return original;
+    return refuse('AMBIGUOUS_AMPLIFIER_TRIGGER_REPLAY');
 }

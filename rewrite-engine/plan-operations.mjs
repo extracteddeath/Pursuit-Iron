@@ -1,3 +1,4 @@
+import {validAmplifierHistory} from './amplifier-history.mjs';
 import {deriveRecoveryConstruction} from './recovery-construction.mjs';
 import {review531WaveAppend} from './531-wave-append.mjs';
 import {validAccessoryRecoveryWeek} from './accessory-recovery.mjs';
@@ -8,9 +9,14 @@ import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconc
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
+import {reviewExerciseEffectiveness,auditAmplifierCarryover,reviewAmplifierSuspension,reviewAmplifierRestoration,openAmplifierSuspensions,reviewRecoveryAmplifierSuspensions} from './exercise-effectiveness.mjs';
+import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperimentDecision} from './observed-volume.mjs';
+import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
+import {authoredTechnique} from './constructive-retention.mjs';
+import {executablePredecessor} from './catalog-contract.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
 // bytes reject unsupported values; Web Crypto works in modern browsers
@@ -34,11 +40,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave']);
-const edits=new Set(['optimize','refresh']);
+const operations=new Set(['create_program','create_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment']);
+const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','recalibrate_percentage','renew_531_wave','resolve_volume_experiment']);
 const copies=new Set(['restart','duplicate']);
 const locked=new Set(['issued','completed']);
 function validateWorkspace(w){
@@ -50,7 +56,7 @@ function validateWorkspace(w){
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         ids.add(p.id);
-        if(!validatePlanHistory(p)||!validateCalendar(p)||!validPeakEvent(p)||!validTrainingMaxRegistry(p)||
+        if(!validatePlanHistory(p)||!validAmplifierHistory(p)||!validateCalendar(p)||!validPeakEvent(p)||!validTrainingMaxRegistry(p)||
             planWeekHistory(p).some(w=>!validAccessoryRecoveryWeek(w)))return false;
     }
     return true;
@@ -81,11 +87,68 @@ function protectedSlots(week){
     if([...ids].some(id=>!slots.has(id)))return null;
     return [...ids].sort(order);
 }
-function checkProtection(before,after){
+// Derive the only row an explicit swap may change. Reuse this at the
+// protection boundary and the independent final roster audit.
+function expectedSwapRow(selected,q,evidence,weekId){
+    if(!selected)return null;
+    let expected={...selected,exercise:{...selected.exercise,exerciseId:q.exerciseId}};
+    if(q.prescriptionMode==='review_catalog_prescription'){
+        const reviewed=(evidence?.reviews??[evidence]).find(v=>v?.weekId===weekId);
+        const adapted=reviewed?.candidates.find(c=>c.exerciseId===q.exerciseId)?.adaptation;
+        if(!adapted||q.reviewedTiming.activeSeconds<adapted.minimumActiveSeconds||
+            q.reviewedTiming.setupSeconds<adapted.minimumSetupSeconds)return null;
+        expected={...expected,exercise:{...expected.exercise,prescription:adapted.prescription,
+            activeSeconds:q.reviewedTiming.activeSeconds,setupSeconds:q.reviewedTiming.setupSeconds}};
+    }
+    return expected;
+}
+// Carry only recorded selections whose exact protected exercise still
+// exists. Never manufacture provenance for older generic slot locks.
+function inheritedSwapSelections(week,...sources){
+    const slots=bySlot(week),selected=new Map();
+    for(const source of sources)for(const entry of source?.exerciseSwapSelections??[]){
+        const row=slots?.get(entry.slotId);
+        if(row&&week.protectedSlotIds.includes(entry.slotId)&&
+            row.exercise.exerciseId===entry.exerciseId&&
+            canReplaceRecordedSwap(bySlot(source)?.get(entry.slotId)?.exercise,source,entry.exerciseId))
+            selected.set(entry.slotId,structuredClone(entry));
+    }
+    return [...selected.values()].sort((a,b)=>order(a.slotId,b.slotId));
+}
+function checkProtection(before,after,recordedSwap=null,swapEvidence=null){
     if(!same(before.accessoryRecoverySlotIds??null,after.accessoryRecoverySlotIds??null))return 'PROTECTED_ACCESSORY_RECOVERY_CHANGED';
     const ids=protectedSlots(before),a=bySlot(before),b=bySlot(after);
     if(!ids||!a||!b)return 'INVALID_PROTECTED_ROSTER';
-    for(const id of ids)if(!b.has(id)||!same(a.get(id),b.get(id)))return 'PROTECTED_SLOT_CHANGED:'+id;
+    for(const id of ids){
+        if(b.has(id)&&same(a.get(id),b.get(id)))continue;
+        const old=a.get(id),next=b.get(id);
+        if(recordedSwap&&id===recordedSwap.slotId&&old&&next&&!manual(old.exercise)&&
+            canReplaceRecordedSwap(old.exercise,before,recordedSwap.replaceRecordedExerciseId)&&
+            next.exercise.exerciseId===recordedSwap.exerciseId&&
+            same(expectedSwapRow(old,recordedSwap,swapEvidence,before.id),next))continue;
+        return 'PROTECTED_SLOT_CHANGED:'+id;
+    }
+    // A reviewed rest interval is an owned prescription choice even
+    // when the slot itself was not manually locked. Recovery may alter
+    // effort but must not silently erase a same-phase rest choice.
+    if(before.phase===after.phase)for(const [id,row] of a)if(row.exercise.prescription.restAdjustment){
+        const proposed=b.get(id);
+        const exactSwap=recordedSwap&&id===recordedSwap.slotId&&
+            same(expectedSwapRow(row,recordedSwap,swapEvidence,before.id),proposed??null);
+        if(!exactSwap&&(!proposed||proposed.exercise.exerciseId!==row.exercise.exerciseId||
+            proposed.exercise.prescription.restSeconds!==row.exercise.prescription.restSeconds||
+            !same(row.exercise.prescription.restAdjustment,proposed.exercise.prescription.restAdjustment??null)))
+            return 'PROTECTED_REVIEWED_REST_CHANGED:'+id;
+    }
+    // Same-phase edits and copies preserve authored techniques. A phase
+    // transition may legitimately omit them; its review still shows changes.
+    if(before.phase===after.phase)for(const [id,row] of a)if(authoredTechnique(row.exercise)){
+        const proposed=b.get(id);
+        if(!proposed||proposed.dayId!==row.dayId||proposed.exercise.exerciseId!==row.exercise.exerciseId||
+            !same(row.exercise.prescription.advancedTechnique,proposed.exercise.prescription.advancedTechnique??null)||
+            !same(row.exercise.prescription.techniqueContext??null,proposed.exercise.prescription.techniqueContext??null))
+            return 'PROTECTED_AMPLIFIER_CHANGED:'+id;
+    }
     // Explicit authored order/paired groups are protected as a whole.
     for(const session of before.sessions)if(session.executionGroups?.length){
         const next=after.sessions.find(s=>s.dayId===session.dayId);
@@ -107,6 +170,11 @@ function doseFor(week,catalog){
         for(const [m,c] of Object.entries(ex.muscles))if(c.credit===1)
             direct.set(m,(direct.get(m)??0)+exercise.sets);
     }
+    // Aggregate back alone cannot certify preservation of lat or upper
+    // back direct work. Use the same regional credit authority as planning.
+    const regional=executablePredecessor(week,[...catalog.values()],['direct.lats','direct.upper_back']);
+    if(regional.status!=='predecessor_ready')return null;
+    for(const t of regional.predecessor.ledger)direct.set(t.id.slice(7),t.actual/1000);
     return {sets,direct};
 }
 function contraction(before,after,catalog){
@@ -120,7 +188,21 @@ function contraction(before,after,catalog){
 function summarize(before,after){
     const a=before?bySlot(before):new Map(),b=bySlot(after);
     const sets=m=>[...m.values()].reduce((n,r)=>n+r.exercise.sets,0);
+    const technique=r=>r?.exercise.prescription.advancedTechnique;
+    const describe=(id,row)=>({slotId:id,type:technique(row).type,
+        source:row.exercise.prescription.techniqueContext?.source??'unclassified'});
+    const removedTechniques=[...a].filter(([id,r])=>technique(r)&&
+        (!technique(b.get(id))||!same(technique(r),technique(b.get(id)))||
+            r.exercise.exerciseId!==b.get(id).exercise.exerciseId))
+        .map(([id,r])=>({...describe(id,r),reason:before.phase!==after.phase?'PHASE_TRANSITION':
+            !b.has(id)?'ROSTER_CHANGED':'NOT_SELECTED_IN_PROPOSED_PROGRAM'}));
+    const addedTechniques=[...b].filter(([id,r])=>technique(r)&&
+        (!technique(a.get(id))||!same(technique(r),technique(a.get(id)))||
+            r.exercise.exerciseId!==a.get(id).exercise.exerciseId))
+        .map(([id,r])=>describe(id,r));
     return {week:after.absoluteWeek,previousSets:sets(a),proposedSets:sets(b),
+        amplifiers:{before:[...a.values()].filter(technique).length,after:[...b.values()].filter(technique).length,
+            removed:removedTechniques,added:addedTechniques},
         added:[...b.keys()].filter(id=>!a.has(id)),removed:[...a.keys()].filter(id=>!b.has(id)),
         changed:[...b.keys()].filter(id=>a.has(id)&&!same(a.get(id),b.get(id)))};
 }
@@ -138,7 +220,7 @@ async function envelopeReview(workspace,request,source,plan,diff,scope=null,tran
 // Non-suffix scopes remain verify-only; never expand the requested scope.
 export async function reviewPlanOperation(workspace,request){
     const ordinary=await reviewPlanOperationOnce(workspace,request);
-    if(request?.retentionMode!==undefined||ordinary.status!=='operation_unresolved'||
+    if(request?.operation==='swap_exercise'||request?.retentionMode!==undefined||ordinary.status!=='operation_unresolved'||
         !['PROTECTED_PROGRAMMING_CHANGED','OUTSIDE_SCOPE_OR_PREDECESSOR_DIFFERS','DOSE_REDUCTION_REQUIRES_REVIEW'].includes(ordinary.reason)||
         (!edits.has(request?.operation)&&!copies.has(request?.operation)))return ordinary;
     if(edits.has(request.operation)){
@@ -168,6 +250,16 @@ async function reviewPlanOperationOnce(workspace,request){
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        if(op==='resolve_volume_experiment'){
+            if(request.targetPolicyVersion!==source.policyVersion)return fail('VOLUME_DECISION_CANNOT_UPGRADE_ENGINE');
+            const reviewed=reviewVolumeExperimentDecision({workspace,planId:source.id,catalog:request.catalog,
+                asOf:request.asOf,decision:request.decision});
+            if(reviewed.status!=='volume_decision_review')return fail('VOLUME_DECISION_UNRESOLVED',reviewed);
+            const next={...structuredClone(source),revision:source.revision+1,
+                volumeExperimentDecisions:[...structuredClone(source.volumeExperimentDecisions??[]),reviewed.record]};
+            return await envelopeReview(workspace,request,source,next,[{kind:'volume_experiment_decision',record:reviewed.record}],
+                null,{volumeDecisionRequest:structuredClone(request)});
+        }
         if(op==='recalibrate_percentage'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('RECALIBRATION_CANNOT_UPGRADE_ENGINE');
             const reviewed=reviewPercentageRecalibration({workspace,plan:source,request:request.recalibration});
@@ -217,8 +309,15 @@ async function reviewPlanOperationOnce(workspace,request){
             if(!calendar.changes.length)return {status:'operation_unchanged',reason:'CALENDAR_UNCHANGED',proposal:null};
             const next=reconcileCalendarWeeks({...structuredClone(source),
                 revision:source.revision+1,calendar:calendar.calendar});
+            const redistribution=request.calendar?.action==='redistribute_available';
+            const peak=redistribution&&next.peakEvent?reviewPeakEvent({plan:next,today:request.calendar.today}):null;
+            if(peak&&(peak.status!=='peak_event_review'||peak.conflicts.some(c=>
+                ['TRAINING_INSIDE_REST_WINDOW','EVENT_DATE_PASSED','REQUIRED_PEAK_EXPOSURE_SKIPPED'].includes(c.kind))))
+                return fail('REDISTRIBUTION_PEAK_EVENT_REVIEW_REQUIRED',peak);
             return await envelopeReview(workspace,request,source,next,calendar.changes,null,
-                request.calendar?.action==='restore_skipped'?{calendarRequest:structuredClone(request.calendar)}:null);
+                request.calendar?.action==='restore_skipped'||redistribution?
+                    {calendarRequest:structuredClone(request.calendar),...(redistribution?
+                        {redistribution:calendar.redistribution,...(peak?{peakEvent:peak}:{})}: {})}:null);
         }
         if(op==='configure_continuous'||op==='migrate_continuous'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('METADATA_CHANGE_CANNOT_UPGRADE_ENGINE');
@@ -274,6 +373,13 @@ async function reviewPlanOperationOnce(workspace,request){
                 (['minimalist','balanced','high_volume'].includes(preferences.volumeApproach)&&preferences.volumeApproach!==proposed.volumeApproach)||
                 contexts.some(c=>!same(c,proposed)))
                 return fail('AUTOMATIC_EFFORT_PREFERENCE_MISMATCH');
+            // A normalized priority map, when explicitly persisted, is
+            // athlete-owned just like reviewed dose bounds. Older plans
+            // may retain only a focus list; do not invent a mapping for
+            // those legacy preferences here.
+            if(preferences.musclePriorities!==undefined&&
+                !same(preferences.musclePriorities,constructionInput.athlete?.musclePriorities??null))
+                return fail('AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH');
             if(!same(reviewed,constructionInput.athlete?.reviewedDoseBounds??[]))
                 return fail('REVIEWED_DOSE_PREFERENCE_MISMATCH');
             if(!same(strengthContinuity,constructionInput.reviewedStrengthContinuity??null))
@@ -284,11 +390,20 @@ async function reviewPlanOperationOnce(workspace,request){
             // reviewed constraints and protection gates.
             return fail('REVIEWED_DOSE_AUTOMATIC_CONSTRUCTION_REQUIRED');
         }
+        if(request.amplifierRestoration!==undefined&&(op!=='advance_continuous'||
+            request.coachAction!=='review_maintain_structure'||request.construction.kind!=='explicit'||
+            request.volumeExperiment!==undefined||request.amplifierSuspension!==undefined))
+            return fail('INVALID_AMPLIFIER_RESTORATION_SCOPE');
+        if(request.amplifierSuspension!==undefined&&(op!=='advance_continuous'||
+            request.coachAction!=='review_maintain_structure'||request.construction.kind!=='explicit'||
+            request.volumeExperiment!==undefined))return fail('INVALID_AMPLIFIER_SUSPENSION_SCOPE');
+        if(request.volumeExperiment!==undefined&&(op!=='advance_continuous'||request.coachAction!=='review_maintain_structure'||request.construction.kind!=='explicit'))
+            return fail('INVALID_VOLUME_EXPERIMENT_SCOPE');
         if(request.coachAction!==undefined){
             if(op!=='advance_continuous'||request.userDirectedChanges?.length)
                 return fail('INVALID_COACH_ACTION_SCOPE');
             const context={plan:source,receipts:workspace.coachingReceipts,
-                asOf:request.asOf,template:constructionInput};
+                asOf:request.asOf,template:constructionInput,finishedWorkouts:workspace.finishedWorkouts};
             if(request.coachAction==='review_next_phase'){
                 if(request.construction.kind!=='automatic')return fail('AUTOMATIC_PHASE_TEMPLATE_REQUIRED');
                 const compiled=compileCoachPhase(context);
@@ -296,14 +411,111 @@ async function reviewPlanOperationOnce(workspace,request){
                 constructionInput=compiled.input;phaseSelection=compiled.evidence;
             }else{
                 if(request.construction.kind!=='explicit')return fail('EXPLICIT_ADAPTATION_TEMPLATE_REQUIRED');
-                const compiled=compileCoachAdaptation({...context,action:request.coachAction});
+                let volumeExperiment;
+                if(request.volumeExperiment!==undefined){
+                    const q=request.volumeExperiment;
+                    const reviewed=(q?.disposition==='reverse'?reviewVolumeExperimentReversal:reviewVolumeExperiment)({workspace,planId:source.id,catalog:constructionInput.catalog,
+                        asOf:request.asOf,target:q?.target,feedback:q?.feedback});
+                    if(reviewed.status!=='volume_experiment_review'||!reviewed.candidates.some(c=>c.slotId===q?.selectedSlotId))
+                        return fail('VOLUME_EXPERIMENT_EVIDENCE_REQUIRED',reviewed);
+                    volumeExperiment={...reviewed,selectedSlotId:q.selectedSlotId};
+                }
+                let amplifierSuspension;
+                if(request.amplifierSuspension!==undefined){
+                    amplifierSuspension=reviewAmplifierSuspension({workspace,planId:source.id,asOf:request.asOf,
+                        selection:request.amplifierSuspension});
+                    if(amplifierSuspension.status!=='amplifier_suspension_review')
+                        return fail('AMPLIFIER_SUSPENSION_EVIDENCE_REQUIRED',amplifierSuspension);
+                }
+                let amplifierRestoration;
+                if(request.amplifierRestoration!==undefined){
+                    amplifierRestoration=reviewAmplifierRestoration({workspace,planId:source.id,asOf:request.asOf,
+                        selection:request.amplifierRestoration});
+                    if(amplifierRestoration.status!=='amplifier_restoration_review')
+                        return fail('AMPLIFIER_RESTORATION_EVIDENCE_REQUIRED',amplifierRestoration);
+                }
+                const recoveryAmplifierReview=request.coachAction==='review_productive_restoration'?
+                    reviewRecoveryAmplifierSuspensions({workspace,plan:source,asOf:request.asOf}):
+                    {status:'recovery_amplifier_review',suspensions:[]};
+                if(recoveryAmplifierReview.status!=='recovery_amplifier_review')
+                    return fail('RECOVERY_AMPLIFIER_REVIEW_REQUIRED',recoveryAmplifierReview);
+                const compiled=compileCoachAdaptation({...context,action:request.coachAction,volumeExperiment,
+                    amplifierSuspension,amplifierRestoration,recoveryAmplifierSuspensions:recoveryAmplifierReview.suspensions});
                 if(compiled.status!=='adaptation_compiled')return fail('COACH_ADAPTATION_UNRESOLVED',compiled);
                 constructionInput=compiled.input;adaptation=compiled.evidence;
             }
         }
+        let swapEvidence=null;
+        if(op==='swap_exercise'){
+            const q=request.exerciseSwap,ids=q?.weekIds??[q?.weekId];
+            if(request.targetPolicyVersion!==source.policyVersion||request.construction.kind!=='explicit'||
+                request.retentionMode!==undefined||request.coachAction!==undefined||
+                !q||(q.weekIds!==undefined&&q.weekId!==undefined)||
+                !Array.isArray(ids)||!ids.length||ids.length>104||ids.some(id=>!key(id))||
+                new Set(ids).size!==ids.length||!same(request.scopeWeekIds??null,ids)||
+                (q.prescriptionMode!==undefined&&(q.prescriptionMode!=='review_catalog_prescription'||
+                    !q.reviewedTiming||
+                    !int(q.reviewedTiming.activeSeconds,1,600)||!int(q.reviewedTiming.setupSeconds,0,7200)))||
+                (q.prescriptionMode===undefined&&(q.reviewedTiming!==undefined||q.reviewedRestSeconds!==undefined))||
+                (q.reviewedRestSeconds!==undefined&&!int(q.reviewedRestSeconds,1,300))||
+                !key(q.exerciseId)||(q.replaceRecordedExerciseId!==undefined&&
+                    (!key(q.replaceRecordedExerciseId)||q.replaceRecordedExerciseId===q.exerciseId))||workspace.activeWorkout&&workspace.activeWorkout.status!=='finished')
+                return fail('INVALID_SWAP_SCOPE_OR_ACTIVE_WORKOUT');
+            const reviews=[];
+            for(const weekId of ids){
+                const old=source.weeks.find(w=>w.id===weekId);
+                const day=constructionInput.phases?.find(p=>p.id===old?.blockId)?.days?.find(d=>d.id===q.dayId);
+                if(!day||old?.constructionLimits?.schemaVersion!==1||!old.constructionLimits.swapPolicy||old.audit?.status!=='pass')
+                    return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED',weekId);
+                if(q.replaceRecordedExerciseId!==undefined&&
+                    !canReplaceRecordedSwap(old.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.slotId===q.slotId),
+                        old,q.replaceRecordedExerciseId))
+                    return fail('RECORDED_SWAP_CHOICE_REQUIRED',weekId);
+                const evidence=reviewExerciseAlternatives({workspace,planId:source.id,weekId,dayId:q.dayId,
+                    slotId:q.slotId,catalog:constructionInput.catalog,
+                    equipment:day.equipmentOverride??constructionInput.equipment,
+                    allowBodyweight:constructionInput.allowBodyweight,excludedExerciseIds:constructionInput.excludedExerciseIds,
+                    bindings:q.bindings??[],asOf:q.asOf,replaceRecordedExerciseId:q.replaceRecordedExerciseId,prescriptionMode:q.prescriptionMode,
+                    reviewedRestSeconds:q.reviewedRestSeconds});
+                const chosen=evidence.candidates?.find(c=>c.exerciseId===q.exerciseId);
+                if(evidence.status!=='swap_review_ready'||!chosen||chosen.history.status==='discomfort_review')
+                    return fail('ELIGIBLE_SWAP_REVIEW_REQUIRED',evidence);
+                if(reviews.length&&reviews[0].sourceExerciseId!==evidence.sourceExerciseId)
+                    return fail('SWAP_SOURCE_EXERCISE_MISMATCH',weekId);
+                reviews.push(evidence);
+            }
+            swapEvidence=q.weekIds===undefined?reviews[0]:{status:'swap_review_ready',weekIds:[...ids],reviews};
+        }else if(request.exerciseSwap!==undefined)return fail('INVALID_SWAP_SCOPE');
         delete constructionInput.predecessorWeek;
         delete constructionInput.retentionWeeks;delete constructionInput.lockedWeeks;
         delete constructionInput.retainProtectedPredecessor;
+        delete constructionInput.swapRetentionWeeks;
+        // A renewed block may retain an earlier reviewed effort target
+        // instead of the default for that week index. Reconstruct the
+        // exact consented row, not a regenerated phase-default row.
+        // Only recorded selections qualify; other rows still undergo
+        // the ordinary independent construction and exact roster audit.
+        if(swapEvidence&&request.exerciseSwap.replaceRecordedExerciseId!==undefined&&
+            request.exerciseSwap.prescriptionMode===undefined){
+            const q=request.exerciseSwap,scope=new Set(request.scopeWeekIds);
+            constructionInput.swapRetentionWeeks=source.weeks.map(old=>{
+                if(!scope.has(old.id))return null;
+                const row=bySlot(old)?.get(q.slotId),phase=constructionInput.phases.find(p=>p.id===old.blockId);
+                const visit=phase?.visits.find(v=>v.id===q.slotId),expected=expectedSwapRow(row,q,swapEvidence,old.id);
+                if(!visit||!expected||visit.exerciseId!==q.exerciseId||visit.dayId!==row.dayId||
+                    visit.role!==row.exercise.prescription.role||visit.activeSeconds!==row.exercise.activeSeconds||
+                    visit.setupSeconds!==row.exercise.setupSeconds||visit.restSeconds!==row.exercise.prescription.restSeconds||
+                    visit.requiredSets>row.exercise.sets||visit.maximumSets<row.exercise.sets||
+                    visit.minimumVisitSets>row.exercise.sets||visit.techniqueType!==undefined||
+                    visit.strengthStyle!==undefined||visit.percentage!==undefined||
+                    (visit.reviewedRestSeconds!==undefined&&visit.reviewedRestSeconds!==row.exercise.prescription.restSeconds)||
+                    (visit.progressionSelection!==undefined&&!same(visit.progressionSelection,row.exercise.prescription.progressionSelection??null)))
+                    return null;
+                return {...structuredClone(old),protectedSlotIds:[q.slotId],
+                    sessions:old.sessions.map(d=>({...structuredClone(d),executionGroups:[],
+                        exercises:d.dayId===row.dayId?[structuredClone(expected.exercise)]:[]}))};
+            });
+        }
         if(request.retentionMode!==undefined&&request.retentionMode!=='constructive')return fail('INVALID_RETENTION_MODE');
         const constructive=request.retentionMode==='constructive';
         if(constructive){
@@ -366,8 +578,102 @@ async function reviewPlanOperationOnce(workspace,request){
             if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
             if(adaptation){
                 if(appended.some(w=>w.audit.workingSets!==adaptation.proposedSets))return fail('ADAPTATION_DOSE_MISMATCH');
+                if(adaptation.volumeExperiment){
+                    const baseline=constructionInput.predecessorWeek,chosen=adaptation.volumeExperiment.selectedSlotId;
+                    const reverse=adaptation.volumeExperiment.disposition==='reverse',delta=reverse?-1:1;
+                    if(appended.length!==1||!baseline?.audit||baseline.audit.status!=='pass')return fail('EXPERIMENT_BASELINE_AUDIT_REQUIRED');
+                    const a=bySlot(baseline),b=bySlot(appended[0]);
+                    if(!a||!b||a.size!==b.size||[...a].some(([id,row])=>!b.has(id)||
+                        !same({...row,exercise:{...row.exercise,sets:row.exercise.sets+(id===chosen?delta:0)}},b.get(id))))
+                        return fail('EXPERIMENT_CHANGED_OTHER_PROGRAMMING');
+                    const before=baseline.audit.ledgers,after=new Map(appended[0].audit.ledgers.map(t=>[t.id,t]));
+                    if(before.some(t=>!after.has(t.id)||after.get(t.id).max>t.max||after.get(t.id).actual>t.max||after.get(t.id).actual<t.min))
+                        return fail('EXPERIMENT_BASELINE_LEDGER_CONFLICT');
+                    const exp=adaptation.volumeExperiment;
+                    const c=exp.candidates.find(v=>v.slotId===chosen);
+                    if(reverse){
+                        appended[0].volumeExperimentResolution={policyVersion:exp.policyVersion,experimentWeekId:exp.experimentWeekId,
+                            disposition:'reverse',target:exp.target,slotId:c.slotId,beforeSets:c.before,afterSets:c.after,outcome:exp.outcome.outcome};
+                    }else{
+                    const baselineMilliSets=exp.observation.comparableDirectMilliSets.at(-1);
+                    appended[0].volumeExperiment={policyVersion:exp.policyVersion,target:exp.target,
+                        baselineWeekId:exp.baselineWeekId,baselineWeekIds:[...exp.baselineWeekIds],
+                        slotId:c.slotId,dayId:c.dayId,exerciseId:c.exerciseId,beforeSets:c.before,afterSets:c.after,
+                        baselineMilliSets,proposedMilliSets:baselineMilliSets+1000};
+                    }
+                    transition.volumeExperimentRequest=structuredClone(request);
+                }
+                if(adaptation.amplifierSuspension){
+                    const review=adaptation.amplifierSuspension,baseline=source.weeks.at(-1),a=bySlot(baseline);
+                    for(const week of appended){
+                        const b=bySlot(week);
+                        if(!a||!b||a.size!==b.size||[...a].some(([id,old])=>{
+                            const next=b.get(id);
+                            if(!next||old.dayId!==next.dayId||old.exercise.exerciseId!==next.exercise.exerciseId||
+                                old.exercise.sets!==next.exercise.sets)return true;
+                            const p=old.exercise.prescription,q=next.exercise.prescription;
+                            if(id===review.slotId)return !!q.advancedTechnique||!!q.techniqueContext;
+                            return !same(p.advancedTechnique??null,q.advancedTechnique??null)||
+                                !same(p.techniqueContext??null,q.techniqueContext??null);
+                        }))return fail('AMPLIFIER_SUSPENSION_CHANGED_OTHER_PROGRAMMING');
+                        week.amplifierSuspension={policyVersion:review.policyVersion,sourceWeekId:review.weekId,
+                            dayId:review.dayId,slotId:review.slotId,exerciseId:review.exerciseId,type:review.type,
+                            receiptIds:[...review.receiptIds],reason:review.reason,protocol:structuredClone(review.protocol),
+                            context:structuredClone(review.context)};
+                    }
+                    transition.amplifierSuspensionRequest=structuredClone(request);
+                }
+                if(adaptation.amplifierRestoration){
+                    const review=adaptation.amplifierRestoration,baseline=source.weeks.at(-1),a=bySlot(baseline);
+                    for(const week of appended){
+                        const b=bySlot(week);
+                        if(!a||!b||a.size!==b.size||[...a].some(([id,old])=>{
+                            const next=b.get(id);
+                            if(!next||old.dayId!==next.dayId||old.exercise.exerciseId!==next.exercise.exerciseId||
+                                old.exercise.sets!==next.exercise.sets)return true;
+                            const p=old.exercise.prescription,q=next.exercise.prescription;
+                            if(id===review.slotId)return !same(q.advancedTechnique??null,review.protocol)||
+                                !same(q.techniqueContext??null,review.context);
+                            return !same(p.advancedTechnique??null,q.advancedTechnique??null)||
+                                !same(p.techniqueContext??null,q.techniqueContext??null);
+                        }))return fail('AMPLIFIER_RESTORATION_CHANGED_OTHER_PROGRAMMING');
+                        week.amplifierRestoration={policyVersion:review.policyVersion,suspensionWeekId:review.suspensionWeekId,
+                            dayId:review.dayId,slotId:review.slotId,exerciseId:review.exerciseId,type:review.type,
+                            receiptIds:[...review.receiptIds]};
+                    }
+                    transition.amplifierRestorationRequest=structuredClone(request);
+                }
+                if(adaptation.recoveryAmplifierSuspensions?.length){
+                    const baseline=constructionInput.predecessorWeek,a=bySlot(baseline),holds=adaptation.recoveryAmplifierSuspensions;
+                    for(const week of appended){
+                        const b=bySlot(week);
+                        if(!a||!b||a.size!==b.size||[...a].some(([id,old])=>{
+                            const next=b.get(id);
+                            if(!next||old.dayId!==next.dayId||old.exercise.exerciseId!==next.exercise.exerciseId||
+                                old.exercise.sets!==next.exercise.sets)return true;
+                            const p=old.exercise.prescription,q=next.exercise.prescription;
+                            if(holds.some(h=>h.slotId===id&&h.dayId===old.dayId))
+                                return !!q.advancedTechnique||!!q.techniqueContext;
+                            return !same(p.advancedTechnique??null,q.advancedTechnique??null)||
+                                !same(p.techniqueContext??null,q.techniqueContext??null);
+                        }))return fail('RECOVERY_AMPLIFIER_SUSPENSION_CHANGED_OTHER_PROGRAMMING');
+                        week.recoveryAmplifierSuspensions=structuredClone(holds);
+                    }
+                    if(!derivedRecovery)transition.recoveryAmplifierSuspensionRequest=structuredClone(request);
+                }
                 transition.adaptation=adaptation;
                 transition.observedAdaptationCertified=true;
+                // Maintenance has independent experiment and amplifier
+                // provenance. Recovery/reduction/return decisions depend
+                // on the entire immediate two-week training window.
+                if(adaptation.action!=='review_maintain_structure'){
+                    appended[0].coachRecoveryDecision={policyVersion:'coach-recovery-decision-v1',
+                        action:adaptation.action,sourceWeekId:source.weeks.at(-1).id,
+                        evidenceWeekIds:priorWeeks.slice(-2).map(w=>w.id),
+                        fromPhase:source.weeks.at(-1).phase,nextPhase:appended[0].phase,
+                        asOf:request.asOf};
+                    if(!derivedRecovery)transition.coachRecoveryRequest=structuredClone(request);
+                }
             }
             if(phaseSelection){
                 const checked=auditCoachPhase(appended,phaseSelection,constructionInput.predecessorWeek);
@@ -376,6 +682,15 @@ async function reviewPlanOperationOnce(workspace,request){
                 if(checked.status!=='phase_audit_pass')return fail('COACH_PHASE_AUDIT_UNRESOLVED',checked);
                 transition.phaseSelection=phaseSelection;
                 transition.observedAdaptationCertified=true;
+                // Persist the exact completed evidence window on the first
+                // appended week. It survives archival, but is not a claim
+                // that a copied plan owns the source's actuals.
+                appended[0].coachPhaseDecision={policyVersion:'coach-phase-decision-v1',
+                    sourceWeekId:phaseSelection.sourceWeekId,
+                    evidenceWeekIds:phaseSelection.assessment.evidence.map(e=>e.weekId),
+                    fromPhase:phaseSelection.fromPhase,nextPhase:phaseSelection.nextPhase,
+                    asOf:request.asOf};
+                transition.coachPhaseRequest=structuredClone(request);
             }
             // Preserve protected choices from the exit week on the entry
             // week. New-phase changes to protected rows need separate review.
@@ -384,6 +699,27 @@ async function reviewPlanOperationOnce(workspace,request){
                 const conflict=checkProtection(prior,w)||checkProtection(baseline,w);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
                 w.protectedSlotIds=[...new Set([...protectedSlots(prior),...protectedSlots(baseline)])].sort(order);
+                const selections=inheritedSwapSelections(w,baseline,prior);
+                if(selections.length)w.exerciseSwapSelections=selections;
+            }
+            const suspended=openAmplifierSuspensions(source),restored=adaptation?.amplifierRestoration;
+            for(const week of appended)for(const day of week.sessions)for(const row of day.exercises){
+                if(!row.prescription?.advancedTechnique)continue;
+                const prior=suspended.find(a=>a.dayId===day.dayId&&a.exerciseId===row.exerciseId);
+                if(prior&&!(restored?.suspensionWeekId===prior.suspensionWeekId&&restored.slotId===row.slotId&&
+                    restored.dayId===day.dayId&&same(row.prescription.advancedTechnique,restored.protocol)))
+                    return fail('AMPLIFIER_SUSPENSION_STILL_OPEN',{weekId:week.id,slotId:row.slotId,suspensionWeekId:prior.suspensionWeekId});
+            }
+            if(request.coachAction!==undefined&&appended.some(w=>w.sessions.some(d=>d.exercises.some(e=>e.prescription?.advancedTechnique)))){
+                const reviewed=reviewExerciseEffectiveness({workspace,planId:source.id,asOf:request.asOf,
+                    productiveBeforeRecovery:request.coachAction==='review_productive_restoration'});
+                const carryoverWeeks=restored?appended.map(w=>({...w,sessions:w.sessions.map(d=>({...d,
+                    exercises:d.exercises.filter(e=>!(d.dayId===restored.dayId&&e.slotId===restored.slotId&&
+                        e.exerciseId===restored.exerciseId))}))})):appended;
+                const amplifierCarryover=auditAmplifierCarryover(carryoverWeeks,reviewed);
+                if(amplifierCarryover.status==='amplifier_carryover_review_required')
+                    return fail('AMPLIFIER_CARRYOVER_REVIEW_REQUIRED',amplifierCarryover);
+                transition.amplifierCarryover=amplifierCarryover;
             }
             const rolling=appendContinuousWeeks(source,appended);
             if(rolling.status!=='history_ready')return fail('CONTINUOUS_HISTORY_UNRESOLVED',rolling);
@@ -419,6 +755,13 @@ async function reviewPlanOperationOnce(workspace,request){
             scope=new Set(request.scopeWeekIds);
         }
         const catalog=new Map(request.construction.input.catalog.map(e=>[e.id,e]));
+        const pendingSuspensions=source?openAmplifierSuspensions(source):[];
+        // Copies may preserve an open decision, but only with a straight
+        // roster for the affected movement. No foreign workout receipt
+        // can count as fresh evidence in the new plan.
+        if(isCopy&&weeks.some(w=>w.sessions.some(d=>d.exercises.some(e=>
+            e.prescription?.advancedTechnique&&pendingSuspensions.some(a=>a.dayId===d.dayId&&a.exerciseId===e.exerciseId)))))
+            return fail('OPEN_AMPLIFIER_SUSPENSION_COPY_REVIEW_REQUIRED',{suspensions:pendingSuspensions});
         const proposed=[],diff=[];
         for(const [i,w] of weeks.entries()){
             const old=source?.weeks[i];
@@ -431,13 +774,48 @@ async function reviewPlanOperationOnce(workspace,request){
                 proposed.push(structuredClone(old));continue;
             }
             if(old){
-                const conflict=checkProtection(old,w);
+                for(const day of w.sessions)for(const row of day.exercises){
+                    const suspended=pendingSuspensions.find(a=>a.dayId===day.dayId&&a.exerciseId===row.exerciseId);
+                    if(suspended&&row.prescription?.advancedTechnique)
+                        return fail('AMPLIFIER_SUSPENSION_STILL_OPEN',{weekId:old.id,slotId:row.slotId,
+                            suspensionWeekId:suspended.suspensionWeekId});
+                }
+                const conflict=checkProtection(old,w,swapEvidence?request.exerciseSwap:null,swapEvidence);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});
                 const loss=contraction(old,w,catalog);
                 if(loss)return fail('DOSE_REDUCTION_REQUIRES_REVIEW',{week:old.id,...loss});
             }
             const next={...(isEdit?structuredClone(old):{}),...structuredClone(w),id:isEdit?old.id:id+':week:'+(i+1),status:'planned',
                 protectedSlotIds:old?protectedSlots(old):[]};
+            if(old&&!swapEvidence){
+                const selections=inheritedSwapSelections(next,old);
+                if(selections.length)next.exerciseSwapSelections=selections;
+            }
+            if(swapEvidence){
+                const q=request.exerciseSwap,a=bySlot(old),b=bySlot(next);
+                const selected=a.get(q.slotId),replacement=b.get(q.slotId);
+                const expected=expectedSwapRow(selected,q,swapEvidence,old.id);
+                if(!expected&&q.prescriptionMode==='review_catalog_prescription')
+                    return fail('SWAP_REVIEWED_TIMING_REQUIRED',old.id);
+                if(!(q.weekIds??[q.weekId]).includes(old.id)||!selected||!replacement||selected.dayId!==q.dayId||
+                    replacement.exercise.exerciseId!==q.exerciseId||
+                    !same(expected,replacement)||
+                    a.size!==b.size||[...a].some(([id,row])=>id!==q.slotId&&(!b.has(id)||!same(row,b.get(id))))||
+                    !same(old.sessions.map(s=>[s.dayId,s.exercises.map(e=>e.slotId),s.executionGroups??[]]),
+                        next.sessions.map(s=>[s.dayId,s.exercises.map(e=>e.slotId),s.executionGroups??[]])))
+                    return fail('SWAP_CHANGED_UNRELATED_PROGRAMMING');
+                if(!same(old.constructionLimits,next.constructionLimits))return fail('SWAP_CONSTRAINT_CHANGE');
+                const prior=old.audit.ledgers,after=new Map(next.audit.ledgers.map(t=>[t.id,t]));
+                if(prior.length!==after.size||prior.some(t=>!after.has(t.id)||
+                    after.get(t.id).min!==t.min||after.get(t.id).max!==t.max||
+                    after.get(t.id).preferred!==t.preferred))
+                    return fail('SWAP_LEDGER_CONSTRAINT_CHANGE');
+                // The athlete explicitly chose this exercise. A later
+                // automatic edit must not replace it without review.
+                next.protectedSlotIds=[...new Set([...next.protectedSlotIds,q.slotId])].sort(order);
+                next.exerciseSwapSelections=[...(old.exerciseSwapSelections??[]).filter(x=>x.slotId!==q.slotId),
+                    {policyVersion:'exercise-swap-selection-v1',slotId:q.slotId,exerciseId:q.exerciseId}];
+            }
             proposed.push(next);diff.push(summarize(old,next));
         }
         const plan={...(isEdit?structuredClone(source):{}),id,revision:isEdit?source.revision+1:1,policyVersion:request.targetPolicyVersion,
@@ -446,7 +824,12 @@ async function reviewPlanOperationOnce(workspace,request){
                 op==='create_continuous'?'continuous':op==='create_cycle'?'cycle':'program',
             ...(op==='create_continuous'?{continuous:structuredClone(request.configuration)}:
                 isCopy&&source.continuous?{continuous:structuredClone(source.continuous)}:{}),
-            ...(isCopy?{derivedFrom:{planId:source.id,revision:source.revision,operation:op}}:{})};
+            ...(isCopy?{derivedFrom:{planId:source.id,revision:source.revision,operation:op}}:{}),
+            ...(isCopy&&pendingSuspensions.length?{amplifierSuspensionSeeds:pendingSuspensions.map(a=>({
+                ...structuredClone(a),receiptIds:[],suspensionWeekId:proposed[0].id,
+                copyOrigin:{planId:source.id,suspensionWeekId:a.suspensionWeekId},
+                sourceWeekId:proposed[0].id
+            }))}:{})};
         if(!isEdit&&request.calendar!==undefined){
             const calendar=initializeCalendar(plan,request.calendar);
             if(calendar.status!=='calendar_ready')return fail('CALENDAR_REVIEW_UNRESOLVED',calendar);
@@ -456,7 +839,8 @@ async function reviewPlanOperationOnce(workspace,request){
         if(isEdit&&source.policyVersion===plan.policyVersion&&
             proposed.every((w,i)=>same(executable(w),executable(source.weeks[i]))))
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
-        return await envelopeReview(workspace,request,source,plan,diff,scope);
+        return await envelopeReview(workspace,request,source,plan,diff,scope,swapEvidence?
+            {exerciseSwap:swapEvidence,swapRequest:structuredClone(request)}:null);
     }catch(e){return fail('OPERATION_CONTRACT_INVALID',String(e?.message??e));}
 }
 
@@ -478,7 +862,11 @@ export async function applyPlanOperation(workspace,review,approval){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
             if(!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
-            if(p.operation==='recalibrate_percentage'){
+            if(p.operation==='resolve_volume_experiment'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.volumeDecisionRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('VOLUME_DECISION_REVIEW_CHANGED');
+            }else if(p.operation==='recalibrate_percentage'){
                 const reviewed=reviewPercentageRecalibration({workspace,plan:current,request:p.transition?.request});
                 if(reviewed.status!=='percentage_recalibration_review'||!same(reviewed,p.transition.recalibration)||
                     !same(p.plan,{...structuredClone(current),revision:current.revision+1,
@@ -501,7 +889,14 @@ export async function applyPlanOperation(workspace,review,approval){
                 const reconciled=reconcileCalendarWeeks({...structuredClone(current),calendar:newCalendar});
                 const {calendar:ignoredCalendar,revision:ignoredRevision,...expectedPlan}=reconciled;
                 if(!same(expectedPlan,newPlan)||!validateCalendar(p.plan))return fail('CALENDAR_METADATA_ONLY');
-                if(p.operation==='reschedule_calendar'&&p.transition?.calendarRequest?.action==='restore_skipped'){
+                if(p.operation==='reschedule_calendar'&&p.transition?.calendarRequest?.action==='redistribute_available'){
+                    const rebuilt=await reviewPlanOperation(workspace,{operation:'reschedule_calendar',
+                        expectedWorkspaceRevision:workspace.revision,sourcePlanId:current.id,
+                        expectedPlanRevision:current.revision,targetPolicyVersion:current.policyVersion,
+                        calendar:p.transition.calendarRequest});
+                    if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                        return fail('REDISTRIBUTION_REVIEW_CHANGED');
+                }else if(p.operation==='reschedule_calendar'&&p.transition?.calendarRequest?.action==='restore_skipped'){
                     const replay=changeCalendar(current,p.transition.calendarRequest);
                     if(replay.status!=='calendar_ready'||!same(replay.calendar,newCalendar)||!same(replay.changes,p.diff))
                         return fail('SKIP_RESTORE_REVIEW_CHANGED');
@@ -511,12 +906,44 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(continuousUpdates.has(p.operation)){
                 if(!validContinuous(p.plan.continuous)||!validatePlanHistory(p.plan))return fail('INVALID_CONTINUOUS_HISTORY');
                 if(p.operation==='advance_continuous'){
+                    if(p.transition?.recoveryAmplifierSuspensionRequest){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition.recoveryAmplifierSuspensionRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('RECOVERY_AMPLIFIER_SUSPENSION_REVIEW_CHANGED');
+                    }
+                    if(p.transition?.amplifierRestorationRequest){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition.amplifierRestorationRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('AMPLIFIER_RESTORATION_REVIEW_CHANGED');
+                    }
+                    if(p.transition?.amplifierSuspensionRequest){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition.amplifierSuspensionRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('AMPLIFIER_SUSPENSION_REVIEW_CHANGED');
+                    }
+                    if(p.transition?.volumeExperimentRequest){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition.volumeExperimentRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('VOLUME_EXPERIMENT_REVIEW_CHANGED');
+                    }
                     if(p.transition?.automaticRecoveryRequest){
                         const rebuilt=await reviewPlanOperation(workspace,p.transition.automaticRecoveryRequest);
                         if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                             return fail('AUTOMATIC_RECOVERY_REVIEW_CHANGED');
                     }
                     const old=planWeekHistory(current),next=planWeekHistory(p.plan);
+                    if(p.transition?.coachRecoveryRequest||
+                        (next.slice(old.length).some(w=>w.coachRecoveryDecision)&&!p.transition?.automaticRecoveryRequest)){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition?.coachRecoveryRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('COACH_RECOVERY_REVIEW_CHANGED');
+                    }
+                    if(p.transition?.phaseSelection||p.transition?.coachPhaseRequest||
+                        next.slice(old.length).some(w=>w.coachPhaseDecision)){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition?.coachPhaseRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('COACH_PHASE_REVIEW_CHANGED');
+                    }
                     if(!same(current.continuous,p.plan.continuous)||current.weeks.some(w=>w.status!=='completed')||
                         next.length<=old.length||next.slice(old.length).some(w=>w.status!=='planned'))return fail('INVALID_CONTINUOUS_APPEND');
                     if(old.some((w,i)=>!same(w,next[i])))return fail('PROTECTED_WEEK_CHANGED');
@@ -528,12 +955,17 @@ export async function applyPlanOperation(workspace,review,approval){
                 }else if(!same(current.weeks,p.plan.weeks)||!same(current.archivedBlocks??[],p.plan.archivedBlocks??[])||
                     current.policyVersion!==p.plan.policyVersion||!same(current.calendar??null,p.plan.calendar??null))return fail('METADATA_CHANGE_ONLY');
             }else{
+                if(p.operation==='swap_exercise'){
+                    const rebuilt=await reviewPlanOperation(workspace,p.transition?.swapRequest);
+                    if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                        return fail('SWAP_REVIEW_CHANGED');
+                }
                 if(current.weeks.length!==p.plan.weeks.length||!same(current.archivedBlocks??[],p.plan.archivedBlocks??[])||!same(current.calendar??null,p.plan.calendar??null))
                     return fail('PROTECTED_PLAN_CHANGED');
                 const allowed=new Set(p.scopeWeekIds??[]);
                 if(current.weeks.some((w,i)=>!allowed.has(w.id)&&!same(w,p.plan.weeks[i])||
                     locked.has(w.status)&&!same(w,p.plan.weeks[i])))return fail('PROTECTED_WEEK_CHANGED');
-                for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i]))return fail('PROTECTED_SLOT_CHANGED');
+                for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i],p.operation==='swap_exercise'?p.transition?.swapRequest?.exerciseSwap:null,p.operation==='swap_exercise'?p.transition?.exerciseSwap:null))return fail('PROTECTED_SLOT_CHANGED');
             }
         }else if(current)return fail('PLAN_ID_CONFLICT');
         const plans=updates.has(p.operation)?workspace.plans.map(x=>x.id===p.plan.id?structuredClone(p.plan):structuredClone(x)):

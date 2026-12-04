@@ -1,10 +1,13 @@
+import {compileTechnique} from './technique-policy.mjs';
+import {openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {compileAutomaticIntent} from './automatic-intent.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {selectCoachPhase,compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
-import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {reviewContinuousRenewal} from './continuous-renewal.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 
@@ -29,10 +32,15 @@ function receipts(plan){
             status:'performed',load:100,reps:e.prescription.reps[0],rir:e.prescription.rir}))
     }))));
 }
-async function start(simulatedCompletion=true){
+async function start(simulatedCompletion=true,restChoice=null){
     const compiled=compileAutomaticIntent(input());
     assert.equal(compiled.status,'automatic_intent_compiled');
     compiled.contract.phases[0].doseCurve={entryPermille:850,exitPermille:850};
+    if(restChoice){
+        const visit=compiled.contract.phases[0].visits.find(v=>v.dayId===restChoice.dayId&&v.exerciseId===restChoice.exerciseId);
+        assert.ok(visit&&visit.role==='hypertrophy_isolation');
+        Object.assign(visit,{reviewedRestSeconds:120,restSeconds:120});
+    }
     const w={revision:0,plans:[]};
     const r=await reviewPlanOperation(w,{operation:'create_continuous',expectedWorkspaceRevision:0,
         targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,
@@ -80,6 +88,35 @@ test('coach selects and constructs a strength block from actual high-volume ULPP
     assert.equal(applied.status,'operation_applied_for_persistence');
     assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,4),old===undefined?[]:w.plans[0].weeks);
     assert.deepEqual(w,before);
+    // Use an actual generated shared accessory to check the policy
+    // independently of the optimizer's optional roster choice.
+    const source=structuredClone(w),exit=source.plans[0].weeks.at(-1);
+    const shared=exit.sessions.flatMap(d=>d.exercises.map(e=>({dayId:d.dayId,e}))).find(({dayId,e})=>
+        e.prescription.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&
+        e.prescription.progressionSelection?.source!=='manual'&&
+        newWeeks.some(n=>n.sessions.find(d=>d.dayId===dayId)?.exercises.some(x=>x.exerciseId===e.exerciseId)));
+    assert.ok(shared);
+    shared.e.prescription.restSeconds=120;
+    shared.e.prescription.restAdjustment={policyVersion:'reviewed-accessory-rest-v1',referenceSeconds:90,source:'explicit_review'};
+    const compiledRest=compileCoachPhase({plan:source.plans[0],receipts:source.coachingReceipts,asOf:3000,
+        template:nextRequest(source).construction.input});
+    assert.equal(compiledRest.status,'phase_compiled',JSON.stringify(compiledRest));
+    assert.equal(compiledRest.evidence.reviewedRestChoices[0].restSeconds,120);
+    const options=compileAutomaticIntent(compiledRest.input);
+    assert.equal(options.status,'automatic_intent_compiled',JSON.stringify(options));
+    const visit=options.contract.phases[0].visits.find(v=>v.dayId===shared.dayId&&v.exerciseId===shared.e.exerciseId);
+    assert.equal(visit.reviewedRestSeconds,120);
+    assert.equal(visit.restSeconds,120);
+    assert.ok(visit.activeSeconds>=shared.e.activeSeconds);
+    assert.equal(auditCoachPhase(newWeeks,compiledRest.evidence,exit).reason,'PHASE_REVIEWED_REST_CHANGED');
+    const changedPhase=structuredClone(newWeeks);
+    for(const n of changedPhase)for(const d of n.sessions)for(const e of d.exercises)
+        if(d.dayId===shared.dayId&&e.exerciseId===shared.e.exerciseId){
+            e.prescription.restSeconds=120;e.prescription.restAdjustment=structuredClone(shared.e.prescription.restAdjustment);
+            e.activeSeconds=Math.max(e.activeSeconds,Math.ceil(shared.e.activeSeconds*Math.max(1,e.prescription.reps[1]/shared.e.prescription.reps[1])));
+            e.setupSeconds=Math.max(e.setupSeconds,shared.e.setupSeconds);
+        }
+    assert.equal(auditCoachPhase(changedPhase,compiledRest.evidence,exit).status,'phase_audit_pass');
     console.log('COACH_PHASE_VOLUME',JSON.stringify({previous:old.audit.workingSets,next:newWeeks.map(x=>x.audit.workingSets)}));
 });
 test('coach phase choice refuses premature, stale, interrupted, unapproved or delegated-off transitions',async()=>{
@@ -235,6 +272,19 @@ test('actual Auto Coach construction restores productive muscle continuity after
 
 test('issued Auto Coach cycle logs productive blocks and taper before reviewed renewal',async()=>{
     let w=await start(false),ordinal=0,lastCompletion=0;
+    // Choose a familiar isolation from the ordinary forecast that is
+    // present at both productive boundaries, then construct the initial
+    // block again with its explicitly reviewed rest before issuing work.
+    const forecast=await start(),ordinary=await reviewPlanOperation(forecast,nextRequest(forecast));
+    assert.equal(ordinary.status,'operation_review',JSON.stringify(ordinary.detail));
+    const common=forecast.plans[0].weeks.at(-1).sessions.flatMap(d=>d.exercises.map(e=>({dayId:d.dayId,e})))
+        .find(({dayId,e})=>e.prescription.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&
+            e.prescription.progressionSelection?.source!=='manual'&&ordinary.proposal.plan.weeks.slice(4).every(n=>
+                n.sessions.find(d=>d.dayId===dayId)?.exercises.some(x=>x.exerciseId===e.exerciseId)));
+    assert.ok(common,'shared productive accessory required');
+    const restChoice={dayId:common.dayId,exerciseId:common.e.exerciseId};
+    w=await start(false,restChoice);
+    const restExposures=new Map();
     const inventory={kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5};
     const counts=[],restorations=[];
     const finishThrough=lastWeek=>{
@@ -278,13 +328,62 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
                         at:live.lastEventAt+1000,...extra}});
                 assert.equal(r.status,'training_ready',JSON.stringify({type,reason:r.reason,detail:r.detail}));w=r.workspace;
             };
-            for(const row of rows)apply('complete',{rowId:row.id,actual:{
-                load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+            for(const row of rows){
+                apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+                if(row.kind==='working'&&session.dayId===restChoice.dayId&&row.identity.exerciseId===restChoice.exerciseId&&
+                    session.exercises.find(e=>e.slotId===row.identity.slotId)?.prescription.restAdjustment){
+                    assert.equal(row.target.restSeconds,120);
+                    const timer=w.activeWorkout.timer;
+                    assert.equal(timer.deadline-timer.startedAt,120000);
+                    restExposures.set(week.phase,(restExposures.get(week.phase)??0)+1);
+                }
+            }
             apply('finish');lastCompletion=w.finishedWorkouts.at(-1).finishedAt;
         }
         counts.push({lastWeek,workouts:ordinal-startCount,workingSets,warmups});
     };
     finishThrough(4);
+    // Verify the actual completed boundary, not merely plausible receipt
+    // fields. A changed or missing projection must block both entry paths.
+    const phaseRequest=nextRequest(w);phaseRequest.asOf=lastCompletion+1000;
+    const normal=await reviewPlanOperation(w,phaseRequest);
+    assert.equal(normal.status,'operation_review',JSON.stringify(normal.detail));
+    const renewal={planId:'p1',expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
+        targetPolicyVersion:'rewrite-v1',asOf:phaseRequest.asOf,templates:{review_next_phase:phaseRequest.construction}};
+    const offered=await reviewContinuousRenewal(w,renewal);
+    assert.equal(offered.status,'renewal_review_ready',JSON.stringify(offered.detail));
+    for(const kind of ['changed','missing','duplicate_snapshot']){
+        const damaged=structuredClone(w);
+        if(kind==='changed')damaged.coachingReceipts.at(-1).sets[0].reps++;
+        if(kind==='missing')damaged.coachingReceipts.pop();
+        if(kind==='duplicate_snapshot')damaged.finishedWorkouts.push(structuredClone(damaged.finishedWorkouts.at(-1)));
+        const refusal=await reviewPlanOperation(damaged,phaseRequest);
+        assert.equal(refusal.reason,'COACH_PHASE_UNRESOLVED',JSON.stringify(refusal));
+        assert.equal(refusal.detail.detail.reason,kind==='duplicate_snapshot'?
+            'AMBIGUOUS_COACH_REPLAY_HISTORY':'COACH_WORKOUT_RECEIPT_REPAIR_REQUIRED');
+        const blocked=await reviewContinuousRenewal(damaged,renewal);
+        assert.equal(blocked.reason,'COACH_ASSESSMENT_UNRESOLVED',JSON.stringify(blocked));
+        assert.equal(blocked.detail.reason,refusal.detail.detail.reason);
+    }
+    // Inject a previously reviewed suspension seed at a completed
+    // boundary to isolate the cross-phase lifecycle from the separate
+    // real suspension/restore journey in coach-adaptation.test.mjs.
+    // Choose a different eligible accessory than the reviewed-rest one.
+    const exit=w.plans[0].weeks.at(-1);
+    const suspended=exit.sessions.flatMap(d=>d.exercises.map(e=>({dayId:d.dayId,e})))
+        .find(({dayId,e})=>e.prescription.role==='hypertrophy_isolation'&&
+            !(dayId===restChoice.dayId&&e.exerciseId===restChoice.exerciseId)&&
+            compileTechnique(EXERCISES.find(x=>x.id===e.exerciseId),e.prescription.role,exit.phase,'advanced','lengthened_partials').status==='technique_compiled'&&
+            ordinary.proposal.plan.weeks.slice(4).some(n=>n.sessions.find(d=>d.dayId===dayId)?.exercises.some(x=>x.exerciseId===e.exerciseId)));
+    assert.ok(suspended,'shared eligible amplifier accessory required');
+    const protocol=compileTechnique(EXERCISES.find(x=>x.id===suspended.e.exerciseId),suspended.e.prescription.role,
+        exit.phase,'advanced','lengthened_partials').proposal;
+    exit.amplifierSuspension={policyVersion:'amplifier-suspension-v1',sourceWeekId:w.plans[0].weeks[2].id,
+        dayId:suspended.dayId,slotId:suspended.e.slotId,exerciseId:suspended.e.exerciseId,type:protocol.type,
+        receiptIds:w.coachingReceipts.filter(r=>r.identity.slotId===suspended.e.slotId).map(r=>r.receiptId),
+        reason:'review_recovery_before_extension',protocol,context:{source:'automatic',phase:exit.phase,experience:'advanced'}};
+    const suspensionId=exit.id;
+    let suspendedExposures=0;
     for(const [blockId,phase,lastWeek] of [['runtime-s','strength_accumulation',7],
         ['runtime-p','peak',9],['runtime-h','hypertrophy_accumulation',10]]){
         const request=nextRequest(w);request.asOf=lastCompletion+1000;
@@ -292,13 +391,75 @@ test('issued Auto Coach cycle logs productive blocks and taper before reviewed r
         const r=await reviewPlanOperation(w,request);
         assert.equal(r.status,'operation_review',JSON.stringify({phase,reason:r.reason,detail:r.detail}));
         assert.equal(r.proposal.transition.phaseSelection.nextPhase,phase);
+        const decision=r.proposal.plan.weeks[w.plans[0].weeks.length].coachPhaseDecision;
+        assert.deepEqual(decision.evidenceWeekIds,w.plans[0].weeks.slice(-2).map(x=>x.id));
+        assert.equal(decision.sourceWeekId,w.plans[0].weeks.at(-1).id);
+        assert.equal(decision.nextPhase,phase);
+        if(blockId==='runtime-s'){
+            // Even a recomputed content fingerprint cannot replace the
+            // reviewed phase decision with a changed source window.
+            const altered=structuredClone(r);
+            altered.proposal.plan.weeks[w.plans[0].weeks.length].coachPhaseDecision.asOf++;
+            altered.approvalFingerprint=await fingerprint(altered.proposal);
+            assert.equal((await accept(w,altered)).reason,'COACH_PHASE_REVIEW_CHANGED');
+            const absent=structuredClone(r);delete absent.proposal.transition.coachPhaseRequest;
+            absent.approvalFingerprint=await fingerprint(absent.proposal);
+            assert.equal((await accept(w,absent)).reason,'COACH_PHASE_REVIEW_CHANGED');
+        }
+        assert.deepEqual(r.proposal.transition.phaseSelection.suspendedAmplifiers,
+            [{dayId:suspended.dayId,exerciseId:suspended.e.exerciseId}]);
+        for(const week of r.proposal.plan.weeks.slice(w.plans[0].weeks.length)){
+            const matching=week.sessions.find(d=>d.dayId===suspended.dayId)?.exercises.filter(e=>e.exerciseId===suspended.e.exerciseId)??[];
+            suspendedExposures+=matching.length;
+            assert.ok(matching.every(e=>!e.prescription.advancedTechnique&&e.sets>=2));
+        }
         const before=structuredClone(w),applied=await accept(w,r);
         assert.equal(applied.status,'operation_applied_for_persistence');
         assert.deepEqual(applied.workspace.finishedWorkouts,before.finishedWorkouts);
         assert.deepEqual(applied.workspace.coachingReceipts,before.coachingReceipts);
         assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,before.plans[0].weeks.length),before.plans[0].weeks);
-        w=applied.workspace;finishThrough(lastWeek);
+        w=applied.workspace;
+        if(blockId==='runtime-s'){
+            const source=w.finishedWorkouts.at(-1),row=source.rows.find(r=>r.kind==='working'&&
+                r.identity.slotId!==suspended.e.slotId&&r.status==='performed');
+            assert.ok(row);
+            const edit={expectedWorkspaceRevision:w.revision,event:{id:'edit-phase-evidence',
+                workoutId:source.workoutId,type:'correct_finished_actual',expectedRevision:source.revision,
+                at:source.lastEventAt+1000,rowId:row.id,before:structuredClone(row.actual),
+                actual:{...row.actual,reps:row.actual.reps+1}}};
+            const protectedHistory=structuredClone(w);
+            const review=applyScheduledWorkoutEvent(w,edit);
+            assert.equal(review.reason,'HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED');
+            assert.equal(review.detail.status,'phase_history_reassessment_review',JSON.stringify(review.detail));
+            assert.equal(review.detail.decisions.length,1);
+            const approved=structuredClone(edit);approved.event.phaseReassessment={accepted:true,review:review.detail};
+            const stale=structuredClone(approved);stale.event.phaseReassessment.review.workspaceRevision++;
+            assert.equal(applyScheduledWorkoutEvent(w,stale).reason,'HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED');
+            const fixed=applyScheduledWorkoutEvent(w,approved);
+            assert.equal(fixed.status,'training_ready',JSON.stringify(fixed));
+            assert.equal(fixed.correction.phaseReassessmentPreserved,true);
+            assert.equal(fixed.correction.notifyNewPR,false);
+            assert.deepEqual(fixed.workspace.plans,w.plans);
+            const saved=JSON.parse(JSON.stringify(fixed.workspace));
+            assert.equal(saved.finishedWorkouts.at(-1).events.at(-1).phaseReassessment.accepted,true);
+            assert.equal(applyScheduledWorkoutEvent(saved,approved).reason,'ALREADY_APPLIED');
+            const adverse=structuredClone(edit);adverse.event.actual.reps=1;adverse.event.actual.rir=0;
+            const refused=applyScheduledWorkoutEvent(w,adverse);
+            assert.equal(refused.reason,'HISTORY_COACH_PHASE_REASSESSMENT_REQUIRED');
+            assert.equal(refused.detail.status,'phase_history_reassessment_unresolved');
+            assert.deepEqual(w,protectedHistory);
+            const invalid=structuredClone(w);
+            invalid.plans[0].weeks[4].coachPhaseDecision.evidenceWeekIds[0]='wrong-week';
+            assert.equal((await reviewPlanOperation(invalid,{...request,expectedPlanRevision:invalid.plans[0].revision})).reason,
+                'INVALID_OPERATION_OR_STALE_WORKSPACE');
+        }
+        finishThrough(lastWeek);
+        assert.equal(openAmplifierSuspensions(w.plans[0])[0].suspensionWeekId,suspensionId);
     }
+    assert.ok(suspendedExposures>0,'suspended movement remains available for straight-set work');
+    assert.ok(restExposures.get('hypertrophy_accumulation')>0,'reviewed rest was actually issued in initial block');
+    assert.ok(restExposures.get('strength_accumulation')>0,'reviewed rest was actually issued after phase change');
+    console.log('REVIEWED_REST_PHASE_EXPOSURES',JSON.stringify([...restExposures]));
     assert.equal(ordinal,50);
     assert.equal(w.finishedWorkouts.length,ordinal);
     const mainRestorations=restorations.filter(r=>r.reason==='RESTORE_PRE_PEAK_STRENGTH_CAPACITY');
@@ -364,4 +525,52 @@ test('automatic effort provenance survives optimize refresh restart duplicate an
     assert.deepEqual(w,before);
     console.log('EFFORT_OPERATION_PARITY',JSON.stringify({operations:4,generatedWeeks:p.weeks.length,
         preservedSets:p.weeks.map(x=>x.audit.workingSets),context,conflictingRequestsRejected:true}));
+});
+
+test('reviewed high-volume direct chest bounds and exact muscle priorities survive all automatic plan operations',async()=>{
+    const raw=input();
+    raw.athlete.reviewedDoseBounds=[{id:'direct.chest',min:11000,preferred:14000,max:22656}];
+    raw.phases.push({...structuredClone(raw.phases[0]),id:'strength-reviewed',phase:'strength_accumulation',weeks:3},
+        {...structuredClone(raw.phases[0]),id:'peak-reviewed',phase:'peak',weeks:3,
+            anchors:raw.phases[0].anchors.map(a=>({...a,sets:2}))});
+    const prefs={...preferences,...structuredClone(raw.athlete)};
+    const construction={kind:'automatic',preferences:prefs,input:raw};
+    const initial={revision:0,plans:[],history:[{id:'preserved'}]};
+    const request={operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'reviewed-chest',preferences:prefs,construction};
+    const created=await reviewPlanOperation(initial,request);
+    assert.equal(created.status,'operation_review',JSON.stringify(created.detail));
+    const accepted=await accept(initial,created);
+    assert.equal(accepted.status,'operation_applied_for_persistence');
+    const w=JSON.parse(JSON.stringify(accepted.workspace)),p=w.plans[0],before=structuredClone(w);
+    const dose=plan=>plan.weeks.map(w=>w.audit.ledgers.find(t=>t.id==='direct.chest'));
+    assert.equal(p.weeks.length,10);
+    assert.ok(dose(p)[3].actual>=13000);
+    assert.ok(dose(p)[4].actual>=Math.ceil(dose(p)[3].actual*.7));
+    assert.ok(dose(p).every(t=>t.actual>=t.min&&t.actual<=t.max));
+    const base={...request,expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,
+        expectedPlanRevision:p.revision,scopeWeekIds:p.weeks.map(x=>x.id),targetPolicyVersion:'rewrite-v2'};
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const q={...base,operation,newPlanId:operation+'-chest'};
+        const reviewed=await reviewPlanOperation(w,q);
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+        assert.deepEqual(reviewed.proposal.plan.preferences,p.preferences);
+        assert.deepEqual(reviewed.proposal.plan.weeks.map(x=>x.sessions),p.weeks.map(x=>x.sessions));
+        assert.deepEqual(dose(reviewed.proposal.plan),dose(p));
+        const result=await accept(w,reviewed);
+        assert.equal(result.status,'operation_applied_for_persistence');
+        assert.deepEqual(result.workspace.history,w.history);
+        const missing=structuredClone(q);delete missing.construction.input.athlete.reviewedDoseBounds;
+        assert.equal((await reviewPlanOperation(w,missing)).reason,'REVIEWED_DOSE_PREFERENCE_MISMATCH',operation);
+        const altered=structuredClone(q);altered.construction.input.athlete.musclePriorities.chest='maintenance';
+        assert.equal((await reviewPlanOperation(w,altered)).reason,'AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH',operation);
+        const omitted=structuredClone(q);delete omitted.construction.input.athlete.musclePriorities;
+        assert.equal((await reviewPlanOperation(w,omitted)).reason,'AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH',operation);
+    }
+    const bad=structuredClone(request);bad.construction.input.athlete.musclePriorities.chest='maintenance';
+    assert.equal((await reviewPlanOperation(initial,bad)).reason,'AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH');
+    assert.deepEqual(w,before);
+    console.log('REVIEWED_CHEST_OPERATION_PARITY',JSON.stringify({weeks:p.weeks.length,
+        operations:4,chest:dose(p).map(t=>t.actual/1000),savedBounds:p.preferences.reviewedDoseBounds,
+        priorityMutationRejected:true,unapprovedDefaultChange:false}));
 });

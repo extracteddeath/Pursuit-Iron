@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {reviewTrainingMax} from './training-max.mjs';
+import {restoreWorkout} from './session-runtime.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,reviewScheduledClockRecovery} from './scheduled-workout.mjs';
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
 const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
 function setup(){
@@ -39,21 +40,35 @@ function start(w,i){
         sessionId:calendarToday(p,today).next.id,workoutId:'tm-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
         equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory}]};
 }
-function finish(w,req,extra){
+function finish(w,req,extra,interrupted=false){
     const apply=(type,more={})=>{
-        const s=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:req.today,
-            event:{id:'e'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...more}});
+        const s=w.activeWorkout,anchor=w.workoutClockAnchor;
+        const command={expectedWorkspaceRevision:w.revision,today:req.today,
+            event:{id:'e'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...more}};
+        const r=anchor?applyClockedScheduledTraining(w,{...command,clockSample:{wallMs:anchor.wallMs+1000,
+            elapsedMs:anchor.elapsedMs+1000,timebaseId:anchor.timebaseId}},'event'):applyScheduledWorkoutEvent(w,command);
         assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
     };
-    for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,
-        reps:row.target.reps+(row.position===3&&row.target.amrap?extra:0),rir:row.target.rir,unit:'lb'}});
+    for(const [i,row] of w.activeWorkout.rows.entries()){
+        if(interrupted&&i===1){
+            const s=w.activeWorkout,sample={wallMs:s.lastEventAt+10000,elapsedMs:1000,timebaseId:'new-boot'};
+            const q=reviewScheduledClockRecovery(w,sample,'restart_remaining');
+            assert.equal(q.status,'workout_clock_recovery_review');
+            const result=applyClockedScheduledTraining(w,{expectedWorkspaceRevision:w.revision,today:req.today,clockSample:sample,
+                event:{id:'recover',type:'recover_clock',workoutId:s.workoutId,expectedRevision:s.revision,at:q.at,
+                    approved:true,recovery:q}},'event');
+            assert.equal(result.status,'training_ready',JSON.stringify(result));w=result.workspace;
+        }
+        apply('complete',{rowId:row.id,actual:{load:row.target.load,
+            reps:row.target.reps+(row.position===3&&row.target.amrap?extra:0),rir:row.target.rir,unit:'lb'}});
+    }
     apply('finish');return w;
 }
-async function run(extra){
+async function run(extra,interruptWeek=-1,count=4){
     let w=await bind(setup(),initial);
-    for(let i=0;i<4;i++){
+    for(let i=0;i<count;i++){
         const req=start(w,i),s=startScheduledWorkout(w,req);
-        assert.equal(s.status,'training_ready',JSON.stringify(s));w=finish(s.workspace,req,extra);
+        assert.equal(s.status,'training_ready',JSON.stringify(s));w=finish(s.workspace,req,extra,i===interruptWeek);
     }
     return w;
 }
@@ -86,4 +101,80 @@ test('actual two-block training max review advances only when multiple productiv
     assert.equal(reviewTrainingMax({workspace:strong,plan:strong.plans[0],request:stale}).reason,'STALE_OR_INCOMPATIBLE_TRAINING_MAX');
     console.log('TRAINING_MAX_RENEWAL',JSON.stringify({previous:250,earned:r.basis.load,held:hold.basis.load,
         supported:r.evidence.supportedTrainingMax,next:s.workspace.activeWorkout.rows.map(r=>r.target.load)}));
+});
+
+test('interrupted percentage exposure preserves fixed subsequent weeks but cannot authorize higher training max',async()=>{
+    const w=await run(4,1);
+    assert.equal(w.finishedWorkouts.length,4);
+    assert.ok(w.coachingReceipts.every(r=>r.sets.every(s=>s.status==='performed')));
+    assert.equal(w.plans[0].trainingMaxBases[0].load,250);
+    const reviewed=reviewTrainingMax({workspace:w,plan:w.plans[0],request:advance});
+    assert.equal(reviewed.status,'training_max_review',JSON.stringify(reviewed));
+    assert.equal(reviewed.evidence.reason,'TRAINING_MAX_HOLD_CLOCK_INTERRUPTION');
+    assert.equal(reviewed.basis.load,250);
+    assert.equal(reviewed.evidence.supportedTrainingMax,null);
+    assert.deepEqual(reviewed.evidence.clockInterruptedWorkoutIds,['tm-1']);
+    assert.equal(reviewed.evidence.samples[1].numerator,null);
+    const next=await bind(w,advance);
+    assert.equal(next.plans[0].trainingMaxBases.length,2);
+    assert.equal(next.plans[0].trainingMaxBases[1].load,250);
+    assert.deepEqual(next.coachingReceipts,w.coachingReceipts);
+    const issued=startScheduledWorkout(next,start(next,4));
+    assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    assert.deepEqual(issued.workspace.activeWorkout.rows.map(r=>r.target.load),[160,185,210]);
+    assert.equal(w.plans[0].trainingMaxBases.length,1);
+});
+
+test('latest registered unshared percentage actual correction preserves basis and recomputes next block evidence',async()=>{
+    const w=await run(4,-1,3),before=structuredClone(w),snapshot=w.finishedWorkouts.at(-1),row=snapshot.rows.at(-1);
+    const request={expectedWorkspaceRevision:w.revision,event:{id:'correct-percent-actual',workoutId:snapshot.workoutId,
+        type:'correct_finished_actual',expectedRevision:snapshot.revision,at:snapshot.lastEventAt+1000,
+        rowId:row.id,before:structuredClone(row.actual),actual:{...row.actual,reps:1}}};
+    assert.equal(row.issuedTarget.amrap,true);
+    assert.equal(row.actual.reps,5);
+    const r=applyScheduledWorkoutEvent(w,request);
+    assert.equal(r.status,'training_ready',JSON.stringify(r));
+    assert.deepEqual(w,before);
+    assert.deepEqual(r.workspace.plans,w.plans);
+    assert.equal(r.correction.notifyNewPR,false);
+    const saved=JSON.parse(JSON.stringify(r.workspace)),fixed=saved.finishedWorkouts.at(-1);
+    assert.deepEqual(restoreWorkout(fixed).state,fixed);
+    assert.deepEqual(fixed.issuance,snapshot.issuance);
+    assert.equal(fixed.rows.at(-1).completedAt,row.completedAt);
+    assert.equal(fixed.rows.at(-1).actual.reps,1);
+    const receipt=saved.coachingReceipts.at(-1);
+    assert.equal(receipt.percentageBasis.load,250);
+    assert.equal(receipt.sets.at(-1).issuedReps,1);
+    assert.equal(receipt.sets.at(-1).reps,1);
+    assert.equal(receipt.sets.at(-1).nonComparable,true);
+    assert.equal(applyScheduledWorkoutEvent(saved,request).reason,'ALREADY_APPLIED');
+    const nextReq=start(saved,3),s=startScheduledWorkout(saved,nextReq);
+    assert.equal(s.status,'training_ready',JSON.stringify(s));
+    assert.deepEqual(s.workspace.activeWorkout.rows.map(r=>r.target.load),[100,125,150]);
+    const completed=finish(s.workspace,nextReq,0);
+    const reviewed=reviewTrainingMax({workspace:completed,plan:completed.plans[0],request:advance});
+    assert.equal(reviewed.status,'training_max_review',JSON.stringify(reviewed));
+    assert.equal(reviewed.basis.load,250);
+    assert.equal(reviewed.evidence.reason,'TRAINING_MAX_HOLD_CAPACITY');
+    const approved=await bind(completed,advance);
+    const deload=approved.finishedWorkouts.at(-1),last=deload.rows.at(-1);
+    const blocked=applyScheduledWorkoutEvent(approved,{expectedWorkspaceRevision:approved.revision,
+        event:{id:'correct-after-advance',type:'correct_finished_actual',workoutId:deload.workoutId,
+            expectedRevision:deload.revision,at:Date.parse('2026-12-28T13:00Z'),
+            rowId:last.id,before:structuredClone(last.actual),actual:{...last.actual,reps:last.actual.reps+1}}});
+    assert.equal(blocked.reason,'HISTORY_TRAINING_MAX_REVIEW_REQUIRED');
+});
+
+test('registered percentage issuance verifies older known block receipts as well as the latest',async()=>{
+    const w=await run(4,-1,2),control=startScheduledWorkout(w,start(w,2));
+    assert.equal(control.status,'training_ready',JSON.stringify(control));
+    for(const index of [0,1]){
+        const corrupt=structuredClone(w);
+        corrupt.coachingReceipts[index].sets.at(-1).reps+=1;
+        const refused=startScheduledWorkout(corrupt,start(corrupt,2));
+        assert.equal(refused.reason,'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED',JSON.stringify(refused));
+    }
+    const missing=structuredClone(w);missing.coachingReceipts.shift();
+    assert.equal(startScheduledWorkout(missing,start(missing,2)).reason,'PERCENTAGE_LOAD_REVIEW_REQUIRED');
+    assert.deepEqual(startScheduledWorkout(w,start(w,2)).workspace.activeWorkout.rows,control.workspace.activeWorkout.rows);
 });

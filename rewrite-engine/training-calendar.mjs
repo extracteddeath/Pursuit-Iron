@@ -113,6 +113,7 @@ export function changeCalendar(plan,request){
         return fail('INVALID_CALENDAR_CHANGE');
     const calendar=structuredClone(plan.calendar),entries=calendar.entries;
     if(request.action==='set_mode')return switchCalendarMode(plan,request);
+    if(request.action==='redistribute_available')return redistributeAvailableSessions(plan,request);
     const strict=scheduleMode(calendar)==='strict';
     const i=entries.findIndex(e=>e.id===request.sessionId),entry=entries[i];
     if(request.action==='restore_skipped')return restoreSkippedSession(plan,request);
@@ -145,6 +146,56 @@ export function changeCalendar(plan,request){
     }
     if(!validateCalendar({...plan,calendar}))return fail('SCHEDULE_ORDER_OR_RECOVERY_CONFLICT');
     return {status:'calendar_ready',calendar,changes};
+}
+// Fit the remaining strict schedule into explicitly available civil dates
+// within a bounded horizon. Keep the original session order and at least
+// the original spacing between consecutive pending workouts. Never merge,
+// duplicate, skip, or accelerate missed training. Dates outside the horizon
+// remain provisional; the review distinguishes them from availability.
+export function redistributeAvailableSessions(plan,request){
+    const today=dayNumber(request?.today),end=dayNumber(request?.horizonEnd);
+    if(!plan.calendar||!validateCalendar(plan)||scheduleMode(plan.calendar)!=='strict'||
+        today===null||end===null||end<today||end-today>60||
+        !Array.isArray(request.availableDates)||request.availableDates.length>61||
+        new Set(request.availableDates).size!==request.availableDates.length||
+        request.availableDates.some(d=>dayNumber(d)===null||dayNumber(d)<today||dayNumber(d)>end))
+        return fail('INVALID_AVAILABILITY_HORIZON');
+    const calendar=structuredClone(plan.calendar),entries=calendar.entries;
+    if(entries.some(e=>e.status==='issued'))return fail('ISSUED_SESSION_LOCK');
+    const pending=entries.filter(e=>e.status==='planned');
+    if(!pending.length||pending[0].id!==request.sessionId)return fail('NEXT_PENDING_SESSION_REQUIRED');
+    const first=entries.indexOf(pending[0]);
+    if(entries.slice(first).some(e=>e.status==='completed'))return fail('LOCKED_HISTORY_AFTER_PENDING_SESSION');
+    const last=entries.slice(0,first).findLast(e=>e.status==='completed');
+    let prior=last?dayNumber(last.completedOn??last.date):null;
+    if(last&&(prior===null||prior>today))return fail('INVALID_COMPLETION_CHRONOLOGY');
+    const available=request.availableDates.map(dayNumber).sort((a,b)=>a-b);
+    let cursor=0,previousOriginal=null,inside=0,tail=0;
+    const changes=[];
+    for(const e of pending){
+        const original=dayNumber(e.date);
+        const gap=previousOriginal===null?calendar.minimumGapDays:
+            Math.max(calendar.minimumGapDays,original-previousOriginal);
+        const earliest=Math.max(today,original,prior===null?today:prior+gap,
+            dayNumber(e.recoveredSkips?.at(-1)?.reopenedOn)??today);
+        while(cursor<available.length&&available[cursor]<earliest)cursor++;
+        let chosen,availability;
+        if(cursor<available.length){
+            chosen=available[cursor++];availability='confirmed_by_athlete';inside++;
+        }else{
+            chosen=Math.max(end+1,earliest);availability='outside_reviewed_horizon';tail++;
+        }
+        const date=addCalendarDays(e.date,chosen-original);
+        if(!date)return fail('REDISTRIBUTION_DATE_OVERFLOW');
+        if(date!==e.date)changes.push({id:e.id,from:e.date,to:date,availability});
+        e.date=date;prior=chosen;previousOriginal=original;
+    }
+    if(!validateCalendar({...plan,calendar}))return fail('REDISTRIBUTION_SCHEDULE_CONFLICT');
+    return {status:'calendar_ready',calendar,changes,redistribution:{
+        policyVersion:'available-dates-v1',today:request.today,horizonEnd:request.horizonEnd,
+        availableDates:[...request.availableDates].sort(),confirmedSessions:inside,
+        provisionalSessions:tail,sessionCount:pending.length,
+        prescriptionsChanged:false,catchUpWorkAdded:false,mayAutoApply:false}};
 }
 // Reopen an unperformed skip, not a completed workout. This is an
 // explicitly reviewed schedule correction with an append-only skip record.

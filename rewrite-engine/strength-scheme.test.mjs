@@ -4,7 +4,7 @@ import {compileTopBackoff,reviewTopBackoff} from './strength-scheme.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
 import {issueWorkout,reduceWorkout,workoutReceipts,restoreWorkout} from './session-runtime.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,reviewScheduledClockRecovery} from './scheduled-workout.mjs';
 
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
 const inventory={kind:'grid',unit:'lb',minimum:45,maximum:350,increment:5};
@@ -45,7 +45,7 @@ test('realizer attaches strength scheme without adding sets or changing accessor
     assert.equal(bench.sets,4);assert.equal(bench.prescription.strengthScheme.rows.length,4);
     assert.equal(curl.sets,3);assert.equal(curl.prescription.strengthScheme,undefined);
 });
-test('scheduled top/backoff issuer preserves exact targets through runtime and receipt publication',()=>{
+for(const interrupted of [false,true])test('scheduled top/backoff issuer preserves exact targets through runtime and receipt publication'+(interrupted?' after clock recovery':''),()=>{
     const plan={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
         weeks:[{id:'p:week:1',absoluteWeek:1,weekInBlock:1,blockId:'s',phase:'strength_accumulation',
             status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
@@ -63,15 +63,39 @@ test('scheduled top/backoff issuer preserves exact targets through runtime and r
     assert.deepEqual(a.activeWorkout.rows.map(r=>[r.target.load,r.target.reps,r.target.rir]),[[225,3,2],[200,4,3],[200,4,3],[200,4,3]]);
     const invalid=structuredClone(a.activeWorkout.issuance);invalid.exercises[0].targets[1].load=225;
     assert.equal(issueWorkout(invalid).reason,'INVALID_ISSUED_STRENGTH_SCHEME');
-    const apply=(type,extra={})=>{
-        const s=a.activeWorkout,r=applyScheduledWorkoutEvent(a,{expectedWorkspaceRevision:a.revision,today,
+    const apply=(type,extra={},completionDate=today)=>{
+        const s=a.activeWorkout,r=applyScheduledWorkoutEvent(a,{expectedWorkspaceRevision:a.revision,today:completionDate,
             event:{id:'event-'+s.revision,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra}});
         assert.equal(r.status,'training_ready',JSON.stringify(r));a=r.workspace;
     };
-    for(const row of a.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
-        load:row.target.load,reps:row.target.repRange[1],rir:row.target.rir,unit:'lb'}});
+    for(const [i,row] of a.activeWorkout.rows.entries()){
+        if(interrupted&&i===1){
+            const sample={wallMs:a.activeWorkout.lastEventAt+10000,elapsedMs:1000,timebaseId:'new-boot'};
+            const q=reviewScheduledClockRecovery(a,sample,'restart_remaining');
+            assert.equal(q.status,'workout_clock_recovery_review');
+            const active=a.activeWorkout,result=applyClockedScheduledTraining(a,{expectedWorkspaceRevision:a.revision,today,clockSample:sample,
+                event:{id:'recover',type:'recover_clock',workoutId:active.workoutId,expectedRevision:active.revision,
+                    at:q.at,recovery:q,approved:true}},'event');
+            assert.equal(result.status,'training_ready',JSON.stringify(result));
+            a=result.workspace;
+        }
+        if(interrupted&&i>=1){
+            const active=a.activeWorkout,anchor=a.workoutClockAnchor;
+            const result=applyClockedScheduledTraining(a,{expectedWorkspaceRevision:a.revision,today,
+                clockSample:{timebaseId:anchor.timebaseId,elapsedMs:anchor.elapsedMs+1000,wallMs:anchor.wallMs+1000},
+                event:{id:'event-'+active.revision,type:'complete',workoutId:active.workoutId,expectedRevision:active.revision,
+                    at:active.lastEventAt+1000,rowId:row.id,actual:{load:row.target.load,reps:row.target.repRange[1],rir:row.target.rir,unit:'lb'}}},'event');
+            assert.equal(result.status,'training_ready',JSON.stringify(result));a=result.workspace;
+        }else apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.repRange[1],rir:row.target.rir,unit:'lb'}});
+    }
     assert.deepEqual(restoreWorkout(a.activeWorkout).state,a.activeWorkout);
-    apply('finish');
+    if(interrupted){
+        const active=a.activeWorkout,anchor=a.workoutClockAnchor;
+        const result=applyClockedScheduledTraining(a,{expectedWorkspaceRevision:a.revision,today,
+            clockSample:{timebaseId:anchor.timebaseId,elapsedMs:anchor.elapsedMs+1000,wallMs:anchor.wallMs+1000},
+            event:{id:'finish',type:'finish',workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000}},'event');
+        assert.equal(result.status,'training_ready',JSON.stringify(result));a=result.workspace;
+    }else apply('finish');
     const receipt=a.coachingReceipts[0];assert.deepEqual(receipt.strengthScheme,scheme);
     assert.deepEqual(receipt.sets.map(r=>r.strengthSetKind),['top','backoff','backoff','backoff']);
     assert.equal(receipt.plannedWorkingSets,4);assert.deepEqual(a.plans[0].weeks[0].sessions,plan.weeks[0].sessions);
@@ -82,9 +106,39 @@ test('scheduled top/backoff issuer preserves exact targets through runtime and r
     delete request.equipment[0].strengthBasis;
     const next=startScheduledWorkout(a,request);
     assert.equal(next.status,'training_ready',JSON.stringify(next));
-    assert.equal(next.reviews[0].reason,'TOP_BACKOFF_EARNED_INCREMENT');
+    assert.equal(next.reviews[0].reason,interrupted?'HOLD_AFTER_CLOCK_INTERRUPTED_STRENGTH':'TOP_BACKOFF_EARNED_INCREMENT');
     assert.deepEqual(next.workspace.activeWorkout.rows.map(r=>[r.target.load,r.target.reps,r.target.rir]),
-        [[230,3,2],[205,4,3],[205,4,3],[205,4,3]]);
+        interrupted?[[225,3,2],[200,4,3],[200,4,3],[200,4,3]]:[[230,3,2],[205,4,3],[205,4,3],[205,4,3]]);
+    if(interrupted)assert.equal(next.reviews[0].clockStrengthGuard.limited,true);
+    else {
+        const snapshot=a.finishedWorkouts[0],row=snapshot.rows[2],before=structuredClone(a);
+        const correction={expectedWorkspaceRevision:a.revision,event:{id:'correct-backoff',workoutId:snapshot.workoutId,
+            type:'correct_finished_actual',expectedRevision:snapshot.revision,at:snapshot.lastEventAt+1000,
+            rowId:row.id,before:structuredClone(row.actual),actual:{...row.actual,reps:4}}};
+        const changed=applyScheduledWorkoutEvent(a,correction);
+        assert.equal(changed.status,'training_ready',JSON.stringify(changed));
+        assert.equal(changed.reason,'HISTORY_ACTUAL_CORRECTED');
+        assert.deepEqual(a,before);
+        assert.deepEqual(changed.workspace.plans,a.plans);
+        const saved=JSON.parse(JSON.stringify(changed.workspace)),fixed=saved.finishedWorkouts[0];
+        assert.deepEqual(restoreWorkout(fixed).state,fixed);
+        assert.deepEqual(fixed.issuance,snapshot.issuance);
+        assert.equal(fixed.rows[2].completedAt,row.completedAt);
+        assert.equal(fixed.rows[2].actual.reps,4);
+        assert.equal(saved.coachingReceipts[0].sets[2].strengthSetKind,'backoff');
+        assert.equal(saved.coachingReceipts[0].sets[2].reps,4);
+        assert.equal(changed.correction.notifyNewPR,false);
+        const held=startScheduledWorkout(saved,{...request,expectedWorkspaceRevision:saved.revision});
+        assert.equal(held.status,'training_ready',JSON.stringify(held));
+        assert.equal(held.reviews[0].reason,'TOP_BACKOFF_INCREMENT_NOT_SUPPORTED');
+        assert.deepEqual(held.workspace.activeWorkout.rows.map(r=>r.target.load),[225,200,200,200]);
+        // A subsequent completed exposure locks the previous strength basis.
+        a=next.workspace;
+        for(const r of a.activeWorkout.rows)apply('complete',{rowId:r.id,actual:{load:r.target.load,reps:r.target.repRange[1],rir:r.target.rir,unit:'lb'}});
+        apply('finish',{},nextDay);
+        const locked=applyScheduledWorkoutEvent(a,{...correction,expectedWorkspaceRevision:a.revision});
+        assert.equal(locked.reason,'HISTORY_STRENGTH_DECISION_REASSESSMENT_REQUIRED');
+    }
 
 });
 

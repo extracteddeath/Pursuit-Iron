@@ -1,4 +1,6 @@
+import {clockInterruptedExposure} from './workout-clock.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {validProgressionContext} from './phase-load-continuity.mjs';
 
 // Actual performance only. Record scope deliberately excludes plan/slot so
 // a program change cannot reset records; equipment, attachment and unit
@@ -6,11 +8,17 @@ import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 const key=v=>typeof v==='string'&&v.length>0;
 const integer=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const scope=r=>JSON.stringify(['exerciseId','gymId','equipmentInstanceId','attachmentId'].map(k=>r.identity[k]).concat(r.unit));
-const slotScope=r=>JSON.stringify([scope(r),r.identity.slotId]);
-const stream=r=>JSON.stringify([slotScope(r),r.progressionContext?.phase,
+const slotScope=r=>JSON.stringify([scope(r),r.dayId??null,r.identity.slotId]);
+// Track slot continuity separately from equipment-scoped record history.
+// Returning to an old machine or movement after an intervening change
+// must not resume its previous plateau window.
+const continuitySlot=r=>JSON.stringify([r.planId??null,r.dayId??null,r.identity.slotId]);
+const MAX_COMPARABLE_GAP_MS=42*86400000;
+const stream=r=>JSON.stringify([r.planId??null,slotScope(r),r.progressionContext?.phase,
     r.progressionContext?.method,r.progressionContext?.reps,r.progressionContext?.rir,
-    r.progressionContext?.straightCurve?.exposure??null]);
-const bad=s=>s.pain||s.interrupted||s.techniqueBreakdown;
+    r.progressionContext?.straightCurve?.exposure??null,r.progressionContext?.repFlex??null,
+    r.plannedWorkingSets,r.observedRest??null,r.observedTechnique??null]);
+const bad=s=>s.pain||s.interrupted||s.techniqueBreakdown||s.recordIneligible===true;
 const cents=n=>Number.isFinite(n)&&n>=0&&n<=100000&&Math.abs(n*100-Math.round(n*100))<1e-6?Math.round(n*100):null;
 const metrics=sets=>{
     const m={heaviestLoad:0,totalLoadVolume:0,highestSetVolume:0,totalReps:0,estimated1RM:0,workingSets:sets.length};
@@ -37,9 +45,9 @@ function valid(r){
         (s.status==='skipped'||s.status==='performed'&&cents(s.load)!==null&&integer(s.reps,1,100)&&
             (s.rir===null||integer(s.rir,0,10))));
 }
-const plateauEligible=r=>r.progressionContext&&['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification'].includes(r.progressionContext.phase)&&
+const plateauEligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification'].includes(r.progressionContext.phase)&&
     !r.progressionContext.straightCurve&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&
-    !r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&
+    !r.clockInterruptedExposure&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&!r.observedTechniqueAdverse&&
     r.sets.every(s=>s.status==='performed'&&!bad(s)&&!s.nonComparable&&s.rir!==null);
 const standard=['heaviestLoad','totalLoadVolume','highestSetVolume','totalReps','estimated1RM','workingSets'];
 function compare(a,b){
@@ -57,6 +65,17 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
     if(!Array.isArray(receipts)||!integer(minimumExposures,3,12)||receipts.some(r=>!valid(r))||
         new Set(receipts.map(r=>r.receiptId)).size!==receipts.length)
         return {status:'performance_unresolved',reason:'INVALID_RECEIPT_HISTORY'};
+    // Separate receipt IDs cannot represent the same completed workout
+    // slot twice. Also require all slots of a workout to share its finish time.
+    const slotIds=new Set(),workoutTimes=new Map();
+    for(const r of receipts){
+        const k=JSON.stringify([r.workoutId,r.identity.slotId]);
+        if(slotIds.has(k))return {status:'performance_unresolved',reason:'DUPLICATE_WORKOUT_SLOT'};
+        slotIds.add(k);
+        if(workoutTimes.has(r.workoutId)&&workoutTimes.get(r.workoutId)!==r.completedAt)
+            return {status:'performance_unresolved',reason:'AMBIGUOUS_WORKOUT_TIME'};
+        workoutTimes.set(r.workoutId,r.completedAt);
+    }
     const ordered=[...receipts].sort((a,b)=>a.completedAt-b.completedAt||a.receiptId.localeCompare(b.receiptId));
     // Multiple slots for the same movement in a workout form one session
     // volume record, rather than two competing records.
@@ -67,22 +86,34 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
         if(g.completedAt!==r.completedAt)return {status:'performance_unresolved',reason:'AMBIGUOUS_WORKOUT_TIME'};
         g.sets.push(...r.sets.filter(s=>s.status==='performed'&&!bad(s)));
         groups.set(id,g);
-        const k=stream(r),slot=slotScope(r),last=lastStreams.get(slot);
+        const k=stream(r),slot=continuitySlot(r),last=lastStreams.get(slot);
         if(last&&last!==k){streams.delete(last);plateaus.delete(last);}
         lastStreams.set(slot,k);
-        const series=streams.get(k)??[];
+        let series=streams.get(k)??[];
+        if(series.length&&r.completedAt-series.at(-1).completedAt>MAX_COMPARABLE_GAP_MS)series=[];
         // An interrupted/noncomparable exposure resets a plateau window.
-        if(!plateauEligible(r)){streams.set(k,[]);plateaus.set(k,{status:'insufficient_comparable_history'});continue;}
+        if(!plateauEligible(r)){streams.set(k,[]);plateaus.set(k,{status:'insufficient_comparable_history',receiptId:r.receiptId});continue;}
         if(series.at(-1)?.completedAt===r.completedAt)return {status:'performance_unresolved',reason:'AMBIGUOUS_EXPOSURE_TIME'};
         series.push(r);streams.set(k,series.slice(-minimumExposures));
         const window=series.slice(-minimumExposures);
-        if(window.length<2){plateaus.set(k,{status:'insufficient_comparable_history'});continue;}
+        if(window.length<2){plateaus.set(k,{status:'insufficient_comparable_history',exposures:window.length,receiptId:r.receiptId});continue;}
         const gains=compare(r,window.at(-2));
         const priorGains=window.slice(1).flatMap((x,i)=>compare(x,window[i]));
         const decline=compare(window.at(-2),r);
         const status=gains.length?'progressing':decline.length?'review_regression':window.length<minimumExposures?'insufficient_comparable_history':
             priorGains.length?'recent_progress':'plateau_candidate';
-        plateaus.set(k,{status,gains,exposures:window.length,receiptId:r.receiptId});
+        // Separate directional evidence from the legacy progress label.
+        // A single worse session or a tradeoff is not repeated regression.
+        const directions=window.slice(1).map((x,i)=>{
+            const up=compare(x,window[i]).length>0,down=compare(window[i],x).length>0;
+            return up&&down?'mixed':up?'improved':down?'declined':'flat';
+        });
+        const trend=directions.at(-1)==='mixed'?'mixed_performance':
+            directions.slice(-2).length===2&&directions.slice(-2).every(x=>x==='declined')?'repeated_regression':
+            directions.at(-1)==='declined'?'single_regression':
+            directions.at(-1)==='improved'?'improvement':status==='plateau_candidate'?'stable_plateau':'flat_latest';
+        plateaus.set(k,{status,gains,declines:decline,exposures:window.length,receiptId:r.receiptId,
+            trend,directions,mayAutoApply:false});
     }
     for(const g of groups.values()){
         if(!g.sets.length)continue;
@@ -99,6 +130,21 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
     return {status:'performance_review',records:Object.fromEntries(records),events,plateaus:Object.fromEntries(plateaus),
         units:{load:'hundredths of receipt unit',loadVolume:'hundredths of receipt unit × reps',estimated1RM:'hundredths of receipt unit'}};
 }
+// Derived only from an independently replayed workout; these fields are
+// comparison metadata, not additions to immutable stored receipt schemas.
+export function performanceComparisonContext(state,receipt){
+    const slot=receipt.identity.slotId;
+    const work=state.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot);
+    const protocol=state.issuance.exercises.find(e=>e.identity.slotId===slot)?.technique?.protocol;
+    const extensions=state.rows.filter(r=>r.kind==='extension'&&r.identity.slotId===slot);
+    const group=state.executionGroups?.find(g=>g.optionIds?.includes(slot));
+    return {clockInterruptedExposure:clockInterruptedExposure(state,slot),observedRest:{working:work.map(r=>[r.issuedTarget.restSeconds,r.target.restSeconds]),
+        group:group?structuredClone(group):null},
+        ...(protocol||extensions.length?{observedTechnique:{protocol:protocol??null,
+            stages:extensions.map(x=>[x.stage,x.status])},observedTechniqueAdverse:extensions.some(x=>
+                x.actual?.pain||x.actual?.interrupted||x.actual?.nonComparable||x.actual?.techniqueBreakdown||
+                x.status==='performed'&&x.actual?.reps<x.issuedTarget.repRange[0])}: {})};
+}
 export function reviewFinishedPerformance(snapshots,options){
     if(!Array.isArray(snapshots))return {status:'performance_unresolved',reason:'INVALID_WORKOUT_HISTORY'};
     const receipts=[],ids=new Set();
@@ -109,7 +155,29 @@ export function reviewFinishedPerformance(snapshots,options){
         ids.add(replay.state.workoutId);
         const r=workoutReceipts(replay.state);
         if(r.status!=='receipts_ready')return {status:'performance_unresolved',reason:'FINISHED_WORKOUT_REQUIRED'};
-        receipts.push(...r.receipts);
+        receipts.push(...r.receipts.map(x=>({...x,...performanceComparisonContext(replay.state,x)})));
     }
     return reviewPerformanceReceipts(receipts,options);
+}
+
+// Notification presentation is separate from historical metric records.
+// Several independently earned metrics in one movement/workout become
+// one stable notification; incomplete older scope coverage is explicitly
+// withheld rather than claiming an unverified all-time personal record.
+export function reviewPRNotifications({events,workoutId,unmatchedReceipts=[]}={}){
+    if(!Array.isArray(events)||!key(workoutId)||!Array.isArray(unmatchedReceipts))
+        return {status:'pr_notifications_unresolved',reason:'INVALID_PR_NOTIFICATION_INPUT'};
+    const unknown=unmatchedReceipts.some(r=>!['lb','kg'].includes(r?.unit)||
+        !['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(r.identity?.[k])));
+    const incomplete=new Set(unknown?[]:unmatchedReceipts.map(scope));
+    const groups=new Map(),withheld=[];
+    for(const e of events.filter(e=>e.workoutId===workoutId)){
+        if(unknown||incomplete.has(e.scope)){withheld.push(e.id);continue;}
+        const id=JSON.stringify([e.scope,workoutId]);
+        const g=groups.get(id)??{id,scope:e.scope,workoutId,completedAt:e.completedAt,metrics:[]};
+        g.metrics.push({eventId:e.id,metric:e.metric,value:e.value,previous:e.previous});
+        groups.set(id,g);
+    }
+    return {status:'pr_notifications_ready',notifications:[...groups.values()],
+        withheldEventIds:withheld,coverage:unknown?'unknown_legacy_scope':incomplete.size?'partial_scope_coverage':'available_replay_history'};
 }

@@ -1,5 +1,7 @@
+import {openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching} from './coach-assessment.mjs';
+import {validReviewedRest} from './prescription-policy.mjs';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const refuse=(reason,detail=null)=>({status:'phase_selection_unresolved',reason,detail});
@@ -55,7 +57,7 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 // the next eligible phase at a real completed boundary, never merely by date.
 // Initial rotation is explicit and bounded; event-specific taper selection
 // and individualized phase durations are later policies.
-export function selectCoachPhase({plan,receipts,asOf}={}){
+export function selectCoachPhase({plan,receipts,asOf,finishedWorkouts}={}){
     if(plan?.continuous?.permissions?.phase!==true)return refuse('COACH_PHASE_PERMISSION_REQUIRED');
     const strategy=plan.preferences?.phaseStrategy,sequence=cycles[plan.preferences?.goal];
     if(!sequence||strategy?.schemaVersion!==1||!strategy.weeksByPhase||
@@ -73,7 +75,7 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
     }
     if(productiveWeeks<strategy.weeksByPhase[exit.phase])
         return refuse('MINIMUM_PHASE_DURATION_NOT_MET');
-    const assessment=assessContinuousCoaching({plan,receipts,asOf});
+    const assessment=assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts});
     // Chronology belongs to the shared assessment. Retain the public
     // phase-specific refusal code while exposing the common evidence cause.
     if(assessment.reason==='PRODUCTIVE_RECEIPT_CHRONOLOGY_CONFLICT')
@@ -117,8 +119,8 @@ export function selectCoachPhase({plan,receipts,asOf}={}){
         fromPhase:exit.phase,nextPhase,weeks:strategy.weeksByPhase[nextPhase],
         sourceWeekId:exit.id,productiveWeeks,requiredAnchors,productiveAnchorWeekId,rosterEvidence,assessment,mayAutoApply:false};
 }
-export function compileCoachPhase({plan,receipts,asOf,template}={}){
-    const selection=selectCoachPhase({plan,receipts,asOf});
+export function compileCoachPhase({plan,receipts,asOf,template,finishedWorkouts}={}){
+    const selection=selectCoachPhase({plan,receipts,asOf,finishedWorkouts});
     if(selection.status!=='phase_selection_ready')return selection;
     if(!template||!Array.isArray(template.phases)||template.phases.length!==1||
         !Array.isArray(template.days))return refuse('ONE_PHASE_TEMPLATE_REQUIRED');
@@ -131,11 +133,29 @@ export function compileCoachPhase({plan,receipts,asOf,template}={}){
     // by the common phase/athlete policy.
     const nextAnchors=selection.requiredAnchors.map(({dayId,exerciseId,role,sets})=>({
         dayId,exerciseId,role,sets:selection.nextPhase==='peak'?Math.max(1,Math.ceil(sets*.67)):sets}));
-    const next={...structuredClone(phase),phase:selection.nextPhase,weeks:selection.weeks,
+    // The productive baseline owns reviewed rest. A temporary peak
+    // omission must not erase it when the movement returns next cycle.
+    const history=planWeekHistory(plan),baseline=history.find(w=>w.id===selection.productiveAnchorWeekId);
+    const restChoices=new Map();
+    for(const week of new Set([baseline,exit]))for(const day of week.sessions)for(const e of day.exercises){
+        const p=e.prescription;
+        if(!p.restAdjustment)continue;
+        if(!validReviewedRest(p)||!int(e.activeSeconds,1,600)||!int(e.setupSeconds,0,7200))
+            return refuse('PHASE_REVIEWED_REST_PROVENANCE_REQUIRED',e.slotId);
+        restChoices.set(JSON.stringify([day.dayId,e.exerciseId]),{dayId:day.dayId,exerciseId:e.exerciseId,
+            role:p.role,restSeconds:p.restSeconds,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
+            repUpper:p.reps[1],sourceWeekId:week.id});
+    }
+    const reviewedRestChoices=[...restChoices.values()];
+    // Carry a pending suspension into the next phase's optional
+    // amplifier selection. Do not exclude the movement itself.
+    const suspendedAmplifiers=openAmplifierSuspensions(plan).map(a=>({dayId:a.dayId,exerciseId:a.exerciseId}));
+
+    const next={...structuredClone(phase),phase:selection.nextPhase,weeks:selection.weeks,reviewedRestChoices,suspendedAmplifiers,
         anchors:nextAnchors,allowSplitChangeFromPrevious:false};
     delete next.progressionContexts; // future phase does not own verified load/effort evidence
     return {status:'phase_compiled',input:{...structuredClone(template),phases:[next]},
-        evidence:{...selection,action:'review_next_phase'}};
+        evidence:{...selection,reviewedRestChoices,suspendedAmplifiers,action:'review_next_phase'}};
 }
 export function auditCoachPhase(weeks,selection,previous){
     if(!Array.isArray(weeks)||weeks.length!==selection.weeks||
@@ -144,6 +164,19 @@ export function auditCoachPhase(weeks,selection,previous){
     const peak=selection.nextPhase==='peak';
     let last=null;
     for(const w of weeks){
+        for(const suspended of selection.suspendedAmplifiers??[]){
+            if(w.sessions.some(d=>d.dayId===suspended.dayId&&d.exercises.some(e=>
+                e.exerciseId===suspended.exerciseId&&e.prescription.advancedTechnique)))
+                return refuse('PHASE_SUSPENDED_AMPLIFIER_REINTRODUCED',{week:w.absoluteWeek,exerciseId:suspended.exerciseId});
+        }
+        for(const choice of selection.reviewedRestChoices??[]){
+            const matching=w.sessions.find(s=>s.dayId===choice.dayId)?.exercises.filter(e=>e.exerciseId===choice.exerciseId)??[];
+            if(matching.some(e=>e.prescription.role!==choice.role||!validReviewedRest(e.prescription)||
+                e.prescription.restSeconds!==choice.restSeconds||
+                e.activeSeconds<Math.ceil(choice.activeSeconds*Math.max(1,e.prescription.reps[1]/choice.repUpper))||
+                e.setupSeconds<choice.setupSeconds))
+                return refuse('PHASE_REVIEWED_REST_CHANGED',{week:w.absoluteWeek,exerciseId:choice.exerciseId});
+        }
         const rows=anchors(w),sets=w.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0);
         if(rows.length!==selection.requiredAnchors.length||selection.requiredAnchors.some(a=>
             !rows.some(r=>r.dayId===a.dayId&&r.exerciseId===a.exerciseId&&r.role===a.role&&

@@ -82,3 +82,44 @@ test('issuance rejects inconsistent schedule, unauthorized supersets, and altere
     assert.equal(reduceWorkout(s,event(s,'edit_pending',{rowId:s.rows[0].id,target:{...actual,restSeconds:10}})).reason,
         'SUPERSET_REST_CHANGE_REQUIRES_REVIEW');
 });
+
+import {captureWorkoutClock,reviewWorkoutClockRecovery,projectWorkoutClock} from './workout-clock.mjs';
+
+for(const kind of ['superset','ordered_sequence'])test('clock recovery preserves pending '+kind+' timer and execution order',()=>{
+    let s=complete(start(kind),0,10000);
+    const anchor=captureWorkoutClock(s,{wallMs:10000,elapsedMs:10000,timebaseId:'boot-a'}).anchor;
+    const sample={wallMs:50000,elapsedMs:1000,timebaseId:'boot-b'};
+    const seconds=restRemainingSeconds(s,10000);
+    assert.equal(reviewWorkoutClockRecovery(s,anchor,sample,'dismiss_countdown').reason,'PENDING_GROUP_REST_REQUIRES_RESTART');
+    const q=reviewWorkoutClockRecovery(s,anchor,sample,'restart_remaining');
+    assert.equal(q.status,'workout_clock_recovery_review');
+    const before=structuredClone(s);
+    assert.equal(reduceWorkout(s,event(s,'recover_clock',{at:q.at,approved:true,recovery:{...q,choice:'dismiss_countdown'}})).reason,
+        'PENDING_GROUP_REST_REQUIRES_RESTART');
+    s=apply(s,'recover_clock',{at:q.at,approved:true,recovery:q});
+    assert.deepEqual(s.rows,before.rows);
+    assert.deepEqual(s.executionGroups,before.executionGroups);
+    assert.equal(s.timer.nextRowId,before.timer.nextRowId);
+    assert.equal(s.timer.executionGroupId,before.timer.executionGroupId);
+    assert.equal(restRemainingSeconds(s,q.at),seconds);
+    const nextAnchor=captureWorkoutClock(s,sample).anchor;
+    assert.equal(projectWorkoutClock(s,nextAnchor,{...sample,elapsedMs:sample.elapsedMs+seconds*1000}).remainingSeconds,0);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+    const index=kind==='superset'?3:1;
+    s=complete(s,index,q.at+seconds*1000+35000);
+    assert.equal(s.rows[index].status,'performed');
+});
+
+test('skip after clock recovery does not count unknown time toward a different superset member',()=>{
+    let s=complete(start(),0,10000);
+    const before=structuredClone(s.rows[0]);
+    const sample={wallMs:600000,elapsedMs:1000,timebaseId:'boot-b'};
+    const anchor=captureWorkoutClock(s,{wallMs:10000,elapsedMs:10000,timebaseId:'boot-a'}).anchor;
+    const q=reviewWorkoutClockRecovery(s,anchor,sample,'restart_remaining');
+    s=apply(s,'recover_clock',{at:q.at,approved:true,recovery:q});
+    s=apply(s,'skip',{rowId:s.rows[3].id,at:q.at+1000});
+    assert.deepEqual(s.rows[0],before);
+    assert.equal(s.timer.nextRowId,s.rows[1].id);
+    assert.equal(restRemainingSeconds(s,q.at+1000),89);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+});

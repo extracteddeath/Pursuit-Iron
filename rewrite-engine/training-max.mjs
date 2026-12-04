@@ -1,3 +1,4 @@
+import {clockInterruptedExposure} from './workout-clock.mjs';
 import {reviewRecoveredBlock,validPercentageRecalibrations} from './percentage-recalibration.mjs';
 import {reviewSupplementalGroup,validSupplementalGroups,requiresSupplementalBasis} from './supplemental-basis.mjs';
 import {reviewWaveRenewal} from './wave-renewal.mjs';
@@ -103,6 +104,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
             replay.state.issuance.planId!==plan.id||replay.state.issuance.weekId!==x.week.id||
             replay.state.issuance.dayId!==x.session.dayId||replay.state.issuance.shortSession||replay.state.issuance.temporarySession)
             return fail('EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED',x.week.id);
+        if(clockInterruptedExposure(replay.state,request.identity.slotId))return fail('CLOCK_INTERRUPTED_PROTOCOL_REASSESSMENT_REQUIRED',x.week.id);
         const issued=replay.state.issuance.exercises.find(e=>same(e.identity,request.identity));
         const basis=issued?.percentageBasis,registered=findTrainingMaxBasis(plan,predecessor,request.identity);
         if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
@@ -131,7 +133,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         const snapshots=new Map(finished.map(w=>[w.workoutId,w]));
         if(wave&&(prior.at(-1)?.blockId!==predecessor||request.resetLoad!==undefined||old.length!==target.length||
             ![3,4].includes(old.length)||(target[0].protocol.scheme==='rippler'&&old.length!==3)))return fail('COMPLETE_IMMEDIATE_WAVE_REQUIRED');
-        const samples=[],exposures=[];let basis=null,previousTime=0;
+        const samples=[],exposures=[],clockInterruptedWorkoutIds=[];let basis=null,previousTime=0;
         for(const x of old){
             const entry=plan.calendar?.entries.find(e=>e.weekId===x.week.id&&e.dayId===x.session.dayId);
             const snap=snapshots.get(entry?.workoutId),replay=restoreWorkout(snap);
@@ -141,6 +143,11 @@ export function reviewTrainingMax({workspace,plan,request}={}){
                 replay.state.issuance.dayId!==x.session.dayId||replay.state.issuance.shortSession||replay.state.issuance.temporarySession)
                 return fail('EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED',x.week.id);
             previousTime=snap.finishedAt;
+            const clockInterrupted=clockInterruptedExposure(replay.state,request.identity.slotId);
+            if(clockInterrupted){
+                if(wave)return fail('CLOCK_INTERRUPTED_PROTOCOL_REASSESSMENT_REQUIRED',x.week.id);
+                clockInterruptedWorkoutIds.push(snap.workoutId);
+            }
             const issued=replay.state.issuance.exercises.find(e=>same(e.identity,request.identity));
             if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
                 (basis&&!eq(basis,issued.percentageBasis)))return fail('TRAINING_MAX_BASIS_CHANGED');
@@ -153,8 +160,8 @@ export function reviewTrainingMax({workspace,plan,request}={}){
                 !int(r.actual.rir,r.issuedTarget.rir,10)||r.actual.pain||r.actual.interrupted||
                 r.actual.nonComparable||r.actual.techniqueBreakdown))
                 return fail('SUCCESSFUL_PROTOCOL_EFFORT_REQUIRED',x.week.id);
-            const top=work.at(-1).actual,n=x.protocol.deload?null:estimateStrengthNumerator(top);
-            if(!x.protocol.deload&&n===null)return fail('RELIABLE_PRODUCTIVE_PROTOCOL_EFFORT_REQUIRED');
+            const top=work.at(-1).actual,n=x.protocol.deload||clockInterrupted?null:estimateStrengthNumerator(top);
+            if(!x.protocol.deload&&!clockInterrupted&&n===null)return fail('RELIABLE_PRODUCTIVE_PROTOCOL_EFFORT_REQUIRED');
             samples.push({workoutId:snap.workoutId,week:x.protocol.week,load:top.load,reps:top.reps,rir:top.rir,
                 estimated1RM:n===null?null:n/3000,numerator:n});
         }
@@ -176,12 +183,14 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         // must support 90% of capacity, and latest productive work too.
         if(!step||step>(request.unit==='lb'?1000:500)||step*100>previous*5)
             return fail('BOUNDED_TRAINING_MAX_INCREMENT_REQUIRED');
+        const productiveInterrupted=samples.slice(0,3).some(s=>s.numerator===null);
         const estimates=samples.slice(0,3).map(s=>s.numerator).sort((a,b)=>a-b);
-        const cap=Math.floor(Math.min(estimates[1],samples[2].numerator)*90/3000);
-        load=previous+step<=cap?previous+step:previous;
-        evidence={reason:load>previous?'TRAINING_MAX_EARNED_INCREMENT':'TRAINING_MAX_HOLD_CAPACITY',
+        const cap=productiveInterrupted?null:Math.floor(Math.min(estimates[1],samples[2].numerator)*90/3000);
+        load=cap!==null&&previous+step<=cap?previous+step:previous;
+        evidence={reason:productiveInterrupted?'TRAINING_MAX_HOLD_CLOCK_INTERRUPTION':load>previous?'TRAINING_MAX_EARNED_INCREMENT':'TRAINING_MAX_HOLD_CAPACITY',
             predecessorBlockId:predecessor,previousBasis:structuredClone(basis),samples,
-            supportedTrainingMax:cap/100,requestedIncrement:step/100};
+            supportedTrainingMax:cap===null?null:cap/100,requestedIncrement:step/100,
+            ...(clockInterruptedWorkoutIds.length?{clockInterruptedWorkoutIds}: {})};
         }
     }
     const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:target[0].protocol.basisKind,

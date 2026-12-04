@@ -2,6 +2,7 @@ import {planWeekHistory} from './continuous-history.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
+import {reviewRecoveryAmplifierSuspensions} from './exercise-effectiveness.mjs';
 const fail=(reason,detail=null)=>({status:'recovery_construction_unresolved',reason,detail});
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -19,7 +20,7 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
         !Array.isArray(constraints.excludedExerciseIds)||!Array.isArray(constraints.days)||
         !Array.isArray(constraints.athleteDoseBounds)||!plan.weeks?.length||
         plan.weeks.some(w=>w.status!=='completed'))return fail('COMPLETED_RECOVERY_BOUNDARY_REQUIRED');
-    const assessment=(restoring?reviewRecoveryExit:assessContinuousCoaching)({plan,receipts:workspace.coachingReceipts,asOf});
+    const assessment=(restoring?reviewRecoveryExit:assessContinuousCoaching)({plan,receipts:workspace.coachingReceipts,asOf,finishedWorkouts:workspace.finishedWorkouts});
     if(assessment.status!=='coach_assessment_ready'||!assessment.recommendations.some(r=>
         r.kind===action&&r.authority==='coach'))return fail('RECOVERY_EVIDENCE_OR_PERMISSION_REQUIRED',assessment);
     const history=planWeekHistory(plan),exit=restoring?history.at(-2):history.at(-1),weeks=history.slice(-2);
@@ -57,7 +58,7 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
         requiredSets:e.sets,minimumVisitSets:Math.min(2,e.sets),maximumSets:e.sets
     })));
     if(exit.sessions.some(s=>s.executionGroups?.length||s.exercises.some(e=>e.prescription.percentageProtocol||
-        e.prescription.strengthScheme||e.prescription.straightCurve||e.prescription.advancedTechnique||
+        e.prescription.strengthScheme||e.prescription.straightCurve||
         e.prescription.loadingMode==='bodyweight'||e.prescription.progressionSelection?.source==='manual')))
         return fail('RECOVERY_ADVANCED_ROSTER_REVIEW_REQUIRED');
     const template={policyVersion:'explicit-phase-curves-v1',catalog:structuredClone(constraints.catalog),
@@ -69,9 +70,12 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
             recoveryBudgets:structuredClone(constraints.recoveryBudgets),
             minimumWorkingSets:0,maximumWorkingSets:3600,minimumPreviousSetRatioPermille:restoring?1000:500,
             maximumPreviousSetRatioPermille:restoring?1000:750}]};
-    const compiled=compileCoachAdaptation({plan,receipts,asOf,action,template});
+    const amplifierReview=restoring?reviewRecoveryAmplifierSuspensions({workspace,plan,asOf}):{status:'recovery_amplifier_review',suspensions:[]};
+    if(amplifierReview.status!=='recovery_amplifier_review')return fail('RECOVERY_AMPLIFIER_REVIEW_REQUIRED',amplifierReview);
+    const compiled=compileCoachAdaptation({plan,receipts,asOf,action,template,recoveryAmplifierSuspensions:amplifierReview.suspensions});
     if(compiled.status!=='adaptation_compiled')return fail('RECOVERY_CONSTRUCTION_REFUSED',compiled);
     return {status:'recovery_construction_ready',construction:{kind:'explicit',preferences:structuredClone(plan.preferences),input:template},
         evidence:{policyVersion:restoring?'restoration-construction-v1':'recovery-construction-v1',priorWeekIds:weeks.map(w=>w.id),
-            originalSets:compiled.evidence.originalSets,proposedSets:compiled.evidence.proposedSets,...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:history.at(-1).id}: {})},mayAutoApply:false};
+            originalSets:compiled.evidence.originalSets,proposedSets:compiled.evidence.proposedSets,
+            techniqueChanges:structuredClone(compiled.evidence.techniqueChanges),...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:history.at(-1).id}: {})},mayAutoApply:false};
 }

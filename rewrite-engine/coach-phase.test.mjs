@@ -491,6 +491,8 @@ test('reviewed high-volume direct chest bounds and exact muscle priorities survi
         assert.equal((await reviewPlanOperation(w,missing)).reason,'REVIEWED_DOSE_PREFERENCE_MISMATCH',operation);
         const altered=structuredClone(q);altered.construction.input.athlete.musclePriorities.chest='maintenance';
         assert.equal((await reviewPlanOperation(w,altered)).reason,'AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH',operation);
+        const omitted=structuredClone(q);delete omitted.construction.input.athlete.musclePriorities;
+        assert.equal((await reviewPlanOperation(w,omitted)).reason,'AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH',operation);
     }
     const bad=structuredClone(request);bad.construction.input.athlete.musclePriorities.chest='maintenance';
     assert.equal((await reviewPlanOperation(initial,bad)).reason,'AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH');

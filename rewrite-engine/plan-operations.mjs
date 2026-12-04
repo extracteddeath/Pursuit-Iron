@@ -378,7 +378,7 @@ async function reviewPlanOperationOnce(workspace,request){
             // may retain only a focus list; do not invent a mapping for
             // those legacy preferences here.
             if(preferences.musclePriorities!==undefined&&
-                !same(preferences.musclePriorities,constructionInput.athlete?.musclePriorities))
+                !same(preferences.musclePriorities,constructionInput.athlete?.musclePriorities??null))
                 return fail('AUTOMATIC_MUSCLE_PRIORITY_PREFERENCE_MISMATCH');
             if(!same(reviewed,constructionInput.athlete?.reviewedDoseBounds??[]))
                 return fail('REVIEWED_DOSE_PREFERENCE_MISMATCH');

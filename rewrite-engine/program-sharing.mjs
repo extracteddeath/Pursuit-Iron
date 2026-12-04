@@ -2,6 +2,7 @@ import {convertLegacySharedWeek} from './legacy-program-share.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {validStrengthCurve} from './strength-intensity-curve.mjs';
+import {compileTechnique} from './technique-policy.mjs';
 import {validStrengthScheme} from './strength-scheme.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compilePairSchedule,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
@@ -32,7 +33,7 @@ const fromBase64=s=>{
 };
 const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
 const allowedPrescription=(p,special=false)=>p&&roles.includes(p.role)&&methods.includes(p.progressionMethod)&&
-    !p.advancedTechnique&&!p.percentageProtocol&&!p.legacyPercentageReference&&(special||!p.strengthScheme&&!p.straightCurve)&&
+    (special||!p.advancedTechnique&&!p.techniqueContext)&&!p.percentageProtocol&&!p.legacyPercentageReference&&(special||!p.strengthScheme&&!p.straightCurve)&&
     !p.manualEffort&&!p.manualRirRange&&!p.legacyEffortProfile&&p.progressionSelection?.source!=='manual'&&!p.temporaryLoad&&!p.interruptionReturn&&p.owner!=='manual'&&
     !Object.values(p.ownership??{}).includes('user')&&
     !p.authoredTargets&&!p.amrap&&!p.failure;
@@ -53,6 +54,18 @@ function portableStrength(e,phase,context){
     }else if(e.role!=='primary_strength'&&(e.role!=='secondary_strength'||!c.exposure||c.exposure==='heavy'))return false;
     return true;
 }
+const techniqueSources=['automatic','manual','authored'];
+const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?
+    Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+function portableTechnique(e,phase,ex){
+    const t=e.technique;
+    if(!fields(t,['type','source'])||!techniqueSources.includes(t.source)||e.sets<2||e.rir>2||
+        e.loadingMode!=='external_load'||!['double','dynamic','linear'].includes(e.method)||
+        e.repFlex||e.strengthScheme||e.straightCurve)return null;
+    const compiled=compileTechnique(ex,e.role,phase,'intermediate',t.type);
+    return compiled.status==='technique_compiled'?compiled.proposal:null;
+}
 function validatePayload(payload,catalog,context=null){
     if(!fields(payload,['format','title','phase','sessions'])||payload.format!==policy||
         typeof payload.title!=='string'||!payload.title.trim()||payload.title.length>120||
@@ -62,7 +75,7 @@ function validatePayload(payload,catalog,context=null){
         if(!fields(day,['exercises','groups'],['label'])||day.label!==undefined&&(typeof day.label!=='string'||day.label.length>40)||!Array.isArray(day.exercises)||!int(day.exercises.length,1,30)||
             !Array.isArray(day.groups)||day.groups.length>15)return fail('INVALID_SHARED_DAY',di+1);
         for(const [i,e] of day.exercises.entries()){
-            if(!fields(e,['exerciseId','sets','role','reps','rir','restSeconds','activeSeconds','setupSeconds','method','loadingMode'],(context?['repFlex','strengthScheme','straightCurve']:['repFlex']))||
+            if(!fields(e,['exerciseId','sets','role','reps','rir','restSeconds','activeSeconds','setupSeconds','method','loadingMode'],(context?['repFlex','strengthScheme','straightCurve','technique']:['repFlex']))||
                 !key(e.exerciseId)||!roles.includes(e.role)||!methods.includes(e.method)||
                 !['external_load','bodyweight'].includes(e.loadingMode)||e.loadingMode==='bodyweight'&&e.method!=='ladder'||
                 !int(e.activeSeconds,1,600)||!int(e.setupSeconds,0,3600)||!int(e.restSeconds,0,900)||
@@ -70,6 +83,7 @@ function validatePayload(payload,catalog,context=null){
                 return fail('INVALID_SHARED_PRESCRIPTION',{day:di+1,exercise:i+1});
             const ex=map.get(e.exerciseId);
             if(!ex)return fail('SHARED_EXERCISE_MAPPING_REQUIRED',e.exerciseId);
+            if(Object.hasOwn(e,'technique')&&!portableTechnique(e,payload.phase,ex))return fail('SHARED_TECHNIQUE_REVIEW_REQUIRED',e.exerciseId);
             if(!Array.isArray(ex.practicalReps)||e.reps[0]<ex.practicalReps[0]||e.reps[1]>ex.practicalReps[1]||
                 e.repFlex&&(e.repFlex.min<ex.practicalReps[0]||e.repFlex.max>ex.practicalReps[1]||
                     !fields(e.repFlex,['policyVersion','min','max']))||
@@ -86,7 +100,7 @@ function validatePayload(payload,catalog,context=null){
             if(!fields(g,['kind','indices'],['transitionSeconds'])||!['ordered_sequence','superset'].includes(g.kind)||
                 !Array.isArray(g.indices)||g.indices.length!==2||!int(g.indices[0],0,day.exercises.length-2)||
                 g.indices[1]!==g.indices[0]+1||g.indices.some(i=>used.has(i))||
-                g.indices.some(i=>day.exercises[i].sets<2||day.exercises[i].role.endsWith('_strength'))||
+                g.indices.some(i=>day.exercises[i].sets<2||day.exercises[i].role.endsWith('_strength')||day.exercises[i].technique)||
                 (g.kind==='superset'?!int(g.transitionSeconds,5,120):g.transitionSeconds!==undefined))
                 return fail('SHARED_GROUP_REVIEW_REQUIRED',di+1);
             g.indices.forEach(i=>used.add(i));
@@ -114,6 +128,17 @@ async function projectSharedWeek(plan,weekId,title,context){
                 exercises.push({exerciseId:e.exerciseId,sets:e.sets,role:p.role,reps:[...p.reps],rir:p.rir,
                     restSeconds:p.restSeconds,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
                     method:p.progressionMethod,loadingMode:p.loadingMode??'external_load',...(p.repFlex?{repFlex:structuredClone(p.repFlex)}:{})});
+                if(context&&(p.advancedTechnique||p.techniqueContext)){
+                    const tc=p.techniqueContext,ex=EXERCISES.find(x=>x.id===e.exerciseId);
+                    if(!tc||!p.advancedTechnique||!techniqueSources.includes(tc.source)||tc.phase!==week.phase||
+                        !['intermediate','advanced'].includes(tc.experience))
+                        return fail('SPECIALIZED_SHARED_TECHNIQUE_REVIEW_REQUIRED',e.exerciseId);
+                    const descriptor={type:p.advancedTechnique.type,source:tc.source};
+                    const expected=portableTechnique({...exercises.at(-1),technique:descriptor},week.phase,ex);
+                    if(!expected||!equal(expected,p.advancedTechnique))
+                        return fail('SPECIALIZED_SHARED_TECHNIQUE_REVIEW_REQUIRED',e.exerciseId);
+                    exercises.at(-1).technique=descriptor;
+                }
                 if(context&&(p.strengthScheme||p.straightCurve)){
                     const original={...context,blockId:week.blockId};
                     const candidate={...exercises.at(-1),...(p.strengthScheme?{strengthScheme:p.strengthScheme}:{}),
@@ -193,16 +218,27 @@ async function compileSharedWeekPayload(request,internal){
                 const def=catalog.get(e.exerciseId);
                 if(!catalogExerciseEligible(def,equipment,request.allowBodyweight,new Set()))
                     return fail('SHARED_EXERCISE_UNAVAILABLE',e.exerciseId);
+                let technique=null;
+                if(e.technique){
+                    if(request.allowAdvancedTechniques!==true||!['intermediate','advanced'].includes(request.techniqueExperience))
+                        return fail('EXPLICIT_RECIPIENT_TECHNIQUE_CONSENT_REQUIRED',e.exerciseId);
+                    const reviewed=compileTechnique(def,e.role,payload.phase,request.techniqueExperience,e.technique.type);
+                    if(reviewed.status!=='technique_compiled')return fail(reviewed.reason,e.exerciseId);
+                    technique=reviewed.proposal;
+                }
                 const slotId=request.newPlanId+':'+dayId+':slot-'+(j+1),prescription={role:e.role,reps:[...e.reps],rir:e.rir,
                     restSeconds:e.restSeconds,progressionMethod:e.method,loadingMode:e.loadingMode,
                     ...(e.repFlex?{repFlex:structuredClone(e.repFlex)}:{}),
                     ...(e.strengthScheme?{strengthScheme:structuredClone(e.strengthScheme)}:{}),
                     ...(e.straightCurve?{straightCurve:structuredClone(e.straightCurve)}:{}),
+                    ...(technique?{advancedTechnique:technique,techniqueContext:{source:e.technique.source,
+                        phase:payload.phase,experience:request.techniqueExperience}}:{}),
                     loadStatus:'calibration_or_verified_history_required',policyVersion:'shared-prescription-v1'};
                 exercises.push({slotId,exerciseId:e.exerciseId,sets:e.sets,activeSeconds:e.activeSeconds,
                     setupSeconds:e.setupSeconds,protected:true,prescription});
                 visits.push({id:slotId,dayId,exerciseId:e.exerciseId,requiredSets:e.sets,maximumSets:e.sets,
-                    activeSeconds:e.activeSeconds,restSeconds:e.restSeconds,barbell:def.flags.barbell,role:e.role});
+                    activeSeconds:e.activeSeconds,restSeconds:e.restSeconds,barbell:def.flags.barbell,role:e.role,
+                    ...(technique?{techniqueType:technique.type,extensionSeconds:technique.extraSeconds}:{})});
             }
             for(const [j,g] of d.groups.entries())pairs.push({id:request.newPlanId+':'+dayId+':group-'+(j+1),kind:g.kind,
                 optionIds:g.indices.map(k=>exercises[k].slotId),...(g.kind==='superset'?{transitionSeconds:g.transitionSeconds}:{})});
@@ -214,11 +250,12 @@ async function compileSharedWeekPayload(request,internal){
                 Math.max(e.setupSeconds,45+3*e.activeSeconds+270):request.includeWarmups&&e.prescription.role==='secondary_strength'?
                 Math.max(e.setupSeconds,45+2*e.activeSeconds+150):e.setupSeconds;
             const estimatedSeconds=exercises.reduce((n,e)=>n+setup(e)+e.sets*e.activeSeconds+
-                Math.max(0,e.sets-1)*e.prescription.restSeconds,420)-groups.reduce((n,g)=>n+(g.schedule?.savedSeconds??0),0);
+                Math.max(0,e.sets-1)*e.prescription.restSeconds+(e.prescription.advancedTechnique?.extraSeconds??0),420)-groups.reduce((n,g)=>n+(g.schedule?.savedSeconds??0),0);
             if(estimatedSeconds>request.maximumSessionSeconds)return fail('SHARED_SESSION_EXCEEDS_REVIEWED_TIME',dayId);
             sessions.push({dayId,...(d.label!==undefined?{label:d.label}:{}),exercises,...(groups.length?{executionGroups:groups}:{})});
             summary.push({dayId,workingSets:exercises.reduce((n,e)=>n+e.sets,0),estimatedSeconds,
-                conservativeWarmupReserve:true,overheadSeconds:420,actualDurationMayVary:true});
+                conservativeWarmupReserve:true,overheadSeconds:420,actualDurationMayVary:true,
+                extensionSeconds:exercises.reduce((n,e)=>n+(e.prescription.advancedTechnique?.extraSeconds??0),0)});
         }
         const plan={id:request.newPlanId,revision:1,policyVersion:request.targetPolicyVersion,kind:'program',name:payload.title,
             preferences:{equipment:[...request.equipment],allowBodyweight:request.allowBodyweight,allowSupersets:request.allowSupersets,

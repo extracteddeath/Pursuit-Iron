@@ -147,7 +147,11 @@ test('automatic phase rotation restores pre-peak anchor sets and cannot ratchet 
 test('actual Auto Coach construction restores productive muscle continuity after peak',async()=>{
     let w=await start();
     const traces=[];
-    for(const [blockId,phase] of [['s1','strength_accumulation'],['p1','peak'],['h2','hypertrophy_accumulation']]){
+    const initialAnchors=w.plans[0].weeks.at(-1).sessions.flatMap(s=>s.exercises
+        .filter(e=>e.prescription.role.endsWith('_strength')).map(e=>[s.dayId,e.slotId,e.exerciseId,e.sets]));
+    for(const [blockId,phase] of [['s1','strength_accumulation'],['p1','peak'],['h2','hypertrophy_accumulation'],
+        ['s2','strength_accumulation'],['p2','peak'],['h3','hypertrophy_accumulation']]){
+
         const previous=w.plans[0].weeks.at(-1);
         const request=nextRequest(w);
         request.construction.input.phases[0].id=blockId;
@@ -172,13 +176,26 @@ test('actual Auto Coach construction restores productive muscle continuity after
         }else assert.equal(baseline.id,previous.id);
         assert.ok(appended.every(x=>x.audit.status==='pass'&&
             x.sessions.every(s=>s.exercises.every(e=>e.sets>=2))));
+        for(const week of appended){
+            const anchors=week.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.role.endsWith('_strength'))
+                .map(e=>[s.dayId,e.slotId,e.exerciseId,e.sets]));
+            assert.deepEqual(anchors,initialAnchors.map(([day,slot,exercise,sets])=>
+                [day,slot,exercise,phase==='peak'?Math.max(1,Math.ceil(sets*.67)):sets]));
+        }
+        const ids=x=>new Set(x.sessions.flatMap(s=>s.exercises.map(e=>JSON.stringify([s.dayId,e.slotId,e.exerciseId]))));
+        const oldIds=ids(baseline),newIds=ids(appended[0]);
+        const retained=[...oldIds].filter(x=>newIds.has(x)).length;
+        assert.ok(retained>=4,'all required anchor identities must survive');
+
         const before=structuredClone(w),applied=await accept(w,r);
         assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
         assert.deepEqual(w,before);
         assert.deepEqual(applied.workspace.plans[0].weeks.slice(0,w.plans[0].weeks.length),w.plans[0].weeks);
         assert.deepEqual(applied.workspace.coachingReceipts,w.coachingReceipts);
         traces.push({phase,exitSets:previous.audit.workingSets,baselineSets:baseline.audit.workingSets,
-            newSets:appended.map(x=>x.audit.workingSets),entryContinuity:appended[0].doseContinuity});
+            newSets:appended.map(x=>x.audit.workingSets),roster:{source:oldIds.size,entry:newIds.size,retained},
+            entryContinuity:appended[0].doseContinuity,entryDose:appended[0].audit.ledgers
+                .filter(x=>x.id.startsWith('direct.')).map(x=>({id:x.id,actual:x.actual}))});
         w=applied.workspace;
         // Simulated completion drives the real review/apply/constructor;
         // this fixture is not an actual-user performance or runtime test.

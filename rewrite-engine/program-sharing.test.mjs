@@ -236,3 +236,23 @@ test('PI5 preserves canonical specialized strength and taper curves without sour
     assert.deepEqual(rows.map(r=>r.issuedTarget.load),[100,90,90]);
     assert.deepEqual(rows.map(r=>r.issuedTarget.reps),[5,6,6]);
 });
+
+
+test('PI5 recovery weeks preserve explicit reduced effort and require an adjacent retained predecessor',async()=>{
+    const p=cycleSource(),recovery=structuredClone(p.weeks.at(-1));
+    Object.assign(recovery,{id:'private-recovery-week',absoluteWeek:4,weekInBlock:1,blockId:'private-recovery',phase:'recovery'});
+    recovery.sessions[0].exercises.forEach(e=>{e.sets=2;e.prescription.rir=4;});
+    p.weeks.push(recovery);
+    const share=await exportSharedCycle(p,'With deload',{includeSpecialized:true});
+    assert.equal(share.status,'program_cycle_share_ready',JSON.stringify(share));
+    const compiled=await compileSharedCycleImport(cycleRequest(share.code));
+    assert.equal(compiled.status,'shared_program_compiled',JSON.stringify(compiled));
+    const last=compiled.plan.weeks.at(-1);
+    assert.equal(last.phase,'recovery');assert.equal(last.weekInBlock,1);
+    assert.deepEqual(last.sessions[0].exercises.map(e=>[e.sets,e.prescription.rir]),[[2,4],[2,4]]);
+    const hard=structuredClone(p);hard.weeks.at(-1).sessions[0].exercises[0].prescription.rir=2;
+    assert.equal((await exportSharedCycle(hard,'Hard deload',{includeSpecialized:true})).reason,'SHARED_RECOVERY_EFFORT_REVIEW_REQUIRED');
+    const newSlot=structuredClone(p);const w=newSlot.weeks.at(-1),day=w.sessions[0],old=day.exercises[0].slotId;
+    day.exercises[0].slotId='private-new-slot';day.executionGroups[0].optionIds=day.executionGroups[0].optionIds.map(id=>id===old?'private-new-slot':id);
+    assert.equal((await exportSharedCycle(newSlot,'Uncalibrated deload',{includeSpecialized:true})).reason,'SHARED_RECOVERY_REQUIRES_PREDECESSOR');
+});

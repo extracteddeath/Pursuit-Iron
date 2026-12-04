@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {compileAutomaticIntent} from './automatic-intent.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
-import {selectCoachPhase} from './coach-phase.mjs';
+import {selectCoachPhase,compileCoachPhase,auditCoachPhase} from './coach-phase.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 
 const preferences={goal:'powerbuilding',split:'ulppl',phaseStrategy:{schemaVersion:1,weeksByPhase:{
@@ -101,4 +101,44 @@ test('coach phase choice refuses premature, stale, interrupted, unapproved or de
     assert.equal(operation.reason,'COACH_PHASE_UNRESOLVED');
     assert.equal(operation.detail.reason,'PHASE_RECEIPT_CHRONOLOGY_CONFLICT');
     assert.equal(operation.proposal,null);
+});
+
+
+test('automatic phase rotation restores pre-peak anchor sets and cannot ratchet them downward each cycle',()=>{
+    // Deterministic completed-week fixture; independent of search and
+    // workout replay. The operation-level generation test above covers
+    // the shared constructive authority.
+    const makeWeek=(i,blockId,phase,sets,weekInBlock)=>({id:'rotation:'+i,absoluteWeek:i,
+        blockId,phase,weekInBlock,status:'completed',protectedSlotIds:[],
+        sessions:[{dayId:'upper',intent:'upper',exercises:[
+            {exerciseId:'barbell_bench',slotId:'upper:barbell_bench',sets,
+                prescription:{role:'primary_strength',reps:[3,5],rir:phase==='peak'?4:2}},
+            {exerciseId:'db_curl',slotId:'upper:db_curl',sets:3,
+                prescription:{role:'hypertrophy_isolation',reps:[10,15],rir:2}}]}]});
+    const plan={id:'rotation',revision:1,preferences:structuredClone(preferences),
+        continuous:continuousPreset('auto_coach').configuration,weeks:[]};
+    for(let cycle=0;cycle<3;cycle++){
+        const offset=plan.weeks.length;
+        plan.weeks.push(...Array.from({length:3},(_,j)=>makeWeek(offset+j+1,'s'+cycle,'strength_accumulation',4,j+1)),
+            ...Array.from({length:2},(_,j)=>makeWeek(offset+j+4,'p'+cycle,'peak',3,j+1)));
+        const asOf=10000,rows=receipts(plan),exit=plan.weeks.at(-1);
+        const selected=selectCoachPhase({plan,receipts:rows,asOf});
+        assert.equal(selected.status,'phase_selection_ready',JSON.stringify(selected));
+        assert.equal(selected.nextPhase,'hypertrophy_accumulation');
+        assert.equal(selected.productiveAnchorWeekId,plan.weeks.at(-3).id);
+        assert.equal(selected.requiredAnchors[0].sets,4);
+        const compiled=compileCoachPhase({plan,receipts:rows,asOf,template:{
+            days:[{id:'upper',intent:'upper'}],phases:[{id:'h'+cycle,phase:'peak',weeks:1,anchors:[]}]}});
+        assert.equal(compiled.status,'phase_compiled');
+        assert.equal(compiled.input.phases[0].anchors[0].sets,4);
+        const next=Array.from({length:4},(_,j)=>makeWeek(offset+6+j,'h'+cycle,'hypertrophy_accumulation',4,j+1));
+        assert.equal(auditCoachPhase(next,selected,exit).status,'phase_audit_pass');
+        const collapsed=structuredClone(next);collapsed[0].sessions[0].exercises[0].sets=3;
+        assert.equal(auditCoachPhase(collapsed,selected,exit).reason,'PHASE_STRENGTH_EXPOSURE_CHANGED');
+        const changed=structuredClone(plan);
+        changed.weeks.at(-3).sessions[0].exercises[0].exerciseId='incline_db_press';
+        assert.equal(selectCoachPhase({plan:changed,receipts:rows,asOf}).reason,'PRE_PEAK_ANCHOR_BASELINE_REQUIRED');
+        plan.weeks.push(...next);
+    }
+    console.log('COACH_PRE_PEAK_ANCHOR_ROTATION',JSON.stringify({cycles:3,productiveSets:4,peakSets:3,restoredSets:4}));
 });

@@ -30,7 +30,7 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf}={}){
         exerciseFeedbackIndex(events).status!=='feedback_index_ready')return fail('INVALID_LOCAL_EVIDENCE');
     const feedback=exerciseFeedbackIndex(events.filter(e=>e.at<=asOf));
     const byId=new Map(snapshots.map(s=>[s.workoutId,s])),receiptMap=new Map(stored.map(r=>[r.receiptId,r]));
-    const streams=new Map();
+    const streams=new Map(),weekOrder=new Map(weeks.map((w,i)=>[w.id,i]));
     for(const week of weeks){
         for(const session of week.sessions){
             const entry=plan.calendar?.entries?.find(e=>e.weekId===week.id&&e.dayId===session.dayId);
@@ -48,7 +48,12 @@ export function reviewExerciseEffectiveness({workspace,planId,asOf}={}){
                 return fail('EXACT_RECEIPT_REPLAY_REQUIRED');
             for(const r of result.receipts){
                 const k=identity(r),series=streams.get(k)??[];
-                series.push(r);streams.set(k,series);
+                const previous=series.at(-1);
+                if(previous&&previous.completedAt>=r.completedAt)return fail('AMBIGUOUS_EXPOSURE_CHRONOLOGY');
+                // Never bridge a missed exposure or equipment change.
+                if(previous&&weekOrder.get(r.weekId)!==weekOrder.get(previous.weekId)+1)
+                    streams.set(k,[r]);
+                else{series.push(r);streams.set(k,series);}
             }
         }
     }

@@ -1,3 +1,4 @@
+import {reviewPlanComparison} from './plan-comparison.mjs';
 import {reviewPlateLoading} from './load-inventory.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
@@ -49,6 +50,7 @@ export function createBrowserTrainingController(store){
     // grant of consent. Exact revision-bound acceptance stays in CAS.
     return Object.freeze({
         readView,
+        async compareBlocks(request){request=clone(request);return reviewPlanComparison({...request,workspace:await store.read()});},
         async readLibrary(){
             const w=await store.read();
             return {workspaceRevision:w.revision,plans:clone(w.plans),

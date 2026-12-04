@@ -98,6 +98,13 @@ export async function runBrowserWorkspacePilot(){
         const nextView=await controller.readView({planId:p.id,today});
         check(nextView.canStart&&!nextView.canResume&&nextView.nextSession.absoluteWeek===2,
             'completed workout advances exact plan cursor');
+        const comparison=await controller.compareBlocks({planId:p.id,catalog:EXERCISES});
+        check(comparison.status==='plan_comparison_ready',JSON.stringify(comparison));
+        check(comparison.weeks[0].planned.workingSets===3&&comparison.weeks[0].observed.workingSets===3&&
+            comparison.weeks[0].observed.milliSets['direct.triceps']===3000&&comparison.weeks[0].coverage.completeWeek,
+            'actual working dose from replay matches completed workout');
+        check(comparison.weeks[1].observed===null&&comparison.blocks[0].observedAverageWorkingSets===3,
+            'untrained week excluded from observed average');
         const performance=await controller.reviewPerformance();
         check(performance.status==='performance_review','read-only measured performance');
         check(same(await store.read(),saved),'projection does not write');
@@ -134,7 +141,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

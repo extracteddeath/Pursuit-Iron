@@ -17,7 +17,7 @@ const identity=r=>JSON.stringify([r.dayId,r.identity.slotId,r.identity.exerciseI
     r.observedTechnique??null]);
 const eligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&
     !r.observedTechniqueAdverse&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
-    r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&s.rir!==null);
+    r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&s.recordIneligible!==true&&s.rir!==null);
 
 function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},internal=false){
     const plan=workspace?.plans?.find(p=>p.id===planId);
@@ -138,6 +138,20 @@ export function reviewObservedVolume(input){return observeVolume(input);}
 // working-set count to stay fixed except the explicitly selected slot.
 // A change elsewhere may alter fatigue even when the target's direct
 // ledger is unchanged. Receipt eligibility and replay are checked first.
+export function stableExperimentBaseline(groups){
+    if(!Array.isArray(groups)||groups.length!==4||groups.some(g=>!Array.isArray(g)||!g.length))return false;
+    const reference=groups[3],keys=reference.map(identity);
+    if(new Set(keys).size!==keys.length)return false;
+    return groups.every(g=>{
+        const index=new Map(g.map(r=>[identity(r),r]));
+        return g.length===keys.length&&index.size===keys.length&&reference.every(r=>{
+            const x=index.get(identity(r));
+            return x?.plannedWorkingSets===r.plannedWorkingSets&&x.sets.length===r.plannedWorkingSets&&
+                x.sets.every(set=>set.status==='performed');
+        });
+    });
+}
+
 export function experimentRosterUnchanged(groups,metadata){
     if(!Array.isArray(groups)||groups.length!==8||groups.some(g=>!Array.isArray(g)))return false;
     const original=groups[3],keys=original.map(identity);
@@ -217,13 +231,16 @@ export function reviewVolumeExperimentOutcome({workspace,planId,catalog,asOf}={}
             const review=reviewPerformanceReceipts([matched[3],x]);
             return review.status==='performance_review'?Object.values(review.plateaus).find(v=>v.receiptId===x.receiptId):null;
         });
-        if(outcomes.some(x=>!x))return unresolved('EXPERIMENT_PERFORMANCE_UNRESOLVED');
+        if(outcomes.some(x=>!x||x.exposures!==2||!Array.isArray(x.gains)||!Array.isArray(x.declines)))
+            return unresolved('EXPERIMENT_PERFORMANCE_UNRESOLVED');
         slots.push({slotId:r.identity.slotId,dayId:r.dayId,exerciseId:r.identity.exerciseId,
             matchedWorkingSets:count,selected,gains:outcomes.map(x=>x.gains??[]),
             declines:outcomes.map(x=>x.declines??[])});
     }
     if(!slots.some(x=>x.selected))return unresolved('EXPERIMENT_SLOT_NOT_FOUND');
-    const sustained=slots.some(x=>x.gains.slice(-2).every(g=>g.length>0));
+    // Require the same improvement metric in both final exposures;
+    // alternating isolated metrics are not sustained matched improvement.
+    const sustained=slots.some(x=>x.gains.at(-2).some(metric=>x.gains.at(-1).includes(metric)));
     const declines=slots.some(x=>x.declines.some(d=>d.length>0));
     return {...base,status:'volume_experiment_review',observedMilliSets:doses,slots,
         outcome:declines?'mixed_or_declining_performance':sustained?'matched_performance_improved':'no_sustained_matched_improvement',
@@ -257,9 +274,11 @@ export function reviewVolumeExperiment({workspace,planId,catalog,asOf,target,fee
     if(!feedback||feedback.target!==target||feedback.weekId!==p.weeks.at(-1).id||
         feedback.recovery!=='adequate'||feedback.discomfort!=='none'||feedback.availableTime!==true||
         feedback.wantsDoseExperiment!==true)return refused('EXPLICIT_CURRENT_ATHLETE_FEEDBACK_REQUIRED');
-    const evidence=reviewObservedVolume({workspace,planId,catalog,asOf});
+    const evidence=observeVolume({workspace,planId,catalog,asOf},true);
     if(evidence.status!=='volume_observation_ready'||evidence.comparableWeeks<4)
         return refused('FOUR_COMPARABLE_TRAINING_WEEKS_REQUIRED',evidence.reason);
+    if(!stableExperimentBaseline(evidence.comparableReceipts.slice(-4)))
+        return refused('STABLE_WHOLE_ROSTER_BASELINE_REQUIRED');
     const observation=evidence.observations.find(o=>o.target===target);
     if(!observation||observation.status!=='review_stalled_performance'||
         new Set(observation.comparableDirectMilliSets.slice(-4)).size!==1)

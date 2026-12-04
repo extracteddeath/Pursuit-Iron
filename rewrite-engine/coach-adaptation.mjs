@@ -18,7 +18,7 @@ const supported=new Set(['review_recovery_week','review_volume_reduction','revie
 // The supplied template provides reviewed equipment, day limits and athlete
 // bounds, not the desired set counts. The coach determines those counts.
 // No mutation, no synthetic history, no arbitrary replacement exercises.
-export function compileCoachAdaptation({plan,receipts,asOf,action,template,volumeExperiment,amplifierSuspension}={}){
+export function compileCoachAdaptation({plan,receipts,asOf,action,template,volumeExperiment,amplifierSuspension,amplifierRestoration}={}){
     if(!supported.has(action)||!template||!Array.isArray(template.catalog)||
         !Array.isArray(template.athleteDoseBounds)||!Array.isArray(template.phases)||
         template.phases.length!==1)return fail('INVALID_ADAPTATION_TEMPLATE');
@@ -33,6 +33,10 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         amplifierSuspension.status!=='amplifier_suspension_review'||amplifierSuspension.planId!==plan.id||
         amplifierSuspension.planRevision!==plan.revision||amplifierSuspension.weekId!==exit.id))
         return fail('INVALID_AMPLIFIER_SUSPENSION_CONTEXT');
+    if(amplifierRestoration!==undefined&&(!maintaining||volumeExperiment!==undefined||amplifierSuspension!==undefined||
+        amplifierRestoration.status!=='amplifier_restoration_review'||amplifierRestoration.planId!==plan.id||
+        amplifierRestoration.planRevision!==plan.revision||amplifierRestoration.weekId!==exit.id))
+        return fail('INVALID_AMPLIFIER_RESTORATION_CONTEXT');
     const experiment=volumeExperiment!==undefined,reverse=experiment&&volumeExperiment.disposition==='reverse';
     const experimentDelta=reverse?-1:1;
     if((!maintaining||experiment)&&!plan.continuous.permissions.volume)return fail('COACH_VOLUME_PERMISSION_REQUIRED');
@@ -154,6 +158,15 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
                 action:suspend?'suspend':restoring?'restore':'retain',
                 reason:reviewedSuspension?'REVIEWED_AMPLIFIER_SUSPENSION':recovery?'RECOVERY_WEEK':suspend?'REVIEWED_VOLUME_REDUCTION':restoring?
                     'PRODUCTIVE_BASELINE_RESTORATION':'PRODUCTIVE_CONTINUITY'});
+        }else if(amplifierRestoration?.slotId===e.slotId&&amplifierRestoration.dayId===dayId){
+            const a=amplifierRestoration,ctx=a.context;
+            const compiled=compileTechnique(ex,p.role,targetPhase,ctx.experience,a.type);
+            if(protectedRow(e,exit)||e.exerciseId!==a.exerciseId||ctx.source!=='automatic'||
+                compiled.status!=='technique_compiled'||JSON.stringify(compiled.proposal)!==JSON.stringify(a.protocol)||
+                (v.techniqueType!==undefined&&v.techniqueType!==a.type))
+                return fail('AMPLIFIER_RESTORATION_CONTEXT_CONFLICT',e.slotId);
+            technique={techniqueType:a.type,techniquePhase:targetPhase,techniqueExperience:ctx.experience,techniqueSource:'automatic'};
+            techniqueChanges.push({slotId:e.slotId,type:a.type,source:'automatic',action:'restore',reason:'REVIEWED_AMPLIFIER_RESTORATION'});
         }else if(v.techniqueType!==undefined)return fail('AMPLIFIER_ADAPTATION_TEMPLATE_CONFLICT',e.slotId);
         let proposed=visitPrescription(ex,p.role,targetPhase,1,phase.weeks,p.effortContext);
         if(p.restAdjustment){
@@ -174,6 +187,8 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
     }
     if(amplifierSuspension&&!techniqueChanges.some(t=>t.slotId===amplifierSuspension.slotId&&
         t.reason==='REVIEWED_AMPLIFIER_SUSPENSION'))return fail('AMPLIFIER_SUSPENSION_SLOT_REQUIRED');
+    if(amplifierRestoration&&!techniqueChanges.some(t=>t.slotId===amplifierRestoration.slotId&&
+        t.reason==='REVIEWED_AMPLIFIER_RESTORATION'))return fail('AMPLIFIER_RESTORATION_SLOT_REQUIRED');
     const original=rows.reduce((n,r)=>n+r.sets,0);
     if(!original)return fail('EMPTY_ADAPTATION_ROSTER');
     if(experiment){
@@ -272,7 +287,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
             minimumPreviousDoseRatios:recovery?[]:structuredClone(phase.minimumPreviousDoseRatios??[]),
             automaticTechniques:false,retainPreviousVisits:true,allowSplitChangeFromPrevious:false}]};
     return {status:'adaptation_compiled',input,evidence:{action,assessment,originalSets:original,
-        proposedSets,techniqueChanges,...(amplifierSuspension?{amplifierSuspension:structuredClone(amplifierSuspension)}:{}),...(experiment?{volumeExperiment:structuredClone(volumeExperiment)}:{}),...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:boundary.id,
+        proposedSets,techniqueChanges,...(amplifierRestoration?{amplifierRestoration:structuredClone(amplifierRestoration)}:{}),...(amplifierSuspension?{amplifierSuspension:structuredClone(amplifierSuspension)}:{}),...(experiment?{volumeExperiment:structuredClone(volumeExperiment)}:{}),...(restoring?{productiveBaselineWeekId:exit.id,recoveryWeekId:boundary.id,
             recoverySets:boundary.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0)}:{}),
         changes:rows.map(r=>({slotId:r.e.slotId,before:restoring?
             boundary.sessions.flatMap(s=>s.exercises).find(e=>e.slotId===r.e.slotId)?.sets??0:r.e.sets,after:r.sets}))

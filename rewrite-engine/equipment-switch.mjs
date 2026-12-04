@@ -91,16 +91,25 @@ export function reviewUnstartedEquipmentSwitch(state,request){
         targets=pending.map(r=>({rowId:r.id,target:{...structuredClone(r.issuedTarget),
             load:load/100,reps:ex.progressionContext.reps[0],rir:ex.progressionContext.rir}}));
     }
-    if(warmups.length){
+    let rampReplacement;
+    const rampWasEnabled=ex.targets.some(t=>t.kind==='warmup');
+    if(rampWasEnabled){
         const ramp=reviewWarmups({role:ex.role,workingTargets:targets.map(t=>t.target),inventory:request.inventory,enabled:true});
-        if(ramp.status!=='warmup_ready'||ramp.targets.length!==warmups.length)
-            return fail('EQUIPMENT_WARMUP_ROW_COUNT_REVIEW_REQUIRED');
-        targets=[...warmups.map((r,i)=>({rowId:r.id,target:ramp.targets[i]})),...targets];
+        if(ramp.status!=='warmup_ready')return fail('EQUIPMENT_WARMUP_ROW_COUNT_REVIEW_REQUIRED');
+        if(ramp.targets.length!==warmups.length){
+            if(request.allowRampResize!==true)return fail('EQUIPMENT_WARMUP_ROW_COUNT_REVIEW_REQUIRED');
+            rampReplacement={removedRowIds:warmups.map(r=>r.id),addedRows:ramp.targets.map((target,i)=>({
+                id:JSON.stringify([request.slotId,'equipment-warmup',state.revision,i+1]),
+                identity:structuredClone(to),kind:'warmup',position:null,issuedTarget:structuredClone(target),
+                target:structuredClone(target),status:'pending',actual:null,completedAt:null}))};
+            if(rampReplacement.addedRows.some(r=>state.rows.some(x=>x.id===r.id)))return fail('EQUIPMENT_WARMUP_ID_CONFLICT');
+        }else targets=[...warmups.map((r,i)=>({rowId:r.id,target:ramp.targets[i]})),...targets];
     }
     return {status:'equipment_switch_review',policyVersion:'unstarted-equipment-switch-v1',
         workoutId:state.workoutId,revision:state.revision,slotId:request.slotId,
         ...(partial?{partial:true,preservedRowIds:resolved.map(r=>r.id)}:{}),
         ...(straightStrength||warmups.length?{warmupAware:true}:{}),
+        ...(rampReplacement?{rampReplacement}:{}),
         from:structuredClone(from),identity:structuredClone(to),inventory:structuredClone(request.inventory),
         ...(evidence?evidence:{calibrationLoad:load/100}),targets,mayAutoApply:false};
 }
@@ -109,7 +118,7 @@ export function applyUnstartedEquipmentSwitch(state,event){
     if(event.approved!==true||q?.status!=='equipment_switch_review')
         return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const fresh=reviewUnstartedEquipmentSwitch(state,{expectedRevision:state.revision,slotId:q.slotId,
-        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt,historyPartition:q.historyPartition,allowPartial:q.partial===true,allowWarmups:q.warmupAware===true});
+        identity:q.identity,inventory:q.inventory,calibrationLoad:q.calibrationLoad,historyReceipt:q.historyReceipt,historyPartition:q.historyPartition,allowPartial:q.partial===true,allowWarmups:q.warmupAware===true,allowRampResize:q.rampReplacement!==undefined});
     if(fresh.status!=='equipment_switch_review')return fresh;
     if(!same(fresh,q))return fail('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
     const next=structuredClone(state);
@@ -117,6 +126,12 @@ export function applyUnstartedEquipmentSwitch(state,event){
         const row=next.rows.find(r=>r.id===t.rowId);
         row.identity=structuredClone(q.identity);
         row.issuedTarget=structuredClone(t.target);row.target=structuredClone(t.target);
+    }
+    if(q.rampReplacement){
+        const removed=new Set(q.rampReplacement.removedRowIds);
+        next.rows=next.rows.filter(r=>!removed.has(r.id));
+        const index=next.rows.findIndex(r=>r.identity.slotId===q.slotId&&r.kind==='working');
+        next.rows.splice(index,0,...structuredClone(q.rampReplacement.addedRows));
     }
     return {status:'equipment_switch_applied',state:next};
 }
@@ -141,9 +156,18 @@ export function equipmentAssignmentProjection(issuance,events,slotId){
     if(!stack)return null;
     const rows=new Map(ex.targets.map((target,i)=>[JSON.stringify([slotId,i+1]),
         {rowId:JSON.stringify([slotId,i+1]),identity:structuredClone(ex.identity),target:structuredClone(target)}]));
-    for(const e of stack)for(const t of e.review.targets??[]){
-        if(!rows.has(t.rowId))return null;
-        rows.set(t.rowId,{rowId:t.rowId,identity:structuredClone(e.review.identity),target:structuredClone(t.target)});
+    for(const e of stack){
+        for(const t of e.review.targets??[]){
+            if(!rows.has(t.rowId))return null;
+            rows.set(t.rowId,{rowId:t.rowId,identity:structuredClone(e.review.identity),target:structuredClone(t.target)});
+        }
+        if(e.review.rampReplacement){
+            for(const id of e.review.rampReplacement.removedRowIds)if(!rows.delete(id))return null;
+            for(const r of e.review.rampReplacement.addedRows){
+                if(rows.has(r.id))return null;
+                rows.set(r.id,{rowId:r.id,identity:structuredClone(r.identity),target:structuredClone(r.target)});
+            }
+        }
     }
     return rows;
 }
@@ -153,12 +177,14 @@ export function reviewEquipmentSwitchUndo(state,request){
     const stack=effectiveEquipmentSwitches(state.events,request.slotId),source=stack?.at(-1);
     if(!source||source.id!==request.sourceEventId)return fail('LATEST_EQUIPMENT_SWITCH_REQUIRED');
     const switched=source.review,affected=new Set(switched.targets.map(t=>t.rowId));
+    const inserted=switched.rampReplacement?.addedRows??[],removed=switched.rampReplacement?.removedRowIds??[];
+    const touched=new Set([...affected,...inserted.map(r=>r.id),...removed]);
     // Preserve unrelated events and timers. Any action on a switched
     // row after approval (including a completed then unchecked row)
     // requires a separate decision rather than a silent reversal.
     const index=state.events.findIndex(e=>e.id===source.id);
     const later=state.events.slice(index+1);
-    if(later.some(e=>affected.has(e.rowId)||
+    if(later.some(e=>touched.has(e.rowId)||
         e.type==='switch_equipment'&&e.review?.slotId===request.slotId&&
         effectiveEquipmentSwitches(state.events,request.slotId)?.some(x=>x.id===e.id)))
         return fail('EQUIPMENT_SWITCH_ROWS_CHANGED');
@@ -168,11 +194,17 @@ export function reviewEquipmentSwitchUndo(state,request){
             !equalIdentity(row.identity,switched.identity)||!same(row.issuedTarget,t.target)||!same(row.target,t.target))
             return fail('EQUIPMENT_SWITCH_ROWS_CHANGED');
     }
+    if(inserted.some(r=>!same(state.rows.find(x=>x.id===r.id),r))||removed.some(id=>state.rows.some(r=>r.id===id)))
+        return fail('EQUIPMENT_SWITCH_ROWS_CHANGED');
     const before=equipmentAssignmentProjection(state.issuance,state.events.slice(0,index),request.slotId);
-    if(!before||[...affected].some(id=>!before.has(id)))return fail('EQUIPMENT_SWITCH_REPLAY_REQUIRED');
+    if(!before||[...affected,...removed].some(id=>!before.has(id)))return fail('EQUIPMENT_SWITCH_REPLAY_REQUIRED');
     return {status:'equipment_switch_undo_review',policyVersion:'equipment-switch-undo-v1',
         workoutId:state.workoutId,revision:state.revision,slotId:request.slotId,sourceEventId:source.id,
-        restoredTargets:[...affected].map(id=>before.get(id)),mayAutoApply:false};
+        restoredTargets:[...affected].map(id=>before.get(id)),
+        ...(switched.rampReplacement?{rampUndo:{removeRowIds:inserted.map(r=>r.id),restoreRows:removed.map(id=>{
+            const t=before.get(id);return {id,identity:structuredClone(t.identity),kind:'warmup',position:null,
+                issuedTarget:structuredClone(t.target),target:structuredClone(t.target),status:'pending',actual:null,completedAt:null};
+        })}}:{}),mayAutoApply:false};
 }
 export function applyEquipmentSwitchUndo(state,event){
     const q=event?.review;
@@ -184,6 +216,11 @@ export function applyEquipmentSwitchUndo(state,event){
     for(const t of q.restoredTargets){
         const row=next.rows.find(r=>r.id===t.rowId);
         row.identity=structuredClone(t.identity);row.issuedTarget=structuredClone(t.target);row.target=structuredClone(t.target);
+    }
+    if(q.rampUndo){
+        const ids=new Set(q.rampUndo.removeRowIds);next.rows=next.rows.filter(r=>!ids.has(r.id));
+        const index=next.rows.findIndex(r=>r.identity.slotId===q.slotId&&r.kind==='working');
+        next.rows.splice(index,0,...structuredClone(q.rampUndo.restoreRows));
     }
     return {status:'equipment_switch_applied',state:next};
 }

@@ -266,3 +266,26 @@ test('automatic amplifier reentry needs two comparable tolerated held exposures 
         at:two.completedAt+2,previousEventId:'held-two-feedback',feedback:{discomfort:'none',fatigue:'high'}});
     assert.ok(reviewAutomaticAmplifierHold(request).hold);
 });
+
+test('new trigger policy preserves historical unversioned adverse-base extension events',()=>{
+    let s=start('myo_reps');
+    assert.equal(s.issuance.amplifierTriggerPolicy,'all-working-sets-v2');
+    for(let i=0;i<3;i++)s=complete(s,i,actual(90,10,1));
+    for(let i=3;i<6;i++)s=complete(s,i,actual(90,4,0));
+    s=apply(s,'finish');
+    // Reconstruct an old issuance/event log which predates all-set
+    // eligibility. The saved rows are not trusted by the replay.
+    const historical=structuredClone(s);
+    delete historical.issuance.amplifierTriggerPolicy;
+    historical.events[0].actual.pain=true;
+    const legacy=restoreWorkout(historical);
+    assert.equal(legacy.status,'session_ready',JSON.stringify(legacy));
+    assert.equal(legacy.state.issuance.amplifierTriggerPolicy,undefined);
+    const receipts=workoutReceipts(legacy.state);
+    assert.equal(receipts.extensionReceipts.length,3);
+    assert.equal(receipts.receipts[0].sets[0].pain,true);
+    assert.equal(restoreWorkout(JSON.parse(JSON.stringify(legacy.state))).status,'session_ready');
+    const newVersion=structuredClone(historical);
+    newVersion.issuance.amplifierTriggerPolicy='all-working-sets-v2';
+    assert.equal(restoreWorkout(newVersion).status,'session_unresolved');
+});

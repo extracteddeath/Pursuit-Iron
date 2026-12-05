@@ -117,7 +117,14 @@ export function constructWeek(input){
             if(next.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence(next));
         }
     }
-    return withEvidence(first);
+    const best=attempts.filter(e=>e.partialAllocation).sort((a,b)=>
+        a.unmet.reduce((n,t)=>n+t.minimum-t.actual,0)-b.unmet.reduce((n,t)=>n+t.minimum-t.actual,0))[0];
+    // Keep the normal failure reason, but identify the closest actual
+    // allocation and its binding constraints. Never expose partial rows
+    // as an executable proposal.
+    return withEvidence(best?{...first,evidence:{...first.evidence,
+        closestAllocation:{unmet:best.unmet,unmetDays:best.unmetDays??[],
+            ...best.partialAllocation}}}:first);
 }
 
 // Bounded, dose-neutral redistribution after construction. Identical
@@ -272,8 +279,34 @@ function constructCandidate(input,model,emphasis,reserveDays=false){
         award(winner);
     }
     const stats=evidence();
-    if(stats.unmet.length||stats.unmetDays?.length||awards>=MAX_AWARDS)
+    if(stats.unmet.length||stats.unmetDays?.length||awards>=MAX_AWARDS){
+        // Capture only small residual failures, so broad infeasibility
+        // does not inflate storage, UI diagnostics or search overhead.
+        if(stats.unmet.length>0&&stats.unmet.length<=5&&stats.unmet.every(t=>t.minimum-t.actual<=4000)){
+            const active=options.filter(o=>counts.get(o.id)>0);
+            const missing=new Set(stats.unmet.map(t=>t.id));
+            const blocked=options.filter(o=>o.credits.some(([id,credit])=>credit&&missing.has(id))).map(o=>{
+                const before=counts.get(o.id),n=before?1:o.minimumVisitSets,d=dayState.get(o.dayId),reasons=[];
+                if(before+n>o.maximumSets)reasons.push('SET_CAP');
+                if(d.seconds+cost(o,before+n)-cost(o,before)>d.maximumSeconds)reasons.push('TIME');
+                if(!before){
+                    if(d.visits>=d.maxVisits)reasons.push('VISIT_CAP');
+                    if(o.barbell&&d.barbellVisits>=d.maxBarbellVisits)reasons.push('BARBELL_CAP');
+                    if(o.exclusiveGroup&&d.groups.has(o.exclusiveGroup))reasons.push('GROUP:'+o.exclusiveGroup);
+                }
+                for(const [id,credit] of o.credits)if(dose.get(id)+credit*n+
+                    (!before?(o.extensionCredits.find(([k])=>k===id)?.[1]??0):0)>targetById.get(id).max)reasons.push('DOSE_CAP:'+id);
+                return {id:o.id,sets:before,maximumSets:o.maximumSets,group:o.exclusiveGroup,
+                    missingCredits:Object.fromEntries(o.credits.filter(([id])=>missing.has(id))),reasons};
+            });
+            stats.partialAllocation={rows:active.map(o=>({optionId:o.id,sets:counts.get(o.id),
+                group:o.exclusiveGroup,requiredSets:o.requiredSets})),
+                days:[...dayState.values()].map(d=>({id:d.id,remainingSeconds:d.maximumSeconds-d.seconds,
+                    remainingVisits:d.maxVisits-d.visits,remainingBarbellVisits:d.maxBarbellVisits-d.barbellVisits})),
+                blocked:blocked.slice(0,80)};
+        }
         return unresolved(awards>=MAX_AWARDS?'SEARCH_LIMIT':stats.unmet.length?'MINIMUM_DOSE_UNRESOLVED':'MINIMUM_DAY_VISITS_UNRESOLVED',stats);
+    }
     const rows=options.filter(o=>counts.get(o.id)>0)
         .map(o=>({optionId:o.id,sets:counts.get(o.id)}));
     const audit=auditConstructedWeek(input,rows);

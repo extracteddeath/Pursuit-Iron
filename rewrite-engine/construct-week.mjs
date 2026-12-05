@@ -97,6 +97,16 @@ export function constructWeek(input){
                     return balanceWorkload(input,model,candidate);
             }
         }
+        // Reserve diagnosed bottleneck coverage before discretionary work.
+        // One structural retry, no changed targets or arbitrary weight boost.
+        const reservationIds=seed.stats.unmet.map(t=>t.id).sort(order);
+        if(reservationIds.length&&reservationIds.length<=4&&!seed.stats.unmetDays?.length){
+            const reserved=constructCandidate(input,model,new Map(),model.days.some(d=>d.minVisits>0),undefined,true,true,reservationIds);
+            if(reserved.status==='constructed_for_review')return balanceWorkload(input,model,{...reserved,
+                evidence:{...reserved.evidence,coverageReservation:reservationIds}});
+            return {...result,evidence:{...result.evidence,candidateCapacity:diagnoseStrandedCapacity(input,model,seed),
+                coverageReservationAttempt:{ids:reservationIds,reason:reserved.reason,evidence:reserved.evidence}}};
+        }
         return {...result,evidence:{...result.evidence,candidateCapacity:diagnoseStrandedCapacity(input,model,seed)}};
     }
     // Keep partial rows private; only the final independently audited exchange
@@ -439,7 +449,7 @@ function balanceWorkload(input,model,result){
         workloadBalance:{moves,beforeSeconds:start,afterSeconds:audit.days.map(d=>d.seconds)}}};
 }
 
-function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,timeDensity=false,capacityBalanced=false){
+function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,timeDensity=false,capacityBalanced=false,reservationIds=[]){
     const {days,targets,options,pairs}=model;
     // All paired visits are mandatory, exact and reserved before any
     // optional awards. Their fixed time saving cannot change during search.
@@ -518,6 +528,24 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         if(a.o.retained!==b.o.retained)return a.o.retained;
         if(a.o.preference!==b.o.preference)return a.o.preference>b.o.preference;
         return order(a.o.id,b.o.id)<0;
+    }
+    // Preallocate scarce, previously stranded coverage while all remaining
+    // time is available. Choose useful multi-muscle work per second and
+    // use the same trial checks as the ordinary allocator.
+    for(let step=0;step<12&&reservationIds.some(id=>dose.get(id)<targetById.get(id).min);step++){
+        let winner=null;
+        for(const o of options){
+            const n=counts.get(o.id)?1:o.minimumVisitSets;
+            candidatesChecked++;
+            const a=trial(o,n);if(!a)continue;
+            const gain=o.credits.reduce((sum,[id,c])=>sum+(reservationIds.includes(id)?
+                Math.min(n*c,Math.max(0,targetById.get(id).min-dose.get(id))):0),0);
+            if(!gain)continue;
+            if(!winner||gain*winner.a.extra>winner.gain*a.extra||
+                (gain*winner.a.extra===winner.gain*a.extra&&better(a,winner.a)))winner={a,gain};
+        }
+        if(!winner)break;
+        award(winner.a);
     }
     while(awards<MAX_AWARDS){
         let winner=null;

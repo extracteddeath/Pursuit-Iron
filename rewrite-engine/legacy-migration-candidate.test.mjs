@@ -19,6 +19,7 @@ import {fingerprint} from './plan-operations.mjs';
 import {captureLegacyAppSource,verifyLegacyAppSource,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory,reviewLegacyLibraryCandidates} from './legacy-app-source.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive} from './legacy-library-stage.mjs';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore} from './workspace-backup.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 
@@ -823,13 +824,32 @@ test('a completed saved cycle is explicitly archived without creating a new trai
     assert.equal(review.proposal.batch.results[0].evidence.historyRows,1);
     assert.equal(review.proposal.batch.results[0].candidate,undefined);
     const db=storage(initial);
-    const staged=await commitLibraryStage(db,legacy,{...options,review,
-        approval:{accepted:true,fingerprint:review.approvalFingerprint},operationId:'archive-completed'});
+    const unbound=createBrowserTrainingController(db);
+    assert.equal((await unbound.inspectLegacyLibrary()).reason,'LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
+    const bind={legacyMigration:{storage:legacy,ownership,baseCatalog:EXERCISES}};
+    const controller=createBrowserTrainingController(db,bind);
+    assert.equal((await controller.readLegacyLibraryStage()).status,'library_stage_absent');
+    const inspected=await controller.inspectLegacyLibrary();
+    assert.deepEqual(inspected,inventory);
+    const boundReview=await controller.reviewLegacyLibraryStage({inventory:inspected,requests:[request]});
+    assert.deepEqual(boundReview,review);
+    const command={inventory:inspected,requests:[request],review:boundReview,
+        approval:{accepted:true,fingerprint:boundReview.approvalFingerprint},operationId:'archive-completed'};
+    const staged=await controller.acceptLegacyLibraryStage(command);
     assert.equal(staged.status,'library_stage_committed',JSON.stringify(staged.detail??staged));
     assert.deepEqual(staged.workspace.plans,[]);
     assert.deepEqual(staged.workspace.history,[]);
     assert.equal(staged.workspace.legacyLibraryStage.archive.store,raw);
     assert.equal(await verifyLibraryStageArchive(staged.workspace),true);
+    const reopened=createBrowserTrainingController(storage(JSON.parse(JSON.stringify(staged.workspace))),bind);
+    const view=await reopened.readLegacyLibraryStage();
+    assert.equal(view.status,'library_stage_view_ready');
+    assert.equal(view.sourceCurrent,true);
+    assert.equal(view.activationBlocked,true);
+    assert.equal(view.mayActivate,false);
+    assert.deepEqual(view.sources,[{kind:'cycle',sourceId:cycle.id,status:'completed_cycle_archived'}]);
+    assert.equal(Object.hasOwn(view,'archive'),false);
+    assert.equal((await controller.acceptLegacyLibraryStage(command)).status,'library_stage_already_applied');
     const backup=await createEncryptedWorkspaceBackup(staged.workspace,'completed cycle archive regression');
     assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));
     const restored=await reviewWorkspaceRestore(initial,backup.backup,'completed cycle archive regression');

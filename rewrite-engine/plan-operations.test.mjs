@@ -344,6 +344,11 @@ test('approved generation cannot persist a rehashed stale or contracted executab
         const original=await accept(w,reviewed);
         assert.equal(original.status,'operation_applied_for_persistence',JSON.stringify(original));
         assert.equal(original.workspace.plans.at(-1).weeks[1].sessions[0].exercises[0].sets,4);
+        const dose=reviewed.proposal.diff[1].doseComparison;
+        assert.equal(dose.status,'dose_comparison_ready');
+        assert.deepEqual(dose.ledger.find(t=>t.id==='direct.triceps'),{id:'direct.triceps',before:3000,after:4000,delta:1000});
+        assert.equal(dose.proposedDays[0].workingSets,4);
+        assert.equal(dose.proposedDays[0].singleSetAccessories,0);
         assert.deepEqual(w.history,original.workspace.history);
     }
     const empty=workspace(),reviewed=await reviewPlanOperation(empty,request(empty));

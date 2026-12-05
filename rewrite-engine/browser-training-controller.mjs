@@ -18,6 +18,7 @@ import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
+import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
@@ -261,6 +262,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
         async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},
         async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},
+        async reviewStagedCalibration(request){return reviewStagedLegacyCalibration(await store.read(),clone(request));},
+        async acceptStagedCalibration(request,review,approval){return acceptStagedLegacyCalibration(await store.read(),clone(request),clone(review),clone(approval));},
         async readInjuries(){return readInjuryJournal(await store.read());},
         async reviewLegacyInjuries(request){return reviewLegacyInjuryImport(await store.read(),clone(request));},
         async importLegacyInjuries(args){return commitLegacyInjuryImport(store,clone(args));},

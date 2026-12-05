@@ -502,7 +502,7 @@ function HistoryActualEditor({row,busy,onReview}){
             disabled:busy,defaultValue:row.actual.rir??''})),
         action('Review correction',undefined,busy,'tonal',{type:'submit'}));
 }
-function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack}){
+function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack,onReview,review,onAccept,onCancel}){
     const [query,setQuery]=useState('');
     const name=id=>EXERCISES.find(e=>e.id===id)?.name??label(id);
     const matches=d.candidates.filter(c=>name(c.exerciseId).toLowerCase().includes(query.toLowerCase()));
@@ -521,11 +521,16 @@ function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack}){
                 h('p',null,'Retains '+c.preservedWorkingSets+' working sets · '+label(c.history.status)),
                 h('p',null,d.registeredCandidateIds.includes(c.exerciseId)?'Registered equipment at selected gym':'Equipment setup required'),
                 h('p',null,c.history.exposures+' comparable exposures · '+c.reportedFeedback.reportedExposures+' reported feedback entries'),
-                h('p',null,'Load transfer requires separate review.'))),
+                h('p',null,'Load transfer requires separate review.'),
+                d.replacementScope&&c.history.status!=='discomfort_review'&&action('Review replacement for unissued block',()=>onReview(c.exerciseId),busy||!!review))),
             !matches.length&&h('p',null,'No matching compatible exercise. Existing prescription stays unchanged.'),
             h('details',null,h('summary',null,'Why other exercises were excluded'),
                 d.rejected.map(r=>h('p',{key:r.exerciseId},name(r.exerciseId)+' · '+label(r.reason)))),
-            h('p',null,'This is a read-only alternative review. Applying a swap requires a separate audited plan transaction.'))));
+            h('p',null,d.replacementScope?'Replacement requires an audited whole-block review and explicit approval.':'This plan requires additional construction mapping before a swap can be applied. No automatic replacement.'),
+            review&&h('div',{'data-swap-review':true},
+                h('p',null,'Replacement: '+name(review.proposal.transition.swapRequest.exerciseSwap.exerciseId)+' · '+review.proposal.scopeWeekIds.length+' unissued weeks'),
+                h('p',null,'All other rows and recorded workouts remain unchanged. The selected exercise becomes protected.'),
+                action('Apply reviewed replacement',onAccept,busy,'primary'),action('Cancel replacement',onCancel,busy)))));
 }
 function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCancel,onBack}){
     const [variant,setVariant]=useState(d.identity.equipmentInstanceId),[attachment,setAttachment]=useState(d.identity.attachmentId);
@@ -983,11 +988,16 @@ export function RewriteTrainingScreen({session}){
         if(result.status==='workout_notes_ready')setWorkoutNotes(result);
     });
     const loadAlternatives=(weekId,dayId,slotId,gymId=null)=>{
-        setPage('Alternatives');setAlternatives(null);
+        setPage('Alternatives');setAlternatives(null);setSettingsReview(null);
         void run(()=>session.readExerciseAlternatives({workspaceRevision:screen.workspaceRevision,weekId,dayId,slotId,gymId}),result=>{
             if(result.status==='swap_review_ready')setAlternatives(result);
         });
     };
+    const reviewAlternative=exerciseId=>run(()=>session.reviewSavedExerciseSwap({
+        workspaceRevision:alternatives.workspaceRevision,weekId:alternatives.weekId,dayId:alternatives.dayId,
+        slotId:alternatives.slotId,gymId:alternatives.gymId,exerciseId}),result=>{
+        if(result.status==='operation_review')setSettingsReview(result);
+    });
     const openWorkoutEquipment=slotId=>{
         setPage('Workout equipment');setWorkoutEquipment(null);setWorkoutEquipmentReview(null);
         void run(()=>session.readWorkoutEquipment({workspaceRevision:screen.workspaceRevision,slotId}),result=>{
@@ -1244,7 +1254,7 @@ export function RewriteTrainingScreen({session}){
                             (d.availability?' · '+label(d.availability):'')))))),
             action(reconstruction?'Apply reviewed plan':'Apply reviewed settings',applySettings,busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
-        page==='Program'&&undoRevision===screen?.workspaceRevision&&action('Undo last settings change',undoSettings,busy),
+        ['Program','Plan'].includes(page)&&undoRevision===screen?.workspaceRevision&&action('Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
             h('form',{onSubmit:reviewStart},equipment.bindings.map(b=>{
                 const current=b.review.binding;
@@ -1321,7 +1331,13 @@ export function RewriteTrainingScreen({session}){
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
         page==='Alternatives'&&(alternatives&&alternatives.workspaceRevision===screen?.workspaceRevision?
             h(ExerciseAlternativesPanel,{dashboard:alternatives,busy,onBack:()=>changePage('Plan'),
-                onGym:gymId=>loadAlternatives(alternatives.weekId,alternatives.dayId,alternatives.slotId,gymId)}):
+                onGym:gymId=>loadAlternatives(alternatives.weekId,alternatives.dayId,alternatives.slotId,gymId),
+                onReview:reviewAlternative,review:visibleSettings?.proposal.operation==='swap_exercise'?visibleSettings:null,
+                onAccept:()=>run(()=>session.acceptPlanSettings({accepted:true,fingerprint:visibleSettings.approvalFingerprint}),result=>{
+                    if(['transaction_committed','transaction_already_applied'].includes(result.status)){
+                        setSettingsReview(null);setAlternatives(null);setUndoRevision(result.workspace.revision);setComparison(null);setPage('Plan');
+                    }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setSettingsReview(null);
+                }),onCancel:()=>setSettingsReview(null)}):
             h('div',null,h('p',null,'Alternative review unavailable.'),action('Back to plan',()=>changePage('Plan'),busy))),
         page==='Workout equipment'&&(workoutEquipment&&workoutEquipment.workspaceRevision===screen?.workspaceRevision?
             h(WorkoutEquipmentPanel,{dashboard:workoutEquipment,busy,review:workoutEquipmentReview,

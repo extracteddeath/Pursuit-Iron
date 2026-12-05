@@ -375,3 +375,108 @@ export async function runBrowserWorkspacePilot(){
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }
+
+
+// Separate real-browser origin/DB for Auto Coach acceptance. Same controller
+// and transaction owner as the main workout pilot. Actual issued rows and
+// event replay, no synthetic receipts or mutation of completed week flags.
+export async function runBrowserAutoCoachPilot(){
+    const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
+    const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {continuousPreset}=await import('./continuous-policy.mjs');
+    const {calendarToday}=await import('./training-calendar.mjs');
+    const check=(v,m)=>{if(!v)throw Error(m);};
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+    let store,controller;
+    const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+    const legacy=localStorage.getItem('wpb:v1'),live=localStorage.getItem('wpb:live');
+    try{
+        store=await open();controller=createBrowserTrainingController(store);
+        check(await store.initializeEmpty({accepted:true}),'initialize separate coach workspace');
+        const preferences={split:'upper_lower',focus:['biceps','triceps'],includeWarmups:false};
+        const exercises=['db_curl','overhead_cable_triceps'];
+        const input={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['dumbbell','cable'],
+            allowBodyweight:false,excludedExerciseIds:[],
+            athleteDoseBounds:['biceps','triceps'].map(m=>({id:'direct.'+m,min:2000,preferred:4000,max:6000,weight:3})),
+            phases:[{id:'h1',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
+                days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
+                visits:exercises.map(e=>({id:'upper:'+e,exerciseId:e,dayId:'upper',requiredSets:4,
+                    minimumVisitSets:2,maximumSets:4,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation',
+                    ...(e==='db_curl'?{restSeconds:120,reviewedRestSeconds:120}:{})})),
+                minimumWorkingSets:8,maximumWorkingSets:8,minimumPreviousSetRatioPermille:800,
+                maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:['biceps','triceps'].map(m=>({id:'direct.'+m,permille:700}))}]};
+        const q={operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+            newPlanId:'browser-coach',preferences,configuration:continuousPreset('auto_coach').configuration,
+            construction:{kind:'explicit',preferences,input},calendar:{}};
+        const made=await controller.reviewPlan(q);check(made.status==='operation_review',JSON.stringify(made));
+        const approved=r=>({accepted:true,fingerprint:r.approvalFingerprint});
+        check((await controller.acceptPlan(made,approved(made),'coach-create')).status==='transaction_committed','create auto coach');
+        let w=await store.read();
+        const reopen=async()=>{const prior=structuredClone(w);store.close();store=await open();
+            controller=createBrowserTrainingController(store);w=await store.read();check(same(w,prior),'coach cold reopen');};
+        const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22'];
+        async function perform(i,miss){
+            const p=w.plans[0],today=dates[i],next=calendarToday(p,today).next;
+            check(next,'coach next session');
+            const session=p.weeks.find(x=>x.id===next.weekId).sessions.find(s=>s.dayId===next.dayId);
+            const start={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
+                sessionId:next.id,workoutId:'coach-workout-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+                equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                    inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50,
+                    ...(i===3?{restoration:{approved:true,
+                        recoveryReceiptId:w.coachingReceipts.find(r=>r.weekId===p.weeks[2].id&&r.identity.slotId===e.slotId)?.receiptId,
+                        productiveReceiptId:w.coachingReceipts.find(r=>r.weekId===p.weeks[1].id&&r.identity.slotId===e.slotId)?.receiptId}}:{})}))};
+            const review=await controller.reviewStart(start);check(review.status==='workout_start_review',JSON.stringify(review));
+            const issued=await controller.start(start);check(issued.status==='training_ready',JSON.stringify(issued));
+            check(same(issued.workspace.activeWorkout.rows,review.rows),'coach preview matches issuance');w=await store.read();
+            const trace=w.activeWorkout.rows.map(r=>r.target.load);
+            const command=async(type,extra={})=>{
+                const a=w.activeWorkout,request={expectedWorkspaceRevision:w.revision,today,
+                    event:{id:a.workoutId+':'+(a.revision+1),type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}};
+                const r=await controller.event(request);check(r.status==='training_ready',JSON.stringify(r));w=await store.read();
+                return request;
+            };
+            const rows=[...w.activeWorkout.rows];
+            check(rows.filter(r=>r.identity.slotId==='upper:db_curl').every(r=>r.target.restSeconds===120),'reviewed rest retained');
+            for(const [index,row] of rows.entries()){
+                await command('complete',{rowId:row.id,actual:{load:row.target.load,reps:miss?6:row.target.reps,rir:miss?0:row.target.rir,unit:'lb'}});
+                if(index===0){check(w.activeWorkout.timer.deadline-w.activeWorkout.timer.startedAt===row.target.restSeconds*1000,'coach timer');
+                    await reopen();}
+            }
+            const finish=await command('finish');
+            check((await controller.event(finish)).reason==='ALREADY_APPLIED','no duplicate coach history');
+            check(w.plans[0].weeks.find(v=>v.id===next.weekId).status==='completed','coach completion');
+            await reopen();return trace;
+        }
+        const request=(i,kind)=>({planId:'browser-coach',expectedWorkspaceRevision:w.revision,
+            expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',asOf:Date.parse(dates[i]+'T12:00Z'),
+            [kind]:{blockId:kind==='recoveryConstraints'?'auto-recovery':'auto-restoration',
+                catalog:input.catalog,equipment:input.equipment,allowBodyweight:false,excludedExerciseIds:[],
+                days:input.phases[0].days,athleteDoseBounds:input.athleteDoseBounds,...(kind==='restorationConstraints'?{weeks:1}:{})}});
+        check((await controller.reviewRenewal(request(2,'recoveryConstraints'))).reason==='TRAINING_BOUNDARY_NOT_COMPLETED','premature renewal blocked');
+        await perform(0,true);const second=await perform(1,true);
+        const before=structuredClone(w),recovery=await controller.reviewRenewal(request(2,'recoveryConstraints'));
+        check(recovery.status==='renewal_review_ready'&&recovery.action==='review_recovery_week'&&recovery.mayAutoApply===false,JSON.stringify(recovery));
+        check(same(w,await store.read()),'recovery review read only');
+        check(recovery.review.proposal.plan.weeks.at(-1).audit.workingSets===4,'recovery reduces eight sets to four');
+        check((await controller.acceptPlan(recovery.review,approved(recovery.review),'coach-recovery')).status==='transaction_committed','recovery commit');
+        w=await store.read();check(same(w.coachingReceipts,before.coachingReceipts)&&same(w.plans[0].weeks.slice(0,2),before.plans[0].weeks),'recovery preserves actual history and issued weeks');
+        await reopen();
+        check((await controller.acceptPlan(recovery.review,approved(recovery.review),'coach-recovery')).status==='transaction_already_applied','no duplicate recovery block');
+        const easy=await perform(2,false);check(easy.length===4&&easy.every(v=>v<=second[0]*.8),'recovery load and dose');
+        const priorRestore=structuredClone(w),restoration=await controller.reviewRenewal(request(3,'restorationConstraints'));
+        check(restoration.status==='renewal_review_ready'&&restoration.action==='review_productive_restoration',JSON.stringify(restoration));
+        check(restoration.review.proposal.plan.weeks.at(-1).audit.workingSets===8,'restore productive dose, not recovery baseline');
+        check((await controller.acceptPlan(restoration.review,approved(restoration.review),'coach-return')).status==='transaction_committed','restoration commit');
+        w=await store.read();check(same(w.coachingReceipts,priorRestore.coachingReceipts),'restoration preserves receipts');
+        await reopen();await perform(3,false);
+        check(w.finishedWorkouts.length===4&&w.coachingReceipts.length===8,'exactly four actual sessions and eight receipts');
+        check(same(w.plans[0].weeks.map(v=>v.audit.workingSets),[8,8,4,8]),'complete dose sequence');
+        check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'legacy untouched');
+        return {coachJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+            receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
+    }finally{store?.close();owner.release();}
+}

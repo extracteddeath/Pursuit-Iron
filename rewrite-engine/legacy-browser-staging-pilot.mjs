@@ -210,12 +210,20 @@ try{
                     check(continuity.proposal.selectedPlanId===requests[0].newPlanId,'selected migrated plan preserved');
                     // This process runs in a disposable browser context on
                     // loopback, not the production app origin. Exercise
-                    // the exact reviewed executable library with real CAS
-                    // before designing the production activation command.
-                    const rehearsal={...structuredClone(reopened),revision:reopened.revision+1,
-                        plans:structuredClone(continuity.proposal.plans)};
-                    check(await db.compareAndSwap({revision:reopened.revision,fingerprint:await fingerprint(reopened)},rehearsal),
-                        'isolated reviewed library materialization');
+                    // the approved materialization transaction and receipt.
+                    const materialize={requests,today,calendarChoices,review:continuity,
+                        approval:{accepted:true,fingerprint:continuity.reviewFingerprint},operationId:'library-browser-materialize'};
+                    const refused=await rebound.materializeReviewedLegacyLibrary({...materialize,approval:{accepted:false}});
+                    check(refused.reason==='EXACT_LIBRARY_MATERIALIZATION_APPROVAL_REQUIRED','materialization requires explicit approval');
+                    const materialized=await rebound.materializeReviewedLegacyLibrary(materialize);
+                    check(materialized.status==='library_materialized'&&materialized.mayActivate===false,JSON.stringify(materialized));
+                    check((await rebound.materializeReviewedLegacyLibrary(materialize)).status==='library_materialization_already_applied',
+                        'materialization retry is idempotent');
+                    check(materialized.workspace.revision===reopened.revision+1&&
+                        JSON.stringify(materialized.workspace.plans)===JSON.stringify(continuity.proposal.plans),'exact reviewed library');
+                    const receipt=await rebound.readLegacyLibraryMaterialization();
+                    check(receipt.status==='library_materialization_ready'&&receipt.receipt.selectedPlanId===continuity.proposal.selectedPlanId,
+                        'durable migration receipt');
                     const planId=continuity.proposal.selectedPlanId,view=await rebound.readView({planId,today});
                     check(view.status==='training_view_ready'&&view.canStart&&view.nextSession.session.dayId===p.days[0].id,'correct migrated workout');
                     const start={expectedWorkspaceRevision:view.workspaceRevision,expectedPlanRevision:view.planRevision,
@@ -246,6 +254,11 @@ try{
                     const after=await finalController.readView({planId,today});
                     check(after.status==='training_view_ready'&&after.nextSession.session.dayId===p.days[1].id,'next original workout after cold reopen');
                     check(JSON.stringify(await db.read())===JSON.stringify(completed),'completed rehearsal exact cold reopen');
+                    check((await finalController.readLegacyLibraryMaterialization()).status==='library_materialization_ready','materialization survives training');
+                    const completedBackup=await finalController.exportBackup(pass);
+                    check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));
+                    check((await finalController.reviewRestore(completedBackup.backup,pass)).status==='workspace_restore_review',
+                        'completed materialized library backup review');
                     check((await finalController.readArchivedHistory({programId:'deleted-program'})).records[0].record.id==='archived-orphan',
                         'archived history survives new training');
                     check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,'source unchanged through actual training');

@@ -99,3 +99,23 @@ test('body measurements preserve independent sites, dimensions, explicit units, 
     const malformed=structuredClone(w);malformed.profileEvents[0].value.measurement.unit='lb';
     assert.equal((await createEncryptedWorkspaceBackup(malformed,pass)).reason,'INVALID_TRAINING_PROFILE_HISTORY');
 });
+
+
+test('known and custom body measurement dimensions survive deletion without mixing unrelated physical units',async()=>{
+    let w=structuredClone(initial);
+    const body=(id,site,unit,value,at='2026-11-01')=>event(id,'body_measurement',at,null,
+        {measurementId:id,observedAt:date(at),site,measurement:{unit,value}});
+    const review=e=>applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:e});
+    const apply=async e=>{const r=await review(e);assert.equal(r.status,'profile_event_ready',JSON.stringify(r));w=r.workspace;};
+    assert.equal((await review(body('fat-length','body_fat','cm',20))).reason,'AMBIGUOUS_BODY_MEASUREMENT_SCOPE');
+    assert.equal((await review(body('waist-ratio','waist','percent',30))).reason,'AMBIGUOUS_BODY_MEASUREMENT_SCOPE');
+    await apply(body('custom1','custom_measure','cm',30));
+    await apply(event('remove-custom','remove_body_measurement','2026-11-02','custom1',{measurementId:'custom1'}));
+    assert.equal(projectBodyMeasurementTrend(w,{site:'custom_measure',displayUnit:'percent'}).reason,'BODY_MEASUREMENT_DIMENSION_MISMATCH');
+    assert.equal(projectBodyMeasurementTrend(w,{site:'custom_measure',displayUnit:'cm'}).rows.length,0);
+    assert.equal((await review(body('custom2','custom_measure','percent',20,'2026-11-03'))).reason,'AMBIGUOUS_BODY_MEASUREMENT_SCOPE');
+    await apply(body('custom3','custom_measure','in',12,'2026-11-03'));
+    assert.equal(projectBodyMeasurementTrend(w,{site:'custom_measure',displayUnit:'in'}).rows[0].value,12);
+    assert.equal(trainingProfileIndex(w.profileEvents).bodyMeasurementDimensions.custom_measure,'length');
+    assert.equal((await createEncryptedWorkspaceBackup(w,'profile dimensional history passphrase')).status,'encrypted_backup_ready');
+});

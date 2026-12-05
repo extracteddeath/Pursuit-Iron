@@ -1,6 +1,7 @@
 import {verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 import {captureLegacyAppSource} from './legacy-app-source.mjs';
 import {compileAutomaticIntent} from './automatic-intent.mjs';
+import {executablePredecessor} from './catalog-contract.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {EXERCISES as LEGACY_EXERCISES} from '../modules/engine-api.js';
 const fail=(reason,detail=null)=>({status:'migrated_construction_unresolved',reason,detail});
@@ -123,10 +124,37 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
             evidence.push({blockId:first.blockId,legacyProgramId:legacyId,split,days:days.map(d=>d.id),weeks:group.length,
                 anchors,progressionMethod:r.preferences?.progressionStyle??'auto',maximumSeconds:days.map(d=>d.maximumSeconds)});
         }
+        // Migration continuity is not a fresh-plan prescription. A
+        // provisional reference minimum that exceeds the saved actual
+        // dose is a preference to pursue, not grounds to invalidate the
+        // athlete's existing plan. Keep the reference preferred and cap;
+        // lower only reference minima to an observed executable baseline.
+        // Exact per-week direct AND fractional floors are enforced during
+        // constructive retention, so no existing dose can be lost.
+        const referenceBounds=clone(bounds),adjustments=[];
+        for(const t of bounds){
+            let minimum=t.min;
+            for(const phase of phases){
+                const group=groups.find(g=>g[0].blockId===phase.id);
+                const curve=phase.targetCurves?.[t.id]??phase.doseCurve;
+                for(const [i,w] of group.entries()){
+                    const scale=group.length===1?curve.entryPermille:
+                        Math.round((curve.entryPermille*(group.length-1-i)+curve.exitPermille*i)/(group.length-1));
+                    if(!scale)continue;
+                    const baseline=executablePredecessor(w,catalog,[t.id]);
+                    if(baseline.status!=='predecessor_ready')return fail('MIGRATED_DOSE_BASELINE_UNRESOLVED',w.id);
+                    const actual=baseline.predecessor.ledger[0].actual;
+                    if(actual>t.max)return fail('MIGRATED_DOSE_EXCEEDS_REVIEWED_REFERENCE_CAP',{weekId:w.id,target:t.id,actual,cap:t.max});
+                    minimum=Math.min(minimum,Math.floor(actual*1000/scale));
+                }
+            }
+            if(minimum<t.min){adjustments.push({id:t.id,referenceMinimum:t.min,continuityMinimum:minimum});t.min=minimum;}
+        }
         return {status:'migrated_construction_ready',construction:{kind:'explicit',preferences:clone(plan.preferences),
-            input:{policyVersion:'explicit-phase-curves-v1',catalog:clone(catalog),...common,athleteDoseBounds:bounds,phases}},
+            input:{policyVersion:'explicit-phase-curves-v1',catalog:clone(catalog),...common,athleteDoseBounds:bounds,phases,
+                preserveRetainedFractionalDose:true}},
             evidence:{sourceFingerprint:stage.inventory.rawFingerprint,workspaceRevision:workspace.revision,
-                planRevision:plan.revision,planFingerprint:await fingerprint(plan),athlete,allowTricepsOnLower,blocks:evidence},
+                planRevision:plan.revision,planFingerprint:await fingerprint(plan),athlete,allowTricepsOnLower,blocks:evidence,referenceBounds,adjustments},
             mayAutoApply:false};
     }catch(e){return fail(e?.message??'MIGRATED_CONSTRUCTION_FAILED');}
 }

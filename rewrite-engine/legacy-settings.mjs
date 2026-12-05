@@ -124,6 +124,15 @@ export async function reviewInitialTransferSettings(storage,{ownership,baseCatal
             choices,programmingFingerprint,today,sourceCalendars});
         if(continuity.status!=='initial_transfer_continuity_review'||continuity.reviewFingerprint!==continuityFingerprint)
             return fail(continuity.reason??'TRANSFER_CONTINUITY_REVIEW_STALE');
+        const {prepareInitialTransferProgramming}=await import('./legacy-app-source.mjs');
+        const prepared=await prepareInitialTransferProgramming(storage,{ownership,baseCatalog,inventoryFingerprint,choices});
+        if(prepared.status!=='initial_transfer_prepared'||prepared.batch.reviewFingerprint!==programmingFingerprint)
+            return fail('TRANSFER_PROGRAMMING_REVIEW_STALE');
+        const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+        const requiredIds=[...new Set(prepared.batch.packet.results.filter(r=>r.status==='suffix_reviewed').flatMap(r=>
+            r.candidate.plan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)))))].sort();
+        const movementChoices=EXERCISES.map(e=>({id:e.id,name:e.name??e.id}));
+        const requiredMovements=requiredIds.map(id=>movementChoices.find(e=>e.id===id)??{id,name:id});
         const captured=await captureLegacySettings(storage);
         if(captured.status!=='legacy_settings_captured')return captured;
         const stock=await reviewLegacyGymStock(captured);
@@ -150,6 +159,7 @@ export async function reviewInitialTransferSettings(storage,{ownership,baseCatal
         const proposal={schemaVersion:1,sourceFingerprint:captured.packet.sourceFingerprint,continuityFingerprint,
             gym:{defaultGymId:stock.defaultGymId,gyms:stock.gyms.map(({gymId,label,equipment,stocks,machineVariants,issues})=>
                 ({gymId,label,equipment,stocks,machineVariants,issues}))},
+            requiredMovements,movementChoices,
             injuries:{count:captured.packet.injuryLog.length},
             profile:{present:profilePresent,currentWeight:empty(data.bodyweight)?null:{value:data.bodyweight,unit:data.unit??null},
                 reference:data.sex??null,birth:data.birth??null,age:data.age??null,

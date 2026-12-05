@@ -44,7 +44,22 @@ function WorkoutRow({row,busy,onEvent}){
             ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
 }
-function HistoryPanel({history,busy,onPage}){
+function HistoryActualEditor({row,busy,onReview}){
+    return h('form',{'data-history-edit':row.id,onSubmit:e=>{
+        e.preventDefault();
+        const f=new FormData(e.currentTarget),load=f.get('load'),reps=f.get('reps'),rir=f.get('rir');
+        if(load===null||load===''||reps===null||reps==='')return;
+        onReview({load:Number(load),reps:Number(reps),rir:rir===''?null:Number(rir)});
+    }},
+        h('label',null,'Actual load ('+row.actual.unit+')',h(UiField,{name:'load',type:'number',min:0,step:'0.01',
+            required:true,disabled:busy,defaultValue:row.actual.load})),
+        h('label',null,'Actual reps',h(UiField,{name:'reps',type:'number',min:1,max:100,step:1,
+            required:true,disabled:busy,defaultValue:row.actual.reps})),
+        h('label',null,'Actual RIR',h(UiField,{name:'rir',type:'number',min:0,max:10,step:1,
+            disabled:busy,defaultValue:row.actual.rir??''})),
+        action('Review correction',undefined,busy,'tonal',{type:'submit'}));
+}
+function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel}){
     const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
         new Date(value).toLocaleString(): 'Date unavailable';
     const pager=(offset,more,next,prev)=>h('div',null,
@@ -60,7 +75,20 @@ function HistoryPanel({history,busy,onPage}){
                     w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id},
                         h('h4',null,label(row.identity.exerciseId)+' · '+(row.position??row.kind)),
                         h('p',null,'Issued: '+target(row.issuedTarget)),
-                        h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+target(row.actual):label(row.status))))))),
+                        h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+target(row.actual):label(row.status)),
+                        !history.activeWorkout&&row.status==='performed'&&row.actual&&h('details',null,
+                            h('summary',null,'Correct actual performance'),
+                            h(HistoryActualEditor,{key:JSON.stringify(row.actual),row,busy:busy||!!review,
+                                onReview:actual=>onReview(w,row,actual)})))))))),
+            history.activeWorkout&&h('p',null,'Finish your active workout before correcting completed training.'),
+            review&&h('div',{'data-history-correction-review':true},
+                h('h3',null,'Review historical correction'),
+                h('p',null,'Before: '+target(review.proposal.request.event.before)),
+                h('p',null,'After: '+target(review.proposal.request.event.actual)),
+                h('p',null,'Issued targets and other completed workouts stay unchanged. Records and future progression evidence are recalculated.'),
+                h('p',null,review.proposal.correction.affectedLaterWorkouts.length+' later comparable workouts reviewed.'),
+                action('Apply reviewed correction',onAccept,busy,'primary'),
+                action('Cancel correction',onCancel,busy)),
             pager(history.offset,history.hasMore,
                 ()=>onPage(history.offset+history.limit,history.archive.offset),
                 ()=>onPage(Math.max(0,history.offset-history.limit),history.archive.offset)))),
@@ -253,7 +281,7 @@ export function RewriteTrainingScreen({session}){
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
-        [history,setHistory]=useState(null);
+        [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -288,7 +316,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -313,12 +341,28 @@ export function RewriteTrainingScreen({session}){
         const timer=setInterval(sample,1000);
         return ()=>{stopped=true;clearInterval(timer);};
     },[session,active?.workoutId,active?.revision]);
+    const reviewHistoryCorrection=(w,row,actual)=>{
+        setHistoryCorrection(null);
+        return run(()=>session.reviewHistoryCorrection({workspaceRevision:history.workspaceRevision,
+            workoutId:w.workoutId,workoutRevision:w.revision,rowId:row.id,actual}),result=>{
+                if(result.status==='history_correction_review')setHistoryCorrection(result);
+            });
+    };
+    const acceptHistoryCorrection=()=>run(()=>session.acceptHistoryCorrection({
+        fingerprint:historyCorrection.approvalFingerprint,accepted:true,offset:history.offset,archiveOffset:history.archive.offset
+    }),result=>{
+        if(result.status==='training_ready'){
+            setHistory(result.history?.status==='training_history_ready'?result.history:null);
+            setHistoryCorrection(null);setMessage('Historical actual corrected.');
+        }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setHistoryCorrection(null);
+    });
     const loadHistory=(offset=0,archiveOffset=0)=>run(()=>session.readHistory({
         workspaceRevision:screen.workspaceRevision,offset,archiveOffset}),result=>{
-        setHistory(result.status==='training_history_ready'?result:null);
+        setHistory(result.status==='training_history_ready'?result:null);setHistoryCorrection(null);
     });
     const changePage=name=>{
         setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
+        setHistoryCorrection(null);
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
     };
     const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
@@ -566,7 +610,9 @@ export function RewriteTrainingScreen({session}){
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
             }),busy,'primary'))),
         page==='History'&&(history?.workspaceRevision===screen?.workspaceRevision&&history?
-            h(HistoryPanel,{history,busy,onPage:loadHistory}):
+            h(HistoryPanel,{history,busy,onPage:loadHistory,onReview:reviewHistoryCorrection,
+                review:historyCorrection?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?historyCorrection:null,
+                onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
             section('Rest timer',h('div',null,

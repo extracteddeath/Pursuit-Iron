@@ -1,3 +1,4 @@
+import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
@@ -472,7 +473,7 @@ export function reviewProductiveChestCandidate(reference,candidate,input){
     return {accepted:true,referenceChest:sum(old,'chest')/1000,candidateChest:sum(next,'chest')/1000,
         phaseChest,retention};
 }
-export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
+function planStrictAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
     const run=compiled=>{
         if(compiled.status!=='automatic_intent_compiled')return compiled;
         return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
@@ -742,4 +743,16 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
         alternativeAttempt:{reason:alternative.reason,detail:alternative.detail}};
     return {...alternative,assumptions:{...alternative.assumptions,
         compactShoulderPlacement:'rear_delt_isolation_on_push_when_pull_floor_unresolved'}};
+}
+
+// Only callers that provide an exact pre-save approval review can opt in.
+// Keep all existing successful strict/near-miss outputs unchanged.
+export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true,allowConstrainedReview=false}={}){
+    const strict=planStrictAutomaticCycle(input,{focusedChestPhaseExperiment});
+    if(!allowConstrainedReview||strict.status==='cycle_constructed_for_review'||
+        strict.reason!=='WEEK_CONSTRUCTION_REFUSED'||!input?.days?.every(d=>d.maximumSeconds<=5400))return strict;
+    const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment});
+    const candidate=reviewConstrainedSession(compiled,input);
+    if(candidate.status==='cycle_constructed_for_review')return candidate;
+    return {...strict,constrainedSessionAttempt:{reason:candidate.reason,detail:candidate.detail}};
 }

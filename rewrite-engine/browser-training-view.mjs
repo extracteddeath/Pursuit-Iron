@@ -1092,6 +1092,8 @@ function BuilderForm({busy,onReview,failedReview}){
         action('Add lift exposure',()=>update('anchors',[...q.anchors,{...lift,dayId:days.some(d=>d.id===lift.dayId)?lift.dayId:days[0].id}]),
             busy||!lift.exerciseId||q.excludedExerciseIds.includes(lift.exerciseId)||!Number.isSafeInteger(lift.sets)||q.anchors.some(a=>a.dayId===lift.dayId&&a.exerciseId===lift.exerciseId)),
         q.anchors.map((a,i)=>h('div',{key:a.dayId+':'+a.exerciseId},h('p',null,a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'),
+            choose('Move '+label(a.exerciseId)+' exposure',a.dayId,days.filter(d=>d.id===a.dayId||!q.anchors.some((b,j)=>j!==i&&b.dayId===d.id&&b.exerciseId===a.exerciseId)).map(d=>({value:d.id,label:d.id+' · '+label(d.intent)})),
+                v=>update('anchors',q.anchors.map((b,j)=>i===j?{...b,dayId:v}:b))),
             action('Remove exposure',()=>update('anchors',q.anchors.filter((_,j)=>i!==j)),busy))),
         h('h3',null,'Training blocks'),
         q.phases.map((p,i)=>h('div',{key:i},rotation?h('h4',null,label(p.phase)):choose('Phase '+(i+1),p.phase,values(BUILDER_PHASES),v=>phaseChange(i,'phase',v)),
@@ -1125,6 +1127,8 @@ function BuilderForm({busy,onReview,failedReview}){
                     'Day '+d.id.slice(1)+' · '+d.usedMinutes+' / '+d.maximumMinutes+' min · '+d.visits+' / '+d.maxVisits+' exercise visits')))),
             h('p',null,'Review the available equipment, required lifts, session length and muscle priorities. Changes require a new review; none are applied automatically.'),
             q.minutes<240&&action('Try '+Math.min(240,q.minutes+15)+' minutes',()=>{update('minutes',Math.min(240,q.minutes+15));},busy),
+            failure.constrainedCoverage&&q.minutes<60&&q.count<=3&&h('p',null,'With only '+(q.minutes*q.count)+' minutes per week, consider a longer session or moving secondary lift exposures to distribute work. If you cannot add time, review a more limited set of focus muscles. Do not expect every high-volume target to fit.'),
+            failure.constrainedCoverage&&q.minutes<60&&q.count<=3&&action('Review 60-minute sessions',()=>update('minutes',60),busy,'tonal'),
             BUILDER_SPLITS[q.split].some(n=>n>q.count)&&h('p',null,'Another training day may distribute the requested work more effectively. Changing the frequency requires reviewing lift placement.')),
         error&&h('p',{role:'status'},error),
         action('Review new plan',undefined,busy,'primary',{type:'submit'}));
@@ -1608,6 +1612,12 @@ export function RewriteTrainingScreen({session}){
                 h('h3',null,'Time-constrained training alternative'),
                 h('p',null,'The original reference program could not be constructed within your selected time. This alternative prioritizes balanced coverage and focused work without changing your available time, required lifts or equipment. Estimated targets are not measured biological requirements.'),
                 h('p',null,'Review the actual weekly shortfalls and exercise prescriptions before accepting. You can cancel and change duration or priorities instead.'),
+                visibleSettings.proposal.transition.constrainedSessionReview.feasibilityReview&&h('div',{'data-constrained-coverage-advisory':true},
+                    h('p',null,visibleSettings.proposal.transition.constrainedSessionReview.feasibilityReview.weeklyMinutes+' minutes available per week. A time-efficient plan is not necessarily a high-volume plan.'),
+                    h('details',null,h('summary',null,'Time-efficient muscle coverage'),
+                        h('p',null,'Four credited sets is a rough coaching reference for time-limited productive training, not a required or individually validated minimum. Direct sets and indirect credits remain separate.'),
+                        h('ul',null,visibleSettings.proposal.transition.constrainedSessionReview.feasibilityReview.coverageScreen.map(w=>h('li',{key:w.absoluteWeek},
+                            'Week '+w.absoluteWeek+': '+(w.belowReference.length?w.belowReference.map(t=>label(t.id.split('.')[1])+' '+(t.actual/1000)).join(', ')+' credited sets below reference':'All screened groups meet the advisory reference')))))),
                 visibleSettings.proposal.transition.constrainedSessionReview.taperReview&&h('p',{'data-constrained-taper-review':true},
                     'Peak working sets: '+visibleSettings.proposal.transition.constrainedSessionReview.taperReview.beforeSets+' before peak → '+
                     visibleSettings.proposal.transition.constrainedSessionReview.taperReview.actualPeakSets.join(' → ')+'. '+

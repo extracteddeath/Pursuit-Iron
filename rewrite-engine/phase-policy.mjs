@@ -59,6 +59,7 @@ export function compileCyclePolicy(input){
             }
             weeks.push({days:structuredClone(phase.days),visits:structuredClone(phase.visits),
                 ...(input.preserveRetainedFractionalDose===true?{preserveRetainedFractionalDose:true}:{}),
+                ...(input.seedRetainedRoster===true?{seedRetainedRoster:true,seedAccessoryCap:input.seedAccessoryCap}:{}),
                 targets,recoveryBudgets:structuredClone(phase.recoveryBudgets),
                 muscleWindowBudgets:structuredClone(phase.muscleWindowBudgets),
                 pairs:structuredClone(phase.pairs),allowSupersets:input.allowSupersets===true,

@@ -47,7 +47,7 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
             const split=original?.nextEngine?.program?.split?.family;
             if(!r||!split||!['novice','intermediate','advanced'].includes(r.athlete?.experience)||
                 !r.goal?.musclePriorities||r.preferences?.athleteResponse||r.preferences?.responseCapacityScale!==undefined||
-                r.customExercises?.length||r.preferences?.progressionStyle&&r.preferences.progressionStyle!=='auto')
+                r.customExercises?.length||!['auto','double','dynamic','linear','ladder'].includes(r.preferences?.progressionStyle??'auto'))
                 return fail('MIGRATED_ATHLETE_OR_ADVANCED_INTENT_REVIEW_REQUIRED',legacyId);
             if(group.some(w=>mapping.find(m=>m.weekId===w.id)?.legacyProgramId!==legacyId||
                 w.audit?.status!=='pass'||w.constructionLimits?.schemaVersion!==1))
@@ -85,7 +85,7 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
                 !same(w.constructionLimits.swapPolicy.muscleWindowBudgets??[],policy.muscleWindowBudgets??[])))
                 return fail('MIGRATED_BLOCK_RECOVERY_CONSTRAINT_CONFLICT');
             const compiled=compileAutomaticIntent({catalog,athlete:a,split,days,...c,allowTricepsOnLower,
-                strengthExposureMode:'auto',phases:[{id:first.blockId,phase:first.phase,weeks:group.length,
+                strengthExposureMode:'auto',progressionMethod:r.preferences?.progressionStyle??'auto',phases:[{id:first.blockId,phase:first.phase,weeks:group.length,
                     anchors,maximumAccessorySets:volumeApproach==='high_volume'?5:4,
                     recoveryBudgets:clone(policy.recoveryBudgets??[]),muscleWindowBudgets:clone(policy.muscleWindowBudgets??[]),
                     allowSplitChangeFromPrevious:phases.length>0&&!same(phases.at(-1).days.map(d=>[d.id,d.intent]),days.map(d=>[d.id,d.intent]))}]});
@@ -94,7 +94,7 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
             bounds=compiled.contract.athleteDoseBounds;
             phases.push(compiled.contract.phases[0]);
             evidence.push({blockId:first.blockId,legacyProgramId:legacyId,split,days:days.map(d=>d.id),weeks:group.length,
-                anchors,maximumSeconds:days.map(d=>d.maximumSeconds)});
+                anchors,progressionMethod:r.preferences?.progressionStyle??'auto',maximumSeconds:days.map(d=>d.maximumSeconds)});
         }
         return {status:'migrated_construction_ready',construction:{kind:'explicit',preferences:clone(plan.preferences),
             input:{policyVersion:'explicit-phase-curves-v1',catalog:clone(catalog),...common,athleteDoseBounds:bounds,phases}},

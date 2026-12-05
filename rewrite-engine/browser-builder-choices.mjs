@@ -95,7 +95,11 @@ export function describeBuilderConstructionFailure(result){
         construction.provisionalDirectFloorAttempt?.detail,construction.compactShoulderPlacementAttempt?.detail,
         construction.compactRoundedShoulderPlacementAttempt?.detail].filter(d=>Array.isArray(d?.result?.evidence?.unmet));
     if(!candidates.length)return null;
-    const last=candidates.sort((a,b)=>(b.absoluteWeek??0)-(a.absoluteWeek??0)||
+    const constrained=construction.constrainedSessionAttempt?.detail;
+    const constrainedEvidence=constrained?.result?.evidence;
+    const usableConstrained=construction.constrainedSessionAttempt?.reason==='WEEK_CONSTRUCTION_REFUSED'&&
+        constrainedEvidence?.candidateCapacity&&Array.isArray(constrainedEvidence.unmet);
+    const last=usableConstrained?constrained:candidates.sort((a,b)=>(b.absoluteWeek??0)-(a.absoluteWeek??0)||
         a.result.evidence.unmet.reduce((n,t)=>n+t.minimum-t.actual,0)-
         b.result.evidence.unmet.reduce((n,t)=>n+t.minimum-t.actual,0))[0];
     const e=last.result.evidence;
@@ -118,7 +122,10 @@ export function describeBuilderConstructionFailure(result){
     const allBlocked=nearest&&deficits.length>0&&deficits.every(d=>d.availableCount===0);
     const timeBlocked=allBlocked&&deficits.every(d=>d.candidateCount>0&&d.blockedBy.TIME_CAP===d.candidateCount);
     const missingCandidates=nearest&&deficits.some(d=>d.candidateCount===0);
+    const displaced=usableConstrained?(e.jointCoverageAttempt??e.coverageReservationAttempt)?.evidence?.unmet??[]:[];
     return {week:last.absoluteWeek??null,reason:last.result.reason,deficits,
+        ...(usableConstrained?{constrainedCoverage:true,competingCoverage:displaced.map(t=>({id:t.id,achieved:t.actual/1000,
+            required:t.id.startsWith('direct.')?Math.ceil(t.minimum/1000):t.minimum/1000}))}:{}),
         days:(e.unmetDays??[]).map(d=>({id:d.dayId,achieved:d.actual,required:d.minimum})),
         ...(nearest?{sessionCapacity,capacityClassification:missingCandidates?'no_eligible_candidates':
             timeBlocked?'time_saturated_attempt':allBlocked?'capacity_blocked_attempt':'unresolved_search'}:{})};

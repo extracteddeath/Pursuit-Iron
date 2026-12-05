@@ -525,6 +525,39 @@ try{
                                         JSON.stringify(corrected.plans)===JSON.stringify(completed.plans),'correction preserves issuance, completion and plans');
                                     check(JSON.stringify(saved.events.slice(0,-1))===JSON.stringify(completed.finishedWorkouts[0].events),
                                         'correction appends audit event');
+                                    // Use the same corrected durable snapshot for the
+                                    // actual progress page. No archived record may
+                                    // become a verified lifetime PR.
+                                    const waitReady=async predicate=>{
+                                        const end=performance.now()+10000;
+                                        while(performance.now()<end){
+                                            if(doc.querySelector('main')?.getAttribute('aria-busy')==='false'&&predicate())return;
+                                            await new Promise(r=>setTimeout(r,30));
+                                        }
+                                        throw Error('Progress page did not reach expected state: '+doc.querySelector('main')?.innerText?.slice(0,1500));
+                                    };
+                                    await waitReady(()=>!doc.querySelector('[data-history-correction-review]'));
+                                    const progress=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Progress');
+                                    check(progress&&!progress.disabled,'progress tab available offline');
+                                    progress.click();
+                                    await waitReady(()=>doc.querySelector('[data-performance-dashboard]'));
+                                    const scope=JSON.stringify(['exerciseId','gymId','equipmentInstanceId','attachmentId']
+                                        .map(k=>original.identity[k]).concat(original.actual.unit));
+                                    const select=doc.querySelector('[data-performance-scope]');
+                                    check([...select.options].some(o=>o.value===scope),'exact corrected equipment scope available');
+                                    select.value=scope;
+                                    select.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+                                    await waitReady(()=>doc.querySelector('[data-performance-metric="heaviestLoad"]'));
+                                    const {reviewScheduledPerformance}=await import('/rewrite-engine/scheduled-workout.mjs');
+                                    const expected=reviewScheduledPerformance(corrected,{includeStrengthEvidence:true});
+                                    const metric=expected.records[scope].heaviestLoad.value/100;
+                                    check(doc.querySelector('[data-performance-metric="heaviestLoad"]').innerText.includes(
+                                        metric.toLocaleString(undefined,{maximumFractionDigits:2})+' '+original.actual.unit),
+                                        'rendered PR is canonical corrected record');
+                                    check(doc.querySelector('[data-performance-coverage]').innerText.includes('not verified lifetime PRs'),
+                                        'archive coverage explicitly limits PR claims');
+                                    check(JSON.stringify(await probe())===JSON.stringify(corrected),'progress reads do not mutate history');
+                                    authorityEvidence.canonicalOfflineProgress=true;
                                     authorityEvidence.canonicalOfflineHistoryCorrection=true;
                                     authorityEvidence.canonicalOfflineHistory=true;
                                     check(localStorage.getItem('wpb:v1')===two,'offline startup preserves source bytes');

@@ -208,7 +208,7 @@ for(const {split,minutes,lengths} of chestCases)test('reviewed high-volume chest
     assert.equal(base.status,'cycle_constructed_for_review',JSON.stringify(base.detail));
     const input=structuredClone(f.input);
     const r=planAutomaticCycle(input);
-    assert.equal(r.assumptions?.focusedChestPolicy,'advanced-five-day-chest-v1');
+    assert.equal(r.assumptions?.focusedChestPolicy,'advanced-five-day-chest-hypertrophy-v2');
     assert.equal(r.status,'cycle_constructed_for_review',JSON.stringify(r.detail));
     const convert=c=>c.proposal.weeks.map(w=>({phase:w.phase,days:w.sessions.map(s=>({
         intent:s.intent,minutes:w.audit.days.find(d=>d.dayId===s.dayId).seconds/60,

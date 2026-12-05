@@ -81,11 +81,17 @@ try{
             const {reviewCapturedLegacyInjuries,commitCapturedLegacyInjuries}=await import('/rewrite-engine/captured-injury-import.mjs');
             const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('/rewrite-engine/workspace-backup.mjs');
             const check=(v,m)=>{if(!v)throw Error(m);};
+            const api=await import('/modules/engine-api.js');
+            const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
+            const savedPlan=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
+                config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
+                makeId:ids('settings-migration-program')}).program;
             const old={id:'home',name:'Home',equipment:['smith','barbell','dumbbell','machine'],limitUnit:'lb',inventory:{dumbbell:[5,12.5,25]},
                 barWeights:{unit:'lb',barbell:35,smith:0},platePairs:{lb:{45:0,25:2,5:1}},
                 machineVariants:{'machine-press':{defaultId:'A',legacyHistoryMachineId:'B',instances:[
                     {id:'A',label:'A',active:true,loading:{increment:5}},{id:'B',label:'B',active:true}]}}};
-            const raw=JSON.stringify({v:13,unit:'lb',bodyweight:'195',sex:'male',birth:'1990-12-02',birthEst:true,
+            const raw=JSON.stringify({v:api.STORE_VERSION,saved:[savedPlan],cycles:[],custom:[],drafts:{},pinnedId:savedPlan.id,
+                unit:'lb',bodyweight:'195',sex:'male',birth:'1990-12-02',birthEst:true,
                 bwLog:[{date:Date.parse('2026-11-15T12:00Z'),w:90.718474,unit:'kg'},{date:Date.parse('2026-11-22T12:00Z'),w:190,unit:'lb'}],
                 measurements:{waist:[{date:Date.parse('2026-11-15T12:00Z'),v:30,unit:'lb'},{date:Date.parse('2026-11-22T12:00Z'),v:80,unit:'cm'}],arms:[{date:Date.parse('2026-11-15T12:00Z'),v:35}]},
                 gyms:[old],activeGymId:'home',history:[{id:'historic',gymId:'home',date:100,unit:'lb',perf:{'machine-press':{sets:[
@@ -137,11 +143,45 @@ try{
                 check(backup.status==='encrypted_backup_ready',JSON.stringify(backup));
                 const restored=await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,password);
                 check(restored.status==='workspace_restore_review'&&restored.proposal.after.bodyMeasurements===3,JSON.stringify(restored));
-                return {revision:w.revision,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
+                // Use the very same original bytes and imported settings
+                // to materialize the reviewed plan. Settings must precede
+                // materialization so its initial authority revision binds
+                // them, rather than silently changing that revision later.
+                const binding={legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}};
+                const migration=createBrowserTrainingController(store,binding);
+                const inventory=await migration.inspectLegacyLibrary();
+                check(inventory.status==='legacy_library_inventory_ready'&&inventory.packet.sources.length===1,
+                    'settings and saved plan inventoried together '+JSON.stringify(inventory));
+                const requests=[{kind:'program',sourceId:savedPlan.id,newPlanId:'settings-migrated-plan',
+                    currentWeekMode:'include_unstarted',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
+                    preferences:{name:'Settings migration fixture',includeWarmups:false,split:savedPlan.config.split}}];
+                const stageReview=await migration.reviewLegacyLibraryStage({inventory,requests});
+                check(stageReview.status==='library_stage_review',JSON.stringify(stageReview));
+                const staged=await migration.acceptLegacyLibraryStage({inventory,requests,review:stageReview,
+                    approval:{accepted:true,fingerprint:stageReview.approvalFingerprint},operationId:'settings-library-stage'});
+                check(staged.status==='library_stage_committed',JSON.stringify(staged));
+                const today='2026-12-05',calendarChoices=[{planId:requests[0].newPlanId,mode:'flexible'}];
+                const continuity=await migration.reviewLegacyCutover({requests,today,calendarChoices});
+                check(continuity.status==='library_cutover_continuity_review',JSON.stringify(continuity));
+                const materialized=await migration.materializeReviewedLegacyLibrary({requests,today,calendarChoices,
+                    review:continuity,approval:{accepted:true,fingerprint:continuity.reviewFingerprint},operationId:'settings-library-materialize'});
+                check(materialized.status==='library_materialized',JSON.stringify(materialized));
+                store.close();store=await open();
+                const combined=await store.read();
+                const unchanged=Object.keys(w).filter(k=>!['revision','plans'].includes(k));
+                check(unchanged.every(k=>JSON.stringify(combined[k])===JSON.stringify(w[k])),
+                    'all previously imported settings and receipts preserved across stage and materialization');
+                check(combined.revision===5&&combined.plans.length===1&&combined.legacyLibraryStage.archive.store===raw,
+                    'combined materialized settings and source archive');
+                const {reviewBrowserEngineHandoff}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                const handoff=await reviewBrowserEngineHandoff(combined,localStorage,owner,{operationId:'settings-authority-review'});
+                check(handoff.status==='engine_handoff_review','same settings revision eligible for exact authority review '+JSON.stringify(handoff));
+                check(combined.engineAuthority===undefined,'settings migration rehearsal did not activate replacement');
+                return {revision:w.revision,combinedRevision:combined.revision,combinedSettingsAndLibrary:true,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
                     legacyUnchanged:localStorage.getItem('wpb:v1')===raw&&localStorage.getItem('wpb:live')===null};
             }finally{store?.close();owner.release();}
         });
-        assert.equal(result.revision,3);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
+        assert.equal(result.revision,3);assert.equal(result.combinedRevision,5);assert.equal(result.combinedSettingsAndLibrary,true);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
         console.log('REWRITE_LEGACY_SETTINGS_IMPORT',JSON.stringify(result));await context.close();
     }
     for(const percentage of [false,true]){

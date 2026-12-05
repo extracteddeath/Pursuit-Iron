@@ -621,6 +621,24 @@ try{
                                     await clickTab('Strength','[data-strength-dashboard]');
                                     check(doc.querySelector('[data-strength-score]')&&!doc.querySelector('[data-standards-unavailable]'),
                                         'saved athlete profile unlocks strength standards');
+                                    await clickTab('Gyms','[data-gym-dashboard]');
+                                    const gymForm=doc.querySelector('[data-add-gym]');
+                                    changeField(gymForm.querySelector('[name="gymName"]'),'Offline secondary gym');
+                                    await new Promise(r=>setTimeout(r,50));gymForm.requestSubmit();
+                                    const reviewGymButton=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Review gym changes');
+                                    check(reviewGymButton&&!reviewGymButton.disabled,'gym draft can be reviewed');reviewGymButton.click();
+                                    await waitReady(()=>doc.querySelector('[data-gym-review]'));
+                                    check(JSON.stringify(await probe())===JSON.stringify(measured),'gym review is read-only');
+                                    const approveGym=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed gym changes');
+                                    check(approveGym&&!approveGym.disabled,'gym approval available');approveGym.click();
+                                    await waitReady(()=>doc.querySelector('[data-gym-dashboard]')&&!doc.querySelector('[data-gym-review]'));
+                                    const gymSaved=await probe();
+                                    check(gymSaved.revision===measured.revision+1&&gymSaved.gymRegistry.gyms.some(g=>g.label==='Offline secondary gym'),
+                                        'new gym persisted offline');
+                                    check(measured.gymRegistry.gyms.every(g=>gymSaved.gymRegistry.gyms.some(x=>JSON.stringify(x)===JSON.stringify(g)))&&
+                                        JSON.stringify(gymSaved.finishedWorkouts)===JSON.stringify(measured.finishedWorkouts)&&
+                                        JSON.stringify(gymSaved.plans)===JSON.stringify(measured.plans),'gym addition preserves existing machine identities and training');
+                                    authorityEvidence.canonicalOfflineGym=true;
                                     authorityEvidence.canonicalOfflineProfile=true;
                                     authorityEvidence.canonicalOfflineStrength=true;
                                     authorityEvidence.canonicalOfflineProgress=true;

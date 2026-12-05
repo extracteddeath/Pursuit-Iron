@@ -893,8 +893,11 @@ async function reviewPlanOperationOnce(workspace,request){
         if(isEdit&&source.policyVersion===plan.policyVersion&&
             proposed.every((w,i)=>same(executable(w),executable(source.weeks[i]))))
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
+        // Carry the exact pre-construction request, not derived mutable
+        // solver state. A reviewed plan must be reproducible at commit.
         return await envelopeReview(workspace,request,source,plan,diff,scope,swapEvidence?
-            {exerciseSwap:swapEvidence,swapRequest:structuredClone(request)}:null);
+            {exerciseSwap:swapEvidence,swapRequest:structuredClone(request)}:
+            {constructionRequest:structuredClone(request)});
     }catch(e){return fail('OPERATION_CONTRACT_INVALID',String(e?.message??e));}
 }
 
@@ -912,6 +915,16 @@ export async function applyPlanOperation(workspace,review,approval){
         if(p.workspaceRevision!==workspace.revision||p.workspaceFingerprint!==await fingerprint(workspace))
             return fail('STALE_REVIEW');
         const current=workspace.plans.find(x=>x.id===p.plan.id);
+        if(['create_program','create_cycle','create_continuous','optimize','refresh','restart','duplicate'].includes(p.operation)){
+            // A hash detects accidental byte changes, but a freshly hashed
+            // mutated proposal is not proof of executable construction.
+            // Rebuild only once on commit; CAS still detects intervening
+            // history changes. No duplicate solver run for unchanged plans
+            // or idempotent retries handled by the transaction journal.
+            const rebuilt=await reviewPlanOperation(workspace,p.transition?.constructionRequest);
+            if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                return fail('CONSTRUCTION_REVIEW_CHANGED');
+        }
         if(updates.has(p.operation)){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');

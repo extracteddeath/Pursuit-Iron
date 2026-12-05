@@ -41,7 +41,9 @@ export async function compileArchivedRestart(workspace,source,request){
             return fail('ARCHIVED_DETACH_CHANGED_PROGRAMMING');
         const options={currentWeekIndex:1,currentWeekMode:'include_unstarted',
             newPlanId:request.newPlanId,targetPolicyVersion:request.targetPolicyVersion,
-            preferences:structuredClone(source.preferences),engineRirResolution:request.engineRirResolution};
+            preferences:structuredClone(source.preferences),engineRirResolution:request.engineRirResolution,
+            ...(request.reviewAdvanced===true?{manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',
+                techniqueMigrationMode:'reviewed_replacement',...(source.preferences.allowSupersets===true?{pairTransitionSeconds:10}:{})}: {})};
         const derived=await deriveLegacyMigrationContract(detached,input,options);
         if(derived.status!=='legacy_contract_ready')return fail('ARCHIVED_RESTART_CONTRACT_UNRESOLVED',derived);
         const reviewed=await reviewLegacyMigrationCandidate(detached,input,derived.contract);
@@ -56,6 +58,7 @@ export async function compileArchivedRestart(workspace,source,request){
         plan.derivedFrom={planId:source.id,revision:source.revision,operation:'restart_archived'};
         plan.archivedRestartSource={schemaVersion:1,sourceId:entry.sourceId,kind:entry.kind,
             archiveFingerprint:stage.integrityFingerprint,sourceFingerprint:original.sourceFingerprint};
-        return {status:'archived_restart_ready',plan,sourceFingerprint:original.sourceFingerprint,catalog:derived.contract.catalog};
+        return {status:'archived_restart_ready',plan,sourceFingerprint:original.sourceFingerprint,catalog:derived.contract.catalog,
+            representationChanges:structuredClone(reviewed.proposal.representationChanges)};
     }catch(e){return fail(e?.message??'ARCHIVED_RESTART_FAILED');}
 }

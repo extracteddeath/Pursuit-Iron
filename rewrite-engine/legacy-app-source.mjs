@@ -1,6 +1,8 @@
 import {parseStoredData,nextSessionCursor} from '../modules/engine-api.js';
 import {captureLegacyProgram,captureLegacyCycle} from './legacy-capture.mjs';
 import {fingerprint} from './plan-operations.mjs';
+import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
+import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const fail=(reason,detail=null)=>({status:'legacy_app_source_unresolved',reason,detail,packet:null});
 const STORE_KEY='wpb:v1',LIVE_KEY='wpb:live';
@@ -177,4 +179,66 @@ export async function verifyLegacyLibraryInventory(storage,review,options){
         if(fresh.inventoryFingerprint!==review.inventoryFingerprint)return fail('LEGACY_LIBRARY_INVENTORY_STALE');
         return {status:'legacy_library_inventory_verified',activationBlocked:true,mayWrite:false};
     }catch(error){return fail('LEGACY_LIBRARY_INVENTORY_FAILED',String(error?.message??error));}
+}
+
+
+// Review the complete inventory in one immutable source epoch. A successful
+// per-program candidate cannot be mistaken for complete library coverage.
+// Every source has an explicit disposition; unsupported sources, active
+// workouts, drafts and the protected current-week prefix remain blockers.
+// This is a read-only batch review, not a storage or activation transaction.
+export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests}={}){
+    try{
+        const verified=await verifyLegacyLibraryInventory(storage,inventory,{ownership});
+        if(verified.status!=='legacy_library_inventory_verified')return verified;
+        if(!Array.isArray(baseCatalog)||!Array.isArray(requests)||requests.length!==inventory.packet.sources.length)
+            return fail('COMPLETE_LIBRARY_REQUEST_REQUIRED');
+        const identity=x=>JSON.stringify([x.kind,x.sourceId??x.id]);
+        const bySource=new Map(requests.map(q=>[identity(q),q]));
+        if(bySource.size!==requests.length||inventory.packet.sources.some(s=>!bySource.has(identity(s)))||
+            requests.some(q=>!key(q.newPlanId)||!key(q.targetPolicyVersion))||
+            new Set(requests.map(q=>q.newPlanId)).size!==requests.length)
+            return fail('EXACT_LIBRARY_SOURCE_MAPPING_REQUIRED');
+        const results=[];
+        for(const s of inventory.packet.sources){
+            const q=bySource.get(identity(s));
+            const result={kind:s.kind,sourceId:s.id,newPlanId:q.newPlanId};
+            if(s.issues.length){
+                results.push({...result,status:'source_unresolved',reason:'INVENTORY_SOURCE_REQUIRES_REVIEW',detail:s.issues});continue;
+            }
+            const captured=await captureLegacyAppSource(storage,{sourceId:s.id,kind:s.kind,baseCatalog});
+            if(captured.status!=='legacy_app_source_ready'){
+                results.push({...result,status:'source_unresolved',reason:captured.reason});continue;
+            }
+            const {capture,source,cursor,rawFingerprint}=captured.packet;
+            if(rawFingerprint!==inventory.packet.rawFingerprint)return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+            // The incumbent cursor, not a caller-selected earlier week,
+            // determines the protected prefix. Other numeric construction
+            // constraints are rebuilt by the same saved-source authority.
+            const derived=await deriveLegacyMigrationContract(capture,source.input,{
+                ...structuredClone(q),currentWeekIndex:cursor.weekIndex});
+            if(derived.status!=='legacy_contract_ready'){
+                results.push({...result,status:'source_unresolved',reason:derived.reason,detail:derived.detail??null});continue;
+            }
+            const candidate=await reviewLegacyMigrationCandidate(capture,source.input,derived.contract);
+            if(candidate.status!=='legacy_candidate_review'){
+                results.push({...result,status:'source_unresolved',reason:candidate.reason,detail:candidate.detail??null});continue;
+            }
+            results.push({...result,status:'suffix_reviewed',sourceFingerprint:captured.sourceFingerprint,
+                contractFingerprint:derived.contractFingerprint,candidateFingerprint:candidate.approvalFingerprint,
+                protectedThrough:candidate.proposal.protectedThrough,candidate:structuredClone(candidate.proposal)});
+        }
+        const fresh=await verifyLegacyLibraryInventory(storage,inventory,{ownership});
+        if(fresh.status!=='legacy_library_inventory_verified')return fresh;
+        const packet={schemaVersion:1,inventoryFingerprint:inventory.inventoryFingerprint,
+            rawFingerprint:inventory.packet.rawFingerprint,results,
+            reviewedSources:results.filter(r=>r.status==='suffix_reviewed').length,
+            unresolvedSources:results.filter(r=>r.status==='source_unresolved').length,
+            inventoryBlockers:structuredClone(inventory.packet.blockers),
+            // A suffix does not migrate the current week, legacy history,
+            // load evidence or settings. Even a complete batch is not
+            // consent to activate or permission to discard any raw data.
+            activationBlocked:true,mayWrite:false};
+        return {status:'legacy_library_candidates_reviewed',packet,reviewFingerprint:await fingerprint(packet)};
+    }catch(error){return fail('LEGACY_LIBRARY_CANDIDATE_REVIEW_FAILED',String(error?.message??error));}
 }

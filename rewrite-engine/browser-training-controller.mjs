@@ -34,6 +34,45 @@ import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTr
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
+// Display-only actuals. Never feed these into load selection. Match the
+// physical equipment and exact working-set position; do not merge sessions
+// or copy a different machine's numbers. Bound interactive history replay.
+const performanceScope=r=>JSON.stringify([r.identity.exerciseId,r.identity.gymId,
+    r.identity.equipmentInstanceId,r.identity.attachmentId,r.target.unit]);
+function previousWorkoutActuals(w,active){
+    const scopes=new Set(active.rows.filter(r=>r.kind==='working').map(performanceScope)),last=new Map();
+    const snapshots=w.finishedWorkouts??[];
+    if(!Array.isArray(snapshots)||snapshots.some(s=>!s||!Number.isFinite(s.finishedAt)||!Array.isArray(s.rows)))
+        return {status:'previous_actuals_unresolved'};
+    const recent=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId)).slice(0,120);
+    for(const snapshot of recent){
+        if(!scopes.size)break;
+        if(!snapshot.rows.some(r=>r.kind==='working'&&r.status==='performed'&&r.identity&&r.target&&scopes.has(performanceScope(r))))continue;
+        const replay=restoreWorkout(snapshot);
+        if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot))
+            return {status:'previous_actuals_unresolved'};
+        const matches=new Map();
+        for(const r of replay.state.rows){
+            if(r.kind!=='working'||r.status!=='performed')continue;
+            const scope=performanceScope(r);
+            if(!scopes.has(scope))continue;
+            const rows=matches.get(scope)??[];rows.push(r);matches.set(scope,rows);
+        }
+        for(const [scope,rows] of matches){
+            // Multiple visits at the same equipment are ambiguous for
+            // position-based comparison. Withhold rather than guess.
+            const unique=new Set(rows.map(r=>r.position)).size===rows.length;
+            last.set(scope,unique?{workoutId:snapshot.workoutId,finishedAt:snapshot.finishedAt,rows}:null);
+            scopes.delete(scope);
+        }
+    }
+    const byRowId=Object.fromEntries(active.rows.filter(r=>r.kind==='working').flatMap(r=>{
+        const visit=last.get(performanceScope(r)),prior=visit?.rows.find(x=>x.position===r.position);
+        return prior?[[r.id,{workoutId:visit.workoutId,finishedAt:visit.finishedAt,actual:clone(prior.actual)}]]:[];
+    }));
+    return {status:'previous_actuals_ready',byRowId,historyLimit:120,limited:snapshots.length>120,
+        coverage:referenceOnlyHistoryCoverage(w)};
+}
 
 // The web UI's rewrite-side boundary. No numerical prescriptions are
 // synthesized here. All review and mutation commands delegate to the
@@ -70,7 +109,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             active=replay.state;
         }
         const pinnedNotes=active?readPinnedWorkoutNotes(w,[...new Set(active.rows.map(r=>r.identity.exerciseId))]):null;
-        return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,
+        const previousActuals=active?previousWorkoutActuals(w,active):null;
+        return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,previousActuals,
             planRevision:plan.revision,plan:clone(plan),calendar,
             mode:trainingModeView(plan),
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,

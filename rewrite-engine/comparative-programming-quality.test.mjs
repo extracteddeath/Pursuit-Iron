@@ -253,7 +253,8 @@ for(const {split,minutes,lengths} of chestCases)test('reviewed high-volume chest
 // Experimental phase policy, not a release default. Compare to the
 // actual current automatic reference, including the existing 120-minute
 // chest improvement. Preserve hard dose, time, schedule and anchor limits.
-for(const {split,minutes,lengths} of chestCases)test('productive chest phase experiment: '+split+' '+minutes+' '+lengths.join('/'),()=>{
+const productiveChestCases=[...chestCases,{split:'ulppl',minutes:120,lengths:[10,10,3]},{split:'pplul',minutes:90,lengths:[10,10,3]}];
+for(const {split,minutes,lengths} of productiveChestCases)test('productive chest phase experiment: '+split+' '+minutes+' '+lengths.join('/'),()=>{
     const p={...profiles.find(p=>p.id==='ulppl5-high-volume-120'),split,minutes,
         intents:split==='pplul'?['push','pull','legs','upper','lower']:['upper','lower','push','pull','legs']};
     const f=fixture(p);
@@ -292,4 +293,36 @@ for(const {split,minutes,lengths} of chestCases)test('productive chest phase exp
     assert.ok(b.at(-1)<=b.at(-2)&&b.at(-1)<=b[end-1],'peak remains taper');
     assert.ok(Object.values(retention).every(r=>r>=950),'other focused muscles retain at least 95% of cycle direct work');
     assert.deepEqual(planAutomaticCycle(f.input).proposal.weeks,baseline.proposal.weeks,'default unchanged');
+});
+
+test('productive chest phase experiment remains scoped and never replaces authored dose bounds',()=>{
+    const p=profiles.find(p=>p.id==='ulppl5-high-volume-120');
+    const input=fixture(p).input;
+    const experimental=compileAutomaticIntent(input,{focusedChestPhaseExperiment:true});
+    assert.equal(experimental.status,'automatic_intent_compiled');
+    const peak=experimental.contract.phases.find(p=>p.phase==='peak');
+    assert.equal(peak.targetCurves,undefined);
+    assert.equal(peak.targetMinimumCurves,undefined);
+    const bound=referenceAthleteBounds(input.athlete).bounds.find(b=>b.id==='direct.chest');
+    const authored=structuredClone(input);
+    authored.athlete.reviewedDoseBounds=[{id:bound.id,min:9000,preferred:13000,max:bound.max}];
+    const expected=compileAutomaticIntent(authored),actual=compileAutomaticIntent(authored,{focusedChestPhaseExperiment:true});
+    assert.equal(expected.status,'automatic_intent_compiled');
+    assert.deepEqual(actual,expected,'authored chest bounds remain authoritative');
+    for(const mutate of [
+        q=>{q.athlete.volumeApproach='balanced';},
+        q=>{q.athlete.musclePriorities.chest='normal';},
+        q=>{q.days.forEach(d=>d.maximumSeconds=3600);},
+        q=>{q.equipment=q.equipment.filter(e=>e!=='cable');}
+    ]){
+        const q=structuredClone(input);mutate(q);
+        assert.deepEqual(compileAutomaticIntent(q,{focusedChestPhaseExperiment:true}),compileAutomaticIntent(q),
+            'out-of-scope input does not receive experimental policy');
+    }
+    const short=fixture({...p,minutes:90}).input;
+    const shortPolicy=compileAutomaticIntent(short,{focusedChestPhaseExperiment:true});
+    assert.equal(shortPolicy.status,'automatic_intent_compiled');
+    assert.ok(shortPolicy.contract.phases.find(p=>p.phase==='hypertrophy_accumulation').targetMinimumCurves?.['direct.chest']);
+    assert.equal(shortPolicy.contract.phases.find(p=>p.phase==='strength_accumulation').targetMinimumCurves,undefined);
+    assert.equal(shortPolicy.contract.phases.find(p=>p.phase==='peak').targetMinimumCurves,undefined);
 });

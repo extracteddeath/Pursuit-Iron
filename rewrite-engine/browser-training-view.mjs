@@ -44,6 +44,438 @@ function WorkoutRow({row,busy,onEvent}){
             ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
 }
+const metricNames={heaviestLoad:'Heaviest load',estimated1RM:'Estimated 1RM',totalLoadVolume:'Total load volume',
+    highestSetVolume:'Highest set volume',totalReps:'Total reps',workingSets:'Working sets'};
+function recordMetric(metric,unit){
+    const [kind,key]=metric.split(':');
+    if(kind==='repsAtLoad')return 'Most reps at '+Number(key)/100+' '+unit;
+    if(kind==='loadAtReps')return 'Heaviest load for '+key+' reps';
+    return metricNames[metric]??label(metric);
+}
+function recordValue(metric,value,unit){
+    const count=['totalReps','workingSets'].includes(metric)||metric.startsWith('repsAtLoad:');
+    return (count?value:value/100).toLocaleString(undefined,{maximumFractionDigits:2})+
+        (count?'':metric.endsWith('Volume')?' '+unit+' × reps':' '+unit);
+}
+function StrengthEvidenceChart({points,unit}){
+    if(!points.length)return h('p',null,'No eligible strength estimates yet.');
+    const values=points.map(p=>p.estimated1RM/100);
+    const low=Math.min(...values),high=Math.max(...values),span=high-low||1;
+    const x=i=>points.length===1?160:20+280*i/(points.length-1);
+    const y=value=>high===low?65:108-86*(value-low)/span;
+    return h('div',null,
+        h('svg',{viewBox:'0 0 320 130',width:'100%',role:'img','aria-label':'Estimated one-rep max across recorded exposures, '+unit},
+            h('path',{d:'M20 15 V108 H300',stroke:'currentColor',opacity:.25,fill:'none'}),
+            h('polyline',{points:values.map((v,i)=>x(i)+','+y(v)).join(' '),stroke:'currentColor',strokeWidth:2,fill:'none'}),
+            values.map((v,i)=>h('circle',{key:i,cx:x(i),cy:y(v),r:3,fill:'currentColor'}))),
+        h('p',null,'First: '+recordValue('estimated1RM',points[0].estimated1RM,unit)+' · Latest: '+recordValue('estimated1RM',points.at(-1).estimated1RM,unit)),
+        h('details',null,h('summary',null,'View exact chart values'),
+            h('ul',null,points.map(p=>h('li',{key:p.workoutId},
+                new Date(p.completedAt).toLocaleDateString()+' · '+recordValue('estimated1RM',p.estimated1RM,unit))))));
+}
+function PerformancePanel({dashboard,busy,onScope}){
+    const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
+    const date=v=>new Date(v).toLocaleDateString();
+    return h('div',{'data-performance-dashboard':true},
+        section('Training progress',h('div',null,
+            h('p',{'data-performance-coverage':true},partial?
+                'Verified replacement-engine history only. Earlier archived or unmatched records are not included; these are not verified lifetime PRs.':
+                'Records derived from available replay-verified workouts.'),
+            h('p',null,d.historyCoverage.replayedWorkouts+' verified workouts'),
+            h('label',null,'Movement and equipment',h(UiField,{as:'select',value:s?.id??'',disabled:busy,
+                'data-performance-scope':true,onChange:e=>onScope(e.target.value||null)},
+                h('option',{value:''},'Choose exact movement and equipment'),
+                d.scopes.map(v=>h('option',{key:v.id,value:v.id},
+                    (EXERCISES.find(e=>e.id===v.exerciseId)?.name??label(v.exerciseId))+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit)))),
+            !d.scopes.length&&h('p',null,'Complete a workout to begin tracking performance.'))),
+        s&&section('Best verified performances',h('div',null,
+            h('dl',null,Object.entries(d.records).filter(([m])=>Object.hasOwn(metricNames,m)).map(([m,r])=>
+                h('div',{key:m,'data-performance-metric':m},h('dt',null,recordMetric(m,s.unit)),
+                    h('dd',null,recordValue(m,r.value,s.unit)+' · '+date(r.completedAt))))),
+            h('details',null,h('summary',null,'Rep-specific and load-specific records'),
+                h('dl',null,Object.entries(d.records).filter(([m])=>!Object.hasOwn(metricNames,m)).map(([m,r])=>
+                    h('div',{key:m},h('dt',null,recordMetric(m,s.unit)),h('dd',null,recordValue(m,r.value,s.unit)))))))),
+        s&&section('Estimated strength trend',h('div',null,
+            h('p',null,'Epley estimate from actual performed sets of 1–10 reps, not a tested maximum. Showing '+d.strengthEvidence.length+' of '+d.strengthEvidenceTotal+' exposures.'),
+            h(StrengthEvidenceChart,{points:d.strengthEvidence,unit:s.unit}))),
+        s&&section('Record improvements',h('div',null,
+            h('p',null,'Showing '+d.events.length+' of '+d.eventTotal+' verified improvements.'),
+            !d.events.length&&h('p',null,'No verified improvements beyond the initial baseline yet.'),
+            h('ul',null,d.events.map(e=>h('li',{key:e.id},
+                date(e.completedAt)+' · '+recordMetric(e.metric,s.unit)+': '+recordValue(e.metric,e.previous,s.unit)+' → '+recordValue(e.metric,e.value,s.unit)))))),
+        s&&section('Progression and plateau review',h('div',null,
+            h('p',null,'Comparable exposure windows are kept separate by plan, training day and effort. These observations never automatically change the plan.'),
+            !d.plateaus.length&&h('p',null,'No comparable exposure window yet.'),
+            d.plateaus.map(p=>h(UiCard,{key:p.id,className:'wpb-rewrite-card','data-plateau-status':p.status},
+                h('h3',null,label(p.dayId)+' · '+label(p.phase)),
+                h('p',null,label(p.status)+(p.trend?' · '+label(p.trend):'')),
+                p.exposures!==undefined&&h('p',null,p.exposures+' comparable exposures'),
+                p.gains?.length>0&&h('p',null,'Improved: '+p.gains.map(m=>recordMetric(m,s.unit)).join(', ')),
+                p.declines?.length>0&&h('p',null,'Declined: '+p.declines.map(m=>recordMetric(m,s.unit)).join(', ')))))));
+}
+function StrengthDashboard({dashboard:d,busy,onReview}){
+    const [unit,setUnit]=useState(d.displayUnit),[mode,setMode]=useState('lifted');
+    const [liftSelections,setLifts]=useState(()=>Object.fromEntries(Object.entries(d.lifts.lifts).map(([k,r])=>[k,r.scope])));
+    const [standards,setStandards]=useState(()=>Object.fromEntries(Object.entries(d.standards.choices??{}).map(([k,rows])=>
+        [k,d.standards.selected?.find(r=>rows.some(v=>v.scope===r.scope))?.scope??null])));
+    const [equivalents,setEquivalents]=useState(()=>d.standards.selected?.filter(r=>r.crossExerciseEstimate).map(r=>r.scope)??[]);
+    const n=v=>v===null||v===undefined?'Not available':Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
+    const load=v=>v===null||v===undefined?'Not available':n(v)+' '+d.displayUnit;
+    const identity=i=>[i.gymId,i.equipmentInstanceId,i.attachmentId,i.unit].join(' / ');
+    const club=mode==='lifted'?d.lifted:d.estimated,a=d.achievements;
+    const selectedStandards=Object.values(standards).filter(Boolean);
+    const unconfirmedEquivalence=Object.values(d.standards.choices??{}).flat().some(c=>
+        c.crossExerciseEstimate&&selectedStandards.includes(c.scope)&&!equivalents.includes(c.scope));
+    const partial=d.historyCoverage.scope==='replay_history_only';
+    return h('div',{'data-strength-dashboard':true},
+        section('Strength and achievements',h('div',null,
+            h('p',null,partial?'Verified replacement-engine records only; earlier history is not included in these totals or levels.':'Based on available replay-verified workouts.'),
+            h('label',null,'Display units',h(UiField,{as:'select',value:unit,disabled:busy,onChange:e=>setUnit(e.target.value)},
+                ['lb','kg'].map(v=>h('option',{key:v,value:v},v)))),
+            h('p',null,'Choose comparable equipment below, then review to update the strength projections.'))),
+        section('Strength profile',h('div',null,
+            Object.entries(d.lifts.choices).map(([id,choices])=>h('div',{key:id},
+                h('label',null,label(id),h(UiField,{as:'select',value:liftSelections[id]??'',disabled:busy,
+                    onChange:e=>setLifts(old=>({...old,[id]:e.target.value||null}))},
+                    h('option',{value:''},'Not selected'),
+                    choices.map(c=>h('option',{key:c.scope,value:c.scope},identity(c.identity))))),
+                h('p',null,'Actual single: '+load(d.lifts.lifts[id].actualSingle?.load)),
+                h('p',null,'Estimated 1RM: '+load(d.lifts.lifts[id].estimated1RM?.load)))),
+            h('p',{'data-bench-squat-total':true},'Bench + squat: '+load(d.lifts.benchSquatTotal.actual)+' actual / '+load(d.lifts.benchSquatTotal.estimate)+' estimated'),
+            h('p',null,'Three-lift total: '+load(d.lifts.threeLiftTotal.actual)+' actual / '+load(d.lifts.threeLiftTotal.estimate)+' estimated'),
+            h('p',null,'These are combined best training lifts, not competition totals. Deadlift is optional for the bench + squat view.'))),
+        section('Strength Standards',h('div',null,
+            d.standards.status!=='strength_standards_ready'?h('p',{'data-standards-unavailable':true},
+                'Standards unavailable: '+label(d.standards.reason)+'. A reviewed bodyweight and reference profile are required.'):
+                h('div',null,
+                    h('p',null,'Pursuit heuristic strength score, not a population percentile or competition standard.'),
+                    h('p',{'data-strength-score':true},'Score: '+(d.standards.overall===null?'Select comparable lifts':n(d.standards.overall)+' / 100 · '+d.standards.overallLevel)),
+                    d.standards.missingPatterns.length>0&&h('p',null,'Missing movement patterns: '+d.standards.missingPatterns.join(', ')),
+                    Object.entries(d.standards.choices).map(([id,choices])=>h('div',{key:id},
+                        h('label',null,label(id),h(UiField,{as:'select',value:standards[id]??'',disabled:busy,
+                            onChange:e=>setStandards(old=>({...old,[id]:e.target.value||null}))},
+                            h('option',{value:''},'Not selected'),
+                            choices.map(c=>h('option',{key:c.scope,value:c.scope},identity(c.identity)+(c.crossExerciseEstimate?' · estimated equivalence':''))))),
+                        choices.filter(c=>c.crossExerciseEstimate&&standards[id]===c.scope).map(c=>h('label',{key:c.scope},
+                            h(UiField,{type:'checkbox',checked:equivalents.includes(c.scope),disabled:busy,onChange:e=>
+                                setEquivalents(old=>e.target.checked?[...new Set([...old,c.scope])]:old.filter(v=>v!==c.scope))}),
+                            'Confirm comparable load convention for estimated equivalence')))),
+                    d.standards.selected.map(r=>h('p',{key:r.scope},label(r.identity.exerciseId)+' · '+r.level+' · '+n(r.sourceLoad)+' '+r.unit+
+                        (r.nextMilestone?' · Next '+r.nextMilestone.level+': '+n(r.nextMilestone.load)+' '+r.unit:''))),
+                    d.trend?.status==='strength_standards_trend_ready'&&h('p',null,d.trend.points.length+' verified strength-score trend observations.')),
+            action('Review strength selections',()=>onReview({displayUnit:unit,liftSelections,
+                standardSelections:standards,equivalentScopes:equivalents.filter(v=>selectedStandards.includes(v))}),busy||unconfirmedEquivalence,'primary'))),
+        section('1,000-pound club',h('div',{'data-strength-club':true},
+            h('div',null,['lifted','estimated'].map(v=>h(UiChoice,{key:v,selected:mode===v,disabled:busy,onClick:()=>setMode(v)},label(v)))),
+            h('p',null,mode==='lifted'?'Heaviest actual performed working-set loads, not necessarily singles.':'Estimated best 1RM from performed reps.'),
+            club.rows.map(r=>h('p',{key:r.id},r.label+': '+(r.has?load(r.val):'No verified lift'))),
+            h('p',{'data-club-total':true},(club.complete?'Total: ':'Partial total: ')+load(club.total)),
+            h('progress',{max:100,value:club.thousandPct,'aria-label':'Progress towards 1,000 pounds'}),
+            h('p',null,club.complete?(club.inThousand?'1,000-pound threshold reached in this view.':load(club.thousandRemaining)+' remaining'):
+                'All three lifts are required to establish a club total.')),
+        ),
+        section('Level and milestones',h('div',{'data-achievement-level':a.level.level},
+            h('h3',null,'Level '+a.level.level+' · '+a.level.title),
+            h('p',null,a.level.xp+' XP · '+a.level.xpIntoLevel+' / '+a.level.xpForLevel+' to next level'),
+            h('progress',{max:1,value:a.level.progress,'aria-label':'Experience to next level'}),
+            h('p',null,a.milestones.filter(m=>m.done).length+' of '+a.milestones.length+' milestones earned in verified history'),
+            a.coverage==='partial_replay_history'&&h('p',null,'Partial history: this is not your complete lifetime level.'),
+            h('p',null,'Reporting zone: '+(a.timeZone??'Not available')+' · Tonnage in lb × reps.'),
+            [...new Set(a.milestones.map(m=>m.category))].map(category=>h('details',{key:category},
+                h('summary',null,category),
+                a.milestones.filter(m=>m.category===category).map(m=>h('div',{key:m.id,'data-milestone-id':m.id},
+                    h('h4',null,m.label+' · '+m.xp+' XP'),
+                    h('p',null,m.description),
+                    h('p',null,m.value===null?'Evidence unavailable':(m.done?'Earned · ':'')+n(m.value)+' / '+n(m.target)))))))));
+}
+const profileSites=['waist','chest','arms','thighs','hips','shoulders','calves','neck','left_arm','right_arm','left_thigh','right_thigh','left_calf','right_calf','body_fat'];
+const profileNumber=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
+const profileMass=m=>m?profileNumber(m.value)+' '+m.unit:'Not recorded';
+function ProfileSettingsForm({profile:p,busy,onReview}){
+    const [reference,setReference]=useState(p.settings.reference??'');
+    const [birth,setBirth]=useState(p.settings.birthDate??'');
+    const [birthEstimated,setEstimated]=useState(p.settings.birthEstimated);
+    const [override,setOverride]=useState(p.settings.bodyWeightOverride?.value??'');
+    const [unit,setUnit]=useState(p.settings.bodyWeightOverride?.unit??'lb');
+    return h('form',{'data-profile-settings':true,onSubmit:e=>{
+        e.preventDefault();
+        onReview('profile',{reference:reference||null,birthDate:birth||null,birthEstimated:!!birth&&birthEstimated,
+            bodyWeightOverride:override===''?null:{value:Number(override),unit}},p.profileEventId);
+    }},
+        h('label',null,'Strength reference',h(UiField,{as:'select',name:'reference',value:reference,disabled:busy,onChange:e=>setReference(e.target.value)},
+            h('option',{value:''},'Not set'),['unadjusted','male','female'].map(v=>h('option',{key:v,value:v},label(v))))),
+        h('label',null,'Birth date (optional)',h(UiField,{type:'date',value:birth,disabled:busy,onChange:e=>setBirth(e.target.value)})),
+        birth&&h('label',null,h(UiField,{type:'checkbox',checked:birthEstimated,disabled:busy,onChange:e=>setEstimated(e.target.checked)}),'Birth date is estimated'),
+        h('label',null,'Current bodyweight override (optional)',h(UiField,{type:'number',name:'override',min:.01,max:10000,step:'.01',
+            value:override,disabled:busy,onChange:e=>setOverride(e.target.value)})),
+        h('label',null,'Weight unit',h(UiField,{as:'select',value:unit,disabled:busy,onChange:e=>setUnit(e.target.value)},
+            ['lb','kg'].map(v=>h('option',{key:v,value:v},v)))),
+        h('p',null,'An override is not a dated weigh-in. A later measured weight supersedes it.'),
+        action('Review profile settings',undefined,busy,'primary',{type:'submit'}));
+}
+function ProfileObservationForm({row=null,kind,defaultUnit='lb',busy,onReview}){
+    const isWeight=kind==='weigh_in',original=isWeight?row?.mass:row?.measurement;
+    const [site,setSite]=useState(row?.site??'waist');
+    const [unit,setUnit]=useState(original?.unit??(isWeight?defaultUnit:'cm'));
+    const [value,setValue]=useState(original?.value??'');
+    const [day,setDay]=useState('');
+    const unitOptions=isWeight?['lb','kg']:site==='body_fat'||row?.measurement?.unit==='percent'?['percent']:['cm','in'];
+    return h('form',{'data-profile-observation':kind,onSubmit:e=>{
+        e.preventDefault();
+        const payload={...(row?{measurementId:row.measurementId,observedAt:row.observedAt}:
+            day?{observedAt:new Date(day+'T00:00:00').getTime()}:{}),
+            ...(isWeight?{mass:{value:Number(value),unit}}:{site,measurement:{value:Number(value),unit}})};
+        onReview(kind,payload,row?.eventId??null);
+    }},
+        !isWeight&&h('label',null,'Measurement site',h(UiField,{as:'select',value:site,disabled:busy||!!row,onChange:e=>{
+            setSite(e.target.value);setUnit(e.target.value==='body_fat'?'percent':'cm');
+        }},[...new Set([...profileSites,site])].map(v=>h('option',{key:v,value:v},label(v))))),
+        h('label',null,isWeight?'Measured bodyweight':'Measured value',h(UiField,{name:'value',type:'number',value,min:.01,max:10000,step:'.01',
+            required:true,disabled:busy,onChange:e=>setValue(e.target.value)})),
+        h('label',null,'Unit',h(UiField,{as:'select',value:unit,disabled:busy,onChange:e=>setUnit(e.target.value)},
+            unitOptions.map(v=>h('option',{key:v,value:v},v)))),
+        !row&&h('label',null,'Observation date (optional; otherwise now)',h(UiField,{type:'date',value:day,disabled:busy,onChange:e=>setDay(e.target.value)})),
+        row&&h('p',null,'Original observation: '+new Date(row.observedAt).toLocaleString()),
+        action(row?'Review observation correction':isWeight?'Review weigh-in':'Review measurement',undefined,busy,'tonal',{type:'submit'}));
+}
+function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,onUnit}){
+    const p=d.profile,locked=busy||!!review||d.activeWorkout;
+    const observed=(r,kind)=>h('div',{key:r.measurementId,'data-profile-observation-id':r.measurementId},
+        h('p',null,new Date(r.observedAt).toLocaleString()+' · '+(r.site?label(r.site)+' · ':'')+profileMass(r.mass??r.measurement)),
+        h('details',null,h('summary',null,'Correct observation'),
+            h(ProfileObservationForm,{key:r.eventId,row:r,kind,busy:locked,onReview}),
+            action('Review removal',()=>onReview('remove_'+kind,{measurementId:r.measurementId},r.eventId),locked)));
+    return h('div',{'data-profile-dashboard':true},
+        d.activeWorkout&&h('p',null,'Finish the active workout before changing profile data.'),
+        section('Athlete profile',h('div',null,
+            h('p',{'data-current-bodyweight':true},'Current bodyweight: '+profileMass(p.bodyWeight)),
+            h('p',null,'Source: '+label(p.bodyWeightSource??'Not recorded')),
+            h(ProfileSettingsForm,{key:p.profileEventId??'new',profile:p,busy:locked,onReview}))),
+        section('Bodyweight journal',h('div',null,
+            h(ProfileObservationForm,{key:d.workspaceRevision,kind:'weigh_in',defaultUnit:d.displayUnit,busy:locked,onReview}),
+            h('label',null,'Trend units',h(UiField,{as:'select',value:d.displayUnit,disabled:locked,onChange:e=>onUnit(e.target.value)},
+                ['lb','kg'].map(v=>h('option',{key:v,value:v},v)))),
+            d.weight.summary&&h('p',null,'Average weekly change: '+profileNumber(d.weight.summary.changePerWeek)+' '+d.displayUnit+
+                ' ('+profileNumber(d.weight.summary.pctPerWeek)+'%); missing weeks are not interpolated.'),
+            !p.weights.length&&h('p',null,'No dated weigh-ins.'),
+            h('details',null,h('summary',null,p.weights.length+' recorded weigh-ins'),
+                [...p.weights].reverse().map(r=>observed(r,'weigh_in'))))),
+        section('Body measurements',h('div',null,
+            h(ProfileObservationForm,{key:d.workspaceRevision,kind:'body_measurement',busy:locked,onReview}),
+            d.measurements.map(m=>h('details',{key:m.site},
+                h('summary',null,label(m.site)+' · '+m.rows.length+' observations'),
+                m.summary&&h('p',null,'Measured change: '+profileNumber(m.summary.change)+' '+m.displayUnit+
+                    ' across '+profileNumber(m.summary.elapsedDays)+' days'),
+                [...p.bodyMeasurements].reverse().filter(r=>r.site===m.site).map(r=>observed(r,'body_measurement')))))),
+        review&&section('Review profile change',h('div',{'data-profile-review':true},
+            h('p',null,label(review.proposal.request.event.type)),
+            h('p',null,'Resulting current bodyweight: '+profileMass(review.proposal.after.bodyWeight)),
+            h('p',null,'The existing training plan and recorded workouts stay unchanged.'),
+            h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(review.proposal.request.event.value,null,2)),
+            action('Apply reviewed profile change',onAccept,busy,'primary'),
+            action('Cancel profile review',onCancel,busy))));
+}
+// Drafts are presentation-only. Stable IDs are allocated on creation and
+// existing identities are retained even when a gym or variant is retired.
+const gymId=()=>crypto.randomUUID();
+const gymList=s=>s.split(',').map(v=>v.trim()).filter(Boolean);
+function InventoryEditor({stock,disabled,onChange}){
+    const q=stock.inventory;
+    const field=(name,value,change,type='text')=>h('label',null,name,h(UiField,{type,value,disabled,onChange:e=>change(e.target.value)}));
+    const num=(name,k)=>field(name,q[k],v=>onChange({...q,[k]:v===''?null:Number(v)}),'number');
+    const [raw,setRaw]=useState(()=>q.kind==='exact'?q.loads.join(', '):['barbell','smith'].includes(q.kind)?q.platePairs.map(p=>p.weight+':'+p.pairs).join(', '):'');
+    return h('div',null,
+        h('p',null,label(q.kind)+' inventory · '+q.unit),
+        q.kind==='grid'&&h('div',null,num('Minimum','minimum'),num('Maximum','maximum'),num('Increment','increment')),
+        q.kind==='exact'&&field('Available loads (comma separated)',raw,v=>{
+            setRaw(v);onChange({...q,loads:gymList(v).map(Number)});
+        }),
+        ['barbell','smith'].includes(q.kind)&&h('div',null,num('Effective bar weight','barWeight'),
+            field('Plate weight : available pairs',raw,v=>{
+                setRaw(v);onChange({...q,platePairs:gymList(v).map(x=>{
+                    const [weight,pairs]=x.split(':');return {weight:Number(weight),pairs:pairs===undefined?null:Number(pairs)};
+                })});
+            })));
+}
+function AddStockForm({disabled,onAdd}){
+    const [name,setName]=useState(''),[kind,setKind]=useState('grid'),[unit,setUnit]=useState('lb');
+    return h('form',{onSubmit:e=>{
+        e.preventDefault();if(!name.trim())return;
+        const inventory=kind==='grid'?{kind,unit,minimum:5,maximum:100,increment:5}:kind==='exact'?
+            {kind,unit,loads:[0]}:{kind,unit,barWeight:kind==='smith'?0:unit==='lb'?45:20,platePairs:[]};
+        onAdd({id:gymId(),label:name.trim(),inventory});setName('');
+    }},
+        h('label',null,'New inventory name',h(UiField,{value:name,required:true,disabled,onChange:e=>setName(e.target.value)})),
+        h(UiField,{as:'select',value:kind,disabled,onChange:e=>setKind(e.target.value)},
+            ['grid','exact','barbell','smith'].map(v=>h('option',{key:v,value:v},label(v)))),
+        h(UiField,{as:'select',value:unit,disabled,onChange:e=>setUnit(e.target.value)},
+            ['lb','kg'].map(v=>h('option',{key:v,value:v},v))),
+        h('p',null,'New inventory values are editable starting suggestions; verify actual available loads before saving.'),
+        action('Add inventory',undefined,disabled||!name.trim(),'tonal',{type:'submit'}));
+}
+function AddMachineForm({gym,disabled,onAdd}){
+    const [exercise,setExercise]=useState(''),[query,setQuery]=useState(''),[name,setName]=useState(''),[stock,setStock]=useState('');
+    const [attachment,setAttachment]=useState('default');
+    const choices=EXERCISES.filter(e=>!query||String(e.name??e.id).toLowerCase().includes(query.toLowerCase())).slice(0,50);
+    return h('form',{onSubmit:e=>{
+        e.preventDefault();if(!exercise||!name.trim()||!stock||!attachment.trim())return;
+        const a=attachment.trim();
+        onAdd(exercise,{id:gymId(),label:name.trim(),active:true,stockId:stock,attachments:[a],defaultAttachmentId:a});
+        setName('');
+    }},
+        h('label',null,'Find movement',h(UiField,{value:query,disabled,onChange:e=>setQuery(e.target.value)})),
+        h(UiField,{as:'select',value:exercise,disabled,onChange:e=>setExercise(e.target.value)},
+            h('option',{value:''},'Choose movement'),
+            [...new Map([...choices,...EXERCISES.filter(e=>e.id===exercise)].map(e=>[e.id,e])).values()].map(e=>h('option',{key:e.id,value:e.id},e.name??label(e.id)))),
+        h('label',null,'Physical machine / variant name',h(UiField,{value:name,required:true,disabled,onChange:e=>setName(e.target.value)})),
+        h(UiField,{as:'select',value:stock,disabled,onChange:e=>setStock(e.target.value)},h('option',{value:''},'Choose inventory'),
+            gym.stocks.map(s=>h('option',{key:s.id,value:s.id},s.label))),
+        h('label',null,'Attachment ID',h(UiField,{value:attachment,required:true,disabled,onChange:e=>setAttachment(e.target.value)})),
+        action('Add equipment variant',undefined,disabled||!exercise||!name.trim()||!stock||!attachment.trim(),'tonal',{type:'submit'}));
+}
+function EquipmentVariant({variant:v,movement:m,gym,disabled,onChange,onDefault}){
+    const [attachment,setAttachment]=useState('');
+    return h('div',{'data-gym-variant':v.id},
+        h('label',null,'Variant name',h(UiField,{value:v.label,disabled,onChange:e=>onChange({...v,label:e.target.value})})),
+        h('label',null,'Inventory',h(UiField,{as:'select',value:v.stockId,disabled,onChange:e=>onChange({...v,stockId:e.target.value})},
+            gym.stocks.map(s=>h('option',{key:s.id,value:s.id},s.label)))),
+        h('label',null,'Default attachment',h(UiField,{as:'select',value:v.defaultAttachmentId,disabled,
+            onChange:e=>onChange({...v,defaultAttachmentId:e.target.value})},v.attachments.map(a=>h('option',{key:a,value:a},a)))),
+        h('label',null,'Additional attachment ID',h(UiField,{value:attachment,disabled,onChange:e=>setAttachment(e.target.value)})),
+        action('Add attachment',()=>{onChange({...v,attachments:[...v.attachments,attachment.trim()]});setAttachment('');},
+            disabled||!attachment.trim()||v.attachments.includes(attachment.trim())),
+        h('p',null,m.defaultId===v.id?'Default variant':v.active?'Available':'Retired (history retained)'),
+        v.active&&m.defaultId!==v.id&&action('Make default variant',onDefault,disabled),
+        action(v.active?'Retire variant':'Reactivate variant',()=>onChange({...v,active:!v.active}),disabled));
+}
+function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlate,plate}){
+    const [gyms,setGyms]=useState(()=>structuredClone(d.registry.gyms)),[defaultId,setDefault]=useState(d.registry.defaultGymId);
+    const [name,setName]=useState(''),[selected,setSelected]=useState(d.registry.defaultGymId??d.registry.gyms[0]?.id??'');
+    const [stockId,setStockId]=useState(''),[targetLoad,setTargetLoad]=useState('');
+    const g=gyms.find(x=>x.id===selected),locked=busy||!!review||d.activeWorkout;
+    const patch=next=>setGyms(old=>old.map(x=>x.id===next.id?next:x));
+    const activeGyms=gyms.filter(x=>x.active);
+    const updateVariant=(m,v)=>{
+        const variants=m.variants.map(x=>x.id===v.id?v:x);
+        const defaultId=variants.some(x=>x.id===m.defaultId&&x.active)?m.defaultId:variants.find(x=>x.active)?.id??null;
+        patch({...g,movements:g.movements.map(x=>x.exerciseId===m.exerciseId?{...m,variants,defaultId}:x)});
+    };
+    const savedStock=d.registry.gyms.find(x=>x.id===selected&&x.active)?.stocks.find(s=>s.id===stockId);
+    return h('div',{'data-gym-dashboard':true},
+        section('Gyms and equipment',h('div',null,
+            h('p',null,'Machine IDs and attachments preserve separate progression histories. Retiring an item never deletes old history.'),
+            d.activeWorkout&&h('p',null,'Finish your active workout before modifying equipment.'),
+            h('form',{'data-add-gym':true,onSubmit:e=>{
+                e.preventDefault();if(!name.trim())return;
+                const id=gymId(),next={id,label:name.trim(),active:true,equipment:[],stocks:[],movements:[]};
+                setGyms(old=>[...old,next]);if(!defaultId)setDefault(id);setSelected(id);setName('');
+            }},h('label',null,'New gym name',h(UiField,{name:'gymName',value:name,required:true,disabled:locked,onChange:e=>setName(e.target.value)})),
+                action('Add gym',undefined,locked||!name.trim(),'tonal',{type:'submit'})),
+            h('label',null,'Edit gym',h(UiField,{as:'select',value:selected,disabled:locked,onChange:e=>{setSelected(e.target.value);setStockId('');}},
+                h('option',{value:''},'Choose gym'),gyms.map(x=>h('option',{key:x.id,value:x.id},x.label+(x.active?'':' (retired)'))))),
+            h('label',null,'Default gym',h(UiField,{as:'select',value:defaultId??'',disabled:locked,onChange:e=>setDefault(e.target.value||null)},
+                h('option',{value:''},'None'),activeGyms.map(x=>h('option',{key:x.id,value:x.id},x.label)))))),
+        g&&section('Selected gym',h('div',null,
+            h('label',null,'Gym name',h(UiField,{value:g.label,disabled:locked,onChange:e=>patch({...g,label:e.target.value})})),
+            action(g.active?'Retire gym':'Reactivate gym',()=>{
+                patch({...g,active:!g.active});
+                if(g.active&&defaultId===g.id)setDefault(activeGyms.find(x=>x.id!==g.id)?.id??null);
+                if(!g.active&&!defaultId)setDefault(g.id);
+            },locked),
+            h('p',null,'Equipment capabilities: '+(g.equipment.join(', ')||'Not configured')),
+            h('div',null,BUILDER_EQUIPMENT.map(e=>{const id=typeof e==='string'?e:e.id;
+                return h('label',{key:id},h(UiField,{type:'checkbox',checked:g.equipment.includes(id),disabled:locked,
+                    onChange:ev=>patch({...g,equipment:ev.target.checked?[...g.equipment,id]:g.equipment.filter(x=>x!==id)})}),label(id));
+            })),
+            h('h3',null,'Load inventories'),
+            g.stocks.map(s=>h('details',{key:s.id},h('summary',null,s.label),
+                h('label',null,'Inventory name',h(UiField,{value:s.label,disabled:locked,onChange:e=>patch({...g,stocks:g.stocks.map(x=>x.id===s.id?{...s,label:e.target.value}:x)})})),
+                h(InventoryEditor,{stock:s,disabled:locked,onChange:inventory=>patch({...g,stocks:g.stocks.map(x=>x.id===s.id?{...s,inventory}:x)})}))),
+            h(AddStockForm,{disabled:locked,onAdd:s=>patch({...g,stocks:[...g.stocks,s]})}),
+            h('h3',null,'Movement-specific equipment'),
+            g.movements.map(m=>h('details',{key:m.exerciseId},h('summary',null,label(m.exerciseId)+' · '+m.variants.length+' variants'),
+                m.variants.map(v=>h(EquipmentVariant,{key:v.id,variant:v,movement:m,gym:g,disabled:locked,
+                    onChange:next=>updateVariant(m,next),onDefault:()=>patch({...g,movements:g.movements.map(x=>x.exerciseId===m.exerciseId?{...m,defaultId:v.id}:x)})})))),
+            h(AddMachineForm,{key:g.id,gym:g,disabled:locked,onAdd:(exerciseId,v)=>{
+                const m=g.movements.find(x=>x.exerciseId===exerciseId);
+                patch({...g,movements:m?g.movements.map(x=>x===m?{...m,variants:[...m.variants,v],defaultId:m.defaultId??v.id}:x):
+                    [...g.movements,{exerciseId,variants:[v],defaultId:v.id}]});
+            }}))),
+        action('Review gym changes',()=>onReview({gyms,defaultGymId:defaultId,registryRevision:d.registry.revision}),locked,'primary'),
+        review&&section('Review equipment changes',h('div',{'data-gym-review':true},
+            h('p',null,review.proposal.registry.gyms.length+' gyms · registry revision '+review.proposal.registry.revision),
+            h('p',null,'Future workouts use approved inventory. Existing workout history and issued plans remain unchanged.'),
+            action('Apply reviewed gym changes',onAccept,busy,'primary'),action('Cancel gym review',onCancel,busy))),
+        section('Plate calculator',h('div',null,
+            h('p',null,'Uses saved bar or Smith inventory. Unreachable targets show the nearest available lower and higher loads.'),
+            h(UiField,{as:'select',value:stockId,disabled:busy,onChange:e=>setStockId(e.target.value)},h('option',{value:''},'Choose saved bar inventory'),
+                (d.registry.gyms.find(x=>x.id===selected&&x.active)?.stocks??[]).filter(s=>['barbell','smith'].includes(s.inventory.kind)).map(s=>h('option',{key:s.id,value:s.id},s.label))),
+            h('label',null,'Target total load',h(UiField,{type:'number',min:0,step:'.01',value:targetLoad,disabled:busy,onChange:e=>setTargetLoad(e.target.value)})),
+            action('Calculate plates',()=>onPlate({gymId:selected,stockId,target:Number(targetLoad)}),busy||!savedStock||targetLoad===''),
+            plate?.status==='plate_loading_review'&&plate.gymId===selected&&plate.stockId===stockId&&plate.target===Number(targetLoad)&&
+                h('div',{'data-plate-result':true},h('p',null,plate.exact?'Exact load available':'Exact load unavailable'),
+                    [ ['At or below',plate.atOrBelow],['Next above',plate.nextAbove] ].map(([title,row])=>h('div',{key:title},
+                        h('p',null,title+': '+(row?row.total+' '+plate.unit:'Unavailable')),
+                        row&&h('p',null,'Each side: '+(row.perSide.map(p=>p.count+' × '+p.weight).join(', ')||'No plates'))))))));
+}
+function HistoryActualEditor({row,busy,onReview}){
+    return h('form',{'data-history-edit':row.id,onSubmit:e=>{
+        e.preventDefault();
+        const f=new FormData(e.currentTarget),load=f.get('load'),reps=f.get('reps'),rir=f.get('rir');
+        if(load===null||load===''||reps===null||reps==='')return;
+        onReview({load:Number(load),reps:Number(reps),rir:rir===''?null:Number(rir)});
+    }},
+        h('label',null,'Actual load ('+row.actual.unit+')',h(UiField,{name:'load',type:'number',min:0,step:'0.01',
+            required:true,disabled:busy,defaultValue:row.actual.load})),
+        h('label',null,'Actual reps',h(UiField,{name:'reps',type:'number',min:1,max:100,step:1,
+            required:true,disabled:busy,defaultValue:row.actual.reps})),
+        h('label',null,'Actual RIR',h(UiField,{name:'rir',type:'number',min:0,max:10,step:1,
+            disabled:busy,defaultValue:row.actual.rir??''})),
+        action('Review correction',undefined,busy,'tonal',{type:'submit'}));
+}
+function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel}){
+    const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
+        new Date(value).toLocaleString(): 'Date unavailable';
+    const pager=(offset,more,next,prev)=>h('div',null,
+        action('Previous page',prev,busy||offset===0),
+        action('Next page',next,busy||!more));
+    return h('div',{'data-training-history':true},
+        section('Completed workouts',h('div',null,
+            h('p',null,history.total+' completed workouts'),
+            history.workouts.length===0&&h('p',null,'No completed workouts on this page.'),
+            history.workouts.map(w=>h(UiCard,{key:w.workoutId,'data-history-workout':w.workoutId,className:'wpb-rewrite-card'},
+                h('h3',null,label(w.dayId)+' · '+date(w.finishedAt)),
+                h('details',null,h('summary',null,'View '+w.rows.length+' recorded rows'),
+                    w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id},
+                        h('h4',null,label(row.identity.exerciseId)+' · '+(row.position??row.kind)),
+                        h('p',null,'Issued: '+target(row.issuedTarget)),
+                        h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+target(row.actual):label(row.status)),
+                        !history.activeWorkout&&row.status==='performed'&&row.actual&&h('details',null,
+                            h('summary',null,'Correct actual performance'),
+                            h(HistoryActualEditor,{key:JSON.stringify(row.actual),row,busy:busy||!!review,
+                                onReview:actual=>onReview(w,row,actual)}))))))),
+            history.activeWorkout&&h('p',null,'Finish your active workout before correcting completed training.'),
+            review&&h('div',{'data-history-correction-review':true},
+                h('h3',null,'Review historical correction'),
+                h('p',null,'Before: '+target(review.proposal.request.event.before)),
+                h('p',null,'After: '+target(review.proposal.request.event.actual)),
+                h('p',null,'Issued targets and other completed workouts stay unchanged. Records and future progression evidence are recalculated.'),
+                h('p',null,review.proposal.correction.affectedLaterWorkouts.length+' later comparable workouts reviewed.'),
+                action('Apply reviewed correction',onAccept,busy,'primary'),
+                action('Cancel correction',onCancel,busy)),
+            pager(history.offset,history.hasMore,
+                ()=>onPage(history.offset+history.limit,history.archive.offset),
+                ()=>onPage(Math.max(0,history.offset-history.limit),history.archive.offset)))),
+        section('Original training archive',h('div',null,
+            h('p',null,history.archive.total+' original records. These are preserved as reference-only, not verified replacement-engine workouts or new PR evidence.'),
+            history.archive.records.map(({ordinal,record})=>h(UiCard,{key:ordinal,'data-archived-history-ordinal':ordinal,className:'wpb-rewrite-card'},
+                h('h3',null,'Original record '+(ordinal+1)),
+                h('p',null,date(record?.date)),
+                h('details',null,h('summary',null,'Original record details'),h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(record,null,2))))),
+            pager(history.archive.offset,history.archive.hasMore,
+                ()=>onPage(history.offset,history.archive.offset+history.limit),
+                ()=>onPage(history.offset,Math.max(0,history.archive.offset-history.limit))))));
+}
 function CoachSettings({mode,busy,onReview}){
     const [preset,setPreset]=useState(mode.preset);
     const [permissions,setPermissions]=useState(()=>Object.fromEntries(mode.permissions.map(p=>[p.id,p.enabled])));
@@ -222,7 +654,10 @@ export function RewriteTrainingScreen({session}){
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
-        [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({});
+        [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
+        [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
+        [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
+        [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -257,7 +692,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -282,7 +717,72 @@ export function RewriteTrainingScreen({session}){
         const timer=setInterval(sample,1000);
         return ()=>{stopped=true;clearInterval(timer);};
     },[session,active?.workoutId,active?.revision]);
-    const changePage=name=>{setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});};
+    const reviewHistoryCorrection=(w,row,actual)=>{
+        setHistoryCorrection(null);
+        return run(()=>session.reviewHistoryCorrection({workspaceRevision:history.workspaceRevision,
+            workoutId:w.workoutId,workoutRevision:w.revision,rowId:row.id,actual}),result=>{
+                if(result.status==='history_correction_review')setHistoryCorrection(result);
+            });
+    };
+    const acceptHistoryCorrection=()=>run(()=>session.acceptHistoryCorrection({
+        fingerprint:historyCorrection.approvalFingerprint,accepted:true,offset:history.offset,archiveOffset:history.archive.offset
+    }),result=>{
+        if(result.status==='training_ready'){
+            setHistory(result.history?.status==='training_history_ready'?result.history:null);
+            setHistoryCorrection(null);setMessage('Historical actual corrected.');
+        }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setHistoryCorrection(null);
+    });
+    const loadHistory=(offset=0,archiveOffset=0)=>run(()=>session.readHistory({
+        workspaceRevision:screen.workspaceRevision,offset,archiveOffset}),result=>{
+        setHistory(result.status==='training_history_ready'?result:null);setHistoryCorrection(null);
+    });
+    const loadDashboard=(scope=null)=>run(()=>session.readPerformanceDashboard({
+        workspaceRevision:screen.workspaceRevision,scope}),result=>{
+        setDashboard(result.status==='performance_dashboard_ready'?result:null);
+    });
+    const loadStrength=(choices={})=>run(()=>session.readStrengthDashboard({
+        workspaceRevision:screen.workspaceRevision,...choices}),result=>{
+        if(result.status==='strength_dashboard_ready')setStrength(result);
+    });
+    const loadProfile=(displayUnit='lb')=>run(()=>session.readProfileDashboard({
+        workspaceRevision:screen.workspaceRevision,displayUnit}),result=>{
+        if(result.status==='profile_dashboard_ready')setProfile(result);
+    });
+    const reviewProfileChange=(type,value,previousEventId)=>run(()=>session.reviewProfileChange({
+        workspaceRevision:screen.workspaceRevision,type,value,previousEventId}),result=>{
+        if(result.status==='profile_change_review')setProfileChange(result);
+    });
+    const acceptProfileChange=()=>run(()=>session.acceptProfileChange({
+        fingerprint:profileChange.approvalFingerprint,accepted:true,displayUnit:profile.displayUnit}),result=>{
+        if(['profile_event_ready','profile_already_applied'].includes(result.status)){
+            setProfile(result.dashboard?.status==='profile_dashboard_ready'?result.dashboard:null);
+            setProfileChange(null);setStrength(null);setMessage('Profile updated.');
+        }else if(result.reason!=='PROFILE_PERSISTENCE_RESULT_UNKNOWN')setProfileChange(null);
+    });
+    const loadGyms=()=>run(()=>session.readGymDashboard({workspaceRevision:screen.workspaceRevision}),result=>{
+        if(result.status==='gym_registry_ready')setGymDashboard(result);
+    });
+    const reviewGymChange=choices=>run(()=>session.reviewGymChange({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
+        if(result.status==='gym_registry_review')setGymChange(result);
+    });
+    const acceptGymChange=()=>run(()=>session.acceptGymChange({fingerprint:gymChange.approvalFingerprint,accepted:true}),result=>{
+        if(['gym_registry_update_ready','gym_registry_already_applied'].includes(result.status)){
+            setGymDashboard(result.dashboard?.status==='gym_registry_ready'?result.dashboard:null);
+            setGymChange(null);setPlate(null);setMessage('Equipment updated.');
+        }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setGymChange(null);
+    });
+    const calculatePlate=choices=>run(()=>session.reviewPlateCalculator({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
+        setPlate({...result,gymId:choices.gymId,stockId:choices.stockId});
+    });
+    const changePage=name=>{
+        setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
+        setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);
+        if(name==='History'&&screen){setHistory(null);void loadHistory();}
+        if(name==='Progress'&&screen){setDashboard(null);void loadDashboard();}
+        if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
+        if(name==='Profile'&&screen){setProfile(null);void loadProfile();}
+        if(name==='Gyms'&&screen){setGymDashboard(null);void loadGyms();}
+    };
     const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
         setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);setArchivedReview(null);setArchivedLoads({});
@@ -383,11 +883,11 @@ export function RewriteTrainingScreen({session}){
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
-        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout'].map(n=>
+        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms'].map(n=>
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&page!=='Workout'&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History','Progress','Strength','Profile','Gyms'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -527,6 +1027,27 @@ export function RewriteTrainingScreen({session}){
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
             }),busy,'primary'))),
+        page==='Gyms'&&(gymDashboard&&gymDashboard.workspaceRevision===screen?.workspaceRevision?
+            h(GymDashboard,{key:gymDashboard.registry.revision,dashboard:gymDashboard,busy,onReview:reviewGymChange,
+                review:gymChange?.proposal.workspaceRevision===screen?.workspaceRevision?gymChange:null,
+                onAccept:acceptGymChange,onCancel:()=>setGymChange(null),onPlate:calculatePlate,plate}):
+            h('div',null,h('p',null,'Gyms have not been loaded.'),action('Load gyms',loadGyms,busy||!screen))),
+        page==='Profile'&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
+            h(ProfileDashboard,{dashboard:profile,busy,onReview:reviewProfileChange,
+                review:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?profileChange:null,
+                onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null),onUnit:loadProfile}):
+            h('div',null,h('p',null,'Profile has not been loaded.'),action('Load profile',()=>loadProfile(),busy||!screen))),
+        page==='Strength'&&(strength&&strength.workspaceRevision===screen?.workspaceRevision?
+            h(StrengthDashboard,{dashboard:strength,busy,onReview:loadStrength}):
+            h('div',null,h('p',null,'Strength has not been loaded.'),action('Load strength dashboard',()=>loadStrength(),busy||!screen))),
+        page==='Progress'&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
+            h(PerformancePanel,{dashboard,busy,onScope:loadDashboard}):
+            h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
+        page==='History'&&(history?.workspaceRevision===screen?.workspaceRevision&&history?
+            h(HistoryPanel,{history,busy,onPage:loadHistory,onReview:reviewHistoryCorrection,
+                review:historyCorrection?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?historyCorrection:null,
+                onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
+            h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
             section('Rest timer',h('div',null,
                 h('p',{'data-rest-timer':true},clock?.status==='workout_clock_ready'?

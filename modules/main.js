@@ -5,7 +5,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "./wizard-stability.js";
-import { appStorageOwnership, reviewIncumbentStartup } from "./app-storage-ownership.js";
+import { appStorageOwnership, reviewIncumbentStartup, ENGINE_AUTHORITY_FENCE_KEY } from "./app-storage-ownership.js";
 import { installAppMotion } from "./ui-motion.js";
 import { installNoticeLayout } from "./ui-layout.js";
 import { UiAction } from "./ui-primitives.js";
@@ -27,8 +27,8 @@ function BootCommit() {
 const rootEl = document.getElementById("root");
 // Do not evaluate the incumbent application until it has the origin
 // lease and has checked for a durable replacement-engine receipt.
-// This candidate still has no production replacement UI; show a safe
-// recovery surface rather than mounting either calculation owner.
+// The isolated integration candidate chooses the verified replacement route
+// only when a durable fence already exists; no migration is initiated here.
 function AuthorityRecovery({reason,onRetry}) {
     const busy=reason==="APP_STORAGE_BUSY";
     return _jsxs("section", { className: "wpb-storage-gate",
@@ -45,8 +45,17 @@ let bootPending=false;
 async function boot(){
     if(bootPending)return;
     bootPending=true;
-    let RootApp,reason;
+    let RootApp,reason,replacement;
     try{
+        // A present fence, including a malformed one, is never an
+        // invitation to open the incumbent. The replacement route must
+        // independently verify both durable authority and its own lease.
+        if(globalThis.localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null){
+            const {openRewriteScreenRoute}=await import("../rewrite-engine/browser-training-entry.mjs");
+            const opened=await openRewriteScreenRoute();
+            if(opened.status==="rewrite_screen_ready")replacement=opened;
+            else reason=opened.reason;
+        }else{
         await appStorageOwnership.acquire();
         const decision=await reviewIncumbentStartup({storage:globalThis.localStorage,
             indexedDB:globalThis.indexedDB,ownership:appStorageOwnership});
@@ -55,11 +64,13 @@ async function boot(){
             if(!appStorageOwnership.writable())RootApp=undefined;
             if(!RootApp)reason="ENGINE_AUTHORITY_CHANGED_DURING_STARTUP";
         }else reason=decision.reason;
+        }
     }catch(error){reason=error?.code??error?.message??"ENGINE_STARTUP_UNRESOLVED";}
-    if(!RootApp)appStorageOwnership.release();
+    if(!RootApp)await appStorageOwnership.release();
+    if(replacement)globalThis.addEventListener("pagehide",()=>{void replacement.close();},{once:true});
     bootPending=false;
     root.render(_jsxs(React.StrictMode,{children:[
-        RootApp?_jsx(RootApp,{}):_jsx(AuthorityRecovery,{reason,onRetry:retryBoot}),
+        replacement?replacement.element:RootApp?_jsx(RootApp,{}):_jsx(AuthorityRecovery,{reason,onRetry:retryBoot}),
         _jsx(BootCommit,{})]}));
 }
 function retryBoot(){boot().catch(err=>{

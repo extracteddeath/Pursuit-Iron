@@ -35,14 +35,15 @@ export function staticModuleGraph(indexHtml, entry = 'modules/main.js') {
     return seen;
 }
 
-// Preload the explicitly guarded incumbent entry without evaluating it.
+// Preload both explicitly guarded startup entries without evaluating them.
 // Preloading compiles/fetches modules, but the authority gate in main.js
-// alone decides whether import("./App.js") may actually execute.
+// alone decides which guarded entry may actually execute.
 // Do not follow arbitrary dynamic imports or add unapproved pilot routes.
 export function startupModuleGraph(indexHtml) {
     return [...new Set([
         ...staticModuleGraph(indexHtml),
-        ...staticModuleGraph(indexHtml, 'modules/App.js')
+        ...staticModuleGraph(indexHtml, 'modules/App.js'),
+        ...staticModuleGraph(indexHtml, 'rewrite-engine/browser-training-entry.mjs')
     ])];
 }
 

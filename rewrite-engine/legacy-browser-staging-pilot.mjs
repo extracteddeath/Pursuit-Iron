@@ -5,9 +5,23 @@ import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
+const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
+let startupNetworkBlocked=false;
 const server=createServer(async(req,res)=>{
     try{
-        const path=new URL(req.url,'http://127.0.0.1').pathname;
+        const url=new URL(req.url,'http://127.0.0.1'),pathname=url.pathname;
+        if(verifyStartup&&req.method==='POST'&&pathname==='/__startup-network'){
+            startupNetworkBlocked=url.searchParams.get('blocked')==='1';
+            res.writeHead(204,{'Cache-Control':'no-store'});res.end();return;
+        }
+        // Scope the real installed shell to a subdirectory. The fixture
+        // document shares origin storage but is outside the worker scope,
+        // so registration cannot accidentally replace its test entry.
+        const startup=verifyStartup&&pathname.startsWith('/startup/');
+        if(startup&&startupNetworkBlocked){
+            res.writeHead(503,{'Cache-Control':'no-store'});res.end('Startup network disabled for cold-cache verification');return;
+        }
+        const path=startup?pathname.slice('/startup'.length):pathname;
         if(path==='/'){
             res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
             res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Isolated migration browser acceptance</title><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom/client":"/vendor/react-dom-client.js","lucide-react":"/vendor/lucide-react.js"}}</script>');
@@ -16,7 +30,10 @@ const server=createServer(async(req,res)=>{
         const file=resolve(root,'.'+decodeURIComponent(path));
         if(!file.startsWith(root+sep))throw Error('path');
         const body=await readFile(file);
-        res.writeHead(200,{'Content-Type':['.js','.mjs'].includes(extname(file))?'text/javascript; charset=utf-8':'application/json','Cache-Control':'no-store'});
+        const types={'.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8',
+            '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png',
+            '.ico':'image/x-icon','.webmanifest':'application/manifest+json'};
+        res.writeHead(200,{'Content-Type':types[extname(file)]??'application/json','Cache-Control':'no-store'});
         res.end(body);
     }catch{res.writeHead(404);res.end();}
 });
@@ -132,7 +149,7 @@ try{
     const page=await context.newPage();
     await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
     await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
-    const initial=await page.evaluate(async(percentage)=>{
+    const initial=await page.evaluate(async({percentage,verifyStartup})=>{
         const api=await import('/modules/engine-api.js');
         const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
         const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
@@ -241,6 +258,25 @@ try{
                     const openAuthorized=()=>openAuthorizedRewriteTraining({storage:localStorage,indexedDB,ownership:owner});
                     check(!(await openAuthorized()).allowRewrite,'unassigned rewrite bootstrap refused');
                     check((await startup()).status==='incumbent_startup_ready','staged workspace does not claim incumbent startup');
+                    // Simulate the document losing its lease during the second
+                    // source fingerprint (after the fresh handoff review).
+                    // The real staged workspace and source must remain untouched.
+                    let leaseValid=true,sourceReads=0,casAttempts=0;
+                    const revokedOwner={require:()=>owner.require(),writable:()=>leaseValid&&owner.writable()};
+                    const revokingStorage={
+                        getItem(key){
+                            const value=localStorage.getItem(key);
+                            if(key==='wpb:live'&&++sourceReads===2)leaseValid=false;
+                            return value;
+                        },
+                        setItem:(key,value)=>localStorage.setItem(key,value)
+                    };
+                    const revoked=await commitBrowserEngineHandoff({
+                        read:()=>db.read(),compareAndSwap:async()=>{casAttempts++;return false;}
+                    },revokingStorage,revokedOwner,handoff);
+                    check(revoked.reason==='ENGINE_AUTHORITY_LEASE_REQUIRED'&&sourceReads>=2&&casAttempts===0&&
+                        incumbentAuthorityAvailable(localStorage),'lease lost during source hash cannot write a fence or attempt CAS');
+                    check((await db.read()).revision===materialized.workspace.revision,'revoked handoff preserves materialized revision');
                     // Interrupt only the database commit after the durable
                     // fence write. Recovery must refuse both training owners.
                     const interrupted=await commitBrowserEngineHandoff({read:()=>db.read(),compareAndSwap:async()=>false},
@@ -260,7 +296,7 @@ try{
                     check(view.status==='training_view_ready'&&view.canStart&&view.nextSession.session.dayId===p.days[0].id,'correct migrated workout');
                     const start={expectedWorkspaceRevision:view.workspaceRevision,expectedPlanRevision:view.planRevision,
                         planId,today,sessionId:view.calendar.next.id,workoutId:'library-rehearsal-workout',
-                        issuedAt:Date.parse(today+'T15:00:00Z'),equipment:view.nextSession.session.exercises.map(e=>({
+                        issuedAt:Date.parse(today+'T00:00:00Z'),equipment:view.nextSession.session.exercises.map(e=>({
                             slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,
                             attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,40,45]},calibrationLoad:40}))};
                     const issued=await training.start(start);
@@ -368,6 +404,258 @@ try{
                         }finally{root.unmount();host.remove();}
                         authorityEvidence.fencedColdRoute=true;
                         authorityEvidence.renderedColdRoute=true;
+                        if(verifyStartup){
+                            await routed.close();routed=null;
+                            // Load the canonical HTML and modules/main.js in
+                            // a real second document, not a manually mounted
+                            // replacement component. The first document is
+                            // deliberately not holding the lease.
+                            const boot=async(expect)=>{
+                                const frame=document.createElement('iframe');
+                                frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
+                                frame.src='/startup/index.html';document.body.append(frame);
+                                try{
+                                    const until=performance.now()+20000;
+                                    while(performance.now()<until){
+                                        const win=frame.contentWindow,doc=frame.contentDocument;
+                                        if(win?.__pursuitMounted&&expect(doc))return frame;
+                                        if(win?.__pursuitBootError)throw Error(win.__pursuitBootError);
+                                        await new Promise(r=>setTimeout(r,30));
+                                    }
+                                    throw Error('Canonical startup did not reach expected route: '+frame.contentDocument?.body?.textContent?.slice(-1800));
+                                }catch(error){frame.remove();throw error;}
+                            };
+                            const releaseFrame=async frame=>{
+                                frame.remove();
+                                // Browser navigation releases its exclusive
+                                // lock; verify this before another boot.
+                                const until=performance.now()+5000;
+                                while(performance.now()<until){
+                                    const probe=createAppStorageOwnership(navigator.locks);
+                                    try{await probe.acquire();await probe.release();return;}
+                                    catch(error){await probe.release();if(error.code!=='APP_STORAGE_BUSY')throw error;}
+                                    await new Promise(r=>setTimeout(r,30));
+                                }
+                                throw Error('Canonical document retained the storage lease');
+                            };
+                            let frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
+                            try{
+                                check(!frame.contentDocument.querySelector('.wpb-storage-gate'),'verified fence uses replacement entry');
+                                const competing=await boot(doc=>doc?.querySelector('[data-storage-busy="true"]'));
+                                competing.remove();
+                                check(localStorage.getItem('wpb:v1')===two,'canonical startup did not rewrite incumbent source');
+                                const sw=frame.contentWindow.navigator.serviceWorker,until=performance.now()+20000;
+                                while(!sw.controller&&performance.now()<until)await new Promise(r=>setTimeout(r,30));
+                                const reg=await sw.getRegistration();
+                                check(!!reg?.active&&!!sw.controller,'finalized service worker installed and controls startup');
+                                const cache=await caches.match('/startup/rewrite-engine/browser-training-entry.mjs');
+                                check(cache?.ok,'replacement entry actually cached');
+                            }finally{await releaseFrame(frame);}
+                            localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
+                            frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&!doc.querySelector('[data-next-session]'));
+                            await releaseFrame(frame);
+                            localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
+                            frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&doc.body.textContent.includes('ENGINE_AUTHORITY_FENCE_MISSING'));
+                            await releaseFrame(frame);
+                            localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                            // Make every network request for the installed
+                            // shell fail. A new document must boot from the
+                            // actual service worker cache, not a warm JS heap.
+                            await fetch('/__startup-network?blocked=1',{method:'POST'});
+                            try{
+                                frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
+                                try{
+                                    check(!!frame.contentWindow.navigator.serviceWorker.controller,'offline cold startup is controlled');
+                                    const doc=frame.contentDocument;
+                                    const historyTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='History');
+                                    check(historyTab&&!historyTab.disabled,'offline canonical History tab');
+                                    historyTab.click();
+                                    const historyDeadline=performance.now()+10000;
+                                    while(!doc.querySelector('[data-training-history]')&&performance.now()<historyDeadline)
+                                        await new Promise(r=>setTimeout(r,30));
+                                    check(doc.querySelector('[data-history-workout="library-rehearsal-workout"]'),'actual completed workout appears offline');
+                                    check(doc.querySelectorAll('[data-history-row]').length===rowCount,'actual historical rows match completed workout');
+                                    check(doc.querySelector('[data-archived-history-ordinal="0"]')&&doc.body.textContent.includes('reference-only'),
+                                        'archived deleted-plan record remains separately visible');
+                                    // The history projection renders before the trailing
+                                    // screen refresh clears aria-busy. Wait for an actual
+                                    // enabled form, as a user would, before submitting.
+                                    const editableDeadline=performance.now()+10000;
+                                    while(doc.querySelector('main')?.getAttribute('aria-busy')==='true'&&performance.now()<editableDeadline)
+                                        await new Promise(r=>setTimeout(r,30));
+                                    const original=completed.finishedWorkouts[0].rows.find(r=>r.status==='performed'&&r.kind==='working');
+                                    const form=[...doc.querySelectorAll('[data-history-edit]')].find(f=>f.dataset.historyEdit===original.id);
+                                    check(!!form,'historical edit form available');
+                                    form.closest('details').open=true;
+                                    form.closest('[data-history-workout]').querySelector('details').open=true;
+                                    const reps=original.actual.reps===100?99:original.actual.reps+1;
+                                    const repsField=form.querySelector('[name="reps"]');
+                                    check(repsField&&!repsField.disabled&&![...form.elements].some(e=>e.disabled),
+                                        'historical correction form enabled');
+                                    repsField.value=String(reps);
+                                    repsField.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+                                    check(form.checkValidity(),'historical correction form valid');
+                                    form.requestSubmit();
+                                    const reviewDeadline=performance.now()+10000;
+                                    while(!doc.querySelector('[data-history-correction-review]')&&performance.now()<reviewDeadline)
+                                        await new Promise(r=>setTimeout(r,30));
+                                    const approve=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed correction');
+                                    check(!!approve,'actual correction reviewed: '+doc.querySelector('main')?.innerText?.slice(0,1800));
+                                    // The canonical iframe owns the exclusive lease. Use
+                                    // the existing read-only startup probe for test
+                                    // observation, never the released owner's store.
+                                    const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                                    const probe=()=>inspectExistingEngineWorkspace(indexedDB);
+                                    check(JSON.stringify(await probe())===JSON.stringify(completed),'review does not write history');
+                                    const approveDeadline=performance.now()+10000;
+                                    while(approve.disabled&&performance.now()<approveDeadline)await new Promise(r=>setTimeout(r,30));
+                                    check(!approve.disabled,'review approval enabled');
+                                    approve.click();
+                                    const commitDeadline=performance.now()+10000;
+                                    let corrected;
+                                    while(performance.now()<commitDeadline){
+                                        corrected=await probe();
+                                        if(corrected?.revision===completed.revision+1)break;
+                                        await new Promise(r=>setTimeout(r,30));
+                                    }
+                                    const saved=corrected.finishedWorkouts[0],changed=saved.rows.find(r=>r.id===original.id);
+                                    check(corrected.revision===completed.revision+1&&changed.actual.reps===reps,'exact historical actual persisted offline');
+                                    check(JSON.stringify(saved.issuance)===JSON.stringify(completed.finishedWorkouts[0].issuance)&&
+                                        saved.finishedAt===completed.finishedWorkouts[0].finishedAt&&
+                                        JSON.stringify(corrected.plans)===JSON.stringify(completed.plans),'correction preserves issuance, completion and plans');
+                                    check(JSON.stringify(saved.events.slice(0,-1))===JSON.stringify(completed.finishedWorkouts[0].events),
+                                        'correction appends audit event');
+                                    // Use the same corrected durable snapshot for the
+                                    // actual progress page. No archived record may
+                                    // become a verified lifetime PR.
+                                    const waitReady=async predicate=>{
+                                        const end=performance.now()+10000;
+                                        while(performance.now()<end){
+                                            if(doc.querySelector('main')?.getAttribute('aria-busy')==='false'&&predicate())return;
+                                            await new Promise(r=>setTimeout(r,30));
+                                        }
+                                        throw Error('Progress page did not reach expected state: '+doc.querySelector('main')?.innerText?.slice(0,1500));
+                                    };
+                                    await waitReady(()=>!doc.querySelector('[data-history-correction-review]'));
+                                    const progress=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Progress');
+                                    check(progress&&!progress.disabled,'progress tab available offline');
+                                    progress.click();
+                                    await waitReady(()=>doc.querySelector('[data-performance-dashboard]'));
+                                    const scope=JSON.stringify(['exerciseId','gymId','equipmentInstanceId','attachmentId']
+                                        .map(k=>original.identity[k]).concat(original.actual.unit));
+                                    const select=doc.querySelector('[data-performance-scope]');
+                                    check([...select.options].some(o=>o.value===scope),'exact corrected equipment scope available');
+                                    select.value=scope;
+                                    select.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+                                    await waitReady(()=>doc.querySelector('[data-performance-metric="heaviestLoad"]'));
+                                    const {reviewScheduledPerformance}=await import('/rewrite-engine/scheduled-workout.mjs');
+                                    const expected=reviewScheduledPerformance(corrected,{includeStrengthEvidence:true});
+                                    const metric=expected.records[scope].heaviestLoad.value/100;
+                                    check(doc.querySelector('[data-performance-metric="heaviestLoad"]').innerText.includes(
+                                        metric.toLocaleString(undefined,{maximumFractionDigits:2})+' '+original.actual.unit),
+                                        'rendered PR is canonical corrected record');
+                                    check(doc.querySelector('[data-performance-coverage]').innerText.includes('not verified lifetime PRs'),
+                                        'archive coverage explicitly limits PR claims');
+                                    check(JSON.stringify(await probe())===JSON.stringify(corrected),'progress reads do not mutate history');
+                                    const strengthTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Strength');
+                                    check(strengthTab&&!strengthTab.disabled,'strength tab available offline');
+                                    strengthTab.click();
+                                    await waitReady(()=>doc.querySelector('[data-strength-dashboard]'));
+                                    const {reviewAchievements}=await import('/rewrite-engine/achievements.mjs');
+                                    const expectedLevel=reviewAchievements(corrected.finishedWorkouts,{
+                                        timeZone:frame.contentWindow.Intl.DateTimeFormat().resolvedOptions().timeZone,
+                                        catalog:api.EXERCISES,archivedHistoryCount:1}).level.level;
+                                    check(doc.querySelector('[data-achievement-level]').dataset.achievementLevel===String(expectedLevel),
+                                        'actual replay-derived level is rendered');
+                                    check(doc.querySelector('[data-strength-club]').innerText.includes('Partial total:')&&
+                                        doc.querySelector('[data-strength-club]').innerText.includes('All three lifts are required'),
+                                        'missing lifts cannot award club membership');
+                                    check(doc.querySelector('[data-standards-unavailable]')&&doc.querySelector('main').innerText.includes('not your complete lifetime level'),
+                                        'missing reference and archived history remain explicit');
+                                    check(JSON.stringify(await probe())===JSON.stringify(corrected),'strength and achievement projections are read-only');
+                                    const clickTab=async(name,selector)=>{
+                                        const tab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
+                                        check(tab&&!tab.disabled,name+' tab available');tab.click();
+                                        await waitReady(()=>doc.querySelector(selector));
+                                    };
+                                    const changeField=(field,value)=>{
+                                        const proto=field.tagName==='SELECT'?frame.contentWindow.HTMLSelectElement.prototype:frame.contentWindow.HTMLInputElement.prototype;
+                                        Object.getOwnPropertyDescriptor(proto,'value').set.call(field,String(value));
+                                        field.dispatchEvent(new frame.contentWindow.Event(field.tagName==='SELECT'?'change':'input',{bubbles:true}));
+                                    };
+                                    await clickTab('Profile','[data-profile-dashboard]');
+                                    const formProfile=doc.querySelector('[data-profile-settings]');
+                                    changeField(formProfile.querySelector('[name="reference"]'),'unadjusted');
+                                    changeField(formProfile.querySelector('[name="override"]'),'185');
+                                    await new Promise(r=>setTimeout(r,50));
+                                    formProfile.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-profile-review]'));
+                                    check(JSON.stringify(await probe())===JSON.stringify(corrected),'profile review does not persist');
+                                    const applyProfile=async()=>{
+                                        const button=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed profile change');
+                                        check(button&&!button.disabled,'profile approval available');button.click();
+                                        await waitReady(()=>!doc.querySelector('[data-profile-review]'));
+                                    };
+                                    await applyProfile();
+                                    const profiled=await probe();
+                                    check(profiled.revision===corrected.revision+1&&profiled.profileEvents.at(-1).value.reference==='unadjusted'&&
+                                        profiled.profileEvents.at(-1).value.bodyWeightOverride.value===185,'profile settings persisted exactly');
+                                    const weigh=doc.querySelector('[data-profile-observation="weigh_in"]');
+                                    changeField(weigh.querySelector('[name="value"]'),'186');
+                                    await new Promise(r=>setTimeout(r,50));weigh.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-profile-review]'));
+                                    await applyProfile();
+                                    const weighed=await probe();
+                                    check(weighed.revision===profiled.revision+1&&weighed.profileEvents.at(-1).type==='weigh_in'&&
+                                        weighed.profileEvents.at(-1).value.mass.value===186,'dated weigh-in persisted');
+                                    const measure=doc.querySelector('[data-profile-observation="body_measurement"]');
+                                    changeField(measure.querySelector('[name="value"]'),'80');
+                                    await new Promise(r=>setTimeout(r,50));measure.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-profile-review]'));
+                                    await applyProfile();
+                                    const measured=await probe();
+                                    check(measured.revision===weighed.revision+1&&measured.profileEvents.at(-1).type==='body_measurement'&&
+                                        measured.profileEvents.at(-1).value.measurement.value===80,'body measurement persisted');
+                                    check(JSON.stringify(measured.plans)===JSON.stringify(corrected.plans)&&
+                                        JSON.stringify(measured.finishedWorkouts)===JSON.stringify(corrected.finishedWorkouts),'profile edits preserve training');
+                                    await clickTab('Strength','[data-strength-dashboard]');
+                                    check(doc.querySelector('[data-strength-score]')&&!doc.querySelector('[data-standards-unavailable]'),
+                                        'saved athlete profile unlocks strength standards');
+                                    await clickTab('Gyms','[data-gym-dashboard]');
+                                    const gymForm=doc.querySelector('[data-add-gym]');
+                                    changeField(gymForm.querySelector('[name="gymName"]'),'Offline secondary gym');
+                                    await new Promise(r=>setTimeout(r,50));gymForm.requestSubmit();
+                                    const reviewGymButton=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Review gym changes');
+                                    check(reviewGymButton&&!reviewGymButton.disabled,'gym draft can be reviewed');reviewGymButton.click();
+                                    await waitReady(()=>doc.querySelector('[data-gym-review]'));
+                                    check(JSON.stringify(await probe())===JSON.stringify(measured),'gym review is read-only');
+                                    const approveGym=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed gym changes');
+                                    check(approveGym&&!approveGym.disabled,'gym approval available');approveGym.click();
+                                    await waitReady(()=>doc.querySelector('[data-gym-dashboard]')&&!doc.querySelector('[data-gym-review]'));
+                                    const gymSaved=await probe();
+                                    check(gymSaved.revision===measured.revision+1&&gymSaved.gymRegistry.gyms.some(g=>g.label==='Offline secondary gym'),
+                                        'new gym persisted offline');
+                                    check(measured.gymRegistry.gyms.every(g=>gymSaved.gymRegistry.gyms.some(x=>JSON.stringify(x)===JSON.stringify(g)))&&
+                                        JSON.stringify(gymSaved.finishedWorkouts)===JSON.stringify(measured.finishedWorkouts)&&
+                                        JSON.stringify(gymSaved.plans)===JSON.stringify(measured.plans),'gym addition preserves existing machine identities and training');
+                                    authorityEvidence.canonicalOfflineGym=true;
+                                    authorityEvidence.canonicalOfflineProfile=true;
+                                    authorityEvidence.canonicalOfflineStrength=true;
+                                    authorityEvidence.canonicalOfflineProgress=true;
+                                    authorityEvidence.canonicalOfflineHistoryCorrection=true;
+                                    authorityEvidence.canonicalOfflineHistory=true;
+                                    check(localStorage.getItem('wpb:v1')===two,'offline startup preserves source bytes');
+                                }finally{await releaseFrame(frame);}
+                            }finally{await fetch('/__startup-network?blocked=0',{method:'POST'});}
+                            const registrations=await navigator.serviceWorker.getRegistrations();
+                            for(const reg of registrations.filter(r=>new URL(r.scope).pathname==='/startup/'))await reg.unregister();
+                            authorityEvidence.canonicalOfflineStartup=true;
+                            authorityEvidence.canonicalStartup=true;
+                            authorityEvidence.canonicalBusyRecovery=true;
+                            authorityEvidence.canonicalCorruptFenceRecovery=true;
+                            authorityEvidence.canonicalMissingFenceRecovery=true;
+                            authorityEvidence.canonicalRetry=true;
+                        }
                     }finally{
                         await routed?.close?.();
                         localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
@@ -546,7 +834,7 @@ try{
             return {percentage,recovery,authorityEvidence,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
                 workingSets:plan.weeks[0].audit.workingSets,totalSets,sourceSets,percentageReferences:references.length,race:race.map(x=>x.status)};
         }finally{owner.release();}
-    },percentage);
+    },{percentage,verifyStartup});
     await page.reload({waitUntil:'load'});
     const reopened=await page.evaluate(async(initial)=>{
         const api=await import('/modules/engine-api.js');
@@ -595,6 +883,9 @@ try{
         assert.equal(initial.workingSets,71);
         assert.ok(initial.authorityEvidence?.performedSets>0);
         assert.equal(initial.authorityEvidence.coldAuthority,true);
+        if(verifyStartup)for(const key of ['canonicalStartup','canonicalBusyRecovery','canonicalCorruptFenceRecovery',
+            'canonicalMissingFenceRecovery','canonicalRetry','canonicalOfflineStartup'])
+            assert.equal(initial.authorityEvidence[key],true,key);
         console.log('REWRITE_ENGINE_AUTHORITY_BROWSER',JSON.stringify(initial.authorityEvidence));
     }
     else assert.ok(initial.percentageReferences>0);

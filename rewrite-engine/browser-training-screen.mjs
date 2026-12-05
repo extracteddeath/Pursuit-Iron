@@ -9,7 +9,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -169,6 +169,132 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 lastCommit=null;planReview=null;preview=null;await read();
             }
             return result;
+        }),
+        readPerformanceDashboard:({workspaceRevision,scope=null}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision)return refuse('PERFORMANCE_VIEW_STALE');
+            const result=await controller.readPerformanceDashboard({scope});
+            if(result.status==='performance_dashboard_ready'&&result.workspaceRevision!==workspaceRevision)
+                return refuse('PERFORMANCE_VIEW_STALE');
+            return result;
+        }),
+        readGymDashboard:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision)return refuse('GYM_VIEW_STALE');
+            const result=await controller.readGyms();
+            if(result.status==='gym_registry_ready'&&result.workspaceRevision!==workspaceRevision)return refuse('GYM_VIEW_STALE');
+            return {...result,activeWorkout:!!current.selectionLocked};
+        }),
+        reviewGymChange:({workspaceRevision,registryRevision,gyms,defaultGymId}={})=>exclusive(async()=>{
+            gymReview=null;const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('GYM_VIEW_STALE_OR_ACTIVE');
+            const request={operationId:newId(),expectedWorkspaceRevision:workspaceRevision,
+                expectedRegistryRevision:registryRevision,gyms:structuredClone(gyms),defaultGymId};
+            const review=await controller.reviewGyms(request);
+            if(review.status==='gym_registry_review')gymReview={request,review:structuredClone(review)};
+            return review;
+        }),
+        acceptGymChange:({fingerprint,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!gymReview||gymReview.review.approvalFingerprint!==fingerprint)
+                return refuse('EXACT_GYM_APPROVAL_REQUIRED');
+            const result=await controller.saveGyms({...gymReview,approval:{accepted:true,fingerprint}});
+            if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(result.status)){
+                if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')gymReview=null;
+                return result;
+            }
+            gymReview=null;await read();
+            return {...result,dashboard:await controller.readGyms()};
+        }),
+        reviewPlateCalculator:({workspaceRevision,gymId,stockId,target}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.workspaceRevision!==workspaceRevision)return refuse('GYM_VIEW_STALE');
+            const result=await controller.readGyms();
+            if(result.status!=='gym_registry_ready')return result;
+            if(result.workspaceRevision!==workspaceRevision)return refuse('GYM_VIEW_STALE');
+            const stock=result.registry.gyms.find(g=>g.id===gymId&&g.active)?.stocks.find(s=>s.id===stockId);
+            if(!stock)return refuse('GYM_STOCK_UNAVAILABLE');
+            return controller.reviewPlates(stock.inventory,target);
+        }),
+        readProfileDashboard:({workspaceRevision,displayUnit='lb'}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision)return refuse('PROFILE_VIEW_STALE');
+            const result=await controller.readProfileDashboard({asOf:clock().wallMs,displayUnit});
+            if(result.status==='profile_dashboard_ready'&&result.workspaceRevision!==workspaceRevision)return refuse('PROFILE_VIEW_STALE');
+            return result;
+        }),
+        reviewProfileChange:({workspaceRevision,type,value,previousEventId=null}={})=>exclusive(async()=>{
+            profileReview=null;
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('PROFILE_VIEW_STALE_OR_ACTIVE');
+            const at=clock().wallMs,requestValue=structuredClone(value);
+            if(['weigh_in','body_measurement'].includes(type)&&requestValue?.measurementId===undefined){
+                requestValue.measurementId=newId();
+                if(requestValue.observedAt===undefined)requestValue.observedAt=at;
+            }
+            const result=await controller.reviewProfileChange({workspaceRevision,type,value:requestValue,previousEventId,id:newId(),at});
+            if(result.status==='profile_change_review')profileReview=structuredClone(result);
+            return result;
+        }),
+        acceptProfileChange:({fingerprint,accepted,displayUnit='lb'}={})=>exclusive(async()=>{
+            if(accepted!==true||!profileReview||fingerprint!==profileReview.approvalFingerprint)
+                return refuse('EXACT_PROFILE_CHANGE_APPROVAL_REQUIRED');
+            const result=await controller.saveProfileEvent(profileReview.proposal.request);
+            if(!['profile_event_ready','profile_already_applied'].includes(result.status)){
+                if(result.reason!=='PROFILE_PERSISTENCE_RESULT_UNKNOWN')profileReview=null;
+                return result;
+            }
+            profileReview=null;await read();
+            return {...result,dashboard:await controller.readProfileDashboard({asOf:clock().wallMs,displayUnit})};
+        }),
+        readStrengthDashboard:({workspaceRevision,displayUnit='lb',liftSelections={},standardSelections={},equivalentScopes=[]}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision)return refuse('STRENGTH_VIEW_STALE');
+            const result=await controller.readStrengthDashboard({asOf:clock().wallMs,
+                timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,catalog:EXERCISES,
+                displayUnit,liftSelections,standardSelections,equivalentScopes});
+            if(result.status==='strength_dashboard_ready'&&result.workspaceRevision!==workspaceRevision)
+                return refuse('STRENGTH_VIEW_STALE');
+            return result;
+        }),
+        readHistory:({workspaceRevision,offset=0,archiveOffset=0}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision)return refuse('HISTORY_VIEW_STALE');
+            const result=await controller.readHistory({offset,archiveOffset});
+            if(result.status==='training_history_ready'&&result.workspaceRevision!==workspaceRevision)
+                return refuse('HISTORY_VIEW_STALE');
+            return result;
+        }),
+        reviewHistoryCorrection:({workspaceRevision,workoutId,workoutRevision,rowId,actual}={})=>exclusive(async()=>{
+            historyReview=null;
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('HISTORY_CORRECTION_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.reviewHistoryCorrection({workspaceRevision,workoutId,workoutRevision,rowId,
+                actual:structuredClone(actual),id:newId(),at:clock().wallMs});
+            if(result.status==='history_correction_review')historyReview=structuredClone(result);
+            return result;
+        }),
+        acceptHistoryCorrection:({fingerprint,accepted,offset=0,archiveOffset=0}={})=>exclusive(async()=>{
+            if(accepted!==true||!historyReview||historyReview.approvalFingerprint!==fingerprint)
+                return refuse('EXACT_HISTORY_CORRECTION_APPROVAL_REQUIRED');
+            // Retain identical event bytes for an uncertain persistence retry.
+            const result=await controller.event(historyReview.proposal.request);
+            if(result.status!=='training_ready'){
+                if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')historyReview=null;
+                return result;
+            }
+            historyReview=null;
+            await read();
+            const history=await controller.readHistory({offset,archiveOffset});
+            return {...result,history};
         }),
         comparePlan:({workspaceRevision,blockIds}={})=>exclusive(async()=>{
             await read();

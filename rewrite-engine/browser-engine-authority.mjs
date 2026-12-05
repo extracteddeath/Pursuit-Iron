@@ -104,10 +104,15 @@ export async function commitBrowserEngineHandoff(store,storage,ownership,{operat
             materializationFingerprint:p.materializationFingerprint,activatedAtRevision:current.revision+1};
         const next={...structuredClone(current),revision:current.revision+1,
             engineAuthority:{...payload,integrityFingerprint:await fingerprint(payload)}};
-        if(!await verifyBrowserEngineAuthority(next)||!owned(ownership)||
-            await fingerprint(rawSource(storage))!==p.sourceFingerprint)return fail('ENGINE_HANDOFF_SOURCE_CHANGED');
+        if(!await verifyBrowserEngineAuthority(next))return fail('ENGINE_HANDOFF_SOURCE_CHANGED');
+        const sourceAtCommit=rawSource(storage);
+        if(await fingerprint(sourceAtCommit)!==p.sourceFingerprint||!same(rawSource(storage),sourceAtCommit))
+            return fail('ENGINE_HANDOFF_SOURCE_CHANGED');
         const marker=markerFor(payload),existing=readFence(storage);
         if(existing&&!same(existing,marker))return fail('DIFFERENT_ENGINE_HANDOFF_PENDING');
+        // Hashing is asynchronous; the exclusive lease may have been lost
+        // during it. Recheck immediately before the first irreversible write.
+        if(!owned(ownership))return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
         if(!existing)storage.setItem(ENGINE_AUTHORITY_FENCE_KEY,JSON.stringify(marker));
         if(!same(readFence(storage),marker)||!owned(ownership))return fail('ENGINE_AUTHORITY_FENCE_NOT_DURABLE');
         const swapped=await store.compareAndSwap({revision:current.revision,fingerprint:p.workspaceFingerprint},next);

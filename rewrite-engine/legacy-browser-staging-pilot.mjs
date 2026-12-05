@@ -225,7 +225,7 @@ try{
                     const receipt=await rebound.readLegacyLibraryMaterialization();
                     check(receipt.status==='library_materialization_ready'&&receipt.receipt.selectedPlanId===continuity.proposal.selectedPlanId,
                         'durable migration receipt');
-                    const {ENGINE_AUTHORITY_FENCE_KEY,incumbentAuthorityAvailable}=await import('/modules/app-storage-ownership.js');
+                    const {ENGINE_AUTHORITY_FENCE_KEY,incumbentAuthorityAvailable,reviewIncumbentStartup}=await import('/modules/app-storage-ownership.js');
                     const {reviewBrowserEngineHandoff,commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
                     const handoffReview=await reviewBrowserEngineHandoff(await db.read(),localStorage,owner,{operationId:'browser-authority'});
                     check(handoffReview.status==='engine_handoff_review',JSON.stringify(handoffReview));
@@ -234,6 +234,8 @@ try{
                     check((await commitBrowserEngineHandoff(db,localStorage,owner,{...handoff,approval:{accepted:false}})).reason===
                         'EXACT_ENGINE_HANDOFF_APPROVAL_REQUIRED','handoff requires consent');
                     check(incumbentAuthorityAvailable(localStorage),'no fence before approval');
+                    const startup=()=>reviewIncumbentStartup({storage:localStorage,indexedDB,ownership:owner});
+                    check((await startup()).status==='incumbent_startup_ready','staged workspace does not claim incumbent startup');
                     // Interrupt only the database commit after the durable
                     // fence write. Recovery must refuse both training owners.
                     const interrupted=await commitBrowserEngineHandoff({read:()=>db.read(),compareAndSwap:async()=>false},
@@ -242,6 +244,7 @@ try{
                         'interrupted handoff fences legacy');
                     const pending=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
                     check(!pending.allowLegacy&&!pending.allowRewrite,'interrupted handoff blocks both owners');
+                    check((await startup()).reason==='ENGINE_AUTHORITY_FENCE_PRESENT','incumbent startup fenced before CAS');
                     const committed=await commitBrowserEngineHandoff(db,localStorage,owner,handoff);
                     check(committed.status==='engine_handoff_committed'&&committed.allowRewrite&&!committed.allowLegacy,JSON.stringify(committed));
                     check((await commitBrowserEngineHandoff(db,localStorage,owner,handoff)).status==='engine_handoff_already_applied','handoff retry');
@@ -283,13 +286,18 @@ try{
                     const damaged=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
                     check(!damaged.allowLegacy&&!damaged.allowRewrite&&!incumbentAuthorityAvailable(localStorage),'corrupt fence never falls back');
                     localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                    localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
+                    const missing=await startup();
+                    check(missing.reason==='ENGINE_AUTHORITY_FENCE_MISSING','missing fence cannot reopen incumbent');
+                    check(!(await resolveBrowserEngineAuthority(await db.read(),localStorage,owner)).allowRewrite,'missing fence blocks replacement too');
+                    localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
                     const altered=structuredClone(completed);altered.revision++;delete altered.engineAuthority;
                     let blocked=false;
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
                     authorityEvidence={performedSets:rowCount,interruptedHandoffBlocked:true,retriedHandoff:true,
-                        coldAuthority:true,corruptFenceBlocked:true,receiptImmutable:true};
+                        coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));
                     check((await finalController.reviewRestore(completedBackup.backup,pass)).status==='workspace_restore_review',

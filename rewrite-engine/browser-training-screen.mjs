@@ -170,6 +170,15 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }
             return result;
         }),
+        readHistory:({workspaceRevision,offset=0,archiveOffset=0}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision)return refuse('HISTORY_VIEW_STALE');
+            const result=await controller.readHistory({offset,archiveOffset});
+            if(result.status==='training_history_ready'&&result.workspaceRevision!==workspaceRevision)
+                return refuse('HISTORY_VIEW_STALE');
+            return result;
+        }),
         comparePlan:({workspaceRevision,blockIds}={})=>exclusive(async()=>{
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)

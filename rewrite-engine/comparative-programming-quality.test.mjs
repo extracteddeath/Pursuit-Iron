@@ -260,7 +260,7 @@ for(const {split,minutes,lengths} of productiveChestCases)test('productive chest
     const f=fixture(p);
     f.input.phases.forEach((ph,i)=>ph.weeks=lengths[i]);
     const baseline=planAutomaticCycle(f.input,{focusedChestPhaseExperiment:false});
-    const compiled=compileAutomaticIntent(f.input);
+    const compiled=compileAutomaticIntent(f.input,{focusedChestPhaseExperiment:true});
     assert.equal(compiled.status,'automatic_intent_compiled');
     assert.equal(compiled.assumptions.focusedChestExperiment?.policy,'productive-phase-chest-v3');
     const result=planCycle(compiled.contract);

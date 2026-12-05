@@ -493,3 +493,54 @@ export async function reviewInitialTransferAssembly(storage,{ownership,baseCatal
             mayWrite:false,activationBlocked:true};
     }catch(error){return refuse('TRANSFER_ASSEMBLY_FAILED',String(error?.message??error));}
 }
+
+// A receipt records the exact initial assembly approval, separate from
+// subsequent training history. Before first authority or discard, the
+// entire original assembled workspace must still match it byte-for-byte
+// in canonical representation. An activated workspace cannot be discarded.
+export async function verifyInitialTransferAssemblyReceipt(workspace){
+    try{
+        const r=workspace?.initialTransferAssembly;
+        if(r===undefined)return true;
+        const {approvalFingerprint,proposal}=r??{};
+        if(!proposal||proposal.schemaVersion!==1||!key(proposal.operationId)||
+            proposal.activationBlocked!==true||await fingerprint(proposal)!==approvalFingerprint||
+            proposal.workspaceRevision!==workspace.legacyLibraryMaterialization?.materializedAtRevision||
+            proposal.materializationFingerprint!==workspace.legacyLibraryMaterialization?.integrityFingerprint||
+            proposal.sourceFingerprint!==workspace.legacyLibraryStage?.inventory?.rawFingerprint||
+            proposal.selectedPlanId!==workspace.legacyLibraryMaterialization?.selectedPlanId||
+            proposal.planCount!==workspace.legacyLibraryMaterialization?.plans.length||
+            proposal.archivedHistoryCount!==workspace.legacyLibraryStage?.inventory?.history.total||
+            !Number.isSafeInteger(workspace.revision)||workspace.revision<proposal.workspaceRevision||
+            !await verifyLibraryMaterialization(workspace))return false;
+        if(workspace.revision===proposal.workspaceRevision){
+            const {initialTransferAssembly,...assembled}=workspace;
+            if(await fingerprint(assembled)!==proposal.workspaceFingerprint||
+                workspace.engineAuthority!==undefined||workspace.activeWorkout||
+                (workspace.finishedWorkouts??[]).length||(workspace.coachingReceipts??[]).length)
+                return false;
+        }
+        return true;
+    }catch{return false;}
+}
+export async function reviewSavedInitialTransfer(workspace,storage,ownership){
+    const refuse=reason=>({status:'saved_initial_transfer_unresolved',reason,mayWrite:false,mayActivate:false});
+    try{
+        if(!ownerReady(ownership)||storage.getItem('wpb:engine-authority-v1')!==null)
+            return refuse('INACTIVE_TRANSFER_LEASE_REQUIRED');
+        const r=workspace?.initialTransferAssembly;
+        if(!r||workspace.engineAuthority!==undefined||workspace.revision!==r.proposal?.workspaceRevision||
+            !await verifyInitialTransferAssemblyReceipt(workspace))
+            return refuse('EXACT_INACTIVE_INITIAL_TRANSFER_REQUIRED');
+        const source=rawOf(storage),sourceMatches=equal(source,workspace.legacyLibraryStage.archive);
+        const proposal={schemaVersion:1,operationId:r.proposal.operationId,assemblyApprovalFingerprint:r.approvalFingerprint,
+            workspaceRevision:workspace.revision,workspaceFingerprint:await fingerprint(workspace),
+            sourceFingerprint:await fingerprint(source),sourceMatches,planCount:r.proposal.planCount,
+            archivedHistoryCount:r.proposal.archivedHistoryCount,selectedPlanId:r.proposal.selectedPlanId,
+            settings:structuredClone(r.proposal.settings),mayActivate:false};
+        const reviewFingerprint=await fingerprint(proposal);
+        if(!ownerReady(ownership)||storage.getItem('wpb:engine-authority-v1')!==null||!equal(source,rawOf(storage)))
+            return refuse('INACTIVE_TRANSFER_REVIEW_STALE');
+        return {status:'saved_initial_transfer_review',proposal,reviewFingerprint,mayWrite:false,mayActivate:false};
+    }catch{return refuse('INACTIVE_TRANSFER_REVIEW_FAILED');}
+}

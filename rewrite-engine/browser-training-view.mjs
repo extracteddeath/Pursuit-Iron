@@ -879,6 +879,8 @@ export function RewriteTrainingScreen({session}){
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
     const pending=useRef(null),generation=useRef(0);
+    const [restVibration,setRestVibration]=useState(false);
+    const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
     const focusRow=active?.rows.find(r=>r.kind==='extension'&&r.status==='pending')??active?.rows.find(r=>r.status==='pending');
     const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
@@ -914,7 +916,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -937,8 +939,28 @@ export function RewriteTrainingScreen({session}){
         }
         void sample();
         const timer=setInterval(sample,1000);
-        return ()=>{stopped=true;clearInterval(timer);};
-    },[session,active?.workoutId,active?.revision]);
+        // A hidden tab can be throttled. Recheck immediately on return
+        // rather than treating missed interval callbacks as elapsed time.
+        document.addEventListener('visibilitychange',sample);
+        globalThis.addEventListener('focus',sample);
+        globalThis.addEventListener('pageshow',sample);
+        return ()=>{stopped=true;clearInterval(timer);
+            document.removeEventListener('visibilitychange',sample);
+            globalThis.removeEventListener('focus',sample);
+            globalThis.removeEventListener('pageshow',sample);};
+    },[session,screen?.workspaceRevision,active?.workoutId,active?.revision]);
+    const dueRestAlert=active&&clock?.status==='workout_clock_ready'&&
+        clock.workspaceRevision===screen?.workspaceRevision&&clock.workoutRevision===active.revision?
+        clock.restAlert:null;
+    useEffect(()=>{
+        if(!dueRestAlert||!restVibration||document.hidden||lastVibration.current===dueRestAlert.id)return;
+        lastVibration.current=dueRestAlert.id;
+        try{globalThis.navigator?.vibrate?.([180,80,180]);}catch{/* Browser may decline vibration. */}
+    },[dueRestAlert?.id,restVibration]);
+    const acknowledgeRest=()=>run(()=>session.acknowledgeRestAlert({workspaceRevision:screen.workspaceRevision,
+        workoutRevision:active.revision,alertId:dueRestAlert.id}),result=>{
+        if(result.status==='training_ready')setClock(c=>c?{...c,restAlert:null}:c);
+    });
     const reviewHistoryCorrection=(w,row,actual)=>{
         setHistoryCorrection(null);
         return run(()=>session.reviewHistoryCorrection({workspaceRevision:history.workspaceRevision,
@@ -1190,6 +1212,10 @@ export function RewriteTrainingScreen({session}){
         h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery'].map(n=>
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
+        dueRestAlert&&h(UiCard,{className:'wpb-rewrite-card','data-rest-alert':true},
+            h('p',{role:'status'},'Rest complete · '+(active.rows.find(r=>r.id===dueRestAlert.nextRowId)?.identity.exerciseId?
+                'Next: '+label(active.rows.find(r=>r.id===dueRestAlert.nextRowId).identity.exerciseId):'Ready for your next set')),
+            action('Acknowledge rest alert',acknowledgeRest,busy,'primary')),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
         screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery','Notes','Workout equipment','Alternatives'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
@@ -1405,6 +1431,9 @@ export function RewriteTrainingScreen({session}){
                 h('p',{'data-rest-timer':true},clock?.status==='workout_clock_ready'?
                     (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'):
                     (clock?.reason?label(clock.reason):'Clock review required')),
+                typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
+                    ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
+                h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.'),
                 clock?.status==='workout_clock_ready'&&active.timer&&h('div',null,
                     !active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&
                         h('form',{key:JSON.stringify(active.timer),onSubmit:e=>{

@@ -406,7 +406,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
             recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,
-            ...(p.phase==='peak'&&athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'?{doseMatchedPeakRetry:true}:{}),
+            ...(p.phase==='peak'&&(athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'||compactFocusedPullFallback)?{doseMatchedPeakRetry:true}:{}),
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,
             automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{
                 ...p.automaticTechniques,experience:input.athlete.experience,
@@ -500,7 +500,7 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
             productiveChestSelection:{policy:selected?.policy??'verified_reference',attempts}}};
     }else ordinary=run(compiled);
     const unmet=ordinary.detail?.result?.evidence?.unmet;
-    if(input?.split==='ppl'&&input.days?.length===3&&input.athlete?.experience==='advanced'&&
+    if(input?.allowCompactPullIsolation===true&&input.split==='ppl'&&input.days?.length===3&&input.athlete?.experience==='advanced'&&
         input.athlete.volumeApproach==='high_volume'&&ordinary.reason==='WEEK_CONSTRUCTION_REFUSED'&&
         input.days.every(d=>d.maximumSeconds>=7200)&&Array.isArray(unmet)&&
         unmet.some(t=>['direct.biceps','direct.traps','direct.lats'].includes(t.id))){

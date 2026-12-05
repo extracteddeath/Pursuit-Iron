@@ -21,7 +21,7 @@ for(const q of cases){
         ...(upper.length>1?[{dayId:upper[1].id,exerciseId:'incline_db_press',sets:3,role:'secondary_strength'}]:[]),
         ...(lower.length>1?[{dayId:lower.at(-1).id,exerciseId:'back_squat',sets:3,role:'secondary_strength'}]:[])];
     const normalized=normalizeBuilderChoices({...q,name:'Advanced matrix',operation:'create_cycle',experience:'advanced',
-        volumeApproach:'high_volume',musclePriorities:{chest:'high',triceps:'specialization',biceps:'high',traps:'high',forearms:'high',front_delts:'maintenance'},
+        volumeApproach:'high_volume',allowCompactPullIsolation:q.split==='ppl'&&q.count===3&&q.minutes>=120,musclePriorities:{chest:'high',triceps:'specialization',biceps:'high',traps:'high',forearms:'high',front_delts:'maintenance'},
         equipment:[...BUILDER_EQUIPMENT],barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,allowSupersets:false,includeWarmups:true,
         strengthStyle:'top_backoff',anchors,excludedExerciseIds:['conventional_deadlift','barbell_ohp'],
         phases:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:3}]});
@@ -30,6 +30,10 @@ for(const q of cases){
         unresolved++;console.log('ADVANCED_MATRIX',JSON.stringify({...q,status:normalized.status,reason:normalized.reason}));continue;
     }
     const input={...normalized.input,catalog:EXERCISES},r=planAutomaticCycle(input);
+    if(input.allowCompactPullIsolation===true){
+        const ordinary=planAutomaticCycle({...input,allowCompactPullIsolation:false});
+        console.log('ADVANCED_COMPACT_CONSENT_COMPARISON',JSON.stringify({...q,ordinaryStatus:ordinary.status,approvedStatus:r.status}));
+    }
     const ms=Math.round(performance.now()-t);
     if(r.status!=='cycle_constructed_for_review'){
         unresolved++;console.log('ADVANCED_MATRIX',JSON.stringify({...q,status:r.status,reason:r.reason,detail:r.detail,compactPullAttempt:r.compactPullAttempt,ms}));continue;

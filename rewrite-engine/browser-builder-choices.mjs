@@ -29,7 +29,7 @@ export function normalizeBuilderChoices(q){
         !q.musclePriorities||Object.entries(q.musclePriorities).some(([m,v])=>!BUILDER_MUSCLES.includes(m)||
             !['maintenance','normal','high','specialization','primary'].includes(v))||
         !['allowBodyweight','allowTricepsOnLower','allowSupersets','includeWarmups'].every(k=>typeof q[k]==='boolean')||
-        !['liveAdjustmentEnabled','adaptiveRestEnabled'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
+        !['liveAdjustmentEnabled','adaptiveRestEnabled','allowCompactPullIsolation'].every(k=>q[k]===undefined||typeof q[k]==='boolean')||
         !['straight_curve','top_backoff'].includes(q.strengthStyle)||
         !Array.isArray(q.phases)||!integer(q.phases.length,1,8)||
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
@@ -46,7 +46,9 @@ export function normalizeBuilderChoices(q){
     if(!Array.isArray(q.excludedExerciseIds)||q.excludedExerciseIds.some(id=>typeof id!=='string'||!id)||
         new Set(q.excludedExerciseIds).size!==q.excludedExerciseIds.length)return fail('INVALID_EXCLUSIONS');
     if(q.anchors.some(a=>q.excludedExerciseIds.includes(a.exerciseId)))return fail('REQUIRED_LIFT_EXCLUDED');
+    const compactPullApproved=q.allowCompactPullIsolation===true&&q.split==='ppl'&&q.count===3&&q.experience==='advanced'&&q.volumeApproach==='high_volume'&&q.minutes>=120;
     const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
+        ...(compactPullApproved?{allowCompactPullIsolation:true}:{}),
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
         focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m])),
         equipment:[...q.equipment],barbellCap:q.barbellCap,allowBodyweight:q.allowBodyweight,
@@ -57,6 +59,7 @@ export function normalizeBuilderChoices(q){
     const input={athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities)},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,
+        ...(compactPullApproved?{allowCompactPullIsolation:true}:{}),
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
         phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,
             maximumAccessorySets:q.volumeApproach==='high_volume'?5:4,

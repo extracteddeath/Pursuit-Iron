@@ -93,9 +93,19 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
                 return refuse('PLAN_RECONSTRUCTION_STALE');
             if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
-            if(!['optimize','refresh','restart','duplicate'].includes(operation))
+            if(!['optimize','refresh','restart','duplicate','restart_archived'].includes(operation))
                 return refuse('INVALID_RECONSTRUCTION_OPERATION');
             const p=screen.view.plan,copy=['restart','duplicate'].includes(operation);
+            if(operation==='restart_archived'){
+                if(!screen.hasArchivedLoadReference||calendar?.mode!=='flexible'||
+                    !['lower','upper','exact_only'].includes(migrationChoices?.engineRirResolution))
+                    return refuse('EXACT_ARCHIVED_RESTART_CHOICES_REQUIRED');
+                const review=await controller.reviewPlan({operation,sourcePlanId:p.id,expectedWorkspaceRevision:workspaceRevision,
+                    expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,newPlanId:newId(),calendar:structuredClone(calendar),
+                    engineRirResolution:migrationChoices.engineRirResolution});
+                if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+                return review;
+            }
             const saved=await restoreSavedConstruction(p,EXERCISES);
             if(saved.status!=='saved_construction_ready'){
                 if(!copy&&screen.hasArchivedLoadReference&&migrationChoices!==undefined){

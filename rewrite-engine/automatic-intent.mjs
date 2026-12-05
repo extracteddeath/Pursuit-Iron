@@ -424,7 +424,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         ...(continuity?{reviewedStrengthContinuity:structuredClone(continuity)}:{})},
         ...(input.strengthExposureMode==='auto'?{exposureAssignments}:{}),
         contract:{...input,policyVersion:'explicit-phase-curves-v1',
-            athleteDoseBounds:athlete.bounds,phases}};
+            athleteDoseBounds:athlete.bounds,phases,provisionalDirectFloorQuantization:undefined}};
 }
 // Compare actual constructed cycles, not preferred target counts. The
 // reference is the previously verified rewrite policy, not the incumbent
@@ -627,6 +627,27 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
             if(relocated.status==='cycle_constructed_for_review')return {...relocated,
                 assumptions:{...relocated.assumptions,compactPullDosePolicy:'core_isolation_on_push_v1'}};
             ordinary={...ordinary,compactCorePlacementAttempt:{reason:relocated.reason,detail:relocated.detail}};
+            // Only reconsider provisional direct reference floors after a
+            // measured near miss. Keep preferred volume and fractional
+            // minima unchanged. A complete independently audited cycle is
+            // required; already successful strict programs never enter here.
+            const near=relocated.detail?.result?.evidence?.candidateCapacity?.deficits;
+            const reviewed=new Set((input.athlete.reviewedDoseBounds??[]).map(t=>t.id));
+            if(relocated.reason==='WEEK_CONSTRUCTION_REFUSED'&&near?.length&&
+                near.every(t=>t.id.startsWith('direct.')&&!reviewed.has(t.id)&&
+                    t.actual>0&&t.actual%1000===0&&t.minimum-t.actual>0&&t.minimum-t.actual<500)){
+                const targetIds=[...new Set(near.map(t=>t.id))].sort(order);
+                const trial=compileAutomaticIntent(input,{compactPullDoseFallback:true,
+                    compactRearDeltFallback:true,compactCorePlacement:true,focusedChestPhaseExperiment});
+                if(trial.status==='automatic_intent_compiled'){
+                    const quantization={kind:'nearest_whole_reference_v1',targetIds};
+                    const rounded=run({...trial,contract:{...trial.contract,provisionalDirectFloorQuantization:quantization}});
+                    if(rounded.status==='cycle_constructed_for_review')return {...rounded,
+                        assumptions:{...rounded.assumptions,compactPullDosePolicy:'core_isolation_on_push_v1',
+                            provisionalDirectFloorQuantization:quantization}};
+                    ordinary={...ordinary,provisionalDirectFloorAttempt:{targetIds,reason:rounded.reason,detail:rounded.detail}};
+                }
+            }
         }
     }
     // Retry a diagnosed compact-PPL shoulder deficit, including when it

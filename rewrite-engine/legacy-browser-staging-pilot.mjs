@@ -686,6 +686,44 @@ try{
                                         resolved.injuryEvents.at(-1).previousEventId===report.id,'resolution preserves report lineage');
                                     check(JSON.stringify(resolved.plans)===JSON.stringify(gymSaved.plans)&&
                                         JSON.stringify(resolved.finishedWorkouts)===JSON.stringify(gymSaved.finishedWorkouts),'report and resolution preserve training history');
+                                    await clickTab('History','[data-training-history]');
+                                    const notesButton=[...doc.querySelector('[data-history-workout]').querySelectorAll('button')]
+                                        .find(b=>b.textContent.trim()==='Notes and feedback');
+                                    notesButton.click();
+                                    await waitReady(()=>doc.querySelector('[data-workout-notes]'));
+                                    const noteForm=doc.querySelector('[data-note-form="new"]');
+                                    changeField(noteForm.querySelector('[name="noteText"]'),'Offline session note');
+                                    await waitReady(()=>!noteForm.querySelector('button').disabled);
+                                    noteForm.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-saved-note]'));
+                                    const noted=await probe();
+                                    check(noted.revision===resolved.revision+1&&noted.trainingNotes.some(n=>n.text==='Offline session note'&&
+                                        n.scope.workoutId===saved.workoutId),'session note saved exactly');
+                                    const notesScope=doc.querySelector('[data-note-scope]');
+                                    changeField(notesScope,original.identity.exerciseId);
+                                    await waitReady(()=>doc.querySelector('[data-note-form="new"] [name="pinned"]'));
+                                    const pinForm=doc.querySelector('[data-note-form="new"]');
+                                    changeField(pinForm.querySelector('[name="noteText"]'),'Offline pinned exercise note');
+                                    pinForm.querySelector('[name="pinned"]').click();
+                                    await waitReady(()=>!pinForm.querySelector('button').disabled&&pinForm.querySelector('[name="pinned"]').checked);
+                                    pinForm.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-saved-note]')?.innerText.includes('Pinned exercise note'));
+                                    const pinned=await probe();
+                                    check(pinned.revision===noted.revision+1&&pinned.trainingNotes.some(n=>n.pinned&&
+                                        n.scope.exerciseId===original.identity.exerciseId),'pinned exercise note saved exactly');
+                                    const feedbackForm=[...doc.querySelectorAll('[data-exercise-feedback]')].find(f=>f.dataset.exerciseFeedback===original.identity.slotId);
+                                    check(!!feedbackForm,'performed exercise feedback form available');
+                                    changeField(feedbackForm.querySelector('[name="stimulus"]'),'high');
+                                    await waitReady(()=>!feedbackForm.querySelector('button').disabled);
+                                    feedbackForm.requestSubmit();
+                                    await waitReady(()=>[...doc.querySelectorAll('button')].some(b=>b.textContent.trim()==='Clear feedback'));
+                                    const feedbackSaved=await probe();
+                                    check(feedbackSaved.revision===pinned.revision+1&&feedbackSaved.exerciseFeedbackEvents.at(-1).feedback.stimulus==='high'&&
+                                        feedbackSaved.exerciseFeedbackEvents.at(-1).slotId===original.identity.slotId,'structured feedback saved exactly');
+                                    check(JSON.stringify(feedbackSaved.plans)===JSON.stringify(resolved.plans)&&
+                                        JSON.stringify(feedbackSaved.finishedWorkouts)===JSON.stringify(resolved.finishedWorkouts)&&
+                                        JSON.stringify(feedbackSaved.coachingReceipts)===JSON.stringify(resolved.coachingReceipts),'notes and feedback preserve prescriptions and actual evidence');
+                                    authorityEvidence.canonicalOfflineNotesFeedback=true;
                                     authorityEvidence.canonicalOfflineInjury=true;
                                     authorityEvidence.canonicalOfflineGym=true;
                                     authorityEvidence.canonicalOfflineProfile=true;

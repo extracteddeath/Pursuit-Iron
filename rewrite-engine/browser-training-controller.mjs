@@ -23,6 +23,7 @@ import {calendarToday} from './training-calendar.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
+import {projectWorkoutClock} from './workout-clock.mjs';
 import {startScheduledWorkout,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
     reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo} from './scheduled-workout.mjs';
@@ -74,9 +75,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             canResume:!!active};
     }
     async function readView(request){return projectView(await store.read(),clone(request));}
+    let clockView=null;
     // Home, Plan and Workout derive from one durable snapshot. A running
     // workout owns selection even if the screen requested a different plan.
     async function readTrainingScreen({planId,today}={}){
+        clockView=null;
         const w=await store.read();
         const activeId=w.activeWorkout?.issuance?.planId;
         const requested=activeId??planId??w.legacyLibraryMaterialization?.selectedPlanId??null;
@@ -89,6 +92,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
+        if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor)};
         return {status:'training_screen_ready',workspaceRevision:w.revision,library,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,
             workoutClockAnchor:w.workoutClockAnchor?clone(w.workoutClockAnchor):null};
@@ -98,6 +102,16 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
     return Object.freeze({
         readView,
         readTrainingScreen,
+        // Display-only timer projection from the already replay-verified
+        // screen snapshot. Every mutating event still reads durable data
+        // and verifies the clock/revision again before compare-and-swap.
+        async projectScreenClock({workspaceRevision,workoutRevision,sample}={}){
+            if(typeof store.assertCurrent!=='function')return reviewScheduledWorkoutClock(await store.read(),clone(sample));
+            store.assertCurrent();
+            if(!clockView||clockView.workspaceRevision!==workspaceRevision||clockView.state.revision!==workoutRevision)
+                return refused('WORKOUT_CLOCK_VIEW_STALE');
+            return projectWorkoutClock(clockView.state,clockView.anchor,clone(sample));
+        },
         async compareBlocks(request){request=clone(request);return reviewPlanComparison({...request,workspace:await store.read()});},
         async readLibrary(){
             const w=await store.read();

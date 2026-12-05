@@ -309,22 +309,21 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
 export function compileAutomaticIntent(input,{compactRearDeltFallback=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
-    // Isolated candidate: narrow advanced high-volume hybrid chest policy.
-    // Explicit reviewed bounds always override the automatic reference.
+    // Isolated candidate: emphasize hypertrophy chest volume without
+    // raising the reference dose of every subsequent phase. Explicit
+    // reviewed athlete bounds remain authoritative.
     const focusedChest=input.athlete.experience==='advanced'&&input.athlete.volumeApproach==='high_volume'&&
         input.athlete.musclePriorities.chest==='high'&&['ulppl','pplul'].includes(input.split)&&
         Array.isArray(input.days)&&input.days.length===5&&input.days.every(d=>d?.maximumSeconds>=5400)&&
         Array.isArray(input.equipment)&&['barbell','bench','rack','dumbbell','cable','machine','inclinebench'].every(e=>input.equipment.includes(e))&&
         !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id.endsWith('.chest'));
-    if(focusedChest){
-        const direct=athlete.bounds.find(t=>t.id==='direct.chest');
-        const fractional=athlete.bounds.find(t=>t.id==='fractional.chest');
-        if(direct&&fractional&&Math.min(direct.max,fractional.max)>=14000){
-            direct.min=Math.max(direct.min,11000);
-            direct.preferred=Math.max(direct.preferred,14000);
-            athlete.assumptions.focusedChestPolicy='advanced-five-day-chest-v1';
-        }
-    }
+    const chestDirect=athlete.bounds.find(t=>t.id==='direct.chest');
+    const chestFractional=athlete.bounds.find(t=>t.id==='fractional.chest');
+    const chestScale=focusedChest&&chestDirect.preferred>0&&
+        Math.min(chestDirect.max,chestFractional.max)>=14000?
+        Math.max(1000,Math.round(14000*1000/chestDirect.preferred)):1000;
+    if(chestScale>1000&&input.phases?.some?.(p=>p?.phase==='hypertrophy_accumulation'))
+        athlete.assumptions.focusedChestPolicy='advanced-five-day-chest-hypertrophy-v2';
     if(!Array.isArray(input.days)||!int(input.days.length,3,6)||
         input.days.some(d=>!d||!id(d.id)||!Object.hasOwn(INTENT,d.intent))||
         !splitMatches(input.split,input.days.map(d=>d.intent))||
@@ -353,6 +352,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false}={})
                 (continuity?.focusDirectPermille??700):700}));
         phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map(d=>({...d,minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
             visits:options.visits,doseCurve:phaseCurve,
+            ...(chestScale>1000&&p.phase==='hypertrophy_accumulation'?{targetCurves:{'direct.chest':curve(
+                Math.round(phaseCurve.entryPermille*chestScale/1000),Math.round(phaseCurve.exitPermille*chestScale/1000))}}:{}),
             minimumWorkingSets:0,maximumWorkingSets:3600,
             minimumPreviousSetRatioPermille:recovery?450:650,
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,

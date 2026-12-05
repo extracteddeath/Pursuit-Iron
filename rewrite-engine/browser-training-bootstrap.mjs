@@ -160,13 +160,28 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
             const result=await fn(storage,{...request,ownership:owner,baseCatalog});
             return owner.writable()?result:refused('TRANSFER_REVIEW_LEASE_REQUIRED');
         };
+        const checkedAssembly=async request=>{
+            const settings=await run(reviewInitialTransferSettings,request);
+            if(settings.status!=='initial_transfer_settings_review'||settings.reviewFingerprint!==request?.settingsFingerprint)
+                return refused(settings.reason??'TRANSFER_SETTINGS_REVIEW_STALE');
+            if(settings.proposal.blockers.length)return refused('TRANSFER_SETTINGS_SOURCE_REPAIR_REQUIRED');
+            const result=await run(reviewInitialTransferAssembly,request);
+            if(result.status!=='initial_transfer_assembly_review')return result;
+            const registry=result.workspace.gymRegistry;
+            if(settings.proposal.gym.gyms.length){
+                const gym=registry?.gyms.find(g=>g.id===registry.defaultGymId&&g.active);
+                if(!gym||settings.proposal.requiredMovements.some(m=>!gym.movements.some(x=>x.exerciseId===m.id&&x.variants.some(v=>v.id===x.defaultId&&v.active))))
+                    return refused('REMAINING_WORKOUT_EQUIPMENT_BINDINGS_REQUIRED');
+            }
+            return result;
+        };
         return {status:'exclusive_transfer_review_ready',allowLegacy:false,allowRewrite:false,
             readInventory:()=>run(reviewInitialLegacyTransfer),
             readProgramming:request=>run(reviewInitialTransferProgramming,request),
             readContinuity:request=>run(reviewInitialTransferContinuity,request),
             readSettings:request=>run(reviewInitialTransferSettings,request),
             reviewAssembly:async request=>{
-                const result=await run(reviewInitialTransferAssembly,request);
+                const result=await checkedAssembly(request);
                 if(result.status!=='initial_transfer_assembly_review')return result;
                 // Do not expose the complete archive or workspace to the
                 // presentation layer; the commit must reconstruct it.
@@ -179,7 +194,7 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
                         return refused('EXACT_INITIAL_TRANSFER_APPROVAL_REQUIRED');
                     // Check before opening IndexedDB; an invalid request
                     // must not even create the replacement database.
-                    const fresh=await run(reviewInitialTransferAssembly,request);
+                    const fresh=await checkedAssembly(request);
                     if(fresh.status!=='initial_transfer_assembly_review'||fresh.approvalFingerprint!==review.approvalFingerprint)
                         return refused(fresh.reason??'INITIAL_TRANSFER_ASSEMBLY_STALE');
                     if(!owner.writable())return refused('TRANSFER_REVIEW_LEASE_REQUIRED');

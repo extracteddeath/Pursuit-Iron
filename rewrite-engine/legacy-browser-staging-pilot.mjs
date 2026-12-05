@@ -5,6 +5,7 @@ import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
+const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
 const server=createServer(async(req,res)=>{
     try{
         const path=new URL(req.url,'http://127.0.0.1').pathname;
@@ -16,7 +17,10 @@ const server=createServer(async(req,res)=>{
         const file=resolve(root,'.'+decodeURIComponent(path));
         if(!file.startsWith(root+sep))throw Error('path');
         const body=await readFile(file);
-        res.writeHead(200,{'Content-Type':['.js','.mjs'].includes(extname(file))?'text/javascript; charset=utf-8':'application/json','Cache-Control':'no-store'});
+        const types={'.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8',
+            '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png',
+            '.ico':'image/x-icon','.webmanifest':'application/manifest+json'};
+        res.writeHead(200,{'Content-Type':types[extname(file)]??'application/json','Cache-Control':'no-store'});
         res.end(body);
     }catch{res.writeHead(404);res.end();}
 });
@@ -132,7 +136,7 @@ try{
     const page=await context.newPage();
     await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
     await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
-    const initial=await page.evaluate(async(percentage)=>{
+    const initial=await page.evaluate(async({percentage,verifyStartup})=>{
         const api=await import('/modules/engine-api.js');
         const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
         const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
@@ -368,6 +372,71 @@ try{
                         }finally{root.unmount();host.remove();}
                         authorityEvidence.fencedColdRoute=true;
                         authorityEvidence.renderedColdRoute=true;
+                        if(verifyStartup){
+                            await routed.close();routed=null;
+                            // Load the canonical HTML and modules/main.js in
+                            // a real second document, not a manually mounted
+                            // replacement component. The first document is
+                            // deliberately not holding the lease.
+                            const boot=async(expect)=>{
+                                const frame=document.createElement('iframe');
+                                frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
+                                frame.src='/index.html';document.body.append(frame);
+                                try{
+                                    const until=performance.now()+20000;
+                                    while(performance.now()<until){
+                                        const win=frame.contentWindow,doc=frame.contentDocument;
+                                        if(win?.__pursuitMounted&&expect(doc))return frame;
+                                        if(win?.__pursuitBootError)throw Error(win.__pursuitBootError);
+                                        await new Promise(r=>setTimeout(r,30));
+                                    }
+                                    throw Error('Canonical startup did not reach expected route: '+frame.contentDocument?.body?.textContent?.slice(-1800));
+                                }catch(error){frame.remove();throw error;}
+                            };
+                            const releaseFrame=async frame=>{
+                                frame.remove();
+                                // Browser navigation releases its exclusive
+                                // lock; verify this before another boot.
+                                const until=performance.now()+5000;
+                                while(performance.now()<until){
+                                    const probe=createAppStorageOwnership(navigator.locks);
+                                    try{await probe.acquire();await probe.release();return;}
+                                    catch(error){await probe.release();if(error.code!=='APP_STORAGE_BUSY')throw error;}
+                                    await new Promise(r=>setTimeout(r,30));
+                                }
+                                throw Error('Canonical document retained the storage lease');
+                            };
+                            let frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
+                            try{
+                                check(!frame.contentDocument.querySelector('.wpb-storage-gate'),'verified fence uses replacement entry');
+                                const competing=await boot(doc=>doc?.querySelector('[data-storage-busy="true"]'));
+                                competing.remove();
+                                check(localStorage.getItem('wpb:v1')===two,'canonical startup did not rewrite incumbent source');
+                                await frame.contentWindow.navigator.serviceWorker.ready;
+                                const reg=await frame.contentWindow.navigator.serviceWorker.getRegistration();
+                                check(!!reg?.active,'finalized service worker installed');
+                            }finally{await releaseFrame(frame);}
+                            localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
+                            frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&!doc.querySelector('[data-next-session]'));
+                            await releaseFrame(frame);
+                            localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
+                            frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&doc.body.textContent.includes('ENGINE_AUTHORITY_FENCE_MISSING'));
+                            await releaseFrame(frame);
+                            localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                            frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
+                            await releaseFrame(frame);
+                            // The worker controls the fixture document once
+                            // activated. Remove it after testing so later
+                            // isolated staging assertions retain their
+                            // intentionally simple test-server entry.
+                            const registrations=await navigator.serviceWorker.getRegistrations();
+                            for(const reg of registrations)await reg.unregister();
+                            authorityEvidence.canonicalStartup=true;
+                            authorityEvidence.canonicalBusyRecovery=true;
+                            authorityEvidence.canonicalCorruptFenceRecovery=true;
+                            authorityEvidence.canonicalMissingFenceRecovery=true;
+                            authorityEvidence.canonicalRetry=true;
+                        }
                     }finally{
                         await routed?.close?.();
                         localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
@@ -546,7 +615,7 @@ try{
             return {percentage,recovery,authorityEvidence,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
                 workingSets:plan.weeks[0].audit.workingSets,totalSets,sourceSets,percentageReferences:references.length,race:race.map(x=>x.status)};
         }finally{owner.release();}
-    },percentage);
+    },{percentage,verifyStartup});
     await page.reload({waitUntil:'load'});
     const reopened=await page.evaluate(async(initial)=>{
         const api=await import('/modules/engine-api.js');

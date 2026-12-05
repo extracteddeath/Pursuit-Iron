@@ -1,5 +1,5 @@
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {captureLegacyAppSource,reviewCompletedLegacyCycleArchive,reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {captureLegacyAppSource,reviewCompletedLegacyCycleArchive,reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory,prepareInitialTransferProgramming} from './legacy-app-source.mjs';
 import {initializeCalendar,calendarToday,switchCalendarMode,dayNumber} from './training-calendar.mjs';
 const fail=(reason,detail=null)=>({status:'library_stage_unresolved',reason,detail});
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
@@ -162,19 +162,9 @@ function reviewedLegacySchedule(captured,candidate,plan,choice,today){
     return switchCalendarMode(plan,{today,mode:'strict',anchorDate:choice.anchorDate,
         patterns:[...patterns].map(([dayId,offset])=>({dayId,offset}))});
 }
-export async function reviewLibraryCutoverContinuity(workspace,storage,{ownership,baseCatalog,requests,today,calendarChoices}={}){
+// Both preflight and durable materialization use the same cursor and calendar checks.
+async function reviewCandidateContinuity(workspace,storage,{ownership,baseCatalog,inventory,rebuilt,today,calendarChoices}){
     const refuse=(reason,detail=null)=>({status:'library_cutover_unresolved',reason,detail,mayActivate:false});
-    try{
-        const stage=workspace?.legacyLibraryStage;
-        if(!validBase(workspace)||!stage||!await verifyLibraryStageArchive(workspace))
-            return refuse('VERIFIED_INACTIVE_LIBRARY_STAGE_REQUIRED');
-        if(!ownerReady(ownership))return refuse('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
-        ownership.require();
-        const inventory={status:'legacy_library_inventory_ready',packet:stage.inventory,
-            inventoryFingerprint:stage.batch.inventoryFingerprint};
-        const rebuilt=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
-        if(rebuilt.status!=='legacy_library_candidates_reviewed'||!equal(rebuilt.packet,stage.batch))
-            return refuse('STAGED_LIBRARY_REPLAY_MISMATCH',rebuilt.reason??null);
         const planned=rebuilt.packet.results.filter(r=>r.status==='suffix_reviewed');
         if(calendarChoices!==undefined&&(!Array.isArray(calendarChoices)||calendarChoices.length!==planned.length||
             calendarChoices.some(c=>!c||!key(c.planId)||!['flexible','strict'].includes(c.mode)||
@@ -222,14 +212,69 @@ export async function reviewLibraryCutoverContinuity(workspace,storage,{ownershi
         const current=await verifyLegacyLibraryInventory(storage,inventory,{ownership});
         if(current.status!=='legacy_library_inventory_verified'||!ownerReady(ownership))
             return refuse('LEGACY_LIBRARY_INVENTORY_STALE');
-        const selected=stage.inventory.activeSource;
+        const selected=inventory.packet.activeSource;
         const selectedPlanId=selected?sources.find(s=>s.sourceId===selected.id&&s.kind===selected.kind)?.newPlanId??null:null;
         if(selected&&!selectedPlanId)return refuse('CUTOVER_SELECTED_PLAN_UNRESOLVED');
+    return {status:'candidate_continuity_ready',sources,plans,selectedPlanId};
+}
+
+export async function reviewLibraryCutoverContinuity(workspace,storage,{ownership,baseCatalog,requests,today,calendarChoices}={}){
+    const refuse=(reason,detail=null)=>({status:'library_cutover_unresolved',reason,detail,mayActivate:false});
+    try{
+        const stage=workspace?.legacyLibraryStage;
+        if(!validBase(workspace)||!stage||!await verifyLibraryStageArchive(workspace))
+            return refuse('VERIFIED_INACTIVE_LIBRARY_STAGE_REQUIRED');
+        if(!ownerReady(ownership))return refuse('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
+        ownership.require();
+        const inventory={status:'legacy_library_inventory_ready',packet:stage.inventory,
+            inventoryFingerprint:stage.batch.inventoryFingerprint};
+        const rebuilt=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
+        if(rebuilt.status!=='legacy_library_candidates_reviewed'||!equal(rebuilt.packet,stage.batch))
+            return refuse('STAGED_LIBRARY_REPLAY_MISMATCH',rebuilt.reason??null);
+        const continuity=await reviewCandidateContinuity(workspace,storage,{ownership,baseCatalog,inventory,rebuilt,today,calendarChoices});
+        if(continuity.status!=='candidate_continuity_ready')return continuity;
+        const {sources,plans,selectedPlanId}=continuity;
         const proposal={schemaVersion:1,workspaceRevision:workspace.revision,workspaceFingerprint:await fingerprint(workspace),
             stageFingerprint:stage.integrityFingerprint,sourceFingerprint:stage.inventory.rawFingerprint,
             today,selectedPlanId,sources,plans,activationBlocked:true};
         return {status:'library_cutover_continuity_review',proposal,reviewFingerprint:await fingerprint(proposal),
             mayActivate:false,mayAutoApply:false};
+    }catch(error){return refuse('LIBRARY_CUTOVER_REVIEW_FAILED',String(error?.message??error));}
+}
+
+
+// Preflight calendar continuity without creating an archive or initializing
+// IndexedDB. Rebuild the exact reviewed candidate and reject stale choices.
+export async function reviewInitialTransferContinuity(storage,{ownership,baseCatalog,inventoryFingerprint,choices,
+    programmingFingerprint,today,sourceCalendars}={}){
+    const refuse=(reason,detail=null)=>({status:'initial_transfer_continuity_unresolved',reason,detail,activationBlocked:true,mayWrite:false});
+    try{
+        const prepared=await prepareInitialTransferProgramming(storage,{ownership,baseCatalog,inventoryFingerprint,choices});
+        if(prepared.status!=='initial_transfer_prepared')return refuse(prepared.reason??'TRANSFER_PROGRAMMING_UNRESOLVED');
+        const {inventory,batch,requests}=prepared;
+        if(batch.reviewFingerprint!==programmingFingerprint)return refuse('TRANSFER_PROGRAMMING_REVIEW_STALE');
+        if(batch.packet.unresolvedSources||batch.packet.inventoryBlockers.length)
+            return refuse('COMPLETE_RESOLVED_LIBRARY_REQUIRED');
+        if(dayNumber(today)===null)return refuse('EXPLICIT_REVIEW_DATE_REQUIRED');
+        const planned=requests.filter(r=>r.disposition!=='archive_completed_cycle');
+        const identity=q=>JSON.stringify([q.kind,q.sourceId]);
+        if(!Array.isArray(sourceCalendars)||sourceCalendars.length!==planned.length||
+            new Set(sourceCalendars.map(identity)).size!==sourceCalendars.length||
+            planned.some(r=>!sourceCalendars.some(c=>identity(c)===identity(r)))||
+            sourceCalendars.some(c=>!['strict','flexible'].includes(c.mode)||
+                (c.mode==='strict'?dayNumber(c.anchorDate)===null:c.anchorDate!==undefined)))
+            return refuse('EXACT_CALENDAR_CHOICES_REQUIRED');
+        const calendarChoices=planned.map(r=>{
+            const c=sourceCalendars.find(c=>identity(c)===identity(r));
+            return {planId:r.newPlanId,mode:c.mode,...(c.mode==='strict'?{anchorDate:c.anchorDate}:{})};
+        });
+        const result=await reviewCandidateContinuity({revision:0,plans:[],history:[],activeWorkout:null},storage,
+            {ownership,baseCatalog,inventory,rebuilt:batch,today,calendarChoices});
+        if(result.status!=='candidate_continuity_ready')return refuse(result.reason,result.detail);
+        const proposal={inventoryFingerprint,programmingFingerprint,today,sourceCalendars:structuredClone(sourceCalendars),
+            selectedPlanId:result.selectedPlanId,sources:result.sources};
+        return {status:'initial_transfer_continuity_review',...proposal,reviewFingerprint:await fingerprint(proposal),
+            activationBlocked:true,mayWrite:false};
     }catch(error){return refuse('LIBRARY_CUTOVER_REVIEW_FAILED',String(error?.message??error));}
 }
 

@@ -770,8 +770,9 @@ for(const scenario of [
     {type:'drop_set',cue:'Drop set',legacySeconds:60,rewriteSeconds:90,loads:[70,50],rests:[10,10]},
     {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20]},
     {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20],targetRir:3},
+    {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20],targetRir:2,baseSets:1},
     {type:'lengthened_partials',cue:'Lengthened partials',legacySeconds:45,rewriteSeconds:25,loads:[90],rests:[0]}
-])test('reviewed legacy '+scenario.type+' at RIR '+(scenario.targetRir??2)+' conversion and full runtime retain all straight sets',async()=>{
+])test('reviewed legacy '+scenario.type+' at RIR '+(scenario.targetRir??2)+' with '+(scenario.baseSets??'original')+' straight sets: conversion and full runtime retain all straight sets',async()=>{
     let chosen=null;
     // Search bounded deterministic real generated rosters, not an invented
     // catalog exercise or a fabricated legacy prescription/clock.
@@ -789,6 +790,7 @@ for(const scenario of [
     assert.ok(chosen,'generated compatible fixture required for '+scenario.type);
     const {current,p,original,s,e,seed}=chosen,cell=p.nextWeekPrescriptions[e.slotId][2];
     cell.rir=[scenario.targetRir??2,scenario.targetRir??2];cell.tech=scenario.cue;
+    if(scenario.baseSets!==undefined)cell.sets=scenario.baseSets;
     const capture=await captureLegacyProgram(current);
     assert.equal(capture.status,'legacy_capture_ready');
     const intent={currentWeekIndex:1,newPlanId:'technique-migrated',targetPolicyVersion:'rewrite-v1',
@@ -799,9 +801,9 @@ for(const scenario of [
     const r=await reviewLegacyMigrationCandidate(capture,current,d.contract);
     assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
     const week=r.proposal.plan.weeks[0],row=week.sessions.find(x=>x.dayId===s.dayId).exercises.find(x=>x.slotId===e.slotId);
-    assert.equal(row.sets,e.sets);
+    assert.equal(row.sets,scenario.baseSets??e.sets);
     assert.equal(row.prescription.rir,scenario.targetRir??2);
-    assert.equal(week.audit.workingSets,original.packet.weeks[1].workingSets);
+    assert.equal(week.audit.workingSets,capture.packet.weeks[1].workingSets);
     assert.ok(week.protectedSlotIds.includes(e.slotId));
     const diff=r.proposal.representationChanges.find(c=>c.field==='advancedTechnique'&&c.slotId===e.slotId);
     assert.equal(diff.before.type,scenario.type);

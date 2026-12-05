@@ -247,6 +247,10 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         s.status==='completed_cycle_archived'?_jsx('p',{children:'Completed inactive cycle: archive only'}):
                         _jsxs('div',{children:[
                             _jsx('p',{children:s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),
+                            s.preservedRepresentations?.length>0&&_jsxs('details',{'data-preserved-advanced-representations':true,children:[
+                                _jsx('summary',{children:s.preservedRepresentations.length+' preserved authored or positional effort prescriptions'}),
+                                _jsx('ul',{children:s.preservedRepresentations.map((c,i)=>_jsx('li',{children:'Original week '+c.legacyWeek+' · '+c.slotId+' · '+c.field+': '+JSON.stringify(c.value)},i))})
+                            ]}),
                             s.representationDetails?.length>0&&_jsxs('details',{children:[
                                 _jsx('summary',{children:'Inspect exact representation changes'}),
                                 _jsx('ul',{children:s.representationDetails.map((c,i)=>_jsxs('li',{children:[

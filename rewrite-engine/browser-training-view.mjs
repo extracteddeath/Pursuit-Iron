@@ -67,7 +67,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel}){
         action('Next page',next,busy||!more));
     return h('div',{'data-training-history':true},
         section('Completed workouts',h('div',null,
-            h('p',null,history.total+' replay-verified completed workouts'),
+            h('p',null,history.total+' completed workouts'),
             history.workouts.length===0&&h('p',null,'No completed workouts on this page.'),
             history.workouts.map(w=>h(UiCard,{key:w.workoutId,'data-history-workout':w.workoutId,className:'wpb-rewrite-card'},
                 h('h3',null,label(w.dayId)+' · '+date(w.finishedAt)),
@@ -79,7 +79,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel}){
                         !history.activeWorkout&&row.status==='performed'&&row.actual&&h('details',null,
                             h('summary',null,'Correct actual performance'),
                             h(HistoryActualEditor,{key:JSON.stringify(row.actual),row,busy:busy||!!review,
-                                onReview:actual=>onReview(w,row,actual)})))))))),
+                                onReview:actual=>onReview(w,row,actual)}))))))),
             history.activeWorkout&&h('p',null,'Finish your active workout before correcting completed training.'),
             review&&h('div',{'data-history-correction-review':true},
                 h('h3',null,'Review historical correction'),

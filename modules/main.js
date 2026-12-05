@@ -79,14 +79,51 @@ function leaveTransferReview(){
     globalThis.history.replaceState(null,"",url.href);
     globalThis.location.reload();
 }
+function SavedTransferRecovery({transfer}){
+    const [review,setReview]=React.useState(transfer.savedTransfer);
+    const [confirm,setConfirm]=React.useState(false);
+    const [busy,setBusy]=React.useState(false);
+    const [notice,setNotice]=React.useState(null);
+    const running=React.useRef(false);
+    const ready=review?.status==="saved_initial_transfer_review";
+    const run=async(discard)=>{
+        if(running.current)return;
+        running.current=true;setBusy(true);setNotice(null);
+        try{
+            if(discard){
+                const r=await transfer.discardSavedTransfer({review,approval:{accepted:true,fingerprint:review.reviewFingerprint}});
+                if(r.status==="initial_transfer_discarded"){leaveTransferReview();return;}
+                setNotice(r.reason??"TRANSFER_DISCARD_FAILED");setConfirm(false);
+                setReview(await transfer.reviewSavedTransfer());
+            }else{setReview(await transfer.reviewSavedTransfer());setConfirm(false);}
+        }catch{setNotice("TRANSFER_RECOVERY_FAILED");setConfirm(false);}
+        finally{running.current=false;setBusy(false);}
+    };
+    return _jsxs("section",{className:"wpb-backup-review","data-saved-initial-transfer-recovery":true,children:[
+        _jsx("h2",{children:"Saved engine transfer"}),
+        _jsx("p",{children:"An approved replacement workspace was saved but has not been activated. Training is paused to preserve the original data."}),
+        ready?_jsxs("div",{children:[
+            _jsx("p",{children:review.proposal.planCount+" training plans · "+review.proposal.archivedHistoryCount+" archived history records"}),
+            _jsx("p",{children:review.proposal.sourceMatches?"The original saved data still matches the approved transfer.":"The original data has changed. This inactive transfer must be discarded and reviewed again."}),
+            _jsx("p",{children:"Discarding removes only this inactive replacement candidate. Your original training data is kept."}),
+            confirm?_jsxs("div",{children:[
+                _jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>run(true),children:"Confirm discard and return to training"}),
+                _jsx(UiAction,{disabled:busy,onClick:()=>setConfirm(false),children:"Keep saved transfer"})
+            ]}):_jsx(UiAction,{variant:"tonal",disabled:busy,onClick:()=>setConfirm(true),children:"Review discard"})
+        ]}):_jsx("p",{role:"alert",children:"The saved transfer could not be verified. Do not clear site data. "+(review?.reason??"")}),
+        notice&&_jsx("p",{role:"alert",children:notice}),
+        _jsx(UiAction,{variant:"tonal",disabled:busy,onClick:()=>run(false),children:"Review saved transfer again"})
+    ]});
+}
 function TransferReviewPage({Inventory,transfer}){
     return _jsxs("main",{className:"wpb-page-shell wpb-settings","data-exclusive-transfer-review":true,children:[
         _jsx("header",{className:"wpb-backup-heading",children:_jsx("h1",{children:"Engine transfer review"})}),
         _jsxs("div",{className:"wpb-scroll wpb-page-scroll",children:[
             _jsx("p",{children:"Training is paused in this window while you review the saved data. The current engine has not been replaced."}),
-            _jsx(Inventory,{isolated:true,readInventory:transfer.readInventory,readProgramming:transfer.readProgramming,readContinuity:transfer.readContinuity})
+            transfer.savedTransfer?_jsx(SavedTransferRecovery,{transfer}):
+                _jsx(Inventory,{isolated:true,readInventory:transfer.readInventory,readProgramming:transfer.readProgramming,readContinuity:transfer.readContinuity})
         ]}),
-        _jsx(UiAction,{variant:"tonal",onClick:leaveTransferReview,children:"Return to current training"})
+        !transfer.savedTransfer&&_jsx(UiAction,{variant:"tonal",onClick:leaveTransferReview,children:"Return to current training"})
     ]});
 }
 const root=createRoot(rootEl);
@@ -124,6 +161,14 @@ async function boot(){
             RootApp=(await import("./App.js")).default;
             if(!appStorageOwnership.writable())RootApp=undefined;
             if(!RootApp)reason="ENGINE_AUTHORITY_CHANGED_DURING_STARTUP";
+        }else if(decision.status==="initial_transfer_pending"){
+            // Fresh document + private owner; do not evaluate App.js.
+            const url=new URL(globalThis.location.href);
+            url.hash="engine-transfer-review";
+            globalThis.history.replaceState(null,"",url.href);
+            await appStorageOwnership.release();
+            globalThis.location.reload();
+            return;
         }else reason=decision.reason;
         }
     }catch(error){reason=error?.code??error?.message??"ENGINE_STARTUP_UNRESOLVED";}

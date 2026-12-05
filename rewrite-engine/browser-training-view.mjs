@@ -99,6 +99,7 @@ function MigratedPlanReview({busy,onReview}){
             ['minimalist','balanced','high_volume'].map(v=>h('option',{key:v,value:v},label(v))))),
         h('label',null,'Allow triceps on lower days',h(UiField,{as:'select',value:triceps,disabled:busy,onChange:e=>setTriceps(e.target.value)},
             h('option',{value:''},'Choose your preference'),h('option',{value:'yes'},'Yes'),h('option',{value:'no'},'No'))),
+        h('p',null,'Your existing direct, fractional and regional work is a minimum during this upgrade. Reference targets guide improvement; a higher provisional minimum is not imposed on an existing plan, and reference maximums still apply.'),
         h('p',null,'The original program is not changed unless an audited proposal passes and you approve it. Unsupported or incompatible mappings are reported, not guessed.'),
         ['optimize','refresh'].map(operation=>action('Review '+label(operation),()=>onReview(operation,{
             volumeApproach,allowTricepsOnLower:triceps==='yes'}),busy||!volumeApproach||!triceps,'tonal',{key:operation})));

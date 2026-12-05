@@ -152,6 +152,11 @@ test('audited migration candidate stages atomically, recovers lost responses and
 
 test('actual app store snapshot produces an isolated migrated week that issues, logs, reopens and completes',async()=>{
     const {current}=await ordinaryFixture(),program=current.program;
+    // Saved Mon/Tue/Thu/Fri training order, independent of generation's
+    // internal day numbering. Retain it if the athlete chooses strict mode.
+    assert.equal(program.days.length,4);
+    program.schedule=Array(7).fill(null);
+    [1,2,4,5].forEach((weekday,i)=>{program.schedule[weekday]=program.days[i].id;});
     const blob={v:STORE_VERSION,savedAt:1000,saved:[program],cycles:[],history:[],custom:[],drafts:{},
         pinnedId:program.id,unit:'lb',warmupCard:false,restScale:1};
     const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
@@ -337,6 +342,28 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
         assert.equal(entry.next.dayId,program.days[0].id);
         assert.equal(entry.workingSets,capture.packet.weeks.reduce((n,w)=>n+w.workingSets,0));
     }
+    assert.deepEqual(fullDb,beforeCutover);
+    const strictChoices=fullOptions.requests.map(q=>({planId:q.newPlanId,mode:'strict',anchorDate:'2026-12-07'}));
+    const strict=await controller.reviewLegacyCutover({requests:fullOptions.requests,today:'2026-12-05',calendarChoices:strictChoices});
+    assert.equal(strict.status,'library_cutover_continuity_review',JSON.stringify(strict.detail??strict));
+    for(const plan of strict.proposal.plans){
+        assert.deepEqual(plan.calendar.entries.slice(0,4).map(e=>e.date),
+            ['2026-12-07','2026-12-08','2026-12-10','2026-12-11']);
+        assert.equal(calendarToday(plan,'2026-12-05').issueEligible,false);
+        assert.equal(calendarToday(plan,'2026-12-07').issueEligible,true);
+        assert.equal(calendarToday(plan,'2026-12-07').next.dayId,program.days[0].id);
+    }
+    assert.ok(strict.proposal.sources.every(s=>s.calendar.mode==='strict'&&s.calendar.explicitChoice&&
+        s.calendar.nextDate==='2026-12-07'&&!s.calendar.issueEligibleToday));
+    const past=await controller.reviewLegacyCutover({requests:fullOptions.requests,today:'2026-12-08',calendarChoices:strictChoices});
+    assert.equal(past.reason,'CUTOVER_SAVED_SCHEDULE_UNRESOLVED');
+    assert.equal(past.detail.reason,'STRICT_SCHEDULE_PAST_DATE');
+    assert.equal((await controller.reviewLegacyCutover({requests:fullOptions.requests,today:'2026-12-05',
+        calendarChoices:strictChoices.slice(0,1)})).reason,'EXACT_CALENDAR_CHOICES_REQUIRED');
+    const flexible=await controller.reviewLegacyCutover({requests:fullOptions.requests,today:'2026-12-05',
+        calendarChoices:strictChoices.map(c=>({planId:c.planId,mode:'flexible'}))});
+    assert.equal(flexible.status,'library_cutover_continuity_review');
+    assert.ok(flexible.proposal.sources.every(s=>s.calendar.mode==='flexible'&&s.calendar.explicitChoice&&s.calendar.issueEligibleToday));
     assert.deepEqual(fullDb,beforeCutover);
     const archivedHistory=await controller.readArchivedHistory({programId:'deleted-program',limit:1});
     assert.equal(archivedHistory.status,'archived_history_ready',JSON.stringify(archivedHistory));

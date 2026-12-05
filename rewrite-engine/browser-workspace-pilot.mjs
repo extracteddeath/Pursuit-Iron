@@ -6,6 +6,7 @@ export async function runBrowserWorkspacePilot(){
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
     const {fingerprint}=await import('./plan-operations.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {calendarToday}=await import('./training-calendar.mjs');
     const check=(v,m)=>{if(!v)throw Error(m);};
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -62,6 +63,9 @@ export async function runBrowserWorkspacePilot(){
         const start={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
             workoutId:'browser-workout-1',sessionId:next.id,today,issuedAt:Date.parse(today+'T15:00Z'),
             equipment:[{...bound.binding,calibrationLoad:40}]};
+        const firstScreen=await controller.readTrainingScreen({planId:p.id,today});
+        check(firstScreen.status==='training_screen_ready'&&firstScreen.library.length===1&&
+            firstScreen.workspaceRevision===w.revision&&!firstScreen.selectionLocked,'single-snapshot Home and Plan');
         const beforeView=await controller.readView({planId:p.id,today});
         check(beforeView.status==='training_view_ready'&&beforeView.canStart&&
             same(beforeView.nextSession.session,p.weeks[0].sessions[0]),'canonical plan and today projection');
@@ -84,6 +88,9 @@ export async function runBrowserWorkspacePilot(){
         store.close();store=await open();
         check(same(await store.read(),snapshot),'cold active workout reopen');
         controller=createBrowserTrainingController(store);
+        const activeScreen=await controller.readTrainingScreen({planId:'other-plan',today});
+        check(activeScreen.status==='training_screen_ready'&&activeScreen.selectedPlanId===p.id&&activeScreen.selectionLocked&&
+            same(activeScreen.view.activeWorkout,snapshot.activeWorkout),'active workout owns screen selection');
         const resumed=await controller.readView({planId:p.id,today});
         check(resumed.canResume&&!resumed.canStart&&same(resumed.activeWorkout,snapshot.activeWorkout),
             'application resumes exact persisted rows');
@@ -316,13 +323,29 @@ export async function runBrowserWorkspacePilot(){
         check(same(w,await store.read()),'clocked start preview is read only');
         check((await controller.reviewStart({...clockStart,clockSample:sample(1)})).reason==='EXACT_ISSUANCE_CLOCK_SAMPLE_REQUIRED',
             'clocked preview rejects mismatched issuance sample');
-        const clockIssued=await controller.start(clockStart);
+        let uiSample=sample(0),uiIds=0;
+        const ui=createTrainingScreenSession(controller,{today:()=>today,clock:()=>uiSample,
+            newId:()=>uiIds++===0?'browser-workout-clock':'browser-screen-event-'+uiIds});
+        const uiSelected=await ui.select(p.id);
+        check(uiSelected.status==='training_screen_ready'&&uiSelected.view.canStart,'screen selected current plan');
+        const selections=[{slotId:secondSlot.slotId,equipmentInstanceId:'cable-c'}];
+        const bindings=await ui.reviewEquipment({selections});
+        check(bindings.status==='screen_equipment_review'&&same(bindings.bindings[0].review.binding,freshBinding.binding),'screen uses exact registered inventory');
+        const uiPreview=await ui.reviewStart({workspaceRevision:uiSelected.workspaceRevision,selections,
+            calibrations:[{slotId:secondSlot.slotId,load:40}]});
+        check(uiPreview.status==='workout_start_review'&&same(uiPreview.rows,clockPreview.rows),'screen review matches canonical issuance');
+        const clockIssued=await ui.acceptStart();
         check(clockIssued.status==='training_ready'&&same(clockIssued.workspace.workoutClockAnchor,clockPreview.clockAnchor)&&
             same(clockIssued.workspace.activeWorkout.rows,clockPreview.rows),'clocked review matches committed start');
         w=await store.read();
-        const clockRow=w.activeWorkout.rows[0],clockComplete={...command('complete',{rowId:clockRow.id,
-            actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}}),clockSample:sample(1000)};
-        check((await controller.event(clockComplete)).status==='training_ready','clocked completion');
+        const clockRow=w.activeWorkout.rows[0];
+        uiSample=sample(1000);
+        check((await ui.select('other-plan')).reason==='ACTIVE_WORKOUT_OWNS_SELECTION','screen cannot switch active workout');
+        check((await ui.event({workspaceRevision:w.revision-1,workoutRevision:w.activeWorkout.revision,type:'complete',
+            rowId:clockRow.id,actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}})).reason==='WORKOUT_VIEW_STALE','stale screen command refused');
+        check((await ui.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',
+            rowId:clockRow.id,actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}})).status==='training_ready',
+            'screen clocked completion');
         w=await store.read();
         const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(1000));
         check(initialAlert.schedule&&w.activeWorkout.timer,'rest scheduled from exact completion');

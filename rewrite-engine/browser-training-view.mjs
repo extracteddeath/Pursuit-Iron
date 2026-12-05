@@ -299,14 +299,14 @@ function InventoryEditor({stock,disabled,onChange}){
 }
 function AddStockForm({disabled,onAdd}){
     const [name,setName]=useState(''),[kind,setKind]=useState('grid'),[unit,setUnit]=useState('lb');
-    return h('form',{onSubmit:e=>{
+    return h('form',{'data-add-stock':true,onSubmit:e=>{
         e.preventDefault();if(!name.trim())return;
         const inventory=kind==='grid'?{kind,unit,minimum:5,maximum:100,increment:5}:kind==='exact'?
             {kind,unit,loads:[0]}:{kind,unit,barWeight:kind==='smith'?0:unit==='lb'?45:20,platePairs:[]};
         onAdd({id:gymId(),label:name.trim(),inventory});setName('');
     }},
-        h('label',null,'New inventory name',h(UiField,{value:name,required:true,disabled,onChange:e=>setName(e.target.value)})),
-        h(UiField,{as:'select',value:kind,disabled,onChange:e=>setKind(e.target.value)},
+        h('label',null,'New inventory name',h(UiField,{name:'stockName',value:name,required:true,disabled,onChange:e=>setName(e.target.value)})),
+        h(UiField,{as:'select',name:'stockKind',value:kind,disabled,onChange:e=>setKind(e.target.value)},
             ['grid','exact','barbell','smith'].map(v=>h('option',{key:v,value:v},label(v)))),
         h(UiField,{as:'select',value:unit,disabled,onChange:e=>setUnit(e.target.value)},
             ['lb','kg'].map(v=>h('option',{key:v,value:v},v))),
@@ -371,7 +371,7 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
                 setGyms(old=>[...old,next]);if(!defaultId)setDefault(id);setSelected(id);setName('');
             }},h('label',null,'New gym name',h(UiField,{name:'gymName',value:name,required:true,disabled:locked,onChange:e=>setName(e.target.value)})),
                 action('Add gym',undefined,locked||!name.trim(),'tonal',{type:'submit'})),
-            h('label',null,'Edit gym',h(UiField,{as:'select',value:selected,disabled:locked,onChange:e=>{setSelected(e.target.value);setStockId('');}},
+            h('label',null,'Edit gym',h(UiField,{as:'select','data-gym-select':true,value:selected,disabled:locked,onChange:e=>{setSelected(e.target.value);setStockId('');}},
                 h('option',{value:''},'Choose gym'),gyms.map(x=>h('option',{key:x.id,value:x.id},x.label+(x.active?'':' (retired)'))))),
             h('label',null,'Default gym',h(UiField,{as:'select',value:defaultId??'',disabled:locked,onChange:e=>setDefault(e.target.value||null)},
                 h('option',{value:''},'None'),activeGyms.map(x=>h('option',{key:x.id,value:x.id},x.label)))))),
@@ -388,7 +388,7 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
                     onChange:ev=>patch({...g,equipment:ev.target.checked?[...g.equipment,id]:g.equipment.filter(x=>x!==id)})}),label(id));
             })),
             h('h3',null,'Load inventories'),
-            g.stocks.map(s=>h('details',{key:s.id},h('summary',null,s.label),
+            g.stocks.map(s=>h('details',{key:s.id,'data-stock-editor':s.id},h('summary',null,s.label),
                 h('label',null,'Inventory name',h(UiField,{value:s.label,disabled:locked,onChange:e=>patch({...g,stocks:g.stocks.map(x=>x.id===s.id?{...s,label:e.target.value}:x)})})),
                 h(InventoryEditor,{stock:s,disabled:locked,onChange:inventory=>patch({...g,stocks:g.stocks.map(x=>x.id===s.id?{...s,inventory}:x)})}))),
             h(AddStockForm,{disabled:locked,onAdd:s=>patch({...g,stocks:[...g.stocks,s]})}),
@@ -401,16 +401,17 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
                 patch({...g,movements:m?g.movements.map(x=>x===m?{...m,variants:[...m.variants,v],defaultId:m.defaultId??v.id}:x):
                     [...g.movements,{exerciseId,variants:[v],defaultId:v.id}]});
             }}))),
-        action('Review gym changes',()=>onReview({gyms,defaultGymId:defaultId,registryRevision:d.registry.revision}),locked,'primary'),
+        action('Review gym changes',()=>onReview({gyms,defaultGymId:defaultId,registryRevision:d.registry.revision}),locked||JSON.stringify(gyms)===JSON.stringify(d.registry.gyms)&&defaultId===d.registry.defaultGymId,'primary'),
         review&&section('Review equipment changes',h('div',{'data-gym-review':true},
             h('p',null,review.proposal.registry.gyms.length+' gyms · registry revision '+review.proposal.registry.revision),
             h('p',null,'Future workouts use approved inventory. Existing workout history and issued plans remain unchanged.'),
+            h('p',null,'Every movement in a new workout must have a configured active equipment variant. An incomplete registry can prevent workout start.'),
             action('Apply reviewed gym changes',onAccept,busy,'primary'),action('Cancel gym review',onCancel,busy))),
         section('Plate calculator',h('div',null,
             h('p',null,'Uses saved bar or Smith inventory. Unreachable targets show the nearest available lower and higher loads.'),
-            h(UiField,{as:'select',value:stockId,disabled:busy,onChange:e=>setStockId(e.target.value)},h('option',{value:''},'Choose saved bar inventory'),
+            h(UiField,{as:'select','data-plate-stock':true,value:stockId,disabled:busy,onChange:e=>setStockId(e.target.value)},h('option',{value:''},'Choose saved bar inventory'),
                 (d.registry.gyms.find(x=>x.id===selected&&x.active)?.stocks??[]).filter(s=>['barbell','smith'].includes(s.inventory.kind)).map(s=>h('option',{key:s.id,value:s.id},s.label))),
-            h('label',null,'Target total load',h(UiField,{type:'number',min:0,step:'.01',value:targetLoad,disabled:busy,onChange:e=>setTargetLoad(e.target.value)})),
+            h('label',null,'Target total load',h(UiField,{'data-plate-target':true,type:'number',min:0,step:'.01',value:targetLoad,disabled:busy,onChange:e=>setTargetLoad(e.target.value)})),
             action('Calculate plates',()=>onPlate({gymId:selected,stockId,target:Number(targetLoad)}),busy||!savedStock||targetLoad===''),
             plate?.status==='plate_loading_review'&&plate.gymId===selected&&plate.stockId===stockId&&plate.target===Number(targetLoad)&&
                 h('div',{'data-plate-result':true},h('p',null,plate.exact?'Exact load available':'Exact load unavailable'),

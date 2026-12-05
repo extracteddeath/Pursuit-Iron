@@ -100,6 +100,23 @@ export function constructWeek(input){
             if(next.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence(next));
         }
     }
+    // A near-feasible solution can be stranded by early competing awards.
+    // Re-run the exact contract with individual remaining deficits emphasized,
+    // including deficits exposed by the initial alternative searches. Never
+    // accept a partial result or change a hard bound. Bound work to six trials.
+    const near=attempts.filter(e=>e.unmet?.length>0&&e.unmet.length<=4&&
+        e.unmet.every(t=>t.minimum-t.actual<=2500)).sort((a,b)=>
+            a.unmet.reduce((n,t)=>n+t.minimum-t.actual,0)-b.unmet.reduce((n,t)=>n+t.minimum-t.actual,0))[0];
+    if(near){
+        const targets=[...new Set(near.unmet.map(t=>t.id))].sort(order);
+        const trials=[new Map(targets.map(id=>[id,128])),...targets.map(id=>new Map([[id,128]])),
+            new Map(targets.map(id=>[id,512]))];
+        for(const emphasis of trials){
+            const next=constructCandidate(input,model,emphasis,model.days.some(d=>d.minVisits>0));
+            attempts.push(next.evidence);
+            if(next.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence(next));
+        }
+    }
     return withEvidence(first);
 }
 

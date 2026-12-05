@@ -155,7 +155,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     // Core and lateral-delt isolation can also follow pulling work; shoulder flexion
     // isolation is not another vertical press. Preserve the same
     // muscle bounds, visit caps, exercise exclusions and set ceilings.
-    const compactPpl=input.split==='ppl'&&days.length===3;
+    const compactPpl=input.split==='ppl'&&(days.length===3||compactPullDoseFallback&&days.length===4);
     const compactPull=compactPullDoseFallback&&input.split==='ppl'&&days.filter(d=>d.intent==='pull').length===1;
     const family=ex=>{
         if(compactPpl&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&

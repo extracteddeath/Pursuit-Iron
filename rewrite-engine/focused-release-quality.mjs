@@ -20,7 +20,7 @@ const anchors=[{dayId:upper[0].id,exerciseId:'barbell_bench',sets:3,role:'primar
     {dayId:lower[0].id,exerciseId:'back_squat',sets:3,role:'primary_strength'},
     ...(upper.length>1?[{dayId:upper[1].id,exerciseId:'incline_db_press',sets:3,role:'secondary_strength'}]:[]),
     ...(lower.length>1?[{dayId:lower.at(-1).id,exerciseId:'back_squat',sets:3,role:'secondary_strength'}]:[])];
-let unresolved=0,violations=0;
+let unresolved=0,violations=0,constrainedReviews=0;
 for(const minutes of durations){
     const choices={name:'Focused quality audit',operation:'create_cycle',split,count,minutes,experience:'advanced',volumeApproach:'high_volume',
         musclePriorities,equipment:[...BUILDER_EQUIPMENT],barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,
@@ -28,11 +28,11 @@ for(const minutes of durations){
         excludedExerciseIds:['conventional_deadlift','barbell_ohp'],phases};
     const normalized=normalizeBuilderChoices(choices);
     const start=performance.now();
-    const r=normalized.status==='builder_ready'?planAutomaticCycle({...normalized.input,catalog:EXERCISES}):normalized;
+    const r=normalized.status==='builder_ready'?planAutomaticCycle({...normalized.input,catalog:EXERCISES},{allowConstrainedReview:true}):normalized;
     const ms=Math.round(performance.now()-start);
     if(r.status!=='cycle_constructed_for_review'){
         unresolved++;
-        console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:r.status,reason:r.reason,detail:r.detail,compactPullDoseAttempt:r.compactPullDoseAttempt,compactCorePlacementAttempt:r.compactCorePlacementAttempt,provisionalDirectFloorAttempt:r.provisionalDirectFloorAttempt,compactShoulderPlacementAttempt:r.compactShoulderPlacementAttempt,compactRoundedShoulderPlacementAttempt:r.compactRoundedShoulderPlacementAttempt,provisionalNearMissAttempts:r.provisionalNearMissAttempts,ms}));
+        console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:r.status,reason:r.reason,detail:r.detail,compactPullDoseAttempt:r.compactPullDoseAttempt,compactCorePlacementAttempt:r.compactCorePlacementAttempt,provisionalDirectFloorAttempt:r.provisionalDirectFloorAttempt,compactShoulderPlacementAttempt:r.compactShoulderPlacementAttempt,compactRoundedShoulderPlacementAttempt:r.compactRoundedShoulderPlacementAttempt,provisionalNearMissAttempts:r.provisionalNearMissAttempts,constrainedSessionAttempt:r.constrainedSessionAttempt,ms}));
         continue;
     }
     const weeks=r.proposal.weeks.map(w=>({phase:w.phase,days:w.sessions.map(s=>({intent:s.intent,
@@ -57,12 +57,17 @@ for(const minutes of durations){
         if(i&&w.phase==='peak'&&w.audit.workingSets>r.proposal.weeks[i-1].audit.workingSets)
             issues.push({kind:'peakIncreasesWork',week:i+1});
     }
+    const constrained=r.assumptions?.constrainedSessionReview;
+    if(constrained){
+        constrainedReviews++;
+        if(constrained.requiresExplicitApproval!==true||constrained.weeks.length!==weeks.length)issues.push({kind:'missingConstrainedReview'});
+    }
     violations+=issues.length;
-    console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:'generated',ms,issues,
+    console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:constrained?'constrained_review':'generated',ms,issues,constrainedSessionReview:constrained??null,
         weeks:q.weeks.map(w=>({week:w.week,phase:w.phase,sets:w.workingSets,
             direct:Object.fromEntries(focused.map(m=>[m,w.direct[m]])),creditedLats:w.fractional.lats,
             directFrequency:Object.fromEntries(focused.map(m=>[m,w.frequency[m]])),dayMinutes:w.days.map(d=>d.minutes)})),
         transitions:q.transitions,provisionalNearMissReview:r.assumptions?.provisionalNearMissReview??null,compactPullDosePolicy:r.assumptions?.compactPullDosePolicy??null,extendedChestSelection:r.assumptions?.extendedChestSelection??null,selectedChestPolicy:r.assumptions?.productiveChestSelection?.policy??null}));
 }
-console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations}));
-if(unresolved||violations)process.exitCode=1;
+console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations,constrainedReviews}));
+if(unresolved||violations||constrainedReviews)process.exitCode=1;

@@ -157,6 +157,49 @@ try{
             const raw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],
                 cycles:[],history:[],custom:[],drafts:{},pinnedId:p.id,unit:'lb',warmupCard:false});
             localStorage.setItem('wpb:v1',raw);
+            if(!percentage){
+                // Exercise the full-library checkpoint in the actual browser
+                // database, not only the unit-test in-memory CAS adapter.
+                const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
+                const {reviewLegacyLibraryInventory}=await import('/rewrite-engine/legacy-app-source.mjs');
+                const {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('/rewrite-engine/workspace-backup.mjs');
+                const second=structuredClone(p);second.id='browser-second-saved-program';
+                const two=JSON.stringify({...JSON.parse(raw),saved:[p,second],history:[{id:'archived-orphan',programId:'deleted-program',date:1000}]});
+                localStorage.setItem('wpb:v1',two);
+                let db,other;
+                const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+                try{
+                    db=await open();check(await db.initializeEmpty({accepted:true}),'initialize full-library staging workspace');
+                    other=await open();
+                    const inventory=await reviewLegacyLibraryInventory(localStorage,{ownership:owner});
+                    check(inventory.status==='legacy_library_inventory_ready'&&inventory.packet.history.deletedOrUnknownSource===1,JSON.stringify(inventory));
+                    const requests=[p,second].map((program,i)=>({kind:'program',sourceId:program.id,newPlanId:'batch-migrated-'+i,
+                        targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',preferences:{includeWarmups:false,split:program.config.split}}));
+                    const opts={ownership:owner,inventory,baseCatalog:api.EXERCISES,requests};
+                    const review=await reviewLibraryStage(await db.read(),localStorage,opts);
+                    check(review.status==='library_stage_review',JSON.stringify(review));
+                    const command={...opts,review,approval:{accepted:true,fingerprint:review.approvalFingerprint},operationId:'batch-browser-stage'};
+                    const writes=await Promise.all([commitLibraryStage(db,localStorage,command),commitLibraryStage(other,localStorage,command)]);
+                    check(writes.filter(r=>r.status==='library_stage_committed').length===1&&
+                        writes.filter(r=>r.status==='library_stage_already_applied').length===1,JSON.stringify(writes.map(r=>[r.status,r.reason])));
+                    const saved=await db.read();
+                    check(saved.revision===1&&saved.plans.length===0&&saved.activeWorkout===null&&saved.history.length===0,'no activation or fabricated receipts');
+                    check(saved.legacyLibraryStage.archive.store===two&&saved.legacyLibraryStage.batch.results.length===2&&
+                        await verifyLibraryStageArchive(saved),'full original archive and two candidates');
+                    db.close();other.close();other=null;db=await open();
+                    const reopened=await db.read();
+                    check(JSON.stringify(reopened)===JSON.stringify(saved)&&await verifyLibraryStageArchive(reopened),'exact cold reopen');
+                    const pass='browser full library archive test';
+                    const backup=await createEncryptedWorkspaceBackup(reopened,pass);
+                    check(backup.status==='encrypted_backup_ready',JSON.stringify(backup));
+                    const restore=await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,pass);
+                    check(restore.status==='workspace_restore_review'&&restore.proposal.after.stagedLegacySources===2,JSON.stringify(restore));
+                    check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,'original source unchanged');
+                    console.log('REWRITE_LIBRARY_STAGE_BROWSER',JSON.stringify({sources:2,archivedDeletedSourceRecords:1,revision:reopened.revision,
+                        coldReopen:true,duplicateCommitPrevented:true,encryptedArchive:true,activationBlocked:true}));
+                }finally{db?.close();other?.close();localStorage.setItem('wpb:v1',raw);}
+            }
             const sourceReview=await captureLegacyAppSource(localStorage,{sourceId:p.id,kind:'program',baseCatalog:api.EXERCISES});
             check(sourceReview.status==='legacy_app_source_ready',JSON.stringify(sourceReview.detail));
             const {capture,source,cursor}=sourceReview.packet;

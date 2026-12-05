@@ -507,7 +507,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
             return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
         }),
-        reviewStart:({workspaceRevision,calibrations,selections=[],equipmentContext}={})=>exclusive(async()=>{
+        reviewStart:({workspaceRevision,calibrations,selections=[],equipmentContext,maximumMinutes=null}={})=>exclusive(async()=>{
             preview=null;legacyReview=null;
             await read();
             if(!startable()||screen.workspaceRevision!==workspaceRevision||
@@ -515,6 +515,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     equipmentContext.sessionId!==screen.view.calendar.next?.id||equipmentContext.today!==today())))
                 return refuse('WORKOUT_REVIEW_STALE');
             if(!Array.isArray(calibrations))return refuse('CALIBRATION_REVIEW_REQUIRED');
+            if(maximumMinutes!==null&&![20,30,45].includes(maximumMinutes))return refuse('INVALID_SHORT_SESSION_DURATION');
             const exercises=screen.view.nextSession.session.exercises,ids=new Set(calibrations.map(c=>c?.slotId));
             if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
             if(ids.size!==calibrations.length||calibrations.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||
@@ -529,7 +530,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const sample=clock(),date=today();
             const request={expectedWorkspaceRevision:screen.workspaceRevision,expectedPlanRevision:screen.view.planRevision,
                 planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:date,
-                workoutId:newId(),issuedAt:sample.wallMs,clockSample:sample,equipment};
+                workoutId:newId(),issuedAt:sample.wallMs,clockSample:sample,equipment,
+                ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};
             const result=await controller.reviewStart(request);
             if(result.status==='workout_start_review')preview=structuredClone(result);
             return result;

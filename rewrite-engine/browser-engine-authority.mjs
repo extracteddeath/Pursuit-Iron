@@ -72,6 +72,10 @@ export async function reviewBrowserEngineHandoff(workspace,storage,ownership,{op
         if((workspace.finishedWorkouts??[]).length||(workspace.coachingReceipts??[]).length)
             return fail('REWRITE_HISTORY_ALREADY_STARTED');
         const m=workspace.legacyLibraryMaterialization;
+        // Initial handoff must authorize the exact materialized library,
+        // not a subsequently edited or restored rehearsal.
+        if(workspace.revision!==m.materializedAtRevision)
+            return fail('MATERIALIZED_LIBRARY_CHANGED_BEFORE_HANDOFF');
         if(await fingerprint(rawSource(storage))!==m.sourceFingerprint)return fail('ARCHIVED_INCUMBENT_SOURCE_CHANGED');
         const proposal={schemaVersion:1,operationId,workspaceRevision:workspace.revision,
             workspaceFingerprint:await fingerprint(workspace),materializationFingerprint:m.integrityFingerprint,
@@ -79,6 +83,26 @@ export async function reviewBrowserEngineHandoff(workspace,storage,ownership,{op
         const approvalFingerprint=await fingerprint(proposal),fence=readFence(storage);
         if(fence&&!same(fence,markerFor({...proposal,approvalFingerprint})))return fail('DIFFERENT_ENGINE_HANDOFF_PENDING');
         return {status:'engine_handoff_review',proposal,approvalFingerprint,mayAutoApply:false};
+    }catch(error){return fail('ENGINE_HANDOFF_REVIEW_FAILED',String(error?.message??error));}
+}
+// Reconstruct the original exact approval after a crash. The existing
+// marker supplies the operation identity; the normal review verifies the
+// current workspace and source against its approval fingerprint.
+// This is read-only and cannot initiate a new transfer.
+export async function reviewPendingBrowserEngineHandoff(workspace,storage,ownership){
+    try{
+        if(!owned(ownership))return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
+        ownership.require();
+        if(!ownership.writable())return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
+        const fence=readFence(storage);
+        if(!fence)return fail('ENGINE_AUTHORITY_FENCE_MISSING');
+        if(workspace?.engineAuthority!==undefined)return fail('ENGINE_AUTHORITY_ALREADY_ASSIGNED');
+        const review=await reviewBrowserEngineHandoff(workspace,storage,ownership,{operationId:fence.operationId});
+        if(review.status!=='engine_handoff_review')return review;
+        if(!same(fence,markerFor({...review.proposal,approvalFingerprint:review.approvalFingerprint}))||
+            !same(fence,readFence(storage))||!owned(ownership))
+            return fail('ENGINE_HANDOFF_REVIEW_STALE');
+        return review;
     }catch(error){return fail('ENGINE_HANDOFF_REVIEW_FAILED',String(error?.message??error));}
 }
 export async function commitBrowserEngineHandoff(store,storage,ownership,{operationId,review,approval}={}){

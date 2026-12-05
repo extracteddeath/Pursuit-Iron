@@ -161,8 +161,8 @@ try{
                 // Exercise the full-library checkpoint in the actual browser
                 // database, not only the unit-test in-memory CAS adapter.
                 const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
-                const {reviewLegacyLibraryInventory}=await import('/rewrite-engine/legacy-app-source.mjs');
-                const {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+                const {verifyLibraryStageArchive}=await import('/rewrite-engine/legacy-library-stage.mjs');
                 const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('/rewrite-engine/workspace-backup.mjs');
                 const second=structuredClone(p);second.id='browser-second-saved-program';
                 const two=JSON.stringify({...JSON.parse(raw),saved:[p,second],history:[{id:'archived-orphan',programId:'deleted-program',date:1000}]});
@@ -172,15 +172,17 @@ try{
                 try{
                     db=await open();check(await db.initializeEmpty({accepted:true}),'initialize full-library staging workspace');
                     other=await open();
-                    const inventory=await reviewLegacyLibraryInventory(localStorage,{ownership:owner});
+                    const binding={legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}};
+                    const controller=createBrowserTrainingController(db,binding),concurrent=createBrowserTrainingController(other,binding);
+                    const inventory=await controller.inspectLegacyLibrary();
                     check(inventory.status==='legacy_library_inventory_ready'&&inventory.packet.history.deletedOrUnknownSource===1,JSON.stringify(inventory));
                     const requests=[p,second].map((program,i)=>({kind:'program',sourceId:program.id,newPlanId:'batch-migrated-'+i,
                         targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',preferences:{includeWarmups:false,split:program.config.split}}));
-                    const opts={ownership:owner,inventory,baseCatalog:api.EXERCISES,requests};
-                    const review=await reviewLibraryStage(await db.read(),localStorage,opts);
+                    const opts={inventory,requests};
+                    const review=await controller.reviewLegacyLibraryStage(opts);
                     check(review.status==='library_stage_review',JSON.stringify(review));
                     const command={...opts,review,approval:{accepted:true,fingerprint:review.approvalFingerprint},operationId:'batch-browser-stage'};
-                    const writes=await Promise.all([commitLibraryStage(db,localStorage,command),commitLibraryStage(other,localStorage,command)]);
+                    const writes=await Promise.all([controller.acceptLegacyLibraryStage(command),concurrent.acceptLegacyLibraryStage(command)]);
                     check(writes.filter(r=>r.status==='library_stage_committed').length===1&&
                         writes.filter(r=>r.status==='library_stage_already_applied').length===1,JSON.stringify(writes.map(r=>[r.status,r.reason])));
                     const saved=await db.read();
@@ -190,6 +192,11 @@ try{
                     db.close();other.close();other=null;db=await open();
                     const reopened=await db.read();
                     check(JSON.stringify(reopened)===JSON.stringify(saved)&&await verifyLibraryStageArchive(reopened),'exact cold reopen');
+                    const rebound=createBrowserTrainingController(db,binding);
+                    const stagedView=await rebound.readLegacyLibraryStage();
+                    check(stagedView.status==='library_stage_view_ready'&&stagedView.sourceCurrent===true&&stagedView.activationBlocked===true,'bound stage view');
+                    const archived=await rebound.readArchivedHistory({programId:'deleted-program'});
+                    check(archived.status==='archived_history_ready'&&archived.records[0]?.record.id==='archived-orphan','archived history view');
                     const pass='browser full library archive test';
                     const backup=await createEncryptedWorkspaceBackup(reopened,pass);
                     check(backup.status==='encrypted_backup_ready',JSON.stringify(backup));

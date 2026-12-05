@@ -1,0 +1,66 @@
+import {continuousPreset} from './continuous-policy.mjs';
+
+// Normalize athlete-owned choices, never choose exercises or dose here.
+// Stable day identities and explicit anchors enter the same automatic
+// constructor used by comparison benchmarks, Optimize and Restart.
+export const BUILDER_SPLITS=Object.freeze({
+    full_body:[3,4,5,6],upper_lower:[3,4,5,6],ppl:[3,4,5,6],ulppl:[5],pplul:[5]
+});
+export const BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands']);
+export const BUILDER_MUSCLES=Object.freeze(['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','quads','hamstrings','glutes','calves','core','traps','forearms','adductors','abductors','neck','lower_back']);
+export const BUILDER_PHASES=Object.freeze(['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance','recovery']);
+const fail=reason=>({status:'builder_unresolved',reason});
+const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+export function builderDays(split,count){
+    if(!BUILDER_SPLITS[split]?.includes(count))return [];
+    const sequence={full_body:['full'],upper_lower:['upper','lower'],ppl:['push','pull','legs'],
+        ulppl:['upper','lower','push','pull','legs'],pplul:['push','pull','legs','upper','lower']}[split];
+    return Array.from({length:count},(_,i)=>({id:'d'+(i+1),intent:sequence[i%sequence.length]}));
+}
+export function normalizeBuilderChoices(q){
+    if(!q||typeof q.name!=='string'||!q.name.trim()||q.name.trim().length>80||
+        !['create_program','create_cycle','create_continuous'].includes(q.operation)||
+        !['novice','intermediate','advanced'].includes(q.experience)||
+        !['minimalist','balanced','high_volume'].includes(q.volumeApproach)||
+        !integer(q.minutes,40,240)||!integer(q.barbellCap,0,12)||
+        !Array.isArray(q.equipment)||!q.equipment.length||new Set(q.equipment).size!==q.equipment.length||
+        q.equipment.some(e=>!BUILDER_EQUIPMENT.includes(e))||
+        !q.musclePriorities||Object.entries(q.musclePriorities).some(([m,v])=>!BUILDER_MUSCLES.includes(m)||
+            !['maintenance','normal','high','specialization','primary'].includes(v))||
+        !['allowBodyweight','allowTricepsOnLower','allowSupersets','includeWarmups'].every(k=>typeof q[k]==='boolean')||
+        !['straight_curve','top_backoff'].includes(q.strengthStyle)||
+        !Array.isArray(q.phases)||!integer(q.phases.length,1,8)||
+        q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
+        q.phases.reduce((n,p)=>n+p.weeks,0)>104||
+        q.operation==='create_program'&&q.phases.length!==1)return fail('INVALID_BUILDER_CHOICES');
+    const days=builderDays(q.split,q.count).map(d=>({...d,maximumSeconds:q.minutes*60,
+        overheadSeconds:420,maxVisits:12,maxBarbellVisits:q.barbellCap}));
+    if(!days.length)return fail('INVALID_SPLIT_FREQUENCY');
+    if(!Array.isArray(q.anchors)||q.anchors.some(a=>!days.some(d=>d.id===a.dayId)||
+        typeof a.exerciseId!=='string'||!a.exerciseId||!integer(a.sets,1,8)||
+        !['primary_strength','secondary_strength'].includes(a.role))||
+        new Set(q.anchors.map(a=>a.dayId+':'+a.exerciseId)).size!==q.anchors.length)
+        return fail('INVALID_LIFT_SELECTION');
+    if(!Array.isArray(q.excludedExerciseIds)||q.excludedExerciseIds.some(id=>typeof id!=='string'||!id)||
+        new Set(q.excludedExerciseIds).size!==q.excludedExerciseIds.length)return fail('INVALID_EXCLUSIONS');
+    const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
+        volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
+        focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m])),
+        equipment:[...q.equipment],barbellCap:q.barbellCap,allowBodyweight:q.allowBodyweight,
+        allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,includeWarmups:q.includeWarmups,
+        strengthStyle:q.strengthStyle,anchors:structuredClone(q.anchors),excludedExerciseIds:[...q.excludedExerciseIds]};
+    const input={athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities)},
+        split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
+        allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,
+        excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
+        phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,
+            maximumAccessorySets:q.volumeApproach==='high_volume'?5:4,
+            anchors:q.anchors.map(a=>({...a,sets:p.phase==='peak'?Math.min(2,a.sets):a.sets}))}))};
+    let configuration;
+    if(q.operation==='create_continuous'){
+        const r=continuousPreset(q.preset);
+        if(r.status!=='continuous_ready')return r;
+        configuration=r.configuration;
+    }
+    return {status:'builder_ready',operation:q.operation,kind:'automatic',preferences,input,configuration,calendar:{mode:'flexible'}};
+}

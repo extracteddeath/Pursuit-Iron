@@ -18,6 +18,7 @@ import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
+import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday} from './training-calendar.mjs';
@@ -175,6 +176,19 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             return readArchivedLegacyHistory(await store.read(),clone(request));
         },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
+        async reviewMigratedPlan(request,catalog){
+            request=clone(request);catalog=clone(catalog);
+            const w=await store.read(),p=w.plans.find(p=>p.id===request.planId);
+            if(!p||!['optimize','refresh'].includes(request.operation))return refused('MIGRATED_PLAN_OPERATION_UNSUPPORTED');
+            const mapped=await reviewMigratedConstruction(w,request,catalog);
+            if(mapped.status!=='migrated_construction_ready')return mapped;
+            const scope=p.weeks.filter(w=>w.status==='planned').map(w=>w.id);
+            if(!scope.length)return refused('NO_UNISSUED_WEEKS');
+            return reviewPlanOperation(w,{operation:request.operation,sourcePlanId:p.id,
+                expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+                scopeWeekIds:scope,construction:mapped.construction,recordConstructionRecipe:true,
+                retentionMode:'constructive'});
+        },
         async reviewRenewal(request){request=clone(request);return reviewContinuousRenewal(await store.read(),request);},
         async acceptPlan(review,approval,operationId){
             return commitPlanReview(store,clone(review),clone(approval),operationId);

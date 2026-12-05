@@ -1167,3 +1167,72 @@ test('staged legacy load review uses exact saved source and physical inventory, 
     assert.deepEqual(restartUndo.workspace.plans,undone.workspace.plans);
     console.log('ARCHIVED_RESTART_ACTUAL',JSON.stringify({suffixWeeks:1,restoredWeeks:2,originalRetained:true,undo:true}));
 });
+
+
+test('full archived multi-block restart from a strength suffix preserves actual phase workloads and source history',async()=>{
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
+        blocks:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],
+        config:{...config,split:'ulppl',days:5,session:'s90',noSupersets:true,noBodyweight:true,
+            deload:false,progressionStyle:'double',focus:{biceps:1,triceps:1,chest:1,traps:1,forearms:1}},
+        adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('full-multiblock-restart')});
+    const programs=structuredClone(built.blocks);
+    assert.equal(programs.length,3);
+    const cycle={...built.cycle,done:false,activeBlock:1};
+    const history=completedHistory(programs[0]);
+    for(const [i,r] of history.entries()){
+        r.date=Date.parse('2026-11-01T12:00Z')+i*86400000;
+        r.updatedAt=r.date;
+    }
+    const raw=JSON.stringify({v:STORE_VERSION,saved:programs,cycles:[cycle],history,custom:[],drafts:{},
+        pinnedId:programs[1].id,unit:'lb'});
+    const legacy={getItem:k=>k==='wpb:v1'?raw:null},ownership={require(){},writable:()=>true};
+    const inventory=await reviewLegacyLibraryInventory(legacy,{ownership});
+    assert.equal(inventory.status,'legacy_library_inventory_ready',JSON.stringify(inventory));
+    const captured=await captureLegacyAppSource(legacy,{kind:'cycle',sourceId:cycle.id,baseCatalog:EXERCISES});
+    assert.equal(captured.status,'legacy_app_source_ready',JSON.stringify(captured));
+    const request={kind:'cycle',sourceId:cycle.id,currentWeekMode:'include_unstarted',newPlanId:'multi-block-suffix',
+        targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',preferences:{includeWarmups:false,split:'ulppl'}};
+    const base={revision:0,plans:[],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
+    const db=storage(base),options={ownership,inventory,baseCatalog:EXERCISES,requests:[request]};
+    const batch=await reviewLegacyLibraryCandidates(legacy,options);
+    assert.equal(batch.status,'legacy_library_candidates_reviewed',JSON.stringify(batch));
+    assert.equal(batch.packet.results[0].status,'suffix_reviewed',JSON.stringify(batch.packet.results[0]));
+    const stage=await reviewLibraryStage(base,legacy,options);
+    assert.equal(stage.status,'library_stage_review',JSON.stringify(stage.detail??stage));
+    const staged=await commitLibraryStage(db,legacy,{...options,review:stage,
+        approval:{accepted:true,fingerprint:stage.approvalFingerprint},operationId:'multi-stage'});
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify(staged.detail));
+    const today='2026-12-01',materialize={ownership,baseCatalog:EXERCISES,requests:[request],today,
+        calendarChoices:[{planId:request.newPlanId,mode:'flexible'}]};
+    const cutover=await reviewLibraryCutoverContinuity(staged.workspace,legacy,materialize);
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify(cutover.detail??cutover));
+    const {commitReviewedLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const materialized=await commitReviewedLibraryMaterialization(db,legacy,{...materialize,review:cutover,
+        approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'multi-materialize'});
+    assert.equal(materialized.status,'library_materialized',JSON.stringify(materialized.detail));
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    let count=0;
+    const ui=createTrainingScreenSession(createBrowserTrainingController(db),{today:()=>today,
+        clock:()=>({timebaseId:'multi-block',wallMs:Date.parse(today+'T12:00Z'),elapsedMs:0}),newId:()=> 'multi-restart-'+(++count)});
+    const screen=await ui.select(request.newPlanId);
+    const original=materialized.workspace.plans[0];
+    assert.equal(original.weeks[0].phase,'strength_accumulation');
+    const restart=await ui.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation:'restart_archived',
+        calendar:{mode:'flexible'},migrationChoices:{engineRirResolution:'upper'}});
+    assert.equal(restart.status,'operation_review',JSON.stringify(restart));
+    const full=restart.proposal.plan,source=captured.packet.capture.packet.weeks;
+    assert.equal(full.weeks.length,source.length);
+    assert.deepEqual(full.weeks.map(w=>w.phase),source.map(w=>w.phase));
+    assert.deepEqual(full.weeks.map(w=>w.audit.workingSets),source.map(w=>w.workingSets));
+    assert.ok(full.weeks.every(w=>w.audit.status==='pass'&&w.status==='planned'));
+    assert.deepEqual(full.weeks.map(w=>w.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets]))),
+        source.map(w=>w.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets]))));
+    assert.deepEqual(await db.read(),materialized.workspace);
+    const accepted=await ui.acceptPlanSettings({accepted:true,fingerprint:restart.approvalFingerprint});
+    assert.equal(accepted.status,'transaction_committed',JSON.stringify(accepted.reason));
+    assert.deepEqual(accepted.workspace.plans[0],original);
+    assert.deepEqual(accepted.workspace.coachingReceipts,[]);
+    assert.equal(accepted.workspace.legacyLibraryStage.archive.store,raw);
+    console.log('MULTIBLOCK_ARCHIVED_RESTART',JSON.stringify({suffix:original.weeks.map(w=>[w.phase,w.audit.workingSets]),
+        full:full.weeks.map(w=>[w.phase,w.audit.workingSets]),historyPreserved:true}));
+});

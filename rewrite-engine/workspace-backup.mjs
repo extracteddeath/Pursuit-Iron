@@ -111,6 +111,16 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(!await verifyLegacyGymArchive(current))return fail('INVALID_CURRENT_LEGACY_GYM_ARCHIVE');
     const imported=await decrypt(backup,password);
     if(imported.status!=='backup_integrity_ready')return imported;
+    // Match the browser store's immutable owner/archive contract before
+    // presenting destructive restore consent. Cross-device adoption is
+    // not a normal restore and must not appear to be eligible.
+    const incoming=imported.workspace;
+    if(current.engineAuthority!==undefined){
+        if(JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority)||
+            JSON.stringify(current.legacyLibraryMaterialization)!==JSON.stringify(incoming.legacyLibraryMaterialization)||
+            JSON.stringify(current.legacyLibraryStage)!==JSON.stringify(incoming.legacyLibraryStage))
+            return fail('RESTORE_ENGINE_AUTHORITY_MISMATCH');
+    }else if(incoming.engineAuthority!==undefined)return fail('RESTORE_ENGINE_AUTHORITY_ADOPTION_REQUIRED');
     const proposal={policyVersion:'workspace-restore-v1',currentRevision:current.revision,
         currentFingerprint:await fingerprint(current),sourceFingerprint:imported.fingerprint,
         encryptedFileFingerprint:await fingerprint(backup),before:summary(current),after:imported.summary,

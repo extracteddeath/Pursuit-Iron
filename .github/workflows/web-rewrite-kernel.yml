@@ -8,6 +8,10 @@ on:
       - 'scripts/module-graph.mjs'
       - 'scripts/finalize-release.mjs'
       - 'scripts/verify-release.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'modules/rewrite-training.css'
+      - 'index.html'
 permissions:
   contents: read
 jobs:
@@ -96,6 +100,7 @@ jobs:
           npm audit --json > "$RUNNER_TEMP/pursuit-audit.json" || true
           node -e 'const a=require(process.argv[1]); if(a.error) throw Error(JSON.stringify(a.error)); console.log("PURSUIT_DEPENDENCY_AUDIT",JSON.stringify({metadata:a.metadata,vulnerabilities:a.vulnerabilities}));' "$RUNNER_TEMP/pursuit-audit.json"
           npm audit --omit=dev --audit-level=high
+          npm audit --audit-level=high
       - name: Isolated mobile Chromium persistence acceptance
         run: |
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"

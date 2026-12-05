@@ -20,11 +20,15 @@ function sessionOutline(session){
     return h('ul',null,session.exercises.map(e=>h('li',{key:e.slotId},
         label(e.exerciseId)+' · '+e.sets+' sets')));
 }
-function WorkoutRow({row,busy,onEvent}){
+function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false}){
     const done=row.status==='performed',editable=row.status==='pending'||done&&row.kind!=='extension';
     return h(UiCard,{as:'section','data-row-id':row.id,'data-row-status':row.status,className:'wpb-rewrite-card'},
         h('h3',null,label(row.identity.exerciseId)+' · '+(row.position??row.kind)),
-        h('p',{'data-target':true},target(row.target)),
+        h('p',{'data-target':true,hidden:showLast&&row.kind==='working'},target(row.target)),
+        showLast&&row.kind==='working'&&h('p',{'data-last-performance':true},last?
+            'Last · '+target(last.actual)+' · '+new Date(last.finishedAt).toLocaleDateString()+
+                (last.actual.pain?' · pain reported':''):'No verified matching previous set'+(lastLimited?' in reviewed history':'')),
+        previous&&h('p',{'data-previous-set-rir':true},'Previous set RIR: '+(previous.actual.rir??'Not recorded')),
         h(UiTag,null,label(row.status)),
         done&&h('p',{'data-actual':true},'Actual: '+target(row.actual)),
         editable&&h('form',{key:JSON.stringify([row.status,row.actual??row.target]),onSubmit:event=>{
@@ -847,9 +851,11 @@ export function RewriteTrainingScreen({session}){
         [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
         [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
-        [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[alternatives,setAlternatives]=useState(null);
+        [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
+    const focusRow=active?.rows.find(r=>r.kind==='extension'&&r.status==='pending')??active?.rows.find(r=>r.status==='pending');
+    const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
     function run(command,after,resultIsScreen=false){
         if(pending.current)return pending.current.promise;
         const token=generation.current,job={promise:null};
@@ -882,7 +888,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -1356,6 +1362,11 @@ export function RewriteTrainingScreen({session}){
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
             action('Review injuries and recovery',()=>changePage('Recovery'),busy),
             action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy),
+            h('div',{'data-workout-display-controls':true},
+                action(focusMode?'Show all exercises':'Focus mode',()=>setFocusMode(v=>!v),busy,'tonal',{'aria-pressed':focusMode}),
+                action(showLast?'Show targets':'Show last performance',()=>setShowLast(v=>!v),busy,'tonal',{'aria-pressed':showLast}),
+                focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
+                showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
             section('Rest timer',h('div',null,
                 h('p',{'data-rest-timer':true},clock?.status==='workout_clock_ready'?
                     (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'):
@@ -1376,8 +1387,12 @@ export function RewriteTrainingScreen({session}){
                     action('Restart remaining rest',()=>recover('restart_remaining'),busy),
                     action('Dismiss countdown',()=>recover('dismiss_countdown'),busy)))),
             screen.view.pinnedNotes?.status==='training_note_unresolved'&&h('p',null,'Pinned notes unavailable; workout prescriptions are unchanged.'),
-            active.rows.map((row,index)=>{
-                const id=row.identity.exerciseId,first=active.rows.findIndex(r=>r.identity.exerciseId===id)===index;
+            visibleRows.map((row,index)=>{
+                const id=row.identity.exerciseId,first=visibleRows.findIndex(r=>r.identity.exerciseId===id)===index;
+                const previous=row.kind==='working'?active.rows.find(r=>r.kind==='working'&&r.status==='performed'&&
+                    r.position===row.position-1&&r.identity.slotId===row.identity.slotId&&
+                    r.identity.gymId===row.identity.gymId&&r.identity.equipmentInstanceId===row.identity.equipmentInstanceId&&
+                    r.identity.attachmentId===row.identity.attachmentId&&r.target.unit===row.target.unit):null;
                 const notes=first?(screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope.exerciseId===id):[];
                 return h('div',{key:row.id},
                     first&&h('div',{'data-workout-exercise-notes':id},
@@ -1386,7 +1401,9 @@ export function RewriteTrainingScreen({session}){
                         action('Exercise notes',()=>openWorkoutNotes(active.workoutId,id),busy)),
                     row.kind==='working'&&row.status==='pending'&&active.rows.find(r=>r.identity.slotId===row.identity.slotId&&r.kind==='working'&&r.status==='pending')?.id===row.id&&
                         action('Switch equipment',()=>openWorkoutEquipment(row.identity.slotId),busy),
-                    h(WorkoutRow,{row,busy,onEvent:event}));
+                    h(WorkoutRow,{row,busy,onEvent:event,previous,showLast,
+                        last:screen.view.previousActuals?.byRowId?.[row.id]??null,
+                        lastLimited:screen.view.previousActuals?.limited===true}));
             }),
             action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary'))));
 }

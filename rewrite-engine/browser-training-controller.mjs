@@ -1,4 +1,4 @@
-import {readTrainingProfile,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
+import {readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
@@ -331,6 +331,27 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         async restoreBackup(request){return restoreWorkspaceBackup(store,clone(request));},
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
         async saveNote(request){return commitTrainingNote(store,clone(request));},
+        async readProfileDashboard({asOf,displayUnit='lb'}={}){
+            const w=await store.read(),profile=readTrainingProfile(w,asOf);
+            if(profile.status!=='training_profile_ready')return profile;
+            const weight=projectBodyWeightTrend(w,{displayUnit});
+            if(weight.status!=='bodyweight_trend_ready')return weight;
+            const measurements=[...new Set(profile.bodyMeasurements.map(r=>r.site))].map(site=>
+                projectBodyMeasurementTrend(w,{site,displayUnit:profile.bodyMeasurements.find(r=>r.site===site).measurement.unit}));
+            if(measurements.some(r=>r.status!=='body_measurement_trend_ready'))return refused('BODY_MEASUREMENT_TREND_UNRESOLVED');
+            return {status:'profile_dashboard_ready',workspaceRevision:w.revision,profile,weight,measurements,displayUnit,activeWorkout:!!w.activeWorkout};
+        },
+        async reviewProfileChange({workspaceRevision,id,at,type,value,previousEventId}={}){
+            const w=await store.read();
+            if(w.revision!==workspaceRevision||w.activeWorkout)return refused('PROFILE_VIEW_STALE_OR_ACTIVE');
+            const request={expectedWorkspaceRevision:workspaceRevision,event:{id,at,type,value:clone(value),previousEventId}};
+            const result=await applyProfileEvent(w,request);
+            if(result.status!=='profile_event_ready')return result;
+            const after=readTrainingProfile(result.workspace,at);
+            if(after.status!=='training_profile_ready')return after;
+            const proposal={request,after:{settings:after.settings,bodyWeight:after.bodyWeight,bodyWeightSource:after.bodyWeightSource,age:after.age}};
+            return {status:'profile_change_review',proposal,approvalFingerprint:await fingerprint(proposal)};
+        },
         async readTrainingProfile(asOf){return readTrainingProfile(await store.read(),asOf);},
         async saveProfileEvent(request){return commitProfileEvent(store,clone(request));},
         async bodyWeightTrend(options){return projectBodyWeightTrend(await store.read(),clone(options));},

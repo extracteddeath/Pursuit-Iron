@@ -1,5 +1,5 @@
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {reviewCompletedLegacyCycleArchive,reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 const fail=(reason,detail=null)=>({status:'library_stage_unresolved',reason,detail});
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
@@ -46,9 +46,15 @@ export async function verifyLibraryStageArchive(w){
         const seen=new Set(),ids=new Set();
         for(const r of a.batch.results){
             const identity=JSON.stringify([r.kind,r.sourceId]);
-            if(seen.has(identity)||ids.has(r.newPlanId)||!key(r.newPlanId)||
-                !a.inventory.sources.some(s=>s.kind===r.kind&&s.id===r.sourceId&&!s.issues.length)||
-                r.status!=='suffix_reviewed'||r.candidate?.activationBlocked!==true||
+            if(seen.has(identity)||!a.inventory.sources.some(s=>s.kind===r.kind&&s.id===r.sourceId&&!s.issues.length))return false;
+            if(r.status==='completed_cycle_archived'){
+                if(r.kind!=='cycle'||r.newPlanId!==undefined||r.candidate!==undefined)return false;
+                const reviewed=await reviewCompletedLegacyCycleArchive(archiveStorage,a.inventory,r.sourceId);
+                if(reviewed.status!=='completed_cycle_archive_review'||
+                    reviewed.evidenceFingerprint!==r.evidenceFingerprint||!equal(reviewed.evidence,r.evidence))return false;
+                seen.add(identity);continue;
+            }
+            if(ids.has(r.newPlanId)||!key(r.newPlanId)||r.status!=='suffix_reviewed'||r.candidate?.activationBlocked!==true||
                 r.candidate?.plan?.id!==r.newPlanId||r.candidate?.sourceId!==r.sourceId||
                 await fingerprint(r.candidate)!==r.candidateFingerprint||
                 !validateWorkspace({revision:0,plans:[r.candidate.plan]}))return false;

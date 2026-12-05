@@ -306,7 +306,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,archivedSeedOnly=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -319,6 +319,17 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
         Array.isArray(input.days)&&input.days.length===5&&input.days.every(d=>d?.maximumSeconds===7200)&&
         Array.isArray(input.equipment)&&['barbell','bench','rack','dumbbell','cable','machine','inclinebench'].every(e=>input.equipment.includes(e))&&
         !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id.endsWith('.chest'));
+    // Isolated quality experiment only. The default automatic path
+    // remains byte-identical. Test phase-specific productive chest
+    // targets against the already verified high-volume reference.
+    const experimentalMinutes=focusedChestPhaseExperiment&&
+        input.athlete.experience==='advanced'&&input.athlete.volumeApproach==='high_volume'&&
+        input.athlete.musclePriorities.chest==='high'&&['ulppl','pplul'].includes(input.split)&&
+        Array.isArray(input.days)&&input.days.length===5&&
+        [5400,7200].includes(input.days[0]?.maximumSeconds)&&input.days.every(d=>d?.maximumSeconds===input.days[0].maximumSeconds)&&
+        Array.isArray(input.equipment)&&['barbell','bench','rack','dumbbell','cable','machine','inclinebench'].every(e=>input.equipment.includes(e))&&
+        !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id.endsWith('.chest'))?
+        input.days[0].maximumSeconds/60:null;
     const chestDirect=athlete.bounds.find(t=>t.id==='direct.chest');
     const chestFractional=athlete.bounds.find(t=>t.id==='fractional.chest');
     const chestScale=focusedChest&&chestDirect.preferred>0&&
@@ -358,10 +369,21 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
         const doseContinuity=athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
             .map(t=>({id:t.id,permille:recovery?500:p.phase==='strength_accumulation'?
                 (continuity?.focusDirectPermille??700):700}));
+        let chestTargetCurve;
+        const phaseTarget=experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:14000):
+            p.phase==='strength_accumulation'?(experimentalMinutes===120?14000:12000):null):null;
+        if(phaseTarget!==null&&chestDirect.preferred>0&&Math.min(chestDirect.max,chestFractional.max)>=phaseTarget){
+            // Target the productive phase exit, not a blanket increase
+            // to all weeks including taper. Preserve relative phase ramp.
+            const scale=phaseTarget*1000/chestDirect.preferred;
+            chestTargetCurve=curve(Math.round(scale*phaseCurve.entryPermille/phaseCurve.exitPermille),Math.round(scale));
+            athlete.assumptions.focusedChestExperiment={minutes:experimentalMinutes,policy:'productive-phase-chest-v3'};
+        }else if(chestScale>1000&&p.phase==='hypertrophy_accumulation'){
+            chestTargetCurve=curve(Math.round(phaseCurve.entryPermille*chestScale/1000),Math.round(phaseCurve.exitPermille*chestScale/1000));
+        }
         phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map(d=>({...d,minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
             visits:options.visits,doseCurve:phaseCurve,
-            ...(chestScale>1000&&p.phase==='hypertrophy_accumulation'?{targetCurves:{'direct.chest':curve(
-                Math.round(phaseCurve.entryPermille*chestScale/1000),Math.round(phaseCurve.exitPermille*chestScale/1000))}}:{}),
+            ...(chestTargetCurve?{targetCurves:{'direct.chest':chestTargetCurve}}:{}),
             minimumWorkingSets:0,maximumWorkingSets:3600,
             minimumPreviousSetRatioPermille:recovery?450:650,
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,

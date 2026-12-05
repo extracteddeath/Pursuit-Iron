@@ -27,6 +27,39 @@ function sessionOutline(session){
     return h('ul',null,session.exercises.map(e=>h('li',{key:e.slotId},
         label(e.exerciseId)+' · '+e.sets+' sets')));
 }
+// Comparison uses the controller's recomputed executable and replayed rows.
+// Regional back estimates are not extra direct sets, and unobserved weeks
+// are not plotted as zero. The metric selector keeps long cycles compact.
+function MuscleVolumeComparison({comparison}){
+    const [muscle,setMuscle]=useState('lats');
+    const keys=Object.keys(comparison.blocks[0]?.plannedAverageMilliSets??{}).filter(k=>k.startsWith('direct.')).map(k=>k.slice(7));
+    const selected=keys.includes(muscle)?muscle:keys[0];
+    const region=['lats','upper_back'].includes(selected);
+    const direct='direct.'+selected,credited=(region?'region.':'fractional.')+selected;
+    const value=n=>Number.isFinite(n)?(n/1000).toLocaleString(undefined,{maximumFractionDigits:2}):'—';
+    const row=(key,title,planned,observed)=>h('tr',{key},
+        h('th',{scope:'row'},title),
+        h('td',{'data-dose-direct':planned[direct]},value(planned[direct])),
+        h('td',{'data-dose-credited':planned[credited]},value(planned[credited])),
+        h('td',{'data-dose-observed':observed?.[direct]??null},value(observed?.[direct])),
+        h('td',null,value(observed?.[credited])));
+    const head=title=>h('thead',null,h('tr',null,
+        h('th',{scope:'col'},title),h('th',{scope:'col'},'Plan direct'),
+        h('th',{scope:'col'},'Plan credited'),h('th',{scope:'col'},'Actual direct'),
+        h('th',{scope:'col'},'Actual credited')));
+    if(!selected)return null;
+    return h('div',{'data-muscle-volume-comparison':true},
+        h('h3',null,'Muscle volume'),
+        h('label',null,'Muscle',h(UiField,{as:'select',value:selected,onChange:e=>setMuscle(e.target.value)},
+            keys.map(m=>h('option',{key:m,value:m},label(m))))),
+        h('p',{className:'wpb-rewrite-support'},'Direct sets are full-credit work. Credited sets include estimated fractional contributions; do not add them to direct sets. Actuals are shown only for complete verified weeks.'),
+        h('table',{'data-muscle-block-volume':true},head('Block avg.'),
+            h('tbody',null,comparison.blocks.map(b=>row(b.blockId,phaseTitle(b.phase),b.plannedAverageMilliSets,b.observedAverageMilliSets)))),
+        h('details',null,h('summary',null,'Weekly muscle volume'),
+            h('table',{'data-muscle-week-volume':true},head('Week'),
+                h('tbody',null,comparison.weeks.map(w=>row(w.weekId,'Week '+w.absoluteWeek,w.planned.milliSets,
+                    w.observed?.completeWeek?w.observed.milliSets:null))))));
+}
 function ReviewedWeekRoster({week}){
     if(!week)return null;
     return h('details',{'data-reviewed-week':week.absoluteWeek},
@@ -1444,6 +1477,7 @@ export function RewriteTrainingScreen({session}){
             action('Compare training blocks',reviewComparison,busy,'primary'),
             compared&&h('div',{'data-block-comparison':true},
                 h('p',null,'Planned working sets per week. Observed values include complete verified weeks only.'),
+                h(MuscleVolumeComparison,{key:compared.planId+':'+compared.planRevision,comparison:compared}),
                 compared.blocks.map(b=>h(UiCard,{key:b.blockId,className:'wpb-rewrite-card'},
                     h('h3',null,label(b.phase)),
                     h('p',null,'Planned: '+b.plannedAverageWorkingSets+' working sets/week'),

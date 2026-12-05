@@ -123,3 +123,15 @@ Primary rewrite draft #1292 (stacked on #1291) incorporates migration provenance
 | F. Publish web | Approved monotonic release identity, exact deploy verification and non-destructive rollback. Native Kotlin delivery remains separate and frozen | Frozen |
 
 Stop discretionary feature expansion. Complete B–E in order of actual dependencies; packaging was a prerequisite for E, not a replacement for D. Candidate library inventory must not be treated as migration completion. A release-readiness report must distinguish passed independent engine behavior from unimplemented or unverified actual application routes. No production merge, build increment or deployment.
+
+
+## December 5 integrated checkpoint — evidence and remaining acceptance
+- 86f9532, workflow 47570287405: combined migration and focused programming 6/6 jobs; 480/480 kernel.
+- 603d067, 47571225287: pristine startup, first reviewed plan, worker-offline cold reopen and missing-fence refusal, 6/6.
+- cb86876, 47571721343: explicit plan selection and selection undo, two-plan offline reopen and preserved history; 6/6.
+- a481dfc, 47572173343: fresh and migrated encrypted cross-device adoption into pristine local genesis, original archive/finished workouts/receipts retained, forwarded review, 6/6 and 482/482. Populated destinations remain deliberately blocked from foreign adoption.
+- d02dced, 47572509415: mobile scroll and compact library/current-block navigation, 6/6. 2974bed pinned Puppeteer 25.19.0, ws 8.23.1, Zod 4.6.7; 47572350009 compatibility passed, 47572570187 browser/benchmarks and zero audit findings, kernel status pending when reconciled. 37d8bed combines the disjoint changes in draft #1317; 47572923884 pending.
+- DIRECT_LAT_DOSE on 47572173343: advanced high-volume 18-week fixture 12 direct sets each of ten hypertrophy weeks, strength 11/11/12/12/12, peak 9/8/7. Total work 145–162 in hypertrophy, 128–145 in strength, 102/91/80 peak. Direct dose independently recomputed from catalog and row identity. A seven-direct-plus-fractional case is rejected. Not a blanket guarantee for other constraints.
+- HIGH_VOLUME_CONTINUITY_OPERATION_PARITY: five operations, entry 130 total and 13 direct chest, actual history retained. Selected productive chest policy improves eight tested cases subject to exact dose/roster checks; narrower configurations preserve reference where unsafe. Some long ULPPL cases still contain a familiar-peak limitation inherited from the reference; do not claim universal superiority.
+- New regional comparison UI consumes existing planned and actual comparison ledgers; direct and credited columns, no zero substitution for incomplete observed weeks. Offline journey and exact row comparison pending.
+- Remaining acceptance: actual user backup rehearsal on target Android phone; full old-vs-new route/feature inventory and matched 40–120+ quality matrix; legacy b1078 disposition and retirement of reachable incumbent generation after approved handoff; visual parity, theme selection ownership, workout screen polish, on-device latency/cache-update verification. No release or native APK.

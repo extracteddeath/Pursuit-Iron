@@ -1747,6 +1747,28 @@ try{
                                         peakDose.at(-1)<peakDose[0]&&peakDose.every((dose,i)=>dose>0&&(!i||dose<=peakDose[i-1])),
                                         'offline strength to peak workload '+JSON.stringify({strengthDose,peakDose}));
                                     check(JSON.stringify(created.finishedWorkouts)===JSON.stringify(restored.finishedWorkouts),'new cycle preserves migrated history');
+                                    buttonNamed('Compare training blocks').click();
+                                    await waitReady(()=>doc.querySelector('[data-muscle-volume-comparison]'));
+                                    const volume=doc.querySelector('[data-muscle-volume-comparison]');
+                                    check(volume.querySelector('select').value==='lats','regional direct lat volume visible by default');
+                                    const {reviewPlanComparison}=await import('/rewrite-engine/plan-comparison.mjs');
+                                    const {EXERCISES:comparisonCatalog}=await import('/modules/next-engine/exercise-db.js');
+                                    const comparison=reviewPlanComparison({workspace:created,planId:cycle.id,catalog:comparisonCatalog});
+                                    check(comparison.status==='plan_comparison_ready','independent comparison source '+JSON.stringify({reason:comparison.reason,detail:comparison.detail}));
+                                    const weekly=[...volume.querySelectorAll('[data-muscle-week-volume] tbody tr')];
+                                    check(weekly.length===cycle.weeks.length,'all executable weeks included in volume projection');
+                                    for(const [i,row] of weekly.entries()){
+                                        check(Number(row.querySelector('[data-dose-direct]').dataset.doseDirect)===comparison.weeks[i].planned.milliSets['direct.lats']&&
+                                            Number(row.querySelector('[data-dose-credited]').dataset.doseCredited)===comparison.weeks[i].planned.milliSets['region.lats']&&
+                                            row.cells[3].textContent==='—','lat direct and credited dose are separate; untrained actuals absent');
+                                    }
+                                    changeField(volume.querySelector('select'),'triceps');
+                                    await waitReady(()=>Number(volume.querySelector('[data-muscle-week-volume] tbody tr [data-dose-direct]').dataset.doseDirect)===comparison.weeks[0].planned.milliSets['direct.triceps']);
+                                    check(JSON.stringify(await probe())===JSON.stringify(created),'comparison is read-only');
+                                    buttonNamed('View Peak block').click();
+                                    await waitReady(()=>doc.querySelector('[data-plan-block-switcher]'));
+                                    check(doc.querySelector('[data-plan-block-switcher] button[aria-pressed=true]').textContent==='Peak','program block navigation selects actual peak weeks');
+                                    authorityEvidence.canonicalOfflineRegionalVolume=true;
                                     await window.verifyGeneratorExecution();
                                     authorityEvidence.offlineCycleWorkingSets={strengthDose,peakDose};
                                     authorityEvidence.canonicalOfflineBackupRestore=true;

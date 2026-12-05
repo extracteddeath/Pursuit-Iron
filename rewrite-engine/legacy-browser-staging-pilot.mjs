@@ -117,8 +117,8 @@ try{
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Second fresh plan');
                 field.dispatchEvent(new Event('input',{bubbles:true}));
                 field.dispatchEvent(new Event('change',{bubbles:true}));
-                [...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit();
             });
+            await page.evaluate(()=>[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit());
             await visible('[data-settings-review]');await clickText('Apply reviewed plan');
             await page.waitForFunction(()=>!document.querySelector('[data-settings-review]')&&document.body.textContent.includes('Second fresh plan'),{timeout:30000});
             const second=await probe();

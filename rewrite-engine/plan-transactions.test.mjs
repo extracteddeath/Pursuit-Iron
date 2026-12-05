@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {reviewPlanOperation,fingerprint} from './plan-operations.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
 
 const workspace=()=>({revision:0,plans:[],history:[{id:'actual-history'}],activeWorkout:null});
 const preferences={focus:['triceps']};
@@ -93,4 +94,32 @@ test('undo restores existing programming with a monotonic revision, preserving o
     const after=await db.read();assert.deepEqual(after.plans[0],{...p,revision:3});
     assert.deepEqual(after.history,before.history);
     assert.equal(after.revision,3);
+});
+
+test('reviewed creation, explicit selection and undo persist exact preference without altering history',async()=>{
+    const db=store(),a=await create(await db.read(),'a');
+    db.setFault('after');
+    assert.equal((await commitPlanReview(db,a,approve(a),'a-create',{selectPlan:true})).reason,'PERSISTENCE_RESULT_UNKNOWN');
+    assert.equal((await db.read()).selectedTrainingPlanId,'a');
+    assert.equal((await commitPlanReview(db,a,approve(a),'a-create',{selectPlan:true})).status,'transaction_already_applied');
+    const b=await create(await db.read(),'b');
+    assert.equal((await commitPlanReview(db,b,approve(b),'b-create',{selectPlan:true})).status,'transaction_committed');
+    assert.equal((await db.read()).selectedTrainingPlanId,'b');
+    assert.equal((await undoPlanCommit(db,{operationId:'b-create',undoId:'b-undo',expectedWorkspaceRevision:2,accepted:true})).status,'transaction_undone');
+    assert.equal((await db.read()).selectedTrainingPlanId,'a');
+    const c=await create(await db.read(),'c');
+    await commitPlanReview(db,c,approve(c),'c-create',{selectPlan:true});
+    const controller=createBrowserTrainingController(db),before=await db.read();
+    assert.equal((await controller.selectTrainingPlan({planId:'a',expectedWorkspaceRevision:before.revision-1})).reason,'TRAINING_SELECTION_STALE');
+    assert.equal((await controller.selectTrainingPlan({planId:'missing',expectedWorkspaceRevision:before.revision})).reason,'SELECTED_PLAN_REQUIRED');
+    const selected=await controller.selectTrainingPlan({planId:'a',expectedWorkspaceRevision:before.revision});
+    assert.equal(selected.status,'training_selection_ready');
+    const after=await db.read();assert.equal(after.selectedTrainingPlanId,'a');
+    assert.deepEqual(after.plans,before.plans);assert.deepEqual(after.history,before.history);
+    assert.equal(after.revision,before.revision+1);
+    assert.equal((await controller.selectTrainingPlan({planId:'a',expectedWorkspaceRevision:after.revision})).workspaceRevision,after.revision);
+    db.mutate(w=>{w.activeWorkout={issuance:{planId:'a'}};});
+    const locked=await db.read();
+    assert.equal((await controller.selectTrainingPlan({planId:'c',expectedWorkspaceRevision:locked.revision})).reason,'ACTIVE_WORKOUT_OWNS_SELECTION');
+    assert.deepEqual(await db.read(),locked);
 });

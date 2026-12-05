@@ -128,7 +128,7 @@ export function projectBodyMeasurementTrend(workspace,{site:requestedSite,displa
     if(index.status!=='training_profile_index_ready')return index;
     if(!site(requestedSite)||!dimension(displayUnit))return fail('INVALID_BODY_MEASUREMENT_TREND_REQUEST');
     const selected=index.bodyMeasurements.filter(x=>x.site===requestedSite);
-    const expected=knownDimension(requestedSite)??index.bodyMeasurementDimensions[requestedSite];
+    const expected=knownDimension(requestedSite)??(Object.hasOwn(index.bodyMeasurementDimensions,requestedSite)?index.bodyMeasurementDimensions[requestedSite]:null);
     if(expected&&expected!==dimension(displayUnit)||selected.some(x=>!compatible(x.measurement.unit,displayUnit)))return fail('BODY_MEASUREMENT_DIMENSION_MISMATCH');
     const rows=selected.map(({measurement,observedAt,measurementId,eventId})=>({measurementId,eventId,observedAt,
         value:measurement.unit===displayUnit?measurement.value:displayUnit==='cm'?measurement.value*2.54:measurement.value/2.54,unit:displayUnit}));

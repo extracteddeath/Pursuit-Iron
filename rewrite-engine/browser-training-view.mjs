@@ -1159,7 +1159,7 @@ export function RewriteTrainingScreen({session}){
                 h('ul',null,day.exercises.map(e=>h('li',{key:e.slotId},
                     label(e.exerciseId)+' · '+e.sets+' sets',
                     week.status==='planned'&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription?.role)&&
-                        action('Find alternatives',()=>loadAlternatives(week.id,day.dayId,e.slotId),busy||!!active))))))))),
+                        action('Find alternatives',()=>loadAlternatives(week.id,day.dayId,e.slotId),busy||!!active)))))))),
         v&&page==='Program'&&section('Program and cycle',h('div',null,
             h('p',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
             v.mode.coaching&&h('p',null,'Coaching: '+label(v.mode.coaching.state)),

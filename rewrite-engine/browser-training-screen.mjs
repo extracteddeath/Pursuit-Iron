@@ -1,12 +1,13 @@
 // UI command adapter. No programming, progression, timer or persistence
 // decisions live here. All numerical targets come from the controller.
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {continuousPreset} from './continuous-policy.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -35,7 +36,54 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         read:()=>exclusive(read),
         select:planId=>exclusive(async()=>{
             if(screen?.selectionLocked)return refuse('ACTIVE_WORKOUT_OWNS_SELECTION');
-            preview=null;selected=planId;return read();
+            preview=null;planReview=null;lastCommit=null;selected=planId;return read();
+        }),
+        // These metadata operations retain existing executable weeks.
+        // Do not synthesize a replacement training construction from an
+        // incomplete migrated preference snapshot.
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar}={})=>exclusive(async()=>{
+            planReview=null;
+            await read();
+            if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
+                return refuse('PLAN_SETTINGS_STALE');
+            if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
+            const p=screen.view.plan;
+            let request={expectedWorkspaceRevision:screen.workspaceRevision,sourcePlanId:p.id,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion};
+            if(kind==='coaching'){
+                if(!p.continuous)return refuse('CONTINUOUS_PLAN_REQUIRED');
+                const result=continuousPreset(preset,permissions);
+                if(result.status!=='continuous_ready')return result;
+                request={...request,operation:'configure_continuous',configuration:result.configuration};
+            }else if(kind==='calendar'){
+                if(!calendar||!['set_mode','move_session','shift_remaining','skip','restore_skipped'].includes(calendar.action))
+                    return refuse('INVALID_CALENDAR_ACTION');
+                request={...request,operation:'reschedule_calendar',calendar:{...structuredClone(calendar),today:today()}};
+            }else return refuse('INVALID_PLAN_SETTINGS_KIND');
+            const review=await controller.reviewPlan(request);
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
+        acceptPlanSettings:({fingerprint,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
+                return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+            const {review,id}=planReview;
+            const result=await controller.acceptPlan(review,{accepted:true,fingerprint},id);
+            if(['transaction_committed','transaction_already_applied'].includes(result.status)){
+                lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId()};
+                planReview=null;preview=null;await read();
+            }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')planReview=null;
+            return result;
+        }),
+        undoPlanSettings:({workspaceRevision,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!lastCommit||lastCommit.workspaceRevision!==workspaceRevision)
+                return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
+            const result=await controller.undoPlan({operationId:lastCommit.id,undoId:lastCommit.undoId,
+                expectedWorkspaceRevision:workspaceRevision,accepted:true});
+            if(['transaction_undone','transaction_already_applied'].includes(result.status)){
+                lastCommit=null;planReview=null;preview=null;await read();
+            }
+            return result;
         }),
         comparePlan:({workspaceRevision,blockIds}={})=>exclusive(async()=>{
             await read();

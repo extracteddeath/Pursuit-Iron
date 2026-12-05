@@ -338,7 +338,7 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
                 (q.manualRirMode!==undefined&&q.manualRirMode!=='preserve_range')||
                 (q.effortProfileMode!==undefined&&q.effortProfileMode!=='reviewed_profile')||
                 (q.techniqueMigrationMode!==undefined&&q.techniqueMigrationMode!=='reviewed_replacement')||
-                (q.pairTransitionSeconds!==undefined&&(!Number.isSafeInteger(q.pairTransitionSeconds)||q.pairTransitionSeconds<0||q.pairTransitionSeconds>120))||
+                (q.pairTransitionSeconds!==undefined&&(!Number.isSafeInteger(q.pairTransitionSeconds)||q.pairTransitionSeconds<5||q.pairTransitionSeconds>120))||
                 (q.currentWeekMode==='include_remaining'&&(typeof q.currentWeekTimeZone!=='string'||!q.currentWeekTimeZone)))
                 return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
             const programs=s.programIds.map(id=>parsed.saved.find(x=>x.id===id));

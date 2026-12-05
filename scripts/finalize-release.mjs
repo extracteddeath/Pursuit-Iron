@@ -65,6 +65,7 @@ manifest.uiFiles = Object.fromEntries([
     'BUILD_PROFILE.json',
     'CHANGELOG.md',
     'app.css',
+    'modules/rewrite-training.css',
     'privacy.html',
     'manifest.webmanifest'
 ].map(file => [file, sha(fs.readFileSync(file))]));

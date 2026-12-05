@@ -13,6 +13,13 @@ import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 const label=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const action=(title,onClick,disabled=false,variant='tonal',props={})=>
     h(UiAction,{variant,onClick,disabled,...props},title);
+const phaseTitle=phase=>({hypertrophy_accumulation:'Hypertrophy',strength_accumulation:'Strength',peak:'Peak',recovery:'Recovery'}[phase]??label(phase));
+const phasePurpose=phase=>({
+    hypertrophy_accumulation:'Build muscle with productive working volume and repeatable exercise exposures.',
+    strength_accumulation:'Prioritize strength practice while retaining productive accessory work.',
+    peak:'Reduce fatigue and maintain practiced movements for stronger performance.',
+    recovery:'Reduce training stress before returning to productive work.'
+}[phase]??'Review the actual prescribed sessions for this training block.');
 const target=t=>t?`${t.load} ${t.unit} · ${t.reps} reps · ${t.rir===null?'RIR not set':t.rir+' RIR'}`:'Not issued';
 const section=(title,children)=>h(UiCard,{as:'section',className:'wpb-rewrite-card'},
     h(UiSectionTitle,null,title),children);
@@ -1014,6 +1021,7 @@ export function RewriteTrainingScreen({session}){
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
+        [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
@@ -1058,7 +1066,7 @@ export function RewriteTrainingScreen({session}){
         // before opening the new generation; never leave busy stuck.
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
-        setComparison(null);setSettingsReview(null);setUndoRevision(null);
+        setComparison(null);setSettingsReview(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
@@ -1235,6 +1243,7 @@ export function RewriteTrainingScreen({session}){
         if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage('Exercise feedback saved.');}
     });
     const changePage=name=>{
+        setLibraryOpen(false);setLibraryQuery('');
         setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);setInjuryChange(null);setInjuryAdjustment(null);
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
@@ -1244,7 +1253,7 @@ export function RewriteTrainingScreen({session}){
         if(name==='Gyms'&&screen){setGymDashboard(null);void loadGyms();}
         if(name==='Recovery'&&screen){setInjuries(null);void loadInjuries();}
     };
-    const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
+    const select=id=>run(()=>session.select(id),result=>{if(result.status!=='training_screen_ready')return;setLibraryOpen(false);setLibraryQuery('');setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
         setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);setArchivedReview(null);setArchivedLoads({});
     });
@@ -1364,20 +1373,40 @@ export function RewriteTrainingScreen({session}){
         v.plan.weeks.filter(w=>w.blockId===lastPlanWeek.blockId).every(w=>w.phase==='recovery'&&w.status==='planned')&&
         !v.plan.continuous&&!v.plan.archivedBlocks?.length&&!v.plan.peakEvent&&!v.plan.legacyPercentageMigration&&
         !v.plan.trainingMaxBases?.length&&!v.plan.percentageRecalibrations?.length;
-    const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
+    const selectedPlan=screen?.library?.find(p=>p.id===screen.selectedPlanId);
+    const name=selectedPlan?.name;
+    const blocks=v?[...new Set(v.plan.weeks.map(w=>w.blockId))].map(blockId=>{
+        const weeks=v.plan.weeks.filter(w=>w.blockId===blockId);
+        return {id:blockId,phase:weeks[0].phase,weeks};
+    }):[];
+    const selectedBlock=blocks.find(b=>b.id===week?.blockId);
+    const libraryExpanded=libraryOpen||!selectedPlan;
+    const listedPlans=(screen?.library??[]).filter(p=>!libraryQuery.trim()||
+        p.name.toLowerCase().includes(libraryQuery.trim().toLowerCase()));
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
-        h('header',null,h('h1',null,page),name&&h('p',null,name)),
-        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery','Data'].map(n=>
-            h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
+        h('div',{className:'wpb-rewrite-chrome'},
+            h('header',null,h('h1',{className:'wpb-screen-title'},page),name&&h('p',{className:'wpb-rewrite-header-context'},name+
+                (selectedPlan.split?' · '+label(selectedPlan.split):''))),
+            h('nav',{'aria-label':'Training screens',className:'wpb-rewrite-nav'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery','Data'].map(n=>
+                h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n)))),
         message&&h('p',{role:'status'},message),
         dueRestAlert&&h(UiCard,{className:'wpb-rewrite-card','data-rest-alert':true},
             h('p',{role:'status'},'Rest complete · '+(active.rows.find(r=>r.id===dueRestAlert.nextRowId)?.identity.exerciseId?
                 'Next: '+label(active.rows.find(r=>r.id===dueRestAlert.nextRowId).identity.exerciseId):'Ready for your next set')),
             action('Acknowledge rest alert',acknowledgeRest,busy,'primary')),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery','Notes','Workout equipment','Alternatives','Data'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
-            h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
-                onClick:()=>select(p.id)},p.name)))),
+        screen&&screen.library?.length>0&&['Home','Plan','Program'].includes(page)&&section('Training library',
+            h('div',{className:'wpb-rewrite-library','data-training-library':true},
+                selectedPlan&&h('div',{className:'wpb-rewrite-current-plan'},
+                    h('div',null,h('strong',null,selectedPlan.name),
+                        h('p',null,(selectedPlan.split?label(selectedPlan.split)+' · ':'')+selectedPlan.weeks+' weeks')),
+                    screen.library.length>1&&action(libraryOpen?'Close programs':'Switch program',()=>{setLibraryOpen(!libraryOpen);setLibraryQuery('');},
+                        busy||screen.selectionLocked,'tonal',{'aria-expanded':libraryOpen})),
+                libraryExpanded&&h('div',{'data-program-chooser':true,className:'wpb-rewrite-program-chooser'},
+                    screen.library.length>5&&h('label',null,'Find a program',h(UiField,{type:'search',value:libraryQuery,disabled:busy,onChange:e=>setLibraryQuery(e.target.value)})),
+                    listedPlans.map(p=>h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
+                        className:'wpb-rewrite-program-option',onClick:()=>select(p.id)},p.name)),
+                    !listedPlans.length&&h('p',null,'No matching programs.')))),
         screen&&page==='Home'&&screen.library?.length===0&&section('Start training',h('div',null,
             h('p',null,'Create your first training plan, configure your gym, or restore a compatible backup.'),
             action('Create your first plan',()=>{changePage('Program');setBuilderOpen(true);},busy,'primary'),
@@ -1390,9 +1419,14 @@ export function RewriteTrainingScreen({session}){
                     v.canStart?action('Review workout',()=>reviewEquipment(),busy,'primary'):
                         h('p',null,next?'Not scheduled for today':'No remaining workouts'))),
         v&&page==='Plan'&&week&&section('Weekly training plan',h('div',null,
+            blocks.length>1&&h('div',{'aria-label':'Training blocks','data-plan-block-switcher':true,className:'wpb-rewrite-block-choices'},
+                blocks.map((b,index)=>h(UiChoice,{key:b.id,selected:b.id===week.blockId,disabled:busy,
+                    onClick:()=>setPlanWeek(b.weeks.find(w=>w.id===next?.weekId)?.id??b.weeks[0].id),
+                    'aria-label':phaseTitle(b.phase)+' block '+(index+1)},phaseTitle(b.phase)))),
             h('label',null,'Training week',h(UiField,{as:'select',value:week.id,disabled:busy,onChange:e=>setPlanWeek(e.target.value)},
-                v.plan.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+label(w.phase))))),
-            h('h3',null,'Week '+week.absoluteWeek+' · '+label(week.phase)),
+                (selectedBlock?.weeks??v.plan.weeks).map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase))))),
+            h('h3',null,'Week '+week.absoluteWeek+' · '+phaseTitle(week.phase)),
+            h('p',{className:'wpb-rewrite-support'},phasePurpose(week.phase)),
             week.sessions.map(day=>h('section',{key:day.dayId,'data-plan-session':day.dayId},
                 h('h4',null,label(day.dayId)),
                 h('ul',null,day.exercises.map(e=>h('li',{key:e.slotId},
@@ -1402,10 +1436,11 @@ export function RewriteTrainingScreen({session}){
         v&&page==='Program'&&section('Program and cycle',h('div',null,
             h('p',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
             v.mode.coaching&&h('p',null,'Coaching: '+label(v.mode.coaching.state)),
-            [...new Set(v.plan.weeks.map(w=>w.blockId))].map(blockId=>{
-                const weeks=v.plan.weeks.filter(w=>w.blockId===blockId);
-                return h('p',{key:blockId},label(weeks[0].phase)+' · '+weeks.length+' weeks');
-            }),
+            h('div',{className:'wpb-rewrite-cycle-blocks'},blocks.map((b,index)=>h(UiCard,{key:b.id,className:'wpb-rewrite-block-card'},
+                h('h3',null,phaseTitle(b.phase)),h('p',null,b.weeks.length+' weeks · '+(b.weeks[0].absoluteWeek)+'–'+b.weeks.at(-1).absoluteWeek),
+                h('p',{className:'wpb-rewrite-support'},phasePurpose(b.phase)),
+                action('View '+phaseTitle(b.phase)+' block',()=>{changePage('Plan');setPlanWeek(b.weeks[0].id);},busy,'tonal',
+                    {'aria-label':'View '+phaseTitle(b.phase)+' block '+(index+1)})))),
             action('Compare training blocks',reviewComparison,busy,'primary'),
             compared&&h('div',{'data-block-comparison':true},
                 h('p',null,'Planned working sets per week. Observed values include complete verified weeks only.'),

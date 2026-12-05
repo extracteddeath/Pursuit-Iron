@@ -573,6 +573,55 @@ try{
                                     check(doc.querySelector('[data-standards-unavailable]')&&doc.querySelector('main').innerText.includes('not your complete lifetime level'),
                                         'missing reference and archived history remain explicit');
                                     check(JSON.stringify(await probe())===JSON.stringify(corrected),'strength and achievement projections are read-only');
+                                    const clickTab=async(name,selector)=>{
+                                        const tab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
+                                        check(tab&&!tab.disabled,name+' tab available');tab.click();
+                                        await waitReady(()=>doc.querySelector(selector));
+                                    };
+                                    const changeField=(field,value)=>{
+                                        const proto=field.tagName==='SELECT'?frame.contentWindow.HTMLSelectElement.prototype:frame.contentWindow.HTMLInputElement.prototype;
+                                        Object.getOwnPropertyDescriptor(proto,'value').set.call(field,String(value));
+                                        field.dispatchEvent(new frame.contentWindow.Event(field.tagName==='SELECT'?'change':'input',{bubbles:true}));
+                                    };
+                                    await clickTab('Profile','[data-profile-dashboard]');
+                                    const formProfile=doc.querySelector('[data-profile-settings]');
+                                    changeField(formProfile.querySelector('[name="reference"]'),'unadjusted');
+                                    changeField(formProfile.querySelector('[name="override"]'),'185');
+                                    await new Promise(r=>setTimeout(r,50));
+                                    formProfile.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-profile-review]'));
+                                    check(JSON.stringify(await probe())===JSON.stringify(corrected),'profile review does not persist');
+                                    const applyProfile=async()=>{
+                                        const button=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed profile change');
+                                        check(button&&!button.disabled,'profile approval available');button.click();
+                                        await waitReady(()=>!doc.querySelector('[data-profile-review]'));
+                                    };
+                                    await applyProfile();
+                                    const profiled=await probe();
+                                    check(profiled.revision===corrected.revision+1&&profiled.profileEvents.at(-1).value.reference==='unadjusted'&&
+                                        profiled.profileEvents.at(-1).value.bodyWeightOverride.value===185,'profile settings persisted exactly');
+                                    const weigh=doc.querySelector('[data-profile-observation="weigh_in"]');
+                                    changeField(weigh.querySelector('[name="value"]'),'186');
+                                    await new Promise(r=>setTimeout(r,50));weigh.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-profile-review]'));
+                                    await applyProfile();
+                                    const weighed=await probe();
+                                    check(weighed.revision===profiled.revision+1&&weighed.profileEvents.at(-1).type==='weigh_in'&&
+                                        weighed.profileEvents.at(-1).value.mass.value===186,'dated weigh-in persisted');
+                                    const measure=doc.querySelector('[data-profile-observation="body_measurement"]');
+                                    changeField(measure.querySelector('[name="value"]'),'80');
+                                    await new Promise(r=>setTimeout(r,50));measure.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-profile-review]'));
+                                    await applyProfile();
+                                    const measured=await probe();
+                                    check(measured.revision===weighed.revision+1&&measured.profileEvents.at(-1).type==='body_measurement'&&
+                                        measured.profileEvents.at(-1).value.measurement.value===80,'body measurement persisted');
+                                    check(JSON.stringify(measured.plans)===JSON.stringify(corrected.plans)&&
+                                        JSON.stringify(measured.finishedWorkouts)===JSON.stringify(corrected.finishedWorkouts),'profile edits preserve training');
+                                    await clickTab('Strength','[data-strength-dashboard]');
+                                    check(doc.querySelector('[data-strength-score]')&&!doc.querySelector('[data-standards-unavailable]'),
+                                        'saved athlete profile unlocks strength standards');
+                                    authorityEvidence.canonicalOfflineProfile=true;
                                     authorityEvidence.canonicalOfflineStrength=true;
                                     authorityEvidence.canonicalOfflineProgress=true;
                                     authorityEvidence.canonicalOfflineHistoryCorrection=true;

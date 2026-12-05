@@ -630,10 +630,76 @@ export async function runBrowserWorkspacePilot(){
         const end=await controller.event({...command('finish',{at:endClock.logicalNow}),clockSample:endSample});
         check(end.status==='training_ready'&&end.workspace.activeWorkout===null&&!end.workspace.workoutClockAnchor&&
             end.workspace.finishedWorkouts.length===2,'clock-aware finish clears active timer authority and persists history');
+        // Exercise the actual Program-screen removal transaction against a
+        // separate fixed cycle, retaining the two finished workouts above.
+        const deloadConstruction=structuredClone(construction);
+        const productive=deloadConstruction.input.phases[0];
+        productive.minimumPreviousSetRatioPermille=0;
+        productive.maximumPreviousSetRatioPermille=null;
+        deloadConstruction.input.phases.push({...structuredClone(productive),id:'recovery',phase:'recovery',weeks:1});
+        const beforeDeloadCreate=await store.read();
+        const deloadReview=await controller.reviewPlan({operation:'create_cycle',
+            expectedWorkspaceRevision:beforeDeloadCreate.revision,targetPolicyVersion:'rewrite-v1',
+            newPlanId:'browser-deload-cycle',preferences:prefs,construction:deloadConstruction,
+            calendar:{},recordConstructionRecipe:true});
+        check(deloadReview.status==='operation_review',JSON.stringify(deloadReview));
+        const deloadCreated=await controller.acceptPlan(deloadReview,
+            {accepted:true,fingerprint:deloadReview.approvalFingerprint},'browser-deload-create');
+        check(deloadCreated.status==='transaction_committed',JSON.stringify(deloadCreated));
+        const deloadBaseline=await store.read();
+        const deloadPlan=deloadBaseline.plans.find(x=>x.id==='browser-deload-cycle');
+        check(deloadPlan?.weeks.length===3&&deloadPlan.weeks.at(-1).phase==='recovery','fixed cycle has terminal deload');
+        const deloadSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>endSample,
+            newId:()=> 'browser-deload-'+(++visualIds)});
+        await deloadSession.select(deloadPlan.id);
+        const deloadHost=document.createElement('div');document.body.append(deloadHost);
+        const deloadRoot=createRoot(deloadHost);
+        const deloadButton=text=>[...deloadHost.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+        const waitDeload=async(predicate,message)=>{
+            const until=globalThis.performance.now()+10000;
+            while(globalThis.performance.now()<until){
+                const value=predicate();if(value)return value;
+                await new Promise(resolve=>setTimeout(resolve,20));
+            }
+            throw Error(message+' '+deloadHost.textContent);
+        };
+        try{
+            deloadRoot.render(createElement(RewriteTrainingScreen,{session:deloadSession}));
+            (await waitDeload(()=>deloadButton('Program'),'deload Program navigation')).click();
+            (await waitDeload(()=>deloadButton('Review final deload removal'),'deload review')).click();
+            await waitDeload(()=>deloadButton('Remove reviewed deload'),'deload removal preview');
+            check(deloadHost.textContent.includes('3 → 0 working sets (removed)')&&
+                same(deloadBaseline,await store.read()),'deload preview displays exact removed dose without writing');
+            (await waitDeload(()=>deloadButton('Cancel review'),'cancel deload review')).click();
+            await waitDeload(()=>deloadButton('Review final deload removal')&&!deloadHost.querySelector('[data-settings-review]'),'cancelled deload review');
+            check(same(deloadBaseline,await store.read()),'cancellation preserves cycle');
+            (await waitDeload(()=>deloadButton('Review final deload removal'),'review removal again')).click();
+            (await waitDeload(()=>deloadButton('Remove reviewed deload'),'approve deload removal')).click();
+            await waitDeload(()=>deloadButton('Undo last settings change')&&!deloadHost.querySelector('[data-settings-review]'),'deload committed');
+            const removed=await store.read(),shortened=removed.plans.find(x=>x.id===deloadPlan.id);
+            check(same(shortened.weeks,deloadPlan.weeks.slice(0,-1))&&
+                same(removed.finishedWorkouts,deloadBaseline.finishedWorkouts)&&
+                same(removed.coachingReceipts,deloadBaseline.coachingReceipts)&&
+                same(removed.plans.filter(x=>x.id!==deloadPlan.id),deloadBaseline.plans.filter(x=>x.id!==deloadPlan.id)),
+                'removal retains productive weeks, other plans and actual workout evidence');
+            const shortenedRecipe=await restoreSavedConstruction(shortened,EXERCISES);
+            check(shortenedRecipe.status==='saved_construction_ready'&&shortenedRecipe.construction.input.phases.length===1,
+                'removed deload cannot silently return during reconstruction');
+            check(!deloadButton('Review final deload removal'),'no duplicate removal action');
+            (await waitDeload(()=>deloadButton('Undo last settings change'),'undo deload')).click();
+            await waitDeload(()=>deloadButton('Review final deload removal')&&!deloadButton('Undo last settings change'),'deload undo');
+            const restored=await store.read(),restoredPlan=restored.plans.find(x=>x.id===deloadPlan.id);
+            check(same(restoredPlan.weeks,deloadPlan.weeks)&&same(restoredPlan.calendar,deloadPlan.calendar)&&
+                same(restoredPlan.constructionRecipe,deloadPlan.constructionRecipe)&&
+                same(restored.finishedWorkouts,deloadBaseline.finishedWorkouts),'undo restores exact weeks, calendar and construction recipe');
+        }finally{deloadRoot.unmount();deloadHost.remove();}
+        const afterDeload=await store.read();
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(afterDeload,await store.read()),'deload undo survives cold reopen');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,clockedWorkoutJourney:true,clockedPreview:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

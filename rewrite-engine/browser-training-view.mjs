@@ -953,9 +953,18 @@ export function RewriteTrainingScreen({session}){
         clock.workspaceRevision===screen?.workspaceRevision&&clock.workoutRevision===active.revision?
         clock.restAlert:null;
     useEffect(()=>{
-        if(!dueRestAlert||!restVibration||document.hidden||lastVibration.current===dueRestAlert.id)return;
-        lastVibration.current=dueRestAlert.id;
-        try{globalThis.navigator?.vibrate?.([180,80,180]);}catch{/* Browser may decline vibration. */}
+        if(!dueRestAlert||!restVibration)return;
+        // A due alert can already be visible in React state while the
+        // document is hidden. Reconsider vibration on visibility changes
+        // even when the exact timer identity did not change.
+        const signal=()=>{
+            if(document.hidden||lastVibration.current===dueRestAlert.id)return;
+            lastVibration.current=dueRestAlert.id;
+            try{globalThis.navigator?.vibrate?.([180,80,180]);}catch{/* Browser may decline vibration. */}
+        };
+        signal();
+        document.addEventListener('visibilitychange',signal);
+        return ()=>document.removeEventListener('visibilitychange',signal);
     },[dueRestAlert?.id,restVibration]);
     const acknowledgeRest=()=>run(()=>session.acknowledgeRestAlert({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,alertId:dueRestAlert.id}),result=>{

@@ -90,6 +90,19 @@ function ScheduleSettings({view,busy,onReview}){
             action('Review reschedule',undefined,busy,'tonal',{type:'submit'})));
 }
 
+function MigratedPlanReview({busy,onReview}){
+    const [volumeApproach,setVolume]=useState(''),[triceps,setTriceps]=useState('');
+    return h('div',null,
+        h('p',null,'Review your saved program with the replacement engine. The archived athlete intent, training split, equipment, strength practice and existing constraints are retained. Only unissued weeks may change.'),
+        h('label',null,'Volume approach',h(UiField,{as:'select',value:volumeApproach,disabled:busy,onChange:e=>setVolume(e.target.value)},
+            h('option',{value:''},'Choose your volume preference'),
+            ['minimalist','balanced','high_volume'].map(v=>h('option',{key:v,value:v},label(v))))),
+        h('label',null,'Allow triceps on lower days',h(UiField,{as:'select',value:triceps,disabled:busy,onChange:e=>setTriceps(e.target.value)},
+            h('option',{value:''},'Choose your preference'),h('option',{value:'yes'},'Yes'),h('option',{value:'no'},'No'))),
+        h('p',null,'The original program is not changed unless an audited proposal passes and you approve it. Unsupported or incompatible mappings are reported, not guessed.'),
+        ['optimize','refresh'].map(operation=>action('Review '+label(operation),()=>onReview(operation,{
+            volumeApproach,allowTricepsOnLower:triceps==='yes'}),busy||!volumeApproach||!triceps,'tonal',{key:operation})));
+}
 function BuilderForm({busy,onReview}){
     const [q,setQ]=useState(()=>({name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
         volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
@@ -292,9 +305,9 @@ export function RewriteTrainingScreen({session}){
             if(result.status==='operation_review')setSettingsReview(result);
         });
     };
-    const reviewReconstruction=operation=>{
+    const reviewReconstruction=(operation,migrationChoices)=>{
         setSettingsReview(null);
-        return run(()=>session.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation,
+        return run(()=>session.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation,migrationChoices,
             ...(['restart','duplicate'].includes(operation)?{calendar:{mode:'flexible'}}:{})}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
             else if(result.status==='operation_unchanged')setMessage('Already up to date. No programming changes were needed.');
@@ -364,7 +377,9 @@ export function RewriteTrainingScreen({session}){
                     ['optimize','refresh','restart','duplicate'].map(op=>action(label(op),()=>reviewReconstruction(op),
                         busy||!!active||(['optimize','refresh'].includes(op)&&!v.plan.weeks.some(w=>w.status==='planned')),
                         'tonal',{key:op}))):
-                h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.'))),
+                screen.hasArchivedLoadReference?
+                    h(MigratedPlanReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!v.plan.weeks.some(w=>w.status==='planned'),onReview:reviewReconstruction}):
+                    h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.'))),
         v&&page==='Program'&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active,onReview:reviewSettings})),
         v&&page==='Program'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&

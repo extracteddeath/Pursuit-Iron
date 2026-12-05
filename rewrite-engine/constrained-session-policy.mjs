@@ -111,8 +111,23 @@ export function reviewConstrainedSession(compiled,input){
     });
     if(weeks.some((w,i)=>w.phase==='peak'&&i&&w.workingSets>weeks[i-1].workingSets))
         return fail('CONSTRAINED_PEAK_INCREASED',null);
+    // Advisory comparison, not a new refusal gate. The four-set reference
+    // comes from time-efficient training literature (Iversen et al. 2021),
+    // applied here as a rough screen to the engine's fractional ledgers.
+    // It is not a validated individual minimum or a direct-set equivalence.
+    const majorIds=['chest','back','quads','hamstrings','glutes','side_delts','rear_delts','biceps','triceps','calves','core'].map(m=>'fractional.'+m);
+    const productive=weeks.filter(w=>w.phase==='hypertrophy_accumulation'||w.phase==='mixed_accumulation'||w.phase==='foundation');
+    const coverageScreen=productive.map(w=>{
+        const actual=new Map(result.proposal.weeks[w.absoluteWeek-1].audit.ledgers.map(t=>[t.id,t.actual]));
+        return {absoluteWeek:w.absoluteWeek,belowReference:majorIds.filter(id=>actual.has(id)&&actual.get(id)<4000)
+            .map(id=>({id,actual:actual.get(id)}))};
+    });
+    const feasibilityReview={kind:'time_efficient_coverage_advisory_v1',weeklyMinutes:input.days.reduce((n,d)=>n+d.maximumSeconds,0)/60,
+        referenceMilliSets:4000,coverageScreen,materialFocusShortfalls:productive.map(w=>({
+            absoluteWeek:w.absoluteWeek,targets:w.focus.filter(t=>t.id.startsWith('direct.')&&t.actual<t.referenceMinimum)
+        })).filter(w=>w.targets.length)};
     return {...result,policyVersion:original.policyVersion,assumptions:{...compiled.assumptions,constrainedSessionReview:{
         kind:'capacity_balanced_v1',requiresExplicitApproval:true,
         coveragePolicy:'two_set_coverage_with_short_compound_exceptions_v2',coverageAdjustments,
-        empiricalIndividualLimits:false,taperReview,weeks}}};
+        empiricalIndividualLimits:false,taperReview,feasibilityReview,weeks}}};
 }

@@ -1,5 +1,5 @@
 import {ENGINE_AUTHORITY_FENCE_KEY,inspectExistingEngineWorkspace,createAppStorageOwnership} from '../modules/app-storage-ownership.js';
-import {resolveBrowserEngineAuthority} from './browser-engine-authority.mjs';
+import {resolveBrowserEngineAuthority,reviewPendingBrowserEngineHandoff,commitBrowserEngineHandoff} from './browser-engine-authority.mjs';
 import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 
@@ -68,4 +68,51 @@ export async function openFencedRewriteRoute({storage,indexedDB,locks}={}){
         try{opened?.close?.();}finally{await owner?.release();}
         return refused(error?.code??error?.message??'REWRITE_ROUTE_FAILED');
     }
+}
+
+// Recovery can only finish a previously fenced transfer. Each action
+// acquires the same exclusive origin lease and reopens existing storage.
+// No missing database is initialized, no fence is created or removed,
+// and neither training controller is returned by this route.
+async function withPendingHandoff({storage,indexedDB,locks},action){
+    let owner,store;
+    try{
+        const marker=storage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+        if(marker===null)return refused('ENGINE_AUTHORITY_FENCE_MISSING');
+        const source=storage.getItem('wpb:v1'),live=storage.getItem('wpb:live');
+        const guard=()=>{try{return storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===marker&&
+            storage.getItem('wpb:v1')===source&&storage.getItem('wpb:live')===live;}
+            catch{return false;}};
+        owner=createAppStorageOwnership(locks,{authorityAvailable:guard});
+        await owner.acquire();
+        const existing=await inspectExistingEngineWorkspace(indexedDB);
+        if(!existing||!guard())return refused('ENGINE_AUTHORITY_WORKSPACE_MISSING_OR_CHANGED');
+        store=await openBrowserWorkspaceStore({indexedDB,ownership:owner,authorityGuard:guard});
+        const workspace=await store.read();
+        const review=await reviewPendingBrowserEngineHandoff(workspace,storage,owner);
+        if(review.status!=='engine_handoff_review'||!guard())
+            return refused(review.reason??'ENGINE_HANDOFF_REVIEW_STALE');
+        return await action({store,owner,workspace,review});
+    }catch(error){return refused(error?.code??error?.message??'ENGINE_HANDOFF_RECOVERY_FAILED');}
+    finally{try{store?.close();}finally{await owner?.release();}}
+}
+export async function reviewFencedRewriteRecovery(platform={}){
+    return withPendingHandoff(platform,async({workspace,review})=>({
+        status:'rewrite_recovery_review',allowLegacy:false,allowRewrite:false,
+        approvalFingerprint:review.approvalFingerprint,operationId:review.proposal.operationId,
+        planCount:workspace.plans.length,archivedHistoryCount:workspace.legacyLibraryStage.inventory.history.total
+    }));
+}
+export async function finishFencedRewriteRecovery(platform={},approval){
+    if(approval?.accepted!==true||typeof approval.fingerprint!=='string')
+        return refused('EXACT_ENGINE_HANDOFF_APPROVAL_REQUIRED');
+    return withPendingHandoff(platform,async({store,owner,review})=>{
+        if(approval.fingerprint!==review.approvalFingerprint||approval.operationId!==review.proposal.operationId)
+            return refused('ENGINE_HANDOFF_REVIEW_STALE');
+        const result=await commitBrowserEngineHandoff(store,platform.storage,owner,{
+            operationId:review.proposal.operationId,review,approval});
+        return ['engine_handoff_committed','engine_handoff_already_applied'].includes(result.status)?
+            {status:'rewrite_recovery_completed',allowLegacy:false,allowRewrite:false}:
+            refused(result.reason??'ENGINE_HANDOFF_RECOVERY_FAILED');
+    });
 }

@@ -39,6 +39,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     return Object.freeze({
         read:()=>exclusive(read),
         select:planId=>exclusive(async()=>{
+            if(!screen)await read();
             if(screen?.selectionLocked)return refuse('ACTIVE_WORKOUT_OWNS_SELECTION');
             const result=await controller.selectTrainingPlan({planId,expectedWorkspaceRevision:screen?.workspaceRevision});
             if(result.status!=='training_selection_ready')return result;

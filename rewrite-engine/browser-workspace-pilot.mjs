@@ -646,12 +646,18 @@ export async function runBrowserWorkspacePilot(){
         const deloadCreated=await controller.acceptPlan(deloadReview,
             {accepted:true,fingerprint:deloadReview.approvalFingerprint},'browser-deload-create');
         check(deloadCreated.status==='transaction_committed',JSON.stringify(deloadCreated));
-        const deloadBaseline=await store.read();
+        let deloadBaseline=await store.read();
         const deloadPlan=deloadBaseline.plans.find(x=>x.id==='browser-deload-cycle');
         check(deloadPlan?.weeks.length===3&&deloadPlan.weeks.at(-1).phase==='recovery','fixed cycle has terminal deload');
         const deloadSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>endSample,
             newId:()=> 'browser-deload-'+(++visualIds)});
-        await deloadSession.select(deloadPlan.id);
+        const selectedDeload=await deloadSession.select(deloadPlan.id);
+        check(selectedDeload.status==='training_screen_ready','explicit deload plan selection');
+        const beforeSelection=deloadBaseline;
+        deloadBaseline=await store.read();
+        check(deloadBaseline.selectedTrainingPlanId===deloadPlan.id&&
+            same(beforeSelection.plans,deloadBaseline.plans)&&same(beforeSelection.finishedWorkouts,deloadBaseline.finishedWorkouts),
+            'selection changes preference only before review');
         const deloadHost=document.createElement('div');document.body.append(deloadHost);
         const deloadRoot=createRoot(deloadHost);
         const deloadButton=text=>[...deloadHost.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);

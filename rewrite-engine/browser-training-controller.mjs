@@ -160,7 +160,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
                 if(current.activeWorkout)return refused('ACTIVE_WORKOUT_OWNS_SELECTION');
                 if(current.revision!==expectedWorkspaceRevision)return refused('TRAINING_SELECTION_STALE');
                 if(!current.plans.some(p=>p.id===planId))return refused('SELECTED_PLAN_REQUIRED');
-                if(current.selectedTrainingPlanId===planId)return {status:'training_selection_ready',workspaceRevision:current.revision};
+                // Re-selecting the only plan (or the durable migrated default)
+                // need not dirty the workspace or expire an otherwise valid review.
+                const implicit=current.selectedTrainingPlanId===undefined&&
+                    (current.legacyLibraryMaterialization?.selectedPlanId===planId||
+                        current.plans.length===1&&current.plans[0].id===planId);
+                if(current.selectedTrainingPlanId===planId||implicit)
+                    return {status:'training_selection_ready',workspaceRevision:current.revision};
                 const next={...clone(current),revision:current.revision+1,selectedTrainingPlanId:planId};
                 delete next.operationUndo;
                 const swapped=await store.compareAndSwap({revision:current.revision,fingerprint:await fingerprint(current)},next);

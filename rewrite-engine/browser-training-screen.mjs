@@ -70,6 +70,37 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // One construction acceptance boundary for all newly created plans
         // and saved-recipe operations. The catalog is bound here; the view
         // may supply normalized choices but not a replacement solver/catalog.
+        exportProgramShare:({workspaceRevision,kind,weekId,title,includeSpecialized=false}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('INACTIVE_SHARE_VIEW_REQUIRED');
+            const planId=current.selectedPlanId;
+            if(!['week','cycle'].includes(kind)||typeof title!=='string'||!title.trim()||title.length>100||
+                kind==='week'&&!current.view.plan.weeks.some(w=>w.id===weekId))
+                return refuse('INVALID_SHARE_SELECTION');
+            const result=kind==='week'?await controller.exportSharedWeek({planId,weekId,title}):
+                await controller.exportSharedCycle({planId,title,includeSpecialized});
+            const after=await read();
+            return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===planId?result:refuse('SHARE_VIEW_STALE');
+        }),
+        reviewProgramShare:({workspaceRevision,code,repeatWeeks,equipment,allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('INACTIVE_SHARE_VIEW_REQUIRED');
+            if(typeof code!=='string')return refuse('SHARE_CODE_REQUIRED');
+            code=code.trim();
+            if(/^PI2-/i.test(code))return refuse('LEGACY_SHARE_MAPPING_REVIEW_REQUIRED');
+            const cycle=/^PI[45]-/.test(code);
+            if(!cycle&&!code.startsWith('PI3-'))return refuse('UNSUPPORTED_SHARE_CODE');
+            const request={operation:cycle?'import_shared_cycle':'import_shared_week',expectedWorkspaceRevision:workspaceRevision,
+                targetPolicyVersion:'rewrite-v1',newPlanId:newId(),code,equipment:structuredClone(equipment),
+                allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds,calendar:{mode:'flexible'},
+                ...(!cycle?{repeatWeeks}:{})};
+            const result=await controller.reviewPlan(request);
+            if(result.status==='operation_review')planReview={review:structuredClone(result),id:newId()};
+            return result;
+        }),
         exportBackup:({workspaceRevision,password}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||

@@ -1,5 +1,5 @@
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {reviewLegacyLibraryCandidates,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 const fail=(reason,detail=null)=>({status:'library_stage_unresolved',reason,detail});
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
@@ -32,6 +32,17 @@ export async function verifyLibraryStageArchive(w){
             a.batch.results.length!==a.inventory.sources.length||
             a.batch.reviewedSources!==a.inventory.sources.length||
             !equal(a.batch.inventoryBlockers,a.inventory.blockers))return false;
+        // Rebuild the inventory from the archived original bytes. Hashes
+        // alone only prove internal consistency: a self-consistent edited
+        // archive manifest could otherwise omit a saved program or history.
+        // This adapter is read-only and never touches the live legacy store.
+        const archiveStorage={getItem:key=>key==='wpb:v1'?a.archive.store:
+            key==='wpb:live'?a.archive.live:null};
+        const archiveInventory=await reviewLegacyLibraryInventory(archiveStorage,
+            {ownership:{require(){},writable:()=>true}});
+        if(archiveInventory.status!=='legacy_library_inventory_ready'||
+            archiveInventory.inventoryFingerprint!==a.batch.inventoryFingerprint||
+            !equal(archiveInventory.packet,a.inventory))return false;
         const seen=new Set(),ids=new Set();
         for(const r of a.batch.results){
             const identity=JSON.stringify([r.kind,r.sourceId]);

@@ -20,34 +20,45 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     function startable(){
         return screen?.status==='training_screen_ready'&&screen.view.canStart&&screen.view.nextSession;
     }
+    const validSelections=(selections,exercises)=>Array.isArray(selections)&&
+        new Set(selections.map(s=>s?.slotId)).size===selections.length&&selections.every(s=>s&&
+            exercises.some(e=>e.slotId===s.slotId)&&['gymId','equipmentInstanceId','attachmentId'].every(k=>
+                s[k]===undefined||typeof s[k]==='string'&&s[k].length>0));
+    const bindingRequest=(e,selections)=>{
+        const s=selections.find(x=>x.slotId===e.slotId)??{};
+        return {slotId:e.slotId,exerciseId:e.exerciseId,...Object.fromEntries(
+            ['gymId','equipmentInstanceId','attachmentId'].filter(k=>s[k]!==undefined).map(k=>[k,s[k]]))};
+    };
     return Object.freeze({
         read:()=>exclusive(read),
         select:planId=>exclusive(async()=>{
             if(screen?.selectionLocked)return refuse('ACTIVE_WORKOUT_OWNS_SELECTION');
             preview=null;selected=planId;return read();
         }),
-        async reviewEquipment(){
+        async reviewEquipment({selections=[]}={}){
             return exclusive(async()=>{
                 await read();
                 if(!startable())return refuse('NEXT_WORKOUT_NOT_READY');
                 const exercises=screen.view.nextSession.session.exercises;
+                if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
                 const bindings=await Promise.all(exercises.map(async e=>({
                     slotId:e.slotId,exerciseId:e.exerciseId,
-                    review:await controller.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId})})));
+                    review:await controller.reviewGymBinding(bindingRequest(e,selections))})));
                 return {status:'screen_equipment_review',workspaceRevision:screen.workspaceRevision,bindings};
             });
         },
-        reviewStart:({workspaceRevision,calibrations}={})=>exclusive(async()=>{
+        reviewStart:({workspaceRevision,calibrations,selections=[]}={})=>exclusive(async()=>{
             preview=null;
             await read();
             if(!startable()||screen.workspaceRevision!==workspaceRevision)return refuse('WORKOUT_REVIEW_STALE');
             if(!Array.isArray(calibrations))return refuse('CALIBRATION_REVIEW_REQUIRED');
             const exercises=screen.view.nextSession.session.exercises,ids=new Set(calibrations.map(c=>c?.slotId));
+            if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
             if(ids.size!==calibrations.length||calibrations.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||
                 typeof c.load!=='number'||!Number.isFinite(c.load)||c.load<0))return refuse('INVALID_CALIBRATION_REVIEW');
             const equipment=[];
             for(const e of exercises){
-                const bound=await controller.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId});
+                const bound=await controller.reviewGymBinding(bindingRequest(e,selections));
                 if(bound.status!=='gym_binding_ready')return refuse('GYM_BINDING_REVIEW_REQUIRED',{slotId:e.slotId,review:bound});
                 const c=calibrations.find(c=>c.slotId===e.slotId);
                 equipment.push({...bound.binding,...(c?{calibrationLoad:c.load}:{})});

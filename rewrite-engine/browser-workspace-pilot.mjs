@@ -399,10 +399,22 @@ export async function runBrowserWorkspacePilot(){
             const saved=await store.read();
             check(saved.activeWorkout.rows.find(r=>r.id===clockRow.id)?.actual?.reps===12,
                 'visual set actual persisted through controller');
+            const initialClock=await controller.reviewClock(sample(1000));
+            const timerText=()=>host.querySelector('[data-rest-timer]')?.textContent;
+            await waitFor(()=>timerText()===initialClock.remainingSeconds+' seconds remaining','rendered exact rest countdown');
+            uiSample=sample(2000);
+            await waitFor(()=>timerText()===(initialClock.remainingSeconds-1)+' seconds remaining','rendered countdown advances without a workout write');
+            check(same(saved,await store.read()),'countdown presentation is read only');
+            const restInput=await waitFor(()=>[...host.querySelectorAll('input')].find(i=>i.name==='remainingSeconds'&&!i.disabled),'rendered manual rest adjustment');
+            restInput.value='75';restInput.form.requestSubmit();
+            await waitFor(()=>timerText()==='75 seconds remaining','rendered adjusted countdown');
+            const adjusted=await store.read();
+            check(adjusted.activeWorkout.timer.deadline===adjusted.activeWorkout.lastEventAt+75000&&
+                same(adjusted.activeWorkout.rows,saved.activeWorkout.rows),'rest adjustment changes only exact countdown authority');
         }finally{root.unmount();host.remove();}
 
         w=await store.read();
-        const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(1000));
+        const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(2000));
         check(initialAlert.schedule&&w.activeWorkout.timer,'rest scheduled from exact completion');
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(await store.read(),clockSnapshot),'clock anchor and timer survive cold reopen');

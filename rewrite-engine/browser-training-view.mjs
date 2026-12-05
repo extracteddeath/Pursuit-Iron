@@ -124,6 +124,8 @@ function StrengthDashboard({dashboard:d,busy,onReview}){
     const identity=i=>[i.gymId,i.equipmentInstanceId,i.attachmentId,i.unit].join(' / ');
     const club=mode==='lifted'?d.lifted:d.estimated,a=d.achievements;
     const selectedStandards=Object.values(standards).filter(Boolean);
+    const unconfirmedEquivalence=Object.values(d.standards.choices??{}).flat().some(c=>
+        c.crossExerciseEstimate&&selectedStandards.includes(c.scope)&&!equivalents.includes(c.scope));
     const partial=d.historyCoverage.scope==='replay_history_only';
     return h('div',{'data-strength-dashboard':true},
         section('Strength and achievements',h('div',null,
@@ -162,7 +164,7 @@ function StrengthDashboard({dashboard:d,busy,onReview}){
                         (r.nextMilestone?' · Next '+r.nextMilestone.level+': '+n(r.nextMilestone.load)+' '+r.unit:''))),
                     d.trend?.status==='strength_standards_trend_ready'&&h('p',null,d.trend.points.length+' verified strength-score trend observations.')),
             action('Review strength selections',()=>onReview({displayUnit:unit,liftSelections,
-                standardSelections:standards,equivalentScopes:equivalents.filter(v=>selectedStandards.includes(v))}),busy,'primary'))),
+                standardSelections:standards,equivalentScopes:equivalents.filter(v=>selectedStandards.includes(v))}),busy||unconfirmedEquivalence,'primary'))),
         section('1,000-pound club',h('div',{'data-strength-club':true},
             h('div',null,['lifted','estimated'].map(v=>h(UiChoice,{key:v,selected:mode===v,disabled:busy,onClick:()=>setMode(v)},label(v)))),
             h('p',null,mode==='lifted'?'Heaviest actual performed working-set loads, not necessarily singles.':'Estimated best 1RM from performed reps.'),
@@ -509,7 +511,7 @@ export function RewriteTrainingScreen({session}){
     });
     const loadStrength=(choices={})=>run(()=>session.readStrengthDashboard({
         workspaceRevision:screen.workspaceRevision,...choices}),result=>{
-        setStrength(result.status==='strength_dashboard_ready'?result:null);
+        if(result.status==='strength_dashboard_ready')setStrength(result);
     });
     const changePage=name=>{
         setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});

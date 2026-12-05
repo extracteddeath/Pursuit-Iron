@@ -73,6 +73,47 @@ function AppearanceSettings(){
                 }},h('span',{className:'wpb-rewrite-theme-swatch',style:{background:t.accent},'aria-hidden':true}),t.name))))),
         notice&&h('p',{role:'status'},notice)));
 }
+// Display projections only. The saved week owns the prescribed dose;
+// the issuance review owns the actual load decision, not a UI estimate.
+function GamePlan({view}){
+    const next=view.nextSession,active=view.activeWorkout;
+    if(!next)return null;
+    const exercises=next.session.exercises,working=active?active.rows.filter(r=>r.kind==='working'):null;
+    const sets=working?working.filter(r=>r.omissionReason!=='TIME_LIMIT').length:exercises.reduce((n,e)=>n+e.sets,0);
+    const week=view.plan.weeks.find(w=>w.id===next.weekId);
+    const estimate=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
+    return section("Today's Game Plan",h('div',{'data-game-plan':true},
+        h('p',null,phaseTitle(next.phase)+' · '+label(next.session.intent??next.session.dayId)+' · Week '+next.absoluteWeek),
+        h('p',{className:'wpb-rewrite-support'},phasePurpose(next.phase)),
+        h('p',{'data-game-plan-working-sets':sets},sets+' working sets · '+exercises.length+' prescribed exercises'),
+        !active&&Number.isFinite(estimate)&&h('p',null,'Planned estimate: '+Math.ceil(estimate/60)+' min; actual duration varies with setup and rest.'),
+        active&&h('p',null,working.filter(r=>r.status==='performed').length+' working sets completed · '+working.filter(r=>r.status==='pending').length+' pending'),
+        h('p',null,view.calendar.mode==='strict'?'Scheduled training':'Flexible scheduling · next session in plan order'),
+        view.calendar.recoveryAdvisory&&h('p',{role:'status'},'Short recovery interval since your previous session. Review your readiness before starting.'),
+        !active&&!view.canStart&&h('p',null,'This session is not eligible to start today.'),
+        h('details',null,h('summary',null,'Why this session?'),
+            h('ul',null,exercises.map(e=>h('li',{key:e.slotId},label(e.exerciseId)+' · '+e.sets+' sets · '+(e.prescription?.reps?.join('–')??'Reviewed')+' reps',
+                h('p',{className:'wpb-rewrite-support'},e.prescription?.role?label(e.prescription.role):'Saved prescription',
+                    e.prescription?.rir!==undefined?' · '+e.prescription.rir+' RIR':'',
+                    e.prescription?.restSeconds!==undefined?' · '+e.prescription.restSeconds+'s rest':'')))))));
+}
+function PrescriptionExplanation({exercise,review,rows=[]}){
+    const working=rows.filter(r=>r.kind==='working'&&r.omissionReason!=='TIME_LIMIT');
+    const method=exercise.progressionContext?.method;
+    return h('details',{'data-prescription-explanation':exercise.identity.slotId},
+        h('summary',null,'Why this prescription?'),
+        h('p',null,working.length+' issued working sets · '+label(exercise.role??'saved prescription')),
+        review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+label(review.reason)),
+        review?.referenceId&&h('p',null,'The review references a recorded performance exposure.'),
+        !review&&h('p',null,'These targets come from the saved workout issuance. The original load-review decision is not retained in this view.'),
+        method&&h('p',null,'Progression: '+label(method)),
+        exercise.strengthScheme&&h('p',null,'Strength prescription: top set and back-off work as issued.'),
+        exercise.percentageProtocol&&h('p',null,'Reviewed percentage-based prescription.'),
+        exercise.temporaryLoad&&h('p',null,'Temporary load adjustment applies to this workout only.'),
+        working.some(r=>r.issuedTarget?.repBridge)&&h('p',null,'A reviewed rep-range bridge accounts for the available load increments.'),
+        h('ul',null,working.map(r=>h('li',{key:r.id},'Set '+r.position+' · '+target(r.issuedTarget)+' · '+r.issuedTarget.restSeconds+'s rest',
+            JSON.stringify(r.target)!==JSON.stringify(r.issuedTarget)&&h('p',null,'Current target: '+target(r.target))))));
+}
 function ReviewedWeekRoster({week}){
     if(!week)return null;
     return h('details',{'data-reviewed-week':week.absoluteWeek},
@@ -1458,6 +1499,7 @@ export function RewriteTrainingScreen({session}){
             action('Create your first plan',()=>{changePage('Program');setBuilderOpen(true);},busy,'primary'),
             action('Set up gym',()=>changePage('Gyms'),busy),
             action('Backup and restore',()=>changePage('Data'),busy))),
+        v&&page==='Home'&&h(GamePlan,{view:v}),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
             h('div',null,next&&h('p',{'data-next-session':next.session.dayId},'Week '+next.absoluteWeek+' · '+label(next.session.dayId)),
                 next&&sessionOutline(next.session),
@@ -1620,6 +1662,8 @@ export function RewriteTrainingScreen({session}){
                 h('ul',null,preview.issuance.shortSession.selections.map(s=>h('li',{key:s.slotId},
                     label(preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.identity.exerciseId??s.slotId)+
                     ' · '+s.selectedSets+' / '+s.plannedSets+' sets · '+label(s.reason))))),
+            preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,
+                review:preview.reviews?.find(r=>r.slotId===e.identity.slotId),rows:preview.rows.filter(r=>r.identity.slotId===e.identity.slotId)})),
             preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},
                 label(row.identity.exerciseId)+' · '+target(row.target)+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''))),
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
@@ -1731,6 +1775,7 @@ export function RewriteTrainingScreen({session}){
                         action('Exercise notes',()=>openWorkoutNotes(active.workoutId,id),busy)),
                     row.kind==='working'&&row.status==='pending'&&active.rows.find(r=>r.identity.slotId===row.identity.slotId&&r.kind==='working'&&r.status==='pending')?.id===row.id&&
                         action('Switch equipment',()=>openWorkoutEquipment(row.identity.slotId),busy),
+                    firstSlot&&issued&&h(PrescriptionExplanation,{exercise:issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
                     firstSlot&&issued?.technique&&h('p',null,label(issued.technique.protocol.type)+' is optional after eligible final working set. Uses actual final working load.'),
                     firstSlot&&issued?.amplifierHold&&h('p',null,'Amplifier held: '+label(issued.amplifierHold.reason)),
                     firstSlot&&issued?.amplifierReentry&&h('p',null,'Amplifier reentry after verified tolerated straight-set exposures.'),

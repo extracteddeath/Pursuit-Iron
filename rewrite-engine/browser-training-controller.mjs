@@ -466,6 +466,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             return {status:'workout_start_review',workspaceRevision:w.revision,
                 request,issuance:clone(r.workspace.activeWorkout.issuance),
                 rows:clone(r.workspace.activeWorkout.rows),
+                reviews:clone(r.reviews??[]),
                 ...(r.workspace.workoutClockAnchor?{clockAnchor:clone(r.workspace.workoutClockAnchor)}:{}),mayAutoApply:false};
         },
         async start(request){return commitScheduledTraining(store,clone(request),'start');},

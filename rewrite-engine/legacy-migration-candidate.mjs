@@ -1,4 +1,6 @@
 import {reviewLegacyPrescriptions} from './legacy-prescription-review.mjs';
+import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
+import {initializeCalendar,validateCalendar,calendarToday} from './training-calendar.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {constructWeek} from './construct-week.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
@@ -199,6 +201,31 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             legacyWeekIndex:m.legacyWeekIndex,legacyAbsoluteWeek:m.legacyAbsoluteWeek})))||
             weeks.reduce((n,w)=>n+w.audit.workingSets,0)!==percentage.proposal.totalWorkingSets))
             return fail('LEGACY_PERCENTAGE_CANDIDATE_MAPPING_MISMATCH');
+        if(request.currentWeekMode==='include_remaining'){
+            const scope=await reviewLegacyMigrationScope(capture,current,request),boundary=scope.proposal?.currentWeekBoundary;
+            const first=plan.weeks[0];
+            if(!boundary||mapping[0].legacyAbsoluteWeek!==boundary.absoluteWeek||percentage)
+                return fail('PARTIAL_WEEK_BOUNDARY_UNRESOLVED');
+            const initial=initializeCalendar(plan);
+            if(initial.status!=='calendar_ready')return fail('PARTIAL_WEEK_CALENDAR_UNRESOLVED',initial);
+            plan.calendar=initial.calendar;
+            for(const r of boundary.resolutions){
+                const entry=plan.calendar.entries.find(e=>e.weekId===first.id&&e.dayId===r.dayId);
+                if(!entry)return fail('PARTIAL_WEEK_CALENDAR_UNRESOLVED',r.dayId);
+                if(r.kind==='recorded_skip')Object.assign(entry,{status:'skipped',resolvedOn:r.date,
+                    skipReason:'legacy_recorded_skip'});
+                else Object.assign(entry,{status:'completed',date:r.date,completedOn:r.date,
+                    workoutId:'legacy-log:'+r.legacyRecordId,legacyRecordId:r.legacyRecordId,legacyReplayVerified:false});
+            }
+            // The whole existing current week remains immutable; only the
+            // unperformed sessions are eligible for new issuance.
+            first.status=boundary.resolutions.some(r=>r.kind==='legacy_logged')?'issued':'planned';
+            first.protectedSlotIds=[...new Set(first.sessions.flatMap(s=>s.exercises.map(e=>e.slotId)))];
+            plan.legacyCurrentWeekBoundary=structuredClone(boundary);
+            const today=boundary.resolutions.at(-1).date;
+            if(!validateCalendar(plan)||calendarToday(plan,today).next?.dayId!==boundary.nextDayId)
+                return fail('PARTIAL_WEEK_CALENDAR_CURSOR_MISMATCH');
+        }
         if(!validatePlanHistory(plan))return fail('LEGACY_CANDIDATE_HISTORY_INVALID');
         const proposal={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,
             normalizationFingerprint:normalized.reviewFingerprint,protectedThrough:normalized.proposal.protectedThrough,

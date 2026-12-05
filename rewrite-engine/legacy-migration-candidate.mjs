@@ -144,7 +144,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         role:row.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
                         activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:prescription.restSeconds,
                         ...(technique.protocol?{techniqueType:technique.protocol.type,techniquePhase:w.phase,
-                            techniqueExperience:program.nextEngine.request.athlete.experience}:{})});
+                            techniqueExperience:program.nextEngine.request.athlete.experience,
+                            ...(e.sets===1?{archivedSingleTechnique:true}:{})}:{})});
                 }
                 sessions.push({dayId:s.dayId,intent:s.intent,exercises,...(paired.pairs.length?{executionGroups:paired.executionGroups}:{})});
             }

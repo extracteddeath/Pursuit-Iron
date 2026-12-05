@@ -2,6 +2,7 @@
 // decisions live here. All numerical targets come from the controller.
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
+import {restoreSavedConstruction} from './plan-operations.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
@@ -64,13 +65,57 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
+        // One construction acceptance boundary for all newly created plans
+        // and saved-recipe operations. The catalog is bound here; the view
+        // may supply normalized choices but not a replacement solver/catalog.
+        reviewCreatePlan:({workspaceRevision,operation,preferences,kind,input,configuration,calendar}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(screen?.status)||
+                screen.workspaceRevision!==workspaceRevision)return refuse('PLAN_CREATION_STALE');
+            if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
+            if(!['create_program','create_cycle','create_continuous'].includes(operation)||
+                !['automatic','explicit'].includes(kind)||!preferences||!input||!calendar)
+                return refuse('NORMALIZED_CREATION_CHOICES_REQUIRED');
+            const request={operation,expectedWorkspaceRevision:workspaceRevision,targetPolicyVersion:'rewrite-v1',
+                newPlanId:newId(),preferences:structuredClone(preferences),
+                construction:{kind,preferences:structuredClone(preferences),input:{...structuredClone(input),catalog:EXERCISES}},
+                calendar:structuredClone(calendar),recordConstructionRecipe:true,
+                ...(operation==='create_continuous'?{configuration:structuredClone(configuration)}:{})};
+            const review=await controller.reviewPlan(request);
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
+        reviewReconstruction:({workspaceRevision,operation,calendar}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            await read();
+            if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
+                return refuse('PLAN_RECONSTRUCTION_STALE');
+            if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
+            if(!['optimize','refresh','restart','duplicate'].includes(operation))
+                return refuse('INVALID_RECONSTRUCTION_OPERATION');
+            const p=screen.view.plan,copy=['restart','duplicate'].includes(operation);
+            const saved=await restoreSavedConstruction(p,EXERCISES);
+            if(saved.status!=='saved_construction_ready')return saved;
+            if(copy&&!calendar)return refuse('COPY_SCHEDULE_REVIEW_REQUIRED');
+            const scope=p.weeks.filter(w=>w.status==='planned').map(w=>w.id);
+            if(!copy&&!scope.length)return refuse('NO_UNISSUED_WEEKS');
+            const request={operation,expectedWorkspaceRevision:workspaceRevision,sourcePlanId:p.id,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+                construction:saved.construction,recordConstructionRecipe:true,
+                ...(copy?{newPlanId:newId(),calendar:structuredClone(calendar)}:{scopeWeekIds:scope})};
+            const review=await controller.reviewPlan(request);
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
         acceptPlanSettings:({fingerprint,accepted}={})=>exclusive(async()=>{
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
                 return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
             const {review,id}=planReview;
             const result=await controller.acceptPlan(review,{accepted:true,fingerprint},id);
             if(['transaction_committed','transaction_already_applied'].includes(result.status)){
-                lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId()};
+                lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId(),previousSelected:selected};
+                selected=result.receipt.planId;
                 planReview=null;preview=null;await read();
             }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')planReview=null;
             return result;
@@ -81,6 +126,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const result=await controller.undoPlan({operationId:lastCommit.id,undoId:lastCommit.undoId,
                 expectedWorkspaceRevision:workspaceRevision,accepted:true});
             if(['transaction_undone','transaction_already_applied'].includes(result.status)){
+                selected=lastCommit.previousSelected;
                 lastCommit=null;planReview=null;preview=null;await read();
             }
             return result;

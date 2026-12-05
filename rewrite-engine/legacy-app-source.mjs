@@ -311,7 +311,7 @@ function sameRaw(a,b){return a.store===b.store&&a.live===b.live;}
 // supported route preserves ordinary fixed-plan programming; advanced
 // representations without an explicit contract remain unresolved.
 // The preview never initializes or writes the replacement database.
-export async function reviewInitialTransferProgramming(storage,{ownership,baseCatalog,inventoryFingerprint,choices}={}){
+export async function prepareInitialTransferProgramming(storage,{ownership,baseCatalog,inventoryFingerprint,choices}={}){
     try{
         const original=readRaw(storage);
         const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
@@ -353,6 +353,15 @@ export async function reviewInitialTransferProgramming(storage,{ownership,baseCa
         const batch=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
         if(batch.status!=='legacy_library_candidates_reviewed')return batch;
         if(!ownership.writable()||!sameRaw(original,readRaw(storage)))return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        return {status:'initial_transfer_prepared',inventory,requests,batch};
+    }catch(error){return fail('LEGACY_LIBRARY_CANDIDATE_REVIEW_FAILED',String(error?.message??error));}
+}
+export async function reviewInitialTransferProgramming(storage,options={}){
+    try{
+        const prepared=await prepareInitialTransferProgramming(storage,options);
+        if(prepared.status!=='initial_transfer_prepared')return prepared;
+        const {inventory,batch}=prepared;
+        const inventoryFingerprint=inventory.inventoryFingerprint;
         const sources=batch.packet.results.map(r=>{
             const entry={kind:r.kind,id:r.sourceId,status:r.status};
             if(r.status==='source_unresolved')return {...entry,reason:r.reason,

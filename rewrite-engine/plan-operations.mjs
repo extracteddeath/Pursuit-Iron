@@ -73,7 +73,7 @@ async function captureConstructionRecipe(plan,construction){
         delete input[key];
     return {schemaVersion:1,kind:construction.kind,policyVersion:plan.policyVersion,
         catalogFingerprint:await fingerprint(catalog),preferencesFingerprint:await fingerprint(plan.preferences),
-        executionFingerprint:await fingerprint(plan.weeks.map(executable)),input};
+        executionFingerprint:await fingerprint(plan.weeks.map(executable)),inputFingerprint:await fingerprint(input),input};
 }
 export async function restoreSavedConstruction(plan,catalog){
     try{
@@ -83,6 +83,7 @@ export async function restoreSavedConstruction(plan,catalog){
         if(!Array.isArray(catalog)||!catalog.length||r.policyVersion!==plan.policyVersion||
             r.catalogFingerprint!==await fingerprint(catalog)||
             r.preferencesFingerprint!==await fingerprint(plan.preferences)||
+            r.inputFingerprint!==await fingerprint(r.input)||
             r.executionFingerprint!==await fingerprint(plan.weeks.map(executable)))
             return fail('SAVED_CONSTRUCTION_STALE');
         return {status:'saved_construction_ready',construction:{kind:r.kind,

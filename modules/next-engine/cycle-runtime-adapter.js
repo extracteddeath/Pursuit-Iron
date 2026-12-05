@@ -2043,7 +2043,36 @@ function scoreLatePhaseForecast(candidate,reviewed,context) {
     const quality=describeRealizedQuality(candidate,context.legacyExercises,null,reviewed.views);
     const scores=reviewed.views.map(view=>cycleProgramScore({...next,sessions:view.sessions,
         muscleLedger:view.muscleLedger},request,next.phase,context.prior,context.savedSplit).score);
-    return {score:Math.min(...scores),...summarizeStrengthWorkWeeks(quality.weeks)};
+    const realized={score:Math.min(...scores),...summarizeStrengthWorkWeeks(quality.weeks)};
+    if(next.phase!=='peak')return realized;
+    // Peak is not a capacity-filling phase. After independent executable
+    // audits, compare adequate supporting work, prioritized direct work
+    // and specific practice before any fatigue preference. Do not reward
+    // longer sessions or more optional movements just to fill time.
+    const normalized=normalizeRequest(request);
+    const targets=createMusclePrescriptions(normalized,'peak');
+    const catalog=createExerciseMap(normalized.customExercises);
+    const focus=p=>['primary','specialization','high'].includes(p.priority);
+    const evidence=reviewed.views.map(v=>{
+        let floorDeficit=0,stress=0,fragmentedFocus=0;
+        for(const p of targets){
+            const row=v.muscleLedger[p.muscle];
+            floorDeficit+=Math.max(0,p.minimum-(row?.fractionalSets??0))+
+                Math.max(0,p.directMinimum-(row?.directSets??0));
+        }
+        for(const day of v.sessions)for(const e of day.exercises){
+            const def=catalog.get(e.exerciseId);
+            if(!def)continue;
+            // Catalog-based comparative stress proxy, not measured fatigue.
+            stress+=e.sets*(1+def.fatigue.systemic+def.fatigue.axial);
+            if(e.sets===1&&['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&
+                targets.some(p=>focus(p)&&(def.muscles[p.muscle]?.credit??0)>=1))fragmentedFocus++;
+        }
+        const recovery=assessWeeklyRecovery(v.sessions,normalized);
+        return {floorDeficit,stress,fragmentedFocus,hardCollisions:recovery.hardCollisions,recoveryScore:recovery.score,
+            workingSets:totalSets(v)};
+    });
+    return {...realized,peakEvidence:evidence};
 }
 
 function selectLatePhaseForecast(context) {
@@ -2176,7 +2205,26 @@ function selectForecastCandidates(context,builds,evaluate) {
         .filter(([,priority])=>['primary','specialization','high'].includes(priority)).map(([lift])=>lift);
     const reference=evaluated.find(item=>item.index===0);
     const eligible=evaluated.filter(item=>preservesFocusedForecastDose(item,reference,request,context.spec.phase));
-    const best=selectRealizedStrengthCandidate(eligible,reference,priorityLifts);
+    let best=selectRealizedStrengthCandidate(eligible,reference,priorityLifts);
+    if(context.spec.phase==='peak'&&best?.realized.peakEvidence){
+        // Override the density-based winner only for an independently
+        // audited candidate with no loss of specific practice, focused
+        // preferred dose (checked above against reference AND winner),
+        // useful floors, or modeled weekly recovery. Prefer a strict
+        // reduction of final-week fatigue without increasing any week's
+        // stress or focused single-set fragmentation.
+        const baseline=best;
+        for(const item of eligible){
+            if(item===baseline||!item.realized.peakEvidence||
+                !preservesFocusedForecastDose(item,baseline,request,'peak')||
+                !priorityLifts.every(lift=>item.realized.executableLiftFrequencies[lift]>=baseline.realized.executableLiftFrequencies[lift]))continue;
+            const x=item.realized.peakEvidence,y=baseline.realized.peakEvidence;
+            if(x.length!==y.length||!x.every((w,i)=>w.floorDeficit<=y[i].floorDeficit+.001&&
+                w.hardCollisions<=y[i].hardCollisions&&w.recoveryScore<=y[i].recoveryScore+.001&&
+                w.fragmentedFocus<=y[i].fragmentedFocus&&w.stress<=y[i].stress&&w.workingSets<=y[i].workingSets))continue;
+            if(x.at(-1).stress<best.realized.peakEvidence.at(-1).stress)best=item;
+        }
+    }
     if(!best)throw firstError??new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','No executable phase candidate satisfies the saved constraints.');
     const candidate={...best.candidate,id:makeId?makeId():`next-${Math.random().toString(36).slice(2,10)}`};
     return {program:candidate,nextProgram:candidate.nextEngine.program,request:candidate.nextEngine.request,

@@ -17,6 +17,7 @@ function normalize(input){
         !Array.isArray(input.options)||!integer(input.days.length,1,6)||
         !integer(input.targets.length,1,100)||!integer(input.options.length,1,600))
         return null;
+    if(input.capacityWorkingSetCap!==undefined&&!integer(input.capacityWorkingSetCap,0,600))return null;
     const days=input.days.map(d=>d&&({
         id:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
         minVisits:d.minVisits??0,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits,
@@ -431,10 +432,11 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,groups:new Set()}]));
     const dose=new Map(targets.map(t=>[t.id,0]));
     const targetById=new Map(targets.map(t=>[t.id,t]));
-    let candidatesChecked=0,awards=0;
+    let candidatesChecked=0,awards=0,workingSets=0;
     function trial(o,n){
         const before=counts.get(o.id),after=before+n,d=dayState.get(o.dayId);
-        if(after>o.maximumSets||(before===0&&after<o.minimumVisitSets))return null;
+        if(after>o.maximumSets||(before===0&&after<o.minimumVisitSets)||
+            (input.capacityWorkingSetCap!==undefined&&workingSets+n>input.capacityWorkingSetCap))return null;
         const extra=cost(o,after)-cost(o,before);
         if(d.seconds+extra>d.maximumSeconds||
             (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&d.groups.has(o.exclusiveGroup))||
@@ -451,7 +453,8 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
                 // triple-count the same anatomical stimulus. These are
                 // coaching utility weights, not biological response curves.
                 const a=Math.min(old,t.preferred),b=Math.min(next,t.preferred);
-                const family=t.id.startsWith('fractional.')?100:t.id.startsWith('direct.')?(t.weight>=3?100:55):40;
+                const family=t.id==='direct.lats'?220:t.id==='direct.upper_back'?140:
+                    t.id.startsWith('fractional.')?100:t.id.startsWith('direct.')?(t.weight>=3?100:55):40;
                 preferredGain+=t.weight*family*(b-a)*(2*t.preferred-a-b)/t.preferred/t.preferred;
             }else preferredGain+=t.weight*(Math.min(next,t.preferred)-Math.min(old,t.preferred));
         }
@@ -464,7 +467,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     function award(a){
         const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
         if(!old){d.visits++;if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(o.exclusiveGroup);}
-        counts.set(o.id,old+n);d.seconds+=extra;
+        counts.set(o.id,old+n);d.seconds+=extra;workingSets+=n;
         for(const [key,credit] of o.credits)dose.set(key,dose.get(key)+n*credit);
         if(!old)for(const [key,credit] of o.extensionCredits)dose.set(key,dose.get(key)+credit);
         awards++;
@@ -566,6 +569,7 @@ export function auditConstructedWeek(input,rows){
         if(actual<t.min||actual>t.max)issues.push('DOSE:'+t.id);
         return {id:t.id,actual,min:t.min,preferred:t.preferred,max:t.max};
     });
-    return {status:issues.length?'fail':'pass',issues,days:measurements,ledgers,
-        workingSets:sum([...seen.values()])};
+    const workingSets=sum([...seen.values()]);
+    if(input.capacityWorkingSetCap!==undefined&&workingSets>input.capacityWorkingSetCap)issues.push('CAPACITY_WORKING_SET_CAP');
+    return {status:issues.length?'fail':'pass',issues,days:measurements,ledgers,workingSets};
 }

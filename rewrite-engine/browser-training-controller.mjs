@@ -144,6 +144,37 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
                 events:events.slice(-30).reverse(),eventTotal:events.length,plateaus,
                 historyCoverage:clone(performance.historyCoverage)};
         },
+        async readStrengthDashboard({asOf,timeZone,catalog,displayUnit='lb',liftSelections={},standardSelections={},equivalentScopes=[]}={}){
+            const w=await store.read(),finished=w.finishedWorkouts??[];
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            if(performance.status!=='performance_review')return performance;
+            const profile=readTrainingProfile(w,asOf);
+            if(profile.status!=='training_profile_ready')return profile;
+            if(finished.some(s=>s.finishedAt>asOf))return refused('STRENGTH_PROFILE_TIME_PRECEDES_HISTORY');
+            const bodyWeight=profile.bodyWeight??undefined;
+            const lifts=projectStrengthProfile(performance,{selections:liftSelections,displayUnit,bodyWeight});
+            const lifted=reviewStrengthClub(finished,{unit:displayUnit,mode:'lifted'});
+            const estimated=reviewStrengthClub(finished,{unit:displayUnit,mode:'estimated'});
+            if(lifts.status!=='strength_profile_ready')return lifts;
+            if(lifted.status!=='strength_club_review')return lifted;
+            if(estimated.status!=='strength_club_review')return estimated;
+            const ids=new Set(finished.map(s=>s.workoutId));
+            const unmatched=new Set((w.coachingReceipts??[]).filter(r=>!ids.has(r.workoutId)).map(r=>r.workoutId));
+            const reference=referenceOnlyHistoryCoverage(w);
+            if(reference.rawRecords===null)return refused('RAW_HISTORY_COVERAGE_UNRESOLVED');
+            const achievements=reviewAchievements(finished,{timeZone,catalog,bodyWeight,
+                unmatchedHistoryCount:unmatched.size+reference.rawRecords,archivedHistoryCount:reference.archivedRecords});
+            if(achievements.status!=='achievements_ready')return achievements;
+            const options=savedStrengthOptions(w,{asOf,selections:standardSelections,equivalentScopes,displayUnit});
+            const standards=options.status==='saved_strength_options_ready'?
+                projectStrengthStandards(performance,options.options):options;
+            const trend=standards.status==='strength_standards_ready'?
+                projectStrengthStandardsTrend(performance,options.options):null;
+            return {status:'strength_dashboard_ready',workspaceRevision:w.revision,displayUnit,
+                lifts,lifted,estimated,achievements,standards,trend,
+                profile:{bodyWeight:profile.bodyWeight,reference:profile.settings.reference,age:profile.age},
+                historyCoverage:clone(performance.historyCoverage)};
+        },
         async readHistory({offset=0,archiveOffset=0,limit=20}={}){
             if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(archiveOffset)||archiveOffset<0||
                 !Number.isSafeInteger(limit)||limit<1||limit>50)return refused('INVALID_HISTORY_PAGE');

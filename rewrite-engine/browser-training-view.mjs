@@ -502,6 +502,31 @@ function HistoryActualEditor({row,busy,onReview}){
             disabled:busy,defaultValue:row.actual.rir??''})),
         action('Review correction',undefined,busy,'tonal',{type:'submit'}));
 }
+function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack}){
+    const [query,setQuery]=useState('');
+    const name=id=>EXERCISES.find(e=>e.id===id)?.name??label(id);
+    const matches=d.candidates.filter(c=>name(c.exerciseId).toLowerCase().includes(query.toLowerCase()));
+    return h('div',{'data-exercise-alternatives':true},
+        action('Back to plan',onBack,busy),
+        section('Compatible exercise alternatives',h('div',null,
+            h('h3',null,name(d.sourceExerciseId)),
+            h('p',null,d.sourceWorkingSets+' working sets · '+d.prescription.reps.join('–')+' reps · '+d.prescription.rir+' RIR'),
+            h('p',null,'Ranked by compatible movement, preserved dose, verified performance and reported preference. Catalog scores are not measured muscle growth.'),
+            h('label',null,'Gym for exact history',h(UiField,{as:'select',value:d.gymId??'',disabled:busy,onChange:e=>onGym(e.target.value||null)},
+                h('option',{value:''},'Default / no registered gym'),d.gyms.map(g=>h('option',{key:g.id,value:g.id},g.label)))),
+            h('label',null,'Search compatible exercises',h(UiField,{value:query,disabled:busy,onChange:e=>setQuery(e.target.value)})),
+            h('p',null,matches.length+' compatible alternatives · '+d.rejected.length+' excluded by policy'),
+            matches.map(c=>h(UiCard,{key:c.exerciseId,className:'wpb-rewrite-card','data-alternative-id':c.exerciseId},
+                h('h4',null,name(c.exerciseId)),
+                h('p',null,'Retains '+c.preservedWorkingSets+' working sets · '+label(c.history.status)),
+                h('p',null,d.registeredCandidateIds.includes(c.exerciseId)?'Registered equipment at selected gym':'Equipment setup required'),
+                h('p',null,c.history.exposures+' comparable exposures · '+c.reportedFeedback.reportedExposures+' reported feedback entries'),
+                h('p',null,'Load transfer requires separate review.'))),
+            !matches.length&&h('p',null,'No matching compatible exercise. Existing prescription stays unchanged.'),
+            h('details',null,h('summary',null,'Why other exercises were excluded'),
+                d.rejected.map(r=>h('p',{key:r.exerciseId},name(r.exerciseId)+' · '+label(r.reason)))),
+            h('p',null,'This is a read-only alternative review. Applying a swap requires a separate audited plan transaction.'))));
+}
 function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCancel,onBack}){
     const [variant,setVariant]=useState(d.identity.equipmentInstanceId),[attachment,setAttachment]=useState(d.identity.attachmentId);
     const [calibration,setCalibration]=useState(''),[permissions,setPermissions]=useState({});
@@ -817,7 +842,7 @@ export function RewriteTrainingScreen({session}){
         [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
         [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
-        [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null);
+        [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[alternatives,setAlternatives]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -852,7 +877,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -957,6 +982,12 @@ export function RewriteTrainingScreen({session}){
         workspaceRevision:screen.workspaceRevision,workoutId,exerciseId}),result=>{
         if(result.status==='workout_notes_ready')setWorkoutNotes(result);
     });
+    const loadAlternatives=(weekId,dayId,slotId,gymId=null)=>{
+        setPage('Alternatives');setAlternatives(null);
+        void run(()=>session.readExerciseAlternatives({workspaceRevision:screen.workspaceRevision,weekId,dayId,slotId,gymId}),result=>{
+            if(result.status==='swap_review_ready')setAlternatives(result);
+        });
+    };
     const openWorkoutEquipment=slotId=>{
         setPage('Workout equipment');setWorkoutEquipment(null);setWorkoutEquipmentReview(null);
         void run(()=>session.readWorkoutEquipment({workspaceRevision:screen.workspaceRevision,slotId}),result=>{
@@ -1110,7 +1141,7 @@ export function RewriteTrainingScreen({session}){
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery','Notes','Workout equipment'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery','Notes','Workout equipment','Alternatives'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -1124,7 +1155,11 @@ export function RewriteTrainingScreen({session}){
                 v.plan.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+label(w.phase))))),
             h('h3',null,'Week '+week.absoluteWeek+' · '+label(week.phase)),
             week.sessions.map(day=>h('section',{key:day.dayId,'data-plan-session':day.dayId},
-                h('h4',null,label(day.dayId)),sessionOutline(day))))),
+                h('h4',null,label(day.dayId)),
+                h('ul',null,day.exercises.map(e=>h('li',{key:e.slotId},
+                    label(e.exerciseId)+' · '+e.sets+' sets',
+                    week.status==='planned'&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription?.role)&&
+                        action('Find alternatives',()=>loadAlternatives(week.id,day.dayId,e.slotId),busy||!!active))))))))),
         v&&page==='Program'&&section('Program and cycle',h('div',null,
             h('p',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
             v.mode.coaching&&h('p',null,'Coaching: '+label(v.mode.coaching.state)),
@@ -1284,6 +1319,10 @@ export function RewriteTrainingScreen({session}){
         page==='Progress'&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
             h(PerformancePanel,{dashboard,busy,onScope:loadDashboard}):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
+        page==='Alternatives'&&(alternatives&&alternatives.workspaceRevision===screen?.workspaceRevision?
+            h(ExerciseAlternativesPanel,{dashboard:alternatives,busy,onBack:()=>changePage('Plan'),
+                onGym:gymId=>loadAlternatives(alternatives.weekId,alternatives.dayId,alternatives.slotId,gymId)}):
+            h('div',null,h('p',null,'Alternative review unavailable.'),action('Back to plan',()=>changePage('Plan'),busy))),
         page==='Workout equipment'&&(workoutEquipment&&workoutEquipment.workspaceRevision===screen?.workspaceRevision?
             h(WorkoutEquipmentPanel,{dashboard:workoutEquipment,busy,review:workoutEquipmentReview,
                 onReview:reviewWorkoutEquipment,onAccept:acceptWorkoutEquipment,onCancel:()=>setWorkoutEquipmentReview(null),

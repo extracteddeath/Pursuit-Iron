@@ -306,3 +306,66 @@ export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
     }catch(error){return fail('LEGACY_LIBRARY_INVENTORY_FAILED',String(error?.message??error));}
 }
 function sameRaw(a,b){return a.store===b.store&&a.live===b.live;}
+
+// Preview every source from the exact inventory the user saw. This first
+// supported route preserves ordinary fixed-plan programming; advanced
+// representations without an explicit contract remain unresolved.
+// The preview never initializes or writes the replacement database.
+export async function reviewInitialTransferProgramming(storage,{ownership,baseCatalog,inventoryFingerprint,choices}={}){
+    try{
+        const original=readRaw(storage);
+        const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+        if(inventory.status!=='legacy_library_inventory_ready')return inventory;
+        const p=inventory.packet;
+        if(inventory.inventoryFingerprint!==inventoryFingerprint||
+            await fingerprint(original)!==p.rawFingerprint||!ownership.writable())
+            return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        if(p.blockers.length)return fail('LEGACY_LIBRARY_BLOCKERS_REQUIRE_RESOLUTION');
+        const identity=x=>JSON.stringify([x.kind,x.sourceId??x.id]);
+        if(!Array.isArray(choices)||!choices.length||choices.length!==p.sources.length||
+            new Set(choices.map(identity)).size!==choices.length||
+            p.sources.some(s=>!choices.some(q=>identity(q)===identity(s))))
+            return fail('EXACT_LIBRARY_SOURCE_MAPPING_REQUIRED');
+        const parsed=parseStoredData(original.store),requests=[];
+        for(const s of p.sources){
+            const q=choices.find(q=>identity(q)===identity(s));
+            if(q.disposition==='archive_completed_cycle'){
+                if(s.kind!=='cycle')return fail('COMPLETED_CYCLE_ARCHIVE_REQUIRES_INACTIVE_SOURCE');
+                requests.push({kind:s.kind,sourceId:s.id,disposition:q.disposition});continue;
+            }
+            if(q.disposition!=='migrate_suffix'||!['include_unstarted','include_remaining'].includes(q.currentWeekMode)||
+                !['lower','upper','exact_only'].includes(q.engineRirResolution)||typeof q.includeWarmups!=='boolean'||
+                (q.currentWeekMode==='include_remaining'&&(typeof q.currentWeekTimeZone!=='string'||!q.currentWeekTimeZone)))
+                return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
+            const programs=s.programIds.map(id=>parsed.saved.find(x=>x.id===id));
+            const saved= s.kind==='cycle'?parsed.cycles.find(c=>c.id===s.id):programs[0];
+            const split=programs[0]?.config?.split;
+            const planId='legacy:'+s.kind+':'+(await fingerprint([s.kind,s.id])).slice(0,40);
+            requests.push({kind:s.kind,sourceId:s.id,disposition:q.disposition,newPlanId:planId,
+                targetPolicyVersion:'rewrite-v1',currentWeekMode:q.currentWeekMode,
+                ...(q.currentWeekMode==='include_remaining'?{currentWeekTimeZone:q.currentWeekTimeZone}:{}),
+                engineRirResolution:q.engineRirResolution,preferences:{
+                    name:typeof saved?.name==='string'&&saved.name.trim()?saved.name:s.id,
+                    ...(typeof split==='string'&&programs.every(x=>x.config?.split===split)?{split}:{}),
+                    includeWarmups:q.includeWarmups,allowSupersets:programs.every(x=>x.nextEngine?.request?.restrictions?.allowSupersets===true&&!x.config?.noSupersets)
+                }});
+        }
+        const batch=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
+        if(batch.status!=='legacy_library_candidates_reviewed')return batch;
+        if(!ownership.writable()||!sameRaw(original,readRaw(storage)))return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        const sources=batch.packet.results.map(r=>{
+            const entry={kind:r.kind,id:r.sourceId,status:r.status};
+            if(r.status==='source_unresolved')return {...entry,reason:r.reason,
+                detailReason:typeof r.detail?.reason==='string'?r.detail.reason:null};
+            if(r.status==='completed_cycle_archived')return {...entry,historyRows:r.evidence.historyRows};
+            return {...entry,protectedThrough:r.protectedThrough,
+                weeks:r.candidate.plan.weeks.map((w,i)=>({legacyWeek:r.candidate.mapping[i].legacyAbsoluteWeek,
+                    phase:w.phase,workingSets:w.audit.workingSets,
+                    sessions:w.sessions.map(s=>({dayId:s.dayId,workingSets:s.exercises.reduce((n,e)=>n+e.sets,0)}))})),
+                representationChanges:r.candidate.representationChanges.length};
+        });
+        return {status:'initial_transfer_programming_review',inventoryFingerprint,reviewFingerprint:batch.reviewFingerprint,
+            sources,reviewedSources:batch.packet.reviewedSources,unresolvedSources:batch.packet.unresolvedSources,
+            activationBlocked:true,mayWrite:false};
+    }catch(error){return fail('LEGACY_LIBRARY_CANDIDATE_REVIEW_FAILED',String(error?.message??error));}
+}

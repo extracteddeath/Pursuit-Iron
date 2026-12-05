@@ -8,6 +8,7 @@ import {planAutomaticCycle} from './automatic-intent.mjs';
 import {measureProgramming,measurePrescriptions} from './programming-quality.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {performance} from 'node:perf_hooks';
+import {createHash} from 'node:crypto';
 const [split,countText]=process.argv.slice(2),count=Number(countText);
 if(!BUILDER_SPLITS[split]?.includes(count))throw Error('Unsupported audit split/frequency');
 const durations=[40,60,90,120,150];
@@ -63,7 +64,8 @@ for(const minutes of durations){
         if(constrained.requiresExplicitApproval!==true||constrained.weeks.length!==weeks.length)issues.push({kind:'missingConstrainedReview'});
     }
     violations+=issues.length;
-    console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:constrained?'constrained_review':'generated',ms,issues,constrainedSessionReview:constrained??null,
+    const prescriptionHash=createHash('sha256').update(JSON.stringify(r.proposal.weeks.map(w=>({phase:w.phase,sessions:w.sessions,constructionLimits:w.constructionLimits})))).digest('hex');
+    console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:constrained?'constrained_review':'generated',ms,issues,prescriptionHash,constrainedSessionReview:constrained??null,
         weeks:q.weeks.map(w=>({week:w.week,phase:w.phase,sets:w.workingSets,
             direct:Object.fromEntries(focused.map(m=>[m,w.direct[m]])),creditedLats:w.fractional.lats,
             directFrequency:Object.fromEntries(focused.map(m=>[m,w.frequency[m]])),dayMinutes:w.days.map(d=>d.minutes)})),

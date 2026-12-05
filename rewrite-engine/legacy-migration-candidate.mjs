@@ -171,6 +171,22 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             if(blockKey!==previousBlock){previousBlock=blockKey;weekInBlock=0;blockOrdinal++;}
             const week={id:request.newPlanId+':week:'+(i+1),absoluteWeek:i+1,weekInBlock:++weekInBlock,
                 blockId:request.newPlanId+':block:'+blockOrdinal,phase:w.phase,status:'planned',
+                // Preserve the exact reviewed construction limits, not a
+                // fresh generator's defaults. Future swaps must use the
+                // same saved day/equipment restrictions and pairing policy.
+                constructionLimits:{schemaVersion:1,days:contract.days.map(d=>({
+                    dayId:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
+                    maxVisits:d.maxVisits,minVisits:d.minVisits??0,maxBarbellVisits:d.maxBarbellVisits
+                })),swapPolicy:{equipment:[...new Set(request.equipment)].sort(),
+                    excludedExerciseIds:[...new Set(request.excludedExerciseIds)].sort(),
+                    allowBodyweight:request.allowBodyweight,
+                    dayEquipment:contract.days.map(d=>({dayId:d.id,
+                        equipment:[...new Set(d.equipmentOverride??request.equipment)].sort()})),
+                    recoveryBudgets:structuredClone(contract.recoveryBudgets??[]),
+                    muscleWindowBudgets:structuredClone(contract.muscleWindowBudgets??[]),
+                    pairs:structuredClone(pairs),
+                    allowSupersets:request.preferences.allowSupersets===true&&
+                        program.nextEngine.request.restrictions.allowSupersets===true&&!program.config.noSupersets}},
                 protectedSlotIds,sessions,audit:built.proposal.audit};
             weeks.push(week);mapping.push({weekId:week.id,legacyProgramId:w.programId,
                 legacyWeekIndex:w.weekIndex,legacyAbsoluteWeek:w.absoluteWeek});

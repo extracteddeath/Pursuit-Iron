@@ -41,9 +41,27 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(!startable())return refuse('NEXT_WORKOUT_NOT_READY');
                 const exercises=screen.view.nextSession.session.exercises;
                 if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
-                const bindings=await Promise.all(exercises.map(async e=>({
-                    slotId:e.slotId,exerciseId:e.exerciseId,
-                    review:await controller.reviewGymBinding(bindingRequest(e,selections))})));
+                const inventory=await controller.readGyms();
+                if(inventory.status!=='gym_registry_ready')return inventory;
+                if(inventory.workspaceRevision!==screen.workspaceRevision)return refuse('WORKOUT_REVIEW_STALE');
+                const registry=inventory.registry;
+                const bindings=await Promise.all(exercises.map(async e=>{
+                    // Choices are the registered physical identities only,
+                    // not generated from exercise names or equipment types.
+                    const gyms=registry.gyms.filter(g=>g.active).flatMap(g=>{
+                        const movement=g.movements.find(m=>m.exerciseId===e.exerciseId);
+                        const variants=(movement?.variants??[]).filter(v=>v.active).map(v=>({
+                            id:v.id,label:v.label,attachments:[...v.attachments],
+                            defaultAttachmentId:v.defaultAttachmentId}));
+                        return variants.length?[{id:g.id,label:g.label,defaultId:movement.defaultId,variants}]:[];
+                    });
+                    const request=bindingRequest(e,selections);
+                    return {slotId:e.slotId,exerciseId:e.exerciseId,gyms,
+                        request,review:await controller.reviewGymBinding(request)};
+                }));
+                const current=await controller.readTrainingScreen({planId:selected,today:today()});
+                if(current.status!=='training_screen_ready'||current.workspaceRevision!==screen.workspaceRevision)
+                    return refuse('WORKOUT_REVIEW_STALE');
                 return {status:'screen_equipment_review',workspaceRevision:screen.workspaceRevision,bindings};
             });
         },

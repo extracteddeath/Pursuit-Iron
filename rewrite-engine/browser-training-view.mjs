@@ -1104,8 +1104,9 @@ function BuilderForm({busy,onReview,failedReview}){
             h('h3',null,'Training constraints need review'),
             h('p',{role:'status'},'No plan was saved. The bounded search could not satisfy the requested constraints'+
                 (failure.week?' in week '+failure.week:'')+'. This is not proof that every possible allocation is infeasible.'),
+            h('p',null,'Muscle-volume estimates below are provisional coaching targets, not measured biological minimums. Your time, equipment, exclusions and required lifts still apply.'),
             failure.deficits.length>0&&h('ul',null,failure.deficits.map(t=>h('li',{key:t.id},
-                label(t.id.split('.').slice(1).join('.'))+' · '+label(t.id.split('.')[0])+' sets: '+t.achieved+' of '+t.required+' required in the failed attempt',
+                label(t.id.split('.').slice(1).join('.'))+' · '+label(t.id.split('.')[0])+' sets: '+t.achieved+' of '+t.required+' targeted in the failed attempt',
                 t.candidateCount!==undefined&&h('div',null,t.candidateCount===0?'No eligible exercise options in this allocation.':
                     t.availableCount+' of '+t.candidateCount+' candidate options have remaining capacity.',
                     Object.entries(t.blockedBy??{}).length>0&&h('small',null,' Limits: '+Object.entries(t.blockedBy).map(([k,n])=>label(k)+' ('+n+')').join(', ')))))),

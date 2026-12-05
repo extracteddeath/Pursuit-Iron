@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {measureProgramming,measureReferenceDose,measurePrescriptions} from './programming-quality.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
-import {planAutomaticCycle,compileAutomaticIntent,referenceAthleteBounds} from './automatic-intent.mjs';
+import {planAutomaticCycle,compileAutomaticIntent,referenceAthleteBounds,reviewProductiveChestCandidate} from './automatic-intent.mjs';
 import {compileCyclePolicy,planCycle} from './phase-policy.mjs';
-import {commonIntentFixture} from './benchmark-fixture.mjs';
+import {commonIntentFixture,focusedCycleFixture} from './benchmark-fixture.mjs';
 import {generateNextProgramForShell,generateNextCycleForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
 import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
 import {performance} from 'node:perf_hooks';
@@ -75,7 +75,7 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
         }));
         incumbent={status:'generated',...measureProgramming(weeks,f.options),prescriptions:measurePrescriptions(weeks,f.input.catalog)};
     }catch(error){incumbent={status:'unresolved',reason:String(error?.message??error)};}
-    const compiled=compileAutomaticIntent(f.input);
+    const compiled=compileAutomaticIntent(f.input,{focusedChestPhaseExperiment:true});
     assert.equal(compiled.status,'automatic_intent_compiled');
     const policy=compileCyclePolicy(compiled.contract);
     assert.equal(policy.status,'policy_compiled');
@@ -210,12 +210,12 @@ for(const {split,minutes,lengths} of chestCases)test('reviewed high-volume chest
     // Preserve the original explicit reviewed-dose comparison for shorter
     // profiles. Separately require their automatic defaults to remain exact.
     if(minutes===90){
-        const unchanged=planAutomaticCycle(input);
+        const unchanged=planAutomaticCycle(input,{focusedChestPhaseExperiment:false});
         assert.equal(unchanged.assumptions?.focusedChestPolicy,undefined);
         assert.deepEqual(unchanged.proposal.weeks,base.proposal.weeks);
         input.athlete.reviewedDoseBounds=[{id:bound.id,min:11000,preferred:14000,max:bound.max}];
     }
-    const r=planAutomaticCycle(input);
+    const r=planAutomaticCycle(input,{focusedChestPhaseExperiment:false});
     if(minutes===120)assert.equal(r.assumptions?.focusedChestPolicy,'advanced-five-day-chest-hypertrophy-v2');
     else assert.equal(r.assumptions?.focusedChestPolicy,undefined,'Unverified 90-minute automatic policy must remain inactive');
     assert.equal(r.status,'cycle_constructed_for_review',JSON.stringify(r.detail));
@@ -223,7 +223,7 @@ for(const {split,minutes,lengths} of chestCases)test('reviewed high-volume chest
         intent:s.intent,minutes:w.audit.days.find(d=>d.dayId===s.dayId).seconds/60,
         exercises:s.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.prescription.role,prescription:e.prescription}))}))}));
     const old=measureProgramming(convert(base),f.options),candidate=measureProgramming(convert(r),f.options);
-    const policy=compileCyclePolicy(compileAutomaticIntent(input).contract);
+    const policy=compileCyclePolicy(compileAutomaticIntent(input,{focusedChestPhaseExperiment:false}).contract);
     assert.equal(policy.status,'policy_compiled');
     const targets=policy.contract.blocks.flatMap(b=>b.weeks.map(w=>({phase:b.phase,targets:w.targets})));
     const dose=measureReferenceDose(candidate,targets);
@@ -248,4 +248,140 @@ for(const {split,minutes,lengths} of chestCases)test('reviewed high-volume chest
         defaultWeeklySets:old.weeks.map(w=>w.workingSets),reviewedWeeklySets:candidate.weeks.map(w=>w.workingSets),
         hardDoseViolations:dose.summary.belowMinimum+dose.summary.aboveMaximum,
         formerBounds:former.athlete.reviewedDoseBounds,referenceChestPolicy:r.assumptions.focusedChestPolicy??'explicit-reviewed-dose-only',productionDefaultsChanged:false}));
+});
+
+// Experimental phase policy, not a release default. Compare to the
+// actual current automatic reference, including the existing 120-minute
+// chest improvement. Preserve hard dose, time, schedule and anchor limits.
+const productiveChestCases=[...chestCases,{split:'ulppl',minutes:120,lengths:[10,10,3]},{split:'pplul',minutes:90,lengths:[10,10,3]}];
+for(const {split,minutes,lengths} of productiveChestCases)test('productive chest phase experiment: '+split+' '+minutes+' '+lengths.join('/'),()=>{
+    const p={...profiles.find(p=>p.id==='ulppl5-high-volume-120'),split,minutes,
+        intents:split==='pplul'?['push','pull','legs','upper','lower']:['upper','lower','push','pull','legs']};
+    const f=fixture(p);
+    f.input.phases.forEach((ph,i)=>ph.weeks=lengths[i]);
+    const baseline=planAutomaticCycle(f.input,{focusedChestPhaseExperiment:false});
+    const compiled=compileAutomaticIntent(f.input,{focusedChestPhaseExperiment:true});
+    assert.equal(compiled.status,'automatic_intent_compiled');
+    assert.equal(compiled.assumptions.focusedChestExperiment?.policy,'productive-phase-chest-v3');
+    const result=planCycle(compiled.contract);
+    assert.equal(baseline.status,'cycle_constructed_for_review',JSON.stringify(baseline.detail));
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result.detail));
+    const measure=r=>measureProgramming(r.proposal.weeks.map(w=>({phase:w.phase,days:w.sessions.map(s=>({
+        intent:s.intent,minutes:w.audit.days.find(d=>d.dayId===s.dayId).seconds/60,
+        exercises:s.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.prescription.role,prescription:e.prescription}))}))})),f.options);
+    const old=measure(baseline),candidate=measure(result),policy=compileCyclePolicy(compiled.contract);
+    assert.equal(policy.status,'policy_compiled');
+    const reference=policy.contract.blocks.flatMap(b=>b.weeks.map(w=>({phase:b.phase,targets:w.targets})));
+    const dose=measureReferenceDose(candidate,reference);
+    const chest=m=>m.weeks.map(w=>w.direct.chest??0),sum=xs=>xs.reduce((n,v)=>n+v,0);
+    const a=chest(old),b=chest(candidate),h=lengths[0],s=lengths[1],end=h+s;
+    const retention=Object.fromEntries(f.options.focus.filter(m=>m!=='chest').map(m=>[m,
+        Math.round(1000*candidate.summary.focusDirectTotals[m]/old.summary.focusDirectTotals[m])]));
+    const peakNovel=r=>r.proposal.weeks.flatMap((w,i,all)=>{
+        if(w.phase!=='peak'||!i)return [];
+        const familiar=new Set(all[i-1].sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)));
+        return [{week:i+1,novel:w.sessions.flatMap(s=>s.exercises.filter(e=>!e.prescription.role.endsWith('_strength')&&!familiar.has(e.exerciseId))
+            .map(e=>[s.dayId,e.exerciseId])),evidence:w.evidence?.familiarPeak??null}];
+    });
+    const report={split,minutes,lengths,baselinePeakNovel:peakNovel(baseline),candidatePeakNovel:peakNovel(result),
+        baselineChest:a,candidateChest:b,baselineFocus:old.summary.focusDirectTotals,
+        candidateFocus:candidate.summary.focusDirectTotals,retention,baselineSets:old.weeks.map(w=>w.workingSets),
+        candidateSets:candidate.weeks.map(w=>w.workingSets),transition:candidate.transitions,
+        violations:dose.violations,summary:candidate.summary};
+    console.log('PRODUCTIVE_CHEST_PHASE_EXPERIMENT',JSON.stringify(report));
+    assert.equal(dose.summary.belowMinimum,0,JSON.stringify(dose.violations));
+    assert.equal(dose.summary.aboveMaximum,0,JSON.stringify(dose.violations));
+    for(const k of ['singleSetAccessoryVisits','invalidSetRows','unknownVisits','duplicateVisits','excludedVisits',
+        'unavailableVisits','barbellCapViolations','timeCapViolations','emptySessions','scheduleMismatchWeeks','missingAnchorClaims'])
+        assert.equal(candidate.summary[k],0,k);
+    assert.ok(sum(b.slice(0,h))>sum(a.slice(0,h)),'more productive hypertrophy chest work');
+    assert.ok(sum(b.slice(h,end))>=sum(a.slice(h,end)),'no strength chest dose loss');
+    assert.ok(b[h]>=Math.ceil(b[h-1]*.7),'strength-entry chest continuity');
+    assert.ok(b.at(-1)<=b.at(-2)&&b.at(-1)<=b[end-1],'peak remains taper');
+    assert.ok(Object.values(retention).every(r=>r>=950),'other focused muscles retain at least 95% of cycle direct work');
+    const selected=planAutomaticCycle(f.input),selection=selected.assumptions.productiveChestSelection;
+    assert.equal(selected.status,'cycle_constructed_for_review');
+    assert.ok(selection,'actual production entry records its comparison');
+    if(selection.policy==='verified_reference')assert.deepEqual(selected.proposal.weeks,baseline.proposal.weeks);
+    else assert.equal(reviewProductiveChestCandidate(baseline,selected,f.input).accepted,true);
+    if(selection.policy==='full_productive')assert.deepEqual(selected.proposal.weeks,result.proposal.weeks);
+    console.log('PRODUCTIVE_CHEST_SELECTED_POLICY',JSON.stringify({split,minutes,lengths,selection,
+        selectedChest:measure(selected).summary.focusDirectTotals.chest,selectedPeakNovel:peakNovel(selected)}));
+});
+
+test('productive chest phase experiment remains scoped and never replaces authored dose bounds',()=>{
+    const p=profiles.find(p=>p.id==='ulppl5-high-volume-120');
+    const input=fixture(p).input;
+    const experimental=compileAutomaticIntent(input,{focusedChestPhaseExperiment:true});
+    assert.equal(experimental.status,'automatic_intent_compiled');
+    const peak=experimental.contract.phases.find(p=>p.phase==='peak');
+    assert.equal(peak.targetCurves,undefined);
+    assert.equal(peak.targetMinimumCurves,undefined);
+    const bound=referenceAthleteBounds(input.athlete).bounds.find(b=>b.id==='direct.chest');
+    const authored=structuredClone(input);
+    authored.athlete.reviewedDoseBounds=[{id:bound.id,min:9000,preferred:13000,max:bound.max}];
+    const expected=compileAutomaticIntent(authored,{focusedChestPhaseExperiment:false}),actual=compileAutomaticIntent(authored,{focusedChestPhaseExperiment:true});
+    assert.equal(expected.status,'automatic_intent_compiled');
+    assert.deepEqual(actual,expected,'authored chest bounds remain authoritative');
+    for(const mutate of [
+        q=>{q.athlete.volumeApproach='balanced';},
+        q=>{q.athlete.musclePriorities.chest='normal';},
+        q=>{q.days.forEach(d=>d.maximumSeconds=3600);},
+        q=>{q.equipment=q.equipment.filter(e=>e!=='cable');}
+    ]){
+        const q=structuredClone(input);mutate(q);
+        assert.deepEqual(compileAutomaticIntent(q,{focusedChestPhaseExperiment:true}),compileAutomaticIntent(q,{focusedChestPhaseExperiment:false}),
+            'out-of-scope input does not receive experimental policy');
+    }
+    const short=fixture({...p,minutes:90}).input;
+    const shortPolicy=compileAutomaticIntent(short,{focusedChestPhaseExperiment:true});
+    assert.equal(shortPolicy.status,'automatic_intent_compiled');
+    assert.ok(shortPolicy.contract.phases.find(p=>p.phase==='hypertrophy_accumulation').targetMinimumCurves?.['direct.chest']);
+    assert.equal(shortPolicy.contract.phases.find(p=>p.phase==='strength_accumulation').targetMinimumCurves,undefined);
+    assert.equal(shortPolicy.contract.phases.find(p=>p.phase==='peak').targetMinimumCurves,undefined);
+});
+
+// Diagnostic only: separate the effect of the productive policy from
+// differences in the fixture's exact equipment and exclusion universe.
+// The production 18-week novelty assertion remains unchanged.
+for(const minutes of [90,120])test('focused chest actual peak roster diagnostic '+minutes,()=>{
+    const raw=focusedCycleFixture(minutes).input;
+    const summarize=r=>{
+        if(r.status!=='cycle_constructed_for_review')return {status:r.status,reason:r.reason};
+        const weeks=r.proposal.weeks,defs=new Map(raw.catalog.map(e=>[e.id,e]));
+        return {status:r.status,chest:weeks.map(w=>w.sessions.flatMap(s=>s.exercises)
+            .reduce((n,e)=>n+(defs.get(e.exerciseId).muscles.chest?.credit===1?e.sets:0),0)),
+            peak:weeks.flatMap((w,i)=>{
+                if(w.phase!=='peak'||!i)return [];
+                const familiar=new Set(weeks[i-1].sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)));
+                return [{week:i+1,sets:w.audit.workingSets,novel:w.sessions.flatMap(s=>s.exercises
+                    .filter(e=>!e.prescription.role.endsWith('_strength')&&!familiar.has(e.exerciseId))
+                    .map(e=>[s.dayId,e.exerciseId])),familiarPeak:w.evidence?.familiarPeak??null}];
+            })};
+    };
+    const before=planAutomaticCycle(raw,{focusedChestPhaseExperiment:false});
+    const compiled=compileAutomaticIntent(raw,{focusedChestPhaseExperiment:true});
+    const after=planCycle(compiled.contract);
+    const variants=[];
+    // Use the prior strength curve independently of productive hypertrophy,
+    // and the prior hypertrophy curve independently of strength, to
+    // identify which change actually produces the roster regression.
+    const reference=compileAutomaticIntent(raw,{focusedChestPhaseExperiment:false}).contract;
+    for(const phaseName of ['hypertrophy_accumulation','strength_accumulation']){
+        const trial=structuredClone(compiled.contract);
+        const phase=trial.phases.find(p=>p.phase===phaseName),old=reference.phases.find(p=>p.phase===phaseName);
+        for(const k of ['targetCurves','targetMinimumCurves']){
+            if(old[k]===undefined)delete phase[k];else phase[k]=structuredClone(old[k]);
+        }
+        variants.push({restorePhase:phaseName,result:summarize(planCycle(trial))});
+    }
+    const selected=planAutomaticCycle(raw),selection=selected.assumptions.productiveChestSelection;
+    console.log('FOCUSED_PEAK_POLICY_DIAGNOSTIC',JSON.stringify({minutes,reference:summarize(before),candidate:summarize(after),variants,
+        selected:summarize(selected),selection}));
+    assert.equal(selected.status,'cycle_constructed_for_review');
+    assert.ok(summarize(selected).peak.every(w=>w.novel.length===0),'18-week actual selected taper remains familiar');
+    assert.notEqual(selection.policy,'verified_reference','at least one productive phase improvement is available');
+    assert.equal(reviewProductiveChestCandidate(before,selected,raw).accepted,true);
+    assert.equal(before.status,'cycle_constructed_for_review');
+    assert.equal(after.status,'cycle_constructed_for_review');
 });

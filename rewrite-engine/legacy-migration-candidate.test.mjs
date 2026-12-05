@@ -16,7 +16,7 @@ import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyStage,commitLegacyStage,discardLegacyStage} from './legacy-migration-staging.mjs';
 import {fingerprint} from './plan-operations.mjs';
-import {captureLegacyAppSource,verifyLegacyAppSource,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {captureLegacyAppSource,verifyLegacyAppSource,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory,reviewLegacyLibraryCandidates} from './legacy-app-source.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 
@@ -220,6 +220,15 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.deepEqual(inventory.packet.activeSource,{kind:'program',id:program.id});
     assert.equal(inventory.packet.activationBlocked,true);
     assert.equal((await verifyLegacyLibraryInventory(storage,inventory,{ownership})).status,'legacy_library_inventory_verified');
+    const batchRequest={ownership,inventory,baseCatalog:EXERCISES,requests:[{kind:'program',sourceId:program.id,
+        newPlanId:'shadow-migrated',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
+        preferences:{includeWarmups:false,split:program.config.split}}]};
+    const batch=await reviewLegacyLibraryCandidates(storage,batchRequest);
+    assert.equal(batch.status,'legacy_library_candidates_reviewed',JSON.stringify(batch.detail));
+    assert.equal(batch.packet.reviewedSources,1);
+    assert.equal(batch.packet.results[0].candidateFingerprint,candidate.approvalFingerprint);
+    assert.equal(batch.packet.activationBlocked,true);
+    assert.equal((await reviewLegacyLibraryCandidates(storage,{...batchRequest,requests:[]})).reason,'COMPLETE_LIBRARY_REQUEST_REQUIRED');
     const additional=structuredClone(program);additional.id='another-saved-program';
     const library={...structuredClone(blob),saved:[program,additional],history:[{id:'orphan-record',programId:'deleted-program',date:1000}],
         drafts:{[additional.id]:additional}};
@@ -232,6 +241,26 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.equal(expanded.packet.history.requiresArchive,true);
     assert.ok(expanded.packet.blockers.some(x=>x.reason==='LEGACY_UNSAVED_PROGRAM_DRAFTS'));
     assert.equal((await verifyLegacyLibraryInventory(storage,inventory,{ownership})).reason,'LEGACY_LIBRARY_INVENTORY_STALE');
+    assert.equal((await reviewLegacyLibraryCandidates(storage,batchRequest)).reason,'LEGACY_LIBRARY_INVENTORY_STALE');
+    const requestBoth={...batchRequest,inventory:expanded,requests:[batchRequest.requests[0],
+        {...batchRequest.requests[0],sourceId:additional.id,newPlanId:'shadow-other'}]};
+    const blockedBatch=await reviewLegacyLibraryCandidates(storage,requestBoth);
+    assert.equal(blockedBatch.status,'legacy_library_candidates_reviewed');
+    assert.equal(blockedBatch.packet.reviewedSources,1);
+    assert.equal(blockedBatch.packet.unresolvedSources,1);
+    assert.equal(blockedBatch.packet.results.find(r=>r.sourceId===additional.id).reason,'LEGACY_UNSAVED_PROGRAM_DRAFT');
+    assert.equal(blockedBatch.packet.activationBlocked,true);
+    const cleanLibrary=structuredClone(library);cleanLibrary.drafts={};
+    data.set('wpb:v1',JSON.stringify(cleanLibrary));
+    const cleanInventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    const all=await reviewLegacyLibraryCandidates(storage,{...requestBoth,inventory:cleanInventory});
+    assert.equal(all.status,'legacy_library_candidates_reviewed',JSON.stringify(all.detail));
+    assert.equal(all.packet.reviewedSources,2,JSON.stringify(all.packet.results.map(r=>({status:r.status,reason:r.reason}))));
+    assert.equal(all.packet.unresolvedSources,0);
+    assert.equal(all.packet.activationBlocked,true);
+    assert.equal(data.get('wpb:v1'),JSON.stringify(cleanLibrary));
+    assert.equal((await reviewLegacyLibraryCandidates(storage,{...requestBoth,inventory:cleanInventory,
+        requests:requestBoth.requests.map(r=>({...r,newPlanId:'duplicate'}))})).reason,'EXACT_LIBRARY_SOURCE_MAPPING_REQUIRED');
     owned=false;
     assert.equal((await reviewLegacyLibraryInventory(storage,{ownership})).reason,'LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
     owned=true;

@@ -533,17 +533,57 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
                 p.targetMinimumCurves={...p.targetMinimumCurves,'direct.chest':p.weeks===1?curve(minimum.entryPermille):minimum};
                 p.targetCurves={...p.targetCurves,'direct.chest':p.weeks===1?curve(preferred.entryPermille):preferred};
             }
-            const candidate=run({...compiled,contract:trial}),review=reviewProductiveChestCandidate(reference,candidate,input);
-            const old=reference.proposal.weeks,next=candidate.proposal?.weeks??[];
-            const regionalRetention=review.accepted&&['lats','upper_back'].every(m=>
-                ['hypertrophy_accumulation','strength_accumulation'].every(phase=>
-                    next.filter(w=>w.phase===phase).reduce((n,w)=>n+direct(w,m),0)>=
-                    old.filter(w=>w.phase===phase).reduce((n,w)=>n+direct(w,m),0)*.95));
-            const weeklyImprovement=review.accepted&&next.every((w,i)=>w.phase!=='hypertrophy_accumulation'||
-                direct(w,'chest')>=direct(old[i],'chest'));
-            attempts.push({entry,exit,...review,regionalRetention,weeklyImprovement});
-            if(review.accepted&&regionalRetention&&weeklyImprovement&&(!best||review.candidateChest>best.review.candidateChest))
-                best={candidate,review,entry,exit};
+            const old=reference.proposal.weeks;
+            const productive=['hypertrophy_accumulation','strength_accumulation'];
+            const regions=['lats','upper_back'];
+            const total=(weeks,phase,m)=>weeks.filter(w=>w.phase===phase).reduce((n,w)=>n+direct(w,m),0);
+            const evaluate=(contract,strategy)=>{
+                const candidate=run({...compiled,contract}),review=reviewProductiveChestCandidate(reference,candidate,input);
+                const next=candidate.proposal?.weeks??[];
+                const regionalDose=next.length===old.length?productive.flatMap(phase=>regions.map(m=>({
+                    phase,muscle:m,reference:total(old,phase,m),candidate:total(next,phase,m)
+                }))):[];
+                const regionalRetention=review.accepted&&regionalDose.length===4&&
+                    regionalDose.every(t=>t.candidate*100>=t.reference*95);
+                const weeklyImprovement=review.accepted&&next.every((w,i)=>w.phase!=='hypertrophy_accumulation'||
+                    direct(w,'chest')>=direct(old[i],'chest'));
+                attempts.push({entry,exit,strategy,...review,regionalDose,regionalRetention,weeklyImprovement});
+                if(review.accepted&&regionalRetention&&weeklyImprovement&&(!best||review.candidateChest>best.review.candidateChest))
+                    best={candidate,review,entry,exit};
+                return {review,regionalDose,regionalRetention,weeklyImprovement};
+            };
+            const initial=evaluate(trial,'chest_curve');
+            // Preserve the original reviewed acceptance gate. If the
+            // actual candidate displaced regional back work, constrain
+            // only the measured losing region/phase on one fresh trial.
+            // Do not change reviewed athlete bounds or other targets.
+            if(initial.review.accepted&&initial.weeklyImprovement&&!initial.regionalRetention){
+                const protectedTrial=structuredClone(trial);
+                let changed=false,possible=true;
+                for(const loss of initial.regionalDose.filter(t=>t.candidate*100<t.reference*95)){
+                    const id='direct.'+loss.muscle;
+                    const bound=protectedTrial.athleteDoseBounds.find(t=>t.id===id);
+                    const phases=protectedTrial.phases.filter(p=>p.phase===loss.phase);
+                    const weeks=phases.reduce((n,p)=>n+p.weeks,0);
+                    if(!bound?.min||!weeks||(input.athlete.reviewedDoseBounds??[]).some(t=>t.id===id)){
+                        possible=false;break;
+                    }
+                    const required=Math.ceil(loss.reference*95/(100*weeks));
+                    const scale=Math.ceil(required*1000/bound.min);
+                    if(scale>2000||required>bound.max){possible=false;break;}
+                    for(const p of phases){
+                        const existing=p.targetMinimumCurves?.[id]??p.targetCurves?.[id]??p.doseCurve;
+                        p.targetMinimumCurves={...p.targetMinimumCurves,[id]:curve(
+                            Math.max(scale,existing.entryPermille),Math.max(scale,existing.exitPermille))};
+                        changed=true;
+                    }
+                }
+                if(possible&&changed)evaluate(protectedTrial,'regional_retention_floor');
+            }else if(initial.review.reason==='NEW_PEAK_EXERCISE'){
+                const taperTrial=structuredClone(trial);
+                for(const p of taperTrial.phases)if(p.phase==='peak')p.doseMatchedPeakRetry=true;
+                evaluate(taperTrial,'dose_matched_familiar_peak');
+            }
         }
         ordinary={...(best?.candidate??reference),assumptions:{...(best?.candidate??reference).assumptions,
             extendedChestSelection:{policy:best?'reviewed_productive_chest_v1':'verified_reference',attempts}}};

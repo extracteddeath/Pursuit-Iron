@@ -1752,8 +1752,9 @@ try{
                                     const volume=doc.querySelector('[data-muscle-volume-comparison]');
                                     check(volume.querySelector('select').value==='lats','regional direct lat volume visible by default');
                                     const {reviewPlanComparison}=await import('/rewrite-engine/plan-comparison.mjs');
-                                    const comparison=reviewPlanComparison({workspace:created,planId:cycle.id,catalog:api.EXERCISES});
-                                    check(comparison.status==='plan_comparison_ready','independent comparison source');
+                                    const {EXERCISES:comparisonCatalog}=await import('/modules/next-engine/exercise-db.js');
+                                    const comparison=reviewPlanComparison({workspace:created,planId:cycle.id,catalog:comparisonCatalog});
+                                    check(comparison.status==='plan_comparison_ready','independent comparison source '+JSON.stringify({reason:comparison.reason,detail:comparison.detail}));
                                     const weekly=[...volume.querySelectorAll('[data-muscle-week-volume] tbody tr')];
                                     check(weekly.length===cycle.weeks.length,'all executable weeks included in volume projection');
                                     for(const [i,row] of weekly.entries()){

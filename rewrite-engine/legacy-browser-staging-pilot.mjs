@@ -37,6 +37,16 @@ try{
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));
         await context.close();
     }
+    // Full Auto Coach recovery and productive return through the same
+    // browser controller, isolated from the earlier workout workspace.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+        const result=await page.evaluate(async()=>{const {runBrowserAutoCoachPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserAutoCoachPilot();});
+        assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
+        assert.equal(result.legacyUnchanged,true);console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
+    }
     // Independent actual saved-app settings migration with origin ownership
     // and durable IndexedDB. No production app routing or source writes.
     {

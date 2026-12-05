@@ -125,6 +125,9 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
     }
     return {
         close,
+        // Presentation-only projections may verify the live origin lease
+        // without cloning or replaying the entire saved library each tick.
+        assertCurrent:current,
         async initializeEmpty({accepted}={}){
             if(accepted!==true)fail('EXPLICIT_WORKSPACE_INITIALIZATION_REQUIRED');
             const raw=await encode({revision:0,plans:[],history:[],activeWorkout:null});

@@ -6,6 +6,7 @@ import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCata
 import {reviewInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment.mjs';
 import {reviewStrengthClub} from './strength-club.mjs';
 import {reviewAchievements} from './achievements.mjs';
+import {referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {decodeLegacySharedWeek} from './legacy-program-share.mjs';
 import {exportSharedWeek,decodeSharedWeek,exportSharedCycle,decodeSharedCycle} from './program-sharing.mjs';
 import {projectStrengthProfile} from './strength-profile.mjs';
@@ -201,8 +202,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             const unmatched=new Set((w.coachingReceipts??[]).filter(r=>!ids.has(r.workoutId)).map(r=>r.workoutId));
             // Imported raw history is not independently replayable yet.
             // Do not present a partial board as the user's complete lifetime level.
-            const raw=(w.history??[]).filter(r=>!ids.has(r.workoutId??r.id)&&!unmatched.has(r.workoutId??r.id));
-            return reviewAchievements(finished,{...clone(options),unmatchedHistoryCount:unmatched.size+raw.length});
+            const reference=referenceOnlyHistoryCoverage(w);
+            if(reference.rawRecords===null)return refused('RAW_HISTORY_COVERAGE_UNRESOLVED');
+            return reviewAchievements(finished,{...clone(options),unmatchedHistoryCount:unmatched.size+reference.rawRecords,
+                archivedHistoryCount:reference.archivedRecords});
         },
         async reviewEquipmentSwitchUndo(request){return reviewScheduledEquipmentSwitchUndo(await store.read(),clone(request));},
         async reviewEquipmentSwitch(request){return reviewScheduledEquipmentSwitch(await store.read(),clone(request));},

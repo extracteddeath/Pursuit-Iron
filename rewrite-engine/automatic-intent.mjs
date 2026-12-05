@@ -306,7 +306,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,archivedSeedOnly=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -319,6 +319,17 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
         Array.isArray(input.days)&&input.days.length===5&&input.days.every(d=>d?.maximumSeconds===7200)&&
         Array.isArray(input.equipment)&&['barbell','bench','rack','dumbbell','cable','machine','inclinebench'].every(e=>input.equipment.includes(e))&&
         !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id.endsWith('.chest'));
+    // Reviewed productive-phase policy, scoped to advanced focused
+    // five-day full-gym profiles with verified 90/120-minute budgets.
+    // Explicit false retains the exact previous reference for comparison.
+    const experimentalMinutes=focusedChestPhaseExperiment&&
+        input.athlete.experience==='advanced'&&input.athlete.volumeApproach==='high_volume'&&
+        input.athlete.musclePriorities.chest==='high'&&['ulppl','pplul'].includes(input.split)&&
+        Array.isArray(input.days)&&input.days.length===5&&
+        [5400,7200].includes(input.days[0]?.maximumSeconds)&&input.days.every(d=>d?.maximumSeconds===input.days[0].maximumSeconds)&&
+        Array.isArray(input.equipment)&&['barbell','bench','rack','dumbbell','cable','machine','inclinebench'].every(e=>input.equipment.includes(e))&&
+        !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id.endsWith('.chest'))?
+        input.days[0].maximumSeconds/60:null;
     const chestDirect=athlete.bounds.find(t=>t.id==='direct.chest');
     const chestFractional=athlete.bounds.find(t=>t.id==='fractional.chest');
     const chestScale=focusedChest&&chestDirect.preferred>0&&
@@ -358,15 +369,37 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
         const doseContinuity=athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
             .map(t=>({id:t.id,permille:recovery?500:p.phase==='strength_accumulation'?
                 (continuity?.focusDirectPermille??700):700}));
+        let chestTargetCurve;
+        const phaseTarget=experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:15000):
+            p.phase==='strength_accumulation'?(experimentalMinutes===120?13000:11000):null):null;
+        if(phaseTarget!==null&&chestDirect.preferred>0&&Math.min(chestDirect.max,chestFractional.max)>=phaseTarget){
+            // Target the productive phase exit, not a blanket increase
+            // to all weeks including taper. Preserve relative phase ramp.
+            const scale=phaseTarget*1000/chestDirect.preferred;
+            chestTargetCurve=curve(Math.round(scale*phaseCurve.entryPermille/phaseCurve.exitPermille),Math.round(scale));
+            athlete.assumptions.focusedChestPolicy='productive-phase-chest-v3';
+            athlete.assumptions.focusedChestExperiment={minutes:experimentalMinutes,policy:'productive-phase-chest-v3'};
+        }else if(chestScale>1000&&p.phase==='hypertrophy_accumulation'){
+            chestTargetCurve=curve(Math.round(phaseCurve.entryPermille*chestScale/1000),Math.round(phaseCurve.exitPermille*chestScale/1000));
+        }
+        // A preferred-only target lost to competing visits in later
+        // 90-minute hypertrophy weeks. Test a productive phase floor
+        // drawn from the earlier reviewed 11-set reference. Do not
+        // raise the strength or peak floors with it.
+        const chestMinimum=experimentalMinutes===90&&p.phase==='hypertrophy_accumulation'&&chestDirect.min>0&&chestTargetCurve?
+            Math.ceil(11000*1000/chestDirect.min):null;
+        const chestMinimumCurve=chestMinimum!==null&&chestMinimum<=2000?
+            curve(Math.ceil(chestMinimum*phaseCurve.entryPermille/phaseCurve.exitPermille),chestMinimum):null;
         phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map(d=>({...d,minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
             visits:options.visits,doseCurve:phaseCurve,
-            ...(chestScale>1000&&p.phase==='hypertrophy_accumulation'?{targetCurves:{'direct.chest':curve(
-                Math.round(phaseCurve.entryPermille*chestScale/1000),Math.round(phaseCurve.exitPermille*chestScale/1000))}}:{}),
+            ...(chestTargetCurve?{targetCurves:{'direct.chest':chestTargetCurve}}:{}),
+            ...(chestMinimumCurve?{targetMinimumCurves:{'direct.chest':chestMinimumCurve}}:{}),
             minimumWorkingSets:0,maximumWorkingSets:3600,
             minimumPreviousSetRatioPermille:recovery?450:650,
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
             recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,
+            ...(p.phase==='peak'&&athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'?{doseMatchedPeakRetry:true}:{}),
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,
             automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{
                 ...p.automaticTechniques,experience:input.athlete.experience,
@@ -379,14 +412,86 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
         contract:{...input,policyVersion:'explicit-phase-curves-v1',
             athleteDoseBounds:athlete.bounds,phases}};
 }
-export function planAutomaticCycle(input){
-    const execute=(options)=>{
-        const compiled=compileAutomaticIntent(input,options);
+// Compare actual constructed cycles, not preferred target counts. The
+// reference is the previously verified rewrite policy, not the incumbent
+// engine. Reject new peak identities and preserve other high-priority dose,
+// hard audited constraints and productive-phase continuity.
+export function reviewProductiveChestCandidate(reference,candidate,input){
+    const fail=reason=>({accepted:false,reason});
+    if(reference?.status!=='cycle_constructed_for_review'||candidate?.status!=='cycle_constructed_for_review')
+        return fail('CONSTRUCTION_UNRESOLVED');
+    const old=reference.proposal.weeks,next=candidate.proposal.weeks;
+    if(old.length!==next.length||old.some((w,i)=>w.phase!==next[i].phase||w.blockId!==next[i].blockId||
+        JSON.stringify(w.sessions.map(s=>s.dayId))!==JSON.stringify(next[i].sessions.map(s=>s.dayId)))||
+        next.some(w=>!w.historicalSource&&w.audit?.status!=='pass'))return fail('TOPOLOGY_OR_AUDIT_CHANGED');
+    const ledger=(w,m)=>w.audit?.ledgers?.find(t=>t.id==='direct.'+m)?.actual??0;
+    const sum=(weeks,m)=>weeks.reduce((n,w)=>n+ledger(w,m),0);
+    const focus=Object.entries(input.athlete.musclePriorities).filter(([m,p])=>m!=='chest'&&['high','specialization'].includes(p)).map(([m])=>m);
+    const retention=Object.fromEntries(focus.map(m=>[m,sum(old,m)>0?Math.floor(1000*sum(next,m)/sum(old,m)):1000]));
+    if(Object.values(retention).some(r=>r<950))return fail('OTHER_FOCUSED_DOSE_REDUCED');
+    const productive=['hypertrophy_accumulation','strength_accumulation'];
+    const phaseChest=Object.fromEntries(productive.map(p=>[p,{reference:sum(old.filter(w=>w.phase===p),'chest')/1000,
+        candidate:sum(next.filter(w=>w.phase===p),'chest')/1000}]));
+    if(Object.values(phaseChest).some(x=>x.candidate<x.reference)||
+        !Object.values(phaseChest).some(x=>x.candidate>x.reference)||sum(next,'chest')<=sum(old,'chest'))
+        return fail('PRODUCTIVE_CHEST_IMPROVEMENT_UNRESOLVED');
+    const novel=(weeks,i)=>{
+        const prior=i?weeks[i-1]:input.predecessorWeek;
+        if(!prior)return [];
+        const familiar=new Set(prior.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)));
+        return [...new Set(weeks[i].sessions.flatMap(s=>s.exercises.filter(e=>
+            !e.prescription.role.endsWith('_strength')&&!familiar.has(e.exerciseId)).map(e=>e.exerciseId)))].sort();
+    };
+    for(const [i,w] of next.entries()){
+        if(w.phase==='peak'){
+            const before=novel(old,i),after=novel(next,i);
+            if(after.some(id=>!before.includes(id)))return {...fail('NEW_PEAK_EXERCISE'),week:i+1,referenceNovel:before,candidateNovel:after};
+            if(i&&next[i-1].phase==='peak'&&w.audit.workingSets>next[i-1].audit.workingSets)
+                return fail('PEAK_WORKING_SETS_INCREASED');
+        }
+        if(i&&next[i-1].phase==='hypertrophy_accumulation'&&w.phase==='strength_accumulation'&&
+            ledger(w,'chest')<Math.ceil(ledger(next[i-1],'chest')*.7))return fail('CHEST_STRENGTH_CONTINUITY_REDUCED');
+    }
+    return {accepted:true,referenceChest:sum(old,'chest')/1000,candidateChest:sum(next,'chest')/1000,
+        phaseChest,retention};
+}
+export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
+    const run=compiled=>{
         if(compiled.status!=='automatic_intent_compiled')return compiled;
         return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
             ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
     };
-    const ordinary=execute();
+    const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment});
+    let ordinary;
+    if(focusedChestPhaseExperiment&&compiled.assumptions?.focusedChestPolicy==='productive-phase-chest-v3'){
+        const previous=compileAutomaticIntent(input,{focusedChestPhaseExperiment:false});
+        const reference=run(previous);
+        const full=run(compiled),review=reviewProductiveChestCandidate(reference,full,input);
+        const attempts=[{policy:'full_productive',...review}];
+        let selected=review.accepted?{result:full,policy:'full_productive',review}:null;
+        // Only if the full improvement fails: isolate each productive
+        // curve without changing the same requested athlete, schedule,
+        // anchor, retention or equipment constraints.
+        if(!selected&&previous.status==='automatic_intent_compiled'){
+            for(const phaseName of ['hypertrophy_accumulation','strength_accumulation']){
+                const trial=structuredClone(compiled.contract);
+                for(const [i,p] of trial.phases.entries())if(p.phase===phaseName){
+                    const old=previous.contract.phases[i];
+                    for(const k of ['targetCurves','targetMinimumCurves']){
+                        if(old[k]===undefined)delete p[k];else p[k]=structuredClone(old[k]);
+                    }
+                }
+                const result=run({...compiled,contract:trial}),r=reviewProductiveChestCandidate(reference,result,input);
+                const policy='reference_'+phaseName;
+                attempts.push({policy,...r});
+                if(r.accepted&&(!selected||r.candidateChest>selected.review.candidateChest))
+                    selected={result,policy,review:r};
+            }
+        }
+        ordinary=selected?selected.result:reference;
+        ordinary={...ordinary,assumptions:{...ordinary.assumptions,
+            productiveChestSelection:{policy:selected?.policy??'verified_reference',attempts}}};
+    }else ordinary=run(compiled);
     const unmet=ordinary.detail?.result?.evidence?.unmet;
     // Retry a diagnosed compact-PPL shoulder deficit, including when it
     // competes for the same pull-day capacity as direct upper-back work.
@@ -397,7 +502,7 @@ export function planAutomaticCycle(input){
         !Array.isArray(unmet)||!unmet.length||
         unmet.some(t=>!['direct.rear_delts','fractional.rear_delts','direct.upper_back'].includes(t.id))||
         !unmet.some(t=>['direct.rear_delts','fractional.rear_delts'].includes(t.id)))return ordinary;
-    const alternative=execute({compactRearDeltFallback:true});
+    const alternative=run(compileAutomaticIntent(input,{compactRearDeltFallback:true,focusedChestPhaseExperiment}));
     if(alternative.status!=='cycle_constructed_for_review')return {...ordinary,
         alternativeAttempt:{reason:alternative.reason,detail:alternative.detail}};
     return {...alternative,assumptions:{...alternative.assumptions,

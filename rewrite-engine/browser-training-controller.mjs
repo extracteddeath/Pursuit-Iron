@@ -98,6 +98,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         return {status:'training_screen_ready',workspaceRevision:w.revision,library,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
+            hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),
             workoutClockAnchor:w.workoutClockAnchor?clone(w.workoutClockAnchor):null};
     }
     // Review does not alter the store, and the returned proposal is not a

@@ -5,6 +5,7 @@ import {coachPhaseOptions} from './coach-phase.mjs';
 import {addCalendarDays} from './training-calendar.mjs';
 import {normalizeBuilderChoices,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -419,6 +420,73 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
                         h('p',null,title+': '+(row?row.total+' '+plate.unit:'Unavailable')),
                         row&&h('p',null,'Each side: '+(row.perSide.map(p=>p.count+' × '+p.weight).join(', ')||'No plates'))))))));
 }
+function InjuryReportForm({entry=null,busy,onReview}){
+    const saved=entry?.report;
+    const [region,setRegion]=useState(saved?.region??(saved?.part?'part:'+saved.part:'shoulder'));
+    const [side,setSide]=useState(saved?.side??'unspecified'),[level,setLevel]=useState(saved?.level??'sore');
+    const [impact,setImpact]=useState(saved?.impact??defaultInjuryImpact('sore'));
+    const [note,setNote]=useState(saved?.note??''),[onset,setOnset]=useState(saved?.onset??'');
+    const choose=(title,value,values,set,name)=>h('label',null,title,h(UiField,{as:'select',name,value,disabled:busy,onChange:e=>set(e.target.value)},
+        values.map(v=>h('option',{key:v,value:v},label(v)))));
+    return h('form',{'data-injury-form':entry?.injuryId??'new',onSubmit:e=>{
+        e.preventDefault();
+        onReview({action:'report',...(entry?{injuryId:entry.injuryId,previousEventId:entry.id}:{}),
+            report:{region:region.startsWith('part:')?null:region,...(region.startsWith('part:')?{part:region.slice(5)}:{}),
+                side,level,impact,note,onset:onset||null}});
+    }},
+        choose('Area',region,[...Object.keys(INJURY_REGIONS),...new Set(Object.values(INJURY_REGIONS).flat().map(p=>'part:'+p))],setRegion,'region'),
+        choose('Side',side,['left','right','both','unspecified'],setSide,'side'),
+        choose('Reported severity',level,['twinge','sore','sharp'],v=>{setLevel(v);setImpact(defaultInjuryImpact(v));},'level'),
+        choose('Training restriction',impact,['monitor','reduce','skip'],setImpact,'impact'),
+        h('label',null,'Onset date (optional)',h(UiField,{type:'date',value:onset,disabled:busy,onChange:e=>setOnset(e.target.value)})),
+        h('label',null,'Training notes',h(UiField,{as:'textarea',name:'note',maxLength:4000,value:note,disabled:busy,onChange:e=>setNote(e.target.value)})),
+        h('p',null,'This is an athlete-reported training restriction, not a diagnosis or clearance to exercise.'),
+        action(entry?'Review updated report':'Review injury report',undefined,busy,'primary',{type:'submit'}));
+}
+function InjuryDashboard({dashboard:d,busy,review,adjustment,onReview,onAccept,onCancel,onAdjust,onApply,onCancelAdjustment}){
+    const [selected,setSelected]=useState([]);
+    const locked=busy||!!review||!!adjustment;
+    const restrictions=d.restrictions;
+    const eligible=restrictions?.status==='injury_restrictions_review'?restrictions.slots.filter(s=>
+        s.impact!=='monitor'&&!s.structuredProtocolReviewRequired&&
+        (s.proposedSkipRowIds.length||s.impact==='skip'&&s.pendingWarmupRowIds.length)):[];
+    const selectedIds=selected.filter(id=>eligible.some(s=>s.slotId===id));
+    return h('div',{'data-injury-dashboard':true},
+        section('Injury and recovery journal',h('div',null,
+            h('p',null,'Log symptoms and your chosen training restrictions. Seek medical advice for significant, persistent or worsening symptoms.'),
+            h(InjuryReportForm,{key:d.workspaceRevision,busy:locked,onReview}),
+            !d.reports.length&&h('p',null,'No injury reports recorded.'),
+            d.reports.map(r=>h(UiCard,{key:r.injuryId,'data-injury-entry':r.injuryId,className:'wpb-rewrite-card'},
+                h('h3',null,r.action==='report'?label(r.report.region??r.report.part)+' · '+label(r.report.side):'Resolved report'),
+                h('p',null,r.action==='report'?label(r.report.level)+' · '+label(r.report.impact):'Marked resolved by athlete'),
+                r.report?.note&&h('p',null,r.report.note),
+                r.action==='report'&&h('details',null,h('summary',null,'Update restriction'),
+                    h(InjuryReportForm,{key:r.id,entry:r,busy:locked,onReview}),
+                    action('Mark resolved',()=>onReview({action:'resolve',injuryId:r.injuryId,previousEventId:r.id}),locked)),
+                action('Remove from journal view',()=>onReview({action:'remove',injuryId:r.injuryId,previousEventId:r.id}),locked))))),
+        review&&section('Review injury change',h('div',{'data-injury-review':true},
+            h('p',null,label(review.proposal.request.event.action)+' · '+review.proposal.active.length+' active restrictions after approval'),
+            h('p',null,'Reporting does not automatically remove sets or change a prescription. Removal hides the report but preserves its audit history.'),
+            action('Apply reviewed injury change',onAccept,busy,'primary'),action('Cancel report review',onCancel,busy))),
+        section('Current workout restrictions',h('div',null,
+            !d.activeWorkout&&h('p',null,'Open a workout to review affected exercises.'),
+            d.activeWorkout&&restrictions?.status!=='injury_restrictions_review'&&h('p',null,label(restrictions?.reason??'Restriction review unavailable')),
+            restrictions?.status==='injury_restrictions_review'&&h('div',null,
+                !restrictions.slots.length&&h('p',null,'No catalog area matches. This is not a medical safety assessment.'),
+                restrictions.unknownExerciseIds.length>0&&h('p',null,'Unknown catalog coverage: '+restrictions.unknownExerciseIds.map(label).join(', ')),
+                restrictions.slots.map(s=>h('div',{key:s.slotId},
+                    h('h3',null,label(s.exerciseId)+' · '+label(s.impact)),
+                    h('p',null,s.completedWorkingSets+' completed · '+s.pendingWorkingSets+' pending · '+s.proposedRemainingWorkingSets+' proposed remaining'),
+                    s.structuredProtocolReviewRequired&&h('p',null,'Structured protocol requires separate review; no automatic changes.'),
+                    eligible.some(v=>v.slotId===s.slotId)&&h('label',null,h(UiField,{type:'checkbox',checked:selectedIds.includes(s.slotId),disabled:locked,
+                        onChange:e=>setSelected(old=>e.target.checked?[...new Set([...old,s.slotId])]:old.filter(v=>v!==s.slotId))}),'Select affected exercise'))),
+                action('Review selected workout adjustments',()=>onAdjust({action:'apply',slotIds:selectedIds}),locked||!selectedIds.length),
+                d.undoOperationId&&action('Review undo of latest injury adjustment',()=>onAdjust({action:'undo',sourceOperationId:d.undoOperationId}),locked)),
+            adjustment&&h('div',{'data-injury-adjustment-review':true},
+                h('p',null,label(adjustment.proposal.action)+' · '+adjustment.proposal.rowIds.length+' exact workout rows'),
+                h('p',null,'Completed sets stay unchanged. Only the reviewed pending or skipped rows are changed.'),
+                action('Apply reviewed workout adjustment',onApply,busy,'primary'),action('Cancel adjustment review',onCancelAdjustment,busy)))));
+}
 function HistoryActualEditor({row,busy,onReview}){
     return h('form',{'data-history-edit':row.id,onSubmit:e=>{
         e.preventDefault();
@@ -658,7 +726,8 @@ export function RewriteTrainingScreen({session}){
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
         [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
-        [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null);
+        [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),
+        [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -693,7 +762,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -775,14 +844,34 @@ export function RewriteTrainingScreen({session}){
     const calculatePlate=choices=>run(()=>session.reviewPlateCalculator({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
         setPlate({...result,gymId:choices.gymId,stockId:choices.stockId});
     });
+    const loadInjuries=()=>run(()=>session.readInjuryDashboard({workspaceRevision:screen.workspaceRevision}),result=>{
+        if(result.status==='injury_dashboard_ready')setInjuries(result);
+    });
+    const reviewInjuryChange=choices=>run(()=>session.reviewInjuryChange({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
+        if(result.status==='injury_change_review')setInjuryChange(result);
+    });
+    const acceptInjuryChange=()=>run(()=>session.acceptInjuryChange({fingerprint:injuryChange.approvalFingerprint,accepted:true}),result=>{
+        if(['injury_event_ready','injury_already_applied'].includes(result.status)){
+            setInjuries(result.dashboard);setInjuryChange(null);setMessage('Injury journal updated.');
+        }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setInjuryChange(null);
+    });
+    const reviewInjuryAdjustment=choices=>run(()=>session.reviewInjuryWorkoutChange({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
+        if(result.status==='injury_adjustment_review')setInjuryAdjustment(result);
+    });
+    const acceptInjuryAdjustment=()=>run(()=>session.acceptInjuryWorkoutChange({fingerprint:injuryAdjustment.approvalFingerprint,accepted:true}),result=>{
+        if(['injury_adjustment_ready','injury_adjustment_already_applied'].includes(result.status)){
+            setInjuries(result.dashboard);setInjuryAdjustment(null);setMessage('Reviewed workout adjustment applied.');
+        }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setInjuryAdjustment(null);
+    });
     const changePage=name=>{
         setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
-        setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);
+        setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);setInjuryChange(null);setInjuryAdjustment(null);
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
         if(name==='Progress'&&screen){setDashboard(null);void loadDashboard();}
         if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
         if(name==='Profile'&&screen){setProfile(null);void loadProfile();}
         if(name==='Gyms'&&screen){setGymDashboard(null);void loadGyms();}
+        if(name==='Recovery'&&screen){setInjuries(null);void loadInjuries();}
     };
     const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
@@ -884,11 +973,11 @@ export function RewriteTrainingScreen({session}){
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
-        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms'].map(n=>
+        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery'].map(n=>
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&!['Workout','History','Progress','Strength','Profile','Gyms'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -1028,6 +1117,13 @@ export function RewriteTrainingScreen({session}){
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
             }),busy,'primary'))),
+        page==='Recovery'&&(injuries&&injuries.workspaceRevision===screen?.workspaceRevision?
+            h(InjuryDashboard,{key:injuries.workspaceRevision,dashboard:injuries,busy,onReview:reviewInjuryChange,
+                review:injuryChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?injuryChange:null,
+                adjustment:injuryAdjustment?.proposal.workspaceRevision===screen?.workspaceRevision?injuryAdjustment:null,
+                onAccept:acceptInjuryChange,onCancel:()=>setInjuryChange(null),onAdjust:reviewInjuryAdjustment,
+                onApply:acceptInjuryAdjustment,onCancelAdjustment:()=>setInjuryAdjustment(null)}):
+            h('div',null,h('p',null,'Recovery has not been loaded.'),action('Load recovery journal',loadInjuries,busy||!screen))),
         page==='Gyms'&&(gymDashboard&&gymDashboard.workspaceRevision===screen?.workspaceRevision?
             h(GymDashboard,{key:gymDashboard.registry.revision,dashboard:gymDashboard,busy,onReview:reviewGymChange,
                 review:gymChange?.proposal.workspaceRevision===screen?.workspaceRevision?gymChange:null,
@@ -1050,6 +1146,7 @@ export function RewriteTrainingScreen({session}){
                 onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
+            action('Review injuries and recovery',()=>changePage('Recovery'),busy),
             section('Rest timer',h('div',null,
                 h('p',{'data-rest-timer':true},clock?.status==='workout_clock_ready'?
                     (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'):

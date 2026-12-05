@@ -557,8 +557,36 @@ export async function runBrowserWorkspacePilot(){
         check(early.reason==='STALE_OR_EARLY_REST_ALERT','early alert cannot be acknowledged');
         const due=await controller.reviewRestAlert(sample(expiry),initialAlert.schedule);
         check(due.dueAlert?.id===initialAlert.schedule.id,'exact timer expiry survives reopen');
-        const ack=await controller.acknowledgeRestAlert({expectedWorkspaceRevision:w.revision,clockSample:sample(expiry),alertId:due.dueAlert.id});
-        check(ack.status==='training_ready','durable alert acknowledgement');
+        // Mount at the reviewed deadline after reopening. Verify the alert
+        // is a visible read-only projection until explicitly acknowledged.
+        uiSample=sample(expiry);
+        const alertSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>uiSample,
+            newId:()=> 'browser-alert-'+(++visualIds)});
+        await alertSession.select(p.id);
+        const alertHost=document.createElement('div');document.body.append(alertHost);
+        const alertRoot=createRoot(alertHost);
+        const waitAlert=async(predicate,message)=>{
+            const until=globalThis.performance.now()+5000;
+            while(globalThis.performance.now()<until){
+                const value=predicate();if(value)return value;
+                await new Promise(resolve=>setTimeout(resolve,20));
+            }
+            throw Error(message+' '+alertHost.textContent);
+        };
+        try{
+            alertRoot.render(createElement(RewriteTrainingScreen,{session:alertSession}));
+            await waitAlert(()=>alertHost.querySelector('[data-rest-alert]'),'rest completion shown on reopened workout');
+            check(same(w,await store.read()),'expiry alone makes no durable training write');
+            const acknowledge=await waitAlert(()=>[...alertHost.querySelectorAll('button')].find(b=>
+                b.textContent==='Acknowledge rest alert'&&!b.disabled),'explicit rest acknowledgement');
+            acknowledge.click();
+            await waitAlert(()=>!alertHost.querySelector('[data-rest-alert]'),'acknowledged alert disappears');
+            const acknowledged=await store.read();
+            check(acknowledged.revision===w.revision+1&&acknowledged.restAlertAcknowledgedId===due.dueAlert.id&&
+                same(acknowledged.activeWorkout,w.activeWorkout),'acknowledgement persists exactly without changing rows or timer');
+            await new Promise(resolve=>setTimeout(resolve,1100));
+            check(!alertHost.querySelector('[data-rest-alert]')&&same(acknowledged,await store.read()),'next timer sample does not duplicate acknowledgement');
+        }finally{alertRoot.unmount();alertHost.remove();}
         w=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(!(await controller.reviewRestAlert(sample(expiry+1000),initialAlert.schedule)).dueAlert,

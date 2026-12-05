@@ -306,7 +306,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,archivedSeedOnly=false,focusedChestPhaseExperiment=true}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -319,9 +319,9 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
         Array.isArray(input.days)&&input.days.length===5&&input.days.every(d=>d?.maximumSeconds===7200)&&
         Array.isArray(input.equipment)&&['barbell','bench','rack','dumbbell','cable','machine','inclinebench'].every(e=>input.equipment.includes(e))&&
         !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id.endsWith('.chest'));
-    // Isolated quality experiment only. The default automatic path
-    // remains byte-identical. Test phase-specific productive chest
-    // targets against the already verified high-volume reference.
+    // Reviewed productive-phase policy, scoped to advanced focused
+    // five-day full-gym profiles with verified 90/120-minute budgets.
+    // Explicit false retains the exact previous reference for comparison.
     const experimentalMinutes=focusedChestPhaseExperiment&&
         input.athlete.experience==='advanced'&&input.athlete.volumeApproach==='high_volume'&&
         input.athlete.musclePriorities.chest==='high'&&['ulppl','pplul'].includes(input.split)&&
@@ -377,6 +377,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
             // to all weeks including taper. Preserve relative phase ramp.
             const scale=phaseTarget*1000/chestDirect.preferred;
             chestTargetCurve=curve(Math.round(scale*phaseCurve.entryPermille/phaseCurve.exitPermille),Math.round(scale));
+            athlete.assumptions.focusedChestPolicy='productive-phase-chest-v3';
             athlete.assumptions.focusedChestExperiment={minutes:experimentalMinutes,policy:'productive-phase-chest-v3'};
         }else if(chestScale>1000&&p.phase==='hypertrophy_accumulation'){
             chestTargetCurve=curve(Math.round(phaseCurve.entryPermille*chestScale/1000),Math.round(phaseCurve.exitPermille*chestScale/1000));
@@ -410,9 +411,9 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
         contract:{...input,policyVersion:'explicit-phase-curves-v1',
             athleteDoseBounds:athlete.bounds,phases}};
 }
-export function planAutomaticCycle(input){
+export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
     const execute=(options)=>{
-        const compiled=compileAutomaticIntent(input,options);
+        const compiled=compileAutomaticIntent(input,{...options,focusedChestPhaseExperiment});
         if(compiled.status!=='automatic_intent_compiled')return compiled;
         return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
             ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};

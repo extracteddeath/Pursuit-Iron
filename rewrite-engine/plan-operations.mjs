@@ -203,12 +203,21 @@ function doseFor(week,catalog){
     for(const t of regional.predecessor.ledger)direct.set(t.id.slice(7),t.actual/1000);
     return {sets,direct};
 }
-function contraction(before,after,catalog){
+function contraction(before,after,catalog,preserveFractional=false){
     const a=doseFor(before,catalog),b=doseFor(after,catalog);
     if(!a||!b)return {reason:'SOURCE_DOSE_NOT_RECOMPUTABLE'};
     if(b.sets<a.sets)return {reason:'WORKING_SET_CONTRACTION',before:a.sets,after:b.sets};
     for(const [muscle,sets] of a.direct)if((b.direct.get(muscle)??0)<sets)
         return {reason:'DIRECT_DOSE_CONTRACTION',muscle,before:sets,after:b.direct.get(muscle)??0};
+    if(preserveFractional){
+        const defs=[...catalog.values()];
+        const ids=[...new Set(defs.flatMap(e=>Object.keys(e.muscles)).map(m=>'fractional.'+m)),'region.lats','region.upper_back'];
+        const old=executablePredecessor(before,defs,ids),next=executablePredecessor(after,defs,ids);
+        if(old.status!=='predecessor_ready'||next.status!=='predecessor_ready')return {reason:'SOURCE_DOSE_NOT_RECOMPUTABLE'};
+        const actual=new Map(next.predecessor.ledger.map(t=>[t.id,t.actual]));
+        for(const t of old.predecessor.ledger)if(actual.get(t.id)<t.actual)
+            return {reason:'FRACTIONAL_DOSE_CONTRACTION',target:t.id,before:t.actual,after:actual.get(t.id)};
+    }
     return null;
 }
 function summarize(before,after,catalog){
@@ -885,7 +894,8 @@ async function reviewPlanOperationOnce(workspace,request){
                 }
                 const conflict=checkProtection(old,w,swapEvidence?request.exerciseSwap:null,swapEvidence);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});
-                const loss=contraction(old,w,catalog);
+                const loss=contraction(old,w,catalog,constructionInput.preserveRetainedFractionalDose===true||
+                    source?.constructionRecipe?.input?.preserveRetainedFractionalDose===true);
                 if(loss)return fail('DOSE_REDUCTION_REQUIRES_REVIEW',{week:old.id,...loss});
             }
             const next={...(isEdit?structuredClone(old):{}),...structuredClone(w),id:isEdit?old.id:id+':week:'+(i+1),status:'planned',

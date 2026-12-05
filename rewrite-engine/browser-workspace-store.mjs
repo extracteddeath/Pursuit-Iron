@@ -1,5 +1,6 @@
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
+import {verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 
 export const REWRITE_WORKSPACE_DB='pursuit-iron-rewrite-workspace-v1';
 const STORE='workspace',KEY='current';
@@ -88,6 +89,18 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership}={}){
         if(!prior||prior.workspace.revision!==expected.revision||prior.fingerprint!==expected.fingerprint)
             return false;
         if(restoring&&(prior.workspace.activeWorkout||next.activeWorkout))fail('ACTIVE_WORKOUT_RESTORE_LOCK');
+        // Once a library is materialized, normal training and plan writes
+        // must carry the exact original archive and migration receipt.
+        // Only the separately reviewed restore operation may replace a
+        // complete workspace. No per-set re-generation of archived plans.
+        const oldMigration=prior.workspace.legacyLibraryMaterialization;
+        const newMigration=next.legacyLibraryMaterialization;
+        if(!restoring&&oldMigration!==undefined){
+            if(JSON.stringify(oldMigration)!==JSON.stringify(newMigration)||
+                JSON.stringify(prior.workspace.legacyLibraryStage)!==JSON.stringify(next.legacyLibraryStage))
+                fail('MATERIALIZED_LIBRARY_ARCHIVE_IMMUTABLE');
+        }else if(newMigration!==undefined&&!await verifyLibraryMaterialization(next))
+            fail('INVALID_LIBRARY_MATERIALIZATION_RECEIPT');
         const replacement=await encode(next);
         return transaction('readwrite',(actual,store,finish)=>{
             if(actual!==prior.raw){finish(false);return;}

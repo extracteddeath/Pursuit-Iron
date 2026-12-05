@@ -112,6 +112,50 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     const record=(result,reason,selected=false,qualityRetry=null)=>({...result,evidence:{...result.evidence,
         familiarPeak:{reason,selected,baselineNovel:originalNovel,selectedNovel:unfamiliar(result),
             ...(qualityRetry?{qualityRetry}:{})}}});
+    // Preserve the already audited baseline and try bounded, same-day
+    // replacements of novel visits. This avoids reconstructing unrelated
+    // rows and gives a feasible familiar roster a second search route.
+    // All proposals pass the independent original audit and comparators.
+    const localReplacement=()=>{
+        let current=baseline,attempts=0;
+        const lex=(x,y)=>x<y?-1:x>y?1:0;
+        for(let pass=0;pass<3&&unfamiliar(current)>0;pass++){
+            const selected=new Map(current.proposal.rows.map(r=>[r.optionId,r.sets]));
+            const novel=current.proposal.rows.filter(r=>{
+                const o=byId.get(r.optionId);
+                return !familiar.has(o.exerciseId)&&!o.requiredSets&&!o.balanceProtected;
+            });
+            let best=null;
+            for(const row of novel){
+                const from=byId.get(row.optionId);
+                const alternatives=options.filter(o=>o.dayId===from.dayId&&familiar.has(o.exerciseId)&&
+                    !o.requiredSets&&!o.balanceProtected&&
+                    (selected.get(o.id)??0)+row.sets>=o.minimumVisitSets&&
+                    (selected.get(o.id)??0)+row.sets<=o.maximumSets);
+                // Prefer an exact credit match and a comparable clock cost
+                // before less similar legal replacements. No fuzzy identity.
+                const distance=o=>contract.targets.reduce((n,t)=>n+Math.abs((from.credits[t.id]??0)-(o.credits[t.id]??0)),0);
+                alternatives.sort((x,y)=>distance(x)-distance(y)||lex(x.id,y.id));
+                for(const to of alternatives.slice(0,12)){
+                    if(attempts>=96)break;
+                    attempts++;
+                    const rows=current.proposal.rows.filter(r=>r.optionId!==row.optionId&&r.optionId!==to.id);
+                    rows.push({optionId:to.id,sets:(selected.get(to.id)??0)+row.sets});
+                    rows.sort((x,y)=>lex(x.optionId,y.optionId));
+                    const audit=auditConstructedWeek(contract,rows);
+                    if(audit.status!=='pass')continue;
+                    const result={...current,proposal:{rows,audit}};
+                    if(refusal(result)||unfamiliar(result)>=unfamiliar(current))continue;
+                    if(!best||unfamiliar(result)<unfamiliar(best)||
+                        deficit(audit)<deficit(best.proposal.audit))best=result;
+                }
+                if(attempts>=96)break;
+            }
+            if(!best)break;
+            current=best;
+        }
+        return current===baseline?null:{...current,evidence:{...current.evidence,peakReplacementAttempts:attempts}};
+    };
     const candidate=constructSetMatchedPeakAlternative(contract,options,a.workingSets,boundedClockTradeoff);
     const reason=refusal(candidate);
     if(!reason)return record(candidate,'FAMILIAR_ALTERNATIVE_SELECTED',true);
@@ -122,6 +166,8 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
         const matched=constructQualityMatchedPeakAlternative(contract,options,baseline,focusIds);
         const retry=refusal(matched);
         if(!retry)return record(matched,'FAMILIAR_ALTERNATIVE_SELECTED',true,'QUALITY_MATCHED');
+        const repaired=localReplacement();
+        if(repaired)return record(repaired,'FAMILIAR_ALTERNATIVE_SELECTED',true,'AUDITED_LOCAL_REPLACEMENT');
         return record(baseline,reason,false,retry);
     }
     return record(baseline,reason);

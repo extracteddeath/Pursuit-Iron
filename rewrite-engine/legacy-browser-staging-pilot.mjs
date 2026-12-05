@@ -130,6 +130,22 @@ try{
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
             await clickText('Review new plan');
+            await visible('[data-constrained-session-review]');
+            assert.ok(await page.evaluate(()=>document.querySelector('[data-constrained-session-review]').textContent.includes('reference shortfalls')));
+            assert.deepEqual(await probe(),genesis);
+            await clickText('Cancel review');
+            await page.waitForFunction(()=>!document.querySelector('[data-settings-review]'));
+            assert.deepEqual(await probe(),genesis);
+            // An actually impossible authored workload must still fail,
+            // even though estimated volume can now be reviewed separately.
+            await setBuilderField('Training day','d1');
+            await setBuilderField('Exercise','barbell_bench');
+            await setBuilderField('Required working sets','8');
+            await clickText('Add lift exposure');
+            await setBuilderField('Exercise','barbell_ohp');
+            await setBuilderField('Required working sets','3');
+            await clickText('Add lift exposure');
+            await clickText('Review new plan');
             await visible('[data-builder-feasibility]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-builder-feasibility]').textContent.includes('week 1')));
             assert.deepEqual(await probe(),genesis);
@@ -139,7 +155,7 @@ try{
             assert.deepEqual(await probe(),genesis);
             await clickText('Close builder');await clickText('Create plan');
             await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
-            console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({actualFailure:true,explicitTimeChange:true,trainingUnchanged:true}));
+            console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({constrainedReview:true,cancelUnchanged:true,actualHardFailure:true,explicitTimeChange:true,trainingUnchanged:true}));
             await page.evaluate(()=>{
                 const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input');
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Fresh install verification');

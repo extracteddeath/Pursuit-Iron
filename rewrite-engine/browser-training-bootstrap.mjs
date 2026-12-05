@@ -1,4 +1,4 @@
-import {ENGINE_AUTHORITY_FENCE_KEY,inspectExistingEngineWorkspace} from '../modules/app-storage-ownership.js';
+import {ENGINE_AUTHORITY_FENCE_KEY,inspectExistingEngineWorkspace,createAppStorageOwnership} from '../modules/app-storage-ownership.js';
 import {resolveBrowserEngineAuthority} from './browser-engine-authority.mjs';
 import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -34,4 +34,37 @@ export async function openAuthorizedRewriteTraining({storage,indexedDB,ownership
             selectedPlanId:workspace.legacyLibraryMaterialization.selectedPlanId,
             controller,close:()=>store.close()};
     }catch(error){store?.close();return refused(error?.code??error?.message??'REWRITE_BOOTSTRAP_FAILED');}
+}
+
+// Candidate replacement route. The incumbent singleton cannot acquire
+// a lease when the fence exists; use the SAME origin lock with a guard
+// bound to the exact fence bytes. This route never writes a fence,
+// initializes a workspace or falls back to incumbent execution.
+export async function openFencedRewriteRoute({storage,indexedDB,locks}={}){
+    let owner,opened;
+    try{
+        const marker=storage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+        if(marker===null)return refused('ENGINE_AUTHORITY_FENCE_MISSING');
+        const unchanged=()=>{try{return storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===marker;}
+            catch{return false;}};
+        owner=createAppStorageOwnership(locks,{authorityAvailable:unchanged});
+        await owner.acquire();
+        if(!owner.writable())throw Error('ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');
+        opened=await openAuthorizedRewriteTraining({storage,indexedDB,ownership:owner});
+        if(opened.status!=='rewrite_bootstrap_ready'){
+            owner.release();return opened;
+        }
+        if(!owner.writable()){
+            opened.close();owner.release();return refused('ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');
+        }
+        let closed=false;
+        return {...opened,close:()=>{
+            if(closed)return;
+            closed=true;
+            try{opened.close();}finally{owner.release();}
+        }};
+    }catch(error){
+        try{opened?.close?.();}finally{owner?.release();}
+        return refused(error?.code??error?.message??'REWRITE_ROUTE_FAILED');
+    }
 }

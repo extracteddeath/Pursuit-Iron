@@ -671,6 +671,36 @@ export async function runBrowserAutoCoachPilot(){
             await waitFor(()=>button('Strict')&&!button('Undo last settings change'),'calendar undo completed');
             w=await store.read();
             check(same(w.plans[0].calendar,baseline.calendar)&&same(w.plans[0].weeks,baseline.weeks),'flexible schedule restored exactly');
+            (await waitFor(()=>button('Strict'),'strict choice for availability review')).click();
+            const availabilityOffset=await waitFor(()=>[...host.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.textContent==='Start date')),'availability offset');
+            availabilityOffset.value='0';availabilityOffset.dispatchEvent(new Event('change',{bubbles:true}));
+            (await waitFor(()=>button('Review schedule mode'),'availability strict review')).click();
+            (await waitFor(()=>button('Apply reviewed settings'),'apply availability strict mode')).click();
+            await waitFor(()=>button('Undo last settings change'),'availability strict mode committed');
+            const strict=await store.read();
+            const panel=await waitFor(()=>[...host.querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent==='Train on available dates'),'availability panel');
+            panel.open=true;
+            const chosen=await waitFor(()=>[...panel.querySelectorAll('label')].find(l=>l.textContent==='2026-12-02')?.querySelector('input'),'specific available date');
+            chosen.click();
+            (await waitFor(()=>button('Review available dates'),'review confirmed training dates')).click();
+            const availabilityReview=await waitFor(()=>host.querySelector('[data-availability-review]'),'availability before/after preview');
+            check(availabilityReview.textContent.includes('1 sessions fit confirmed dates'),'confirmed availability count');
+            check(same(strict,await store.read()),'availability preview is read only');
+            (await waitFor(()=>button('Apply reviewed settings'),'apply available dates')).click();
+            await waitFor(()=>!host.querySelector('[data-settings-review]')&&button('Undo last settings change'),'availability commit');
+            const rescheduled=await store.read();
+            check(rescheduled.plans[0].calendar.entries[0].date==='2026-12-02'&&
+                same(rescheduled.plans[0].weeks,strict.plans[0].weeks)&&same(rescheduled.coachingReceipts,strict.coachingReceipts),
+                'availability changes dates only');
+            (await waitFor(()=>button('Undo last settings change'),'undo availability')).click();
+            await waitFor(()=>!button('Undo last settings change'),'availability undo');
+            check(same((await store.read()).plans[0].calendar,strict.plans[0].calendar),'availability undo restores strict schedule');
+            (await waitFor(()=>button('Flexible'),'restore flexible mode')).click();
+            (await waitFor(()=>button('Review schedule mode'),'review flexible mode')).click();
+            (await waitFor(()=>button('Apply reviewed settings'),'apply flexible mode')).click();
+            await waitFor(()=>button('Undo last settings change')&&!host.querySelector('[data-settings-review]'),'flexible mode committed');
+            w=await store.read();
+            check(same(w.plans[0].calendar,baseline.calendar)&&same(w.plans[0].weeks,baseline.weeks),'availability journey preserves original flexible programming');
         }finally{root.unmount();host.remove();}
         const reopen=async()=>{const prior=structuredClone(w);store.close();store=await open();
             controller=createBrowserTrainingController(store);w=await store.read();check(same(w,prior),'coach cold reopen');};

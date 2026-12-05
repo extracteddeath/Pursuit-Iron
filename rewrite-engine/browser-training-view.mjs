@@ -1,6 +1,8 @@
 import {createElement as h,useEffect,useRef,useState} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag} from '../modules/ui-primitives.js';
 import {continuousPreset} from './continuous-policy.mjs';
+import {normalizeBuilderChoices,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -87,13 +89,77 @@ function ScheduleSettings({view,busy,onReview}){
             action('Review reschedule',undefined,busy,'tonal',{type:'submit'})));
 }
 
+function BuilderForm({busy,onReview}){
+    const [q,setQ]=useState(()=>({name:'',operation:'create_program',preset:'auto_coach',experience:'intermediate',
+        volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
+        musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,
+        strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]}));
+    const [error,setError]=useState('');
+    const [lift,setLift]=useState({dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'});
+    const update=(k,value)=>setQ(old=>({...old,[k]:value}));
+    const choose=(title,value,options,onChange)=>h('label',null,title,h(UiField,{as:'select',value,disabled:busy,
+        onChange:e=>onChange(e.target.value)},options.map(o=>h('option',{key:o.value,value:o.value},o.label))));
+    const values=xs=>xs.map(value=>({value,label:label(value)}));
+    const num=(title,value,min,max,onChange)=>h('label',null,title,h(UiField,{type:'number',min,max,step:1,required:true,
+        value,disabled:busy,onChange:e=>onChange(e.target.value===''?'':Number(e.target.value))}));
+    const toggle=(title,key)=>h('label',{key},h(UiField,{type:'checkbox',checked:q[key],disabled:busy,
+        onChange:e=>update(key,e.target.checked)}),title);
+    const days=builderDays(q.split,q.count);
+    const setSplit=split=>setQ(old=>({...old,split,count:BUILDER_SPLITS[split].includes(old.count)?old.count:BUILDER_SPLITS[split][0],anchors:[]}));
+    const setOperation=operation=>setQ(old=>({...old,operation,phases:operation==='create_program'?old.phases.slice(0,1):old.phases}));
+    const phaseChange=(i,k,v)=>setQ(old=>({...old,phases:old.phases.map((p,j)=>i===j?{...p,[k]:v}:p)}));
+    const lifts=EXERCISES.filter(e=>e.flags?.compound&&!e.flags?.bodyweight).map(e=>({value:e.id,label:e.name??label(e.id)}));
+    return h('form',{onSubmit:e=>{
+        e.preventDefault();const normalized=normalizeBuilderChoices(q);
+        if(normalized.status!=='builder_ready'){setError(label(normalized.reason));return;}
+        setError('');onReview(normalized);
+    }},
+        h('label',null,'Plan name',h(UiField,{required:true,maxLength:80,value:q.name,disabled:busy,onChange:e=>update('name',e.target.value)})),
+        choose('Training mode',q.operation,[{value:'create_program',label:'Program'},{value:'create_cycle',label:'Training cycle'},{value:'create_continuous',label:'Continuous training'}],setOperation),
+        q.operation==='create_continuous'&&choose('Coaching mode',q.preset,values(['guided','auto_coach']),v=>update('preset',v)),
+        choose('Experience',q.experience,values(['novice','intermediate','advanced']),v=>update('experience',v)),
+        choose('Volume approach',q.volumeApproach,values(['minimalist','balanced','high_volume']),v=>update('volumeApproach',v)),
+        choose('Weekly split',q.split,values(Object.keys(BUILDER_SPLITS)),setSplit),
+        choose('Days per week',q.count,BUILDER_SPLITS[q.split].map(n=>({value:n,label:String(n)})),v=>setQ(old=>({...old,count:Number(v),anchors:[]}))),
+        h('p',null,days.map(d=>label(d.intent)).join(' → ')),
+        num('Maximum minutes per workout',q.minutes,40,240,v=>update('minutes',v)),
+        num('Maximum barbell exercises per day',q.barbellCap,0,12,v=>update('barbellCap',v)),
+        h('h3',null,'Available equipment'),
+        BUILDER_EQUIPMENT.map(id=>h('label',{key:id},h(UiField,{type:'checkbox',checked:q.equipment.includes(id),disabled:busy,
+            onChange:e=>update('equipment',e.target.checked?[...q.equipment,id]:q.equipment.filter(x=>x!==id))}),label(id))),
+        toggle('Allow bodyweight exercises','allowBodyweight'),toggle('Allow triceps on lower days','allowTricepsOnLower'),
+        toggle('Allow supersets','allowSupersets'),toggle('Include warm-ups','includeWarmups'),
+        h('h3',null,'Muscle priorities'),
+        BUILDER_MUSCLES.map(m=>choose(label(m),q.musclePriorities[m]??(['traps','forearms','adductors','abductors','neck','lower_back'].includes(m)?'maintenance':'normal'),
+            values(['maintenance','normal','high','specialization','primary']),v=>update('musclePriorities',{...q.musclePriorities,[m]:v}))),
+        h('h3',null,'Required strength lifts'),
+        h('p',null,'Choose exact lift exposures by training day. Unlisted lifts are not required anchors.'),
+        choose('Strength style',q.strengthStyle,values(['straight_curve','top_backoff']),v=>update('strengthStyle',v)),
+        choose('Training day',days.some(d=>d.id===lift.dayId)?lift.dayId:days[0]?.id,days.map(d=>({value:d.id,label:d.id+' · '+label(d.intent)})),v=>setLift(old=>({...old,dayId:v}))),
+        choose('Exercise',lift.exerciseId,[{value:'',label:'Choose a lift'},...lifts],v=>setLift(old=>({...old,exerciseId:v}))),
+        num('Required working sets',lift.sets,1,8,v=>setLift(old=>({...old,sets:v}))),
+        choose('Exposure role',lift.role,values(['primary_strength','secondary_strength']),v=>setLift(old=>({...old,role:v}))),
+        action('Add lift exposure',()=>update('anchors',[...q.anchors,{...lift,dayId:days.some(d=>d.id===lift.dayId)?lift.dayId:days[0].id}]),
+            busy||!lift.exerciseId||!Number.isSafeInteger(lift.sets)||q.anchors.some(a=>a.dayId===lift.dayId&&a.exerciseId===lift.exerciseId)),
+        q.anchors.map((a,i)=>h('div',{key:a.dayId+':'+a.exerciseId},h('p',null,a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'),
+            action('Remove exposure',()=>update('anchors',q.anchors.filter((_,j)=>i!==j)),busy))),
+        h('h3',null,'Training blocks'),
+        q.phases.map((p,i)=>h('div',{key:i},choose('Phase '+(i+1),p.phase,values(BUILDER_PHASES),v=>phaseChange(i,'phase',v)),
+            num('Weeks',p.weeks,1,104,v=>phaseChange(i,'weeks',v)),
+            i>0&&action('Remove block',()=>update('phases',q.phases.filter((_,j)=>i!==j)),busy))),
+        q.operation!=='create_program'&&action('Add block',()=>update('phases',[...q.phases,{phase:'strength_accumulation',weeks:4}]),busy||q.phases.length>=8),
+        h('p',null,'New plans use flexible scheduling. Strict dates can be reviewed in Program settings.'),
+        error&&h('p',{role:'status'},error),
+        action('Review new plan',undefined,busy,'primary',{type:'submit'}));
+}
+
 export function RewriteTrainingScreen({session}){
     const [screen,setScreen]=useState(null),[page,setPage]=useState('Home'),
         [busy,setBusy]=useState(false),[message,setMessage]=useState(''),
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
-        [undoRevision,setUndoRevision]=useState(null);
+        [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false);
     const pending=useRef(false),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     async function run(command,after){
@@ -177,6 +243,12 @@ export function RewriteTrainingScreen({session}){
             if(result.status==='operation_review')setSettingsReview(result);
         });
     };
+    const reviewCreation=choices=>{
+        setSettingsReview(null);
+        return run(()=>session.reviewCreatePlan({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
+            if(result.status==='operation_review')setSettingsReview(result);
+        });
+    };
     const reviewReconstruction=operation=>{
         setSettingsReview(null);
         return run(()=>session.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation,
@@ -188,7 +260,7 @@ export function RewriteTrainingScreen({session}){
     const applySettings=()=>run(()=>session.acceptPlanSettings({accepted:true,
         fingerprint:settingsReview.approvalFingerprint}),result=>{
         if(['transaction_committed','transaction_already_applied'].includes(result.status)){
-            setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);
+            setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);setBuilderOpen(false);
         }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setSettingsReview(null);
     });
     const undoSettings=()=>run(()=>session.undoPlanSettings({accepted:true,workspaceRevision:screen.workspaceRevision}),result=>{
@@ -197,8 +269,8 @@ export function RewriteTrainingScreen({session}){
         }
     });
     const visibleSettings=settingsReview?.proposal.workspaceRevision===screen?.workspaceRevision&&
-        settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId?settingsReview:null;
-    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate'].includes(visibleSettings.proposal.operation);
+        (settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId||settingsReview?.proposal.sourcePlanId===null)?settingsReview:null;
+    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','create_program','create_cycle','create_continuous'].includes(visibleSettings.proposal.operation);
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
@@ -239,6 +311,9 @@ export function RewriteTrainingScreen({session}){
                     h('p',null,b.completedObservedWeeks+' of '+b.weekCount+' verified weeks'),
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),
+        screen&&page==='Program'&&section('Create training plan',h('div',null,
+            action(builderOpen?'Close builder':'Create plan',()=>{setBuilderOpen(!builderOpen);setSettingsReview(null);},busy||!!active,'primary'),
+            builderOpen&&!active&&h(BuilderForm,{busy,onReview:reviewCreation}))),
         v&&page==='Program'&&section('Program management',h('div',null,
             v.plan.constructionRecipe?
                 h('div',null,

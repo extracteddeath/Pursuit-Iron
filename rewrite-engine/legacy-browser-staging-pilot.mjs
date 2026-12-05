@@ -357,6 +357,13 @@ try{
                         try{
                             await waitFrame(doc=>doc.querySelector('[data-exclusive-transfer-review]'),'canonical exclusive transfer review');
                             check(!frame.contentDocument.querySelector('[data-view-frame]'),'incumbent application never mounted');
+                            // Import the singleton into the canonical
+                            // review document to prove it cannot write.
+                            const incumbentSingleton=await frame.contentWindow.eval("import('/startup/modules/app-storage-ownership.js').then(m=>m.appStorageOwnership)");
+                            check(!incumbentSingleton.writable(),'private review lock does not grant incumbent writer access');
+                            const bootstrap=await frame.contentWindow.eval("import('/startup/rewrite-engine/browser-training-bootstrap.mjs')");
+                            const competingReview=await bootstrap.openExclusiveTransferReview({storage:localStorage,indexedDB,locks:navigator.locks,baseCatalog:api.EXERCISES});
+                            check(competingReview.reason==='APP_STORAGE_BUSY','second review cannot acquire the exclusive lock');
                             const competing=createAppStorageOwnership(navigator.locks);
                             try{
                                 let refused=false;

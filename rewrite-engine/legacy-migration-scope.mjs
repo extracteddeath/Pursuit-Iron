@@ -30,7 +30,15 @@ export async function reviewLegacyMigrationScope(capture,current,request={}){
         // Preserve current week in full even if no activity exists yet.
         // Later recorded activity extends the protected prefix; gaps never
         // become eligible simply because an old history entry is missing.
-        const cutoff=Math.max(pointer.absoluteWeek,...weeks.filter(w=>w.locked).map(w=>w.absoluteWeek));
+        // An explicitly reviewed, wholly unstarted current week can move
+        // with its exact saved prescription. Never omit it merely because
+        // the legacy cursor calls it current. Any activity at or beyond
+        // that boundary (including skips) retains the original protection.
+        const mode=request.currentWeekMode;
+        if(mode!==undefined&&mode!=='include_unstarted')return fail('INVALID_CURRENT_WEEK_MIGRATION_MODE');
+        if(mode==='include_unstarted'&&weeks.some(w=>w.absoluteWeek>=pointer.absoluteWeek&&w.locked))
+            return fail('CURRENT_OR_LATER_WEEK_HAS_LEGACY_ACTIVITY');
+        const cutoff=Math.max(pointer.absoluteWeek-(mode==='include_unstarted'?1:0),...weeks.filter(w=>w.locked).map(w=>w.absoluteWeek));
         const finished=cycle&&source.cycle.done===true;
         const boundary=finished?weeks.length:cutoff;
         const immutable=weeks.filter(w=>w.absoluteWeek<=boundary);
@@ -45,6 +53,7 @@ export async function reviewLegacyMigrationScope(capture,current,request={}){
         const proposal={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,
             captureFingerprint:capture.captureFingerprint,sourceId:cycle?p.cycleId:p.programId,
             currentWeekIndex:request.currentWeekIndex,activeBlock,protectedThrough:boundary,
+            ...(mode!==undefined?{currentWeekMode:mode}:{}),
             immutable,eligible,mayApply:false};
         return {status:'legacy_migration_scope_review',proposal,
             scopeFingerprint:await fingerprint(proposal),mayApply:false};

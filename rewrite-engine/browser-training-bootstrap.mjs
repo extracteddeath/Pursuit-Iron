@@ -4,6 +4,7 @@ import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {fingerprint} from './plan-operations.mjs';
+import {legacyStockCompatible} from './load-inventory.mjs';
 
 const refused=(reason)=>({status:'rewrite_bootstrap_unresolved',reason,allowLegacy:false,allowRewrite:false});
 // A separate production entry point can open this controller only after
@@ -256,6 +257,15 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
                 const gym=registry?.gyms.find(g=>g.id===registry.defaultGymId&&g.active);
                 if(!gym||settings.proposal.requiredMovements.some(m=>!gym.movements.some(x=>x.exerciseId===m.id&&x.variants.some(v=>v.id===x.defaultId&&v.active))))
                     return refused('REMAINING_WORKOUT_EQUIPMENT_BINDINGS_REQUIRED');
+                for(const g of registry.gyms.filter(g=>g.active))for(const m of settings.proposal.requiredMovements){
+                    const movement=g.movements.find(x=>x.exerciseId===m.id);
+                    for(const v of movement?.variants.filter(v=>v.active)??[]){
+                        const stock=g.stocks.find(s=>s.id===v.stockId);
+                        if(!legacyStockCompatible(stock,m.loadingConventions))
+                            return {...refused('LEGACY_LOAD_CONVENTION_STOCK_MISMATCH'),detail:{gym:g.id,exerciseId:m.id,
+                                equipmentInstanceId:v.id,stockId:v.stockId,conventions:m.loadingConventions}};
+                    }
+                }
             }
             return result;
         };

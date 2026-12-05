@@ -18,7 +18,8 @@ import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote} from './tra
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
-import {reviewPlanOperation,fingerprint} from './plan-operations.mjs';
+import {reviewPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
+import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
@@ -279,6 +280,37 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         },
         async readArchivedHistory(request){
             return readArchivedLegacyHistory(await store.read(),clone(request));
+        },
+        async readExerciseAlternatives({workspaceRevision,planId,weekId,dayId,slotId,catalog,asOf,gymId=null}={}){
+            const w=await store.read(),p=w.plans.find(x=>x.id===planId);
+            if(w.revision!==workspaceRevision||!p||w.activeWorkout)return refused('SWAP_VIEW_STALE_OR_ACTIVE');
+            const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
+            if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
+            const saved=await restoreSavedConstruction(p,catalog);
+            if(saved.status!=='saved_construction_ready')return saved;
+            const input=saved.construction.input;
+            const day=(saved.construction.kind==='explicit'?input.phases?.find(x=>x.id===week.blockId)?.days:input.days)?.find(x=>x.id===dayId);
+            const equipment=day?.equipmentOverride??input.equipment;
+            if(!day||!Array.isArray(equipment)||typeof input.allowBodyweight!=='boolean')
+                return refused('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+            const registry=readGymRegistry(w);
+            if(registry.status!=='gym_registry_ready')return registry;
+            const gym=registry.registry.gyms.find(g=>g.active&&g.id===(gymId??registry.registry.defaultGymId));
+            if(gymId!==null&&!gym)return refused('ACTIVE_GYM_REQUIRED');
+            // Rank exact default equipment only. Do not join historical
+            // receipts across gyms or use a guessed load/attachment.
+            const bindings=gym?gym.movements.flatMap(m=>{
+                const v=m.variants.find(x=>x.active&&x.id===m.defaultId),stock=gym.stocks.find(s=>s.id===v?.stockId);
+                return v&&stock?[{exerciseId:m.exerciseId,gymId:gym.id,equipmentInstanceId:v.id,
+                    attachmentId:v.defaultAttachmentId,unit:stock.inventory.unit}]:[];
+            }):[];
+            const review=reviewExerciseAlternatives({workspace:w,planId,weekId,dayId,slotId,catalog,
+                equipment,allowBodyweight:input.allowBodyweight,excludedExerciseIds:input.excludedExerciseIds??[],bindings,asOf,
+                ...(canReplaceRecordedSwap(row,week,row.exerciseId)?{replaceRecordedExerciseId:row.exerciseId}:{})});
+            if(review.status!=='swap_review_ready')return review;
+            return {...review,gyms:registry.registry.gyms.filter(g=>g.active).map(g=>({id:g.id,label:g.label})),
+                gymId:gym?.id??null,registeredCandidateIds:bindings.map(b=>b.exerciseId),
+                sourceWorkingSets:row.sets,prescription:clone(row.prescription)};
         },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
         async reviewMigratedPlan(request,catalog){

@@ -16,7 +16,7 @@ import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyStage,commitLegacyStage,discardLegacyStage} from './legacy-migration-staging.mjs';
 import {fingerprint} from './plan-operations.mjs';
-import {captureLegacyAppSource,verifyLegacyAppSource} from './legacy-app-source.mjs';
+import {captureLegacyAppSource,verifyLegacyAppSource,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 
@@ -209,6 +209,33 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.deepEqual(w.plans[0].weeks[0].sessions,originalPlan.weeks[0].sessions);
     assert.equal(data.get('wpb:v1'),raw);
     assert.equal((await verifyLegacyAppSource(storage,captured)).status,'legacy_app_source_verified');
+    // A selected migration must not pretend to cover the whole library.
+    // Review actual saved program identity, another saved program,
+    // deleted-program history and drafts without issuing or writing.
+    let owned=true;
+    const ownership={require(){},writable:()=>owned};
+    const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    assert.equal(inventory.status,'legacy_library_inventory_ready');
+    assert.deepEqual(inventory.packet.sources.map(s=>[s.kind,s.id]),[['program',program.id]]);
+    assert.deepEqual(inventory.packet.activeSource,{kind:'program',id:program.id});
+    assert.equal(inventory.packet.activationBlocked,true);
+    assert.equal((await verifyLegacyLibraryInventory(storage,inventory,{ownership})).status,'legacy_library_inventory_verified');
+    const additional=structuredClone(program);additional.id='another-saved-program';
+    const library={...structuredClone(blob),saved:[program,additional],history:[{id:'orphan-record',programId:'deleted-program',date:1000}],
+        drafts:{[additional.id]:additional}};
+    data.set('wpb:v1',JSON.stringify(library));
+    const expanded=await reviewLegacyLibraryInventory(storage,{ownership});
+    assert.equal(expanded.status,'legacy_library_inventory_ready');
+    assert.equal(expanded.packet.sources.length,2);
+    assert.equal(expanded.packet.history.total,1);
+    assert.equal(expanded.packet.history.deletedOrUnknownSource,1);
+    assert.equal(expanded.packet.history.requiresArchive,true);
+    assert.ok(expanded.packet.blockers.some(x=>x.reason==='LEGACY_UNSAVED_PROGRAM_DRAFTS'));
+    assert.equal((await verifyLegacyLibraryInventory(storage,inventory,{ownership})).reason,'LEGACY_LIBRARY_INVENTORY_STALE');
+    owned=false;
+    assert.equal((await reviewLegacyLibraryInventory(storage,{ownership})).reason,'LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
+    owned=true;
+    data.set('wpb:v1',raw);
     data.set('wpb:live',JSON.stringify({programId:program.id,dayId:program.days[0].id,weekIndex:1}));
     assert.equal((await captureLegacyAppSource(storage,selection)).reason,'LEGACY_ACTIVE_WORKOUT_REQUIRES_RESOLUTION');
     assert.equal((await verifyLegacyAppSource(storage,captured)).reason,'LEGACY_APP_SOURCE_STALE');

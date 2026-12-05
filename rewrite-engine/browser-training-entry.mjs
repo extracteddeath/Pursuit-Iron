@@ -2,6 +2,7 @@ import {createElement} from 'react';
 import {openFencedRewriteRoute} from './browser-training-bootstrap.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {RewriteTrainingScreen} from './browser-training-view.mjs';
+import {readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 
 // One monotonic identity per document, never persisted as if it were
 // a boot-wide clock. A different document explicitly reviews recovery.
@@ -35,6 +36,8 @@ export async function openRewriteScreenRoute({storage=globalThis.localStorage,in
             await route.close();
             return {status:'rewrite_screen_unresolved',reason:initial.reason??'TRAINING_SCREEN_UNAVAILABLE',allowLegacy:false,allowRewrite:false};
         }
+        // Apply the saved palette before the first replacement render.
+        applyPresentationTheme(readPresentationTheme(storage),{storage});
         return {...route,status:'rewrite_screen_ready',session,initial,
             element:createElement(RewriteTrainingScreen,{session})};
     }catch(error){

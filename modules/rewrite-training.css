@@ -2,18 +2,7 @@
    anatomy; this file provides the scroll boundary and mobile composition.
    The boot palette preserves the incumbent theme during first cutover. */
 #root .wpb-rewrite-training {
-  --wpb-theme-bg:var(--boot-bg);
-  --wpb-theme-text:var(--boot-fg);
-  --wpb-theme-muted:var(--boot-muted);
-  --wpb-theme-accent:var(--boot-accent);
-  --wpb-theme-on-accent:var(--boot-on-accent);
-  --wpb-theme-accent-ink:var(--boot-accent);
-  --wpb-theme-accent-dim:color-mix(in srgb,var(--boot-accent) 14%,var(--boot-bg));
-  --wpb-theme-card:color-mix(in srgb,var(--boot-fg) 6%,var(--boot-bg));
-  --wpb-theme-card-high:color-mix(in srgb,var(--boot-fg) 11%,var(--boot-bg));
-  --wpb-theme-border:color-mix(in srgb,var(--boot-fg) 18%,var(--boot-bg));
-  --wpb-focus:var(--boot-accent);
-  --pi-color-canvas:var(--wpb-theme-bg);
+  --pi-color-canvas:var(--wpb-theme-bg,var(--boot-bg));
   --pi-color-card:var(--wpb-theme-card);
   --pi-color-control:var(--wpb-theme-card-high);
   --pi-color-on-control:var(--wpb-theme-text);
@@ -23,7 +12,7 @@
   --pi-color-on-active:var(--wpb-theme-on-accent);
   --pi-ui-primary-fill:var(--pi-color-active);
   --pi-ui-primary-ink:var(--pi-color-on-active);
-  color:var(--wpb-theme-text);
+  color:var(--wpb-theme-text,var(--boot-fg));
   background:var(--pi-color-canvas);
   height:100%;min-height:0;min-width:0;
   overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
@@ -64,3 +53,7 @@
 .wpb-rewrite-training .wpb-rewrite-block-card {background:var(--pi-color-control);border-radius:var(--pi-shape-action,20px)}
 @media(min-width:720px){#root .wpb-rewrite-training {padding-inline:max(var(--pi-page-inset),calc((100% - 720px) / 2))}.wpb-rewrite-cycle-blocks{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}}
 @media(forced-colors:active){#root .wpb-rewrite-training>.wpb-rewrite-chrome{background:Canvas;color:CanvasText;border-color:CanvasText}}
+
+.wpb-rewrite-theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:var(--pi-space-2)}
+.wpb-rewrite-theme-grid>.wpb-ui-choice{min-width:0;min-height:48px;justify-content:flex-start;white-space:normal;gap:var(--pi-space-2)}
+.wpb-rewrite-theme-swatch{width:24px;height:24px;flex:none;border-radius:50%;border:1px solid var(--pi-color-divider)}

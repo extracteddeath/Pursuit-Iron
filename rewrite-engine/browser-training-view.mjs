@@ -6,6 +6,7 @@ import {addCalendarDays} from './training-calendar.mjs';
 import {normalizeBuilderChoices,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
+import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -59,6 +60,18 @@ function MuscleVolumeComparison({comparison}){
             h('table',{'data-muscle-week-volume':true},head('Week'),
                 h('tbody',null,comparison.weeks.map(w=>row(w.weekId,'Week '+w.absoluteWeek,w.planned.milliSets,
                     w.observed?.completeWeek?w.observed.milliSets:null))))));
+}
+function AppearanceSettings(){
+    const [selected,setSelected]=useState(()=>readPresentationTheme()),[notice,setNotice]=useState('');
+    return section('Appearance',h('div',{'data-rewrite-appearance':true},
+        h('p',null,'Choose a light or dark palette. Appearance is saved on this device without modifying your training data.'),
+        ...['dark','light'].map(base=>h('div',{key:base},h('h3',null,base==='dark'?'Dark themes':'Light themes'),
+            h('div',{className:'wpb-rewrite-theme-grid'},Object.entries(THEMES).filter(([,t])=>t.base===base).map(([id,t])=>
+                h(UiChoice,{key:id,selected:selected===id,'data-rewrite-theme-option':id,onClick:()=>{
+                    const result=applyPresentationTheme(id);setSelected(result.id);
+                    setNotice(result.persisted?'Appearance saved.':'Appearance changed for this session; device storage unavailable.');
+                }},h('span',{className:'wpb-rewrite-theme-swatch',style:{background:t.accent},'aria-hidden':true}),t.name))))),
+        notice&&h('p',{role:'status'},notice)));
 }
 function ReviewedWeekRoster({week}){
     if(!week)return null;
@@ -1624,6 +1637,7 @@ export function RewriteTrainingScreen({session}){
                 review:gymChange?.proposal.workspaceRevision===screen?.workspaceRevision?gymChange:null,
                 onAccept:acceptGymChange,onCancel:()=>setGymChange(null),onPlate:calculatePlate,plate}):
             h('div',null,h('p',null,'Gyms have not been loaded.'),action('Load gyms',loadGyms,busy||!screen))),
+        page==='Profile'&&h(AppearanceSettings),
         page==='Profile'&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
             h(ProfileDashboard,{dashboard:profile,busy,onReview:reviewProfileChange,
                 review:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?profileChange:null,

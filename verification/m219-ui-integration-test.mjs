@@ -75,7 +75,8 @@ function inspect(node) {
 inspect(WhatsNewCard({}));
 const source = productionSource();
 const scope = vm.createContext({});
-vm.runInContext(source.slice(source.indexOf('const _fillLum ='), source.indexOf('/* ═══ TYPE TOKENS')) + `
+const themeSource=fs.readFileSync('modules/presentation-theme.js','utf8');
+vm.runInContext(themeSource.slice(themeSource.indexOf('const _fillLum ='),themeSource.indexOf('export {THEMES'))+source.slice(source.indexOf('const C = { ...THEMES.lime.palette };'),source.indexOf('/* ═══ TYPE TOKENS')) + `
 globalThis.measure = colors => Object.entries(THEMES).flatMap(([theme, t]) => {
     Object.assign(C, t.palette);
     const surfaces = [C.bg, C.bg2, C.card, C.cardHi].map(_hx2rgb);

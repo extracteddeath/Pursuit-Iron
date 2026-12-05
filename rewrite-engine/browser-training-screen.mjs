@@ -180,6 +180,16 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('PERFORMANCE_VIEW_STALE');
             return result;
         }),
+        reviewSavedExerciseSwap:({workspaceRevision,weekId,dayId,slotId,exerciseId,gymId=null}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('SWAP_VIEW_STALE_OR_ACTIVE');
+            const review=await controller.reviewSavedExerciseSwap({workspaceRevision,planId:current.selectedPlanId,weekId,dayId,slotId,exerciseId,
+                gymId,catalog:EXERCISES,asOf:clock().wallMs});
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
         readExerciseAlternatives:({workspaceRevision,weekId,dayId,slotId,gymId=null}={})=>exclusive(async()=>{
             const current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)

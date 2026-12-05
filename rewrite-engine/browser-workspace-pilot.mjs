@@ -505,6 +505,60 @@ export async function runBrowserAutoCoachPilot(){
         const approved=r=>({accepted:true,fingerprint:r.approvalFingerprint});
         check((await controller.acceptPlan(made,approved(made),'coach-create')).status==='transaction_committed','create auto coach');
         let w=await store.read();
+        // Real Program screen settings journey before coaching begins.
+        // Both reviews and undo must preserve all existing prescriptions.
+        const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+        const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+        const {createElement}=await import('react');
+        const {createRoot}=await import('react-dom/client');
+        let ids=0;
+        const ui=createTrainingScreenSession(controller,{today:()=>'2026-12-01',
+            clock:()=>({timebaseId:'coach-ui',wallMs:Date.parse('2026-12-01T12:00Z'),elapsedMs:0}),
+            newId:()=> 'coach-ui-'+(++ids)});
+        await ui.select('browser-coach');
+        const host=document.createElement('div');document.body.append(host);
+        const root=createRoot(host);
+        const waitFor=async(predicate,message)=>{
+            const until=globalThis.performance.now()+5000;
+            while(globalThis.performance.now()<until){
+                const result=predicate();if(result)return result;
+                await new Promise(resolve=>setTimeout(resolve,20));
+            }
+            throw Error(message+' '+host.textContent);
+        };
+        const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+        const baseline=structuredClone(w.plans[0]);
+        try{
+            root.render(createElement(RewriteTrainingScreen,{session:ui}));
+            (await waitFor(()=>button('Program'),'coach program navigation')).click();
+            (await waitFor(()=>button('Guided'),'coach preset choice')).click();
+            (await waitFor(()=>button('Review coaching permissions'),'coach settings review')).click();
+            await waitFor(()=>host.querySelector('[data-settings-review]'),'coach permissions preview');
+            check(same(w,await store.read()),'coaching preview is read only');
+            (await waitFor(()=>button('Apply reviewed settings'),'apply coach permissions')).click();
+            await waitFor(()=>button('Undo last settings change'),'coach settings committed');
+            let saved=await store.read();
+            check(saved.plans[0].continuous.preset==='guided'&&same(saved.plans[0].weeks,baseline.weeks),'coaching settings retain all programmed weeks');
+            (await waitFor(()=>button('Undo last settings change'),'coach settings undo')).click();
+            await waitFor(()=>button('Auto Coach')&&!button('Undo last settings change'),'coach undo completed');
+            saved=await store.read();
+            check(same(saved.plans[0].continuous,baseline.continuous)&&same(saved.plans[0].weeks,baseline.weeks),'exact coaching configuration restored');
+            (await waitFor(()=>button('Strict'),'strict schedule choice')).click();
+            const offset=await waitFor(()=>[...host.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.textContent==='Start date')),'strict day offset');
+            offset.value='0';offset.dispatchEvent(new Event('change',{bubbles:true}));
+            (await waitFor(()=>button('Review schedule mode'),'strict schedule review')).click();
+            await waitFor(()=>host.querySelector('[data-settings-review]'),'strict schedule preview');
+            check(same(saved,await store.read()),'calendar preview read only');
+            (await waitFor(()=>button('Apply reviewed settings'),'apply strict calendar')).click();
+            await waitFor(()=>button('Undo last settings change'),'strict calendar committed');
+            saved=await store.read();
+            check(saved.plans[0].calendar.mode==='strict'&&saved.plans[0].calendar.entries[0].date==='2026-12-01'&&
+                same(saved.plans[0].weeks,baseline.weeks),'strict dates preserve all prescriptions');
+            (await waitFor(()=>button('Undo last settings change'),'calendar undo')).click();
+            await waitFor(()=>button('Strict')&&!button('Undo last settings change'),'calendar undo completed');
+            w=await store.read();
+            check(same(w.plans[0].calendar,baseline.calendar)&&same(w.plans[0].weeks,baseline.weeks),'flexible schedule restored exactly');
+        }finally{root.unmount();host.remove();}
         const reopen=async()=>{const prior=structuredClone(w);store.close();store=await open();
             controller=createBrowserTrainingController(store);w=await store.read();check(same(w,prior),'coach cold reopen');};
         const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22'];

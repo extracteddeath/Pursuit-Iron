@@ -1276,6 +1276,11 @@ test('full archived multi-block restart from a strength suffix preserves actual 
         assert.deepEqual(next.weeks.filter(w=>w.phase==='peak').map(w=>w.audit.workingSets),
             full.weeks.filter(w=>w.phase==='peak').map(w=>w.audit.workingSets),'Original productive taper is not inflated');
         assert.ok(reviewed.proposal.diff.some(d=>d.proposedSets>d.previousSets));
+        const originalStrength=full.weeks.filter(w=>w.phase==='strength_accumulation').map(w=>w.audit.workingSets);
+        const revisedStrength=next.weeks.filter(w=>w.phase==='strength_accumulation').map(w=>w.audit.workingSets);
+        for(let i=1;i<originalStrength.length;i++)
+            assert.ok(revisedStrength[i-1]-revisedStrength[i]>=originalStrength[i-1]-originalStrength[i],
+                'Optional improvement must not flatten the original strength workload reduction');
     }
     assert.deepEqual(await db.read(),accepted.workspace);
     const committed=await ui.acceptPlanSettings({accepted:true,fingerprint:reviewed.approvalFingerprint});

@@ -1140,6 +1140,28 @@ test('staged legacy load review uses exact saved source and physical inventory, 
     assert.deepEqual(restarted.workspace.plans[0],undone.workspace.plans[0]);
     assert.deepEqual(restarted.workspace.coachingReceipts,undone.workspace.coachingReceipts);
     assert.deepEqual(restarted.workspace.plans[1],restart.proposal.plan);
+    // The copied full-length plan has archived construction intent, but
+    // is not a continuation of the incumbent's performed load history.
+    const fullId=restarted.workspace.plans[1].id,fullUI=fresh();
+    const fullScreen=await fullUI.select(fullId);
+    assert.equal(fullScreen.hasArchivedConstructionReference,true);
+    assert.equal(fullScreen.hasArchivedLoadReference,false);
+    const fullMapping=await reviewMigratedConstruction(restarted.workspace,{planId:fullId,
+        expectedWorkspaceRevision:restarted.workspace.revision,volumeApproach:'balanced',allowTricepsOnLower:false},canonical);
+    assert.equal(fullMapping.status,'migrated_construction_ready',JSON.stringify(fullMapping));
+    assert.equal(fullMapping.construction.input.phases[0].weeks,2);
+    const fullReview=await fullUI.reviewReconstruction({workspaceRevision:fullScreen.workspaceRevision,
+        operation:'optimize',migrationChoices:{volumeApproach:'balanced',allowTricepsOnLower:false}});
+    assert.equal(fullReview.status,'operation_review',JSON.stringify(fullReview));
+    assert.equal(fullReview.proposal.plan.weeks.length,2);
+    assert.ok(fullReview.proposal.plan.weeks.every(w=>w.audit.status==='pass'));
+    assert.ok(fullReview.proposal.diff.every(d=>d.proposedSets>=d.previousSets&&
+        d.doseComparison.ledger.every(t=>t.after>=t.before)));
+    assert.ok(fullReview.proposal.diff.some(d=>d.proposedSets>d.previousSets));
+    assert.deepEqual(await db.read(),restarted.workspace);
+    console.log('ARCHIVED_RESTART_OPTIMIZE_ACTUAL',JSON.stringify({
+        before:restarted.workspace.plans[1].weeks.map(w=>w.audit.workingSets),
+        after:fullReview.proposal.plan.weeks.map(w=>w.audit.workingSets),loadContinuity:false}));
     const restartUndo=await restartUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
     assert.equal(restartUndo.status,'transaction_undone',JSON.stringify(restartUndo.reason));
     assert.deepEqual(restartUndo.workspace.plans,undone.workspace.plans);

@@ -128,7 +128,7 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(current.initialTransferAssembly!==undefined&&current.engineAuthority===undefined)
         return fail('INACTIVE_INITIAL_TRANSFER_RESTORE_REQUIRES_DISPOSITION');
     if(current.engineAuthority!==undefined){
-        if(!adoptFresh&&JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority)||
+        if((!adoptFresh&&JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority))||
             JSON.stringify(current.legacyLibraryMaterialization)!==JSON.stringify(incoming.legacyLibraryMaterialization)||
             JSON.stringify(current.legacyLibraryStage)!==JSON.stringify(incoming.legacyLibraryStage))
             return fail('RESTORE_ENGINE_AUTHORITY_MISMATCH');

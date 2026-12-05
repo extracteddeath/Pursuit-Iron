@@ -141,6 +141,65 @@ try{
                 assert.deepEqual(reopened,selected);
                 await visible('[data-next-session]');
             }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
+            // A second origin (separate storage partition) must accept the
+            // encrypted file through the real review and retain its own marker.
+            const transferPassword='fresh install transfer verification';
+            const exported=await page.evaluate(async({workspace,password})=>{
+                const {createEncryptedWorkspaceBackup}=await import('/rewrite-engine/workspace-backup.mjs');
+                return createEncryptedWorkspaceBackup(workspace,password);
+            },{workspace:selected.workspace,password:transferPassword});
+            assert.equal(exported.status,'encrypted_backup_ready');
+            const destination=await browser.createBrowserContext(),target=await destination.newPage();
+            try{
+                const wait=selector=>target.waitForSelector(selector,{visible:true,timeout:30000});
+                const click=async title=>{
+                    await target.waitForFunction(title=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===title&&!b.disabled),{timeout:30000},title);
+                    await target.evaluate(title=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled).click(),title);
+                };
+                const password=async(title,value)=>target.evaluate(({title,value})=>{
+                    const field=[...document.querySelectorAll('label')].find(l=>l.textContent===title).querySelector('input');
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
+                    field.dispatchEvent(new Event('input',{bubbles:true}));
+                },{title,value});
+                const read=()=>target.evaluate(async()=>{
+                    const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
+                    return {workspace:await inspectExistingEngineWorkspace(indexedDB),marker:localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY),legacy:localStorage.getItem('wpb:v1')};
+                });
+                await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await target.goto(origin+'/startup/index.html',{waitUntil:'load'});
+                await wait('.wpb-rewrite-training');
+                const before=await read();
+                assert.equal(before.workspace.revision,0);
+                assert.notEqual(before.workspace.engineAuthority.operationId,selected.workspace.engineAuthority.operationId);
+                await click('Data');await wait('[data-workspace-backup]');
+                await target.evaluate(bytes=>{
+                    const input=document.querySelector('[data-workspace-backup] input[type=file]');
+                    const transfer=new DataTransfer();
+                    transfer.items.add(new File([bytes],'pursuit-transfer.json',{type:'application/json'}));
+                    input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+                },exported.backup);
+                await password('Passphrase for selected file',transferPassword);
+                await click('Review restore');await wait('[data-fresh-device-adoption]');
+                assert.deepEqual(await read(),before);
+                await password('Safety-copy passphrase (12 or more characters)',transferPassword);
+                await click('Prepare current safety copy');
+                await wait('[data-restore-review] a[download]');
+                await target.click('[data-restore-review] a[download]');
+                await target.click('[data-restore-review] input[type=checkbox]');
+                await click('Replace workspace with reviewed backup');
+                await target.waitForFunction(()=>!document.querySelector('[data-restore-review]'),{timeout:30000});
+                const restored=await read();
+                assert.equal(restored.marker,before.marker);
+                assert.deepEqual(restored.workspace.engineAuthority,before.workspace.engineAuthority);
+                assert.deepEqual(restored.workspace.plans,selected.workspace.plans);
+                assert.deepEqual(restored.workspace.history,selected.workspace.history);
+                assert.equal(restored.workspace.selectedTrainingPlanId,selected.workspace.selectedTrainingPlanId);
+                assert.equal(restored.legacy,null);
+                await target.reload({waitUntil:'load'});await wait('[data-next-session]');
+                assert.deepEqual(await read(),restored);
+                assert.deepEqual(await probe(),selected);
+                console.log('REWRITE_FRESH_DEVICE_ADOPTION_BROWSER',JSON.stringify({reviewed:true,safetyCopy:true,localAuthorityPreserved:true,sourceUnchanged:true,exactPlans:true,coldReopen:true}));
+            }finally{await destination.close();}
             // Losing a marker after actual training-plan creation must not
             // manufacture new authority or silently open the old engine.
             await page.evaluate(()=>localStorage.removeItem('wpb:engine-authority-v1'));

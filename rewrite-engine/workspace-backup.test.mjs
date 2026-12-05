@@ -113,4 +113,8 @@ test('fresh-device adoption preserves destination authority and source actuals; 
     assert.equal(current.freshBackupAdoption.sourceFingerprint,await fingerprint(source));
     assert.equal((await reviewWorkspaceRestore(current,encrypted.backup,password)).reason,'RESTORE_ENGINE_AUTHORITY_MISMATCH');
     assert.equal((await createEncryptedWorkspaceBackup(current,password)).status,'encrypted_backup_ready');
+    const damaged=structuredClone(current);
+    damaged.freshBackupAdoption.sourceFingerprint='0'.repeat(64);
+    assert.equal(await verifyBrowserEngineAuthority(damaged),false);
+    assert.equal((await createEncryptedWorkspaceBackup(damaged,password)).reason,'INVALID_ENGINE_AUTHORITY_RECEIPT');
 });

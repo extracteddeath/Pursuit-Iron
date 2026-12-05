@@ -579,7 +579,8 @@ try{
                                         await waitReady(()=>doc.querySelector(selector));
                                     };
                                     const changeField=(field,value)=>{
-                                        const proto=field.tagName==='SELECT'?frame.contentWindow.HTMLSelectElement.prototype:frame.contentWindow.HTMLInputElement.prototype;
+                                        const proto=field.tagName==='SELECT'?frame.contentWindow.HTMLSelectElement.prototype:
+                                            field.tagName==='TEXTAREA'?frame.contentWindow.HTMLTextAreaElement.prototype:frame.contentWindow.HTMLInputElement.prototype;
                                         Object.getOwnPropertyDescriptor(proto,'value').set.call(field,String(value));
                                         field.dispatchEvent(new frame.contentWindow.Event(field.tagName==='SELECT'?'change':'input',{bubbles:true}));
                                     };

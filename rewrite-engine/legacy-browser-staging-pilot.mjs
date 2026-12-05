@@ -209,7 +209,7 @@ try{
                 try{
                     // The actual Data & backup inventory component uses
                     // the same read-only source owner as the migration.
-                    const {reviewInitialLegacyTransfer}=await import('/rewrite-engine/legacy-app-source.mjs');
+                    const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('/rewrite-engine/legacy-app-source.mjs');
                     const {EngineTransferInventory}=await import('/modules/backup-restore-panel.js');
                     const {createElement}=await import('react');
                     const {createRoot}=await import('react-dom/client');
@@ -228,7 +228,8 @@ try{
                     };
                     const btn=name=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled);
                     try{
-                        root.render(createElement(EngineTransferInventory,{readInventory}));
+                        const readProgramming=q=>reviewInitialTransferProgramming(localStorage,{...q,ownership:owner,baseCatalog:api.EXERCISES});
+                        root.render(createElement(EngineTransferInventory,{readInventory,readProgramming}));
                         (await waitInventory(()=>btn('Review saved training'),'initial transfer inventory')).click();
                         await waitInventory(()=>host.textContent.includes('2 saved training sources · 1 history records'),'inventory counts');
                         check(host.textContent.includes('Current')&&host.textContent.includes('deleted or unknown programs')&&
@@ -236,6 +237,33 @@ try{
                         check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory)&&
                             localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,
                             'initial readiness review leaves existing database and source untouched');
+                        check(btn('Review candidate programming')===undefined,'explicit choices required before candidate review');
+                        const change=(field,value)=>{
+                            field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}));
+                        };
+                        const fields=()=>[...host.querySelectorAll('fieldset')];
+                        check(fields().length===2,'each source has distinct migration choices');
+                        for(let i=0;i<2;i++){
+                            change(fields()[i].querySelector('select'),'migrate_suffix');
+                            await waitInventory(()=>fields()[i].querySelectorAll('select').length===4,'migration choices rendered');
+                            for(const [j,value] of [[1,'include_unstarted'],[2,'upper'],[3,'no']])
+                                change(fields()[i].querySelectorAll('select')[j],value);
+                        }
+                        (await waitInventory(()=>btn('Review candidate programming'),'review candidates')).click();
+                        const candidatePanel=await waitInventory(()=>host.querySelector('[data-transfer-programming-review]'),'candidate preview');
+                        check(candidatePanel.textContent.includes('2 reviewed · 0 unresolved')&&
+                            candidatePanel.textContent.includes('Original week 1')&&candidatePanel.textContent.includes('Original week 2'),
+                            'all exact candidate weeks shown '+candidatePanel.textContent);
+                        check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory)&&
+                            localStorage.getItem('wpb:v1')===two,'candidate preview never writes data');
+                        const firstInventory=await readInventory();
+                        const sourceChoices=firstInventory.sources.map(s=>({kind:s.kind,sourceId:s.id,disposition:'migrate_suffix',
+                            currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:false}));
+                        localStorage.setItem('wpb:v1',JSON.stringify({...JSON.parse(two),savedAt:1001}));
+                        try{
+                            check((await readProgramming({inventoryFingerprint:firstInventory.inventoryFingerprint,choices:sourceChoices})).reason===
+                                'LEGACY_LIBRARY_INVENTORY_STALE','stale source prevents preview');
+                        }finally{localStorage.setItem('wpb:v1',two);}
                         (await waitInventory(()=>btn('Close readiness review'),'close readiness')).click();
                         await waitInventory(()=>btn('Review saved training'),'closed inventory');
                         const activeSource=JSON.stringify({workoutId:'unfinished-fixture'});
@@ -475,7 +503,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));

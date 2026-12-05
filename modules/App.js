@@ -19607,8 +19607,8 @@ function App() {
                 return refuse("Saved training or an unfinished workout requires review before opening the transfer.");
             const url=new URL(location.href);
             url.hash="engine-transfer-review";
-            history.replaceState(null,"",url.href);
-            location.reload();
+            globalThis.history.replaceState(null,"",url.href);
+            globalThis.location.reload();
             return {ok:true};
         }catch{return refuse("Could not establish the saved-data boundary. Your current engine is unchanged.");}
         finally{transferEntryFlight.current=false;}

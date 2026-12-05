@@ -14,7 +14,7 @@ import {projectStrengthStandards,projectStrengthStandardsTrend,projectStrengthSc
 import {reviewPlanComparison} from './plan-comparison.mjs';
 import {reviewPlateLoading} from './load-inventory.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
-import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
+import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote} from './training-notes.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
@@ -68,7 +68,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             if(replay.status!=='session_ready')return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
             active=replay.state;
         }
-        return {status:'training_view_ready',workspaceRevision:w.revision,
+        const pinnedNotes=active?readPinnedWorkoutNotes(w,[...new Set(active.rows.map(r=>r.identity.exerciseId))]):null;
+        return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,
             planRevision:plan.revision,plan:clone(plan),calendar,
             mode:trainingModeView(plan),
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,

@@ -187,6 +187,28 @@ export async function verifyLegacyLibraryInventory(storage,review,options){
 // Every source has an explicit disposition; unsupported sources, active
 // workouts, drafts and the protected current-week prefix remain blockers.
 // This is a read-only batch review, not a storage or activation transaction.
+// Completed fixed cycles are archive-only by explicit choice, never by
+// inferred history counts. The original records remain in the raw archive.
+// Do not let a currently pinned source silently disappear from selection.
+export async function reviewCompletedLegacyCycleArchive(storage,inventory,sourceId){
+    try{
+        const s=inventory?.sources?.find(x=>x.kind==='cycle'&&x.id===sourceId);
+        if(!s||s.issues.length||inventory.activeSource?.id===sourceId&&inventory.activeSource?.kind==='cycle')
+            return fail('COMPLETED_CYCLE_ARCHIVE_REQUIRES_INACTIVE_SOURCE');
+        const raw=readRaw(storage);
+        if(await fingerprint(raw)!==inventory.rawFingerprint)return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        const parsed=parseStoredData(raw.store);
+        const cycle=parsed.cycles?.find(c=>c.id===sourceId);
+        if(cycle?.done!==true)return fail('COMPLETED_CYCLE_ARCHIVE_REQUIRES_EXPLICIT_COMPLETION');
+        if(raw.live!==null&&JSON.parse(raw.live)!==null||
+            s.programIds.some(id=>Object.hasOwn(parsed.drafts??{},id)))
+            return fail('COMPLETED_CYCLE_ARCHIVE_HAS_UNRESOLVED_ACTIVITY');
+        const evidence={schemaVersion:1,sourceId,programIds:[...s.programIds],
+            rawFingerprint:inventory.rawFingerprint,completion:'saved_cycle_done',historyRows:s.historyRows};
+        return {status:'completed_cycle_archive_review',evidence,evidenceFingerprint:await fingerprint(evidence)};
+    }catch(error){return fail('COMPLETED_CYCLE_ARCHIVE_REVIEW_FAILED',String(error?.message??error));}
+}
+
 export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests}={}){
     try{
         const verified=await verifyLegacyLibraryInventory(storage,inventory,{ownership});
@@ -196,13 +218,24 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
         const identity=x=>JSON.stringify([x.kind,x.sourceId??x.id]);
         const bySource=new Map(requests.map(q=>[identity(q),q]));
         if(bySource.size!==requests.length||inventory.packet.sources.some(s=>!bySource.has(identity(s)))||
-            requests.some(q=>!key(q.newPlanId)||!key(q.targetPolicyVersion))||
-            new Set(requests.map(q=>q.newPlanId)).size!==requests.length)
+            requests.some(q=>q.disposition==='archive_completed_cycle'?
+                q.kind!=='cycle'||q.newPlanId!==undefined:
+                (q.disposition!==undefined&&q.disposition!=='migrate_suffix')||!key(q.newPlanId)||!key(q.targetPolicyVersion))||
+            new Set(requests.filter(q=>q.disposition!=='archive_completed_cycle').map(q=>q.newPlanId)).size!==
+                requests.filter(q=>q.disposition!=='archive_completed_cycle').length)
             return fail('EXACT_LIBRARY_SOURCE_MAPPING_REQUIRED');
         const results=[];
         for(const s of inventory.packet.sources){
             const q=bySource.get(identity(s));
-            const result={kind:s.kind,sourceId:s.id,newPlanId:q.newPlanId};
+            const result={kind:s.kind,sourceId:s.id,...(q.newPlanId!==undefined?{newPlanId:q.newPlanId}:{})};
+            if(q.disposition==='archive_completed_cycle'){
+                const archive=await reviewCompletedLegacyCycleArchive(storage,inventory.packet,s.id);
+                if(archive.status!=='completed_cycle_archive_review'){
+                    results.push({...result,status:'source_unresolved',reason:archive.reason});continue;
+                }
+                results.push({...result,status:'completed_cycle_archived',evidence:archive.evidence,
+                    evidenceFingerprint:archive.evidenceFingerprint});continue;
+            }
             if(s.issues.length){
                 results.push({...result,status:'source_unresolved',reason:'INVENTORY_SOURCE_REQUIRES_REVIEW',detail:s.issues});continue;
             }
@@ -236,7 +269,7 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
         if(fresh.status!=='legacy_library_inventory_verified')return fresh;
         const packet={schemaVersion:1,inventoryFingerprint:inventory.inventoryFingerprint,
             rawFingerprint:inventory.packet.rawFingerprint,results,
-            reviewedSources:results.filter(r=>r.status==='suffix_reviewed').length,
+            reviewedSources:results.filter(r=>['suffix_reviewed','completed_cycle_archived'].includes(r.status)).length,
             unresolvedSources:results.filter(r=>r.status==='source_unresolved').length,
             inventoryBlockers:structuredClone(inventory.packet.blockers),
             // A suffix does not migrate the current week, legacy history,

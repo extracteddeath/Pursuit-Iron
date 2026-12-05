@@ -146,6 +146,13 @@ export function constructWeek(input){
         const redistributed=redistributeStrandedSets(input,model,seed);
         if(redistributed)return balanceWorkload(input,model,withEvidence(redistributed));
     }
+    // A strict time-neutral exchange may miss an otherwise legal move
+    // when a day has some remaining time. Spend only that declared slack
+    // after all previous paths have failed; never extend the session cap.
+    for(const seed of stranded.sort((a,b)=>a.deficit-b.deficit).slice(0,3)){
+        const redistributed=redistributeStrandedSets(input,model,seed,true);
+        if(redistributed)return balanceWorkload(input,model,withEvidence(redistributed));
+    }
     const failed=withEvidence(first);
     return bestDiagnostic?{...failed,evidence:{...failed.evidence,
         candidateCapacity:diagnoseStrandedCapacity(input,model,bestDiagnostic)}}:failed;
@@ -154,8 +161,8 @@ export function constructWeek(input){
 // Bounded time-neutral redistribution within an existing roster. Never
 // touch required/protected rows, fixed pair timing or extension work. A
 // preferred retained identity may change its optional set count, not vanish.
-function redistributeStrandedSets(input,model,seed){
-    const {options,targets,pairs}=model;
+function redistributeStrandedSets(input,model,seed,useRemainingTime=false){
+    const {options,targets,pairs,days}=model;
     const paired=new Set(pairs.flatMap(p=>p.optionIds));
     const eligible=options.filter(o=>!o.requiredSets&&!o.balanceProtected&&
         !paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length);
@@ -168,6 +175,7 @@ function redistributeStrandedSets(input,model,seed){
         const counts=new Map(rows.map(r=>[r.optionId,r.sets]));
         const actual=new Map(audit.ledgers.map(t=>[t.id,t.actual]));
         const unmet=targets.filter(t=>actual.get(t.id)<t.min);
+        const slack=new Map(days.map(d=>[d.id,d.maximumSeconds-audit.days.find(a=>a.dayId===d.id).seconds]));
         if(!unmet.length)break;
         let best=null;
         for(const add of eligible){
@@ -180,7 +188,7 @@ function redistributeStrandedSets(input,model,seed){
                     for(let down=1;down<=Math.min(3,m-drop.minimumVisitSets);down++){
                         checked++;
                         const delta=cost(add,n+up)-cost(add,n)+cost(drop,m-down)-cost(drop,m);
-                        if(delta>0||up<down)continue;
+                        if(delta>(useRemainingTime?Math.max(0,slack.get(add.dayId)):0)||up<down)continue;
                         let gain=0,loss=0,valid=true;
                         for(const t of targets){
                             const before=actual.get(t.id),after=before+up*credit(add,t.id)-down*credit(drop,t.id);
@@ -205,7 +213,7 @@ function redistributeStrandedSets(input,model,seed){
             addedSets:best.up,removedSets:best.down,secondsDelta:best.delta});
         rows=next;audit=review;
         if(audit.status==='pass')return {status:'constructed_for_review',proposal:{rows,audit},
-            evidence:{...seed.stats,unmet:[],setRedistribution:{moves,candidatesChecked:checked}}};
+            evidence:{...seed.stats,unmet:[],setRedistribution:{moves,candidatesChecked:checked,useRemainingTime}}};
     }
     return null;
 }

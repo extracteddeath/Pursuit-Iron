@@ -72,7 +72,7 @@ export function incumbentAuthorityAvailable(storage){
     catch{return false;}
 }
 export function createAppStorageOwnership(locks = globalThis.navigator?.locks,{authorityAvailable=()=>true}={}) {
-    let required = false, owned = false, pending = null, release = null;
+    let required = false, owned = false, pending = null, release = null, lifetime = null, releasing = null;
     const unavailable = () => Object.assign(new Error('This browser could not protect your device storage. Use a current browser and try again.'), { code: 'APP_STORAGE_UNAVAILABLE' });
     const permitted=()=>{try{return authorityAvailable()===true;}catch{return false;}};
     const fenced=()=>Object.assign(new Error('Training storage has a replacement-engine ownership checkpoint. Reopen using the compatible training workspace; the original data will not be overwritten.'),{code:'APP_ENGINE_AUTHORITY_FENCED'});
@@ -84,10 +84,11 @@ export function createAppStorageOwnership(locks = globalThis.navigator?.locks,{a
             if (!permitted())return Promise.reject(fenced());
             if (pending) return pending;
             if (owned) return Promise.resolve();
+            if (releasing) return releasing.then(() => this.acquire());
             if (!locks?.request) return Promise.reject(unavailable());
             const result = new Promise((resolve, reject) => {
                 try {
-                    Promise.resolve(locks.request('pursuit-iron:wpb-storage', { mode: 'exclusive', ifAvailable: true }, lock => {
+                    lifetime = Promise.resolve(locks.request('pursuit-iron:wpb-storage', { mode: 'exclusive', ifAvailable: true }, lock => {
                         if (!lock) {
                             reject(Object.assign(new Error('Pursuit Iron is already open in another tab or app window. Use that window, or close it and try again here.'), { code: 'APP_STORAGE_BUSY' }));
                             return;
@@ -103,7 +104,20 @@ export function createAppStorageOwnership(locks = globalThis.navigator?.locks,{a
             pending = result.finally(() => { pending = null; });
             return pending;
         },
-        release() { owned = false; release?.(); }
+        release() {
+            // Disable writes synchronously, but allow the caller to await
+            // actual Web Lock release before opening a different owner.
+            if(releasing)return releasing;
+            owned = false;
+            release?.();
+            if(!lifetime)return Promise.resolve();
+            const finished=lifetime;
+            releasing=finished.finally(()=>{
+                if(lifetime===finished)lifetime=null;
+                releasing=null;
+            });
+            return releasing;
+        }
     };
 }
 

@@ -9,7 +9,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -38,7 +38,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         read:()=>exclusive(read),
         select:planId=>exclusive(async()=>{
             if(screen?.selectionLocked)return refuse('ACTIVE_WORKOUT_OWNS_SELECTION');
-            preview=null;planReview=null;lastCommit=null;selected=planId;return read();
+            preview=null;planReview=null;lastCommit=null;legacyReview=null;selected=planId;return read();
         }),
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
@@ -162,6 +162,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         }),
         async reviewEquipment({selections=[]}={}){
             return exclusive(async()=>{
+                legacyReview=null;preview=null;
                 await read();
                 if(!startable())return refuse('NEXT_WORKOUT_NOT_READY');
                 const exercises=screen.view.nextSession.session.exercises;
@@ -190,6 +191,29 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return {status:'screen_equipment_review',workspaceRevision:screen.workspaceRevision,bindings};
             });
         },
+        reviewArchivedLoad:({workspaceRevision,slotId,selection}={})=>exclusive(async()=>{
+            legacyReview=null;preview=null;
+            await read();
+            if(!startable()||!screen.hasArchivedLoadReference||screen.workspaceRevision!==workspaceRevision)
+                return refuse('ARCHIVED_LOAD_VIEW_STALE');
+            const next=screen.view.nextSession;
+            const row=next.session.exercises.find(e=>e.slotId===slotId);
+            if(!row||selection?.slotId!==slotId||!validSelections([selection],next.session.exercises))
+                return refuse('EXACT_ARCHIVED_LOAD_SLOT_REQUIRED');
+            const request={...bindingRequest(row,[selection]),expectedWorkspaceRevision:workspaceRevision,
+                planId:screen.selectedPlanId,weekId:next.weekId,dayId:next.session.dayId,
+                today:today(),asOf:clock().wallMs};
+            const result=await controller.reviewStagedCalibration(request);
+            if(result.status==='staged_calibration_review')legacyReview={request,review:structuredClone(result)};
+            return result;
+        }),
+        acceptArchivedLoad:({fingerprint,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!legacyReview||legacyReview.review.approvalFingerprint!==fingerprint)
+                return refuse('EXACT_ARCHIVED_LOAD_APPROVAL_REQUIRED');
+            const {request,review}=legacyReview;legacyReview=null;
+            if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
+            return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
+        }),
         reviewStart:({workspaceRevision,calibrations,selections=[]}={})=>exclusive(async()=>{
             preview=null;
             await read();

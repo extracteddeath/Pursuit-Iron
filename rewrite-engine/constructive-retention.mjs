@@ -1,6 +1,8 @@
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {validReviewedRest} from './prescription-policy.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
+import {compileTechnique} from './technique-policy.mjs';
+import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 
 const fail=(reason,detail=null)=>({status:'retention_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -23,10 +25,9 @@ export function retainedIds(week){
 // was selected; advanced techniques need their original compile context.
 export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}){
     const owned=retainedIds(source),seed=policy.seedRetainedRoster===true&&preserveDose;
-    if(seed&&source.sessions.some(s=>s.executionGroups?.length||s.exercises.some(e=>
-        e.prescription?.advancedTechnique||e.prescription?.legacyPercentageReference||e.prescription?.percentageProtocol||
-        e.prescription?.legacyEffortProfile||e.prescription?.strengthScheme||e.prescription?.straightCurve||
-        e.prescription?.manualRirRange||e.prescription?.restAdjustment)))
+    if(seed&&source.sessions.some(s=>s.exercises.some(e=>
+        e.prescription?.legacyPercentageReference||e.prescription?.percentageProtocol||
+        e.prescription?.strengthScheme||e.prescription?.straightCurve)))
         return fail('SEEDED_ADVANCED_ROSTER_REQUIRES_REVIEW');
     const ids=seed?new Set(source.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))):owned;
     const rows=new Map(),visits=new Map((seed?[]:policy.visits).map(v=>[v.id,structuredClone(v)]));
@@ -57,6 +58,15 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         const context=p.techniqueContext;
         const recovered=p.advancedTechnique&&context&&context.phase===source.phase&&
             ['intermediate','advanced'].includes(context.experience)&&['manual','authored','automatic'].includes(context.source);
+        if(seed&&p.legacyEffortProfile&&(!owned.has(e.slotId)||
+            !same(p.legacyEffortProfile,compileLegacyEffortProfile({profile:p.legacyEffortProfile.profile,
+                range:p.legacyEffortProfile.range,sets:e.sets,role:p.role}))))
+            return fail('RETAINED_EFFORT_PROFILE_MISMATCH',e.slotId);
+        if(seed&&p.advancedTechnique){
+            const protocol=recovered?compileTechnique(ex,p.role,source.phase,context.experience,p.advancedTechnique.type):null;
+            if(protocol?.status!=='technique_compiled'||!same(protocol.proposal,p.advancedTechnique)||!owned.has(e.slotId))
+                return fail('RETAINED_TECHNIQUE_PROTOCOL_MISMATCH',e.slotId);
+        }
         if(p.advancedTechnique&&prior?.techniqueType!==p.advancedTechnique.type&&!recovered)
             return fail('RETAINED_TECHNIQUE_CONTEXT_REQUIRED',e.slotId);
         if(p.advancedTechnique&&prior?.techniqueType!==undefined&&prior.techniqueType!==p.advancedTechnique.type)
@@ -67,7 +77,8 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         // roster. Only ordinary, engine-owned accessory rows in a
         // productive phase may gain sets. No new movements or pairs.
         const cap=policy.seedAccessoryCap??4;
-        const expandable=seed&&!owned.has(e.slotId)&&
+        const expandable=seed&&!owned.has(e.slotId)&&!p.advancedTechnique&&!p.legacyEffortProfile&&
+            !p.manualRirRange&&!p.restAdjustment&&!pairedIds.has(e.slotId)&&
             ['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(source.phase)&&
             ['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
             ['double','dynamic','linear','ladder'].includes(p.progressionMethod)&&
@@ -86,6 +97,8 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         if(recovered){
             fixed.techniqueType=p.advancedTechnique.type;fixed.techniquePhase=context.phase;
             fixed.techniqueExperience=context.experience;fixed.techniqueSource=context.source;
+            if(e.sets===1&&p.policyVersion==='legacy-exact-baseline-v1'&&p.legacyLoadingConvention)
+                fixed.archivedSingleTechnique=true;
         }
         if(p.progressionSelection){fixed.progressionSelection=structuredClone(p.progressionSelection);fixed.loadingMode=p.loadingMode;}
         else{delete fixed.progressionSelection;delete fixed.loadingMode;}
@@ -127,7 +140,7 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         }
     }
     const next={...policy,visits:[...visits.values()],targets,pairs,
-        automaticTechniques:policy.automaticTechniques,retainedRows:[...rows.values()]};
+        automaticTechniques:seed?false:policy.automaticTechniques,retainedRows:[...rows.values()]};
     const audited=catalogWeekContract({...next,catalog,equipment:policy.equipment,
         excludedExerciseIds:policy.excludedExerciseIds,allowBodyweight:policy.allowBodyweight});
     if(audited.status!=='ready_for_construction')return fail('RETAINED_CONTRACT_REFUSED',audited);

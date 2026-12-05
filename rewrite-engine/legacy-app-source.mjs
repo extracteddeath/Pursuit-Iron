@@ -279,3 +279,30 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
         return {status:'legacy_library_candidates_reviewed',packet,reviewFingerprint:await fingerprint(packet)};
     }catch(error){return fail('LEGACY_LIBRARY_CANDIDATE_REVIEW_FAILED',String(error?.message??error));}
 }
+
+// Presentation-only preflight for the incumbent data/backup screen.
+// Do not expose the raw archive or confuse inventory coverage with an
+// approved migration candidate. Labels are read from the same raw epoch.
+export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
+    try{
+        const original=readRaw(storage);
+        const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+        if(inventory.status!=='legacy_library_inventory_ready')return inventory;
+        if(await fingerprint(original)!==inventory.packet.rawFingerprint||
+            !ownership.writable()||!sameRaw(original,readRaw(storage)))
+            return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        const parsed=JSON.parse(original.store),p=inventory.packet;
+        const sources=p.sources.map(s=>{
+            const saved=(s.kind==='cycle'?parsed.cycles:parsed.saved)?.find(x=>x?.id===s.id);
+            const name=typeof saved?.name==='string'&&saved.name.trim()?saved.name.trim():
+                typeof saved?.config?.name==='string'&&saved.config.name.trim()?saved.config.name.trim():s.id;
+            return {kind:s.kind,id:s.id,name,programCount:s.programIds.length,historyRows:s.historyRows,
+                current:p.activeSource?.kind===s.kind&&p.activeSource?.id===s.id,issues:[...s.issues]};
+        });
+        return {status:'initial_transfer_inventory_ready',sources,history:structuredClone(p.history),
+            draftCount:p.drafts.length,customExerciseCount:p.customExerciseCount,gymCount:p.gymCount,
+            blockers:structuredClone(p.blockers),inventoryFingerprint:inventory.inventoryFingerprint,
+            activationBlocked:true,mayWrite:false};
+    }catch(error){return fail('LEGACY_LIBRARY_INVENTORY_FAILED',String(error?.message??error));}
+}
+function sameRaw(a,b){return a.store===b.store&&a.live===b.live;}

@@ -162,7 +162,13 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         if(baseline.status!=='predecessor_ready')return fail('SOURCE_DOSE_UNRESOLVED',baseline);
         const dose=new Map(baseline.predecessor.ledger.map(t=>[t.id,t.actual]));
         for(const t of targets)if(t.id.startsWith('direct.')||(policy.preserveRetainedFractionalDose===true&&(t.id.startsWith('fractional.')||t.id.startsWith('region.')))){
-            if(dose.get(t.id)>t.max)return fail('SOURCE_DOSE_EXCEEDS_CAP',t.id);
+            if(dose.get(t.id)>t.max){
+                if(!seed||policy.preserveAboveReferenceDose!==true||source.audit?.status!=='pass'||
+                    !Number.isSafeInteger(dose.get(t.id)))return fail('SOURCE_DOSE_EXCEEDS_CAP',t.id);
+                // Exact preservation only: this is not additional volume
+                // capacity. All ordinary timing/recovery audits still apply.
+                t.max=dose.get(t.id);
+            }
             t.min=Math.max(t.min,dose.get(t.id));t.preferred=Math.max(t.preferred,t.min);
         }
     }

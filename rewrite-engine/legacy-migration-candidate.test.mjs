@@ -819,11 +819,11 @@ test('staged legacy load review uses exact saved source and physical inventory, 
         stocks:[{id:'stock',label:'Reviewed loads',inventory:{kind:'exact',unit:'lb',loads:[35,40,45]}}],
         movements:[{exerciseId:row.exerciseId,defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'stock',
             attachments:['none'],defaultAttachmentId:'none'},{id:'B',label:'B',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}]};
-    const gq={expectedWorkspaceRevision:1,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gq={operationId:'gym-load',expectedWorkspaceRevision:1,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
     const gr=await reviewGymRegistryUpdate(await db.read(),gq);
     assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));
     const saved=await commitGymRegistryUpdate(db,{request:gq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint},operationId:'gym-load'});
-    assert.equal(saved.status,'gym_registry_committed',JSON.stringify(saved));
+    assert.equal(saved.status,'gym_registry_update_ready',JSON.stringify(saved));
     const request={expectedWorkspaceRevision:2,planId:options.newPlanId,weekId:week.id,dayId:day.dayId,slotId:row.slotId,
         asOf:Date.parse('2026-12-01T12:00Z'),gymId:'g',equipmentInstanceId:'A',attachmentId:'none'};
     const before=await db.read(),review=await controller.reviewStagedCalibration(request);

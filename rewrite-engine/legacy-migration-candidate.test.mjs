@@ -1074,7 +1074,7 @@ test('staged legacy load review uses exact saved source and physical inventory, 
         const prior=oldPlan.weeks[i];
         for(const [j,day] of w.sessions.entries()){
             assert.deepEqual(day.exercises.map(e=>e.slotId),prior.sessions[j].exercises.map(e=>e.slotId));
-            assert.ok(w.audit.days.find(d=>d.id===day.dayId).seconds<=prior.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds);
+            assert.ok(w.audit.days.find(d=>d.dayId===day.dayId).seconds<=prior.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds);
             for(const [k,row] of day.exercises.entries()){
                 const old=prior.sessions[j].exercises[k];
                 assert.deepEqual({...row,sets:old.sets},old);

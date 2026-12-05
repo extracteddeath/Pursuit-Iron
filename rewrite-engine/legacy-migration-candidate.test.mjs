@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateNextProgramForShell,EXERCISES,STORE_VERSION} from '../modules/engine-api.js';
-import {config,ids} from '../verification/m265-generation-fixture.mjs';
+import {config,ids,completedHistory} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram} from './legacy-capture.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
-import {markUserPrescriptionOverride,getNextShellCell} from '../modules/next-engine/shell-projection.js';
+import {markUserPrescriptionOverride,getNextShellCell,snapshotIssuedShellRoster} from '../modules/next-engine/shell-projection.js';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {issueWorkout} from './session-runtime.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
@@ -773,4 +773,68 @@ for(const scenario of [
     console.log('LEGACY_TECHNIQUE_RUNTIME',JSON.stringify({type:scenario.type,seed,ordinary,extensions,finalLoad:90,extensionLoads:scenario.loads,
         sessions:state.finishedWorkouts.length,receiptCount:state.coachingReceipts.length,stopChecked}));
     console.log('LEGACY_TECHNIQUE_REPLACEMENT',JSON.stringify({sets:week.audit.workingSets,type:diff.after.type,clock}));
+});
+
+test('staged legacy load review uses exact saved source and physical inventory, not synthetic receipts',async()=>{
+    const {current}=await ordinaryFixture(),program=current.program;
+    const history=completedHistory(program).slice(0,program.days.length);
+    const legacyById=Object.fromEntries(EXERCISES.map(e=>[e.id,e]));
+    for(const [i,r] of history.entries()){
+        const day=program.days.find(d=>d.id===r.dayId);
+        r.date=Date.parse('2026-11-20T12:00Z')+i*86400000;r.updatedAt=r.date;
+        r.dayLabel=day.label;r.gymId='g';
+        r.issuedRoster=snapshotIssuedShellRoster(program,day,1,legacyById);
+    }
+    const firstCapture=await captureLegacyProgram({program,legacyExercises:EXERCISES,history});
+    const options={currentWeekIndex:2,currentWeekMode:'include_unstarted',newPlanId:'legacy-calibration-plan',
+        targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',preferences:{includeWarmups:false,split:program.config.split}};
+    const derived=await deriveLegacyMigrationContract(firstCapture,firstCapture.packet.source,options);
+    assert.equal(derived.status,'legacy_contract_ready',JSON.stringify(derived.detail));
+    const cand=await reviewLegacyMigrationCandidate(firstCapture,firstCapture.packet.source,derived.contract);
+    assert.equal(cand.status,'legacy_candidate_review',JSON.stringify(cand.detail));
+    const week=cand.proposal.plan.weeks[0],day=week.sessions[0];
+    const row=day.exercises.find(e=>e.prescription.legacyLoadingConvention!=='bodyweight'&&
+        !e.prescription.advancedTechnique&&!e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange);
+    assert.ok(row);
+    const sourceRow=firstCapture.packet.weeks[1].sessions[0].exercises.find(e=>e.slotId===row.slotId);
+    const record=history.find(r=>r.dayId===day.dayId),perf=record.perf[sourceRow.legacyExerciseId];
+    assert.ok(perf);
+    perf.machineInstanceId='A';perf.attachmentId='none';perf.loadingMode=row.prescription.legacyLoadingConvention;
+    for(const set of perf.sets){set.w=40;set.r=30;set.rir=3;set.rirReported=true;}
+    const raw=JSON.stringify({v:STORE_VERSION,saved:[program],cycles:[],history,custom:[],drafts:{},pinnedId:program.id,unit:'lb'});
+    const source={getItem:k=>k==='wpb:v1'?raw:null},ownership={require(){},writable:()=>true};
+    const inventory=await reviewLegacyLibraryInventory(source,{ownership});
+    assert.equal(inventory.status,'legacy_library_inventory_ready');
+    const base={revision:0,plans:[],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
+    const db=storage(base),requests=[{kind:'program',sourceId:program.id,...options}];
+    const q={ownership,inventory,baseCatalog:EXERCISES,requests};
+    const stage=await reviewLibraryStage(base,source,q);
+    assert.equal(stage.status,'library_stage_review',JSON.stringify(stage.detail));
+    const committed=await commitLibraryStage(db,source,{...q,review:stage,approval:{accepted:true,fingerprint:stage.approvalFingerprint},operationId:'stage-load'});
+    assert.equal(committed.status,'library_stage_committed',JSON.stringify(committed.detail));
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const controller=createBrowserTrainingController(db);
+    const {reviewGymRegistryUpdate,commitGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const gym={id:'g',label:'Gym',active:true,equipment:['dumbbell','cable','machine','barbell','smith'],
+        stocks:[{id:'stock',label:'Reviewed loads',inventory:{kind:'exact',unit:'lb',loads:[35,40,45]}}],
+        movements:[{exerciseId:row.exerciseId,defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'stock',
+            attachments:['none'],defaultAttachmentId:'none'},{id:'B',label:'B',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const gq={expectedWorkspaceRevision:1,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(await db.read(),gq);
+    assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));
+    const saved=await commitGymRegistryUpdate(db,{request:gq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint},operationId:'gym-load'});
+    assert.equal(saved.status,'gym_registry_committed',JSON.stringify(saved));
+    const request={expectedWorkspaceRevision:2,planId:options.newPlanId,weekId:week.id,dayId:day.dayId,slotId:row.slotId,
+        asOf:Date.parse('2026-12-01T12:00Z'),gymId:'g',equipmentInstanceId:'A',attachmentId:'none'};
+    const before=await db.read(),review=await controller.reviewStagedCalibration(request);
+    assert.equal(review.status,'staged_calibration_review',JSON.stringify(review));
+    assert.equal(review.proposal.binding.calibrationLoad,40);
+    assert.ok(review.proposal.targets.every(t=>t.load===40));
+    assert.equal((await controller.acceptStagedCalibration(request,review,{accepted:false})).reason,'EXACT_STAGED_CALIBRATION_APPROVAL_REQUIRED');
+    const accepted=await controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(accepted.status,'staged_calibration_binding_ready');
+    assert.equal(accepted.activationBlocked,true);
+    assert.equal((await controller.reviewStagedCalibration({...request,equipmentInstanceId:'B'})).reason,'STAGED_CALIBRATION_REFERENCE_REQUIRES_REVIEW');
+    assert.deepEqual(await db.read(),before);
+    assert.equal(before.plans.length,0);assert.equal(before.coachingReceipts.length,0);
 });

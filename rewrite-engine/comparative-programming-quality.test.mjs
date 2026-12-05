@@ -186,9 +186,9 @@ for(const p of profiles)test('comparative programming quality: '+p.id,()=>{
     assert.deepEqual(planAutomaticCycle(f.input).proposal.weeks,r.proposal.weeks);
 });
 
-// An explicit candidate, not a new physiological default. Verify that a
-// higher productive direct chest target is achievable without trading
-// away another hard muscle floor, preferred movement, or session limit.
+// Compare the accepted narrow default with the exact former reference
+// bound; keep all other policy, limits and preferences identical. Explicit
+// athlete bounds still take precedence.
 const chestCases=[
     {split:'ulppl',minutes:90,lengths:[4,3,3]},
     {split:'ulppl',minutes:120,lengths:[4,3,3]},
@@ -197,17 +197,19 @@ const chestCases=[
     {split:'ulppl',minutes:90,lengths:[10,10,3]},
     {split:'pplul',minutes:120,lengths:[10,10,3]}
 ];
-for(const {split,minutes,lengths} of chestCases)test('reviewed high-volume chest candidate retains all hard limits: '+split+' '+minutes+' '+lengths.join('/'),()=>{
+for(const {split,minutes,lengths} of chestCases)test('focused high-volume chest policy retains all hard limits: '+split+' '+minutes+' '+lengths.join('/'),()=>{
     const p={...profiles.find(p=>p.id==='ulppl5-high-volume-120'),split,minutes,
         intents:split==='pplul'?['push','pull','legs','upper','lower']:['upper','lower','push','pull','legs']};
     const f=fixture(p);
     f.input.phases.forEach((ph,i)=>ph.weeks=lengths[i]);
-    const base=planAutomaticCycle(f.input);
-    assert.equal(base.status,'cycle_constructed_for_review',JSON.stringify(base.detail));
     const bound=referenceAthleteBounds(f.input.athlete).bounds.find(b=>b.id==='direct.chest');
+    const former=structuredClone(f.input);
+    former.athlete.reviewedDoseBounds=[{id:bound.id,min:bound.min,preferred:bound.preferred,max:bound.max}];
+    const base=planAutomaticCycle(former);
+    assert.equal(base.status,'cycle_constructed_for_review',JSON.stringify(base.detail));
     const input=structuredClone(f.input);
-    input.athlete.reviewedDoseBounds=[{id:'direct.chest',min:11000,preferred:14000,max:bound.max}];
     const r=planAutomaticCycle(input);
+    assert.equal(r.assumptions?.focusedChestPolicy,'advanced-five-day-chest-v1');
     assert.equal(r.status,'cycle_constructed_for_review',JSON.stringify(r.detail));
     const convert=c=>c.proposal.weeks.map(w=>({phase:w.phase,days:w.sessions.map(s=>({
         intent:s.intent,minutes:w.audit.days.find(d=>d.dayId===s.dayId).seconds/60,
@@ -237,5 +239,5 @@ for(const {split,minutes,lengths} of chestCases)test('reviewed high-volume chest
         defaultFocus:old.summary.focusDirectTotals,reviewedFocus:candidate.summary.focusDirectTotals,
         defaultWeeklySets:old.weeks.map(w=>w.workingSets),reviewedWeeklySets:candidate.weeks.map(w=>w.workingSets),
         hardDoseViolations:dose.summary.belowMinimum+dose.summary.aboveMaximum,
-        reviewedBounds:input.athlete.reviewedDoseBounds,productionDefaultsChanged:false}));
+        formerBounds:former.athlete.reviewedDoseBounds,referenceChestPolicy:r.assumptions.focusedChestPolicy,productionDefaultsChanged:false}));
 });

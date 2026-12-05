@@ -60,6 +60,11 @@ export async function reviewIncumbentStartup({storage,indexedDB,ownership}={}){
             return {status:'engine_recovery_required',reason:'ENGINE_AUTHORITY_CHANGED_DURING_STARTUP'};
         if(workspace?.engineAuthority!==undefined)
             return {status:'engine_recovery_required',reason:'ENGINE_AUTHORITY_FENCE_MISSING'};
+        // A saved initial assembly is still inactive, but hydrating the
+        // incumbent would immediately autosave over its approved source
+        // epoch. Route to explicit recovery/disposition instead.
+        if(workspace?.initialTransferAssembly!==undefined)
+            return {status:'initial_transfer_pending'};
         return {status:'incumbent_startup_ready'};
     }catch(error){return {status:'engine_recovery_required',reason:String(error?.message??error)};}
 }

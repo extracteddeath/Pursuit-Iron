@@ -314,6 +314,10 @@ try{
                     await store.compareAndSwap({revision:cold.revision,fingerprint:await fingerprint(cold)},altered);
                 }catch(error){immutable=error.code==='INITIAL_TRANSFER_ASSEMBLY_IMMUTABLE';}
                 check(immutable,'ordinary CAS cannot remove assembly receipt');
+                let locked=false;
+                try{await store.compareAndSwap({revision:cold.revision,fingerprint:await fingerprint(cold)},{...cold,revision:cold.revision+1});}
+                catch(error){locked=error.code==='INACTIVE_INITIAL_TRANSFER_WRITE_LOCK';}
+                check(locked,'inactive saved transfer cannot be edited or advanced');
                 const discard={storage:localStorage,review:coldReview,approval:{accepted:true,fingerprint:coldReview.reviewFingerprint}};
                 check((await store.discardReviewedTransfer({...discard,approval:{accepted:true,fingerprint:'wrong'}})).reason===
                     'EXACT_INITIAL_TRANSFER_DISCARD_APPROVAL_REQUIRED','discard requires exact review');
@@ -333,17 +337,34 @@ try{
                 }finally{localStorage.setItem('wpb:v1',raw);}
                 check((await store.initializeReviewedTransfer(command)).status==='initial_transfer_saved','fresh reviewed save after cancellation');
                 const again=await store.read();
-                check((await reviewBrowserEngineHandoff(again,localStorage,owner,{operationId:'atomic-handoff-review'})).status==='engine_handoff_review',
-                    'exact atomic assembly eligible for authority review but not activated');
+                const reviewedHandoff=await reviewBrowserEngineHandoff(again,localStorage,owner,{operationId:'atomic-handoff-review'});
+                check(reviewedHandoff.status==='engine_handoff_review','exact atomic assembly eligible for authority review but not activated');
                 const checkedBackup=await createEncryptedWorkspaceBackup(again,password);
                 check(checkedBackup.status==='encrypted_backup_ready','exact atomic assembly backup');
                 check((await reviewWorkspaceRestore(again,checkedBackup.backup,password)).reason==='INACTIVE_INITIAL_TRANSFER_RESTORE_REQUIRES_DISPOSITION',
                     'inactive assembly cannot be silently restored at different revision');
-                return {revision:w.revision,combinedRevision:combined.revision,combinedSettingsAndLibrary:true,atomicAssemblyReviewed:true,atomicPersistence:true,coldDiscard:true,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
+                // The ONLY permitted next write is the reviewed authority
+                // assignment. Exercise it here, on disposable browser data.
+                const {commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                const adopted=await commitBrowserEngineHandoff(store,localStorage,owner,{operationId:'atomic-handoff-review',
+                    review:reviewedHandoff,approval:{accepted:true,fingerprint:reviewedHandoff.approvalFingerprint}});
+                check(adopted.status==='engine_handoff_committed',JSON.stringify(adopted));
+                store.close();store=await open();
+                const activated=await store.read();
+                check(activated.revision===6&&JSON.stringify(activated.initialTransferAssembly)===JSON.stringify(again.initialTransferAssembly)&&
+                    (await resolveBrowserEngineAuthority(activated,localStorage,owner)).status==='rewrite_authority_ready',
+                    'initial assembly receipt survives exact authority assignment and cold reopen');
+                check((await store.discardReviewedTransfer(discard)).status==='initial_transfer_discard_unresolved'&&
+                    JSON.stringify(await store.read())===JSON.stringify(activated),'activated workspace cannot be discarded');
+                const activeBackup=await createEncryptedWorkspaceBackup(activated,password);
+                check(activeBackup.status==='encrypted_backup_ready'&&
+                    (await reviewWorkspaceRestore(activated,activeBackup.backup,password)).status==='workspace_restore_review',
+                    'activated assembly retains reviewed backup compatibility');
+                return {revision:w.revision,combinedRevision:combined.revision,combinedSettingsAndLibrary:true,atomicAssemblyReviewed:true,atomicPersistence:true,coldDiscard:true,atomicAuthorityAssignment:true,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
                     legacyUnchanged:localStorage.getItem('wpb:v1')===raw&&localStorage.getItem('wpb:live')===null};
             }finally{store?.close();owner.release();}
         });
-        assert.equal(result.revision,3);assert.equal(result.combinedRevision,5);assert.equal(result.combinedSettingsAndLibrary,true);assert.equal(result.atomicAssemblyReviewed,true);assert.equal(result.atomicPersistence,true);assert.equal(result.coldDiscard,true);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
+        assert.equal(result.revision,3);assert.equal(result.combinedRevision,5);assert.equal(result.combinedSettingsAndLibrary,true);assert.equal(result.atomicAssemblyReviewed,true);assert.equal(result.atomicPersistence,true);assert.equal(result.coldDiscard,true);assert.equal(result.atomicAuthorityAssignment,true);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
         console.log('REWRITE_LEGACY_SETTINGS_IMPORT',JSON.stringify(result));await context.close();
     }
     for(const percentage of [false,true]){

@@ -490,6 +490,19 @@ export async function runBrowserWorkspacePilot(){
                 'visual equipment review and consent issue the exact canonical targets');
             check(host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'visual workout shows exact issued row count');
             const clockRow=w.activeWorkout.rows[0];
+            (await waitFor(()=>button('Show last performance'),'last performance control')).click();
+            await waitFor(()=>host.querySelector('[data-last-performance]'),'last-performance display');
+            check([...host.querySelectorAll('[data-last-performance]')].every(e=>e.textContent.includes('No verified matching previous set')),
+                'fresh machine does not inherit actuals from previous machines');
+            check(same(w,await store.read()),'last performance view is read only');
+            (await waitFor(()=>button('Show targets'),'target display control')).click();
+            (await waitFor(()=>button('Focus mode'),'focus control')).click();
+            await waitFor(()=>button('Show all exercises'),'focused workout');
+            check([...host.querySelectorAll('[data-row-id]')].every(e=>w.activeWorkout.rows.find(r=>r.id===e.dataset.rowId)?.identity.slotId===clockRow.identity.slotId),
+                'focus displays only current slot without changing issuance');
+            (await waitFor(()=>button('Show all exercises'),'exit focus')).click();
+            await waitFor(()=>host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'all rows restored');
+            check(same(w,await store.read()),'focus mode is presentation only');
             uiSample=sample(1000);
             check((await visual.select('other-plan')).reason==='ACTIVE_WORKOUT_OWNS_SELECTION','screen cannot switch active workout');
             check((await visual.event({workspaceRevision:w.revision-1,workoutRevision:w.activeWorkout.revision,type:'complete',
@@ -510,6 +523,10 @@ export async function runBrowserWorkspacePilot(){
             form.requestSubmit();
             await waitFor(()=>rowElement(clockRow.id)?.getAttribute('data-row-status')==='performed','visual set completion');
             const saved=await store.read();
+            if(clockRow.kind==='working'&&saved.activeWorkout.rows.some(r=>r.kind==='working'&&r.position===clockRow.position+1)){
+                const previousRir=await waitFor(()=>host.querySelector('[data-previous-set-rir]'),'previous RIR visible');
+                check(previousRir.textContent==='Previous set RIR: 2','previous set uses actual recorded RIR');
+            }
             check(saved.activeWorkout.rows.find(r=>r.id===clockRow.id)?.actual?.reps===12,
                 'visual set actual persisted through controller');
             const initialClock=await controller.reviewClock(sample(1000));

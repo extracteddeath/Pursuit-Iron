@@ -502,7 +502,54 @@ function HistoryActualEditor({row,busy,onReview}){
             disabled:busy,defaultValue:row.actual.rir??''})),
         action('Review correction',undefined,busy,'tonal',{type:'submit'}));
 }
-function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel}){
+function NoteEditor({note=null,scope,busy,onSave}){
+    const [text,setText]=useState(note?.text??''),[pinned,setPinned]=useState(note?.pinned??false);
+    return h('form',{'data-note-form':note?.id??'new',onSubmit:e=>{
+        e.preventDefault();
+        if(text.trim())onSave({action:'save',noteId:note?.id??null,noteRevision:note?.revision??0,text,pinned});
+    }},
+        h('label',null,'Training note',h(UiField,{as:'textarea',name:'noteText',value:text,required:true,maxLength:4000,disabled:busy,
+            onChange:e=>setText(e.target.value)})),
+        scope.kind==='exercise'&&h('label',null,h(UiField,{type:'checkbox',name:'pinned',checked:pinned,disabled:busy,
+            onChange:e=>setPinned(e.target.checked)}),'Pin to this exercise across workouts'),
+        action(note?'Save note changes':'Save note',undefined,busy||!text.trim(),'primary',{type:'submit'}));
+}
+function ExerciseFeedbackForm({row,busy,onSave}){
+    const options={stimulus:['low','moderate','high'],fatigue:['low','moderate','high'],
+        discomfort:['none','mild','limiting'],preference:['avoid','neutral','prefer']};
+    const [feedback,setFeedback]=useState(row.event?.feedback??{});
+    return h('form',{'data-exercise-feedback':row.slotId,onSubmit:e=>{
+        e.preventDefault();const values=Object.fromEntries(Object.entries(feedback).filter(([,v])=>!!v));
+        if(Object.keys(values).length)onSave({slotId:row.slotId,previousEventId:row.event?.id??null,feedback:values});
+    }},
+        h('h3',null,label(row.exerciseId)),
+        Object.entries(options).map(([k,values])=>h('label',{key:k},label(k),h(UiField,{as:'select',name:k,value:feedback[k]??'',disabled:busy,
+            onChange:e=>setFeedback(old=>({...old,[k]:e.target.value}))},h('option',{value:''},'Not reported'),
+            values.map(v=>h('option',{key:v,value:v},label(v)))))),
+        action('Save exercise feedback',undefined,busy||!Object.values(feedback).some(Boolean),'primary',{type:'submit'}),
+        row.event?.feedback&&action('Clear feedback',()=>onSave({slotId:row.slotId,previousEventId:row.event.id,feedback:null}),busy));
+}
+function WorkoutNotesPanel({dashboard:d,busy,onScope,onSave,onFeedback,onBack,feedbackLocked}){
+    return h('div',{'data-workout-notes':true},
+        action(d.finished?'Back to history':'Back to workout',onBack,busy),
+        section('Training notes',h('div',null,
+            h('p',null,'Session notes belong to this workout. Exercise notes carry across workouts and can be pinned. Notes do not change your targets.'),
+            h('label',null,'Note scope',h(UiField,{as:'select','data-note-scope':true,value:d.exerciseId??'',disabled:busy,
+                onChange:e=>onScope(e.target.value||null)},h('option',{value:''},'This workout'),
+                d.exercises.map(v=>h('option',{key:v,value:v},label(v))))),
+            h(NoteEditor,{key:d.workspaceRevision+':'+(d.exerciseId??''),scope:d.scope,busy,onSave}),
+            d.notes.map(n=>h(UiCard,{key:n.id,'data-saved-note':n.id,className:'wpb-rewrite-card'},
+                h('p',null,n.pinned?'Pinned exercise note':'Saved note'),
+                h('p',null,n.text),
+                h('details',null,h('summary',null,'Edit note'),
+                    h(NoteEditor,{key:n.revision,note:n,scope:d.scope,busy,onSave}),
+                    action('Delete note',()=>onSave({action:'delete',noteId:n.id,noteRevision:n.revision}),busy)))))),
+        d.finished&&section('Exercise feedback',h('div',null,
+            h('p',null,'Optional athlete-reported observations inform eligible future coaching reviews. They are not measured hypertrophy or automatic prescription changes.'),
+            feedbackLocked&&h('p',null,'Finish the active workout before changing historical feedback.'),
+            d.feedback.map(r=>h(ExerciseFeedbackForm,{key:r.slotId+':'+(r.event?.id??''),row:r,busy:busy||feedbackLocked,onSave:onFeedback})))));
+}
+function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onNotes}){
     const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
         new Date(value).toLocaleString(): 'Date unavailable';
     const pager=(offset,more,next,prev)=>h('div',null,
@@ -514,6 +561,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel}){
             history.workouts.length===0&&h('p',null,'No completed workouts on this page.'),
             history.workouts.map(w=>h(UiCard,{key:w.workoutId,'data-history-workout':w.workoutId,className:'wpb-rewrite-card'},
                 h('h3',null,label(w.dayId)+' · '+date(w.finishedAt)),
+                action('Notes and feedback',()=>onNotes(w.workoutId),busy),
                 h('details',null,h('summary',null,'View '+w.rows.length+' recorded rows'),
                     w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id},
                         h('h4',null,label(row.identity.exerciseId)+' · '+(row.position??row.kind)),
@@ -727,7 +775,7 @@ export function RewriteTrainingScreen({session}){
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
         [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
         [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),
-        [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null);
+        [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -762,7 +810,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -862,6 +910,23 @@ export function RewriteTrainingScreen({session}){
         if(['injury_adjustment_ready','injury_adjustment_already_applied'].includes(result.status)){
             setInjuries(result.dashboard);setInjuryAdjustment(null);setMessage('Reviewed workout adjustment applied.');
         }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setInjuryAdjustment(null);
+    });
+    const loadWorkoutNotes=(workoutId,exerciseId=null)=>run(()=>session.readWorkoutNotes({
+        workspaceRevision:screen.workspaceRevision,workoutId,exerciseId}),result=>{
+        if(result.status==='workout_notes_ready')setWorkoutNotes(result);
+    });
+    const openWorkoutNotes=workoutId=>{
+        setPage('Notes');setWorkoutNotes(null);void loadWorkoutNotes(workoutId);
+    };
+    const saveWorkoutNote=choices=>run(()=>session.saveWorkoutNote({workspaceRevision:screen.workspaceRevision,
+        workoutId:workoutNotes.workoutId,exerciseId:workoutNotes.exerciseId,...choices}),result=>{
+        if(['training_note_ready','training_note_already_applied'].includes(result.status)){
+            setWorkoutNotes(result.dashboard);setMessage('Training note saved.');
+        }
+    });
+    const saveWorkoutFeedback=choices=>run(()=>session.saveWorkoutFeedback({workspaceRevision:screen.workspaceRevision,
+        workoutId:workoutNotes.workoutId,exerciseId:workoutNotes.exerciseId,...choices}),result=>{
+        if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage('Exercise feedback saved.');}
     });
     const changePage=name=>{
         setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
@@ -977,7 +1042,7 @@ export function RewriteTrainingScreen({session}){
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery','Notes'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -1140,13 +1205,19 @@ export function RewriteTrainingScreen({session}){
         page==='Progress'&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
             h(PerformancePanel,{dashboard,busy,onScope:loadDashboard}):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
+        page==='Notes'&&(workoutNotes&&workoutNotes.workspaceRevision===screen?.workspaceRevision?
+            h(WorkoutNotesPanel,{dashboard:workoutNotes,busy,feedbackLocked:!!active,
+                onScope:exerciseId=>loadWorkoutNotes(workoutNotes.workoutId,exerciseId),
+                onSave:saveWorkoutNote,onFeedback:saveWorkoutFeedback,onBack:()=>changePage(workoutNotes.finished?'History':'Workout')}):
+            h('p',null,'Notes unavailable. Return to the workout or history to reopen.')),
         page==='History'&&(history?.workspaceRevision===screen?.workspaceRevision&&history?
-            h(HistoryPanel,{history,busy,onPage:loadHistory,onReview:reviewHistoryCorrection,
+            h(HistoryPanel,{history,busy,onPage:loadHistory,onReview:reviewHistoryCorrection,onNotes:openWorkoutNotes,
                 review:historyCorrection?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?historyCorrection:null,
                 onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
             action('Review injuries and recovery',()=>changePage('Recovery'),busy),
+            action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy),
             section('Rest timer',h('div',null,
                 h('p',{'data-rest-timer':true},clock?.status==='workout_clock_ready'?
                     (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'):

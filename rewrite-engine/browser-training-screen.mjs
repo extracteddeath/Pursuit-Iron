@@ -179,6 +179,17 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('PERFORMANCE_VIEW_STALE');
             return result;
         }),
+        readStrengthDashboard:({workspaceRevision,displayUnit='lb',liftSelections={},standardSelections={},equivalentScopes=[]}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision)return refuse('STRENGTH_VIEW_STALE');
+            const result=await controller.readStrengthDashboard({asOf:clock().wallMs,
+                timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,catalog:EXERCISES,
+                displayUnit,liftSelections,standardSelections,equivalentScopes});
+            if(result.status==='strength_dashboard_ready'&&result.workspaceRevision!==workspaceRevision)
+                return refuse('STRENGTH_VIEW_STALE');
+            return result;
+        }),
         readHistory:({workspaceRevision,offset=0,archiveOffset=0}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||

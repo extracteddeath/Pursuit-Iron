@@ -15,6 +15,7 @@ import {reviewPlanComparison} from './plan-comparison.mjs';
 import {reviewPlateLoading} from './load-inventory.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
+import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 import {reviewPlanOperation,fingerprint} from './plan-operations.mjs';
@@ -329,6 +330,27 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         async exportBackup(password){return createEncryptedWorkspaceBackup(await store.read(),password);},
         async reviewRestore(backup,password){return reviewWorkspaceRestore(await store.read(),backup,password);},
         async restoreBackup(request){return restoreWorkspaceBackup(store,clone(request));},
+        async readWorkoutNotes({workoutId,exerciseId=null}={}){
+            const w=await store.read();
+            const snapshot=w.activeWorkout?.workoutId===workoutId?w.activeWorkout:
+                (w.finishedWorkouts??[]).find(s=>s.workoutId===workoutId);
+            if(!snapshot)return refused('WORKOUT_NOT_AVAILABLE');
+            const replay=restoreWorkout(snapshot);
+            if(replay.status!=='session_ready')return replay;
+            const state=replay.state;
+            const exercises=[...new Set(state.rows.map(r=>r.identity.exerciseId))];
+            if(exerciseId!==null&&!exercises.includes(exerciseId))return refused('WORKOUT_EXERCISE_NOT_AVAILABLE');
+            const scope=exerciseId===null?{kind:'session',workoutId}:{kind:'exercise',exerciseId};
+            const notes=readTrainingNotes(w,scope);
+            if(notes.status!=='training_notes_ready')return notes;
+            const index=exerciseFeedbackIndex(w.exerciseFeedbackEvents);
+            if(index.status!=='feedback_index_ready')return index;
+            const performed=state.status==='finished'?[...new Map(state.rows.filter(r=>r.kind==='working'&&r.status==='performed')
+                .map(r=>[r.identity.slotId,{slotId:r.identity.slotId,exerciseId:r.identity.exerciseId}])).values()]:[];
+            const feedback=performed.map(r=>({...r,event:clone(index.latest.get(JSON.stringify([workoutId,r.slotId]))??null)}));
+            return {status:'workout_notes_ready',workspaceRevision:w.revision,workoutId,exerciseId,scope,exercises,
+                notes:notes.notes,feedback,finished:state.status==='finished'};
+        },
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
         async saveNote(request){return commitTrainingNote(store,clone(request));},
         async readProfileDashboard({asOf,displayUnit='lb'}={}){

@@ -1,6 +1,7 @@
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {verifyLibraryMaterialization} from './legacy-library-stage.mjs';
+import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
 
 export const REWRITE_WORKSPACE_DB='pursuit-iron-rewrite-workspace-v1';
 const STORE='workspace',KEY='current';
@@ -101,6 +102,17 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership}={}){
                 fail('MATERIALIZED_LIBRARY_ARCHIVE_IMMUTABLE');
         }else if(newMigration!==undefined&&!await verifyLibraryMaterialization(next))
             fail('INVALID_LIBRARY_MATERIALIZATION_RECEIPT');
+        const oldAuthority=prior.workspace.engineAuthority,newAuthority=next.engineAuthority;
+        // Once assigned, even a restore cannot silently erase or replace
+        // this device's owner. Cross-device adoption is a separate review.
+        if(oldAuthority!==undefined){
+            if(JSON.stringify(oldAuthority)!==JSON.stringify(newAuthority)||
+                JSON.stringify(oldMigration)!==JSON.stringify(newMigration)||
+                JSON.stringify(prior.workspace.legacyLibraryStage)!==JSON.stringify(next.legacyLibraryStage))
+                fail('ENGINE_AUTHORITY_RECEIPT_IMMUTABLE');
+        }else if(newAuthority!==undefined){
+            if(restoring||!await verifyBrowserEngineAuthority(next))fail('INVALID_ENGINE_AUTHORITY_ASSIGNMENT');
+        }
         const replacement=await encode(next);
         return transaction('readwrite',(actual,store,finish)=>{
             if(actual!==prior.raw){finish(false);return;}

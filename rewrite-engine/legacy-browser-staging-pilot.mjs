@@ -557,6 +557,23 @@ try{
                                     check(doc.querySelector('[data-performance-coverage]').innerText.includes('not verified lifetime PRs'),
                                         'archive coverage explicitly limits PR claims');
                                     check(JSON.stringify(await probe())===JSON.stringify(corrected),'progress reads do not mutate history');
+                                    const strengthTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Strength');
+                                    check(strengthTab&&!strengthTab.disabled,'strength tab available offline');
+                                    strengthTab.click();
+                                    await waitReady(()=>doc.querySelector('[data-strength-dashboard]'));
+                                    const {reviewAchievements}=await import('/rewrite-engine/achievements.mjs');
+                                    const expectedLevel=reviewAchievements(corrected.finishedWorkouts,{
+                                        timeZone:frame.contentWindow.Intl.DateTimeFormat().resolvedOptions().timeZone,
+                                        catalog:api.EXERCISES,archivedHistoryCount:1}).level.level;
+                                    check(doc.querySelector('[data-achievement-level]').dataset.achievementLevel===String(expectedLevel),
+                                        'actual replay-derived level is rendered');
+                                    check(doc.querySelector('[data-strength-club]').innerText.includes('Partial total:')&&
+                                        doc.querySelector('[data-strength-club]').innerText.includes('All three lifts are required'),
+                                        'missing lifts cannot award club membership');
+                                    check(doc.querySelector('[data-standards-unavailable]')&&doc.querySelector('main').innerText.includes('not your complete lifetime level'),
+                                        'missing reference and archived history remain explicit');
+                                    check(JSON.stringify(await probe())===JSON.stringify(corrected),'strength and achievement projections are read-only');
+                                    authorityEvidence.canonicalOfflineStrength=true;
                                     authorityEvidence.canonicalOfflineProgress=true;
                                     authorityEvidence.canonicalOfflineHistoryCorrection=true;
                                     authorityEvidence.canonicalOfflineHistory=true;

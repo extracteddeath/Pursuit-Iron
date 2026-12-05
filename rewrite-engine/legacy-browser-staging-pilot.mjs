@@ -262,8 +262,14 @@ try{
                     check(receipt.status==='library_materialization_ready'&&receipt.receipt.selectedPlanId===continuity.proposal.selectedPlanId,
                         'durable migration receipt');
                     const {ENGINE_AUTHORITY_FENCE_KEY,incumbentAuthorityAvailable,reviewIncumbentStartup}=await import('/modules/app-storage-ownership.js');
-                    const {reviewBrowserEngineHandoff,commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
-                    const handoffReview=await reviewBrowserEngineHandoff(await db.read(),localStorage,owner,{operationId:'browser-authority'});
+                    const {reviewBrowserEngineHandoff,reviewPendingBrowserEngineHandoff,commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                    const initialMaterialized=await db.read();
+                    const edited=structuredClone(initialMaterialized);edited.revision++;
+                    check((await reviewBrowserEngineHandoff(edited,localStorage,owner,{operationId:'browser-authority'})).reason===
+                        'MATERIALIZED_LIBRARY_CHANGED_BEFORE_HANDOFF','later workspace revision cannot claim initial handoff');
+                    check((await reviewPendingBrowserEngineHandoff(initialMaterialized,localStorage,owner)).reason===
+                        'ENGINE_AUTHORITY_FENCE_MISSING','pending review cannot initiate a handoff');
+                    const handoffReview=await reviewBrowserEngineHandoff(initialMaterialized,localStorage,owner,{operationId:'browser-authority'});
                     check(handoffReview.status==='engine_handoff_review',JSON.stringify(handoffReview));
                     const handoff={operationId:'browser-authority',review:handoffReview,
                         approval:{accepted:true,fingerprint:handoffReview.approvalFingerprint}};
@@ -305,7 +311,20 @@ try{
                     const pending=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
                     check(!pending.allowLegacy&&!pending.allowRewrite,'interrupted handoff blocks both owners');
                     check((await startup()).reason==='ENGINE_AUTHORITY_FENCE_PRESENT','incumbent startup fenced before CAS');
-                    const committed=await commitBrowserEngineHandoff(db,localStorage,owner,handoff);
+                    // Lose the original in-memory review and reopen the
+                    // actual database. Recover only the exact saved approval.
+                    db.close();await owner.release();await owner.acquire();db=await open();
+                    const pendingReview=await reviewPendingBrowserEngineHandoff(await db.read(),localStorage,owner);
+                    check(pendingReview.status==='engine_handoff_review'&&
+                        pendingReview.approvalFingerprint===handoffReview.approvalFingerprint,'cold handoff review recovers exact saved approval');
+                    const changedFence=JSON.parse(localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY));
+                    const wrongStorage={getItem:key=>key===ENGINE_AUTHORITY_FENCE_KEY?
+                        JSON.stringify({...changedFence,approvalFingerprint:'0'.repeat(64)}):localStorage.getItem(key)};
+                    check((await reviewPendingBrowserEngineHandoff(await db.read(),wrongStorage,owner)).status===
+                        'engine_authority_unresolved','incorrect saved approval cannot resume transfer');
+                    const resumed={operationId:pendingReview.proposal.operationId,review:pendingReview,
+                        approval:{accepted:true,fingerprint:pendingReview.approvalFingerprint}};
+                    const committed=await commitBrowserEngineHandoff(db,localStorage,owner,resumed);
                     check(committed.status==='engine_handoff_committed'&&committed.allowRewrite&&!committed.allowLegacy,JSON.stringify(committed));
                     check((await commitBrowserEngineHandoff(db,localStorage,owner,handoff)).status==='engine_handoff_already_applied','handoff retry');
                     const authorized=await openAuthorized();
@@ -365,7 +384,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,coldPendingHandoffReview:true,materializedRevisionGuard:true,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));

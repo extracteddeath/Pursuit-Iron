@@ -142,6 +142,22 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
+        adjustRest:({workspaceRevision,workoutRevision,timer,remainingSeconds,dismiss=false}={})=>exclusive(async()=>{
+            await read();const active=screen?.view?.activeWorkout,t=active?.timer;
+            if(!t||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision||
+                timer?.sourceRowId!==t.sourceRowId||timer.startedAt!==t.startedAt||timer.deadline!==t.deadline)
+                return refuse('REST_TIMER_VIEW_STALE');
+            if(!dismiss&&(!Number.isSafeInteger(remainingSeconds)||remainingSeconds<0||remainingSeconds>900))
+                return refuse('INVALID_REST_ADJUSTMENT');
+            const sample=clock(),projection=await controller.reviewClock(sample);
+            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+            const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
+                    type:dismiss?'dismiss_rest':'adjust_rest',at:projection.logicalNow,sourceRowId:t.sourceRowId,
+                    startedAt:t.startedAt,expectedDeadline:t.deadline,...(dismiss?{}:{remainingSeconds})}});
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
         recoverClock:({workspaceRevision,workoutRevision,choice,accepted}={})=>exclusive(async()=>{
             if(accepted!==true)return refuse('EXPLICIT_CLOCK_RECOVERY_REQUIRED');
             await read();const active=screen?.view?.activeWorkout;

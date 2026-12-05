@@ -310,8 +310,18 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             const w=await store.read();
             // Review the exact same clock-aware issuance owner that commits
             // the transaction. The proposed clock anchor remains read-only.
-            const r=request?.clockSample!==undefined?
+            const project=()=>request?.clockSample!==undefined?
                 applyClockedScheduledTraining(w,request,'start'):startScheduledWorkout(w,request);
+            let r=project();
+            // Obtain the short-session review from the actual issuance
+            // inputs, including warmups and protected work. Nothing is
+            // committed here: the screen still requires explicit approval
+            // of the complete resulting workout before calling start().
+            if(request.shortSession?.accepted===false&&request.shortSession.review===undefined&&
+                r.reason==='EXACT_SHORT_SESSION_REVIEW_REQUIRED'&&r.detail?.status==='short_session_review'){
+                request.shortSession={...request.shortSession,accepted:true,review:clone(r.detail)};
+                r=project();
+            }
             if(r.status!=='training_ready')return r;
             return {status:'workout_start_review',workspaceRevision:w.revision,
                 request,issuance:clone(r.workspace.activeWorkout.issuance),

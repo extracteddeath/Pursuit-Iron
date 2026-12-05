@@ -7,6 +7,8 @@ on:
       - 'scripts/module-graph.mjs'
       - 'scripts/finalize-release.mjs'
       - 'scripts/verify-release.mjs'
+      - 'modules/next-engine/cycle-runtime-adapter.js'
+      - 'verification/b1078-optimize-dead-ends-test.mjs'
 permissions:
   contents: read
 jobs:
@@ -94,3 +96,15 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"
           node rewrite-engine/legacy-browser-staging-pilot.mjs
+
+  legacy-peak-regression:
+    if: ${{ github.event.pull_request.head.ref == 'verify/peak-fatigue-priority' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run unchanged focused taper regression
+        run: node verification/b1078-optimize-dead-ends-test.mjs

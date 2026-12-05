@@ -123,7 +123,21 @@ try{
             await page.waitForFunction(()=>!document.querySelector('[data-settings-review]')&&document.body.textContent.includes('Second fresh plan'),{timeout:30000});
             const second=await probe();
             assert.equal(second.workspace.plans.length,2);
+            const layout=await page.evaluate(()=>{
+                const main=document.querySelector('.wpb-rewrite-training');
+                const chrome=main.querySelector('.wpb-rewrite-chrome');
+                const before=chrome.getBoundingClientRect().top;
+                main.scrollTop=main.scrollHeight;
+                const after=chrome.getBoundingClientRect().top;
+                const result={scrollable:main.scrollHeight>main.clientHeight&&main.scrollTop>0,
+                    fixedChrome:Math.abs(before-after)<2,fit:main.scrollWidth<=main.clientWidth+1};
+                main.scrollTop=0;return result;
+            });
+            assert.deepEqual(layout,{scrollable:true,fixedChrome:true,fit:true});
             assert.equal(second.workspace.selectedTrainingPlanId,second.workspace.plans[1].id);
+            assert.equal(await page.evaluate(()=>!!document.querySelector('[data-program-chooser]')),false);
+            await clickText('Switch program');
+            await visible('[data-program-chooser]');
             await clickText('Fresh install verification');
             await page.waitForFunction(()=>document.querySelector('main header')?.textContent.includes('Fresh install verification'),{timeout:30000});
             const selected=await probe();

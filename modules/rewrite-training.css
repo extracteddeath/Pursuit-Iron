@@ -1,0 +1,66 @@
+/* Replacement screen layout only. Shared UI primitives own paint and control
+   anatomy; this file provides the scroll boundary and mobile composition.
+   The boot palette preserves the incumbent theme during first cutover. */
+#root .wpb-rewrite-training {
+  --wpb-theme-bg:var(--boot-bg);
+  --wpb-theme-text:var(--boot-fg);
+  --wpb-theme-muted:var(--boot-muted);
+  --wpb-theme-accent:var(--boot-accent);
+  --wpb-theme-on-accent:var(--boot-on-accent);
+  --wpb-theme-accent-ink:var(--boot-accent);
+  --wpb-theme-accent-dim:color-mix(in srgb,var(--boot-accent) 14%,var(--boot-bg));
+  --wpb-theme-card:color-mix(in srgb,var(--boot-fg) 6%,var(--boot-bg));
+  --wpb-theme-card-high:color-mix(in srgb,var(--boot-fg) 11%,var(--boot-bg));
+  --wpb-theme-border:color-mix(in srgb,var(--boot-fg) 18%,var(--boot-bg));
+  --wpb-focus:var(--boot-accent);
+  --pi-color-canvas:var(--wpb-theme-bg);
+  --pi-color-card:var(--wpb-theme-card);
+  --pi-color-control:var(--wpb-theme-card-high);
+  --pi-color-on-control:var(--wpb-theme-text);
+  --pi-color-on-muted:var(--wpb-theme-muted);
+  --pi-color-divider:var(--wpb-theme-border);
+  --pi-color-active:var(--wpb-theme-accent);
+  --pi-color-on-active:var(--wpb-theme-on-accent);
+  --pi-ui-primary-fill:var(--pi-color-active);
+  --pi-ui-primary-ink:var(--pi-color-on-active);
+  color:var(--wpb-theme-text);
+  background:var(--pi-color-canvas);
+  height:100%;min-height:0;min-width:0;
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+  scroll-padding-top:144px;
+  padding:0 var(--pi-page-inset) calc(env(safe-area-inset-bottom) + var(--pi-space-6));
+}
+#root .wpb-rewrite-training>.wpb-rewrite-chrome {
+  position:sticky;top:0;z-index:4;
+  margin-inline:calc(-1 * var(--pi-page-inset));
+  padding:calc(env(safe-area-inset-top) + var(--pi-space-3)) var(--pi-page-inset) var(--pi-space-2);
+  background:var(--pi-color-canvas);border-bottom:1px solid var(--pi-color-divider);
+}
+.wpb-rewrite-header-context {font-size:var(--pi-type-support);color:var(--pi-color-on-muted);margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wpb-rewrite-nav,.wpb-rewrite-block-choices {display:flex;gap:var(--pi-space-2);overflow-x:auto;scrollbar-width:thin;overscroll-behavior-inline:contain;padding-block:var(--pi-space-1);align-items:center}
+.wpb-rewrite-nav>button,.wpb-rewrite-block-choices>button {flex:0 0 auto;white-space:nowrap;min-height:var(--pi-control-touch,48px)}
+#root .wpb-rewrite-training>.wpb-rewrite-card {margin-block:var(--pi-space-3)}
+.wpb-rewrite-training .wpb-rewrite-card {min-width:0;overflow-wrap:anywhere}
+.wpb-rewrite-training .wpb-rewrite-card h2,.wpb-rewrite-training .wpb-rewrite-card h3 {margin-block:0 var(--pi-space-2)}
+.wpb-rewrite-training .wpb-rewrite-card p {line-height:1.45}
+.wpb-rewrite-support {color:var(--pi-color-on-muted);font-size:var(--pi-type-support)}
+.wpb-rewrite-training form {display:grid;gap:var(--pi-space-3);min-width:0}
+.wpb-rewrite-training label {display:grid;gap:var(--pi-space-1);min-width:0;margin-block:var(--pi-space-1);font-size:var(--pi-type-support)}
+.wpb-rewrite-training label:has(input[type="checkbox"]) {display:flex;align-items:center;gap:var(--pi-space-2);min-height:var(--pi-control-touch,48px)}
+.wpb-rewrite-training input[type="checkbox"] {flex:none;width:24px;min-height:24px;height:24px;accent-color:var(--pi-color-active)}
+.wpb-rewrite-training select {max-width:100%;text-overflow:ellipsis}
+.wpb-rewrite-training input:not([type="checkbox"]),.wpb-rewrite-training select,.wpb-rewrite-training textarea {min-width:0;font-size:16px}
+.wpb-rewrite-training table {width:100%;table-layout:fixed;border-collapse:collapse;font-size:var(--pi-type-support)}
+.wpb-rewrite-training th,.wpb-rewrite-training td {padding:var(--pi-space-2);text-align:start;overflow-wrap:anywhere;border-bottom:1px solid var(--pi-color-divider)}
+.wpb-rewrite-training dl {margin-block:var(--pi-space-2)}
+.wpb-rewrite-training dl>div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--pi-space-1);padding-block:var(--pi-space-1)}
+.wpb-rewrite-training dd {margin:0;max-width:100%;font-variant-numeric:tabular-nums}
+.wpb-rewrite-current-plan {display:flex;flex-wrap:wrap;align-items:center;gap:var(--pi-space-2);justify-content:space-between}
+.wpb-rewrite-current-plan>div {flex:1 1 8rem;min-width:0}
+.wpb-rewrite-current-plan p {margin:4px 0;color:var(--pi-color-on-muted);font-size:var(--pi-type-support)}
+.wpb-rewrite-program-chooser {display:grid;gap:var(--pi-space-1);margin-top:var(--pi-space-2)}
+.wpb-rewrite-program-option {width:100%;min-width:0;white-space:normal;text-align:start;overflow-wrap:anywhere}
+.wpb-rewrite-cycle-blocks {display:grid;gap:var(--pi-space-2);margin-block:var(--pi-space-3)}
+.wpb-rewrite-training .wpb-rewrite-block-card {background:var(--pi-color-control);border-radius:var(--pi-shape-action,20px)}
+@media(min-width:720px){#root .wpb-rewrite-training {padding-inline:max(var(--pi-page-inset),calc((100% - 720px) / 2))}.wpb-rewrite-cycle-blocks{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}}
+@media(forced-colors:active){#root .wpb-rewrite-training>.wpb-rewrite-chrome{background:Canvas;color:CanvasText;border-color:CanvasText}}

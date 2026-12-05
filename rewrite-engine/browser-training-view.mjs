@@ -95,7 +95,7 @@ function BuilderForm({busy,onReview}){
         volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
         musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,
         strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]}));
-    const [error,setError]=useState('');
+    const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
     const [lift,setLift]=useState({dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'});
     const update=(k,value)=>setQ(old=>({...old,[k]:value}));
     const choose=(title,value,options,onChange)=>h('label',null,title,h(UiField,{as:'select',value,disabled:busy,
@@ -116,7 +116,7 @@ function BuilderForm({busy,onReview}){
             weeks:p.phase==='peak'?3:p.phase==='hypertrophy_accumulation'?6:4})):old.phases};
     });
     const phaseChange=(i,k,v)=>setQ(old=>({...old,phases:old.phases.map((p,j)=>i===j?{...p,[k]:v}:p)}));
-    const lifts=EXERCISES.filter(e=>e.flags?.compound&&!e.flags?.bodyweight).map(e=>({value:e.id,label:e.name??label(e.id)}));
+    const lifts=EXERCISES.filter(e=>e.flags?.compound&&!e.flags?.bodyweight&&!q.excludedExerciseIds.includes(e.id)).map(e=>({value:e.id,label:e.name??label(e.id)}));
     return h('form',{onSubmit:e=>{
         e.preventDefault();const normalized=normalizeBuilderChoices(q);
         if(normalized.status!=='builder_ready'){setError(label(normalized.reason));return;}
@@ -142,6 +142,15 @@ function BuilderForm({busy,onReview}){
         h('h3',null,'Muscle priorities'),
         BUILDER_MUSCLES.map(m=>choose(label(m),q.musclePriorities[m]??(['traps','forearms','adductors','abductors','neck','lower_back'].includes(m)?'maintenance':'normal'),
             values(['maintenance','normal','high','specialization','primary']),v=>update('musclePriorities',{...q.musclePriorities,[m]:v}))),
+        h('h3',null,'Excluded exercises'),
+        h('p',null,'Excluded movements cannot appear in any generated block. Not choosing a required strength lift is different from excluding it.'),
+        h('label',null,'Find exercise to exclude',h(UiField,{type:'search',value:excludeQuery,disabled:busy,onChange:e=>setExcludeQuery(e.target.value)})),
+        excludeQuery.trim().length>=2&&h('div',null,EXERCISES.filter(e=>!q.excludedExerciseIds.includes(e.id)&&
+            (e.name??label(e.id)).toLowerCase().includes(excludeQuery.trim().toLowerCase())).slice(0,12).map(e=>
+            action('Exclude '+(e.name??label(e.id)),()=>{update('excludedExerciseIds',[...q.excludedExerciseIds,e.id]);setExcludeQuery('');},
+                busy||q.anchors.some(a=>a.exerciseId===e.id),'tonal',{key:e.id}))),
+        q.excludedExerciseIds.map(id=>h('div',{key:id},h('span',null,EXERCISES.find(e=>e.id===id)?.name??label(id)),
+            action('Remove exclusion',()=>update('excludedExerciseIds',q.excludedExerciseIds.filter(x=>x!==id)),busy))),
         h('h3',null,'Required strength lifts'),
         h('p',null,'Choose exact lift exposures by training day. Unlisted lifts are not required anchors.'),
         choose('Strength style',q.strengthStyle,values(['straight_curve','top_backoff']),v=>update('strengthStyle',v)),
@@ -150,7 +159,7 @@ function BuilderForm({busy,onReview}){
         num('Required working sets',lift.sets,1,8,v=>setLift(old=>({...old,sets:v}))),
         choose('Exposure role',lift.role,values(['primary_strength','secondary_strength']),v=>setLift(old=>({...old,role:v}))),
         action('Add lift exposure',()=>update('anchors',[...q.anchors,{...lift,dayId:days.some(d=>d.id===lift.dayId)?lift.dayId:days[0].id}]),
-            busy||!lift.exerciseId||!Number.isSafeInteger(lift.sets)||q.anchors.some(a=>a.dayId===lift.dayId&&a.exerciseId===lift.exerciseId)),
+            busy||!lift.exerciseId||q.excludedExerciseIds.includes(lift.exerciseId)||!Number.isSafeInteger(lift.sets)||q.anchors.some(a=>a.dayId===lift.dayId&&a.exerciseId===lift.exerciseId)),
         q.anchors.map((a,i)=>h('div',{key:a.dayId+':'+a.exerciseId},h('p',null,a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'),
             action('Remove exposure',()=>update('anchors',q.anchors.filter((_,j)=>i!==j)),busy))),
         h('h3',null,'Training blocks'),
@@ -373,7 +382,19 @@ export function RewriteTrainingScreen({session}){
                 h('p',null,(d.added?.length??0)+' added · '+(d.removed?.length??0)+' removed · '+(d.changed?.length??0)+' changed slots'),
                 d.removed?.length?h('p',null,'Removed: '+d.removed.map(label).join(', ')):null,
                 d.added?.length?h('p',null,'Added: '+d.added.map(label).join(', ')):null,
-                d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):null))):
+                d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):
+                    h('details',null,h('summary',null,'Muscle volume and daily sets'),
+                        h('p',null,'Direct and fractional work are shown separately.'),
+                        h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},'Dose'),h('th',{scope:'col'},'Before'),h('th',{scope:'col'},'After'))),
+                            h('tbody',null,d.doseComparison.ledger.filter(t=>t.before>0||t.after>0).map(t=>h('tr',{key:t.id},
+                                h('th',{scope:'row'},label(t.id.replaceAll('.',' '))),
+                                h('td',null,t.before===null?'—':(t.before/1000).toLocaleString(undefined,{maximumFractionDigits:2})),
+                                h('td',null,(t.after/1000).toLocaleString(undefined,{maximumFractionDigits:2})))))),
+                        h('ul',null,d.doseComparison.proposedDays.map(day=>{
+                            const prior=d.doseComparison.previousDays?.find(x=>x.dayId===day.dayId);
+                            return h('li',{key:day.dayId},label(day.dayId)+': '+(prior?prior.workingSets+' → ':'')+day.workingSets+
+                                ' working sets; '+(prior?prior.singleSetAccessories+' → ':'')+day.singleSetAccessories+' one-set accessories');
+                        })))))):
             visibleSettings.proposal.operation==='configure_continuous'?
                 h('ul',null,Object.entries(visibleSettings.proposal.plan.continuous.permissions).map(([id,value])=>
                     h('li',{key:id},label(id)+': '+(value?'Allowed':'Not allowed')))):

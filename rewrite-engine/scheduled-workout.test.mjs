@@ -495,6 +495,9 @@ test('elapsed-time muscle readiness uses actual direct and fractional work witho
 
 test('completed scheduled workouts emit new performance records once and expose replayed history',()=>{
     let w=setup();
+    // This branch represents complete replay coverage; setup normally
+    // includes an intentionally opaque historical record for preservation tests.
+    w.history=[];
     const start=(date,id)=>{
         const r=startScheduledWorkout(w,startReq(w,date,id));
         assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;

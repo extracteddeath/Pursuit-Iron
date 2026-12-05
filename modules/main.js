@@ -173,6 +173,18 @@ async function boot(){
             const opened=await openRewriteScreenRoute();
             if(opened.status==="rewrite_screen_ready")replacement=opened;
             else reason=opened.reason;
+        }else if(!transferReviewRequested()&&globalThis.localStorage.getItem('wpb:v1')===null&&
+            globalThis.localStorage.getItem('wpb:live')===null){
+            // Only an empty origin may initialize new rewrite authority.
+            // Existing or ambiguous data is refused, never sent to the old engine.
+            appStorageOwnership.require();
+            const {initializeFreshRewriteAuthority}=await import("../rewrite-engine/browser-training-bootstrap.mjs");
+            const initialized=await initializeFreshRewriteAuthority({storage:globalThis.localStorage,
+                indexedDB:globalThis.indexedDB,locks:globalThis.navigator?.locks,newId:()=>globalThis.crypto.randomUUID()});
+            if(initialized.status==='fresh_authority_ready'){
+                globalThis.location.reload();return;
+            }
+            reason=initialized.reason;
         }else if(transferReviewRequested()){
             // Even an accidental import of an incumbent writer cannot
             // write through its singleton while the private review owns storage.

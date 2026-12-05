@@ -17,6 +17,28 @@ function readFence(storage){
     return f;
 }
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const emptySource={store:null,live:null};
+// A new installation has no migration provenance. Its receipt is bound to
+// an exact empty genesis and never authorizes replacing an existing workspace.
+export async function createFreshAuthorityGenesis(operationId){
+    if(!key(operationId))throw Error('FRESH_OPERATION_ID_REQUIRED');
+    const sourceFingerprint=await fingerprint(emptySource);
+    const materializationFingerprint=await fingerprint({kind:'fresh',schemaVersion:1,operationId});
+    const approvalFingerprint=await fingerprint({kind:'fresh',operationId,sourceFingerprint,materializationFingerprint});
+    const payload={schemaVersion:1,owner:'rewrite',kind:'fresh',operationId,approvalFingerprint,
+        sourceFingerprint,materializationFingerprint,activatedAtRevision:0};
+    return {revision:0,plans:[],history:[],activeWorkout:null,
+        engineAuthority:{...payload,integrityFingerprint:await fingerprint(payload)}};
+}
+export async function verifyFreshAuthorityGenesis(workspace){
+    if(workspace?.engineAuthority?.kind!=='fresh')return false;
+    try{return await fingerprint(workspace)===await fingerprint(await createFreshAuthorityGenesis(workspace.engineAuthority.operationId));}
+    catch{return false;}
+}
+export async function freshAuthorityFence(workspace){
+    if(!await verifyFreshAuthorityGenesis(workspace))throw Error('FRESH_GENESIS_INVALID');
+    return markerFor(workspace.engineAuthority);
+}
 
 // Authority handoff protocol (not connected to production routing yet).
 // Write a durable incumbent fence BEFORE committing rewrite authority.
@@ -26,6 +48,13 @@ export async function verifyBrowserEngineAuthority(workspace){
     try{
         const a=workspace?.engineAuthority;
         if(a===undefined)return true;
+        if(a.kind==='fresh'){
+            if(!validateWorkspace(workspace)||workspace.legacyLibraryMaterialization!==undefined||
+                workspace.legacyLibraryStage!==undefined||workspace.initialTransferAssembly!==undefined)return false;
+            const genesis=await createFreshAuthorityGenesis(a.operationId);
+            return same(a,genesis.engineAuthority)&&(workspace.revision!==0||await verifyFreshAuthorityGenesis(workspace));
+        }
+        if(a.kind!==undefined)return false;
         if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||!await verifyInitialTransferAssemblyReceipt(workspace)||
             a.schemaVersion!==1||a.owner!=='rewrite'||!key(a.operationId)||
             !hex(a.approvalFingerprint)||a.materializationFingerprint!==workspace.legacyLibraryMaterialization?.integrityFingerprint||
@@ -36,7 +65,7 @@ export async function verifyBrowserEngineAuthority(workspace){
         return await fingerprint(payload)===integrityFingerprint;
     }catch{return false;}
 }
-const markerFor=a=>({schemaVersion:1,owner:'rewrite',operationId:a.operationId,
+const markerFor=a=>({schemaVersion:1,owner:'rewrite',...(a.kind==='fresh'?{kind:'fresh'}:{}),operationId:a.operationId,
     materializationFingerprint:a.materializationFingerprint,sourceFingerprint:a.sourceFingerprint,
     approvalFingerprint:a.approvalFingerprint});
 

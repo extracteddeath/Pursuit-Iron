@@ -2,6 +2,7 @@ import {convertLegacySharedWeek} from './legacy-program-share.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {validStrengthCurve} from './strength-intensity-curve.mjs';
+import {compilePercentagePrescription,validPercentagePrescription} from './percentage-prescription.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {validStrengthScheme} from './strength-scheme.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
@@ -32,9 +33,9 @@ const fromBase64=s=>{
     return Uint8Array.from(decoded,x=>x.charCodeAt(0));
 };
 const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-const allowedPrescription=(p,special=false)=>p&&roles.includes(p.role)&&methods.includes(p.progressionMethod)&&
-    (special||!p.advancedTechnique&&!p.techniqueContext)&&!p.percentageProtocol&&!p.legacyPercentageReference&&(special||!p.strengthScheme&&!p.straightCurve)&&
-    !p.manualEffort&&!p.manualRirRange&&!p.legacyEffortProfile&&p.progressionSelection?.source!=='manual'&&!p.temporaryLoad&&!p.interruptionReturn&&p.owner!=='manual'&&
+const allowedPrescription=(p,special=false)=>p&&roles.includes(p.role)&&(methods.includes(p.progressionMethod)||special&&p.progressionMethod==='percentage'&&p.percentageProtocol)&&
+    (special||!p.advancedTechnique&&!p.techniqueContext)&&(special||!p.percentageProtocol)&&!p.legacyPercentageReference&&(special||!p.strengthScheme&&!p.straightCurve)&&
+    !p.manualEffort&&!p.manualRirRange&&!p.legacyEffortProfile&&(p.progressionSelection?.source!=='manual'||special&&p.percentageProtocol&&p.progressionSelection.reason==='AUTHORED_PERCENTAGE_PROTOCOL')&&!p.temporaryLoad&&!p.interruptionReturn&&p.owner!=='manual'&&
     !Object.values(p.ownership??{}).includes('user')&&
     !p.authoredTargets&&!p.amrap&&!p.failure;
 const specializedPhases=['strength_accumulation','intensification','peak'];
@@ -66,6 +67,19 @@ function portableTechnique(e,phase,ex){
     const compiled=compileTechnique(ex,e.role,phase,'intermediate',t.type);
     return compiled.status==='technique_compiled'?compiled.proposal:null;
 }
+// Serialize only a canonical loading-table descriptor. The actual training
+// max and all previous basis revisions remain entirely local to the athlete.
+function portablePercentage(e,phase,context,ex){
+    const d=e.percentage;
+    if(!context||!fields(d,['scheme','tier'],['dayType','stage'])||e.method!=='percentage'||
+        e.loadingMode!=='external_load'||!ex?.flags?.barbell||e.repFlex||e.technique||e.strengthScheme||e.straightCurve||
+        (d.tier==='t2'?e.role!=='secondary_strength':e.role!=='primary_strength'))return null;
+    const p=compilePercentagePrescription({...d,phase,...context});
+    if(!p||p.rows.length!==e.sets||p.rows.some(r=>r.reps<ex.practicalReps[0]||r.reps>ex.practicalReps[1])||
+        !equal(e.reps,[Math.min(...p.rows.map(r=>r.reps)),Math.max(...p.rows.map(r=>r.reps))])||
+        e.rir!==Math.min(...p.rows.map(r=>r.rir)))return null;
+    return p;
+}
 function validatePayload(payload,catalog,context=null){
     if(!fields(payload,['format','title','phase','sessions'])||payload.format!==policy||
         typeof payload.title!=='string'||!payload.title.trim()||payload.title.length>120||
@@ -75,14 +89,15 @@ function validatePayload(payload,catalog,context=null){
         if(!fields(day,['exercises','groups'],['label'])||day.label!==undefined&&(typeof day.label!=='string'||day.label.length>40)||!Array.isArray(day.exercises)||!int(day.exercises.length,1,30)||
             !Array.isArray(day.groups)||day.groups.length>15)return fail('INVALID_SHARED_DAY',di+1);
         for(const [i,e] of day.exercises.entries()){
-            if(!fields(e,['exerciseId','sets','role','reps','rir','restSeconds','activeSeconds','setupSeconds','method','loadingMode'],(context?['repFlex','strengthScheme','straightCurve','technique']:['repFlex']))||
-                !key(e.exerciseId)||!roles.includes(e.role)||!methods.includes(e.method)||
+            if(!fields(e,['exerciseId','sets','role','reps','rir','restSeconds','activeSeconds','setupSeconds','method','loadingMode'],(context?['repFlex','strengthScheme','straightCurve','technique','percentage']:['repFlex']))||
+                !key(e.exerciseId)||!roles.includes(e.role)||!(methods.includes(e.method)||context&&e.method==='percentage')||
                 !['external_load','bodyweight'].includes(e.loadingMode)||e.loadingMode==='bodyweight'&&e.method!=='ladder'||
                 !int(e.activeSeconds,1,600)||!int(e.setupSeconds,0,3600)||!int(e.restSeconds,0,900)||
-                !validProgressionContext({phase:payload.phase,method:e.method,sets:e.sets,reps:e.reps,rir:e.rir,...(e.repFlex?{repFlex:e.repFlex}:{}),...(e.straightCurve?{straightCurve:e.straightCurve}:{})})||!portableStrength(e,payload.phase,context))
+                (e.method!=='percentage'&&!validProgressionContext({phase:payload.phase,method:e.method,sets:e.sets,reps:e.reps,rir:e.rir,...(e.repFlex?{repFlex:e.repFlex}:{}),...(e.straightCurve?{straightCurve:e.straightCurve}:{})}))||!portableStrength(e,payload.phase,context))
                 return fail('INVALID_SHARED_PRESCRIPTION',{day:di+1,exercise:i+1});
             const ex=map.get(e.exerciseId);
             if(!ex)return fail('SHARED_EXERCISE_MAPPING_REQUIRED',e.exerciseId);
+            if((e.method==='percentage'||Object.hasOwn(e,'percentage'))&&!portablePercentage(e,payload.phase,context,ex))return fail('SHARED_PERCENTAGE_REVIEW_REQUIRED',e.exerciseId);
             if(Object.hasOwn(e,'technique')&&!portableTechnique(e,payload.phase,ex))return fail('SHARED_TECHNIQUE_REVIEW_REQUIRED',e.exerciseId);
             if(!Array.isArray(ex.practicalReps)||e.reps[0]<ex.practicalReps[0]||e.reps[1]>ex.practicalReps[1]||
                 e.repFlex&&(e.repFlex.min<ex.practicalReps[0]||e.repFlex.max>ex.practicalReps[1]||
@@ -128,6 +143,16 @@ async function projectSharedWeek(plan,weekId,title,context){
                 exercises.push({exerciseId:e.exerciseId,sets:e.sets,role:p.role,reps:[...p.reps],rir:p.rir,
                     restSeconds:p.restSeconds,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
                     method:p.progressionMethod,loadingMode:p.loadingMode??'external_load',...(p.repFlex?{repFlex:structuredClone(p.repFlex)}:{})});
+                if(context&&p.percentageProtocol){
+                    const original=p.percentageProtocol,ex=EXERCISES.find(x=>x.id===e.exerciseId);
+                    const descriptor={scheme:original.scheme,tier:original.tier,
+                        ...(original.dayType!==undefined?{dayType:original.dayType}:{}),
+                        ...(original.stage!==undefined?{stage:original.stage}:{})};
+                    if(!validPercentagePrescription(original)||p.progressionSelection?.reason!=='AUTHORED_PERCENTAGE_PROTOCOL'||
+                        !equal(portablePercentage({...exercises.at(-1),percentage:descriptor},week.phase,{...context,blockId:week.blockId},ex),original))
+                        return fail('SPECIALIZED_SHARED_PERCENTAGE_REVIEW_REQUIRED',e.exerciseId);
+                    exercises.at(-1).percentage=descriptor;
+                }
                 if(context&&(p.advancedTechnique||p.techniqueContext)){
                     const tc=p.techniqueContext,ex=EXERCISES.find(x=>x.id===e.exerciseId);
                     if(!tc||!p.advancedTechnique||!techniqueSources.includes(tc.source)||tc.phase!==week.phase||
@@ -218,6 +243,12 @@ async function compileSharedWeekPayload(request,internal){
                 const def=catalog.get(e.exerciseId);
                 if(!catalogExerciseEligible(def,equipment,request.allowBodyweight,new Set()))
                     return fail('SHARED_EXERCISE_UNAVAILABLE',e.exerciseId);
+                let percentage=null;
+                if(e.percentage){
+                    if(request.allowPercentageProtocols!==true)return fail('EXPLICIT_RECIPIENT_PERCENTAGE_CONSENT_REQUIRED',e.exerciseId);
+                    percentage=portablePercentage(e,payload.phase,internal?.context,def);
+                    if(!percentage)return fail('SHARED_PERCENTAGE_REVIEW_REQUIRED',e.exerciseId);
+                }
                 let technique=null;
                 if(e.technique){
                     if(request.allowAdvancedTechniques!==true||!['intermediate','advanced'].includes(request.techniqueExperience))
@@ -231,6 +262,7 @@ async function compileSharedWeekPayload(request,internal){
                     ...(e.repFlex?{repFlex:structuredClone(e.repFlex)}:{}),
                     ...(e.strengthScheme?{strengthScheme:structuredClone(e.strengthScheme)}:{}),
                     ...(e.straightCurve?{straightCurve:structuredClone(e.straightCurve)}:{}),
+                    ...(percentage?{percentageProtocol:percentage,progressionSelection:{status:'method_selected',method:'percentage',source:'manual',reason:'AUTHORED_PERCENTAGE_PROTOCOL'}}:{}),
                     ...(technique?{advancedTechnique:technique,techniqueContext:{source:e.technique.source,
                         phase:payload.phase,experience:request.techniqueExperience}}:{}),
                     loadStatus:'calibration_or_verified_history_required',policyVersion:'shared-prescription-v1'};
@@ -289,7 +321,7 @@ function validateCyclePayload(payload){
     const blockLengths=new Map();for(const w of payload.weeks)blockLengths.set(w?.block,(blockLengths.get(w?.block)??0)+1);
     const days=new Set(),slots=new Map();
     let priorBlock=0,priorPhase=null,inBlock=0;
-    const lastSlotPhase=new Map();
+    const lastSlotPhase=new Map(),protocolSlots=new Map(),priorProtocolSlots=new Set();
     for(const [i,w] of payload.weeks.entries()){
         if(!fields(w,['block','weekInBlock','phase','days','week'])||
             !int(w.block,1,104)||!int(w.weekInBlock,1,104)||
@@ -324,11 +356,24 @@ function validateCyclePayload(payload){
                 if(special&&curve?.stage==='taper'&&(lastSlotPhase.get(ref)?.block!==w.block||
                     lastSlotPhase.get(ref)?.index!==i-1||lastSlotPhase.get(ref)?.stage==='taper'))
                     return fail('SHARED_TAPER_REQUIRES_PRODUCTIVE_PREDECESSOR',{week:i+1,day:di+1,slot:si+1});
+                if(ex.percentage){
+                    const k=w.block+':'+ref,previous=protocolSlots.get(k);
+                    if(!previous&&w.weekInBlock!==1||previous&&!equal(previous.descriptor,ex.percentage))
+                        return fail('SHARED_PERCENTAGE_BLOCK_LINEAGE_REVIEW_REQUIRED',k);
+                    const entry=previous??{descriptor:ex.percentage,count:0,expected:blockLengths.get(w.block),ref,block:w.block};
+                    entry.count++;protocolSlots.set(k,entry);
+                    // Renewal blocks depend on protocol-specific reviewed
+                    // advancement. Reject unsupported noninitial staged starts.
+                    if(!previous&&ex.percentage.stage!==undefined&&ex.percentage.stage!==1&&!priorProtocolSlots.has(ref))
+                        return fail('SHARED_PERCENTAGE_INITIAL_STAGE_REQUIRED',k);
+                    priorProtocolSlots.add(ref);
+                }
                 usedSlots.add(ref);slots.set(ref,identity);
                 lastSlotPhase.set(ref,{block:w.block,phase:w.phase,index:i,stage:curve?.stage??null});
             }
         }
     }
+    for(const [k,p] of protocolSlots)if(p.count!==p.expected)return fail('SHARED_PERCENTAGE_BLOCK_LINEAGE_REVIEW_REQUIRED',k);
     return {status:'shared_cycle_payload_ready'};
 }
 async function encodeCycle(payload){
@@ -340,7 +385,7 @@ async function encodeCycle(payload){
 export async function exportSharedCycle(plan,title='Shared cycle',{includeSpecialized=false}={}){
     try{
         if(!validatePlanHistory(plan)||!ordinaryKind(plan.kind)||plan.continuous||plan.archivedBlocks?.length||
-            plan.peakEvent||plan.trainingMaxBases?.length||plan.legacyPercentageMigration)
+            plan.peakEvent||!includeSpecialized&&plan.trainingMaxBases?.length||plan.legacyPercentageMigration)
             return fail('FIXED_ORDINARY_SHARED_CYCLE_REQUIRED');
         if(typeof includeSpecialized!=='boolean')return fail('EXPLICIT_SPECIALIZED_SHARE_REQUIRED');
         const blockLengths=new Map();for(const w of plan.weeks)blockLengths.set(w.blockId,(blockLengths.get(w.blockId)??0)+1);
@@ -425,6 +470,7 @@ export async function compileSharedCycleImport(request){
         const plan={id:base.id,revision:1,policyVersion:base.policyVersion,kind:decoded.payload.kind,name:decoded.payload.title,
             preferences:base.preferences,sharedImport:{policyVersion:decoded.payload.format,sourceFingerprint:decoded.sourceFingerprint,
                 exactWeekCount:weeks.length,independentLoadCalibrationRequired:true,originalHistoryNotImported:true},weeks};
+        if(weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription.percentageProtocol))))plan.trainingMaxBases=[];
         const calendar=initializeCalendar(plan,request.calendar??{});
         if(calendar.status!=='calendar_ready')return fail('SHARED_CALENDAR_REVIEW_REQUIRED',calendar.reason);
         plan.calendar=calendar.calendar;

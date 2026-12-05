@@ -1,6 +1,6 @@
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {captureLegacyAppSource,reviewCompletedLegacyCycleArchive,reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
-import {initializeCalendar,calendarToday} from './training-calendar.mjs';
+import {initializeCalendar,calendarToday,switchCalendarMode,dayNumber} from './training-calendar.mjs';
 const fail=(reason,detail=null)=>({status:'library_stage_unresolved',reason,detail});
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
@@ -137,7 +137,32 @@ export async function commitLibraryStage(store,storage,{ownership,inventory,base
 // the current original source before constructing a calendar. A protected
 // suffix alone is not sufficient: its first pending session must be the
 // incumbent cursor, not a later week. No activation or history conversion.
-export async function reviewLibraryCutoverContinuity(workspace,storage,{ownership,baseCatalog,requests,today}={}){
+// Strict scheduling must reproduce the actual saved weekdays, not
+// the phase generator's default day assignments. Relative offsets are
+// measured from the explicitly selected first-week civil-date anchor.
+function reviewedLegacySchedule(captured,candidate,plan,choice,today){
+    if(choice===undefined||choice.mode==='flexible')return {status:'calendar_ready',calendar:plan.calendar};
+    const anchor=dayNumber(choice.anchorDate);
+    if(choice.mode!=='strict'||anchor===null)return {status:'calendar_unresolved',reason:'STRICT_ANCHOR_REQUIRED'};
+    const anchorWeekday=((anchor+4)%7+7)%7,patterns=new Map(),input=captured.packet.source.input;
+    const programs=captured.packet.kind==='cycle'?input.programs:[input.program];
+    for(const m of candidate.mapping){
+        const program=programs.find(p=>p.id===m.legacyProgramId),week=plan.weeks.find(w=>w.id===m.weekId);
+        if(!program||!week||!program.schedule)return {status:'calendar_unresolved',reason:'SAVED_WEEKDAY_PATTERN_REQUIRED'};
+        const schedule=Array.from({length:7},(_,i)=>program.schedule[i]??null);
+        for(const session of week.sessions){
+            const matches=schedule.flatMap((id,i)=>id===session.dayId?[i]:[]);
+            if(matches.length!==1)return {status:'calendar_unresolved',reason:'SAVED_WEEKDAY_PATTERN_AMBIGUOUS'};
+            const offset=(matches[0]-anchorWeekday+7)%7;
+            if(patterns.has(session.dayId)&&patterns.get(session.dayId)!==offset)
+                return {status:'calendar_unresolved',reason:'SAVED_WEEKDAY_PATTERN_CONFLICT'};
+            patterns.set(session.dayId,offset);
+        }
+    }
+    return switchCalendarMode(plan,{today,mode:'strict',anchorDate:choice.anchorDate,
+        patterns:[...patterns].map(([dayId,offset])=>({dayId,offset}))});
+}
+export async function reviewLibraryCutoverContinuity(workspace,storage,{ownership,baseCatalog,requests,today,calendarChoices}={}){
     const refuse=(reason,detail=null)=>({status:'library_cutover_unresolved',reason,detail,mayActivate:false});
     try{
         const stage=workspace?.legacyLibraryStage;
@@ -150,6 +175,13 @@ export async function reviewLibraryCutoverContinuity(workspace,storage,{ownershi
         const rebuilt=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
         if(rebuilt.status!=='legacy_library_candidates_reviewed'||!equal(rebuilt.packet,stage.batch))
             return refuse('STAGED_LIBRARY_REPLAY_MISMATCH',rebuilt.reason??null);
+        const planned=rebuilt.packet.results.filter(r=>r.status==='suffix_reviewed');
+        if(calendarChoices!==undefined&&(!Array.isArray(calendarChoices)||calendarChoices.length!==planned.length||
+            calendarChoices.some(c=>!c||!key(c.planId)||!['flexible','strict'].includes(c.mode)||
+                (c.mode==='flexible'&&c.anchorDate!==undefined))||
+            new Set(calendarChoices.map(c=>c.planId)).size!==calendarChoices.length||
+            planned.some(r=>!calendarChoices.some(c=>c.planId===r.newPlanId))))
+            return refuse('EXACT_CALENDAR_CHOICES_REQUIRED');
         const sources=[],plans=[];
         for(const result of rebuilt.packet.results){
             if(result.status==='completed_cycle_archived'){
@@ -166,9 +198,16 @@ export async function reviewLibraryCutoverContinuity(workspace,storage,{ownershi
                 if(initialized.status!=='calendar_ready')return refuse('CUTOVER_CALENDAR_UNRESOLVED',result.sourceId);
                 plan.calendar=initialized.calendar;
             }
+            const choice=calendarChoices?.find(c=>c.planId===plan.id);
+            const schedule=reviewedLegacySchedule(captured,result.candidate,plan,choice,today);
+            if(schedule.status!=='calendar_ready')return refuse('CUTOVER_SAVED_SCHEDULE_UNRESOLVED',{sourceId:result.sourceId,reason:schedule.reason});
+            plan.calendar=schedule.calendar;
             const view=calendarToday(plan,today);
             const mapping=result.candidate.mapping.find(m=>m.weekId===view.next?.weekId);
-            if(view.status!=='calendar_ready'||!view.issueEligible||!mapping||
+            // A rest day before the next strict session is not a cursor
+            // mismatch. A past due workout still requires a reschedule.
+            const futureStrict=view.mode==='strict'&&view.next?.status==='planned'&&view.next.date>today;
+            if(view.status!=='calendar_ready'||(!view.issueEligible&&!futureStrict)||!mapping||
                 mapping.legacyProgramId!==cursor.programId||mapping.legacyWeekIndex!==cursor.weekIndex||
                 view.next.dayId!==cursor.dayId)
                 return refuse('CUTOVER_NEXT_SESSION_MISMATCH',{sourceId:result.sourceId,cursor,
@@ -176,7 +215,8 @@ export async function reviewLibraryCutoverContinuity(workspace,storage,{ownershi
                         dayId:view.next?.dayId??null}:null});
             plans.push(plan);
             sources.push({kind:result.kind,sourceId:result.sourceId,status:'cursor_preserved',
-                newPlanId:plan.id,next:structuredClone(cursor),workingSets:plan.weeks.reduce((n,w)=>n+w.audit.workingSets,0)});
+                newPlanId:plan.id,next:structuredClone(cursor),workingSets:plan.weeks.reduce((n,w)=>n+w.audit.workingSets,0),
+                calendar:{mode:view.mode,nextDate:view.next.date,issueEligibleToday:view.issueEligible,explicitChoice:choice!==undefined}});
         }
         if(!validateWorkspace({...workspace,plans}))return refuse('CUTOVER_PLAN_LIBRARY_INVALID');
         const current=await verifyLegacyLibraryInventory(storage,inventory,{ownership});

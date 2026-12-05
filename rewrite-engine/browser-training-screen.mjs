@@ -102,7 +102,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     return refuse('EXACT_ARCHIVED_RESTART_CHOICES_REQUIRED');
                 const review=await controller.reviewPlan({operation,sourcePlanId:p.id,expectedWorkspaceRevision:workspaceRevision,
                     expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,newPlanId:newId(),calendar:structuredClone(calendar),
-                    engineRirResolution:migrationChoices.engineRirResolution});
+                    engineRirResolution:migrationChoices.engineRirResolution,reviewAdvanced:migrationChoices.reviewAdvanced===true});
                 if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
                 return review;
             }

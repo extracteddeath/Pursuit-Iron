@@ -1348,3 +1348,76 @@ test('saved Auto Coach, loop cycles and Endless cannot silently become finite pl
     assert.equal((await captureLegacyAppSource(legacy,{sourceId:program.id,kind:'program',baseCatalog:EXERCISES})).reason,
         'LEGACY_APP_CAPTURE_UNRESOLVED');
 });
+
+test('read-only continuous source rehearsal preserves round, queued settings and explicit permissions',async()=>{
+    const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
+    const {continuousPreset}=await import('./continuous-policy.mjs');
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'auto_coach',
+        config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',
+            noSupersets:true,noBodyweight:true,progressionStyle:'double'},
+        adaptTrainingSplit:false,makeId:ids('auto-coach-transfer')});
+    const cycle=structuredClone(built.cycle);
+    cycle.nextEngineCycle.pendingPreferences={goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true};
+    const blob={v:STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[cycle],
+        history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'};
+    const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
+    const storage={getItem:k=>data.get(k)??null,setItem(){throw Error('Original source is read-only');}};
+    const ownership={require(){},writable:()=>true};
+    const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    const options={ownership,baseCatalog:EXERCISES,inventoryFingerprint:inventory.inventoryFingerprint,
+        kind:'cycle',sourceId:cycle.id,newPlanId:'continuous-reviewed-round',targetPolicyVersion:'rewrite-v1',
+        currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:false,
+        manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',techniqueMigrationMode:'reviewed_replacement',
+        configuration:continuousPreset('auto_coach',{split:false,frequency:false}).configuration};
+    const r=await reviewLegacyContinuousTransfer(storage,options);
+    assert.equal(r.status,'legacy_continuous_transfer_review',JSON.stringify({reason:r.reason,detail:r.detail}));
+    assert.equal(r.proposal.plan.kind,'continuous');
+    assert.deepEqual(r.proposal.plan.continuous,options.configuration);
+    assert.deepEqual(r.proposal.queuedPreferences,cycle.nextEngineCycle.pendingPreferences);
+    assert.equal(r.proposal.boundary.round,cycle.nextEngineCycle.autoCoach.round);
+    assert.equal(r.proposal.boundary.splitPreference,cycle.nextEngineCycle.autoCoach.splitPreference);
+    assert.ok(r.proposal.renewalRequirements.includes('QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED'));
+    assert.equal(r.proposal.plan.constructionRecipe,undefined);
+    assert.equal(r.activationBlocked,true);assert.equal(r.mayWrite,false);
+    assert.equal((await reviewLegacyContinuousTransfer(storage,options)).reviewFingerprint,r.reviewFingerprint);
+    assert.equal((await reviewLegacyContinuousTransfer(storage,{...options,configuration:continuousPreset('guided').configuration})).reason,
+        'LEGACY_CONTINUOUS_MAPPING_REQUIRED');
+    assert.equal(data.get('wpb:v1'),raw);
+    data.set('wpb:v1',JSON.stringify({...blob,savedAt:1001}));
+    assert.equal((await reviewLegacyContinuousTransfer(storage,options)).reason,'CONTINUOUS_TRANSFER_SOURCE_STALE');
+});
+
+test('unstarted Endless wave is rehearsed as guided only with an explicit permission mapping',async()=>{
+    const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
+    const {continuousPreset}=await import('./continuous-policy.mjs');
+    const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed:7010,
+        config:{...config,goal:'hypertrophy',weeks:2,deload:true,endless:true,progressionStyle:'double',noSupersets:true,noBodyweight:true},
+        makeId:ids('endless-transfer')});
+    const program=built.program;
+    assert.equal(program.config.endless,true);
+    assert.equal(program.config.deload,true);
+    const blob={v:STORE_VERSION,savedAt:1000,saved:[program],cycles:[],history:[],custom:[],drafts:{},pinnedId:program.id,unit:'lb'};
+    const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
+    const storage={getItem:k=>data.get(k)??null,setItem(){throw Error('Original source is read-only');}};
+    const ownership={require(){},writable:()=>true};
+    const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    const options={ownership,baseCatalog:EXERCISES,inventoryFingerprint:inventory.inventoryFingerprint,
+        kind:'program',sourceId:program.id,newPlanId:'guided-reviewed-wave',targetPolicyVersion:'rewrite-v1',
+        currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:false,
+        manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',techniqueMigrationMode:'reviewed_replacement',
+        configuration:continuousPreset('guided').configuration};
+    const r=await reviewLegacyContinuousTransfer(storage,options);
+    assert.equal(r.status,'legacy_continuous_transfer_review',JSON.stringify({reason:r.reason,detail:r.detail}));
+    assert.equal(r.proposal.boundary.kind,'unstarted_wave');
+    assert.equal(r.proposal.plan.continuous.preset,'guided');
+    assert.deepEqual(r.proposal.plan.weeks.map(w=>w.phase),['hypertrophy_accumulation','hypertrophy_accumulation','recovery']);
+    assert.equal(r.activationBlocked,true);
+    assert.equal(data.get('wpb:v1'),raw);
+    // Any partial or ambiguous wave remains blocked, even if the current
+    // repeated week number would be legal in a fixed-plan migration.
+    const day=program.days[0];
+    data.set('wpb:v1',JSON.stringify({...blob,history:[{id:'partial',programId:program.id,weekIndex:1,dayId:day.id,date:1000}]}));
+    const changed=await reviewLegacyLibraryInventory(storage,{ownership});
+    const blocked=await reviewLegacyContinuousTransfer(storage,{...options,inventoryFingerprint:changed.inventoryFingerprint});
+    assert.equal(blocked.reason,'ENDLESS_RECOVERY_ROTATION_NOT_VERIFIED');
+});

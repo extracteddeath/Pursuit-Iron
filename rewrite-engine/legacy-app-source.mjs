@@ -215,6 +215,10 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
             // The incumbent cursor, not a caller-selected earlier week,
             // determines the protected prefix. Other numeric construction
             // constraints are rebuilt by the same saved-source authority.
+            if(q.currentWeekMode==='include_unstarted'){
+                const active=s.kind==='cycle'?source.input.programs.find(p=>p.id===cursor.programId):source.input.program;
+                if(active?.days[0]?.id!==cursor.dayId){results.push({...result,status:'source_unresolved',reason:'CURRENT_WEEK_CURSOR_NOT_AT_FIRST_DAY'});continue;}
+            }
             const derived=await deriveLegacyMigrationContract(capture,source.input,{
                 ...structuredClone(q),currentWeekIndex:cursor.weekIndex});
             if(derived.status!=='legacy_contract_ready'){

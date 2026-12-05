@@ -381,9 +381,18 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
         }else if(chestScale>1000&&p.phase==='hypertrophy_accumulation'){
             chestTargetCurve=curve(Math.round(phaseCurve.entryPermille*chestScale/1000),Math.round(phaseCurve.exitPermille*chestScale/1000));
         }
+        // A preferred-only target lost to competing visits in later
+        // 90-minute hypertrophy weeks. Test a productive phase floor
+        // drawn from the earlier reviewed 11-set reference. Do not
+        // raise the strength or peak floors with it.
+        const chestMinimum=experimentalMinutes===90&&p.phase==='hypertrophy_accumulation'&&chestDirect.min>0&&chestTargetCurve?
+            Math.ceil(11000*1000/chestDirect.min):null;
+        const chestMinimumCurve=chestMinimum!==null&&chestMinimum<=2000?
+            curve(Math.ceil(chestMinimum*phaseCurve.entryPermille/phaseCurve.exitPermille),chestMinimum):null;
         phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map(d=>({...d,minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
             visits:options.visits,doseCurve:phaseCurve,
             ...(chestTargetCurve?{targetCurves:{'direct.chest':chestTargetCurve}}:{}),
+            ...(chestMinimumCurve?{targetMinimumCurves:{'direct.chest':chestMinimumCurve}}:{}),
             minimumWorkingSets:0,maximumWorkingSets:3600,
             minimumPreviousSetRatioPermille:recovery?450:650,
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,

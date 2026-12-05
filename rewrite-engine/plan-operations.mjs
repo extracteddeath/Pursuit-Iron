@@ -968,7 +968,7 @@ async function reviewPlanOperationOnce(workspace,request){
             // template reproduces the modified executable history.
             const q=request.exerciseSwap,ids=q.weekIds??[q.weekId],block=source.weeks.find(w=>w.id===ids[0])?.blockId;
             const blockWeeks=source.weeks.filter(w=>w.blockId===block);
-            const prior=await restoreSavedConstruction(source,catalog);
+            const prior=await restoreSavedConstruction(source,request.construction.input.catalog);
             if(prior.status!=='saved_construction_ready'||prior.construction.kind!=='explicit'||
                 !blockWeeks.length||!same(blockWeeks.map(w=>w.id),ids)||blockWeeks.some(w=>w.status!=='planned'))
                 return fail('SWAP_RECIPE_REQUIRES_ENTIRE_UNISSUED_EXPLICIT_BLOCK');

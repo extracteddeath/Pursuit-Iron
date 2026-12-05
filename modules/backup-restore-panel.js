@@ -86,13 +86,24 @@ export function EngineTransferInventory({readInventory=async()=>{
     const {reviewInitialTransferProgramming}=await import('../rewrite-engine/legacy-app-source.mjs');
     const {EXERCISES}=await import('./engine-api.js');
     return reviewInitialTransferProgramming(globalThis.localStorage,{...request,ownership:appStorageOwnership,baseCatalog:EXERCISES});
+},readContinuity=async request=>{
+    const {reviewInitialTransferContinuity}=await import('../rewrite-engine/legacy-library-stage.mjs');
+    const {EXERCISES}=await import('./engine-api.js');
+    return reviewInitialTransferContinuity(globalThis.localStorage,{...request,ownership:appStorageOwnership,baseCatalog:EXERCISES});
 }}={}){
     const [result,setResult]=useState(null),[busy,setBusy]=useState(false);
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
+    const [calendars,setCalendars]=useState({}),[continuity,setContinuity]=useState(null);
+    const [reviewedIntent,setReviewedIntent]=useState(null);
+    const resetContinuity=()=>{setCalendars({});setContinuity(null);setReviewedIntent(null);};
+    const chooseCalendar=(s,field,value)=>{
+        setCalendars(old=>({...old,[sourceKey(s)]:{...old[sourceKey(s)],[field]:value}}));
+        setContinuity(null);
+    };
     const sourceKey=s=>JSON.stringify([s.kind,s.id]);
     const choose=(s,field,value)=>{
         setChoices(old=>({...old,[sourceKey(s)]:{...old[sourceKey(s)],[field]:value}}));
-        setProgramming(null);
+        setProgramming(null);resetContinuity();
     };
     const formatReason=s=>String(s??'').replaceAll('_',' ').toLowerCase();
     const select=(label,value,options,onChange)=>_jsxs('label',{children:[
@@ -101,25 +112,41 @@ export function EngineTransferInventory({readInventory=async()=>{
     ]});
     const preview=async()=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setProgramming(null);
+        running.current=true;setBusy(true);setProgramming(null);resetContinuity();
         const id=++request.current;
         try{
-            const r=await readProgramming({inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
+            const intent={inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
                 const c=choices[sourceKey(s)]??{};
                 return {kind:s.kind,sourceId:s.id,...c,...(c.disposition==='migrate_suffix'?{
                     includeWarmups:c.includeWarmups==='yes',...(c.currentWeekMode==='include_remaining'?{
                         currentWeekTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}: {})
                 }:{})};
-            })});
-            if(request.current===id)setProgramming(r);
+            })};
+            const r=await readProgramming(intent);
+            if(request.current===id){setProgramming(r);setReviewedIntent(intent);}
         }catch{if(request.current===id)setProgramming({status:'unavailable',reason:'Programming review could not be read.'});}
+        finally{if(request.current===id){running.current=false;setBusy(false);}}
+    };
+    const reviewCalendar=async()=>{
+        if(running.current||!reviewedIntent)return;
+        running.current=true;setBusy(true);setContinuity(null);
+        const id=++request.current;
+        try{
+            const d=new Date(),today=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+            const sourceCalendars=programming.sources.filter(s=>s.status==='suffix_reviewed').map(s=>{
+                const c=calendars[sourceKey(s)];
+                return {kind:s.kind,sourceId:s.id,mode:c.mode,...(c.mode==='strict'?{anchorDate:c.anchorDate}:{})};
+            });
+            const r=await readContinuity({...reviewedIntent,programmingFingerprint:programming.reviewFingerprint,today,sourceCalendars});
+            if(request.current===id)setContinuity(r);
+        }catch{if(request.current===id)setContinuity({status:'unavailable',reason:'Calendar review could not be read.'});}
         finally{if(request.current===id){running.current=false;setBusy(false);}}
     };
     const request=useRef(0),running=useRef(false);
     useEffect(()=>()=>{request.current++;running.current=false;},[]);
     const review=async()=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setResult(null);setChoices({});setProgramming(null);
+        running.current=true;setBusy(true);setResult(null);setChoices({});setProgramming(null);resetContinuity();
         const id=++request.current;
         try{
             const r=await readInventory();
@@ -133,6 +160,12 @@ export function EngineTransferInventory({readInventory=async()=>{
         const c=choices[sourceKey(s)];
         return c?.disposition==='archive_completed_cycle'&&s.kind==='cycle'||
             c?.disposition==='migrate_suffix'&&c.currentWeekMode&&c.engineRirResolution&&c.includeWarmups;
+    });
+    const calendarReady=programming?.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0&&reviewedIntent;
+    const calendarSources=calendarReady?programming.sources.filter(s=>s.status==='suffix_reviewed'):[];
+    const canReviewCalendar=calendarReady&&calendarSources.every(s=>{
+        const c=calendars[sourceKey(s)];
+        return c?.mode==='flexible'||c?.mode==='strict'&&c.anchorDate;
     });
     return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
         _jsx('strong',{children:'Engine transfer readiness'}),
@@ -175,11 +208,33 @@ export function EngineTransferInventory({readInventory=async()=>{
                             _jsx('ul',{children:s.weeks.map(w=>_jsx('li',{children:'Original week '+w.legacyWeek+' · '+formatReason(w.phase)+' · '+w.workingSets+' sets ('+w.sessions.map(d=>d.workingSets).join(' / ')+')'},w.legacyWeek))})
                         ]})
                     ]},sourceKey(s)))
-                ]:_jsx('p',{role:'alert',children:formatReason(programming.reason)})})
+                ]:_jsx('p',{role:'alert',children:formatReason(programming.reason)})}),
+                calendarReady&&_jsxs('div',{'data-transfer-calendar-choices':true,children:[
+                    _jsx('h3',{children:'Review next workouts'}),
+                    _jsx('p',{children:'Choose a flexible or saved weekday schedule for every remaining plan. Strict schedules require the first remaining week’s start date.'}),
+                    ...calendarSources.map(s=>{
+                        const c=calendars[sourceKey(s)]??{};
+                        return _jsxs('fieldset',{children:[
+                            _jsx('legend',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
+                            select('Schedule mode',c.mode,[['flexible','Flexible — train in order on available days'],['strict','Strict — preserve saved weekdays']],v=>chooseCalendar(s,'mode',v)),
+                            c.mode==='strict'&&_jsxs('label',{children:['First remaining week starts',_jsx(UiField,{type:'date',value:c.anchorDate??'',disabled:busy,onChange:e=>chooseCalendar(s,'anchorDate',e.target.value)})]})
+                        ]},sourceKey(s));
+                    }),
+                    _jsx(UiAction,{variant:'tonal',disabled:busy||!canReviewCalendar,onClick:reviewCalendar,children:'Review calendar continuity'}),
+                    continuity&&_jsxs('div',{'data-transfer-continuity-review':true,children:continuity.status==='initial_transfer_continuity_review'?[
+                        _jsx('strong',{children:'Next workout continuity verified'}),
+                        ...continuity.sources.map(s=>_jsxs('div',{children:[
+                            _jsx('h4',{children:result.sources.find(x=>x.kind===s.kind&&x.id===s.sourceId)?.name??s.sourceId}),
+                            s.status==='completed_cycle_archived'?_jsx('p',{children:'Archive only'}):
+                                _jsx('p',{children:'Next original week '+s.next.weekIndex+' · '+(s.calendar.nextDate??'Flexible date')+' · '+s.calendar.mode+' · '+s.workingSets+' planned sets'+(s.newPlanId===continuity.selectedPlanId?' · Current plan':'')})
+                        ]},s.kind+':'+s.sourceId)),
+                        _jsx('p',{children:'Review only — your current training engine and saved workouts remain unchanged.'})
+                    ]:_jsx('p',{role:'alert',children:formatReason(continuity.reason)+(continuity.detail?.reason?' — '+formatReason(continuity.detail.reason):'')})})
+                ]})
             ]}),
             _jsx('p',{children:'Review only. Historical loads, settings and the transfer itself still require approval. The current engine remains active.'})
         ]:_jsx('p',{children:'Readiness review unavailable: '+String(result.reason??'Unknown reason')})}),
-        result&&_jsx(UiAction,{variant:'text',disabled:busy,onClick:()=>{setResult(null);setChoices({});setProgramming(null);},children:'Close readiness review'})
+        result&&_jsx(UiAction,{variant:'text',disabled:busy,onClick:()=>{setResult(null);setChoices({});setProgramming(null);resetContinuity();},children:'Close readiness review'})
     ]});
 }
 export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExport, onBackupSaved, onExportCSV, onExportBodyCSV, onImport, onPreviewImport }) {

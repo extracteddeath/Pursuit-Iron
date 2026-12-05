@@ -1,5 +1,6 @@
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {validReviewedRest} from './prescription-policy.mjs';
+import {validProgressionContext} from './phase-load-continuity.mjs';
 
 const fail=(reason,detail=null)=>({status:'retention_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -21,7 +22,14 @@ export function retainedIds(week){
 // prescriptions are restored only when the same audited visit/count/timing
 // was selected; advanced techniques need their original compile context.
 export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}){
-    const ids=retainedIds(source),rows=new Map(),visits=new Map(policy.visits.map(v=>[v.id,structuredClone(v)]));
+    const owned=retainedIds(source),seed=policy.seedRetainedRoster===true&&preserveDose;
+    if(seed&&source.sessions.some(s=>s.executionGroups?.length||s.exercises.some(e=>
+        e.prescription?.advancedTechnique||e.prescription?.legacyPercentageReference||e.prescription?.percentageProtocol||
+        e.prescription?.legacyEffortProfile||e.prescription?.strengthScheme||e.prescription?.straightCurve||
+        e.prescription?.manualRirRange||e.prescription?.restAdjustment)))
+        return fail('SEEDED_ADVANCED_ROSTER_REQUIRES_REVIEW');
+    const ids=seed?new Set(source.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))):owned;
+    const rows=new Map(),visits=new Map((seed?[]:policy.visits).map(v=>[v.id,structuredClone(v)]));
     const defs=new Map(catalog.map(e=>[e.id,e])),days=new Set(policy.days.map(d=>d.id));
     const pairs=structuredClone(policy.pairs??[]),pairedIds=new Set();
     for(const s of source.sessions)for(const g of s.executionGroups??[]){
@@ -55,10 +63,21 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
             return fail('RETAINED_TECHNIQUE_CHANGE',e.slotId);
         if(!p.advancedTechnique&&prior?.techniqueType!==undefined)
             return fail('RETAINED_TECHNIQUE_CHANGE',e.slotId);
+        // A seeded migration candidate preserves the entire original
+        // roster. Only ordinary, engine-owned accessory rows in a
+        // productive phase may gain sets. No new movements or pairs.
+        const cap=policy.seedAccessoryCap??4;
+        const expandable=seed&&!owned.has(e.slotId)&&
+            ['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(source.phase)&&
+            ['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
+            ['double','dynamic','linear','ladder'].includes(p.progressionMethod)&&
+            validProgressionContext({phase:source.phase,method:p.progressionMethod,sets:e.sets,reps:p.reps,rir:p.rir})&&
+            Object.values(p.ownership??{}).every(v=>v==='engine');
+        const maximumSets=expandable?Math.max(e.sets,cap):e.sets;
         const fixed={...prior,id:e.slotId,exerciseId:e.exerciseId,dayId:s.dayId,
-            role:p.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
+            role:p.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets,
             activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:p.restSeconds,
-            retained:true,protected:true,exclusiveGroup:prior?.exclusiveGroup??ex.movementFamily};
+            retained:true,protected:true,...(seed?{}:{exclusiveGroup:prior?.exclusiveGroup??ex.movementFamily})};
         delete fixed.reviewedRestSeconds;
         if(p.restAdjustment){
             if(!validReviewedRest(p))return fail('RETAINED_REST_PROVENANCE_REQUIRED',e.slotId);
@@ -70,7 +89,7 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         }
         if(p.progressionSelection){fixed.progressionSelection=structuredClone(p.progressionSelection);fixed.loadingMode=p.loadingMode;}
         else{delete fixed.progressionSelection;delete fixed.loadingMode;}
-        visits.set(e.slotId,fixed);rows.set(e.slotId,{dayId:s.dayId,exercise:structuredClone(e)});
+        visits.set(e.slotId,fixed);rows.set(e.slotId,{dayId:s.dayId,exercise:structuredClone(e),...(seed?{maximumSets,seeded:true}:{})});
         // Remove duplicate aliases of this exact movement, never another
         // mandatory visit. Keep explicit ordered finisher members distinct.
         for(const [id,v] of visits)if(id!==e.slotId&&v.dayId===s.dayId&&v.exerciseId===e.exerciseId){

@@ -1,4 +1,5 @@
 import {verifyLegacyProfileArchive} from './legacy-profile-import.mjs';
+import {verifyLibraryStageArchive} from './legacy-library-stage.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
@@ -31,6 +32,7 @@ const summary=w=>({revision:w.revision,plans:w.plans.length,
     injuryReports:(w.injuryEvents??[]).filter(e=>e.action==='report').length,
     activeInjuries:[...injuryJournalIndex(w.injuryEvents).latest.values()].filter(e=>e.action==='report').length,
     legacyInjuryImports:(w.legacyInjuryImports??[]).length,legacyGymImported:!!w.legacyGymImport,
+    stagedLegacySources:w.legacyLibraryStage?.batch.results.length??0,
     bodyMeasurements:trainingProfileIndex(w.profileEvents).bodyMeasurements.length,
     bodyWeightMeasurements:trainingProfileIndex(w.profileEvents).weights.length,profileConfigured:trainingProfileIndex(w.profileEvents).profileEventId!==null,
     injuryAdjustments:(w.injuryAdjustmentJournal??[]).length,gyms:w.gymRegistry?.gyms.length??0,activeWorkout:!!w.activeWorkout});
@@ -41,6 +43,7 @@ async function inspect(w){
         if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
     if(trainingProfileIndex(w.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_TRAINING_PROFILE_HISTORY');
     if(!await verifyLegacyProfileArchive(w))return fail('INVALID_LEGACY_PROFILE_ARCHIVE');
+    if(!await verifyLibraryStageArchive(w))return fail('INVALID_LEGACY_LIBRARY_STAGE');
     if(injuryJournalIndex(w.injuryEvents).status!=='injury_index_ready')return fail('INVALID_INJURY_HISTORY');
     if(!verifyInjuryAdjustmentHistory(w))return fail('INVALID_INJURY_ADJUSTMENT_HISTORY');
     if(!validGymWorkspace(w))return fail('INVALID_GYM_REGISTRY_HISTORY');
@@ -97,6 +100,7 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
     if(trainingProfileIndex(current.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_CURRENT_TRAINING_PROFILE_HISTORY');
     if(!await verifyLegacyProfileArchive(current))return fail('INVALID_CURRENT_LEGACY_PROFILE_ARCHIVE');
+    if(!await verifyLibraryStageArchive(current))return fail('INVALID_CURRENT_LEGACY_LIBRARY_STAGE');
     if(injuryJournalIndex(current.injuryEvents).status!=='injury_index_ready')return fail('INVALID_CURRENT_INJURY_HISTORY');
     if(!verifyInjuryAdjustmentHistory(current))return fail('INVALID_CURRENT_INJURY_ADJUSTMENT_HISTORY');
     if(!validGymWorkspace(current))return fail('INVALID_CURRENT_GYM_REGISTRY_HISTORY');

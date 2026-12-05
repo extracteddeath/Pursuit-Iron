@@ -21,7 +21,7 @@ function WorkoutRow({row,busy,onEvent}){
         h('p',{'data-target':true},target(row.target)),
         h(UiTag,null,label(row.status)),
         done&&h('p',{'data-actual':true},'Actual: '+target(row.actual)),
-        editable&&h('form',{key:row.status,onSubmit:event=>{
+        editable&&h('form',{key:JSON.stringify([row.status,row.actual??row.target]),onSubmit:event=>{
             event.preventDefault();
             const f=new FormData(event.currentTarget),load=f.get('load'),reps=f.get('reps'),rir=f.get('rir');
             if(load===null||load===''||reps===null||reps==='')return;
@@ -87,17 +87,23 @@ export function RewriteTrainingScreen({session}){
     },[session,active?.workoutId,active?.revision]);
     const changePage=name=>{setPage(name);setPreview(null);setEquipment(null);};
     const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);});
-    const reviewEquipment=()=>run(()=>session.reviewEquipment(),result=>{
+    const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
         setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);
     });
+    const changeEquipment=(slotId,changes)=>{
+        const selections=equipment.bindings.map(b=>b.slotId===slotId?{...b.request,...changes}:b.request);
+        void reviewEquipment(selections);
+    };
     const reviewStart=event=>{
         event.preventDefault();
+        setPreview(null);
         const data=new FormData(event.currentTarget);
         const calibrations=equipment.bindings.flatMap(b=>{
             const v=data.get(b.slotId);
             return v===null||v===''?[]:[{slotId:b.slotId,load:Number(v)}];
         });
-        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations}),
+        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,
+            selections:equipment.bindings.map(b=>b.request)}),
             result=>setPreview(result.status==='workout_start_review'?result:null));
     };
     const event=(type,rowId,actual)=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,
@@ -121,18 +127,36 @@ export function RewriteTrainingScreen({session}){
             h('div',null,next&&h('p',{'data-next-session':next.session.dayId},'Week '+next.absoluteWeek+' · '+label(next.session.dayId)),
                 next&&sessionOutline(next.session),
                 active?action('Resume workout',()=>changePage('Workout'),busy,'primary'):
-                    v.canStart?action('Review workout',reviewEquipment,busy,'primary'):
+                    v.canStart?action('Review workout',()=>reviewEquipment(),busy,'primary'):
                         h('p',null,next?'Not scheduled for today':'No remaining workouts'))),
         v&&page==='Plan'&&section('Training plan',h('div',null,v.plan.weeks.map(week=>
             h('section',{key:week.id},h('h3',null,'Week '+week.absoluteWeek+' · '+label(week.phase)),
                 week.sessions.map(day=>h('div',{key:day.dayId,'data-plan-session':day.dayId},h('h4',null,label(day.dayId)),sessionOutline(day))))))),
         equipment&&page==='Home'&&!active&&section('Equipment and starting loads',
-            h('form',{onSubmit:reviewStart},equipment.bindings.map(b=>h('div',{key:b.slotId},
-                h('p',null,label(b.exerciseId)),
-                b.review.status==='gym_binding_ready'?h('div',null,h('p',null,b.review.gymLabel+' · '+b.review.equipmentLabel),
-                    h('label',null,'Optional reviewed starting load ('+b.review.binding.inventory.unit+')',
-                        h(UiField,{name:b.slotId,type:'number',min:0,step:'0.01',disabled:busy}))):
-                    h('p',{role:'status'},label(b.review.reason)))),
+            h('form',{onSubmit:reviewStart},equipment.bindings.map(b=>{
+                const current=b.review.binding;
+                const gym=b.gyms.find(g=>g.id===(b.request.gymId??current?.gymId));
+                const variant=gym?.variants.find(v=>v.id===(b.request.equipmentInstanceId??current?.equipmentInstanceId));
+                const selectField=(title,value,choices,onChange)=>h('label',null,title,
+                    h(UiField,{as:'select',value:value??'',disabled:busy,onChange:e=>onChange(e.target.value)},
+                        h('option',{value:'',disabled:true},'Choose '+title.toLowerCase()),
+                        choices.map(v=>h('option',{key:v.id,value:v.id},v.label))));
+                return h('div',{key:b.slotId},
+                    h('h3',null,label(b.exerciseId)),
+                    selectField('Gym',gym?.id,b.gyms,gymId=>{
+                        changeEquipment(b.slotId,{gymId,equipmentInstanceId:undefined,attachmentId:undefined});
+                    }),
+                    gym&&selectField('Machine or equipment',variant?.id,gym.variants,equipmentInstanceId=>{
+                        changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId,attachmentId:undefined});
+                    }),
+                    variant&&selectField('Attachment',current?.attachmentId,variant.attachments.map(id=>({id,label:label(id)})),attachmentId=>{
+                        changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId:variant.id,attachmentId});
+                    }),
+                    b.review.status==='gym_binding_ready'?
+                        h('label',null,'Optional reviewed starting load ('+current.inventory.unit+')',
+                            h(UiField,{key:JSON.stringify(current),name:b.slotId,type:'number',min:0,step:'0.01',disabled:busy})):
+                        h('p',{role:'status'},label(b.review.reason)));
+            }),
                 action('Review prescribed sets',undefined,busy||equipment.bindings.some(b=>b.review.status!=='gym_binding_ready'),
                     'primary',{type:'submit'}))),
         preview&&page==='Home'&&!active&&section('Confirm workout',h('div',null,

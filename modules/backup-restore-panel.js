@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, BarChart3, RefreshCw, Save, Share2, Smartphone, Upload } from 'lucide-react';
 import { UiAction, UiChoice, UiField } from './ui-primitives.js';
 import { appStorageOwnership } from './app-storage-ownership.js';
+import { InitialTransferSettingsPanel } from './initial-transfer-settings.js';
 
 // Counts and omissions come directly from the importer. Ask about units only when
 // the source omits them; choosing a unit re-runs the existing preview callback.
@@ -79,7 +80,7 @@ function RestorePreview({ preview, unit, csvUnit, onUnit }) {
 // A readiness inventory is not a transfer approval or a backup. Read the
 // persisted snapshot under the current app lease, and never initialize a
 // rewrite workspace here. All unsupported dispositions remain visible.
-export function EngineTransferInventory({isolated=false,onOpenTransferReview,readInventory=async()=>{
+export function EngineTransferInventory({isolated=false,onOpenTransferReview,readSettings,reviewAssembly,saveAssembly,onSaved,onBusyChange,readInventory=async()=>{
     const {reviewInitialLegacyTransfer}=await import('../rewrite-engine/legacy-app-source.mjs');
     return reviewInitialLegacyTransfer(globalThis.localStorage,{ownership:appStorageOwnership});
 },readProgramming=async request=>{
@@ -96,10 +97,13 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
     const [calendars,setCalendars]=useState({}),[continuity,setContinuity]=useState(null);
     const [reviewedIntent,setReviewedIntent]=useState(null);
-    const resetContinuity=()=>{setCalendars({});setContinuity(null);setReviewedIntent(null);};
+    const [continuityIntent,setContinuityIntent]=useState(null),[settingsReview,setSettingsReview]=useState(null);
+    const [settingsBusy,setSettingsBusy]=useState(false);
+    const clearSettings=()=>{setContinuityIntent(null);setSettingsReview(null);};
+    const resetContinuity=()=>{setCalendars({});setContinuity(null);setReviewedIntent(null);clearSettings();};
     const chooseCalendar=(s,field,value)=>{
         setCalendars(old=>({...old,[sourceKey(s)]:{...old[sourceKey(s)],[field]:value}}));
-        setContinuity(null);
+        setContinuity(null);clearSettings();
     };
     const sourceKey=s=>JSON.stringify([s.kind,s.id]);
     const choose=(s,field,value)=>{
@@ -108,7 +112,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     };
     const formatReason=s=>String(s??'').replaceAll('_',' ').toLowerCase();
     const select=(label,value,options,onChange)=>_jsxs('label',{children:[
-        label,_jsx(UiField,{as:'select',value:value??'',disabled:busy,onChange:e=>onChange(e.target.value),
+        label,_jsx(UiField,{as:'select',value:value??'',disabled:busy||settingsBusy,onChange:e=>onChange(e.target.value),
             children:[_jsx('option',{value:'',disabled:true,children:'Choose…'}),...options.map(([v,t])=>_jsx('option',{value:v,children:t},v))]})
     ]});
     const preview=async()=>{
@@ -130,7 +134,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     };
     const reviewCalendar=async()=>{
         if(running.current||!reviewedIntent)return;
-        running.current=true;setBusy(true);setContinuity(null);
+        running.current=true;setBusy(true);setContinuity(null);clearSettings();
         const id=++request.current;
         try{
             const d=new Date(),today=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
@@ -138,12 +142,24 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                 const c=calendars[sourceKey(s)];
                 return {kind:s.kind,sourceId:s.id,mode:c.mode,...(c.mode==='strict'?{anchorDate:c.anchorDate}:{})};
             });
-            const r=await readContinuity({...reviewedIntent,programmingFingerprint:programming.reviewFingerprint,today,sourceCalendars});
-            if(request.current===id)setContinuity(r);
+            const input={...reviewedIntent,programmingFingerprint:programming.reviewFingerprint,today,sourceCalendars};
+            const r=await readContinuity(input);
+            if(request.current===id){setContinuity(r);if(r.status==='initial_transfer_continuity_review')setContinuityIntent({...input,continuityFingerprint:r.reviewFingerprint});}
         }catch{if(request.current===id)setContinuity({status:'unavailable',reason:'Calendar review could not be read.'});}
         finally{if(request.current===id){running.current=false;setBusy(false);}}
     };
+    const reviewSettings=async()=>{
+        if(running.current||settingsBusy||!continuityIntent||!readSettings)return;
+        running.current=true;setBusy(true);setSettingsReview(null);
+        const id=++request.current;
+        try{
+            const r=await readSettings(continuityIntent);
+            if(request.current===id)setSettingsReview(r);
+        }catch{if(request.current===id)setSettingsReview({status:'unavailable',reason:'Settings review could not be read.'});}
+        finally{if(request.current===id){running.current=false;setBusy(false);}}
+    };
     const request=useRef(0),running=useRef(false);
+    useEffect(()=>{onBusyChange?.(busy||settingsBusy);return ()=>onBusyChange?.(false);},[busy,settingsBusy,onBusyChange]);
     useEffect(()=>()=>{request.current++;running.current=false;},[]);
     const review=async()=>{
         if(running.current)return;
@@ -168,6 +184,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         const c=calendars[sourceKey(s)];
         return c?.mode==='flexible'||c?.mode==='strict'&&c.anchorDate;
     });
+    const reviewLocked=busy||settingsBusy;
     return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
         _jsx('strong',{children:'Engine transfer readiness'}),
         _jsx('p',{children:'Review the saved training on this device. This does not transfer anything or change the current engine.'}),
@@ -182,7 +199,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
             finally{if(request.current===id){running.current=false;setBusy(false);}}
         },children:'Open exclusive transfer review'}),
         entryError&&_jsx('p',{role:'alert',children:entryError}),
-        _jsx(UiAction,{variant:'tonal',disabled:busy,onClick:review,children:busy?'Reviewing saved training…':result?'Review again':'Review saved training'}),
+        _jsx(UiAction,{variant:'tonal',disabled:reviewLocked,onClick:review,children:busy?'Reviewing saved training…':result?'Review again':'Review saved training'}),
         result&&_jsxs('div',{role:'status',className:'wpb-backup-review',children:ready?[
             _jsx('strong',{children:result.sources.length+' saved training sources · '+result.history.total+' history records'}),
             _jsx('p',{children:result.gymCount+' gyms · '+result.customExerciseCount+' custom exercises · '+result.draftCount+' drafts'}),
@@ -208,7 +225,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         ]})
                     ]},sourceKey(s));
                 }),
-                _jsx(UiAction,{variant:'tonal',disabled:busy||!canPreview,onClick:preview,children:'Review candidate programming'}),
+                _jsx(UiAction,{variant:'tonal',disabled:reviewLocked||!canPreview,onClick:preview,children:'Review candidate programming'}),
                 programming&&_jsxs('div',{'data-transfer-programming-review':true,children:programming.status==='initial_transfer_programming_review'?[
                     _jsx('strong',{children:programming.reviewedSources+' reviewed · '+programming.unresolvedSources+' unresolved'}),
                     ...programming.sources.map(s=>_jsxs('div',{children:[
@@ -229,10 +246,10 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         return _jsxs('fieldset',{children:[
                             _jsx('legend',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
                             select('Schedule mode',c.mode,[['flexible','Flexible — train in order on available days'],['strict','Strict — preserve saved weekdays']],v=>chooseCalendar(s,'mode',v)),
-                            c.mode==='strict'&&_jsxs('label',{children:['First remaining week starts',_jsx(UiField,{type:'date',value:c.anchorDate??'',disabled:busy,onChange:e=>chooseCalendar(s,'anchorDate',e.target.value)})]})
+                            c.mode==='strict'&&_jsxs('label',{children:['First remaining week starts',_jsx(UiField,{type:'date',value:c.anchorDate??'',disabled:busy||settingsBusy,onChange:e=>chooseCalendar(s,'anchorDate',e.target.value)})]})
                         ]},sourceKey(s));
                     }),
-                    _jsx(UiAction,{variant:'tonal',disabled:busy||!canReviewCalendar,onClick:reviewCalendar,children:'Review calendar continuity'}),
+                    _jsx(UiAction,{variant:'tonal',disabled:reviewLocked||!canReviewCalendar,onClick:reviewCalendar,children:'Review calendar continuity'}),
                     continuity&&_jsxs('div',{'data-transfer-continuity-review':true,children:continuity.status==='initial_transfer_continuity_review'?[
                         _jsx('strong',{children:'Next workout continuity verified'}),
                         ...continuity.sources.map(s=>_jsxs('div',{children:[
@@ -240,13 +257,17 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                             s.status==='completed_cycle_archived'?_jsx('p',{children:'Archive only'}):
                                 _jsx('p',{children:'Next original week '+s.next.weekIndex+' · '+(s.calendar.nextDate??'Flexible date')+' · '+s.calendar.mode+' · '+s.workingSets+' planned sets'+(s.newPlanId===continuity.selectedPlanId?' · Current plan':'')})
                         ]},s.kind+':'+s.sourceId)),
-                        _jsx('p',{children:'Review only — your current training engine and saved workouts remain unchanged.'})
+                        _jsx('p',{children:'Review only — your current training engine and saved workouts remain unchanged.'}),
+                        isolated&&readSettings&&_jsx(UiAction,{variant:'tonal',disabled:reviewLocked,onClick:reviewSettings,children:settingsReview?'Review settings again':'Review saved settings'})
                     ]:_jsx('p',{role:'alert',children:formatReason(continuity.reason)+(continuity.detail?.reason?' — '+formatReason(continuity.detail.reason):'')})})
-                ]})
+                ]}),
+                isolated&&settingsReview&&(settingsReview.status==='initial_transfer_settings_review'&&continuityIntent&&reviewAssembly&&saveAssembly?
+                    _jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy},settingsReview.reviewFingerprint):
+                    _jsx('p',{role:'alert',children:formatReason(settingsReview.reason)}))
             ]}),
-            _jsx('p',{children:'Review only. Historical loads, settings and the transfer itself still require approval. The current engine remains active.'})
+            _jsx('p',{children:'The current engine remains active unless a separate reviewed authority assignment is completed.'})
         ]:_jsx('p',{children:'Readiness review unavailable: '+String(result.reason??'Unknown reason')})}),
-        result&&_jsx(UiAction,{variant:'text',disabled:busy,onClick:()=>{setResult(null);setChoices({});setProgramming(null);resetContinuity();},children:'Close readiness review'})
+        result&&_jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>{setResult(null);setChoices({});setProgramming(null);resetContinuity();},children:'Close readiness review'})
     ]});
 }
 export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExport, onBackupSaved, onExportCSV, onExportBodyCSV, onImport, onPreviewImport, onOpenTransferReview }) {

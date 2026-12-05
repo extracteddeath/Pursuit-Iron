@@ -1,0 +1,107 @@
+// UI command adapter. No programming, progression, timer or persistence
+// decisions live here. All numerical targets come from the controller.
+const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
+export function createTrainingScreenSession(controller,{clock,today,newId}={}){
+    if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
+        typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
+    let selected=null,screen=null,pending=false,preview=null;
+    async function read(){
+        screen=await controller.readTrainingScreen({planId:selected,today:today()});
+        if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
+        return screen;
+    }
+    async function exclusive(command){
+        if(pending)return refuse('TRAINING_COMMAND_PENDING');
+        pending=true;
+        try{return await command();}
+        catch(error){return refuse(error?.code??error?.message??'TRAINING_COMMAND_FAILED');}
+        finally{pending=false;}
+    }
+    function startable(){
+        return screen?.status==='training_screen_ready'&&screen.view.canStart&&screen.view.nextSession;
+    }
+    return Object.freeze({
+        read:()=>exclusive(read),
+        select:planId=>exclusive(async()=>{
+            if(screen?.selectionLocked)return refuse('ACTIVE_WORKOUT_OWNS_SELECTION');
+            preview=null;selected=planId;return read();
+        }),
+        async reviewEquipment(){
+            return exclusive(async()=>{
+                await read();
+                if(!startable())return refuse('NEXT_WORKOUT_NOT_READY');
+                const exercises=screen.view.nextSession.session.exercises;
+                const bindings=await Promise.all(exercises.map(async e=>({
+                    slotId:e.slotId,exerciseId:e.exerciseId,
+                    review:await controller.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId})})));
+                return {status:'screen_equipment_review',workspaceRevision:screen.workspaceRevision,bindings};
+            });
+        },
+        reviewStart:({workspaceRevision,calibrations}={})=>exclusive(async()=>{
+            preview=null;
+            await read();
+            if(!startable()||screen.workspaceRevision!==workspaceRevision)return refuse('WORKOUT_REVIEW_STALE');
+            if(!Array.isArray(calibrations))return refuse('CALIBRATION_REVIEW_REQUIRED');
+            const exercises=screen.view.nextSession.session.exercises,ids=new Set(calibrations.map(c=>c?.slotId));
+            if(ids.size!==calibrations.length||calibrations.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||
+                typeof c.load!=='number'||!Number.isFinite(c.load)||c.load<0))return refuse('INVALID_CALIBRATION_REVIEW');
+            const equipment=[];
+            for(const e of exercises){
+                const bound=await controller.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId});
+                if(bound.status!=='gym_binding_ready')return refuse('GYM_BINDING_REVIEW_REQUIRED',{slotId:e.slotId,review:bound});
+                const c=calibrations.find(c=>c.slotId===e.slotId);
+                equipment.push({...bound.binding,...(c?{calibrationLoad:c.load}:{})});
+            }
+            const sample=clock(),date=today();
+            const request={expectedWorkspaceRevision:screen.workspaceRevision,expectedPlanRevision:screen.view.planRevision,
+                planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:date,
+                workoutId:newId(),issuedAt:sample.wallMs,clockSample:sample,equipment};
+            const result=await controller.reviewStart(request);
+            if(result.status==='workout_start_review')preview=structuredClone(result);
+            return result;
+        }),
+        acceptStart:()=>exclusive(async()=>{
+            if(!preview)return refuse('WORKOUT_START_REVIEW_REQUIRED');
+            const request=preview.request,sample=clock();
+            if(request.today!==today()||sample.timebaseId!==request.clockSample.timebaseId||
+                sample.elapsedMs<request.clockSample.elapsedMs||sample.elapsedMs-request.clockSample.elapsedMs>30000){
+                preview=null;return refuse('WORKOUT_START_REVIEW_EXPIRED');
+            }
+            preview=null;
+            const result=await controller.start(request);
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
+        reviewClock:()=>exclusive(async()=>controller.reviewClock(clock())),
+        event:({workspaceRevision,workoutRevision,type,rowId,actual}={})=>exclusive(async()=>{
+            await read();
+            const active=screen?.view?.activeWorkout;
+            if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
+                return refuse('WORKOUT_VIEW_STALE');
+            if(!['complete','skip','undo','finish','edit_actual','stop_extensions'].includes(type))
+                return refuse('TRAINING_SCREEN_EVENT_UNSUPPORTED');
+            const sample=clock(),projection=await controller.reviewClock(sample);
+            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+            const request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
+                id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
+                type,at:projection.logicalNow,...(rowId!==undefined?{rowId}:{}),
+                ...(actual!==undefined?{actual:structuredClone(actual)}:{})}};
+            const result=await controller.event(request);
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
+        recoverClock:({workspaceRevision,workoutRevision,choice,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true)return refuse('EXPLICIT_CLOCK_RECOVERY_REQUIRED');
+            await read();const active=screen?.view?.activeWorkout;
+            if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
+                return refuse('WORKOUT_VIEW_STALE');
+            const sample=clock(),review=await controller.reviewClockRecovery(sample,choice);
+            if(review.status!=='workout_clock_recovery_review')return review;
+            const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
+                    type:'recover_clock',at:review.at,recovery:review,approved:true}});
+            if(result.status==='training_ready')await read();
+            return result;
+        })
+    });
+}

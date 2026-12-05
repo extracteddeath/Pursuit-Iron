@@ -298,6 +298,27 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.equal(writes,1);
     const corrupted=structuredClone(checkpoint);corrupted.legacyLibraryStage.archive.store+=' ';
     assert.equal(await verifyLibraryStageArchive(corrupted),false);
+    // Internally consistent fingerprints are not proof of full migration
+    // coverage: a damaged or reconstructed manifest must still describe
+    // every source in the unchanged original app archive.
+    const omitted=structuredClone(checkpoint),omittedStage=omitted.legacyLibraryStage;
+    omittedStage.inventory.sources.pop();
+    omittedStage.batch.results.pop();
+    omittedStage.batch.reviewedSources--;
+    omittedStage.batch.inventoryFingerprint=await fingerprint(omittedStage.inventory);
+    const {integrityFingerprint:ignoredOmission,...omittedPayload}=omittedStage;
+    omittedStage.integrityFingerprint=await fingerprint(omittedPayload);
+    assert.equal(await verifyLibraryStageArchive(omitted),false,
+        'A rehashed manifest cannot omit a saved program still present in the original archive');
+    const missingHistory=structuredClone(checkpoint),historyStage=missingHistory.legacyLibraryStage;
+    historyStage.inventory.history.total=0;
+    historyStage.inventory.history.deletedOrUnknownSource=0;
+    historyStage.inventory.history.requiresArchive=false;
+    historyStage.batch.inventoryFingerprint=await fingerprint(historyStage.inventory);
+    const {integrityFingerprint:ignoredHistory,...historyPayload}=historyStage;
+    historyStage.integrityFingerprint=await fingerprint(historyPayload);
+    assert.equal(await verifyLibraryStageArchive(missingHistory),false,
+        'A rehashed history summary cannot erase the archived deleted-program record');
     const password='isolated library archive test';
     assert.equal((await createEncryptedWorkspaceBackup(corrupted,password)).reason,'INVALID_LEGACY_LIBRARY_STAGE');
     const encrypted=await createEncryptedWorkspaceBackup(checkpoint,password);

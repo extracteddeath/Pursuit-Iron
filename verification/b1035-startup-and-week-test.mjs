@@ -21,8 +21,9 @@ assert.ok(index.indexOf(PRELOAD_START) > index.indexOf('<script type="importmap"
 assert.ok(index.indexOf(PRELOAD_START) < index.indexOf('<script type="module" src="./modules/main.js">'), 'preloads precede the entry');
 
 // 2. Theme palettes derive on first read, not for all themes at module load.
-assert.ok(!app.includes('palette: TOK('), 'No theme palette is derived eagerly');
-assert.ok(app.includes('Object.defineProperty(theme, "palette", { enumerable: true, get: () => palette || (palette = TOK(source)) });'),
+const themes=fs.readFileSync('modules/presentation-theme.js','utf8');
+assert.ok(!themes.includes('palette: TOK('), 'No theme palette is derived eagerly');
+assert.ok(themes.includes('Object.defineProperty(theme, "palette", { enumerable: true, get: () => palette || (palette = TOK(source)) });'),
     'Palettes are memoized getters');
 assert.ok(fs.readFileSync('modules/gym-machine-variants.js', 'utf8').includes('machineExercises().map('),
     'Machine list is sorted on first use');

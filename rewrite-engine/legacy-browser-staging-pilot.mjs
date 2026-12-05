@@ -90,6 +90,18 @@ try{
             assert.equal(genesis.workspace.engineAuthority.kind,'fresh');
             assert.equal(genesis.marker.kind,'fresh');
             assert.equal(genesis.old,null);assert.equal(genesis.live,null);
+            // Appearance preference is independent of the durable training
+            // workspace. Verify actual document paint, no legacy source changes,
+            // and use a non-neon default for a pristine origin.
+            assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'graphite');
+            await clickText('Profile');
+            await visible('[data-rewrite-appearance]');
+            await page.click('[data-rewrite-theme-option="clay"]');
+            await page.waitForFunction(()=>document.documentElement.style.colorScheme==='light'&&
+                document.querySelector('[data-rewrite-theme-option="clay"]').getAttribute('aria-pressed')==='true',{timeout:30000});
+            assert.deepEqual(await probe(),genesis);
+            assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'clay');
+            await clickText('Home');
             await clickText('Create your first plan');
             await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
             await page.evaluate(()=>{
@@ -154,6 +166,13 @@ try{
                 const reopened=await probe();
                 assert.deepEqual(reopened,selected);
                 await visible('[data-next-session]');
+                assert.equal(await page.evaluate(()=>document.documentElement.style.colorScheme),'light');
+                assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.wpb-rewrite-training')).backgroundColor),'rgb(242, 237, 225)');
+                await clickText('Profile');await visible('[data-rewrite-appearance]');
+                await page.click('[data-rewrite-theme-option="graphite"]');
+                await page.waitForFunction(()=>document.documentElement.style.colorScheme==='dark',{timeout:30000});
+                assert.deepEqual(await probe(),selected);
+                await clickText('Home');
             }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
             // A second origin (separate storage partition) must accept the
             // encrypted file through the real review and retain its own marker.

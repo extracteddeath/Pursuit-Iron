@@ -235,7 +235,9 @@ try{
                         'EXACT_ENGINE_HANDOFF_APPROVAL_REQUIRED','handoff requires consent');
                     check(incumbentAuthorityAvailable(localStorage),'no fence before approval');
                     const startup=()=>reviewIncumbentStartup({storage:localStorage,indexedDB,ownership:owner});
-                    const {openAuthorizedRewriteTraining}=await import('/rewrite-engine/browser-training-bootstrap.mjs');
+                    const {openAuthorizedRewriteTraining,openFencedRewriteRoute}=await import('/rewrite-engine/browser-training-bootstrap.mjs');
+                    const route=()=>openFencedRewriteRoute({storage:localStorage,indexedDB,locks:navigator.locks});
+                    check((await route()).reason==='ENGINE_AUTHORITY_FENCE_MISSING','unassigned replacement route refused');
                     const openAuthorized=()=>openAuthorizedRewriteTraining({storage:localStorage,indexedDB,ownership:owner});
                     check(!(await openAuthorized()).allowRewrite,'unassigned rewrite bootstrap refused');
                     check((await startup()).status==='incumbent_startup_ready','staged workspace does not claim incumbent startup');
@@ -318,6 +320,35 @@ try{
                         'archived history survives new training');
                     check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,'source unchanged through actual training');
                     reopenedAuthorized.close();
+                    check((await route()).reason==='APP_STORAGE_BUSY','replacement cannot acquire a second origin lease');
+                    db.close();
+                    owner.release();
+                    let routed;
+                    try{
+                        routed=await route();
+                        check(routed.status==='rewrite_bootstrap_ready',JSON.stringify(routed));
+                        const screen=await routed.controller.readTrainingScreen({today});
+                        check(screen.status==='training_screen_ready'&&screen.selectedPlanId===planId&&
+                            screen.view.nextSession.session.dayId===p.days[1].id,
+                            'cold replacement route reads exact next training screen');
+                        const competing=createAppStorageOwnership(navigator.locks);
+                        let busy=false;
+                        try{await competing.acquire();}catch(error){busy=error.code==='APP_STORAGE_BUSY';}
+                        finally{competing.release();}
+                        check(busy,'replacement route owns the same exclusive origin lock');
+                        routed.close();
+                        routed=null;
+                        localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
+                        check(!(await route()).allowRewrite,'damaged fence refuses cold replacement route');
+                        localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                        routed=await route();
+                        check(routed.status==='rewrite_bootstrap_ready','failed route releases lease for retry');
+                        authorityEvidence.fencedColdRoute=true;
+                    }finally{
+                        routed?.close();
+                        localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                        await owner.acquire();
+                    }
                     console.log('REWRITE_LIBRARY_STAGE_BROWSER',JSON.stringify({sources:2,archivedDeletedSourceRecords:1,revision:completed.revision,
                         coldReopen:true,duplicateCommitPrevented:true,encryptedArchive:true,controllerBinding:true,
                         isolatedLibraryWorkout:true,performedSets:rowCount,activationBlocked:true}));

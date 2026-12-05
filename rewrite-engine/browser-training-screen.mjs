@@ -83,7 +83,13 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        reviewClock:()=>exclusive(async()=>controller.reviewClock(clock())),
+        // Timer reads must not occupy the mutation gate. The durable snapshot
+        // may race a set command; callers discard projections for old rows.
+        reviewClock:async()=>{
+            if(pending)return refuse('TRAINING_COMMAND_PENDING');
+            try{return await controller.reviewClock(clock());}
+            catch(error){return refuse(error?.code??error?.message??'TRAINING_CLOCK_READ_FAILED');}
+        },
         event:({workspaceRevision,workoutRevision,type,rowId,actual}={})=>exclusive(async()=>{
             await read();
             const active=screen?.view?.activeWorkout;

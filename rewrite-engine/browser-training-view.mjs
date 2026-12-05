@@ -616,7 +616,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
                 h(BackupDownload,{bytes:exported.backup,name:'pursuit-iron-'+exported.summary.revision+'.json'}),
                 action('Clear prepared backup',()=>setExported(null),busy)))),
         section('Restore encrypted backup',h('div',null,
-            h('p',null,'Restore replaces this workspace rather than merging it. A compatible backup from another fresh installation can be adopted only before this device has saved training or settings. Migrated-device backups require a separate transfer.'),
+            h('p',null,'Restore replaces this workspace rather than merging it. A verified replacement-engine backup from another device can be adopted only before this device has saved training or settings. Original migrated archives remain read-only.'),
             h('label',null,'Encrypted backup file',h(UiField,{type:'file',accept:'.json,application/json',disabled:locked,onChange:async e=>{
                 const readId=++selectedFileRead.current;
                 const file=e.target.files?.[0];resetReview();setBackup('');setRestorePassword('');setFileError('');

@@ -40,6 +40,22 @@ export async function freshAuthorityFence(workspace){
     return markerFor(workspace.engineAuthority);
 }
 
+// Verify original migration provenance independently of the local origin
+// fence. A portable archive keeps its original migration receipt, but
+// never imports the other device's localStorage or authority marker.
+async function verifyMigratedAuthority(workspace,a){
+        if(!a||a.kind!==undefined)return false;
+        if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||!await verifyInitialTransferAssemblyReceipt(workspace)||
+            a.schemaVersion!==1||a.owner!=='rewrite'||!key(a.operationId)||
+            !hex(a.approvalFingerprint)||a.materializationFingerprint!==workspace.legacyLibraryMaterialization?.integrityFingerprint||
+            a.sourceFingerprint!==workspace.legacyLibraryStage?.inventory.rawFingerprint||
+            !Number.isSafeInteger(a.activatedAtRevision)||a.activatedAtRevision<=workspace.legacyLibraryMaterialization.materializedAtRevision||
+            a.activatedAtRevision>workspace.revision)return false;
+        const {integrityFingerprint,...payload}=a;
+        return await fingerprint(payload)===integrityFingerprint;
+
+}
+
 // Authority handoff protocol (not connected to production routing yet).
 // Write a durable incumbent fence BEFORE committing rewrite authority.
 // Crash between the two steps leaves both engines blocked. An exact
@@ -49,29 +65,27 @@ export async function verifyBrowserEngineAuthority(workspace){
         const a=workspace?.engineAuthority;
         if(a===undefined)return true;
         if(a.kind==='fresh'){
-            if(!validateWorkspace(workspace)||workspace.legacyLibraryMaterialization!==undefined||
-                workspace.legacyLibraryStage!==undefined||workspace.initialTransferAssembly!==undefined)return false;
+            if(!validateWorkspace(workspace))return false;
+            const hasArchive=workspace.legacyLibraryMaterialization!==undefined||
+                workspace.legacyLibraryStage!==undefined||workspace.initialTransferAssembly!==undefined;
             const genesis=await createFreshAuthorityGenesis(a.operationId);
             if(!same(a,genesis.engineAuthority)||workspace.revision===0&&!await verifyFreshAuthorityGenesis(workspace))return false;
             const adoption=workspace.freshBackupAdoption;
             if(adoption!==undefined){
                 const {integrityFingerprint,...evidence}=adoption;
                 if(evidence.schemaVersion!==1||!hex(evidence.sourceFingerprint)||!hex(evidence.approvalFingerprint)||
-                    evidence.sourceAuthority?.kind!=='fresh'||evidence.sourceAuthority.operationId===a.operationId||
-                    !same(evidence.sourceAuthority,(await createFreshAuthorityGenesis(evidence.sourceAuthority.operationId)).engineAuthority)||
+                    !key(evidence.sourceAuthority?.operationId)||evidence.sourceAuthority.operationId===a.operationId||
                     await fingerprint(evidence)!==integrityFingerprint)return false;
-            }
+                if(evidence.sourceAuthority.kind==='fresh'){
+                    if(!same(evidence.sourceAuthority,(await createFreshAuthorityGenesis(evidence.sourceAuthority.operationId)).engineAuthority))return false;
+                }else if(!hasArchive||!same(evidence.sourceAuthority,evidence.legacyAuthority))return false;
+                if(hasArchive){
+                    if(!await verifyMigratedAuthority(workspace,evidence.legacyAuthority))return false;
+                }else if(evidence.legacyAuthority!==undefined)return false;
+            }else if(hasArchive)return false;
             return true;
         }
-        if(a.kind!==undefined)return false;
-        if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||!await verifyInitialTransferAssemblyReceipt(workspace)||
-            a.schemaVersion!==1||a.owner!=='rewrite'||!key(a.operationId)||
-            !hex(a.approvalFingerprint)||a.materializationFingerprint!==workspace.legacyLibraryMaterialization?.integrityFingerprint||
-            a.sourceFingerprint!==workspace.legacyLibraryStage?.inventory.rawFingerprint||
-            !Number.isSafeInteger(a.activatedAtRevision)||a.activatedAtRevision<=workspace.legacyLibraryMaterialization.materializedAtRevision||
-            a.activatedAtRevision>workspace.revision)return false;
-        const {integrityFingerprint,...payload}=a;
-        return await fingerprint(payload)===integrityFingerprint;
+        return await verifyMigratedAuthority(workspace,a);
     }catch{return false;}
 }
 const markerFor=a=>({schemaVersion:1,owner:'rewrite',...(a.kind==='fresh'?{kind:'fresh'}:{}),operationId:a.operationId,

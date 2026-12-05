@@ -18,7 +18,7 @@ import {reviewLegacyStage,commitLegacyStage,discardLegacyStage} from './legacy-m
 import {fingerprint} from './plan-operations.mjs';
 import {captureLegacyAppSource,verifyLegacyAppSource,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory,reviewLegacyLibraryCandidates} from './legacy-app-source.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive} from './legacy-library-stage.mjs';
+import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity} from './legacy-library-stage.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore} from './workspace-backup.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
@@ -297,6 +297,36 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.equal(await verifyLibraryStageArchive(checkpoint),true);
     assert.equal((await commitLibraryStage(stageStore,storage,command)).status,'library_stage_already_applied');
     assert.equal(writes,1);
+    // The ordinary suffix intentionally excludes the current week. It
+    // may be archived, but must not replace the user's next workout.
+    const badCutover=await reviewLibraryCutoverContinuity(checkpoint,storage,{...options,today:'2026-12-02'});
+    assert.equal(badCutover.reason,'CUTOVER_NEXT_SESSION_MISMATCH',JSON.stringify(badCutover));
+    assert.equal(badCutover.detail.cursor.weekIndex,1);
+    assert.equal(badCutover.detail.candidate.weekIndex,2);
+    const fullOptions={...options,requests:options.requests.map(q=>({...q,currentWeekMode:'include_unstarted'}))};
+    const fullDb={revision:0,plans:[],history:[],activeWorkout:null};
+    const fullStore={read:async()=>structuredClone(fullDb),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==fullDb.revision||expected.fingerprint!==await fingerprint(fullDb))return false;
+        Object.assign(fullDb,structuredClone(next));return true;
+    }};
+    const fullReview=await reviewLibraryStage(fullDb,storage,fullOptions);
+    assert.equal(fullReview.status,'library_stage_review',JSON.stringify(fullReview.detail));
+    const fullStage=await commitLibraryStage(fullStore,storage,{...fullOptions,review:fullReview,
+        approval:{accepted:true,fingerprint:fullReview.approvalFingerprint},operationId:'cutover-full-stage'});
+    assert.equal(fullStage.status,'library_stage_committed',JSON.stringify(fullStage.detail));
+    const beforeCutover=structuredClone(fullDb);
+    const continuity=await reviewLibraryCutoverContinuity(fullDb,storage,{...fullOptions,today:'2026-12-02'});
+    assert.equal(continuity.status,'library_cutover_continuity_review',JSON.stringify(continuity.detail??continuity));
+    assert.equal(continuity.mayActivate,false);
+    assert.equal(continuity.proposal.selectedPlanId,fullOptions.requests[0].newPlanId);
+    assert.equal(continuity.proposal.plans.length,2);
+    for(const entry of continuity.proposal.sources){
+        assert.equal(entry.next.weekIndex,1);
+        assert.equal(entry.next.dayId,program.days[0].id);
+        assert.equal(entry.workingSets,capture.packet.weeks.reduce((n,w)=>n+w.workingSets,0));
+    }
+    assert.deepEqual(fullDb,beforeCutover);
+    assert.equal((await reviewLibraryCutoverContinuity(fullDb,storage,{...options,today:'2026-12-02'})).reason,'STAGED_LIBRARY_REPLAY_MISMATCH');
     const corrupted=structuredClone(checkpoint);corrupted.legacyLibraryStage.archive.store+=' ';
     assert.equal(await verifyLibraryStageArchive(corrupted),false);
     // Internally consistent fingerprints are not proof of full migration

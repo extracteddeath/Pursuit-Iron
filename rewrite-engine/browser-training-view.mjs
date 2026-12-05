@@ -188,6 +188,93 @@ function StrengthDashboard({dashboard:d,busy,onReview}){
                     h('p',null,m.description),
                     h('p',null,m.value===null?'Evidence unavailable':(m.done?'Earned · ':'')+n(m.value)+' / '+n(m.target)))))))));
 }
+const profileSites=['waist','chest','arms','thighs','hips','shoulders','calves','neck','left_arm','right_arm','left_thigh','right_thigh','left_calf','right_calf','body_fat'];
+const profileNumber=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
+const profileMass=m=>m?profileNumber(m.value)+' '+m.unit:'Not recorded';
+function ProfileSettingsForm({profile:p,busy,onReview}){
+    const [reference,setReference]=useState(p.settings.reference??'');
+    const [birth,setBirth]=useState(p.settings.birthDate??'');
+    const [birthEstimated,setEstimated]=useState(p.settings.birthEstimated);
+    const [override,setOverride]=useState(p.settings.bodyWeightOverride?.value??'');
+    const [unit,setUnit]=useState(p.settings.bodyWeightOverride?.unit??'lb');
+    return h('form',{'data-profile-settings':true,onSubmit:e=>{
+        e.preventDefault();
+        onReview('profile',{reference:reference||null,birthDate:birth||null,birthEstimated:!!birth&&birthEstimated,
+            bodyWeightOverride:override===''?null:{value:Number(override),unit}},p.profileEventId);
+    }},
+        h('label',null,'Strength reference',h(UiField,{as:'select',name:'reference',value:reference,disabled:busy,onChange:e=>setReference(e.target.value)},
+            h('option',{value:''},'Not set'),['unadjusted','male','female'].map(v=>h('option',{key:v,value:v},label(v))))),
+        h('label',null,'Birth date (optional)',h(UiField,{type:'date',value:birth,disabled:busy,onChange:e=>setBirth(e.target.value)})),
+        birth&&h('label',null,h(UiField,{type:'checkbox',checked:birthEstimated,disabled:busy,onChange:e=>setEstimated(e.target.checked)}),'Birth date is estimated'),
+        h('label',null,'Current bodyweight override (optional)',h(UiField,{type:'number',name:'override',min:.01,max:10000,step:'.01',
+            value:override,disabled:busy,onChange:e=>setOverride(e.target.value)})),
+        h('label',null,'Weight unit',h(UiField,{as:'select',value:unit,disabled:busy,onChange:e=>setUnit(e.target.value)},
+            ['lb','kg'].map(v=>h('option',{key:v,value:v},v)))),
+        h('p',null,'An override is not a dated weigh-in. A later measured weight supersedes it.'),
+        action('Review profile settings',undefined,busy,'primary',{type:'submit'}));
+}
+function ProfileObservationForm({row=null,kind,defaultUnit='lb',busy,onReview}){
+    const isWeight=kind==='weigh_in',original=isWeight?row?.mass:row?.measurement;
+    const [site,setSite]=useState(row?.site??'waist');
+    const [unit,setUnit]=useState(original?.unit??(isWeight?defaultUnit:'cm'));
+    const [value,setValue]=useState(original?.value??'');
+    const [day,setDay]=useState('');
+    const unitOptions=isWeight?['lb','kg']:site==='body_fat'||row?.measurement?.unit==='percent'?['percent']:['cm','in'];
+    return h('form',{'data-profile-observation':kind,onSubmit:e=>{
+        e.preventDefault();
+        const payload={...(row?{measurementId:row.measurementId,observedAt:row.observedAt}:
+            day?{observedAt:new Date(day+'T00:00:00').getTime()}:{}),
+            ...(isWeight?{mass:{value:Number(value),unit}}:{site,measurement:{value:Number(value),unit}})};
+        onReview(kind,payload,row?.eventId??null);
+    }},
+        !isWeight&&h('label',null,'Measurement site',h(UiField,{as:'select',value:site,disabled:busy||!!row,onChange:e=>{
+            setSite(e.target.value);setUnit(e.target.value==='body_fat'?'percent':'cm');
+        }},[...new Set([...profileSites,site])].map(v=>h('option',{key:v,value:v},label(v))))),
+        h('label',null,isWeight?'Measured bodyweight':'Measured value',h(UiField,{name:'value',type:'number',value,min:.01,max:10000,step:'.01',
+            required:true,disabled:busy,onChange:e=>setValue(e.target.value)})),
+        h('label',null,'Unit',h(UiField,{as:'select',value:unit,disabled:busy,onChange:e=>setUnit(e.target.value)},
+            unitOptions.map(v=>h('option',{key:v,value:v},v)))),
+        !row&&h('label',null,'Observation date (optional; otherwise now)',h(UiField,{type:'date',value:day,disabled:busy,onChange:e=>setDay(e.target.value)})),
+        row&&h('p',null,'Original observation: '+new Date(row.observedAt).toLocaleString()),
+        action(row?'Review observation correction':isWeight?'Review weigh-in':'Review measurement',undefined,busy,'tonal',{type:'submit'}));
+}
+function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,onUnit}){
+    const p=d.profile,locked=busy||!!review||d.activeWorkout;
+    const observed=(r,kind)=>h('div',{key:r.measurementId,'data-profile-observation-id':r.measurementId},
+        h('p',null,new Date(r.observedAt).toLocaleString()+' · '+(r.site?label(r.site)+' · ':'')+profileMass(r.mass??r.measurement)),
+        h('details',null,h('summary',null,'Correct observation'),
+            h(ProfileObservationForm,{key:r.eventId,row:r,kind,busy:locked,onReview}),
+            action('Review removal',()=>onReview('remove_'+kind,{measurementId:r.measurementId},r.eventId),locked)));
+    return h('div',{'data-profile-dashboard':true},
+        d.activeWorkout&&h('p',null,'Finish the active workout before changing profile data.'),
+        section('Athlete profile',h('div',null,
+            h('p',{'data-current-bodyweight':true},'Current bodyweight: '+profileMass(p.bodyWeight)),
+            h('p',null,'Source: '+label(p.bodyWeightSource??'Not recorded')),
+            h(ProfileSettingsForm,{key:p.profileEventId??'new',profile:p,busy:locked,onReview}))),
+        section('Bodyweight journal',h('div',null,
+            h(ProfileObservationForm,{key:d.workspaceRevision,kind:'weigh_in',defaultUnit:d.displayUnit,busy:locked,onReview}),
+            h('label',null,'Trend units',h(UiField,{as:'select',value:d.displayUnit,disabled:locked,onChange:e=>onUnit(e.target.value)},
+                ['lb','kg'].map(v=>h('option',{key:v,value:v},v)))),
+            d.weight.summary&&h('p',null,'Average weekly change: '+profileNumber(d.weight.summary.changePerWeek)+' '+d.displayUnit+
+                ' ('+profileNumber(d.weight.summary.pctPerWeek)+'%); missing weeks are not interpolated.'),
+            !p.weights.length&&h('p',null,'No dated weigh-ins.'),
+            h('details',null,h('summary',null,p.weights.length+' recorded weigh-ins'),
+                [...p.weights].reverse().map(r=>observed(r,'weigh_in'))))),
+        section('Body measurements',h('div',null,
+            h(ProfileObservationForm,{key:d.workspaceRevision,kind:'body_measurement',busy:locked,onReview}),
+            d.measurements.map(m=>h('details',{key:m.site},
+                h('summary',null,label(m.site)+' · '+m.rows.length+' observations'),
+                m.summary&&h('p',null,'Measured change: '+profileNumber(m.summary.change)+' '+m.displayUnit+
+                    ' across '+profileNumber(m.summary.elapsedDays)+' days'),
+                [...p.bodyMeasurements].reverse().filter(r=>r.site===m.site).map(r=>observed(r,'body_measurement')))))),
+        review&&section('Review profile change',h('div',{'data-profile-review':true},
+            h('p',null,label(review.proposal.request.event.type)),
+            h('p',null,'Resulting current bodyweight: '+profileMass(review.proposal.after.bodyWeight)),
+            h('p',null,'The existing training plan and recorded workouts stay unchanged.'),
+            h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(review.proposal.request.event.value,null,2)),
+            action('Apply reviewed profile change',onAccept,busy,'primary'),
+            action('Cancel profile review',onCancel,busy))));
+}
 function HistoryActualEditor({row,busy,onReview}){
     return h('form',{'data-history-edit':row.id,onSubmit:e=>{
         e.preventDefault();
@@ -426,7 +513,7 @@ export function RewriteTrainingScreen({session}){
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
-        [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null);
+        [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -461,7 +548,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -513,12 +600,28 @@ export function RewriteTrainingScreen({session}){
         workspaceRevision:screen.workspaceRevision,...choices}),result=>{
         if(result.status==='strength_dashboard_ready')setStrength(result);
     });
+    const loadProfile=(displayUnit='lb')=>run(()=>session.readProfileDashboard({
+        workspaceRevision:screen.workspaceRevision,displayUnit}),result=>{
+        if(result.status==='profile_dashboard_ready')setProfile(result);
+    });
+    const reviewProfileChange=(type,value,previousEventId)=>run(()=>session.reviewProfileChange({
+        workspaceRevision:screen.workspaceRevision,type,value,previousEventId}),result=>{
+        if(result.status==='profile_change_review')setProfileChange(result);
+    });
+    const acceptProfileChange=()=>run(()=>session.acceptProfileChange({
+        fingerprint:profileChange.approvalFingerprint,accepted:true,displayUnit:profile.displayUnit}),result=>{
+        if(['profile_event_ready','profile_already_applied'].includes(result.status)){
+            setProfile(result.dashboard?.status==='profile_dashboard_ready'?result.dashboard:null);
+            setProfileChange(null);setStrength(null);setMessage('Profile updated.');
+        }else if(result.reason!=='PROFILE_PERSISTENCE_RESULT_UNKNOWN')setProfileChange(null);
+    });
     const changePage=name=>{
         setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
-        setHistoryCorrection(null);
+        setHistoryCorrection(null);setProfileChange(null);
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
         if(name==='Progress'&&screen){setDashboard(null);void loadDashboard();}
         if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
+        if(name==='Profile'&&screen){setProfile(null);void loadProfile();}
     };
     const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
@@ -620,11 +723,11 @@ export function RewriteTrainingScreen({session}){
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
-        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength'].map(n=>
+        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile'].map(n=>
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&!['Workout','History','Progress','Strength'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History','Progress','Strength','Profile'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -764,6 +867,11 @@ export function RewriteTrainingScreen({session}){
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
             }),busy,'primary'))),
+        page==='Profile'&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
+            h(ProfileDashboard,{dashboard:profile,busy,onReview:reviewProfileChange,
+                review:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?profileChange:null,
+                onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null),onUnit:loadProfile}):
+            h('div',null,h('p',null,'Profile has not been loaded.'),action('Load profile',()=>loadProfile(),busy||!screen))),
         page==='Strength'&&(strength&&strength.workspaceRevision===screen?.workspaceRevision?
             h(StrengthDashboard,{dashboard:strength,busy,onReview:loadStrength}):
             h('div',null,h('p',null,'Strength has not been loaded.'),action('Load strength dashboard',()=>loadStrength(),busy||!screen))),

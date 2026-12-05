@@ -502,6 +502,47 @@ function HistoryActualEditor({row,busy,onReview}){
             disabled:busy,defaultValue:row.actual.rir??''})),
         action('Review correction',undefined,busy,'tonal',{type:'submit'}));
 }
+function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCancel,onBack}){
+    const [variant,setVariant]=useState(d.identity.equipmentInstanceId),[attachment,setAttachment]=useState(d.identity.attachmentId);
+    const [calibration,setCalibration]=useState(''),[permissions,setPermissions]=useState({});
+    const v=d.variants.find(x=>x.id===variant),locked=busy||!!review;
+    const options=[['allowPartial','Preserve completed sets and switch remaining work'],
+        ['allowWarmups','Review warmups for the replacement equipment'],
+        ['allowRampResize','Allow warmup row count to change'],
+        ['allowWarmupRestart','Preserve completed warmups and start a new ramp'],
+        ['allowTechnique','Review unstarted amplifier inventory'],
+        ['allowLiveCoaching','Review live coaching inventory'],
+        ['allowTopBackoff','Review existing top-set and back-off history']];
+    const distinct=variant!==d.identity.equipmentInstanceId||attachment!==d.identity.attachmentId;
+    return h('div',{'data-workout-equipment':true},
+        action('Back to workout',onBack,busy),
+        section('Switch equipment',h('div',null,
+            h('h3',null,label(d.identity.exerciseId)),
+            h('p',null,'Current: '+label(d.variants.find(x=>x.id===d.identity.equipmentInstanceId)?.label??d.identity.equipmentInstanceId)+' · '+d.identity.attachmentId),
+            h('p',null,'Only equipment for the same movement in the current gym is eligible. Completed work and history stay separate.'),
+            h('label',null,'Equipment variant',h(UiField,{as:'select',value:variant,disabled:locked,onChange:e=>{
+                const next=d.variants.find(x=>x.id===e.target.value);setVariant(e.target.value);setAttachment(next?.defaultAttachmentId??'');
+            }},d.variants.map(x=>h('option',{key:x.id,value:x.id},x.label)))),
+            h('label',null,'Attachment',h(UiField,{as:'select',value:attachment,disabled:locked,onChange:e=>setAttachment(e.target.value)},
+                (v?.attachments??[]).map(x=>h('option',{key:x,value:x},x)))),
+            h('label',null,'Calibration load for new equipment ('+(v?.unit??'unit')+')',h(UiField,{type:'number',min:.01,step:'.01',value:calibration,
+                disabled:locked,onChange:e=>setCalibration(e.target.value)})),
+            h('p',null,'Leave calibration blank when using verified prior performance. New equipment requires a reviewed available load.'),
+            h('details',null,h('summary',null,'Advanced review permissions'),
+                options.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',checked:permissions[key]===true,disabled:locked,
+                    onChange:e=>setPermissions(old=>({...old,[key]:e.target.checked}))}),title))),
+            action('Review equipment switch',()=>onReview({equipmentInstanceId:variant,attachmentId:attachment,
+                ...(calibration!==''?{calibrationLoad:Number(calibration)}:{}),...permissions}),locked||!v||!distinct||!v.attachments.includes(attachment),'primary'),
+            d.sourceEventId&&action('Review undo of latest switch',()=>onReview({sourceEventId:d.sourceEventId}),locked))),
+        review&&section('Review equipment targets',h('div',{'data-workout-equipment-review':true},
+            h('p',null,review.status==='equipment_switch_undo_review'?'Restore previous equipment targets':'New equipment: '+label(v?.label??variant)+' · '+attachment),
+            review.progressionReason&&h('p',null,label(review.progressionReason)),
+            review.preservedRowIds?.length>0&&h('p',null,review.preservedRowIds.length+' completed rows preserved'),
+            (review.targets??review.restoredTargets??[]).map(t=>h('p',{key:t.rowId},target(t.target))),
+            review.rampReplacement&&h('p',null,'Warmup rows: '+review.rampReplacement.removedRowIds.length+' replaced by '+review.rampReplacement.addedRows.length),
+            review.rampUndo&&h('p',null,'Restore '+review.rampUndo.restoreRows.length+' previous warmup rows'),
+            action('Apply reviewed equipment change',onAccept,busy,'primary'),action('Cancel equipment review',onCancel,busy))));
+}
 function NoteEditor({note=null,scope,busy,onSave}){
     const [text,setText]=useState(note?.text??''),[pinned,setPinned]=useState(note?.pinned??false);
     return h('form',{'data-note-form':note?.id??'new',onSubmit:e=>{
@@ -775,7 +816,8 @@ export function RewriteTrainingScreen({session}){
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
         [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
         [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),
-        [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null);
+        [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
+        [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -810,7 +852,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -914,6 +956,23 @@ export function RewriteTrainingScreen({session}){
     const loadWorkoutNotes=(workoutId,exerciseId=null)=>run(()=>session.readWorkoutNotes({
         workspaceRevision:screen.workspaceRevision,workoutId,exerciseId}),result=>{
         if(result.status==='workout_notes_ready')setWorkoutNotes(result);
+    });
+    const openWorkoutEquipment=slotId=>{
+        setPage('Workout equipment');setWorkoutEquipment(null);setWorkoutEquipmentReview(null);
+        void run(()=>session.readWorkoutEquipment({workspaceRevision:screen.workspaceRevision,slotId}),result=>{
+            if(result.status==='workout_equipment_ready')setWorkoutEquipment(result);
+        });
+    };
+    const reviewWorkoutEquipment=choices=>run(()=>session.reviewWorkoutEquipment({
+        workspaceRevision:workoutEquipment.workspaceRevision,workoutRevision:workoutEquipment.workoutRevision,
+        slotId:workoutEquipment.slotId,...choices}),result=>{
+        if(['equipment_switch_review','equipment_switch_undo_review'].includes(result.status))setWorkoutEquipmentReview(result);
+    });
+    const acceptWorkoutEquipment=()=>run(()=>session.acceptWorkoutEquipment({
+        workspaceRevision:workoutEquipment.workspaceRevision,review:workoutEquipmentReview,accepted:true}),result=>{
+        if(result.status==='training_ready'){
+            setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setPage('Workout');setMessage('Equipment assignment updated.');
+        }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setWorkoutEquipmentReview(null);
     });
     const openWorkoutNotes=(workoutId,exerciseId=null)=>{
         setPage('Notes');setWorkoutNotes(null);void loadWorkoutNotes(workoutId,exerciseId);
@@ -1042,7 +1101,7 @@ export function RewriteTrainingScreen({session}){
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery','Notes'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery','Notes','Workout equipment'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -1205,6 +1264,10 @@ export function RewriteTrainingScreen({session}){
         page==='Progress'&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
             h(PerformancePanel,{dashboard,busy,onScope:loadDashboard}):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
+        page==='Workout equipment'&&(workoutEquipment&&workoutEquipment.workspaceRevision===screen?.workspaceRevision?
+            h(WorkoutEquipmentPanel,{dashboard:workoutEquipment,busy,review:workoutEquipmentReview,
+                onReview:reviewWorkoutEquipment,onAccept:acceptWorkoutEquipment,onCancel:()=>setWorkoutEquipmentReview(null),
+                onBack:()=>changePage('Workout')}):h('p',null,'Equipment review unavailable. Return to workout to reopen.')),
         page==='Notes'&&(workoutNotes&&workoutNotes.workspaceRevision===screen?.workspaceRevision?
             h(WorkoutNotesPanel,{dashboard:workoutNotes,busy,feedbackLocked:!!active,
                 onScope:exerciseId=>loadWorkoutNotes(workoutNotes.workoutId,exerciseId),
@@ -1246,6 +1309,8 @@ export function RewriteTrainingScreen({session}){
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
                             h('p',null,'Pinned · '+label(id)),h('p',null,n.text))),
                         action('Exercise notes',()=>openWorkoutNotes(active.workoutId,id),busy)),
+                    row.kind==='working'&&row.status==='pending'&&active.rows.find(r=>r.identity.slotId===row.identity.slotId&&r.kind==='working'&&r.status==='pending')?.id===row.id&&
+                        action('Switch equipment',()=>openWorkoutEquipment(row.identity.slotId),busy),
                     h(WorkoutRow,{row,busy,onEvent:event}));
             }),
             action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary'))));

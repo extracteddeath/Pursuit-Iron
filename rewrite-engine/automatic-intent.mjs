@@ -399,6 +399,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
             recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,
+            ...(p.phase==='peak'&&athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'?{doseMatchedPeakRetry:true}:{}),
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,
             automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{
                 ...p.automaticTechniques,experience:input.athlete.experience,

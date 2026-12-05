@@ -82,13 +82,44 @@ function RestorePreview({ preview, unit, csvUnit, onUnit }) {
 export function EngineTransferInventory({readInventory=async()=>{
     const {reviewInitialLegacyTransfer}=await import('../rewrite-engine/legacy-app-source.mjs');
     return reviewInitialLegacyTransfer(globalThis.localStorage,{ownership:appStorageOwnership});
+},readProgramming=async request=>{
+    const {reviewInitialTransferProgramming}=await import('../rewrite-engine/legacy-app-source.mjs');
+    const {EXERCISES}=await import('./engine-api.js');
+    return reviewInitialTransferProgramming(globalThis.localStorage,{...request,ownership:appStorageOwnership,baseCatalog:EXERCISES});
 }}={}){
     const [result,setResult]=useState(null),[busy,setBusy]=useState(false);
+    const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
+    const sourceKey=s=>JSON.stringify([s.kind,s.id]);
+    const choose=(s,field,value)=>{
+        setChoices(old=>({...old,[sourceKey(s)]:{...old[sourceKey(s)],[field]:value}}));
+        setProgramming(null);
+    };
+    const formatReason=s=>String(s??'').replaceAll('_',' ').toLowerCase();
+    const select=(label,value,options,onChange)=>_jsxs('label',{children:[
+        label,_jsx(UiField,{as:'select',value:value??'',disabled:busy,onChange:e=>onChange(e.target.value),
+            children:[_jsx('option',{value:'',disabled:true,children:'Choose…'}),...options.map(([v,t])=>_jsx('option',{value:v,children:t},v))]})
+    ]});
+    const preview=async()=>{
+        if(running.current)return;
+        running.current=true;setBusy(true);setProgramming(null);
+        const id=++request.current;
+        try{
+            const r=await readProgramming({inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
+                const c=choices[sourceKey(s)]??{};
+                return {kind:s.kind,sourceId:s.id,...c,...(c.disposition==='migrate_suffix'?{
+                    includeWarmups:c.includeWarmups==='yes',...(c.currentWeekMode==='include_remaining'?{
+                        currentWeekTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}: {})
+                }:{})};
+            })});
+            if(request.current===id)setProgramming(r);
+        }catch{if(request.current===id)setProgramming({status:'unavailable',reason:'Programming review could not be read.'});}
+        finally{if(request.current===id){running.current=false;setBusy(false);}}
+    };
     const request=useRef(0),running=useRef(false);
     useEffect(()=>()=>{request.current++;running.current=false;},[]);
     const review=async()=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setResult(null);
+        running.current=true;setBusy(true);setResult(null);setChoices({});setProgramming(null);
         const id=++request.current;
         try{
             const r=await readInventory();
@@ -98,6 +129,11 @@ export function EngineTransferInventory({readInventory=async()=>{
         }finally{if(request.current===id){running.current=false;setBusy(false);}}
     };
     const ready=result?.status==='initial_transfer_inventory_ready';
+    const canPreview=ready&&result.sources.length>0&&!result.blockers.length&&result.sources.every(s=>{
+        const c=choices[sourceKey(s)];
+        return c?.disposition==='archive_completed_cycle'&&s.kind==='cycle'||
+            c?.disposition==='migrate_suffix'&&c.currentWeekMode&&c.engineRirResolution&&c.includeWarmups;
+    });
     return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
         _jsx('strong',{children:'Engine transfer readiness'}),
         _jsx('p',{children:'Review the saved training on this device. This does not transfer anything or change the current engine.'}),
@@ -112,9 +148,38 @@ export function EngineTransferInventory({readInventory=async()=>{
             ]},s.kind+':'+s.id))}),
             result.history.deletedOrUnknownSource>0&&_jsx('p',{children:result.history.deletedOrUnknownSource+' history records reference deleted or unknown programs and require archive preservation.'}),
             result.blockers.length>0&&_jsx('ul',{children:result.blockers.map((b,i)=>_jsx('li',{children:b.reason.replaceAll('_',' ').toLowerCase()},i))}),
-            _jsx('p',{children:'Inventory only. Programming, historical loads, settings and the transfer itself still require review. The current engine remains active.'})
+            !result.blockers.length&&result.sources.length>0&&_jsxs('div',{children:[
+                _jsx('h3',{children:'Review remaining programming'}),
+                _jsx('p',{children:'Choose how each saved source should be reviewed. A partial week uses this device’s local time zone. Unsupported prescriptions remain blocked; no data will be transferred.'}),
+                ...result.sources.map(s=>{
+                    const c=choices[sourceKey(s)]??{};
+                    return _jsxs('fieldset',{children:[
+                        _jsx('legend',{children:s.name}),
+                        select('Source disposition',c.disposition,[['migrate_suffix','Preserve remaining training'],...(s.kind==='cycle'?[['archive_completed_cycle','Archive completed inactive cycle']]:[])],v=>choose(s,'disposition',v)),
+                        c.disposition==='migrate_suffix'&&_jsxs(_Fragment,{children:[
+                            select('Current week',c.currentWeekMode,[['include_unstarted','Entire week is unstarted'],['include_remaining','Keep recorded sessions; review remaining days']],v=>choose(s,'currentWeekMode',v)),
+                            select('Engine effort ranges',c.engineRirResolution,[['upper','Use upper RIR (more reserve)'],['lower','Use lower RIR (less reserve)'],['exact_only','Require exact RIR']],v=>choose(s,'engineRirResolution',v)),
+                            select('Warm-up checklist',c.includeWarmups,[['yes','Include'],['no','Do not include']],v=>choose(s,'includeWarmups',v))
+                        ]})
+                    ]},sourceKey(s));
+                }),
+                _jsx(UiAction,{variant:'tonal',disabled:busy||!canPreview,onClick:preview,children:'Review candidate programming'}),
+                programming&&_jsxs('div',{'data-transfer-programming-review':true,children:programming.status==='initial_transfer_programming_review'?[
+                    _jsx('strong',{children:programming.reviewedSources+' reviewed · '+programming.unresolvedSources+' unresolved'}),
+                    ...programming.sources.map(s=>_jsxs('div',{children:[
+                        _jsx('h4',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
+                        s.status==='source_unresolved'?_jsx('p',{children:'Blocked: '+formatReason(s.reason)+(s.detailReason?' — '+formatReason(s.detailReason):'')}):
+                        s.status==='completed_cycle_archived'?_jsx('p',{children:'Completed inactive cycle: archive only'}):
+                        _jsxs('div',{children:[
+                            _jsx('p',{children:s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),
+                            _jsx('ul',{children:s.weeks.map(w=>_jsx('li',{children:'Original week '+w.legacyWeek+' · '+formatReason(w.phase)+' · '+w.workingSets+' sets ('+w.sessions.map(d=>d.workingSets).join(' / ')+')'},w.legacyWeek))})
+                        ]})
+                    ]},sourceKey(s)))
+                ]:_jsx('p',{role:'alert',children:formatReason(programming.reason)})})
+            ]}),
+            _jsx('p',{children:'Review only. Historical loads, settings and the transfer itself still require approval. The current engine remains active.'})
         ]:_jsx('p',{children:'Readiness review unavailable: '+String(result.reason??'Unknown reason')})}),
-        result&&_jsx(UiAction,{variant:'text',disabled:busy,onClick:()=>setResult(null),children:'Close readiness review'})
+        result&&_jsx(UiAction,{variant:'text',disabled:busy,onClick:()=>{setResult(null);setChoices({});setProgramming(null);},children:'Close readiness review'})
     ]});
 }
 export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExport, onBackupSaved, onExportCSV, onExportBodyCSV, onImport, onPreviewImport }) {

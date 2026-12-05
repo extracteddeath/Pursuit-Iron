@@ -1,5 +1,6 @@
 import {createElement as h,useEffect,useRef,useState} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag} from '../modules/ui-primitives.js';
+import {continuousPreset} from './continuous-policy.mjs';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -39,12 +40,60 @@ function WorkoutRow({row,busy,onEvent}){
             ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
 }
+function CoachSettings({mode,busy,onReview}){
+    const [preset,setPreset]=useState(mode.preset);
+    const [permissions,setPermissions]=useState(()=>Object.fromEntries(mode.permissions.map(p=>[p.id,p.enabled])));
+    const choose=value=>{
+        setPreset(value);
+        const next=continuousPreset(value);
+        if(next.status==='continuous_ready')setPermissions(next.configuration.permissions);
+    };
+    return h('form',{onSubmit:e=>{e.preventDefault();onReview({kind:'coaching',preset,permissions});}},
+        h('p',null,'Control future coaching decisions. Existing prescribed weeks are not regenerated.'),
+        h('div',null,['guided','auto_coach'].map(p=>h(UiChoice,{key:p,selected:preset===p,disabled:busy,onClick:()=>choose(p)},label(p)))),
+        mode.permissions.map(p=>h('label',{key:p.id},h(UiField,{type:'checkbox',checked:permissions[p.id],disabled:busy,
+            onChange:e=>setPermissions(old=>({...old,[p.id]:e.target.checked}))}),p.label)),
+        action('Review coaching permissions',undefined,busy,'primary',{type:'submit'}));
+}
+function ScheduleSettings({view,busy,onReview}){
+    const calendar=view.calendar,plan=view.plan;
+    const dayIds=[...new Set(plan.calendar.entries.filter(e=>e.status==='planned').map(e=>e.dayId))];
+    const [mode,setMode]=useState(calendar.mode);
+    const [anchor,setAnchor]=useState(calendar.today);
+    const [offsets,setOffsets]=useState(()=>Object.fromEntries((plan.calendar.patterns??[]).map(p=>[p.dayId,p.offset])));
+    const [date,setDate]=useState(calendar.next?.date??calendar.today);
+    return h('div',null,
+        h('form',{onSubmit:e=>{
+            e.preventDefault();
+            onReview({kind:'calendar',calendar:{action:'set_mode',mode,...(mode==='strict'?
+                {anchorDate:anchor,patterns:dayIds.map(dayId=>({dayId,offset:Number(offsets[dayId])}))}:{})}});
+        }},
+        h('p',null,'Current schedule: '+label(calendar.mode)),
+        h('div',null,['flexible','strict'].map(m=>h(UiChoice,{key:m,selected:mode===m,disabled:busy,onClick:()=>setMode(m)},label(m)))),
+        mode==='strict'&&mode!==calendar.mode&&h('div',null,
+            h('label',null,'Start of next training week',h(UiField,{type:'date',required:true,value:anchor,
+                min:calendar.today,disabled:busy,onChange:e=>setAnchor(e.target.value)})),
+            dayIds.map(id=>h('label',{key:id},label(id),h(UiField,{as:'select',required:true,value:offsets[id]??'',disabled:busy,
+                onChange:e=>setOffsets(old=>({...old,[id]:Number(e.target.value)}))},
+                h('option',{value:'',disabled:true},'Choose day offset'),
+                [0,1,2,3,4,5,6].map(n=>h('option',{key:n,value:n},n===0?'Start date':'Start date + '+n+' days')))))),
+        action('Review schedule mode',undefined,busy||mode===calendar.mode||mode==='strict'&&
+            (!dayIds.length||dayIds.some(id=>offsets[id]===undefined)),'primary',{type:'submit'})),
+        calendar.mode==='strict'&&calendar.next?.status==='planned'&&h('form',{onSubmit:e=>{
+            e.preventDefault();onReview({kind:'calendar',calendar:{action:'shift_remaining',sessionId:calendar.next.id,date}});
+        }},
+            h('label',null,'Move next workout and remaining schedule',h(UiField,{type:'date',required:true,min:calendar.today,
+                value:date,disabled:busy,onChange:e=>setDate(e.target.value)})),
+            action('Review reschedule',undefined,busy,'tonal',{type:'submit'})));
+}
+
 export function RewriteTrainingScreen({session}){
     const [screen,setScreen]=useState(null),[page,setPage]=useState('Home'),
         [busy,setBusy]=useState(false),[message,setMessage]=useState(''),
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
-        [comparison,setComparison]=useState(null);
+        [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
+        [undoRevision,setUndoRevision]=useState(null);
     const pending=useRef(false),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     async function run(command,after){
@@ -87,8 +136,8 @@ export function RewriteTrainingScreen({session}){
         const timer=setInterval(sample,1000);
         return ()=>{stopped=true;clearInterval(timer);};
     },[session,active?.workoutId,active?.revision]);
-    const changePage=name=>{setPage(name);setPreview(null);setEquipment(null);};
-    const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);});
+    const changePage=name=>{setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);};
+    const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
         setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);
     });
@@ -122,6 +171,25 @@ export function RewriteTrainingScreen({session}){
     const reviewComparison=()=>run(()=>session.comparePlan({workspaceRevision:screen.workspaceRevision}),result=>{
         setComparison(result.status==='plan_comparison_ready'?result:null);
     });
+    const reviewSettings=values=>{
+        setSettingsReview(null);
+        return run(()=>session.reviewPlanSettings({workspaceRevision:screen.workspaceRevision,...values}),result=>{
+            if(result.status==='operation_review')setSettingsReview(result);
+        });
+    };
+    const applySettings=()=>run(()=>session.acceptPlanSettings({accepted:true,
+        fingerprint:settingsReview.approvalFingerprint}),result=>{
+        if(['transaction_committed','transaction_already_applied'].includes(result.status)){
+            setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);
+        }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setSettingsReview(null);
+    });
+    const undoSettings=()=>run(()=>session.undoPlanSettings({accepted:true,workspaceRevision:screen.workspaceRevision}),result=>{
+        if(['transaction_undone','transaction_already_applied'].includes(result.status)){
+            setUndoRevision(null);setSettingsReview(null);setComparison(null);
+        }
+    });
+    const visibleSettings=settingsReview?.proposal.workspaceRevision===screen?.workspaceRevision&&
+        settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId?settingsReview:null;
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
@@ -162,6 +230,20 @@ export function RewriteTrainingScreen({session}){
                     h('p',null,b.completedObservedWeeks+' of '+b.weekCount+' verified weeks'),
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),
+        v&&page==='Program'&&section('Training schedule',h(ScheduleSettings,{
+            key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active,onReview:reviewSettings})),
+        v&&page==='Program'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
+            key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active,onReview:reviewSettings})),
+        page==='Program'&&visibleSettings&&section('Review plan settings',h('div',{'data-settings-review':true},
+            h('p',null,'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+            visibleSettings.proposal.operation==='configure_continuous'?
+                h('ul',null,Object.entries(visibleSettings.proposal.plan.continuous.permissions).map(([id,value])=>
+                    h('li',{key:id},label(id)+': '+(value?'Allowed':'Not allowed')))):
+                h('ul',null,visibleSettings.proposal.diff.slice(0,12).map((d,i)=>h('li',{key:i},
+                    label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')))),
+            action('Apply reviewed settings',applySettings,busy,'primary'),
+            action('Cancel review',()=>setSettingsReview(null),busy))),
+        page==='Program'&&undoRevision===screen?.workspaceRevision&&action('Undo last settings change',undoSettings,busy),
         equipment&&page==='Home'&&!active&&section('Equipment and starting loads',
             h('form',{onSubmit:reviewStart},equipment.bindings.map(b=>{
                 const current=b.review.binding;

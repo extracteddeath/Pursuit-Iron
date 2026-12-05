@@ -186,7 +186,7 @@ function contraction(before,after,catalog){
         return {reason:'DIRECT_DOSE_CONTRACTION',muscle,before:sets,after:b.direct.get(muscle)??0};
     return null;
 }
-function summarize(before,after){
+function summarize(before,after,catalog){
     const a=before?bySlot(before):new Map(),b=bySlot(after);
     const sets=m=>[...m.values()].reduce((n,r)=>n+r.exercise.sets,0);
     const technique=r=>r?.exercise.prescription.advancedTechnique;
@@ -201,11 +201,35 @@ function summarize(before,after){
         (!technique(a.get(id))||!same(technique(r),technique(a.get(id)))||
             r.exercise.exerciseId!==a.get(id).exercise.exerciseId))
         .map(([id,r])=>describe(id,r));
+    const comparison=catalog?reviewExecutableDoseChange(before,after,catalog):null;
     return {week:after.absoluteWeek,previousSets:sets(a),proposedSets:sets(b),
+        ...(comparison?{doseComparison:comparison}:{}),
         amplifiers:{before:[...a.values()].filter(technique).length,after:[...b.values()].filter(technique).length,
             removed:removedTechniques,added:addedTechniques},
         added:[...b.keys()].filter(id=>!a.has(id)),removed:[...a.keys()].filter(id=>!b.has(id)),
         changed:[...b.keys()].filter(id=>a.has(id)&&!same(a.get(id),b.get(id)))};
+}
+// The preview uses actual executable rows, not saved audit totals. Expose
+// each muscle's direct and fractional dose separately so an unchanged
+// aggregate set count cannot hide a material redistribution of work.
+function reviewExecutableDoseChange(before,after,catalog){
+    const muscles=[...new Set(catalog.flatMap(e=>Object.keys(e.muscles)))].sort();
+    const targets=[...new Set([...muscles,'lats','upper_back'].map(m=>'direct.'+m)),
+        ...muscles.map(m=>'fractional.'+m),'region.lats','region.upper_back'];
+    const project=w=>{
+        if(!w)return null;
+        const r=executablePredecessor(w,catalog,targets);
+        if(r.status!=='predecessor_ready')return null;
+        const dose=Object.fromEntries(r.predecessor.ledger.map(t=>[t.id,t.actual]));
+        return {dose,days:w.sessions.map(s=>({dayId:s.dayId,workingSets:s.exercises.reduce((n,e)=>n+e.sets,0),
+            singleSetAccessories:s.exercises.filter(e=>e.sets===1&&!e.prescription.role?.endsWith('_strength')).length}))};
+    };
+    const a=project(before),b=project(after);
+    if(!b||before&&!a)return {status:'dose_comparison_unavailable'};
+    return {status:'dose_comparison_ready',unit:'milli_sets',
+        ledger:targets.map(id=>({id,before:a?.dose[id]??null,after:b.dose[id],
+            delta:a?b.dose[id]-a.dose[id]:null})),
+        previousDays:a?.days??null,proposedDays:b.days};
 }
 async function envelopeReview(workspace,request,source,plan,diff,scope=null,transition=null){
     const envelope={schemaVersion:1,operation:request.operation,workspaceRevision:workspace.revision,
@@ -793,7 +817,7 @@ async function reviewPlanOperationOnce(workspace,request){
             if(calendar.status!=='calendar_ready')return fail('CONTINUOUS_CALENDAR_UNRESOLVED',calendar);
             if(calendar.calendar!==undefined){next.calendar=calendar.calendar;transition.calendarChanges=calendar.changes;}
             return await envelopeReview(workspace,request,source,next,
-                appended.map(w=>summarize(source.weeks.at(-1),w)),null,transition);
+                appended.map(w=>summarize(source.weeks.at(-1),w,constructionInput.catalog)),null,transition);
         }
         if(op==='create_program'&&new Set(weeks.map(w=>w.blockId)).size!==1)
             return fail('PROGRAM_REQUIRES_ONE_BLOCK');
@@ -870,7 +894,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 next.exerciseSwapSelections=[...(old.exerciseSwapSelections??[]).filter(x=>x.slotId!==q.slotId),
                     {policyVersion:'exercise-swap-selection-v1',slotId:q.slotId,exerciseId:q.exerciseId}];
             }
-            proposed.push(next);diff.push(summarize(old,next));
+            proposed.push(next);diff.push(summarize(old,next,constructionInput.catalog));
         }
         const plan={...(isEdit?structuredClone(source):{}),id,revision:isEdit?source.revision+1:1,policyVersion:request.targetPolicyVersion,
             preferences:structuredClone(preferences),weeks:proposed,

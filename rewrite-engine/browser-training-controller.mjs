@@ -15,7 +15,7 @@ import {reviewPlateLoading} from './load-inventory.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
-import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive} from './legacy-library-stage.mjs';
+import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory} from './legacy-library-stage.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday} from './training-calendar.mjs';
@@ -86,16 +86,16 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
             return reviewLegacyLibraryInventory(migration.storage,{ownership:migration.ownership});
         },
-        async reviewLegacyLibraryStage({inventory,requests}={}){
+        async reviewLegacyLibraryStage({inventory,requests,replaceStageFingerprint}={}){
             if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
             return reviewLibraryStage(await store.read(),migration.storage,
-                {ownership:migration.ownership,baseCatalog:migration.baseCatalog,inventory:clone(inventory),requests:clone(requests)});
+                {ownership:migration.ownership,baseCatalog:migration.baseCatalog,inventory:clone(inventory),requests:clone(requests),replaceStageFingerprint});
         },
-        async acceptLegacyLibraryStage({inventory,requests,review,approval,operationId}={}){
+        async acceptLegacyLibraryStage({inventory,requests,review,approval,operationId,replaceStageFingerprint}={}){
             if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
             return commitLibraryStage(store,migration.storage,{ownership:migration.ownership,
                 baseCatalog:migration.baseCatalog,inventory:clone(inventory),requests:clone(requests),
-                review:clone(review),approval:clone(approval),operationId});
+                review:clone(review),approval:clone(approval),operationId,replaceStageFingerprint});
         },
         async readLegacyLibraryStage(){
             const w=await store.read(),stage=w.legacyLibraryStage;
@@ -107,13 +107,21 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             // Deliberately omit raw bytes and candidate plan payloads from
             // the ordinary view. A reviewed archive is not active training.
             return {status:'library_stage_view_ready',workspaceRevision:w.revision,
-                stagedAtRevision:stage.stagedAtRevision,sourceCurrent:current===null?null:
+                stagedAtRevision:stage.stagedAtRevision,stageFingerprint:stage.integrityFingerprint,sourceCurrent:current===null?null:
                     current.status==='legacy_library_inventory_verified',
                 activeSource:clone(stage.inventory.activeSource),history:clone(stage.inventory.history),
                 sources:stage.batch.results.map(r=>({kind:r.kind,sourceId:r.sourceId,status:r.status,
                     ...(r.newPlanId!==undefined?{newPlanId:r.newPlanId}:{}),
                     ...(r.protectedThrough!==undefined?{protectedThrough:r.protectedThrough}:{})})),
                 activationBlocked:true,mayActivate:false};
+        },
+        async reviewLegacyCutover({requests,today}={}){
+            if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
+            return reviewLibraryCutoverContinuity(await store.read(),migration.storage,
+                {ownership:migration.ownership,baseCatalog:migration.baseCatalog,requests:clone(requests),today});
+        },
+        async readArchivedHistory(request){
+            return readArchivedLegacyHistory(await store.read(),clone(request));
         },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
         async reviewRenewal(request){request=clone(request);return reviewContinuousRenewal(await store.read(),request);},

@@ -249,7 +249,41 @@ export function constructCycle(input){
             }
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true};
-            const baseline=constructWeek(contract);
+            // Preserve a descending source strength/intensification
+            // workload when adding optional accessory work. Carry forward
+            // no more additional sets than the preceding revised week
+            // received, so its originally planned reduction is retained.
+            // A fresh program and a source with ascending workload are
+            // unaffected. This is an allocation constraint, not a trim
+            // after prescription realization.
+            let archivedStrengthCeiling=null;
+            if(archivedSeed&&index>0&&['strength_accumulation','intensification'].includes(block.phase)){
+                const priorSource=input.retentionWeeks?.[where.absoluteWeek-2]??input.lockedWeeks?.[where.absoluteWeek-2];
+                if(priorSource?.blockId===block.id&&priorSource.audit?.status==='pass'){
+                    const priorSaved=executablePredecessor(priorSource,input.catalog,[]);
+                    if(priorSaved.status!=='predecessor_ready')
+                        return fail('MIGRATED_STRENGTH_BASELINE_UNRESOLVED',where,completed);
+                    const before=priorSaved.predecessor.workingSets,now=savedDose.predecessor.workingSets;
+                    if(before>=now&&predecessor>=before)
+                        archivedStrengthCeiling=Math.min(600,now+predecessor-before);
+                }
+            }
+            let baseline;
+            if(archivedStrengthCeiling!==null&&contract.targets.length<100){
+                const id='construction.archived_strength_sets';
+                const originalMin=savedDose.predecessor.workingSets*1000;
+                const bounded={...contract,targets:[...contract.targets,{id,min:originalMin,
+                    preferred:originalMin,max:archivedStrengthCeiling*1000,weight:1}],
+                    options:contract.options.map(o=>({...o,credits:{...o.credits,[id]:1000}}))};
+                baseline=constructWeek(bounded);
+                if(baseline.status==='constructed_for_review'){
+                    const audit=auditConstructedWeek(contract,baseline.proposal.rows);
+                    if(audit.status!=='pass'||audit.workingSets>archivedStrengthCeiling)
+                        return fail('MIGRATED_STRENGTH_CEILING_AUDIT_FAILED',where,completed);
+                    baseline={...baseline,proposal:{...baseline.proposal,audit},evidence:{...baseline.evidence,
+                        archivedStrengthCeiling}};
+                }
+            }else baseline=constructWeek(contract);
             // Give the taper the strongest safe opportunity to retain exact
             // slots, not merely a previously seen exercise on another day.
             // A second candidate remains subject to the original hard audit

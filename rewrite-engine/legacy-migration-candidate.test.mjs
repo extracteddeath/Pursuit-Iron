@@ -163,6 +163,19 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.equal(captured.packet.cursor.programId,program.id);
     assert.equal((await verifyLegacyAppSource(storage,captured)).status,'legacy_app_source_verified');
     const {capture,source,cursor}=captured.packet;
+    const currentOptions={currentWeekIndex:cursor.weekIndex,currentWeekMode:'include_unstarted',newPlanId:'current-week-migrated',
+        targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',preferences:{includeWarmups:false,split:program.config.split}};
+    const currentContract=await deriveLegacyMigrationContract(capture,source.input,currentOptions);
+    assert.equal(currentContract.status,'legacy_contract_ready',JSON.stringify(currentContract.detail));
+    assert.equal(currentContract.contract.currentWeekMode,'include_unstarted');
+    const currentCandidate=await reviewLegacyMigrationCandidate(capture,source.input,currentContract.contract);
+    assert.equal(currentCandidate.status,'legacy_candidate_review',JSON.stringify(currentCandidate.detail));
+    assert.equal(currentCandidate.proposal.protectedThrough,0);
+    assert.deepEqual(currentCandidate.proposal.mapping.map(m=>m.legacyWeekIndex),[1,2]);
+    assert.deepEqual(currentCandidate.proposal.plan.weeks.map(w=>w.audit.workingSets),capture.packet.weeks.map(w=>w.workingSets));
+    assert.deepEqual(currentCandidate.proposal.plan.weeks[0].sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])),
+        capture.packet.weeks[0].sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])));
+    assert.equal(currentCandidate.proposal.activationBlocked,true);
     const contract=await deriveLegacyMigrationContract(capture,source.input,{currentWeekIndex:cursor.weekIndex,
         newPlanId:'shadow-migrated',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
         preferences:{includeWarmups:false,split:program.config.split}});
@@ -311,6 +324,9 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     const skipCapture=await captureLegacyAppSource(storage,selection);
     assert.equal(skipCapture.status,'legacy_app_source_ready',JSON.stringify(skipCapture.detail));
     assert.ok(skipCapture.packet.capture.packet.weeks[1].locks.some(x=>x.kind==='scheduled_skip'));
+    const unsafe=await deriveLegacyMigrationContract(skipCapture.packet.capture,skipCapture.packet.source.input,currentOptions);
+    assert.equal(unsafe.status,'legacy_contract_unresolved');
+    assert.equal(unsafe.detail.detail.reason,'CURRENT_OR_LATER_WEEK_HAS_LEGACY_ACTIVITY');
     assert.deepEqual(skipCapture.packet.source.input.history,[]);
     console.log('LEGACY_SHADOW_WORKOUTS',JSON.stringify({sessions:w.finishedWorkouts.length,sets:issuedSets,
         receipts:w.coachingReceipts.length,weekStatus:w.plans[0].weeks[0].status}));

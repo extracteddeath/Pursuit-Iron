@@ -1098,13 +1098,13 @@ test('staged legacy load review uses exact saved source and physical inventory, 
     let nextId=0;
     const fresh=()=>createTrainingScreenSession(createBrowserTrainingController(db),{today:()=>today,
         clock:()=>({timebaseId:'legacy-optimize',wallMs:request.asOf,elapsedMs:0}),newId:()=> 'legacy-optimize-'+(++nextId)});
-    const editing=fresh(),current=await editing.select(options.newPlanId);
-    const review=await editing.reviewReconstruction({workspaceRevision:current.workspaceRevision,operation:'optimize',
+    const editing=fresh(),editingScreen=await editing.select(options.newPlanId);
+    const editReview=await editing.reviewReconstruction({workspaceRevision:editingScreen.workspaceRevision,operation:'optimize',
         migrationChoices:{volumeApproach:'balanced',allowTricepsOnLower:false}});
-    assert.equal(review.status,'operation_review',JSON.stringify(review));
-    const applied=await editing.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(editReview.status,'operation_review',JSON.stringify(editReview));
+    const applied=await editing.acceptPlanSettings({accepted:true,fingerprint:editReview.approvalFingerprint});
     assert.equal(applied.status,'transaction_committed',JSON.stringify(applied.reason));
-    assert.deepEqual(applied.workspace.plans[0],review.proposal.plan);
+    assert.deepEqual(applied.workspace.plans[0],editReview.proposal.plan);
     const {restoreSavedConstruction}=await import('./plan-operations.mjs');
     assert.equal((await restoreSavedConstruction(applied.workspace.plans[0],canonical)).status,'saved_construction_ready');
     const reopened=fresh(),cold=await reopened.select(options.newPlanId);

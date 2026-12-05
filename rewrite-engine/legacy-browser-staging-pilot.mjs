@@ -32,6 +32,7 @@ try{
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
         const result=await page.evaluate(async()=>{const {runBrowserWorkspacePilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserWorkspacePilot();});
         assert.equal(result.finishedWorkouts,1);assert.equal(result.receipts,2);assert.equal(result.mixedEquipment,true);
+        assert.equal(result.clockedWorkoutJourney,true);assert.equal(result.clockedPreview,true);assert.equal(result.restAlertRecovery,true);
         assert.equal(result.legacyUnchanged,true);
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));
         await context.close();

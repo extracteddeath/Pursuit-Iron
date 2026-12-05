@@ -134,7 +134,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         if(loadingMode!=='external_load')return fail('LEGACY_TECHNIQUE_LOADING_UNSUPPORTED',row.slotId);
                         changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'advancedTechnique',
                             before:technique.original,originalCue:technique.originalCue,after:technique.protocol,
-                            legacySeconds:technique.legacySeconds,rewriteSeconds:technique.rewriteSeconds});
+                            legacySeconds:technique.legacySeconds,rewriteSeconds:technique.rewriteSeconds,
+                            conditionalOnActualRir:technique.conditionalOnActualRir});
                     }
                     const e={slotId:row.slotId,exerciseId:row.exerciseId,sets:row.sets,prescription,
                         activeSeconds:t.activeSeconds,setupSeconds:t.setupSeconds};

@@ -49,6 +49,7 @@ export async function runBrowserWorkspacePilot(){
             stocks:[{id:'cable-stock',label:'Cable stack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
             movements:[{exerciseId:'overhead_cable_triceps',defaultId:'cable-a',variants:[{id:'cable-a',label:'Cable A',active:true,
                 stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'},{id:'cable-b',label:'Cable B',active:true,
+                stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'},{id:'cable-c',label:'Cable C',active:true,
                 stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'}]}]};
         const gymRequest={operationId:'browser-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
         const gymReview=await controller.reviewGyms(gymRequest);
@@ -300,6 +301,16 @@ export async function runBrowserWorkspacePilot(){
         const clockStart={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
             workoutId:'browser-workout-clock',sessionId:secondNext.id,today,issuedAt:wall,
             equipment:[{...secondBinding.binding,calibrationLoad:40}],clockSample:sample(0)};
+        // The first session mixed machines. Preserve the refusal on that
+        // incomplete equipment exposure; do not bypass it with a new clock.
+        const mixedPreview=await controller.reviewStart(clockStart);
+        check(mixedPreview.reason==='LOAD_REVIEW_REQUIRED'&&mixedPreview.detail?.reviewed?.reason==='MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW',
+            'clocked start retains mixed-equipment progression guard');
+        // Explicitly choose a previously unused machine identity and its
+        // own calibration, never fabricate comparable previous sets.
+        const freshBinding=await controller.reviewGymBinding({slotId:secondSlot.slotId,exerciseId:secondSlot.exerciseId,equipmentInstanceId:'cable-c'});
+        check(freshBinding.status==='gym_binding_ready',JSON.stringify(freshBinding));
+        clockStart.equipment=[{...freshBinding.binding,calibrationLoad:40}];
         const clockPreview=await controller.reviewStart(clockStart);
         check(clockPreview.status==='workout_start_review'&&clockPreview.clockAnchor&&clockPreview.mayAutoApply===false,JSON.stringify(clockPreview));
         check(same(w,await store.read()),'clocked start preview is read only');

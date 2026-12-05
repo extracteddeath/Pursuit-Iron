@@ -90,7 +90,7 @@ export function constructWeek(input){
         // Independently audited moves must also satisfy the taper cap.
         if(seed.stats.unmet.length<=4&&!seed.stats.unmetDays?.length&&
             seed.stats.unmet.every(t=>t.minimum-t.actual<=2500)){
-            for(const repair of [()=>exchangeStrandedVisits(input,model,seed),
+            for(const repair of [()=>exchangeStrandedVisits(input,model,seed,{timeLimited:true}),
                 ()=>redistributeStrandedSets(input,model,seed,true)]){
                 const candidate=repair();
                 if(candidate?.status==='constructed_for_review'&&candidate.proposal.audit.status==='pass')
@@ -305,7 +305,7 @@ function diagnoseStrandedCapacity(input,model,seed){
 // claims, retained work, pair schedules, technique extensions or target
 // bounds may be changed. A failed candidate must not lose any satisfied
 // minimum or worsen an existing deficit. This is not a partial issuance.
-function exchangeStrandedVisits(input,model,seed){
+function exchangeStrandedVisits(input,model,seed,{timeLimited=false}={}){
     const {days,targets,options,pairs}=model;
     const paired=new Set(pairs.flatMap(p=>p.optionIds));
     const movable=o=>!o.requiredSets&&!o.retained&&!o.balanceProtected&&
@@ -322,7 +322,7 @@ function exchangeStrandedVisits(input,model,seed){
         const full=new Set(audit.days.filter(a=>a.visits===days.find(d=>d.id===a.dayId).maxVisits).map(a=>a.dayId));
         let best=null;
         for(const add of options){
-            if(counts.has(add.id)||!movable(add)||!full.has(add.dayId)||
+            if(counts.has(add.id)||!movable(add)||(!timeLimited&&!full.has(add.dayId))||
                 !unmet.some(t=>credit(add,t.id)>0))continue;
             for(const drop of options){
                 if(drop.dayId!==add.dayId||!counts.has(drop.id)||!movable(drop))continue;
@@ -333,6 +333,7 @@ function exchangeStrandedVisits(input,model,seed){
                 if(add.exclusiveGroup&&options.some(o=>o.id!==drop.id&&counts.has(o.id)&&o.dayId===add.dayId&&o.exclusiveGroup===add.exclusiveGroup))continue;
                 for(let n=add.minimumVisitSets;n<=add.maximumSets;n++){
                     if(day.seconds-cost(drop,oldSets)+cost(add,n)>cap.maximumSeconds)break;
+                    if(input.capacityWorkingSetCap!==undefined&&audit.workingSets-oldSets+n>input.capacityWorkingSetCap)continue;
                     let gain=0,preferredLoss=0,valid=true;
                     for(const t of targets){
                         const before=current.get(t.id),after=before-credit(drop,t.id)*oldSets+credit(add,t.id)*n;

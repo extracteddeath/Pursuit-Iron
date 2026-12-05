@@ -102,6 +102,7 @@ async function decrypt(backup,password){
 }
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
+    if(!await verifyBrowserEngineAuthority(current))return fail('INVALID_CURRENT_ENGINE_AUTHORITY');
     if(trainingProfileIndex(current.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_CURRENT_TRAINING_PROFILE_HISTORY');
     if(!await verifyLegacyProfileArchive(current))return fail('INVALID_CURRENT_LEGACY_PROFILE_ARCHIVE');
     if(!await verifyLibraryStageArchive(current))return fail('INVALID_CURRENT_LEGACY_LIBRARY_STAGE');
@@ -113,24 +114,28 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(!await verifyLegacyGymArchive(current))return fail('INVALID_CURRENT_LEGACY_GYM_ARCHIVE');
     const imported=await decrypt(backup,password);
     if(imported.status!=='backup_integrity_ready')return imported;
-    // A different fresh-device authority may be adopted only into an
-    // exact empty local genesis. A migrated archive has a different
-    // source/fence contract and is never eligible for this shortcut.
+    // Only a pristine destination may adopt a foreign verified authority.
+    // The original archive/receipt travels as read-only evidence; the
+    // destination's existing fresh fence stays unchanged.
     const incoming=imported.workspace;
-    const adoptFresh= current.engineAuthority?.kind==='fresh'&&incoming.engineAuthority?.kind==='fresh'&&
+    const adoptFresh=current.engineAuthority?.kind==='fresh'&&incoming.engineAuthority!==undefined&&
         JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority)&&
         await verifyFreshAuthorityGenesis(current);
+    const legacyAuthority=incoming.engineAuthority?.kind==='fresh'?
+        incoming.freshBackupAdoption?.legacyAuthority:
+        incoming.engineAuthority;
     // An inactive transfer's exact assembly may not be restored at an
     // artificial later revision or used to replace a different workspace.
-    if(current.initialTransferAssembly!==undefined&&JSON.stringify(current.initialTransferAssembly)!==JSON.stringify(incoming.initialTransferAssembly)||
-        incoming.initialTransferAssembly!==undefined&&current.initialTransferAssembly===undefined)
+    if(!adoptFresh&&(current.initialTransferAssembly!==undefined&&JSON.stringify(current.initialTransferAssembly)!==JSON.stringify(incoming.initialTransferAssembly)||
+        incoming.initialTransferAssembly!==undefined&&current.initialTransferAssembly===undefined))
         return fail('RESTORE_INITIAL_TRANSFER_ASSEMBLY_MISMATCH');
     if(current.initialTransferAssembly!==undefined&&current.engineAuthority===undefined)
         return fail('INACTIVE_INITIAL_TRANSFER_RESTORE_REQUIRES_DISPOSITION');
     if(current.engineAuthority!==undefined){
-        if((!adoptFresh&&JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority))||
+        if(!adoptFresh&&(JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority)||
             JSON.stringify(current.legacyLibraryMaterialization)!==JSON.stringify(incoming.legacyLibraryMaterialization)||
-            JSON.stringify(current.legacyLibraryStage)!==JSON.stringify(incoming.legacyLibraryStage))
+            JSON.stringify(current.legacyLibraryStage)!==JSON.stringify(incoming.legacyLibraryStage)||
+            JSON.stringify(current.freshBackupAdoption)!==JSON.stringify(incoming.freshBackupAdoption)))
             return fail('RESTORE_ENGINE_AUTHORITY_MISMATCH');
     }else if(incoming.engineAuthority!==undefined)return fail('RESTORE_ENGINE_AUTHORITY_ADOPTION_REQUIRED');
     const proposal={policyVersion:'workspace-restore-v1',currentRevision:current.revision,
@@ -138,7 +143,8 @@ export async function reviewWorkspaceRestore(current,backup,password){
         encryptedFileFingerprint:await fingerprint(backup),before:summary(current),after:imported.summary,
         unmatchedReceipts:imported.unmatchedReceipts,discardsCurrentUndo:true,mayAutoApply:false,
         ...(adoptFresh?{freshDeviceAdoption:{sourceAuthority:structuredClone(incoming.engineAuthority),
-            destinationAuthority:structuredClone(current.engineAuthority)}}:{})};
+            destinationAuthority:structuredClone(current.engineAuthority),
+            ...(legacyAuthority?{legacyAuthority:structuredClone(legacyAuthority)}:{})}}:{})};
     return {status:'workspace_restore_review',proposal,approvalFingerprint:await fingerprint(proposal)};
 }
 export async function restoreWorkspaceBackup(store,{backup,password,review,approval,safetyBackup,safetyPassword}={}){
@@ -171,12 +177,14 @@ export async function restoreWorkspaceBackup(store,{backup,password,review,appro
                 return fail('FRESH_DEVICE_ADOPTION_STALE');
             next.engineAuthority=structuredClone(current.engineAuthority);
             const evidence={schemaVersion:1,sourceAuthority:adoption.sourceAuthority,
+                ...(adoption.legacyAuthority?{legacyAuthority:adoption.legacyAuthority}:{}),
                 sourceFingerprint:imported.fingerprint,approvalFingerprint:fresh.approvalFingerprint};
             next.freshBackupAdoption={...evidence,integrityFingerprint:await fingerprint(evidence)};
         }
         next.revision=Math.max(current.revision,next.revision)+1;
         if(!Number.isSafeInteger(next.revision)||next.revision>=Number.MAX_SAFE_INTEGER)return fail('RESTORE_REVISION_EXHAUSTED');
         delete next.operationUndo;
+        if(!await verifyBrowserEngineAuthority(next))return fail('INVALID_ADOPTED_ENGINE_AUTHORITY');
         // Preserve imported journals/actuals and never manufacture PRs.
         const ok=await store.compareAndSwapRestore({revision:current.revision,fingerprint:fresh.proposal.currentFingerprint},next);
         return ok===true?{status:'workspace_restored',summary:summary(next),notifyNewPR:false}:fail('CONCURRENT_WORKSPACE_CHANGE');

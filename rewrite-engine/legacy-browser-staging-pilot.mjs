@@ -207,6 +207,46 @@ try{
                 let db,other;
                 const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
                 try{
+                    // The actual Data & backup inventory component uses
+                    // the same read-only source owner as the migration.
+                    const {reviewInitialLegacyTransfer}=await import('/rewrite-engine/legacy-app-source.mjs');
+                    const {EngineTransferInventory}=await import('/modules/backup-restore-panel.js');
+                    const {createElement}=await import('react');
+                    const {createRoot}=await import('react-dom/client');
+                    const {inspectExistingEngineWorkspace:probeInitial}=await import('/modules/app-storage-ownership.js');
+                    const beforeInventory=await probeInitial(indexedDB);
+                    const host=document.createElement('div');document.body.append(host);
+                    const root=createRoot(host);
+                    const readInventory=()=>reviewInitialLegacyTransfer(localStorage,{ownership:owner});
+                    const waitInventory=async(predicate,message)=>{
+                        const until=performance.now()+10000;
+                        while(performance.now()<until){
+                            const value=predicate();if(value)return value;
+                            await new Promise(r=>setTimeout(r,25));
+                        }
+                        throw Error(message+' '+host.textContent);
+                    };
+                    const btn=name=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled);
+                    try{
+                        root.render(createElement(EngineTransferInventory,{readInventory}));
+                        (await waitInventory(()=>btn('Review saved training'),'initial transfer inventory')).click();
+                        await waitInventory(()=>host.textContent.includes('2 saved training sources · 1 history records'),'inventory counts');
+                        check(host.textContent.includes('Current')&&host.textContent.includes('deleted or unknown programs')&&
+                            host.textContent.includes('The current engine remains active.'),'visible current plan, archive and activation boundaries');
+                        check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory)&&
+                            localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,
+                            'initial readiness review leaves existing database and source untouched');
+                        (await waitInventory(()=>btn('Close readiness review'),'close readiness')).click();
+                        await waitInventory(()=>btn('Review saved training'),'closed inventory');
+                        const activeSource=JSON.stringify({workoutId:'unfinished-fixture'});
+                        localStorage.setItem('wpb:live',activeSource);
+                        try{
+                            (await waitInventory(()=>btn('Review saved training'),'review active source')).click();
+                            await waitInventory(()=>host.textContent.includes('active legacy workout requires resolution'),'active workout blocker visible');
+                            check(localStorage.getItem('wpb:live')===activeSource&&localStorage.getItem('wpb:v1')===two,
+                                'blocked inventory preserves unfinished workout');
+                        }finally{localStorage.removeItem('wpb:live');}
+                    }finally{root.unmount();host.remove();}
                     db=await open();check(await db.initializeEmpty({accepted:true}),'initialize full-library staging workspace');
                     other=await open();
                     const binding={legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}};
@@ -435,7 +475,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));

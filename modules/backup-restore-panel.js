@@ -4,6 +4,7 @@ import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from 'react/jsx-run
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, BarChart3, RefreshCw, Save, Share2, Smartphone, Upload } from 'lucide-react';
 import { UiAction, UiChoice, UiField } from './ui-primitives.js';
+import { appStorageOwnership } from './app-storage-ownership.js';
 
 // Counts and omissions come directly from the importer. Ask about units only when
 // the source omits them; choosing a unit re-runs the existing preview callback.
@@ -75,6 +76,47 @@ function RestorePreview({ preview, unit, csvUnit, onUnit }) {
     ] }) : preview.msg });
 }
 
+// A readiness inventory is not a transfer approval or a backup. Read the
+// persisted snapshot under the current app lease, and never initialize a
+// rewrite workspace here. All unsupported dispositions remain visible.
+export function EngineTransferInventory({readInventory=async()=>{
+    const {reviewInitialLegacyTransfer}=await import('../rewrite-engine/legacy-app-source.mjs');
+    return reviewInitialLegacyTransfer(globalThis.localStorage,{ownership:appStorageOwnership});
+}}={}){
+    const [result,setResult]=useState(null),[busy,setBusy]=useState(false);
+    const request=useRef(0),running=useRef(false);
+    useEffect(()=>()=>{request.current++;running.current=false;},[]);
+    const review=async()=>{
+        if(running.current)return;
+        running.current=true;setBusy(true);setResult(null);
+        const id=++request.current;
+        try{
+            const r=await readInventory();
+            if(request.current===id)setResult(r);
+        }catch{
+            if(request.current===id)setResult({status:'unavailable',reason:'Inventory could not be read.'});
+        }finally{if(request.current===id){running.current=false;setBusy(false);}}
+    };
+    const ready=result?.status==='initial_transfer_inventory_ready';
+    return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
+        _jsx('strong',{children:'Engine transfer readiness'}),
+        _jsx('p',{children:'Review the saved training on this device. This does not transfer anything or change the current engine.'}),
+        _jsx(UiAction,{variant:'tonal',disabled:busy,onClick:review,children:busy?'Reviewing saved training…':result?'Review again':'Review saved training'}),
+        result&&_jsxs('div',{role:'status',className:'wpb-backup-review',children:ready?[
+            _jsx('strong',{children:result.sources.length+' saved training sources · '+result.history.total+' history records'}),
+            _jsx('p',{children:result.gymCount+' gyms · '+result.customExerciseCount+' custom exercises · '+result.draftCount+' drafts'}),
+            _jsx('ul',{children:result.sources.map(s=>_jsxs('li',{children:[
+                s.name+' · '+s.kind+(s.current?' · Current':''),
+                ' · '+s.programCount+' program'+(s.programCount===1?'':'s'),
+                s.issues.length?_jsx('p',{children:'Needs review: '+s.issues.map(x=>x.replaceAll('_',' ').toLowerCase()).join('; ')}):null
+            ]},s.kind+':'+s.id))}),
+            result.history.deletedOrUnknownSource>0&&_jsx('p',{children:result.history.deletedOrUnknownSource+' history records reference deleted or unknown programs and require archive preservation.'}),
+            result.blockers.length>0&&_jsx('ul',{children:result.blockers.map((b,i)=>_jsx('li',{children:b.reason.replaceAll('_',' ').toLowerCase()},i))}),
+            _jsx('p',{children:'Inventory only. Programming, historical loads, settings and the transfer itself still require review. The current engine remains active.'})
+        ]:_jsx('p',{children:'Readiness review unavailable: '+String(result.reason??'Unknown reason')})}),
+        result&&_jsx(UiAction,{variant:'text',disabled:busy,onClick:()=>setResult(null),children:'Close readiness review'})
+    ]});
+}
 export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExport, onBackupSaved, onExportCSV, onExportBodyCSV, onImport, onPreviewImport }) {
     const [transfer, setTransfer] = useState(null);
     const [transferBusy, setTransferBusy] = useState(false);
@@ -248,6 +290,7 @@ export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExpor
             _jsx('h2', { className: 'wpb-settings-title', children: 'Backup & restore' }) }),
         _jsx('p', { className: 'wpb-backup-intro', children: 'Your training data stays on this device. Save a backup periodically so you can recover it or move it to another device.' }),
         backup === null && _jsxs(_Fragment, { children: [
+            _jsx(EngineTransferInventory,{}),
             _jsxs('div', { className: 'wpb-backup-device-note', children: [
                 _jsxs('div', { className: 'wpb-backup-device-title', children: [_jsx(Smartphone, { size: 15, 'aria-hidden': true }), 'Using two devices?'] }),
                 _jsx('div', { children: 'Restores merge safely instead of replacing your log. Move the backup between devices whenever you want them to share the same history.' })

@@ -79,7 +79,7 @@ function RestorePreview({ preview, unit, csvUnit, onUnit }) {
 // A readiness inventory is not a transfer approval or a backup. Read the
 // persisted snapshot under the current app lease, and never initialize a
 // rewrite workspace here. All unsupported dispositions remain visible.
-export function EngineTransferInventory({readInventory=async()=>{
+export function EngineTransferInventory({isolated=false,readInventory=async()=>{
     const {reviewInitialLegacyTransfer}=await import('../rewrite-engine/legacy-app-source.mjs');
     return reviewInitialLegacyTransfer(globalThis.localStorage,{ownership:appStorageOwnership});
 },readProgramming=async request=>{
@@ -170,6 +170,14 @@ export function EngineTransferInventory({readInventory=async()=>{
     return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
         _jsx('strong',{children:'Engine transfer readiness'}),
         _jsx('p',{children:'Review the saved training on this device. This does not transfer anything or change the current engine.'}),
+        !isolated&&_jsx(UiAction,{variant:'tonal',disabled:busy,onClick:()=>{
+            // Re-enter through startup rather than share a live incumbent
+            // writer. Only saved data is reviewed in the fresh document.
+            const url=new URL(globalThis.location.href);
+            url.hash='engine-transfer-review';
+            globalThis.history.replaceState(null,'',url.href);
+            globalThis.location.reload();
+        },children:'Open exclusive transfer review'}),
         _jsx(UiAction,{variant:'tonal',disabled:busy,onClick:review,children:busy?'Reviewing saved training…':result?'Review again':'Review saved training'}),
         result&&_jsxs('div',{role:'status',className:'wpb-backup-review',children:ready?[
             _jsx('strong',{children:result.sources.length+' saved training sources · '+result.history.total+' history records'}),

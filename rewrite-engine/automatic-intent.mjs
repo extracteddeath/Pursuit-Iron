@@ -370,7 +370,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
             .map(t=>({id:t.id,permille:recovery?500:p.phase==='strength_accumulation'?
                 (continuity?.focusDirectPermille??700):700}));
         let chestTargetCurve;
-        const phaseTarget=experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:14000):
+        const phaseTarget=experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:15000):
             p.phase==='strength_accumulation'?(experimentalMinutes===120?14000:12000):null):null;
         if(phaseTarget!==null&&chestDirect.preferred>0&&Math.min(chestDirect.max,chestFractional.max)>=phaseTarget){
             // Target the productive phase exit, not a blanket increase

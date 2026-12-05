@@ -383,6 +383,12 @@ export async function runBrowserWorkspacePilot(){
                 rowId:clockRow.id,actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}})).reason==='WORKOUT_VIEW_STALE','stale screen command refused');
             (await waitFor(()=>button('Plan'),'plan navigation')).click();
             await waitFor(()=>host.querySelector('[data-plan-session]'),'visual plan from same persisted workspace');
+            (await waitFor(()=>button('Program'),'program navigation')).click();
+            (await waitFor(()=>button('Compare training blocks'),'block comparison action')).click();
+            const comparison=await waitFor(()=>host.querySelector('[data-block-comparison]'),'rendered block comparison');
+            check(comparison.textContent.includes('Planned: 3 working sets/week')&&
+                comparison.textContent.includes('direct sets/week'),'program comparison reflects canonical dose');
+            check(same(w,await store.read()),'program comparison is read only during active workout');
             (await waitFor(()=>button('Home'),'home navigation')).click();
             await waitFor(()=>host.querySelector('[data-next-session]'),'visual home from same persisted workspace');
             (await waitFor(()=>button('Resume workout'),'resume action')).click();

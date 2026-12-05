@@ -1,0 +1,118 @@
+import {parseStoredData,nextSessionCursor,endlessWaveBoundary,captureShellVolumeSnapshot} from '../modules/engine-api.js';
+import {reviewLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {captureLegacyProgram,captureLegacyCycle} from './legacy-capture.mjs';
+import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
+import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
+import {reviewLegacyContinuous} from './continuous-policy.mjs';
+import {fingerprint,validateWorkspace} from './plan-operations.mjs';
+const fail=(reason,detail=null)=>({status:'legacy_continuous_transfer_unresolved',reason,detail,activationBlocked:true,mayWrite:false});
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
+const owned=o=>typeof o?.require==='function'&&typeof o?.writable==='function'&&o.writable();
+const key=x=>typeof x==='string'&&x.length>0&&x.length<=80;
+
+// Deliberately independent from ordinary library staging: a continuous
+// candidate still requires verified renewal/queued-setting translation
+// before it can become a materialized workspace. Read-only rehearsal.
+export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCatalog,inventoryFingerprint,
+    kind,sourceId,configuration,newPlanId,targetPolicyVersion,engineRirResolution,includeWarmups,
+    currentWeekMode,currentWeekTimeZone,manualRirMode,effortProfileMode,techniqueMigrationMode,pairTransitionSeconds}={}){
+    try{
+        if(!owned(ownership)||!Array.isArray(baseCatalog)||!key(newPlanId)||!key(targetPolicyVersion)||
+            !['program','cycle'].includes(kind)||!['lower','upper','exact_only'].includes(engineRirResolution)||
+            !['include_unstarted','include_remaining'].includes(currentWeekMode)||typeof includeWarmups!=='boolean')
+            return fail('EXACT_CONTINUOUS_TRANSFER_INTENT_REQUIRED');
+        ownership.require();
+        const raw=rawOf(storage);
+        const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+        if(inventory.status!=='legacy_library_inventory_ready'||inventory.inventoryFingerprint!==inventoryFingerprint||
+            await fingerprint(raw)!==inventory.packet?.rawFingerprint)
+            return fail('CONTINUOUS_TRANSFER_SOURCE_STALE');
+        if(inventory.packet.blockers.some(b=>['ACTIVE_LEGACY_WORKOUT_REQUIRES_RESOLUTION','LEGACY_UNSAVED_PROGRAM_DRAFTS'].includes(b.reason)))
+            return fail('CONTINUOUS_TRANSFER_HAS_UNRESOLVED_ACTIVITY');
+        const parsed=parseStoredData(raw.store),source=inventory.packet.sources.find(s=>s.kind===kind&&s.id===sourceId);
+        if(!source)return fail('CONTINUOUS_SOURCE_REQUIRED');
+        // Custom definition overlays need the complete catalog adapter;
+        // never discard them to make a continuous rehearsal pass.
+        if((parsed.custom??[]).length)return fail('CONTINUOUS_CUSTOM_CATALOG_REVIEW_REQUIRED');
+        let original,active,input,capture,mode,boundary,queuedPreferences=null;
+        const sourceHistory=parsed.history.filter(h=>source.programIds.includes(h.programId));
+        if(kind==='cycle'){
+            original=parsed.cycles.find(c=>c.id===sourceId);
+            const snap=original?.nextEngineCycle,coach=snap?.autoCoach;
+            if(!original||original.onComplete!=='loop'||coach?.version!==1||!Number.isSafeInteger(coach.round)||coach.round<1||
+                !['hypertrophy','strength','both'].includes(coach.goal)||!snap.baseConfig||!snap.baseRequest||
+                original.done||source.issues.some(x=>x!=='AUTO_COACH_CONTINUATION_REQUIRES_REVIEW'))
+                return fail('EXACT_ACTIVE_AUTO_COACH_ROUND_REQUIRED');
+            mode='auto_coach';
+            const programs=parsed.saved.filter(p=>source.programIds.includes(p.id));
+            active=programs.find(p=>p.id===original.blockIds[original.activeBlock]);
+            if(!active)return fail('CONTINUOUS_ACTIVE_PROGRAM_UNRESOLVED');
+            input={cycle:original,programs,legacyExercises:baseCatalog,history:parsed.history,issuedSessions:[]};
+            capture=await captureLegacyCycle(input);
+            queuedPreferences=snap.pendingPreferences===undefined?null:structuredClone(snap.pendingPreferences);
+            boundary={kind:'auto_coach_round',round:coach.round,goal:coach.goal,splitPreference:coach.splitPreference??null,
+                originalCycleId:original.id,continuedFrom:original.continuedFrom??null,activeBlock:original.activeBlock,
+                plannedBlocks:structuredClone(snap.plannedBlocks??[]),recoveryInsertions:snap.recoveryInsertions??0,
+                baseConfig:structuredClone(snap.baseConfig),baseRequest:structuredClone(snap.baseRequest)};
+        }else{
+            original=parsed.saved.find(p=>p.id===sourceId);
+            if(!original||original.config?.endless!==true||original.config.deload!==true||original.cycleId||
+                original.engineSource!=='pursuit-next'||!original.nextEngine?.request||
+                source.issues.some(x=>!['PROGRAM_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW','ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW'].includes(x))||
+                (original.skips??[]).length||currentWeekMode!=='include_unstarted')
+                return fail('EXACT_ENDLESS_WAVE_REVIEW_REQUIRED');
+            mode='endless';active=original;
+            const wave=sourceHistory.length?endlessWaveBoundary(original,parsed.history):null;
+            if(sourceHistory.length&&!wave)return fail('ENDLESS_RECOVERY_ROTATION_NOT_VERIFIED');
+            // A finite projection is solely an audited description of the
+            // next exact saved wave. Original chronological history stays
+            // outside that projection; do not convert it into new receipts.
+            const projected=structuredClone(original);projected.config.endless=false;
+            const total=original.config.weeks+1;
+            for(let i=1;i<=total;i++)
+                if(!equal(captureShellVolumeSnapshot(original,i,baseCatalog),captureShellVolumeSnapshot(projected,i,baseCatalog)))
+                    return fail('ENDLESS_WAVE_PROJECTION_CHANGED',i);
+            input={program:projected,legacyExercises:baseCatalog,history:parsed.history.filter(h=>h.programId!==sourceId),issuedSessions:[]};
+            capture=await captureLegacyProgram(input);
+            boundary={kind:wave?'verified_recovery_rotation':'unstarted_wave',historyKeys:wave?.historyKeys??[],
+                nextDayId:wave?.nextDayId??original.days[0]?.id};
+        }
+        if(!['legacy_capture_ready','legacy_cycle_capture_ready'].includes(capture.status))
+            return fail('CONTINUOUS_CAPTURE_UNRESOLVED',capture.reason);
+        const cursor=nextSessionCursor(active,parsed.history);
+        if(!Number.isSafeInteger(cursor.weekIndex)||cursor.weekIndex<1||!active.days[cursor.dayIndex]||
+            currentWeekMode==='include_unstarted'&&cursor.dayIndex!==0||
+            mode==='endless'&&(cursor.weekIndex!==1||active.days[cursor.dayIndex].id!==boundary.nextDayId))
+            return fail('CONTINUOUS_CURSOR_UNRESOLVED');
+        const mapping=reviewLegacyContinuous({legacyContinuousMode:mode},{configuration});
+        if(mapping.status!=='continuous_migration_ready')return fail(mapping.reason);
+        const programs=kind==='cycle'?input.programs:[input.program];
+        const split=active.config.split;
+        const request={currentWeekIndex:cursor.weekIndex,currentWeekMode,
+            ...(currentWeekTimeZone!==undefined?{currentWeekTimeZone}:{}),newPlanId,targetPolicyVersion,engineRirResolution,
+            ...(manualRirMode!==undefined?{manualRirMode}:{}),...(effortProfileMode!==undefined?{effortProfileMode}:{}),
+            ...(techniqueMigrationMode!==undefined?{techniqueMigrationMode}:{}),...(pairTransitionSeconds!==undefined?{pairTransitionSeconds}:{}),
+            preferences:{name:original.name??original.config?.name??sourceId,
+                ...(programs.every(p=>p.config.split===split)?{split}:{}),includeWarmups,
+                allowSupersets:programs.every(p=>p.nextEngine.request.restrictions.allowSupersets===true&&!p.config.noSupersets)}};
+        const derived=await deriveLegacyMigrationContract(capture,input,request);
+        if(derived.status!=='legacy_contract_ready')return fail(derived.reason,derived.detail);
+        const candidate=await reviewLegacyMigrationCandidate(capture,input,derived.contract);
+        if(candidate.status!=='legacy_candidate_review')return fail(candidate.reason,candidate.detail);
+        const plan={...candidate.proposal.plan,kind:'continuous',legacyContinuousMode:mode,continuous:structuredClone(mapping.configuration)};
+        if(!validateWorkspace({revision:0,plans:[plan]}))return fail('CONTINUOUS_CANDIDATE_INVALID');
+        const proposal={schemaVersion:1,sourceId,kind,mode,rawFingerprint:inventory.packet.rawFingerprint,inventoryFingerprint,
+            sourceFingerprint:await fingerprint(original),historyFingerprint:await fingerprint(sourceHistory),archivedHistoryCount:sourceHistory.length,
+            boundary,queuedPreferences,cursor:{programId:active.id,weekIndex:cursor.weekIndex,dayId:active.days[cursor.dayIndex].id},
+            reviewedCandidateFingerprint:candidate.approvalFingerprint,plan,mapping:candidate.proposal.mapping,
+            representationChanges:candidate.proposal.representationChanges,
+            renewalRequirements:['REVIEWED_CONTINUOUS_CONSTRUCTION_RECIPE_REQUIRED',
+                ...(queuedPreferences!==null?['QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED']:[]),
+                'CONTINUOUS_RENEWAL_AND_COLD_START_ACCEPTANCE_REQUIRED'],
+            activationBlocked:true,mayWrite:false};
+        const reviewFingerprint=await fingerprint(proposal);
+        if(!owned(ownership)||!equal(raw,rawOf(storage)))return fail('CONTINUOUS_TRANSFER_SOURCE_STALE');
+        return {status:'legacy_continuous_transfer_review',proposal,reviewFingerprint,activationBlocked:true,mayWrite:false};
+    }catch(error){return fail('CONTINUOUS_TRANSFER_REVIEW_FAILED',String(error?.message??error));}
+}

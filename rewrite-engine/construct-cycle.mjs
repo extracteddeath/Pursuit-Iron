@@ -199,18 +199,32 @@ export function constructCycle(input){
                 return fail('UNKNOWN_DOSE_CONTINUITY_TARGET',where,completed);
             const targets=policy.targets.map(t=>({...t}));
             const continuity=[];
+            // A full-roster migration starts with every existing working
+            // set fixed. Optional gains in one week must not become a
+            // mandatory additional workload in a different saved week.
+            // Use the exact reviewed archived dose as the ceiling on the
+            // provisional cross-week minimum, not as the new target.
+            const archivedSeed=source&&!swapSource&&policy.seedRetainedRoster===true&&
+                policy.preserveRetainedFractionalDose===true;
+            const savedDose=archivedSeed?executablePredecessor(source,input.catalog,targets.map(t=>t.id)):null;
+            if(archivedSeed&&savedDose.status!=='predecessor_ready')
+                return fail('MIGRATED_CONTINUITY_BASELINE_UNRESOLVED',where,completed);
+            const savedLedger=archivedSeed?new Map(savedDose.predecessor.ledger.map(t=>[t.id,t.actual])):null;
             if(previousLedger!==null)for(const requirement of requirements){
                 const previous=previousLedger.get(requirement.id);
                 if(previous===undefined)
                     return fail('MISSING_PREDECESSOR_DOSE', {...where,targetId:requirement.id},completed);
-                const minimum=Math.ceil(previous*requirement.permille/1000);
+                const referenceMinimum=Math.ceil(previous*requirement.permille/1000);
+                const minimum=archivedSeed?Math.min(referenceMinimum,savedLedger.get(requirement.id)):referenceMinimum;
                 const target=targets.find(t=>t.id===requirement.id);
                 if(minimum>target.max)
                     return fail('DOSE_CONTINUITY_CONFLICT',{...where,targetId:requirement.id,
                         previous,minimum,maximum:target.max},completed);
                 target.min=Math.max(target.min,minimum);
                 target.preferred=Math.max(target.preferred,target.min);
-                continuity.push({id:requirement.id,previous,minimum,permille:requirement.permille});
+                continuity.push({id:requirement.id,previous,minimum,permille:requirement.permille,
+                    ...(archivedSeed&&minimum<referenceMinimum?{referenceMinimum,
+                        reason:'ARCHIVED_WEEK_DOSE_PRESERVED',archivedDose:savedLedger.get(requirement.id)}:{})});
             }
             const adapted=catalogWeekContract({...policy,targets,catalog:input.catalog,
                 equipment:input.equipment,excludedExerciseIds:input.excludedExerciseIds,
@@ -274,7 +288,9 @@ export function constructCycle(input){
             if(sets<policy.minimumWorkingSets||sets>policy.maximumWorkingSets)
                 return fail('WEEK_WORKING_SET_BOUND',{...where,sets,
                     minimum:policy.minimumWorkingSets,maximum:policy.maximumWorkingSets},completed);
-            if(predecessor!==null&&(sets*1000<predecessor*policy.minimumPreviousSetRatioPermille||
+            const previousSetMinimum=predecessor===null?0:Math.ceil(predecessor*policy.minimumPreviousSetRatioPermille/1000);
+            const retainedSetMinimum=archivedSeed?Math.min(previousSetMinimum,savedDose.predecessor.workingSets):previousSetMinimum;
+            if(predecessor!==null&&(sets<retainedSetMinimum||
                 (policy.maximumPreviousSetRatioPermille!==null&&
                     sets*1000>predecessor*policy.maximumPreviousSetRatioPermille)))
                 return fail('WEEK_CONTINUITY_BOUND',{...where,sets,predecessor,

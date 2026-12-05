@@ -139,7 +139,7 @@ function quality(ex){
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
-export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false}={}){
+export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false}={}){
     const catalog=input.catalog,days=input.days;
     if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
         !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
@@ -174,7 +174,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     };
     const exact=new Map(),anchorGroups=new Set();
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
-        input.allowBodyweight,excluded)&&(matching(ex,day.intent,input.allowTricepsOnLower)||
+        input.allowBodyweight,excluded)&&
+        !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
+            (ex.muscles.rear_delts?.credit===1||ex.muscles.side_delts?.credit===1))&&
+        (matching(ex,day.intent,input.allowTricepsOnLower)||
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
                 ((!compactCorePlacement&&ex.muscles.core?.credit===1)||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
             (compactPull&&compactCorePlacement&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.core?.credit===1)||
@@ -320,7 +323,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -374,7 +377,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // policy without inventing options. Exact source rows are
         // required later by constructive retention and catalog audit.
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement});
+            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush});
         if(options.status!=='visits_ready')return options;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
@@ -646,6 +649,33 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
                         assumptions:{...rounded.assumptions,compactPullDosePolicy:'core_isolation_on_push_v1',
                             provisionalDirectFloorQuantization:quantization}};
                     ordinary={...ordinary,provisionalDirectFloorAttempt:{targetIds,reason:rounded.reason,detail:rounded.detail}};
+                    // A measured shortage after core relocation may instead
+                    // be caused by shoulder isolation using a scarce pull visit.
+                    // Rebuild a fresh three-day cycle with those isolation
+                    // candidates on push only; every original dose floor and
+                    // lat requirement is retained in the first trial.
+                    const shoulderIds=new Set(input.catalog.filter(e=>!e.flags.compound&&
+                        (e.muscles.side_delts?.credit===1||e.muscles.rear_delts?.credit===1)).map(e=>e.id));
+                    const protectedShoulder=input.phases.some(p=>p.anchors.some(a=>a.dayId===pullDay.id&&shoulderIds.has(a.exerciseId))||
+                        Object.keys(p.progressionContexts??{}).some(k=>k.startsWith(pullDay.id+':')&&shoulderIds.has(k.slice(pullDay.id.length+1)))||
+                        (p.reviewedRestChoices??[]).some(a=>a.dayId===pullDay.id&&shoulderIds.has(a.exerciseId))||
+                        (p.suspendedAmplifiers??[]).some(a=>a.dayId===pullDay.id&&shoulderIds.has(a.exerciseId)))||
+                        Object.keys(input.progressionOverrides??{}).some(k=>k.startsWith(pullDay.id+':')&&shoulderIds.has(k.slice(pullDay.id.length+1)));
+                    const roundedCapacity=rounded.detail?.result?.evidence?.candidateCapacity;
+                    if(input.days.length===3&&!protectedShoulder&&roundedCapacity?.days?.find(d=>d.dayId===pullDay.id)?.activeExercises.some(e=>shoulderIds.has(e.exerciseId))){
+                        const placement=compileAutomaticIntent(input,{compactPullDoseFallback:true,compactRearDeltFallback:true,
+                            compactCorePlacement:true,compactShoulderOnPush:true,focusedChestPhaseExperiment});
+                        const strictPlacement=run(placement);
+                        if(strictPlacement.status==='cycle_constructed_for_review')return {...strictPlacement,
+                            assumptions:{...strictPlacement.assumptions,compactPullDosePolicy:'shoulder_isolation_on_push_v1'}};
+                        ordinary={...ordinary,compactShoulderPlacementAttempt:{reason:strictPlacement.reason,detail:strictPlacement.detail}};
+                        if(placement.status==='automatic_intent_compiled'){
+                            const roundedPlacement=run({...placement,contract:{...placement.contract,provisionalDirectFloorQuantization:quantization}});
+                            if(roundedPlacement.status==='cycle_constructed_for_review')return {...roundedPlacement,
+                                assumptions:{...roundedPlacement.assumptions,compactPullDosePolicy:'shoulder_isolation_on_push_v1',provisionalDirectFloorQuantization:quantization}};
+                            ordinary={...ordinary,compactRoundedShoulderPlacementAttempt:{reason:roundedPlacement.reason,detail:roundedPlacement.detail}};
+                        }
+                    }
                 }
             }
         }

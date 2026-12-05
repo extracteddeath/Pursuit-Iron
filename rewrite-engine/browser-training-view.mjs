@@ -243,6 +243,14 @@ export function RewriteTrainingScreen({session}){
             if(result.status==='operation_review')setSettingsReview(result);
         });
     };
+    const reviewNextBlock=()=>{
+        setSettingsReview(null);
+        return run(()=>session.reviewNextBlock({workspaceRevision:screen.workspaceRevision}),result=>{
+            if(result.status==='renewal_review_ready'){
+                setSettingsReview(result.review);setMessage('Review '+label(result.action.replace(/^review_/,''))+' before continuing.');
+            }else setMessage(label(result.detail?.review?.reason??result.reason??'Renewal requires review'));
+        });
+    };
     const reviewCreation=choices=>{
         setSettingsReview(null);
         return run(()=>session.reviewCreatePlan({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
@@ -270,7 +278,7 @@ export function RewriteTrainingScreen({session}){
     });
     const visibleSettings=settingsReview?.proposal.workspaceRevision===screen?.workspaceRevision&&
         (settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId||settingsReview?.proposal.sourcePlanId===null)?settingsReview:null;
-    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','create_program','create_cycle','create_continuous'].includes(visibleSettings.proposal.operation);
+    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','create_program','create_cycle','create_continuous','advance_continuous'].includes(visibleSettings.proposal.operation);
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
@@ -324,6 +332,10 @@ export function RewriteTrainingScreen({session}){
                 h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.'))),
         v&&page==='Program'&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active,onReview:reviewSettings})),
+        v&&page==='Program'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
+            section('Next training block',h('div',null,
+                h('p',null,'Review your actual completed training before continuing. Recovery and phase changes require approval.'),
+                action('Review next training block',reviewNextBlock,busy,'primary'))),
         v&&page==='Program'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active,onReview:reviewSettings})),
         page==='Program'&&visibleSettings&&section(reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},

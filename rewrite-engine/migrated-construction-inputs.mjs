@@ -54,7 +54,7 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
             if(groups.at(-1)?.[0].blockId!==week.blockId)groups.push([]);
             groups.at(-1).push(week);
         }
-        let common=null,athlete=null,bounds=null;const phases=[],evidence=[];
+        let common=null,athlete=null,bounds=null,requiresSeed=false;const phases=[],evidence=[];
         for(const group of groups){
             const first=group[0],legacyId=mapping.find(m=>m.weekId===first.id)?.legacyProgramId;
             const original=programs.find(p=>p.id===legacyId),r=original?.nextEngine?.request;
@@ -98,11 +98,19 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
             if(group.some(w=>!same(w.constructionLimits.swapPolicy.recoveryBudgets??[],policy.recoveryBudgets??[])||
                 !same(w.constructionLimits.swapPolicy.muscleWindowBudgets??[],policy.muscleWindowBudgets??[])))
                 return fail('MIGRATED_BLOCK_RECOVERY_CONSTRAINT_CONFLICT');
-            const compiled=compileAutomaticIntent({catalog,athlete:a,split,days,...c,allowTricepsOnLower,
+            const intent={catalog,athlete:a,split,days,...c,allowTricepsOnLower,
                 strengthExposureMode:'auto',progressionMethod:r.preferences?.progressionStyle??'auto',phases:[{id:first.blockId,phase:first.phase,weeks:group.length,
                     anchors,maximumAccessorySets:volumeApproach==='high_volume'?5:4,
                     recoveryBudgets:clone(policy.recoveryBudgets??[]),muscleWindowBudgets:clone(policy.muscleWindowBudgets??[]),
-                    allowSplitChangeFromPrevious:phases.length>0&&!same(phases.at(-1).days.map(d=>[d.id,d.intent]),days.map(d=>[d.id,d.intent]))}]});
+                    allowSplitChangeFromPrevious:phases.length>0&&!same(phases.at(-1).days.map(d=>[d.id,d.intent]),days.map(d=>[d.id,d.intent]))}]};
+            let compiled=compileAutomaticIntent(intent);
+            if(compiled.reason==='REQUIRED_LIFT_UNAVAILABLE'){
+                // Original practice remains explicit and is validated by
+                // the exact catalog/clock audit, not by automatic split
+                // suggestions. Refuse a fresh roster in this case.
+                compiled=compileAutomaticIntent(intent,{archivedSeedOnly:true});
+                requiresSeed=true;
+            }
             if(compiled.status!=='automatic_intent_compiled')return fail('MIGRATED_AUTOMATIC_INTENT_UNRESOLVED',compiled);
             if(bounds&&!same(bounds,compiled.contract.athleteDoseBounds))return fail('MIGRATED_BLOCK_DOSE_CONFLICT');
             bounds=compiled.contract.athleteDoseBounds;
@@ -171,9 +179,9 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
         }
         return {status:'migrated_construction_ready',construction:{kind:'explicit',preferences:clone(plan.preferences),
             input:{policyVersion:'explicit-phase-curves-v1',catalog:clone(catalog),...common,athleteDoseBounds:bounds,phases,
-                preserveRetainedFractionalDose:true}},
+                preserveRetainedFractionalDose:true,...(requiresSeed?{seedRetainedRoster:true,seedAccessoryCap:volumeApproach==='high_volume'?5:4}:{})}},
             evidence:{sourceFingerprint:stage.inventory.rawFingerprint,workspaceRevision:workspace.revision,
-                planRevision:plan.revision,planFingerprint:await fingerprint(plan),athlete,allowTricepsOnLower,blocks:evidence,referenceBounds,adjustments},
+                planRevision:plan.revision,planFingerprint:await fingerprint(plan),athlete,allowTricepsOnLower,blocks:evidence,referenceBounds,adjustments,requiresSeed},
             mayAutoApply:false};
     }catch(e){return fail(e?.message??'MIGRATED_CONSTRUCTION_FAILED');}
 }

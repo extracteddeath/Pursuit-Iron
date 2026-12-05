@@ -20,20 +20,33 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
             return fail('VERIFIED_MATERIALIZED_LIBRARY_REQUIRED');
         const plan=workspace.plans.find(p=>p.id===planId);
         const stage=workspace.legacyLibraryStage;
-        const result=stage.batch.results.find(r=>r.newPlanId===planId&&r.status==='suffix_reviewed');
+        const restart=plan?.archivedRestartSource;
+        const result=stage.batch.results.find(r=>r.status==='suffix_reviewed'&&(restart?
+            r.sourceId===restart.sourceId&&r.kind===restart.kind:r.newPlanId===planId));
         if(!plan||!result||plan.continuous||plan.archivedBlocks?.length||plan.legacyPercentageMigration||
             plan.preferences.reviewedDoseBounds?.length||plan.preferences.reviewedStrengthContinuity)
             return fail('MIGRATED_PLAN_REQUIRES_DEDICATED_REVIEW');
-        const sourcePlan=result.candidate.plan;
-        const mapping=result.candidate.mapping;
-        if(plan.weeks.length!==sourcePlan.weeks.length||
-            plan.weeks.some((w,i)=>w.id!==sourcePlan.weeks[i].id||w.blockId!==sourcePlan.weeks[i].blockId||
-                w.phase!==sourcePlan.weeks[i].phase||!same(w.sessions.map(s=>[s.dayId,s.intent]),sourcePlan.weeks[i].sessions.map(s=>[s.dayId,s.intent]))))
-            return fail('MIGRATED_TOPOLOGY_CHANGED');
         const archive=stage.archive,storage={getItem:k=>k==='wpb:v1'?archive.store:k==='wpb:live'?archive.live:null};
         const captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog:LEGACY_EXERCISES});
         if(captured.status!=='legacy_app_source_ready'||captured.packet.rawFingerprint!==stage.inventory.rawFingerprint)
             return fail('MIGRATED_SOURCE_ARCHIVE_UNRESOLVED');
+        let mapping;
+        if(restart){
+            const original=captured.packet.capture.packet.weeks;
+            if(restart.schemaVersion!==1||restart.archiveFingerprint!==stage.integrityFingerprint||
+                restart.sourceFingerprint!==captured.sourceFingerprint||plan.weeks.length!==original.length||
+                plan.weeks.some((w,i)=>w.absoluteWeek!==i+1||w.phase!==original[i].phase||
+                    !same(w.sessions.map(s=>[s.dayId,s.intent]),original[i].sessions.map(s=>[s.dayId,s.intent]))))
+                return fail('ARCHIVED_RESTART_TOPOLOGY_CHANGED');
+            mapping=plan.weeks.map((w,i)=>({weekId:w.id,legacyProgramId:result.kind==='cycle'?original[i].blockId:result.sourceId}));
+        }else{
+            const sourcePlan=result.candidate.plan;
+            mapping=result.candidate.mapping;
+            if(plan.weeks.length!==sourcePlan.weeks.length||
+                plan.weeks.some((w,i)=>w.id!==sourcePlan.weeks[i].id||w.blockId!==sourcePlan.weeks[i].blockId||
+                    w.phase!==sourcePlan.weeks[i].phase||!same(w.sessions.map(s=>[s.dayId,s.intent]),sourcePlan.weeks[i].sessions.map(s=>[s.dayId,s.intent]))))
+                return fail('MIGRATED_TOPOLOGY_CHANGED');
+        }
         const source=captured.packet.source.input;
         const programs=result.kind==='cycle'?source.programs:[source.program];
         const groups=[];

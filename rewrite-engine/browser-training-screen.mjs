@@ -9,7 +9,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -178,6 +178,39 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='performance_dashboard_ready'&&result.workspaceRevision!==workspaceRevision)
                 return refuse('PERFORMANCE_VIEW_STALE');
             return result;
+        }),
+        readProfileDashboard:({workspaceRevision,displayUnit='lb'}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision)return refuse('PROFILE_VIEW_STALE');
+            const result=await controller.readProfileDashboard({asOf:clock().wallMs,displayUnit});
+            if(result.status==='profile_dashboard_ready'&&result.workspaceRevision!==workspaceRevision)return refuse('PROFILE_VIEW_STALE');
+            return result;
+        }),
+        reviewProfileChange:({workspaceRevision,type,value,previousEventId=null}={})=>exclusive(async()=>{
+            profileReview=null;
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('PROFILE_VIEW_STALE_OR_ACTIVE');
+            const at=clock().wallMs,requestValue=structuredClone(value);
+            if(['weigh_in','body_measurement'].includes(type)&&requestValue?.measurementId===undefined){
+                requestValue.measurementId=newId();
+                if(requestValue.observedAt===undefined)requestValue.observedAt=at;
+            }
+            const result=await controller.reviewProfileChange({workspaceRevision,type,value:requestValue,previousEventId,id:newId(),at});
+            if(result.status==='profile_change_review')profileReview=structuredClone(result);
+            return result;
+        }),
+        acceptProfileChange:({fingerprint,accepted,displayUnit='lb'}={})=>exclusive(async()=>{
+            if(accepted!==true||!profileReview||fingerprint!==profileReview.approvalFingerprint)
+                return refuse('EXACT_PROFILE_CHANGE_APPROVAL_REQUIRED');
+            const result=await controller.saveProfileEvent(profileReview.proposal.request);
+            if(!['profile_event_ready','profile_already_applied'].includes(result.status)){
+                if(result.reason!=='PROFILE_PERSISTENCE_RESULT_UNKNOWN')profileReview=null;
+                return result;
+            }
+            profileReview=null;await read();
+            return {...result,dashboard:await controller.readProfileDashboard({asOf:clock().wallMs,displayUnit})};
         }),
         readStrengthDashboard:({workspaceRevision,displayUnit='lb',liftSelections={},standardSelections={},equivalentScopes=[]}={})=>exclusive(async()=>{
             const current=await read();

@@ -28,6 +28,7 @@ import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {projectWorkoutClock} from './workout-clock.mjs';
+import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
     reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo} from './scheduled-workout.mjs';
@@ -440,6 +441,18 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         async event(request){return commitScheduledTraining(store,clone(request),'event');},
         async feedback(request){return commitScheduledTraining(store,clone(request),'exercise_feedback');},
         async acknowledgeRestAlert(request){return commitScheduledTraining(store,clone(request),'rest_alert_ack');},
+        async reviewWorkoutAdvice({workspaceRevision,workoutRevision,slotId,sample}={}){
+            const w=await store.read();
+            if(w.revision!==workspaceRevision||w.activeWorkout?.revision!==workoutRevision)
+                return refused('WORKOUT_VIEW_STALE');
+            const replay=restoreWorkout(w.activeWorkout);
+            if(replay.status!=='session_ready')return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+            const projection=reviewScheduledWorkoutClock(w,sample);
+            if(projection.status!=='workout_clock_ready')return projection;
+            return {status:'workout_advice_ready',workspaceRevision,workoutRevision,slotId,
+                live:reviewLiveAdjustment(replay.state,slotId),
+                rest:reviewAdaptiveRest(replay.state,slotId,projection.logicalNow)};
+        },
         async reviewClock(sample){sample=clone(sample);return reviewScheduledWorkoutClock(await store.read(),sample);},
         async reviewRestAlert(sample,previous){sample=clone(sample);previous=clone(previous);
             return reviewScheduledRestAlert(await store.read(),sample,previous);},

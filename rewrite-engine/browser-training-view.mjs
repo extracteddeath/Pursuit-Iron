@@ -44,6 +44,36 @@ function WorkoutRow({row,busy,onEvent}){
             ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
 }
+function HistoryPanel({history,busy,onPage}){
+    const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
+        new Date(value).toLocaleString(): 'Date unavailable';
+    const pager=(offset,more,next,prev)=>h('div',null,
+        action('Previous page',prev,busy||offset===0),
+        action('Next page',next,busy||!more));
+    return h('div',{'data-training-history':true},
+        section('Completed workouts',h('div',null,
+            h('p',null,history.total+' replay-verified completed workouts'),
+            history.workouts.length===0&&h('p',null,'No completed workouts on this page.'),
+            history.workouts.map(w=>h(UiCard,{key:w.workoutId,'data-history-workout':w.workoutId,className:'wpb-rewrite-card'},
+                h('h3',null,label(w.dayId)+' · '+date(w.finishedAt)),
+                h('details',null,h('summary',null,'View '+w.rows.length+' recorded rows'),
+                    w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id},
+                        h('h4',null,label(row.identity.exerciseId)+' · '+(row.position??row.kind)),
+                        h('p',null,'Issued: '+target(row.issuedTarget)),
+                        h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+target(row.actual):label(row.status))))))),
+            pager(history.offset,history.hasMore,
+                ()=>onPage(history.offset+history.limit,history.archive.offset),
+                ()=>onPage(Math.max(0,history.offset-history.limit),history.archive.offset)))),
+        section('Original training archive',h('div',null,
+            h('p',null,history.archive.total+' original records. These are preserved as reference-only, not verified replacement-engine workouts or new PR evidence.'),
+            history.archive.records.map(({ordinal,record})=>h(UiCard,{key:ordinal,'data-archived-history-ordinal':ordinal,className:'wpb-rewrite-card'},
+                h('h3',null,'Original record '+(ordinal+1)),
+                h('p',null,date(record?.date)),
+                h('details',null,h('summary',null,'Original record details'),h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(record,null,2))))),
+            pager(history.archive.offset,history.archive.hasMore,
+                ()=>onPage(history.offset,history.archive.offset+history.limit),
+                ()=>onPage(history.offset,Math.max(0,history.archive.offset-history.limit))))));
+}
 function CoachSettings({mode,busy,onReview}){
     const [preset,setPreset]=useState(mode.preset);
     const [permissions,setPermissions]=useState(()=>Object.fromEntries(mode.permissions.map(p=>[p.id,p.enabled])));
@@ -222,7 +252,8 @@ export function RewriteTrainingScreen({session}){
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
-        [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({});
+        [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
+        [history,setHistory]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -257,7 +288,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -282,7 +313,14 @@ export function RewriteTrainingScreen({session}){
         const timer=setInterval(sample,1000);
         return ()=>{stopped=true;clearInterval(timer);};
     },[session,active?.workoutId,active?.revision]);
-    const changePage=name=>{setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});};
+    const loadHistory=(offset=0,archiveOffset=0)=>run(()=>session.readHistory({
+        workspaceRevision:screen.workspaceRevision,offset,archiveOffset}),result=>{
+        setHistory(result.status==='training_history_ready'?result:null);
+    });
+    const changePage=name=>{
+        setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
+        if(name==='History'&&screen){setHistory(null);void loadHistory();}
+    };
     const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
         setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);setArchivedReview(null);setArchivedLoads({});
@@ -383,11 +421,11 @@ export function RewriteTrainingScreen({session}){
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
-        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout'].map(n=>
+        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History'].map(n=>
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&page!=='Workout'&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -527,6 +565,9 @@ export function RewriteTrainingScreen({session}){
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
             }),busy,'primary'))),
+        page==='History'&&(history?.workspaceRevision===screen?.workspaceRevision&&history?
+            h(HistoryPanel,{history,busy,onPage:loadHistory}):
+            h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
             section('Rest timer',h('div',null,
                 h('p',{'data-rest-timer':true},clock?.status==='workout_clock_ready'?

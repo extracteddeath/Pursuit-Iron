@@ -1,5 +1,5 @@
 import {prepareRetainedWeek,isOwned} from './constructive-retention.mjs';
-import {constructWeek} from './construct-week.mjs';
+import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
 import {selectWeekTechniques} from './automatic-techniques.mjs';
@@ -27,6 +27,28 @@ function acceptablePeakSpread(before,after){
     const beforeLongest=Math.max(...before.days.map(d=>d.seconds));
     return spread(after)<=spread(before)+300&&longest<=beforeLongest+300;
 }
+// The unconstrained familiar search can meet every dose target with a
+// different number of working sets. Before rejecting it for changing the
+// taper, try the same bounded solver with the baseline's exact set count.
+// The temporary search ledger is never part of an executable prescription;
+// re-audit the selected rows against the original contract and still require
+// the caller's unchanged dose, fatigue, ownership and time comparisons.
+function constructSetMatchedPeakAlternative(contract,options,workingSets,allowRetry){
+    const original={...contract,options};
+    const first=constructWeek(original);
+    if(!allowRetry||first.status!=='constructed_for_review'||first.proposal.audit.workingSets===workingSets||
+        !integer(workingSets,1,600)||contract.targets.length>=100)return first;
+    const id='construction.peak_working_sets';
+    if(contract.targets.some(t=>t.id===id))return first;
+    const target={id,min:workingSets*1000,preferred:workingSets*1000,max:workingSets*1000,weight:1};
+    const matched=constructWeek({...original,targets:[...contract.targets,target],
+        options:options.map(o=>({...o,credits:{...o.credits,[id]:1000}}))});
+    if(matched.status!=='constructed_for_review')return first;
+    const audit=auditConstructedWeek(original,matched.proposal.rows);
+    if(audit.status!=='pass'||audit.workingSets!==workingSets)return first;
+    return {...matched,proposal:{...matched.proposal,audit},
+        evidence:{...matched.evidence,setMatchedPeakRetry:true}};
+}
 export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedClockTradeoff=false}={}){
     if(baseline.status!=='constructed_for_review'||!prior.size)return baseline;
     const familiar=new Set([...prior.values()].map(v=>v.exerciseId));
@@ -34,7 +56,9 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     const unfamiliar=result=>result.proposal.rows.filter(r=>!familiar.has(byId.get(r.optionId).exerciseId)&&!byId.get(r.optionId).requiredSets).length;
     const originalNovel=unfamiliar(baseline);
     if(!originalNovel)return baseline;
-    const candidate=constructWeek({...contract,options:contract.options.filter(o=>o.requiredSets||o.balanceProtected||familiar.has(o.exerciseId))});
+    const candidate=constructSetMatchedPeakAlternative(contract,
+        contract.options.filter(o=>o.requiredSets||o.balanceProtected||familiar.has(o.exerciseId)),
+        baseline.proposal.audit.workingSets,boundedClockTradeoff);
     const record=(result,reason,selected=false)=>({...result,evidence:{...result.evidence,
         familiarPeak:{reason,selected,baselineNovel:originalNovel,selectedNovel:unfamiliar(result)}}});
     if(candidate.status!=='constructed_for_review')return record(baseline,candidate.reason);
@@ -226,7 +250,7 @@ export function constructCycle(input){
                 // never remove authored/protected options to force retention.
                 const hasNovel=result.proposal.rows.some(r=>!prior.has(r.optionId)&&!protectedIds.has(r.optionId));
                 if(hasNovel&&allowed.length){
-                    const exact=constructWeek({...contract,options:allowed});
+                    const exact=constructSetMatchedPeakAlternative(contract,allowed,result.proposal.audit.workingSets,true);
                     if(exact.status==='constructed_for_review'){
                         const a=result.proposal.audit,b=exact.proposal.audit;
                         const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));

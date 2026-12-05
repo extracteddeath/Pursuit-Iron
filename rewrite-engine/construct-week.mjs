@@ -119,12 +119,82 @@ export function constructWeek(input){
     }
     const best=attempts.filter(e=>e.partialAllocation).sort((a,b)=>
         a.unmet.reduce((n,t)=>n+t.minimum-t.actual,0)-b.unmet.reduce((n,t)=>n+t.minimum-t.actual,0))[0];
+    if(best&&best.unmet.length<=3&&best.unmet.every(t=>t.minimum-t.actual<=2000)){
+        const repaired=repairNearAllocation(input,model,best);
+        if(repaired)return balanceWorkload(input,model,withEvidence(repaired));
+    }
     // Keep the normal failure reason, but identify the closest actual
     // allocation and its binding constraints. Never expose partial rows
     // as an executable proposal.
     return withEvidence(best?{...first,evidence:{...first.evidence,
         closestAllocation:{unmet:best.unmet,unmetDays:best.unmetDays??[],
             ...best.partialAllocation}}}:first);
+}
+
+// Bounded exact exchange, not another weighted restart. Start with the
+// closest real allocation. Only optional, unprotected work may donate
+// capacity. Preserve all achieved hard minima; never worsen a remaining
+// deficit, exceed a cap, or introduce an unaudited set. A failed seed
+// remains a failure and is never persisted.
+function repairNearAllocation(input,model,seed){
+    if(model.pairs.length)return null;
+    const byId=new Map(model.options.map(o=>[o.id,o]));
+    let rows=seed.partialAllocation.rows.map(({optionId,sets})=>({optionId,sets}));
+    let audit=auditNormalized(model,rows),checked=0,exchanges=[];
+    const deficit=a=>a.ledgers.reduce((n,t)=>n+Math.max(0,t.min-t.actual),0);
+    const preference=a=>a.ledgers.reduce((n,t,i)=>n+Math.max(0,t.preferred-t.actual)*model.targets[i].weight,0);
+    const hardPass=a=>a.issues.every(x=>x.startsWith('DOSE:'))&&a.ledgers.every(t=>t.actual<=t.max);
+    if(!hardPass(audit))return null;
+    for(let step=0;step<3&&checked<1200;step++){
+        const missing=new Set(audit.ledgers.filter(t=>t.actual<t.min).map(t=>t.id));
+        const count=new Map(rows.map(r=>[r.optionId,r.sets]));
+        const donors=rows.map(r=>byId.get(r.optionId)).filter(o=>!o.requiredSets&&!o.balanceProtected&&!o.extensionSeconds&&!o.extensionCredits.length);
+        const candidates=model.options.filter(o=>!o.requiredSets&&!o.balanceProtected&&!o.extensionSeconds&&
+            !o.extensionCredits.length&&(count.get(o.id)??0)<o.maximumSets&&o.credits.some(([k,v])=>v>0&&missing.has(k)));
+        let best=null;
+        const tryExchange=(incoming,n,donor,remaining)=>{
+            if(checked>=1200)return;
+            const next=new Map(count);
+            if(donor){if(remaining)next.set(donor.id,remaining);else next.delete(donor.id);}
+            next.set(incoming.id,(count.get(incoming.id)??0)+n);
+            const candidateRows=[...next.entries()].sort(([a],[b])=>order(a,b)).map(([optionId,sets])=>({optionId,sets}));
+            checked++;
+            const candidate=auditNormalized(model,candidateRows);
+            if(!hardPass(candidate)||candidate.ledgers.some((t,i)=>
+                Math.max(0,t.min-t.actual)>Math.max(0,audit.ledgers[i].min-audit.ledgers[i].actual)))return;
+            const gap=deficit(candidate);
+            if(gap>=deficit(audit))return;
+            const preferred=preference(candidate);
+            const changed=n+(donor?(count.get(donor.id)-remaining):0);
+            if(!best||gap<best.gap||gap===best.gap&&(preferred<best.preferred||preferred===best.preferred&&changed<best.changed))
+                best={rows:candidateRows,audit:candidate,gap,preferred,changed,
+                    evidence:{incoming:incoming.id,added:n,donor:donor?.id??null,removed:donor?count.get(donor.id)-remaining:0}};
+        };
+        for(const incoming of candidates){
+            const before=count.get(incoming.id)??0,min=before?1:incoming.minimumVisitSets;
+            for(let n=min;n<=incoming.maximumSets-before&&checked<1200;n++){
+                tryExchange(incoming,n,null,0);
+                for(const donor of donors.filter(o=>o.dayId===incoming.dayId&&o.id!==incoming.id)){
+                    const sets=count.get(donor.id);
+                    // A full replacement frees a visit; a smaller reduction
+                    // frees time without splitting an exercise into one set.
+                    tryExchange(incoming,n,donor,0);
+                    for(let remain=sets-1;remain>=donor.minimumVisitSets&&checked<1200;remain--)
+                        tryExchange(incoming,n,donor,remain);
+                }
+            }
+        }
+        if(!best)return null;
+        rows=best.rows;audit=best.audit;exchanges.push(best.evidence);
+        if(audit.status==='pass'){
+            const independent=auditConstructedWeek(input,rows);
+            if(independent.status!=='pass')return null;
+            return {status:'constructed_for_review',proposal:{rows,audit:independent},
+                evidence:{awards:seed.awards,candidatesChecked:seed.candidatesChecked+checked,unmet:[],
+                    exactExchange:{checked,exchanges,originalDeficits:seed.unmet}}};
+        }
+    }
+    return null;
 }
 
 // Bounded, dose-neutral redistribution after construction. Identical
@@ -320,6 +390,9 @@ function constructCandidate(input,model,emphasis,reserveDays=false){
 export function auditConstructedWeek(input,rows){
     const model=normalize(input);
     if(!model||!Array.isArray(rows))return {status:'fail',issues:['INVALID_CONTRACT']};
+    return auditNormalized(model,rows);
+}
+function auditNormalized(model,rows){
     const {days,targets,options,pairs}=model,issues=[];
     const byId=new Map(options.map(o=>[o.id,o])),seen=new Map();
     for(const row of rows){

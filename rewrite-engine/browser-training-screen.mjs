@@ -1,5 +1,7 @@
 // UI command adapter. No programming, progression, timer or persistence
 // decisions live here. All numerical targets come from the controller.
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
@@ -34,6 +36,16 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         select:planId=>exclusive(async()=>{
             if(screen?.selectionLocked)return refuse('ACTIVE_WORKOUT_OWNS_SELECTION');
             preview=null;selected=planId;return read();
+        }),
+        comparePlan:({workspaceRevision,blockIds}={})=>exclusive(async()=>{
+            await read();
+            if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
+                return refuse('PLAN_COMPARISON_STALE');
+            const result=await controller.compareBlocks({planId:screen.selectedPlanId,catalog:EXERCISES,
+                ...(blockIds!==undefined?{blockIds}:{})});
+            if(result.status==='plan_comparison_ready'&&(result.workspaceRevision!==screen.workspaceRevision||
+                result.planRevision!==screen.view.planRevision))return refuse('PLAN_COMPARISON_STALE');
+            return result;
         }),
         async reviewEquipment({selections=[]}={}){
             return exclusive(async()=>{

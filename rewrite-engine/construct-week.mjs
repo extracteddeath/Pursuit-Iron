@@ -104,8 +104,22 @@ export function constructWeek(input){
             const reserved=constructCandidate(input,model,new Map(),model.days.some(d=>d.minVisits>0),undefined,true,true,reservationIds);
             if(reserved.status==='constructed_for_review')return balanceWorkload(input,model,{...reserved,
                 evidence:{...reserved.evidence,coverageReservation:reservationIds}});
+            // If reserving one anatomical region displaces another,
+            // reserve the jointly competing coverage as one bundle.
+            // All targets, timing and authored work remain unchanged.
+            const displaced=reserved.evidence?.unmet??[];
+            const jointIds=[...new Set([...reservationIds,...displaced.map(t=>t.id)])].sort(order);
+            const backShoulder=id=>/^(direct|fractional|region)\.(lats|upper_back|rear_delts|back)$/.test(id);
+            let joint;
+            if(displaced.length&&jointIds.length<=8&&jointIds.length>reservationIds.length&&
+                jointIds.every(backShoulder)&&!reserved.evidence?.unmetDays?.length){
+                joint=constructCandidate(input,model,new Map(),model.days.some(d=>d.minVisits>0),undefined,true,true,jointIds);
+                if(joint.status==='constructed_for_review')return balanceWorkload(input,model,{...joint,
+                    evidence:{...joint.evidence,coverageReservation:jointIds,coordinatedCoverage:true}});
+            }
             return {...result,evidence:{...result.evidence,candidateCapacity:diagnoseStrandedCapacity(input,model,seed),
-                coverageReservationAttempt:{ids:reservationIds,reason:reserved.reason,evidence:reserved.evidence}}};
+                coverageReservationAttempt:{ids:reservationIds,reason:reserved.reason,evidence:reserved.evidence},
+                ...(joint?{jointCoverageAttempt:{ids:jointIds,reason:joint.reason,evidence:joint.evidence}}:{})}};
         }
         return {...result,evidence:{...result.evidence,candidateCapacity:diagnoseStrandedCapacity(input,model,seed)}};
     }

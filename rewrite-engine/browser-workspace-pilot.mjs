@@ -487,6 +487,10 @@ export async function runBrowserWorkspacePilot(){
             // genuinely pending. Both screen generations are read only.
             await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
             releaseRead();
+            const game=await waitFor(()=>host.querySelector('[data-game-plan]'),'game plan from actual saved week');
+            const savedWeek=beforeMount.plans.find(p=>p.id===clockPreview.issuance.planId).weeks.find(w=>w.id===clockPreview.issuance.weekId);
+            const savedDay=savedWeek.sessions.find(s=>s.dayId===clockPreview.issuance.dayId);
+            check(Number(game.querySelector('[data-game-plan-working-sets]').dataset.gamePlanWorkingSets)===savedDay.exercises.reduce((n,e)=>n+e.sets,0),'game plan exact prescribed sets');
             (await waitFor(()=>button('Review workout'),'remounted home workout review')).click();
             check(same(beforeMount,await store.read()),'remount cannot write or leave a stale busy lock');
             const machine=await waitFor(()=>selectByOption('cable-c'),'registered machine selection');
@@ -498,12 +502,17 @@ export async function runBrowserWorkspacePilot(){
             },'reviewed equipment calibration');
             calibration.value='40';
             calibration.form.requestSubmit();
-            (await waitFor(()=>button('Start reviewed workout'),'visual prescription preview')).click();
+            const startButton=await waitFor(()=>button('Start reviewed workout'),'visual prescription preview');
+            const explanations=[...host.querySelectorAll('[data-prescription-explanation]')];
+            check(explanations.length===clockPreview.issuance.exercises.length&&explanations.every(e=>e.querySelector('[data-issuance-reason]')),'preview explanations use exact reviewed load decisions');
+            check(same(beforeMount,await store.read()),'game plan and prescription explanation are read only');
+            startButton.click();
             await waitFor(()=>host.querySelector('[data-row-id]'),'visual workout start');
             w=await store.read();
             check(same(w.workoutClockAnchor,clockPreview.clockAnchor)&&same(w.activeWorkout.rows,clockPreview.rows),
                 'visual equipment review and consent issue the exact canonical targets');
             check(host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'visual workout shows exact issued row count');
+            check(host.querySelectorAll('[data-prescription-explanation]').length===w.activeWorkout.issuance.exercises.length,'issued workout explanations visible');
             const clockRow=w.activeWorkout.rows[0];
             (await waitFor(()=>button('Show last performance'),'last performance control')).click();
             await waitFor(()=>host.querySelector('[data-last-performance]'),'last-performance display');

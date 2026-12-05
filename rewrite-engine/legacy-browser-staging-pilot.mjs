@@ -576,7 +576,46 @@ try{
                         // Use a populated source here; the lower-level
                         // fixture below continues to use the original two.
                         const measuredAt=Date.parse('2026-11-22T12:00Z');
-                        const reviewSource=JSON.stringify({...JSON.parse(two),bodyweight:'190',sex:'male',birth:'1990-12-02',birthEst:false,
+                        // A completed prior week with exact issued slot
+                        // evidence is the only historical source allowed
+                        // to calibrate the first remaining workout.
+                        const {captureLegacyProgram}=await import('/rewrite-engine/legacy-capture.mjs');
+                        const captured=await captureLegacyProgram({program:p,legacyExercises:api.EXERCISES});
+                        check(captured.status==='legacy_capture_ready','capture prior week fixture');
+                        const [priorWeek,nextWeek]=captured.packet.weeks,firstDay=priorWeek.sessions[0];
+                        const candidate=nextWeek.sessions[0].exercises.find(e=>{
+                            const prior=firstDay.exercises.find(r=>r.slotId===e.slotId&&r.exerciseId===e.exerciseId&&r.legacyExerciseId===e.legacyExerciseId);
+                            return prior&&prior.sets>=e.sets&&prior.resolvedCell.role===e.resolvedCell.role&&
+                                prior.resolvedCell.progressionStyle===e.resolvedCell.progressionStyle&&
+                                ['double','dynamic','linear','ladder'].includes(e.resolvedCell.progressionStyle)&&
+                                !prior.resolvedCell.tech&&!e.resolvedCell.tech&&!prior.resolvedCell.effortProfile&&!e.resolvedCell.effortProfile&&
+                                e.exerciseId!=='machine_press'&&typeof e.resolvedCell.reps==='string'&&typeof e.resolvedCell.rir==='string';
+                        });
+                        check(candidate,'comparable ordinary prior slot fixture');
+                        // Use the exact displayed loading convention from
+                        // the source definition, not a current stock guess.
+                        const saved=p.nextEngine.request;
+                        const mode=candidate.projectedPrescription.displayLoadingMode??p.nextEngine.displayLoadingModes?.[candidate.exerciseId]??
+                            resolveLoadingMode(candidate.exerciseId,saved.equipment.available,saved.equipment.loading);
+                        const calibration=mode==='barbell_total'?45:mode==='smith_total'?10:mode==='dumbbell_per_hand'?25:40;
+                        const numericRange=x=>String(x).match(/\d+/g).map(Number);
+                        const history=priorWeek.sessions.map((day,i)=>{
+                            const slots=day.exercises.map(r=>({legacyId:r.legacyExerciseId,prescription:{
+                                schemaVersion:1,exerciseId:r.exerciseId,engineVersion:p.engineSourceVersion,
+                                sets:r.sets,reps:r.resolvedCell.reps,rir:r.resolvedCell.rir,rest:r.resolvedCell.rest,
+                                role:r.resolvedCell.role,progressionStyle:r.resolvedCell.progressionStyle}}));
+                            const selected=i===0?day.exercises.find(e=>e.slotId===candidate.slotId):day.exercises[0];
+                            const q=slots[day.exercises.indexOf(selected)].prescription;
+                            return {id:'reviewed-prior-day-'+i,programId:p.id,dayId:day.dayId,weekIndex:1,
+                                date:measuredAt+i*86400000,unit:'lb',gymId:'migration-gym',
+                                issuedRoster:{schemaVersion:1,programId:p.id,dayId:day.dayId,weekIndex:1,slots},
+                                perf:{[selected.legacyExerciseId]:{prescription:q,machineInstanceId:'reviewed',attachmentId:'none',loadingMode:mode,
+                                    sets:Array.from({length:q.sets},(_,j)=>({done:true,w:calibration,r:Math.max(...numericRange(candidate.resolvedCell.reps)),
+                                        rir:Math.max(...numericRange(candidate.resolvedCell.rir)),rirReported:true,workingSetIndex:j}))}}};
+                        });
+                        const historyCount=history.length+1;
+                        check(api.nextSessionCursor(p,history).weekIndex===2,'prior completed week advances incumbent cursor');
+                        const reviewSource=JSON.stringify({...JSON.parse(two),history:[...JSON.parse(two).history,...history],bodyweight:'190',sex:'male',birth:'1990-12-02',birthEst:false,
                             measurements:{waist:[{date:measuredAt,v:32}]},
                             injuryLog:[{id:'migration-injury',part:'biceps',region:'elbow',level:'sharp',impact:'reduce',side:'right',at:100,adjustments:[]}],
                             activeGymId:'migration-gym',gyms:[{id:'migration-gym',name:'Migration fixture gym',
@@ -618,7 +657,7 @@ try{
                             }finally{await competing.release();}
                             const readButton=()=>[...frame.contentDocument.querySelectorAll('button')].find(b=>b.textContent==='Review saved training'&&!b.disabled);
                             (await waitFrame(readButton,'canonical review button')).click();
-                            await waitFrame(doc=>doc.body.textContent.includes('2 saved training sources · 1 history records'),'canonical transfer inventory');
+                            await waitFrame(doc=>doc.body.textContent.includes('2 saved training sources · '+historyCount+' history records'),'canonical transfer inventory');
                             check(localStorage.getItem('wpb:v1')===reviewSource&&JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory),
                                 'exclusive route leaves source and database untouched');
                             // Leave the isolated route without executing
@@ -724,7 +763,7 @@ try{
                             await click('Review engine activation');
                             const activation=await waitFrame(doc=>doc.querySelector('[data-initial-activation-review]'),'actual activation review');
                             check(activation.textContent.includes('Current plan:')&&activation.textContent.includes('Next workout:')&&
-                                activation.textContent.includes('2 training plans · 1 archived history records'),'review shows exact current plan and next workout');
+                                activation.textContent.includes('2 training plans · '+historyCount+' archived history records'),'review shows exact current plan and next workout');
                             check(localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null&&
                                 JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(assembled),'activation preview does not write authority');
                             await click('Cancel activation review');
@@ -749,7 +788,23 @@ try{
                             const form=await waitFrame(doc=>[...doc.querySelectorAll('form')].find(f=>f.querySelector('[name="sessionDuration"]')),'first replacement workout equipment');
                             const next=selected.weeks.find(w=>w.id===due.next.weekId).sessions.find(s=>s.dayId===due.next.dayId);
                             const {resolveLoadInventory}=await import('/rewrite-engine/load-inventory.mjs');
+                            const calibrated=next.exercises.find(e=>e.slotId===candidate.slotId);
+                            check(calibrated&&selected.legacyCurrentWeekBoundary===undefined,'first remaining week contains archived comparable slot');
+                            const archivedField=()=>[...form.querySelectorAll('input[type="number"]')].find(x=>x.name===calibrated.slotId);
+                            const archivedScope=()=>archivedField().closest('div');
+                            const archivedButton=()=>[...archivedScope().querySelectorAll('button')].find(b=>b.textContent==='Review archived starting load'&&!b.disabled);
+                            (await waitFrame(archivedButton,'review actual archived starting load')).click();
+                            const historicalReview=await waitFrame(doc=>doc.querySelector('[data-archived-load-review]'),'historical calibration review');
+                            check(historicalReview.textContent.includes('Recorded comparable load: '+calibration+' lb'),'review holds observed load');
+                            await click('Keep manual calibration');
+                            await waitFrame(doc=>!doc.querySelector('[data-archived-load-review]'),'cancel archived calibration');
+                            check(archivedField().value===''&&JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(activated),'archived review cancel changes no training');
+                            (await waitFrame(archivedButton,'review historical load again')).click();
+                            await click('Use reviewed starting load');
+                            await waitFrame(()=>Number(archivedField().value)===calibration,'explicit archived load applied to starting input');
+                            check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(activated),'accepting archived load only prepares calibration');
                             for(const e of next.exercises){
+                                if(e.slotId===calibrated.slotId)continue;
                                 const m=importedGym.movements.find(m=>m.exerciseId===e.exerciseId);
                                 const variant=m.variants.find(v=>v.id===m.defaultId);
                                 const inventory=importedGym.stocks.find(s=>s.id===variant.stockId).inventory;
@@ -766,6 +821,9 @@ try{
                             await click('Start reviewed workout');
                             await waitFrame(doc=>doc.querySelector('[data-row-id]'),'first actual issued workout');
                             const started=await probeInitial(indexedDB);
+                            check(started.activeWorkout?.rows.filter(r=>r.kind==='working'&&r.identity.slotId===calibrated.slotId).every(r=>r.target.load===calibration)&&
+                                started.activeWorkout.rows.some(r=>r.kind==='working'&&r.identity.slotId===calibrated.slotId),
+                                'first migrated workout preserves reviewed actual load without an invented increase');
                             check(started.activeWorkout&&started.activeWorkout.issuance.planId===selected.id&&
                                 started.activeWorkout.rows.filter(r=>r.kind==='working').length===next.exercises.reduce((n,e)=>n+e.sets,0)&&
                                 localStorage.getItem('wpb:v1')===reviewSource,
@@ -1025,7 +1083,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,canonicalExclusiveTransferReview:verifyStartup,canonicalInitialAssemblySave:verifyStartup,canonicalPopulatedSettingsSave:verifyStartup,canonicalInitialActivation:verifyStartup,canonicalMigratedFirstWorkout:verifyStartup,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,canonicalExclusiveTransferReview:verifyStartup,canonicalInitialAssemblySave:verifyStartup,canonicalPopulatedSettingsSave:verifyStartup,canonicalInitialActivation:verifyStartup,canonicalMigratedFirstWorkout:verifyStartup,canonicalArchivedLoadContinuity:verifyStartup,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));

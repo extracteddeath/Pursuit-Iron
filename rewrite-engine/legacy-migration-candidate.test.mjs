@@ -1057,6 +1057,10 @@ test('staged legacy load review uses exact saved source and physical inventory, 
     assert.deepEqual(mapped.construction.input.phases[0].days.map(d=>d.id),week.sessions.map(d=>d.dayId));
     const migratedReview=await screen.reviewReconstruction({workspaceRevision:state.workspaceRevision,operation:'optimize',
         migrationChoices:{volumeApproach:'balanced',allowTricepsOnLower:false}});
+    console.log('MIGRATED_OPTIMIZE_ACTUAL',JSON.stringify({status:migratedReview.status,reason:migratedReview.reason,
+        detail:migratedReview.status==='operation_unresolved'?migratedReview.detail:null,
+        before:materialized.workspace.plans[0].weeks.map(w=>w.audit.workingSets),
+        after:migratedReview.proposal?.plan.weeks.map(w=>w.audit.workingSets)}));
     // A mapped input is not a promise that every retained plan is
     // constructible. Either return an independently audited proposal
     // preserving every dose/owned row, or a concrete construction refusal.

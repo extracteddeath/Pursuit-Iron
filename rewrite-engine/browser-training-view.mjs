@@ -275,6 +275,149 @@ function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,on
             action('Apply reviewed profile change',onAccept,busy,'primary'),
             action('Cancel profile review',onCancel,busy))));
 }
+// Drafts are presentation-only. Stable IDs are allocated on creation and
+// existing identities are retained even when a gym or variant is retired.
+const gymId=()=>crypto.randomUUID();
+const gymList=s=>s.split(',').map(v=>v.trim()).filter(Boolean);
+function InventoryEditor({stock,disabled,onChange}){
+    const q=stock.inventory;
+    const field=(name,value,change,type='text')=>h('label',null,name,h(UiField,{type,value,disabled,onChange:e=>change(e.target.value)}));
+    const num=(name,k)=>field(name,q[k],v=>onChange({...q,[k]:v===''?null:Number(v)}),'number');
+    const [raw,setRaw]=useState(()=>q.kind==='exact'?q.loads.join(', '):['barbell','smith'].includes(q.kind)?q.platePairs.map(p=>p.weight+':'+p.pairs).join(', '):'');
+    return h('div',null,
+        h('p',null,label(q.kind)+' inventory · '+q.unit),
+        q.kind==='grid'&&h('div',null,num('Minimum','minimum'),num('Maximum','maximum'),num('Increment','increment')),
+        q.kind==='exact'&&field('Available loads (comma separated)',raw,v=>{
+            setRaw(v);onChange({...q,loads:gymList(v).map(Number)});
+        }),
+        ['barbell','smith'].includes(q.kind)&&h('div',null,num('Effective bar weight','barWeight'),
+            field('Plate weight : available pairs',raw,v=>{
+                setRaw(v);onChange({...q,platePairs:gymList(v).map(x=>{
+                    const [weight,pairs]=x.split(':');return {weight:Number(weight),pairs:pairs===undefined?null:Number(pairs)};
+                })});
+            })));
+}
+function AddStockForm({disabled,onAdd}){
+    const [name,setName]=useState(''),[kind,setKind]=useState('grid'),[unit,setUnit]=useState('lb');
+    return h('form',{onSubmit:e=>{
+        e.preventDefault();if(!name.trim())return;
+        const inventory=kind==='grid'?{kind,unit,minimum:5,maximum:100,increment:5}:kind==='exact'?
+            {kind,unit,loads:[0]}:{kind,unit,barWeight:kind==='smith'?0:unit==='lb'?45:20,platePairs:[]};
+        onAdd({id:gymId(),label:name.trim(),inventory});setName('');
+    }},
+        h('label',null,'New inventory name',h(UiField,{value:name,required:true,disabled,onChange:e=>setName(e.target.value)})),
+        h(UiField,{as:'select',value:kind,disabled,onChange:e=>setKind(e.target.value)},
+            ['grid','exact','barbell','smith'].map(v=>h('option',{key:v,value:v},label(v)))),
+        h(UiField,{as:'select',value:unit,disabled,onChange:e=>setUnit(e.target.value)},
+            ['lb','kg'].map(v=>h('option',{key:v,value:v},v))),
+        h('p',null,'New inventory values are editable starting suggestions; verify actual available loads before saving.'),
+        action('Add inventory',undefined,disabled||!name.trim(),'tonal',{type:'submit'}));
+}
+function AddMachineForm({gym,disabled,onAdd}){
+    const [exercise,setExercise]=useState(''),[query,setQuery]=useState(''),[name,setName]=useState(''),[stock,setStock]=useState('');
+    const [attachment,setAttachment]=useState('default');
+    const choices=EXERCISES.filter(e=>!query||String(e.name??e.id).toLowerCase().includes(query.toLowerCase())).slice(0,50);
+    return h('form',{onSubmit:e=>{
+        e.preventDefault();if(!exercise||!name.trim()||!stock||!attachment.trim())return;
+        const a=attachment.trim();
+        onAdd(exercise,{id:gymId(),label:name.trim(),active:true,stockId:stock,attachments:[a],defaultAttachmentId:a});
+        setName('');
+    }},
+        h('label',null,'Find movement',h(UiField,{value:query,disabled,onChange:e=>setQuery(e.target.value)})),
+        h(UiField,{as:'select',value:exercise,disabled,onChange:e=>setExercise(e.target.value)},
+            h('option',{value:''},'Choose movement'),
+            [...new Map([...choices,...EXERCISES.filter(e=>e.id===exercise)].map(e=>[e.id,e])).values()].map(e=>h('option',{key:e.id,value:e.id},e.name??label(e.id)))),
+        h('label',null,'Physical machine / variant name',h(UiField,{value:name,required:true,disabled,onChange:e=>setName(e.target.value)})),
+        h(UiField,{as:'select',value:stock,disabled,onChange:e=>setStock(e.target.value)},h('option',{value:''},'Choose inventory'),
+            gym.stocks.map(s=>h('option',{key:s.id,value:s.id},s.label))),
+        h('label',null,'Attachment ID',h(UiField,{value:attachment,required:true,disabled,onChange:e=>setAttachment(e.target.value)})),
+        action('Add equipment variant',undefined,disabled||!exercise||!name.trim()||!stock||!attachment.trim(),'tonal',{type:'submit'}));
+}
+function EquipmentVariant({variant:v,movement:m,gym,disabled,onChange,onDefault}){
+    const [attachment,setAttachment]=useState('');
+    return h('div',{'data-gym-variant':v.id},
+        h('label',null,'Variant name',h(UiField,{value:v.label,disabled,onChange:e=>onChange({...v,label:e.target.value})})),
+        h('label',null,'Inventory',h(UiField,{as:'select',value:v.stockId,disabled,onChange:e=>onChange({...v,stockId:e.target.value})},
+            gym.stocks.map(s=>h('option',{key:s.id,value:s.id},s.label)))),
+        h('label',null,'Default attachment',h(UiField,{as:'select',value:v.defaultAttachmentId,disabled,
+            onChange:e=>onChange({...v,defaultAttachmentId:e.target.value})},v.attachments.map(a=>h('option',{key:a,value:a},a)))),
+        h('label',null,'Additional attachment ID',h(UiField,{value:attachment,disabled,onChange:e=>setAttachment(e.target.value)})),
+        action('Add attachment',()=>{onChange({...v,attachments:[...v.attachments,attachment.trim()]});setAttachment('');},
+            disabled||!attachment.trim()||v.attachments.includes(attachment.trim())),
+        h('p',null,m.defaultId===v.id?'Default variant':v.active?'Available':'Retired (history retained)'),
+        v.active&&m.defaultId!==v.id&&action('Make default variant',onDefault,disabled),
+        action(v.active?'Retire variant':'Reactivate variant',()=>onChange({...v,active:!v.active}),disabled));
+}
+function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlate,plate}){
+    const [gyms,setGyms]=useState(()=>structuredClone(d.registry.gyms)),[defaultId,setDefault]=useState(d.registry.defaultGymId);
+    const [name,setName]=useState(''),[selected,setSelected]=useState(d.registry.defaultGymId??d.registry.gyms[0]?.id??'');
+    const [stockId,setStockId]=useState(''),[targetLoad,setTargetLoad]=useState('');
+    const g=gyms.find(x=>x.id===selected),locked=busy||!!review||d.activeWorkout;
+    const patch=next=>setGyms(old=>old.map(x=>x.id===next.id?next:x));
+    const activeGyms=gyms.filter(x=>x.active);
+    const updateVariant=(m,v)=>{
+        const variants=m.variants.map(x=>x.id===v.id?v:x);
+        const defaultId=variants.some(x=>x.id===m.defaultId&&x.active)?m.defaultId:variants.find(x=>x.active)?.id??null;
+        patch({...g,movements:g.movements.map(x=>x.exerciseId===m.exerciseId?{...m,variants,defaultId}:x)});
+    };
+    const savedStock=d.registry.gyms.find(x=>x.id===selected&&x.active)?.stocks.find(s=>s.id===stockId);
+    return h('div',{'data-gym-dashboard':true},
+        section('Gyms and equipment',h('div',null,
+            h('p',null,'Machine IDs and attachments preserve separate progression histories. Retiring an item never deletes old history.'),
+            d.activeWorkout&&h('p',null,'Finish your active workout before modifying equipment.'),
+            h('form',{'data-add-gym':true,onSubmit:e=>{
+                e.preventDefault();if(!name.trim())return;
+                const id=gymId(),next={id,label:name.trim(),active:true,equipment:[],stocks:[],movements:[]};
+                setGyms(old=>[...old,next]);if(!defaultId)setDefault(id);setSelected(id);setName('');
+            }},h('label',null,'New gym name',h(UiField,{name:'gymName',value:name,required:true,disabled:locked,onChange:e=>setName(e.target.value)})),
+                action('Add gym',undefined,locked||!name.trim(),'tonal',{type:'submit'})),
+            h('label',null,'Edit gym',h(UiField,{as:'select',value:selected,disabled:locked,onChange:e=>{setSelected(e.target.value);setStockId('');}},
+                h('option',{value:''},'Choose gym'),gyms.map(x=>h('option',{key:x.id,value:x.id},x.label+(x.active?'':' (retired)'))))),
+            h('label',null,'Default gym',h(UiField,{as:'select',value:defaultId??'',disabled:locked,onChange:e=>setDefault(e.target.value||null)},
+                h('option',{value:''},'None'),activeGyms.map(x=>h('option',{key:x.id,value:x.id},x.label)))))),
+        g&&section('Selected gym',h('div',null,
+            h('label',null,'Gym name',h(UiField,{value:g.label,disabled:locked,onChange:e=>patch({...g,label:e.target.value})})),
+            action(g.active?'Retire gym':'Reactivate gym',()=>{
+                patch({...g,active:!g.active});
+                if(g.active&&defaultId===g.id)setDefault(activeGyms.find(x=>x.id!==g.id)?.id??null);
+                if(!g.active&&!defaultId)setDefault(g.id);
+            },locked),
+            h('p',null,'Equipment capabilities: '+(g.equipment.join(', ')||'Not configured')),
+            h('div',null,BUILDER_EQUIPMENT.map(e=>{const id=typeof e==='string'?e:e.id;
+                return h('label',{key:id},h(UiField,{type:'checkbox',checked:g.equipment.includes(id),disabled:locked,
+                    onChange:ev=>patch({...g,equipment:ev.target.checked?[...g.equipment,id]:g.equipment.filter(x=>x!==id)})}),label(id));
+            })),
+            h('h3',null,'Load inventories'),
+            g.stocks.map(s=>h('details',{key:s.id},h('summary',null,s.label),
+                h('label',null,'Inventory name',h(UiField,{value:s.label,disabled:locked,onChange:e=>patch({...g,stocks:g.stocks.map(x=>x.id===s.id?{...s,label:e.target.value}:x)})})),
+                h(InventoryEditor,{stock:s,disabled:locked,onChange:inventory=>patch({...g,stocks:g.stocks.map(x=>x.id===s.id?{...s,inventory}:x)})}))),
+            h(AddStockForm,{disabled:locked,onAdd:s=>patch({...g,stocks:[...g.stocks,s]})}),
+            h('h3',null,'Movement-specific equipment'),
+            g.movements.map(m=>h('details',{key:m.exerciseId},h('summary',null,label(m.exerciseId)+' · '+m.variants.length+' variants'),
+                m.variants.map(v=>h(EquipmentVariant,{key:v.id,variant:v,movement:m,gym:g,disabled:locked,
+                    onChange:next=>updateVariant(m,next),onDefault:()=>patch({...g,movements:g.movements.map(x=>x.exerciseId===m.exerciseId?{...m,defaultId:v.id}:x)})})))),
+            h(AddMachineForm,{key:g.id,gym:g,disabled:locked,onAdd:(exerciseId,v)=>{
+                const m=g.movements.find(x=>x.exerciseId===exerciseId);
+                patch({...g,movements:m?g.movements.map(x=>x===m?{...m,variants:[...m.variants,v],defaultId:m.defaultId??v.id}:x):
+                    [...g.movements,{exerciseId,variants:[v],defaultId:v.id}]});
+            }}))),
+        action('Review gym changes',()=>onReview({gyms,defaultGymId:defaultId,registryRevision:d.registry.revision}),locked,'primary'),
+        review&&section('Review equipment changes',h('div',{'data-gym-review':true},
+            h('p',null,review.proposal.registry.gyms.length+' gyms · registry revision '+review.proposal.registry.revision),
+            h('p',null,'Future workouts use approved inventory. Existing workout history and issued plans remain unchanged.'),
+            action('Apply reviewed gym changes',onAccept,busy,'primary'),action('Cancel gym review',onCancel,busy))),
+        section('Plate calculator',h('div',null,
+            h('p',null,'Uses saved bar or Smith inventory. Unreachable targets show the nearest available lower and higher loads.'),
+            h(UiField,{as:'select',value:stockId,disabled:busy,onChange:e=>setStockId(e.target.value)},h('option',{value:''},'Choose saved bar inventory'),
+                (d.registry.gyms.find(x=>x.id===selected&&x.active)?.stocks??[]).filter(s=>['barbell','smith'].includes(s.inventory.kind)).map(s=>h('option',{key:s.id,value:s.id},s.label))),
+            h('label',null,'Target total load',h(UiField,{type:'number',min:0,step:'.01',value:targetLoad,disabled:busy,onChange:e=>setTargetLoad(e.target.value)})),
+            action('Calculate plates',()=>onPlate({gymId:selected,stockId,target:Number(targetLoad)}),busy||!savedStock||targetLoad===''),
+            plate?.status==='plate_loading_review'&&plate.gymId===selected&&plate.stockId===stockId&&plate.target===Number(targetLoad)&&
+                h('div',{'data-plate-result':true},h('p',null,plate.exact?'Exact load available':'Exact load unavailable'),
+                    [ ['At or below',plate.atOrBelow],['Next above',plate.nextAbove] ].map(([title,row])=>h('div',{key:title},
+                        h('p',null,title+': '+(row?row.total+' '+plate.unit:'Unavailable')),
+                        row&&h('p',null,'Each side: '+(row.perSide.map(p=>p.count+' × '+p.weight).join(', ')||'No plates'))))))));
+}
 function HistoryActualEditor({row,busy,onReview}){
     return h('form',{'data-history-edit':row.id,onSubmit:e=>{
         e.preventDefault();
@@ -513,7 +656,8 @@ export function RewriteTrainingScreen({session}){
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
-        [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null);
+        [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
+        [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -548,7 +692,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -615,13 +759,29 @@ export function RewriteTrainingScreen({session}){
             setProfileChange(null);setStrength(null);setMessage('Profile updated.');
         }else if(result.reason!=='PROFILE_PERSISTENCE_RESULT_UNKNOWN')setProfileChange(null);
     });
+    const loadGyms=()=>run(()=>session.readGymDashboard({workspaceRevision:screen.workspaceRevision}),result=>{
+        if(result.status==='gym_registry_ready')setGymDashboard(result);
+    });
+    const reviewGymChange=choices=>run(()=>session.reviewGymChange({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
+        if(result.status==='gym_registry_review')setGymChange(result);
+    });
+    const acceptGymChange=()=>run(()=>session.acceptGymChange({fingerprint:gymChange.approvalFingerprint,accepted:true}),result=>{
+        if(['gym_registry_update_ready','gym_registry_already_applied'].includes(result.status)){
+            setGymDashboard(result.dashboard?.status==='gym_registry_ready'?result.dashboard:null);
+            setGymChange(null);setPlate(null);setMessage('Equipment updated.');
+        }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setGymChange(null);
+    });
+    const calculatePlate=choices=>run(()=>session.reviewPlateCalculator({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
+        setPlate({...result,gymId:choices.gymId,stockId:choices.stockId});
+    });
     const changePage=name=>{
         setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
-        setHistoryCorrection(null);setProfileChange(null);
+        setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
         if(name==='Progress'&&screen){setDashboard(null);void loadDashboard();}
         if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
         if(name==='Profile'&&screen){setProfile(null);void loadProfile();}
+        if(name==='Gyms'&&screen){setGymDashboard(null);void loadGyms();}
     };
     const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
@@ -723,11 +883,11 @@ export function RewriteTrainingScreen({session}){
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
-        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile'].map(n=>
+        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms'].map(n=>
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&!['Workout','History','Progress','Strength','Profile'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History','Progress','Strength','Profile','Gyms'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -867,6 +1027,11 @@ export function RewriteTrainingScreen({session}){
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
             }),busy,'primary'))),
+        page==='Gyms'&&(gymDashboard&&gymDashboard.workspaceRevision===screen?.workspaceRevision?
+            h(GymDashboard,{key:gymDashboard.registry.revision,dashboard:gymDashboard,busy,onReview:reviewGymChange,
+                review:gymChange?.proposal.workspaceRevision===screen?.workspaceRevision?gymChange:null,
+                onAccept:acceptGymChange,onCancel:()=>setGymChange(null),onPlate:calculatePlate,plate}):
+            h('div',null,h('p',null,'Gyms have not been loaded.'),action('Load gyms',loadGyms,busy||!screen))),
         page==='Profile'&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
             h(ProfileDashboard,{dashboard:profile,busy,onReview:reviewProfileChange,
                 review:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?profileChange:null,

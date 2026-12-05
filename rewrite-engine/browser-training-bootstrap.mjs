@@ -152,7 +152,8 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
                 close:()=>owner.release()};
         }
         const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('./legacy-app-source.mjs');
-        const {reviewInitialTransferContinuity}=await import('./legacy-library-stage.mjs');
+        const {reviewInitialTransferContinuity,reviewInitialTransferAssembly}=await import('./legacy-library-stage.mjs');
+        const {reviewInitialTransferSettings}=await import('./legacy-settings.mjs');
         if(!owner.writable()){await owner.release();return refused('ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');}
         const run=async(fn,request={})=>{
             if(!owner.writable())return refused('TRANSFER_REVIEW_LEASE_REQUIRED');
@@ -163,6 +164,32 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
             readInventory:()=>run(reviewInitialLegacyTransfer),
             readProgramming:request=>run(reviewInitialTransferProgramming,request),
             readContinuity:request=>run(reviewInitialTransferContinuity,request),
+            readSettings:request=>run(reviewInitialTransferSettings,request),
+            reviewAssembly:async request=>{
+                const result=await run(reviewInitialTransferAssembly,request);
+                if(result.status!=='initial_transfer_assembly_review')return result;
+                // Do not expose the complete archive or workspace to the
+                // presentation layer; the commit must reconstruct it.
+                return {status:result.status,proposal:result.proposal,approvalFingerprint:result.approvalFingerprint,mayWrite:false,activationBlocked:true};
+            },
+            saveAssembly:async({request,review,approval}={})=>{
+                let store;
+                try{
+                    if(!owner.writable()||review?.status!=='initial_transfer_assembly_review'||approval?.accepted!==true||approval.fingerprint!==review.approvalFingerprint)
+                        return refused('EXACT_INITIAL_TRANSFER_APPROVAL_REQUIRED');
+                    // Check before opening IndexedDB; an invalid request
+                    // must not even create the replacement database.
+                    const fresh=await run(reviewInitialTransferAssembly,request);
+                    if(fresh.status!=='initial_transfer_assembly_review'||fresh.approvalFingerprint!==review.approvalFingerprint)
+                        return refused(fresh.reason??'INITIAL_TRANSFER_ASSEMBLY_STALE');
+                    if(!owner.writable())return refused('TRANSFER_REVIEW_LEASE_REQUIRED');
+                    store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
+                    const result=await store.initializeReviewedTransfer({storage,request:{...request,baseCatalog},review,approval});
+                    if(!['initial_transfer_saved','initial_transfer_already_saved'].includes(result.status))return result;
+                    return {status:result.status,mayActivate:false};
+                }catch(error){return refused(error?.code??'INITIAL_TRANSFER_PERSISTENCE_RESULT_UNKNOWN');}
+                finally{store?.close();}
+            },
             close:()=>owner.release()};
     }catch(error){
         await owner?.release();

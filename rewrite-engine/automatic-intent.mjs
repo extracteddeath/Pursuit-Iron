@@ -139,7 +139,7 @@ function quality(ex){
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
-export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false}={}){
+export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false}={}){
     const catalog=input.catalog,days=input.days;
     if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
         !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
@@ -158,7 +158,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const compactPpl=input.split==='ppl'&&(days.length===3||compactPullDoseFallback&&days.length===4);
     const compactPull=compactPullDoseFallback&&input.split==='ppl'&&days.filter(d=>d.intent==='pull').length===1;
     const family=ex=>{
-        if(compactPpl&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&
+        if((compactPpl||distinctShoulderPatterns)&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&
             ['front-raise','cable-front-raise'].includes(ex.id))return 'shoulder_flexion_isolation';
         if(compactPull){
             // Distinct grip and line-of-pull options, not two equivalent
@@ -323,7 +323,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -377,7 +377,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // policy without inventing options. Exact source rows are
         // required later by constructive retention and catalog audit.
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush});
+            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns});
         if(options.status!=='visits_ready')return options;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
@@ -707,6 +707,26 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
             attempts.push({review,reason:candidate.reason,detail:candidate.detail});failed=candidate;
         }
         if(attempts.length)ordinary={...ordinary,provisionalNearMissAttempts:attempts};
+        // The failed roster may count a front raise and a Y-raise as
+        // mutually exclusive vertical presses, despite their distinct
+        // actions. Rebuild the actual candidate groups, without changing
+        // any muscle credit, timing, or strength anchor.
+        const finalCapacity=failed.detail?.result?.evidence?.candidateCapacity;
+        const shoulderMiss=finalCapacity?.deficits.some(t=>t.id==='fractional.front_delts'&&
+            t.candidates.some(c=>['front-raise','cable-front-raise'].includes(c.exerciseId)&&c.blockers.includes('EXCLUSIVE_GROUP')));
+        if(shoulderMiss){
+            const varied=compileAutomaticIntent(input,{distinctShoulderPatterns:true,focusedChestPhaseExperiment});
+            const exact=run(varied);
+            if(exact.status==='cycle_constructed_for_review')return {...exact,assumptions:{...exact.assumptions,shoulderPatternPolicy:'separate_shoulder_flexion_v1'}};
+            ordinary={...ordinary,distinctShoulderAttempt:{reason:exact.reason,detail:exact.detail}};
+            if(entries.length&&varied.status==='automatic_intent_compiled'){
+                const review={kind:'observed_reference_near_miss_v1',entries:structuredClone(entries)};
+                const candidate=run({...varied,contract:{...varied.contract,provisionalNearMissReview:review}});
+                if(candidate.status==='cycle_constructed_for_review')return {...candidate,assumptions:{...candidate.assumptions,
+                    shoulderPatternPolicy:'separate_shoulder_flexion_v1',provisionalNearMissReview:review}};
+                ordinary={...ordinary,distinctShoulderNearMissAttempt:{reason:candidate.reason,detail:candidate.detail}};
+            }
+        }
     }
     // Retry a diagnosed compact-PPL shoulder deficit, including when it
     // competes for the same pull-day capacity as direct upper-back work.

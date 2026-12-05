@@ -371,7 +371,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
                 (continuity?.focusDirectPermille??700):700}));
         let chestTargetCurve;
         const phaseTarget=experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:15000):
-            p.phase==='strength_accumulation'?(experimentalMinutes===120?14000:12000):null):null;
+            p.phase==='strength_accumulation'?(experimentalMinutes===120?13000:11000):null):null;
         if(phaseTarget!==null&&chestDirect.preferred>0&&Math.min(chestDirect.max,chestFractional.max)>=phaseTarget){
             // Target the productive phase exit, not a blanket increase
             // to all weeks including taper. Preserve relative phase ramp.

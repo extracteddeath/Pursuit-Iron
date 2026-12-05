@@ -10,7 +10,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,adviceReview=null,adviceRetry=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -70,6 +70,40 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // One construction acceptance boundary for all newly created plans
         // and saved-recipe operations. The catalog is bound here; the view
         // may supply normalized choices but not a replacement solver/catalog.
+        exportBackup:({workspaceRevision,password}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('INACTIVE_BACKUP_VIEW_REQUIRED');
+            const result=await controller.exportBackup(password);
+            if(result.status==='encrypted_backup_ready'&&result.summary.revision!==workspaceRevision)return refuse('BACKUP_VIEW_STALE');
+            return result;
+        }),
+        reviewRestore:({workspaceRevision,backup,password}={})=>exclusive(async()=>{
+            restoreReview=null;
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('INACTIVE_RESTORE_VIEW_REQUIRED');
+            const result=await controller.reviewRestore(backup,password);
+            if(result.status==='workspace_restore_review'){
+                if(result.proposal.currentRevision!==workspaceRevision)return refuse('RESTORE_VIEW_STALE');
+                restoreReview=structuredClone(result);
+            }
+            return result;
+        }),
+        acceptRestore:({workspaceRevision,backup,password,safetyBackup,safetyPassword,fingerprint,accepted,safetySaved}={})=>exclusive(async()=>{
+            if(accepted!==true||safetySaved!==true||!restoreReview||
+                fingerprint!==restoreReview.approvalFingerprint||workspaceRevision!==restoreReview.proposal.currentRevision)
+                return refuse('EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED');
+            const current=await read();
+            if(current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('RESTORE_VIEW_STALE');
+            const result=await controller.restoreBackup({backup,password,safetyBackup,safetyPassword,
+                review:restoreReview,approval:{accepted:true,fingerprint}});
+            if(result.status==='workspace_restored'){
+                selected=null;lastCommit=null;planReview=null;preview=null;restoreReview=null;
+                await read();
+            }else if(result.reason!=='RESTORE_PERSISTENCE_RESULT_UNKNOWN')restoreReview=null;
+            return result;
+        }),
         reviewCreatePlan:({workspaceRevision,operation,preferences,kind,input,configuration,calendar}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();

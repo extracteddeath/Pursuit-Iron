@@ -25,7 +25,7 @@ import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.m
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
-import {reviewFinishedPerformance,reviewPRNotifications} from './performance-records.mjs';
+import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
@@ -695,7 +695,8 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
         status:performance.status,historyCoverage:performance.historyCoverage,
         events:performance.events.filter(e=>e.workoutId===applied.state.workoutId),
         prNotifications:reviewPRNotifications({events:performance.events,workoutId:applied.state.workoutId,
-            unmatchedReceipts:next.coachingReceipts.filter(r=>!replayedWorkoutIds.has(r.workoutId))}),
+            unmatchedReceipts:next.coachingReceipts.filter(r=>!replayedWorkoutIds.has(r.workoutId)),
+            unknownHistoricalCoverage:referenceOnlyHistoryCoverage(next).unknown}),
         plateaus:Object.fromEntries(Object.entries(performance.plateaus)
             .filter(([,p])=>receipts.receipts.some(r=>r.receiptId===p.receiptId)))
     }:performance;
@@ -988,8 +989,10 @@ export function reviewScheduledPerformance(workspace,options){
     if(result.status!=='performance_review')return result;
     const known=new Set(snapshots.map(s=>s.workoutId));
     const unmatched=(workspace.coachingReceipts??[]).filter(r=>!known.has(r.workoutId)).length;
+    const reference=referenceOnlyHistoryCoverage(workspace);
     return {...result,historyCoverage:{replayedWorkouts:known.size,unmatchedReceipts:unmatched,
-        scope:unmatched?'replay_history_only':'available_replay_history'}};
+        ...(reference.unknown?{referenceOnly:reference}:{}),
+        scope:unmatched||reference.unknown?'replay_history_only':'available_replay_history'}};
 }
 
 // Clock-aware command adapter. The same CAS replacement commits the

@@ -1217,11 +1217,15 @@ test('full archived multi-block restart from a strength suffix preserves actual 
     const screen=await ui.select(request.newPlanId);
     const original=materialized.workspace.plans[0];
     assert.equal(original.weeks[0].phase,'strength_accumulation');
-    const restart=await ui.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation:'restart_archived',
+    const refused=await ui.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation:'restart_archived',
         calendar:{mode:'flexible'},migrationChoices:{engineRirResolution:'upper'}});
+    assert.equal(refused.reason,'ARCHIVED_RESTART_CONTRACT_UNRESOLVED');
+    const restart=await ui.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation:'restart_archived',
+        calendar:{mode:'flexible'},migrationChoices:{engineRirResolution:'upper',reviewAdvanced:true}});
     assert.equal(restart.status,'operation_review',JSON.stringify(restart));
     const full=restart.proposal.plan,source=captured.packet.capture.packet.weeks;
     assert.equal(full.weeks.length,source.length);
+    assert.ok(restart.proposal.transition.representationChanges.some(r=>r.field==='advancedTechnique'));
     assert.deepEqual(full.weeks.map(w=>w.phase),source.map(w=>w.phase));
     assert.deepEqual(full.weeks.map(w=>w.audit.workingSets),source.map(w=>w.workingSets));
     assert.ok(full.weeks.every(w=>w.audit.status==='pass'&&w.status==='planned'));

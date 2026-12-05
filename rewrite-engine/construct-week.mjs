@@ -139,9 +139,75 @@ export function constructWeek(input){
         const exchanged=exchangeStrandedVisits(input,model,seed);
         if(exchanged) return balanceWorkload(input,model,withEvidence(exchanged));
     }
+    // Existing roster continuity is a preference, not an authored set claim.
+    // Reallocate surplus sets within a session without dropping any visit.
+    // Only run after all verified construction paths have failed.
+    for(const seed of stranded.sort((a,b)=>a.deficit-b.deficit).slice(0,3)){
+        const redistributed=redistributeStrandedSets(input,model,seed);
+        if(redistributed)return balanceWorkload(input,model,withEvidence(redistributed));
+    }
     const failed=withEvidence(first);
     return bestDiagnostic?{...failed,evidence:{...failed.evidence,
         candidateCapacity:diagnoseStrandedCapacity(input,model,bestDiagnostic)}}:failed;
+}
+
+// Bounded time-neutral redistribution within an existing roster. Never
+// touch required/protected rows, fixed pair timing or extension work. A
+// preferred retained identity may change its optional set count, not vanish.
+function redistributeStrandedSets(input,model,seed){
+    const {options,targets,pairs}=model;
+    const paired=new Set(pairs.flatMap(p=>p.optionIds));
+    const eligible=options.filter(o=>!o.requiredSets&&!o.balanceProtected&&
+        !paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length);
+    const credits=new Map(eligible.map(o=>[o.id,new Map(o.credits)]));
+    const credit=(o,id)=>credits.get(o.id).get(id)??0;
+    let rows=seed.rows,audit=auditConstructedWeek(input,rows);
+    let checked=0;
+    const moves=[];
+    for(let step=0;step<6;step++){
+        const counts=new Map(rows.map(r=>[r.optionId,r.sets]));
+        const actual=new Map(audit.ledgers.map(t=>[t.id,t.actual]));
+        const unmet=targets.filter(t=>actual.get(t.id)<t.min);
+        if(!unmet.length)break;
+        let best=null;
+        for(const add of eligible){
+            const n=counts.get(add.id)??0;
+            if(!n||n>=add.maximumSets||!unmet.some(t=>credit(add,t.id)>0))continue;
+            for(const drop of eligible){
+                const m=counts.get(drop.id)??0;
+                if(add.id===drop.id||add.dayId!==drop.dayId||m<=drop.minimumVisitSets)continue;
+                for(let up=1;up<=Math.min(3,add.maximumSets-n);up++){
+                    for(let down=1;down<=Math.min(3,m-drop.minimumVisitSets);down++){
+                        checked++;
+                        const delta=cost(add,n+up)-cost(add,n)+cost(drop,m-down)-cost(drop,m);
+                        if(delta>0||up<down)continue;
+                        let gain=0,loss=0,valid=true;
+                        for(const t of targets){
+                            const before=actual.get(t.id),after=before+up*credit(add,t.id)-down*credit(drop,t.id);
+                            if(after>t.max||after<Math.min(before,t.min)){valid=false;break;}
+                            gain+=Math.min(after,t.min)-Math.min(before,t.min);
+                            loss+=t.weight*(Math.min(before,t.preferred)-Math.min(after,t.preferred));
+                        }
+                        if(!valid||gain<=0)continue;
+                        if(!best||gain>best.gain||(gain===best.gain&&loss<best.loss)||
+                            (gain===best.gain&&loss===best.loss&&delta<best.delta))
+                            best={add,drop,up,down,gain,loss,delta};
+                    }
+                }
+            }
+        }
+        if(!best)break;
+        const next=rows.map(r=>r.optionId===best.add.id?{...r,sets:r.sets+best.up}:
+            r.optionId===best.drop.id?{...r,sets:r.sets-best.down}:r);
+        const review=auditConstructedWeek(input,next);
+        if(review.issues.some(i=>!unmet.some(t=>i==='DOSE:'+t.id)))break;
+        moves.push({dayId:best.add.dayId,added:best.add.id,removed:best.drop.id,
+            addedSets:best.up,removedSets:best.down,secondsDelta:best.delta});
+        rows=next;audit=review;
+        if(audit.status==='pass')return {status:'constructed_for_review',proposal:{rows,audit},
+            evidence:{...seed.stats,unmet:[],setRedistribution:{moves,candidatesChecked:checked}}};
+    }
+    return null;
 }
 
 // Evidence only. A nearest partial allocation is not an executable week,

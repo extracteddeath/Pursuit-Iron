@@ -61,3 +61,26 @@ test('gym editing protects historical scopes, rejects invalid stock and locks ac
     assert.equal(pick.binding.equipmentInstanceId,'B');assert.equal(pick.legacyHistoryMachineId,'A');
     assert.equal(reviewGymBinding(w,{exerciseId:'cable_curl',slotId:'curl',equipmentInstanceId:'A'}).reason,'ACTIVE_EQUIPMENT_INSTANCE_REQUIRED');
 });
+
+test('migrated physical load convention rejects a later stock basis change while retaining ordinary reviewed fixed loads',async()=>{
+    let w={revision:0,plans:[]};
+    const g=gym('home');
+    g.stocks.push(stock('rack:dumbbell',{kind:'exact',unit:'lb',loads:[10,20,30]}),
+        stock('bodyweight',{kind:'exact',unit:'lb',loads:[0]}));
+    g.movements[2].variants.push(variant('wrong-smith','smith'),variant('wrong-dumbbell','rack:dumbbell'),
+        variant('fixed-bar','alternate'));
+    g.movements.push({exerciseId:'pushup',defaultId:'body',variants:[variant('body','bodyweight'),variant('loaded','rack')]});
+    w=(await applyGymRegistryUpdate(w,await args(w,[g],'home','convention-create'))).workspace;
+    const session={exercises:[{slotId:'bench',exerciseId:'barbell_bench',prescription:{legacyLoadingConvention:'barbell_total'}}]};
+    const bind=id=>reviewGymBinding(w,{slotId:'bench',exerciseId:'barbell_bench',equipmentInstanceId:id}).binding;
+    assert.equal(validateGymBindings(w,session,[bind('bar')]).status,'gym_bindings_ready');
+    assert.equal(validateGymBindings(w,session,[bind('fixed-bar')]).status,'gym_bindings_ready');
+    assert.equal(validateGymBindings(w,session,[bind('wrong-smith')]).reason,'LEGACY_LOAD_CONVENTION_STOCK_MISMATCH');
+    assert.equal(validateGymBindings(w,session,[bind('wrong-dumbbell')]).reason,'LEGACY_LOAD_CONVENTION_STOCK_MISMATCH');
+    const bw={exercises:[{slotId:'pushup',exerciseId:'pushup',prescription:{legacyLoadingConvention:'bodyweight'}}]};
+    const body=id=>reviewGymBinding(w,{slotId:'pushup',exerciseId:'pushup',equipmentInstanceId:id}).binding;
+    assert.equal(validateGymBindings(w,bw,[body('body')]).status,'gym_bindings_ready');
+    assert.equal(validateGymBindings(w,bw,[body('loaded')]).reason,'LEGACY_LOAD_CONVENTION_STOCK_MISMATCH');
+    const ordinary={exercises:[{slotId:'bench',exerciseId:'barbell_bench'}]};
+    assert.equal(validateGymBindings(w,ordinary,[bind('fixed-bar')]).status,'gym_bindings_ready');
+});

@@ -3,7 +3,7 @@ import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag} from '../modules/
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {addCalendarDays} from './training-calendar.mjs';
-import {normalizeBuilderChoices,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
@@ -1017,7 +1017,7 @@ function MigratedPlanReview({busy,onReview}){
         ['optimize','refresh'].map(operation=>action('Review '+label(operation),()=>onReview(operation,{
             volumeApproach,allowTricepsOnLower:triceps==='yes'}),busy||!volumeApproach||!triceps,'tonal',{key:operation})));
 }
-function BuilderForm({busy,onReview}){
+function BuilderForm({busy,onReview,failedReview}){
     const [q,setQ]=useState(()=>({name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
         volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
         musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,
@@ -1034,6 +1034,8 @@ function BuilderForm({busy,onReview}){
     const toggle=(title,key)=>h('label',{key},h(UiField,{type:'checkbox',checked:q[key],disabled:busy,
         onChange:e=>update(key,e.target.checked)}),title);
     const days=builderDays(q.split,q.count);
+    const currentRequest=normalizeBuilderChoices(q);
+    const failure=failedReview?.key===JSON.stringify(currentRequest)?failedReview.report:null;
     const setSplit=split=>setQ(old=>({...old,split,count:BUILDER_SPLITS[split].includes(old.count)?old.count:BUILDER_SPLITS[split][0],anchors:[]}));
     const setOperation=operation=>setQ(old=>({...old,operation,goal:operation==='create_continuous'?old.goal:'manual',phases:operation==='create_program'?old.phases.slice(0,1):old.phases}));
     const strategy=coachPhaseOptions().find(x=>x.goal===q.goal);
@@ -1098,6 +1100,16 @@ function BuilderForm({busy,onReview}){
             !rotation&&i>0&&action('Remove block',()=>update('phases',q.phases.filter((_,j)=>i!==j)),busy))),
         !rotation&&q.operation!=='create_program'&&action('Add block',()=>update('phases',[...q.phases,{phase:'strength_accumulation',weeks:4}]),busy||q.phases.length>=8),
         h('p',null,'New plans use flexible scheduling. Strict dates can be reviewed in Program settings.'),
+        failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
+            h('h3',null,'Training constraints need review'),
+            h('p',{role:'status'},'No plan was saved. The bounded search could not satisfy the requested constraints'+
+                (failure.week?' in week '+failure.week:'')+'. This is not proof that every possible allocation is infeasible.'),
+            failure.deficits.length>0&&h('ul',null,failure.deficits.map(t=>h('li',{key:t.id},
+                label(t.id.split('.').slice(1).join('.'))+' · '+label(t.id.split('.')[0])+' sets: '+t.achieved+' of '+t.required+' required in the failed attempt'))),
+            failure.days.length>0&&h('ul',null,failure.days.map(d=>h('li',{key:d.id},label(d.id)+' · '+d.achieved+' of '+d.required+' required visits'))),
+            h('p',null,'Review the available equipment, required lifts, session length and muscle priorities. Changes require a new review; none are applied automatically.'),
+            q.minutes<240&&action('Try '+Math.min(240,q.minutes+15)+' minutes',()=>{update('minutes',Math.min(240,q.minutes+15));},busy),
+            BUILDER_SPLITS[q.split].some(n=>n>q.count)&&h('p',null,'Another training day may distribute the requested work more effectively. Changing the frequency requires reviewing lift placement.')),
         error&&h('p',{role:'status'},error),
         action('Review new plan',undefined,busy,'primary',{type:'submit'}));
 }
@@ -1109,7 +1121,7 @@ export function RewriteTrainingScreen({session}){
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
         [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),
-        [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
+        [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),[builderFailure,setBuilderFailure]=useState(null),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
         [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
@@ -1427,9 +1439,13 @@ export function RewriteTrainingScreen({session}){
         });
     };
     const reviewCreation=choices=>{
-        setSettingsReview(null);
+        setSettingsReview(null);setBuilderFailure(null);
         return run(()=>session.reviewCreatePlan({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
+            else{
+                const report=describeBuilderConstructionFailure(result);
+                if(report)setBuilderFailure({key:JSON.stringify(choices),report});
+            }
         });
     };
     const reviewReconstruction=(operation,migrationChoices)=>{
@@ -1542,8 +1558,8 @@ export function RewriteTrainingScreen({session}){
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),
         screen&&page==='Program'&&section('Create training plan',h('div',null,
-            action(builderOpen?'Close builder':'Create plan',()=>{setBuilderOpen(!builderOpen);setSettingsReview(null);},busy||!!active,'primary'),
-            builderOpen&&!active&&h(BuilderForm,{busy:busy||!!visibleSettings,onReview:reviewCreation}))),
+            action(builderOpen?'Close builder':'Create plan',()=>{setBuilderOpen(!builderOpen);setSettingsReview(null);setBuilderFailure(null);},busy||!!active,'primary'),
+            builderOpen&&!active&&h(BuilderForm,{busy:busy||!!visibleSettings,onReview:reviewCreation,failedReview:builderFailure}))),
         v&&page==='Program'&&section('Program management',h('div',null,
             v.plan.constructionRecipe?
                 h('div',null,

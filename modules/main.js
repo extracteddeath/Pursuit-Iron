@@ -69,12 +69,32 @@ function AuthorityRecovery({reason,onRetry}) {
             !busy&&_jsx("p", { children: reason }),
             _jsx(UiAction, { variant: "primary", className:"wpb-primary-action", disabled:working, onClick:()=>{setReview(null);setNotice(null);onRetry();}, children: "Try again" })] });
 }
+// A distinct, fresh document owns transfer review. Never mount the
+// incumbent writer alongside it, and never carry an old in-memory review
+// across navigation. A fence always takes precedence over this route.
+const transferReviewRequested=()=>globalThis.location.hash==="#engine-transfer-review";
+function leaveTransferReview(){
+    const url=new URL(globalThis.location.href);
+    url.hash="";
+    globalThis.history.replaceState(null,"",url.href);
+    globalThis.location.reload();
+}
+function TransferReviewPage({Inventory}){
+    return _jsxs("main",{className:"wpb-page-shell wpb-settings","data-exclusive-transfer-review":true,children:[
+        _jsx("header",{className:"wpb-backup-heading",children:_jsx("h1",{children:"Engine transfer review"})}),
+        _jsxs("div",{className:"wpb-scroll wpb-page-scroll",children:[
+            _jsx("p",{children:"Training is paused in this window while you review the saved data. The current engine has not been replaced."}),
+            _jsx(Inventory,{isolated:true})
+        ]}),
+        _jsx(UiAction,{variant:"tonal",onClick:leaveTransferReview,children:"Return to current training"})
+    ]});
+}
 const root=createRoot(rootEl);
 let bootPending=false;
 async function boot(){
     if(bootPending)return;
     bootPending=true;
-    let RootApp,reason,replacement;
+    let RootApp,reason,replacement,TransferInventory;
     try{
         // A present fence, including a malformed one, is never an
         // invitation to open the incumbent. The replacement route must
@@ -89,17 +109,23 @@ async function boot(){
         const decision=await reviewIncumbentStartup({storage:globalThis.localStorage,
             indexedDB:globalThis.indexedDB,ownership:appStorageOwnership});
         if(decision.status==="incumbent_startup_ready"){
-            RootApp=(await import("./App.js")).default;
-            if(!appStorageOwnership.writable())RootApp=undefined;
-            if(!RootApp)reason="ENGINE_AUTHORITY_CHANGED_DURING_STARTUP";
+            if(transferReviewRequested()){
+                TransferInventory=(await import("./backup-restore-panel.js")).EngineTransferInventory;
+                if(!appStorageOwnership.writable())TransferInventory=undefined;
+                if(!TransferInventory)reason="ENGINE_AUTHORITY_CHANGED_DURING_STARTUP";
+            }else{
+                RootApp=(await import("./App.js")).default;
+                if(!appStorageOwnership.writable())RootApp=undefined;
+                if(!RootApp)reason="ENGINE_AUTHORITY_CHANGED_DURING_STARTUP";
+            }
         }else reason=decision.reason;
         }
     }catch(error){reason=error?.code??error?.message??"ENGINE_STARTUP_UNRESOLVED";}
-    if(!RootApp)await appStorageOwnership.release();
+    if(!RootApp&&!TransferInventory)await appStorageOwnership.release();
     if(replacement)globalThis.addEventListener("pagehide",()=>{void replacement.close();},{once:true});
     bootPending=false;
     root.render(_jsxs(React.StrictMode,{children:[
-        replacement?replacement.element:RootApp?_jsx(RootApp,{}):_jsx(AuthorityRecovery,{reason,onRetry:retryBoot}),
+        replacement?replacement.element:TransferInventory?_jsx(TransferReviewPage,{Inventory:TransferInventory}):RootApp?_jsx(RootApp,{}):_jsx(AuthorityRecovery,{reason,onRetry:retryBoot}),
         _jsx(BootCommit,{})]}));
 }
 function retryBoot(){boot().catch(err=>{

@@ -104,6 +104,39 @@ try{
             await clickText('Home');
             await clickText('Create your first plan');
             await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
+            // Reproduce a constrained builder refusal on the actual fresh
+            // mobile screen. No choice may be silently downgraded and no
+            // partial workspace may be saved.
+            const builderField=async(title,value)=>page.evaluate(({title,value})=>{
+                const field=[...document.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select');
+                if(!field)throw Error('Missing builder field '+title);
+                const prototype=field.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+                Object.getOwnPropertyDescriptor(prototype,'value').set.call(field,value);
+                field.dispatchEvent(new Event('input',{bubbles:true}));
+                field.dispatchEvent(new Event('change',{bubbles:true}));
+            },{title,value});
+            await builderField('Plan name','Constrained advanced candidate');
+            await builderField('Experience','advanced');
+            await builderField('Volume approach','high_volume');
+            await builderField('Weekly split','ppl');
+            await builderField('Days per week','3');
+            await builderField('Maximum minutes per workout','40');
+            await builderField('Chest','high');
+            await builderField('Biceps','high');
+            await builderField('Traps','high');
+            await page.evaluate(()=>[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit());
+            await visible('[data-construction-failure]');
+            assert.deepEqual(await probe(),genesis);
+            assert.equal(await page.evaluate(()=>!!document.querySelector('[data-settings-review]')),false);
+            await builderField('Maximum minutes per workout','120');
+            await page.waitForFunction(()=>!document.querySelector('[data-construction-failure]')&&[...document.querySelectorAll('label')].some(l=>l.textContent.includes('Allow extra pull isolation')), {timeout:30000});
+            assert.equal(await page.evaluate(()=>[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Allow extra pull isolation')).querySelector('input').checked),false);
+            await clickText('Close builder');
+            await clickText('Create plan');
+            await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
+            assert.deepEqual(await probe(),genesis);
+            console.log('REWRITE_CONSTRAINED_BUILDER_BROWSER',JSON.stringify({failedReviewReadOnly:true,explicitConsentDefaultOff:true,choicesRetainedUntilChange:true}));
+
             await page.evaluate(()=>{
                 const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input');
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Fresh install verification');

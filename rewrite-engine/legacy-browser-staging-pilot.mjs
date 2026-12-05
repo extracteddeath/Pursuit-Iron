@@ -258,6 +258,25 @@ try{
                     const openAuthorized=()=>openAuthorizedRewriteTraining({storage:localStorage,indexedDB,ownership:owner});
                     check(!(await openAuthorized()).allowRewrite,'unassigned rewrite bootstrap refused');
                     check((await startup()).status==='incumbent_startup_ready','staged workspace does not claim incumbent startup');
+                    // Simulate the document losing its lease during the second
+                    // source fingerprint (after the fresh handoff review).
+                    // The real staged workspace and source must remain untouched.
+                    let leaseValid=true,sourceReads=0,casAttempts=0;
+                    const revokedOwner={require:()=>owner.require(),writable:()=>leaseValid&&owner.writable()};
+                    const revokingStorage={
+                        getItem(key){
+                            const value=localStorage.getItem(key);
+                            if(key==='wpb:live'&&++sourceReads===2)leaseValid=false;
+                            return value;
+                        },
+                        setItem:(key,value)=>localStorage.setItem(key,value)
+                    };
+                    const revoked=await commitBrowserEngineHandoff({
+                        read:()=>db.read(),compareAndSwap:async()=>{casAttempts++;return false;}
+                    },revokingStorage,revokedOwner,handoff);
+                    check(revoked.reason==='ENGINE_AUTHORITY_LEASE_REQUIRED'&&sourceReads>=2&&casAttempts===0&&
+                        incumbentAuthorityAvailable(localStorage),'lease lost during source hash cannot write a fence or attempt CAS');
+                    check((await db.read()).revision===materialized.workspace.revision,'revoked handoff preserves materialized revision');
                     // Interrupt only the database commit after the durable
                     // fence write. Recovery must refuse both training owners.
                     const interrupted=await commitBrowserEngineHandoff({read:()=>db.read(),compareAndSwap:async()=>false},

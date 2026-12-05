@@ -1,4 +1,4 @@
-import {resolveLoadInventory} from './load-inventory.mjs';
+import {resolveLoadInventory,legacyStockCompatible} from './load-inventory.mjs';
 import {fingerprint} from './plan-operations.mjs';
 
 const key=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(s);
@@ -167,6 +167,12 @@ export function validateGymBindings(workspace,session,bindings){
             gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId});
         if(r.status!=='gym_binding_ready')return r;
         if(!same(r.binding.inventory,b.inventory))return fail('GYM_STOCK_CHANGED_OR_UNREVIEWED',ex.slotId);
+        // A migrated prescription retains its explicitly saved loading
+        // basis. Do not allow a later gym edit or equipment switch to
+        // silently reinterpret that prescription in different units of work.
+        if(ex.prescription?.legacyLoadingConvention!==undefined&&
+            !legacyStockCompatible({id:r.stockId,inventory:r.binding.inventory},[ex.prescription.legacyLoadingConvention]))
+            return fail('LEGACY_LOAD_CONVENTION_STOCK_MISMATCH',ex.slotId);
     }
     return {status:'gym_bindings_ready'};
 }

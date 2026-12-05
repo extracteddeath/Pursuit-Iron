@@ -33,7 +33,7 @@ export function reviewConstrainedSession(compiled,input){
             // not mandatory filler when the athlete chose a short cap.
             if(shortDays)for(const d of week.days){
                 const source=originalDays.get(d.id);
-                const anchors=week.visits.filter(v=>v.dayId===d.id&&v.requiredSets>0);
+                const anchors=week.visits.filter(v=>v.dayId===d.id&&v.requiredSets>0&&input.catalog.find(e=>e.id===v.exerciseId)?.flags?.compound===true);
                 if(source?.intent==='full'&&source.minVisits===undefined&&d.minVisits===3&&anchors.length>=2){
                     d.minVisits=2;
                     coverageAdjustments.push({absoluteWeek:references.length,dayId:d.id,kind:'two_authored_lifts_fill_short_session',referenceVisits:3,requiredVisits:2});

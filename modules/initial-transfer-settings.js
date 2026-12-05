@@ -1,6 +1,6 @@
 import {createElement as h,useState,useRef} from 'react';
 import {UiAction,UiField} from './ui-primitives.js';
-import {resolveLoadInventory} from '../rewrite-engine/load-inventory.mjs';
+import {resolveLoadInventory,legacyStockCompatible} from '../rewrite-engine/load-inventory.mjs';
 
 const reason=x=>String(x??'Unknown reason').replaceAll('_',' ').toLowerCase();
 const label=x=>String(x??'').replaceAll('_',' ');
@@ -14,7 +14,7 @@ const loads=x=>x.split(',').map(s=>s.trim()).filter(Boolean).map(Number);
 const num=x=>x.trim()===''?null:Number(x);
 const id=()=>crypto.randomUUID();
 const safeDate=t=>Number.isFinite(t)?new Date(t).toLocaleDateString():String(t??'Unknown date');
-const stockChoices=g=>g.stocks.map(s=>[s.id,s.label+' ('+s.inventory.unit+' · '+label(s.inventory.kind)+')']);
+const stockChoices=(g,conventions)=>g.stocks.filter(s=>!conventions||legacyStockCompatible(s,conventions)).map(s=>[s.id,s.label+' ('+s.inventory.unit+' · '+label(s.inventory.kind)+')']);
 const sharedLoadConventions=['barbell_total','dumbbell_per_hand','smith_total'];
 function SharedStockAssignment({gym,required,mapped,disabled,onApply}){
     const [convention,setConvention]=useState(''),[stockId,setStockId]=useState('');
@@ -88,7 +88,7 @@ function GymReview({source,gym,required,movements,disabled,onChange}){
                     const q=c.variants?.[v.id]??{};
                     return h('div',{key:v.id,'data-transfer-machine-variant':v.id},h('strong',null,v.label+(v.active===false?' (retired)':'')),
                         v.loading&&h('p',null,'Saved loading: '+Object.entries(v.loading).map(([k,val])=>k+' '+val).join(', ')),
-                        select('Actual inventory',q.stockId,stockChoices(gym),stockId=>changeVariant(m.exerciseId,v.id,{stockId}),disabled),
+                        select('Actual inventory',q.stockId,stockChoices(gym,v.active!==false?required.find(x=>x.id===c.exerciseId)?.loadingConventions:undefined),stockId=>changeVariant(m.exerciseId,v.id,{stockId}),disabled),
                         field('Attachment ID (e.g. none, rope, straight-bar)',q.attachment??'',attachment=>changeVariant(m.exerciseId,v.id,{attachment}),disabled));
                 }));
         }),
@@ -99,7 +99,7 @@ function GymReview({source,gym,required,movements,disabled,onChange}){
                 const c=gym.bindings[m.id]??{},change=patch=>update({bindings:{...gym.bindings,[m.id]:{...c,...patch}}});
                 return h('fieldset',{key:m.id,'data-transfer-movement':m.id,'data-transfer-load-conventions':m.loadingConventions?.join(',')??''},h('legend',null,m.name),
                     h('p',null,'Saved load convention: '+(m.loadingConventions??[]).map(label).join(' / ')),
-                    select('Actual inventory',c.stockId,stockChoices(gym),stockId=>change({stockId}),disabled),
+                    select('Actual inventory',c.stockId,stockChoices(gym,m.loadingConventions),stockId=>change({stockId}),disabled),
                     field('Physical equipment name',c.name??'',name=>change({name}),disabled),
                     field('Attachment ID',c.attachment??'',attachment=>change({attachment}),disabled));
             })));
@@ -116,6 +116,8 @@ function compileGyms(p,drafts,defaultGymId){
             const variants=m.instances.map(v=>{
                 const q=c.variants?.[v.id]??{},attachment=q.attachment?.trim();
                 if(!q.stockId||!attachment)throw Error('Choose inventory and attachment for '+v.label);
+                const remaining=p.requiredMovements.find(x=>x.id===c.exerciseId);
+                if(v.active!==false&&remaining&&!legacyStockCompatible(g.stocks.find(s=>s.id===q.stockId),remaining.loadingConventions))throw Error('Incompatible stock for '+v.label);
                 return {id:v.id,label:v.label,active:v.active!==false,stockId:q.stockId,attachments:[attachment],defaultAttachmentId:attachment};
             });
             movements.push({exerciseId:c.exerciseId,variants,defaultId:m.defaultId,legacyHistoryMachineId:m.legacyHistoryMachineId});
@@ -130,6 +132,7 @@ function compileGyms(p,drafts,defaultGymId){
             const c=g.bindings[m.id]??{},name=c.name?.trim(),attachment=c.attachment?.trim();
             if(!c.stockId&&!name&&!attachment&&g.id!==defaultGymId)continue;
             if(!c.stockId||!name||!attachment)throw Error('Configure '+m.name+' at '+g.label);
+            if(!legacyStockCompatible(g.stocks.find(s=>s.id===c.stockId),m.loadingConventions))throw Error('Incompatible stock for '+m.name+' at '+g.label);
             movements.push({exerciseId:m.id,defaultId:'reviewed',variants:[{id:'reviewed',label:name,active:true,stockId:c.stockId,attachments:[attachment],defaultAttachmentId:attachment}]});
         }
         if(g.id===defaultGymId&&p.requiredMovements.some(m=>!movements.some(x=>x.exerciseId===m.id&&x.defaultId!==null)))

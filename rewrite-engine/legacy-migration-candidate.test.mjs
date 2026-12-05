@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generateNextProgramForShell,EXERCISES,STORE_VERSION} from '../modules/engine-api.js';
+import {generateNextCycleForShell,generateNextProgramForShell,EXERCISES,STORE_VERSION} from '../modules/engine-api.js';
 import {config,ids} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram} from './legacy-capture.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
@@ -794,4 +794,58 @@ for(const scenario of [
     console.log('LEGACY_TECHNIQUE_RUNTIME',JSON.stringify({type:scenario.type,seed,ordinary,extensions,finalLoad:90,extensionLoads:scenario.loads,
         sessions:state.finishedWorkouts.length,receiptCount:state.coachingReceipts.length,stopChecked}));
     console.log('LEGACY_TECHNIQUE_REPLACEMENT',JSON.stringify({sets:week.audit.workingSets,type:diff.after.type,clock}));
+});
+
+
+test('a completed saved cycle is explicitly archived without creating a new training plan',async()=>{
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
+        blocks:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3}],
+        config:{...config,split:'ulppl',days:5,session:'s90',noSupersets:true},
+        adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('completed-library-cycle')});
+    const cycle={...built.cycle,done:true,activeBlock:built.blocks.length-1};
+    const old=structuredClone(built.blocks),day=old[0].days[0];
+    const blob={v:STORE_VERSION,savedAt:1000,saved:old,cycles:[cycle],
+        history:[{id:'old-cycle-session',programId:old[0].id,dayId:day.id,weekIndex:1,date:1000,unit:'lb',
+            perf:{[day.exercises[0]]:{sets:[{done:true,w:40,r:10}]}}}],
+        custom:[],drafts:{},pinnedId:null,unit:'lb'};
+    const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
+    const legacy={getItem:k=>data.get(k)??null,setItem(){throw Error('Legacy source must remain read-only');}};
+    const ownership={require(){},writable:()=>true};
+    const request={kind:'cycle',sourceId:cycle.id,disposition:'archive_completed_cycle'};
+    const inventory=await reviewLegacyLibraryInventory(legacy,{ownership});
+    assert.equal(inventory.status,'legacy_library_inventory_ready',JSON.stringify(inventory));
+    assert.deepEqual(inventory.packet.blockers,[]);
+    const options={ownership,inventory,baseCatalog:EXERCISES,requests:[request]};
+    const initial={revision:0,plans:[],history:[],activeWorkout:null};
+    const review=await reviewLibraryStage(initial,legacy,options);
+    assert.equal(review.status,'library_stage_review',JSON.stringify(review.detail??review));
+    assert.equal(review.proposal.batch.results[0].status,'completed_cycle_archived');
+    assert.equal(review.proposal.batch.results[0].evidence.historyRows,1);
+    assert.equal(review.proposal.batch.results[0].candidate,undefined);
+    const db=storage(initial);
+    const staged=await commitLibraryStage(db,legacy,{...options,review,
+        approval:{accepted:true,fingerprint:review.approvalFingerprint},operationId:'archive-completed'});
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify(staged.detail??staged));
+    assert.deepEqual(staged.workspace.plans,[]);
+    assert.deepEqual(staged.workspace.history,[]);
+    assert.equal(staged.workspace.legacyLibraryStage.archive.store,raw);
+    assert.equal(await verifyLibraryStageArchive(staged.workspace),true);
+    const backup=await createEncryptedWorkspaceBackup(staged.workspace,'completed cycle archive regression');
+    assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));
+    const restored=await reviewWorkspaceRestore(initial,backup.backup,'completed cycle archive regression');
+    assert.equal(restored.status,'workspace_restore_review',JSON.stringify(restored));
+    for(const [change,reason] of [
+        [b=>{b.cycles[0].done=false;},'COMPLETED_CYCLE_ARCHIVE_REQUIRES_EXPLICIT_COMPLETION'],
+        [b=>{b.pinnedId=old[0].id;},'COMPLETED_CYCLE_ARCHIVE_REQUIRES_INACTIVE_SOURCE']
+    ]){
+        const modified=structuredClone(blob);change(modified);
+        data.set('wpb:v1',JSON.stringify(modified));
+        const i=await reviewLegacyLibraryInventory(legacy,{ownership});
+        const refused=await reviewLegacyLibraryCandidates(legacy,{...options,inventory:i});
+        assert.equal(refused.status,'legacy_library_candidates_reviewed',JSON.stringify(refused));
+        assert.equal(refused.packet.results[0].reason,reason);
+        assert.equal(refused.packet.unresolvedSources,1);
+    }
+    data.set('wpb:v1',raw);
+    assert.equal((await db.read()).legacyLibraryStage.archive.store,raw);
 });

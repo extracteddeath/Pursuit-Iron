@@ -1027,10 +1027,19 @@ export function RewriteTrainingScreen({session}){
             const v=data.get(b.slotId);
             return v===null||v===''?[]:[{slotId:b.slotId,load:Number(v)}];
         });
-        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,
+        const duration=data.get('sessionDuration');
+        const maximumMinutes=duration===null||duration===''?null:Number(duration);
+        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,maximumMinutes,
             equipmentContext:{planId:equipment.planId,sessionId:equipment.sessionId,today:equipment.today},
             selections:equipment.bindings.map(b=>b.request)}),
-            result=>setPreview(result.status==='workout_start_review'?result:null));
+            result=>{
+                setPreview(result.status==='workout_start_review'?result:null);
+                if(result.reason==='EXACT_SHORT_SESSION_REVIEW_REQUIRED'){
+                    const d=result.detail;
+                    setMessage(label(d?.reason??result.reason)+(d?.detail?.requiredSeconds!==undefined?
+                        ' · protected work requires approximately '+Math.ceil(d.detail.requiredSeconds/60)+' minutes. Choose a longer session.':''));
+                }
+            });
     };
     const event=(type,rowId,actual)=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,type,rowId,actual}),result=>{
@@ -1234,10 +1243,21 @@ export function RewriteTrainingScreen({session}){
                                 action('Keep manual calibration',()=>setArchivedReview(null),busy))):
                         h('p',{role:'status'},label(b.review.reason)));
             }),
+                h('label',null,'Session length',h(UiField,{as:'select',name:'sessionDuration',disabled:busy,defaultValue:'',
+                    onChange:()=>setPreview(null)},h('option',{value:''},'Full prescribed session'),
+                    [45,30,20].map(minutes=>h('option',{key:minutes,value:String(minutes)},minutes+' minutes')))),
+                h('p',null,'Shorter sessions preserve protected work and prioritize focused muscles. Omitted work is recorded as time-limited, not as failed sets.'),
                 action('Review prescribed sets',undefined,busy||equipment.bindings.some(b=>b.review.status!=='gym_binding_ready'),
                     'primary',{type:'submit'}))),
         currentPreview&&page==='Home'&&!active&&section('Confirm workout',h('div',null,
-            preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},label(row.identity.exerciseId)+' · '+target(row.target))),
+            preview.issuance.shortSession&&h('div',{'data-short-session-review':true},
+                h('h3',null,preview.issuance.shortSession.maximumMinutes+' minute session'),
+                h('p',null,'Estimated duration: '+Math.ceil(preview.issuance.shortSession.estimatedSeconds/60)+' minutes; '+preview.issuance.shortSession.omittedSets+' working sets omitted.'),
+                h('ul',null,preview.issuance.shortSession.selections.map(s=>h('li',{key:s.slotId},
+                    label(preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.identity.exerciseId??s.slotId)+
+                    ' · '+s.selectedSets+' / '+s.plannedSets+' sets · '+label(s.reason))))),
+            preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},
+                label(row.identity.exerciseId)+' · '+target(row.target)+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''))),
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
             }),busy,'primary'))),

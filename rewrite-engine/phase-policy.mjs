@@ -75,6 +75,7 @@ export function compileCyclePolicy(input){
                 automaticTechniques:structuredClone(phase.automaticTechniques),
                 retainPreviousVisits:phase.retainPreviousVisits===true,
                 preferRosterContinuity:phase.preferRosterContinuity===true,
+                ...(phase.doseMatchedPeakRetry===true?{doseMatchedPeakRetry:true}:{}),
                 minimumWorkingSets:phase.minimumWorkingSets,
                 maximumWorkingSets:phase.maximumWorkingSets,
                 minimumPreviousSetRatioPermille:phase.minimumPreviousSetRatioPermille,

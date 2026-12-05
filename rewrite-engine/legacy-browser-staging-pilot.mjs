@@ -322,7 +322,7 @@ try{
                     reopenedAuthorized.close();
                     check((await route()).reason==='APP_STORAGE_BUSY','replacement cannot acquire a second origin lease');
                     db.close();
-                    owner.release();
+                    await owner.release();
                     let routed;
                     try{
                         routed=await route();
@@ -334,9 +334,9 @@ try{
                         const competing=createAppStorageOwnership(navigator.locks);
                         let busy=false;
                         try{await competing.acquire();}catch(error){busy=error.code==='APP_STORAGE_BUSY';}
-                        finally{competing.release();}
+                        finally{await competing.release();}
                         check(busy,'replacement route owns the same exclusive origin lock');
-                        routed.close();
+                        await routed.close();
                         routed=null;
                         localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
                         check(!(await route()).allowRewrite,'damaged fence refuses cold replacement route');
@@ -345,7 +345,7 @@ try{
                         check(routed.status==='rewrite_bootstrap_ready','failed route releases lease for retry');
                         authorityEvidence.fencedColdRoute=true;
                     }finally{
-                        routed?.close();
+                        await routed?.close?.();
                         localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
                         await owner.acquire();
                     }

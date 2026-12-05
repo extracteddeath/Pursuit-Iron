@@ -144,7 +144,15 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
         // lower only reference minima to an observed executable baseline.
         // Exact per-week direct AND fractional floors are enforced during
         // constructive retention, so no existing dose can be lost.
-        const referenceBounds=clone(bounds),adjustments=[];
+        const referenceBounds=clone(bounds),adjustments=[],baselines=new Map();
+        // One exact ledger recomputation per week. The earlier target-first
+        // loop rebuilt the entire catalog and traversed every exercise once
+        // per muscle/region, which was unnecessary on long cycles.
+        for(const w of plan.weeks){
+            const baseline=executablePredecessor(w,catalog,bounds.map(t=>t.id));
+            if(baseline.status!=='predecessor_ready')return fail('MIGRATED_DOSE_BASELINE_UNRESOLVED',w.id);
+            baselines.set(w.id,new Map(baseline.predecessor.ledger.map(t=>[t.id,t.actual])));
+        }
         for(const t of bounds){
             let minimum=t.min;
             for(const phase of phases){
@@ -154,9 +162,7 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
                     const scale=group.length===1?curve.entryPermille:
                         Math.round((curve.entryPermille*(group.length-1-i)+curve.exitPermille*i)/(group.length-1));
                     if(!scale)continue;
-                    const baseline=executablePredecessor(w,catalog,[t.id]);
-                    if(baseline.status!=='predecessor_ready')return fail('MIGRATED_DOSE_BASELINE_UNRESOLVED',w.id);
-                    const actual=baseline.predecessor.ledger[0].actual;
+                    const actual=baselines.get(w.id).get(t.id);
                     if(actual>t.max)return fail('MIGRATED_DOSE_EXCEEDS_REVIEWED_REFERENCE_CAP',{weekId:w.id,target:t.id,actual,cap:t.max});
                     minimum=Math.min(minimum,Math.floor(actual*1000/scale));
                 }

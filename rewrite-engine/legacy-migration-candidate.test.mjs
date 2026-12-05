@@ -1431,7 +1431,7 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
         const issuedRoster=snapshotIssuedShellRoster(program,day,week,defs);
         assert.ok(issuedRoster);
         const perf=Object.fromEntries(issuedRoster.slots.map(row=>[row.legacyId,{prescription:row.prescription,
-            sets:Array.from({length:row.prescription.sets},()=>({done:true,w:40,r:Math.max(...String(row.prescription.reps).match(/\\d+/g).map(Number)),
+            sets:Array.from({length:row.prescription.sets},()=>({done:true,w:40,r:Math.max(...String(row.prescription.reps).match(/\d+/g).map(Number)),
                 rir:2,rirReported:true}))}]));
         history.push({id:'wave-log-'+history.length,programId:program.id,weekIndex:week,dayId:day.id,
             date:Date.parse('2026-10-01T12:00Z')+history.length*86400000,unit:'lb',issuedRoster,perf});

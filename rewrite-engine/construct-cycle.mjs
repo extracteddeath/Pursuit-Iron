@@ -71,7 +71,7 @@ function constructDoseMatchedPeakAlternative(contract,options,baseline,focusIds)
     if(audit.status!=='pass'||audit.workingSets!==a.workingSets)return null;
     return {...candidate,proposal:{...candidate.proposal,audit},evidence:{...candidate.evidence,doseMatchedPeakRetry:true}};
 }
-export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedClockTradeoff=false}={}){
+export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedClockTradeoff=false,doseMatchedRetry=false}={}){
     if(baseline.status!=='constructed_for_review'||!prior.size)return baseline;
     const familiar=new Set([...prior.values()].map(v=>v.exerciseId));
     const byId=new Map(contract.options.map(o=>[o.id,o]));
@@ -104,7 +104,7 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     return record(candidate,'FAMILIAR_ALTERNATIVE_SELECTED',true);
     };
     const first=compare(candidate);
-    if(first.evidence?.familiarPeak?.selected||!boundedClockTradeoff||
+    if(first.evidence?.familiarPeak?.selected||!boundedClockTradeoff||!doseMatchedRetry||
         !['PREFERRED_DOSE_REDUCED','FOCUS_DOSE_REDUCED'].includes(first.evidence?.familiarPeak?.reason))return first;
     const matched=constructDoseMatchedPeakAlternative(contract,options,baseline,focusIds);
     if(!matched)return first;
@@ -321,7 +321,7 @@ export function constructCycle(input){
             // and unchanged quality/time acceptance in chooseFamiliarPeak.
             const peakContinuity=block.phase==='peak'&&policy.preferRosterContinuity===true&&!source;
             let result=peakContinuity?
-                chooseFamiliarPeak(contract,baseline,prior,new Set(requirements.map(t=>t.id)),{boundedClockTradeoff:true}):baseline;
+                chooseFamiliarPeak(contract,baseline,prior,new Set(requirements.map(t=>t.id)),{boundedClockTradeoff:true,doseMatchedRetry:policy.doseMatchedPeakRetry===true}):baseline;
             if(peakContinuity&&prior.size&&result.status==='constructed_for_review'){
                 const protectedIds=new Set(contract.options.filter(o=>o.requiredSets||o.balanceProtected).map(o=>o.id));
                 const allowed=contract.options.filter(o=>protectedIds.has(o.id)||identityMatches(o));

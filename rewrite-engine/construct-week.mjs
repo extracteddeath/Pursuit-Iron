@@ -74,7 +74,18 @@ function cost(o,n){return n===0?0:o.setupSeconds+n*o.activeSeconds+(n-1)*o.restS
 export function constructWeek(input){
     const model=normalize(input);
     if(!model)return invalid('INVALID_WEEK_CONTRACT');
-    const first=constructCandidate(input,model,new Map());
+    // Keep partial rows private; only the final independently audited exchange
+    // may become a proposal. Ordinary and existing alternative successes win.
+    const stranded=[];
+    const run=(emphasis,reserveDays=false)=>constructCandidate(input,model,emphasis,reserveDays,(rows,stats)=>{
+        if(stats.unmet.length&&stats.unmet.length<=4&&!stats.unmetDays?.length&&
+            stats.unmet.every(t=>t.minimum-t.actual<=2500)){
+            const deficit=sum(stats.unmet.map(t=>t.minimum-t.actual));
+            if(!stranded.some(s=>JSON.stringify(s.rows)===JSON.stringify(rows)))
+                stranded.push({rows,stats,deficit});
+        }
+    });
+    const first=run(new Map());
     if(first.status==='constructed_for_review')return balanceWorkload(input,model,first);
     if(!['MINIMUM_DOSE_UNRESOLVED','MINIMUM_DAY_VISITS_UNRESOLVED'].includes(first.reason))return first;
     // Keep successful ordinary allocations unchanged. A structural dead
@@ -85,17 +96,17 @@ export function constructWeek(input){
     const withEvidence=next=>({...next,evidence:{...next.evidence,alternativeSearch:{attempts:attempts.length,
         emphasizedTargets:missing,candidatesChecked:sum(attempts.map(a=>a.candidatesChecked))}}});
     if(model.days.some(d=>d.minVisits>0)){
-        const balanced=constructCandidate(input,model,new Map(),true);
+        const balanced=run(new Map(),true);
         attempts.push(balanced.evidence);
         if(balanced.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence(balanced));
         for(const boost of [4,16,64]){
-            const next=constructCandidate(input,model,new Map(missing.map(id=>[id,boost])),true);
+            const next=run(new Map(missing.map(id=>[id,boost])),true);
             attempts.push(next.evidence);
             if(next.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence(next));
         }
     }else{
         for(const boost of [4,16,64]){
-            const next=constructCandidate(input,model,new Map(missing.map(id=>[id,boost])));
+            const next=run(new Map(missing.map(id=>[id,boost])));
             attempts.push(next.evidence);
             if(next.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence(next));
         }
@@ -112,12 +123,80 @@ export function constructWeek(input){
         const trials=[new Map(targets.map(id=>[id,128])),...targets.map(id=>new Map([[id,128]])),
             new Map(targets.map(id=>[id,512]))];
         for(const emphasis of trials){
-            const next=constructCandidate(input,model,emphasis,model.days.some(d=>d.minVisits>0));
+            const next=run(emphasis,model.days.some(d=>d.minVisits>0));
             attempts.push(next.evidence);
             if(next.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence(next));
         }
     }
+    // A full exercise-visit budget can strand an otherwise feasible week.
+    // Search the nearest failed rosters only after all existing paths fail.
+    for(const seed of stranded.sort((a,b)=>a.deficit-b.deficit).slice(0,3)){
+        const exchanged=exchangeStrandedVisits(input,model,seed);
+        if(exchanged) return balanceWorkload(input,model,withEvidence(exchanged));
+    }
     return withEvidence(first);
+}
+
+// One-for-one same-day optional visit exchange. No extra visits, authored
+// claims, retained work, pair schedules, technique extensions or target
+// bounds may be changed. A failed candidate must not lose any satisfied
+// minimum or worsen an existing deficit. This is not a partial issuance.
+function exchangeStrandedVisits(input,model,seed){
+    const {days,targets,options,pairs}=model;
+    const paired=new Set(pairs.flatMap(p=>p.optionIds));
+    const movable=o=>!o.requiredSets&&!o.retained&&!o.balanceProtected&&
+        !paired.has(o.id)&&!o.extensionSeconds&&!o.extensionCredits.length;
+    const credit=(o,id)=>o.credits.find(([k])=>k===id)?.[1]??0;
+    let rows=seed.rows,audit=auditConstructedWeek(input,rows);
+    const moves=[];
+    let checked=0;
+    for(let step=0;step<3;step++){
+        const counts=new Map(rows.map(r=>[r.optionId,r.sets]));
+        const current=new Map(audit.ledgers.map(t=>[t.id,t.actual]));
+        const unmet=targets.filter(t=>current.get(t.id)<t.min);
+        if(!unmet.length)break;
+        const full=new Set(audit.days.filter(a=>a.visits===days.find(d=>d.id===a.dayId).maxVisits).map(a=>a.dayId));
+        let best=null;
+        for(const add of options){
+            if(counts.has(add.id)||!movable(add)||!full.has(add.dayId)||
+                !unmet.some(t=>credit(add,t.id)>0))continue;
+            for(const drop of options){
+                if(drop.dayId!==add.dayId||!counts.has(drop.id)||!movable(drop))continue;
+                const oldSets=counts.get(drop.id);
+                const day=audit.days.find(d=>d.dayId===add.dayId);
+                const cap=days.find(d=>d.id===add.dayId);
+                if(day.barbellVisits-Number(drop.barbell)+Number(add.barbell)>cap.maxBarbellVisits)continue;
+                if(add.exclusiveGroup&&options.some(o=>o.id!==drop.id&&counts.has(o.id)&&o.dayId===add.dayId&&o.exclusiveGroup===add.exclusiveGroup))continue;
+                for(let n=add.minimumVisitSets;n<=add.maximumSets;n++){
+                    if(day.seconds-cost(drop,oldSets)+cost(add,n)>cap.maximumSeconds)break;
+                    let gain=0,preferredLoss=0,valid=true;
+                    for(const t of targets){
+                        const before=current.get(t.id),after=before-credit(drop,t.id)*oldSets+credit(add,t.id)*n;
+                        if(after>t.max||after<Math.min(before,t.min)){valid=false;break;}
+                        gain+=Math.min(after,t.min)-Math.min(before,t.min);
+                        preferredLoss+=t.weight*(Math.min(before,t.preferred)-Math.min(after,t.preferred));
+                    }
+                    if(!valid||gain<=0)continue;
+                    checked++;
+                    if(!best||gain>best.gain||(gain===best.gain&&preferredLoss<best.preferredLoss)||
+                        (gain===best.gain&&preferredLoss===best.preferredLoss&&Math.abs(n-oldSets)<Math.abs(best.n-best.oldSets)))
+                        best={add,drop,n,oldSets,gain,preferredLoss};
+                }
+            }
+        }
+        if(!best)break;
+        const next=rows.filter(r=>r.optionId!==best.drop.id).concat({optionId:best.add.id,sets:best.n})
+            .sort((a,b)=>order(a.optionId,b.optionId));
+        const review=auditConstructedWeek(input,next);
+        // An interim failure may contain only the previously unmet dose
+        // ledgers; all other independently calculated constraints must pass.
+        if(review.issues.some(i=>!unmet.some(t=>i==='DOSE:'+t.id)))break;
+        moves.push({dayId:best.add.dayId,removed:best.drop.id,added:best.add.id,removedSets:best.oldSets,addedSets:best.n});
+        rows=next;audit=review;
+        if(audit.status==='pass')return {status:'constructed_for_review',proposal:{rows,audit},evidence:{
+            ...seed.stats,unmet:[],visitExchange:{moves,candidatesChecked:checked}}};
+    }
+    return null;
 }
 
 // Bounded, dose-neutral redistribution after construction. Identical
@@ -195,7 +274,7 @@ function balanceWorkload(input,model,result){
         workloadBalance:{moves,beforeSeconds:start,afterSeconds:audit.days.map(d=>d.seconds)}}};
 }
 
-function constructCandidate(input,model,emphasis,reserveDays=false){
+function constructCandidate(input,model,emphasis,reserveDays=false,onStranded){
     const {days,targets,options,pairs}=model;
     // All paired visits are mandatory, exact and reserved before any
     // optional awards. Their fixed time saving cannot change during search.
@@ -272,10 +351,12 @@ function constructCandidate(input,model,emphasis,reserveDays=false){
         award(winner);
     }
     const stats=evidence();
-    if(stats.unmet.length||stats.unmetDays?.length||awards>=MAX_AWARDS)
-        return unresolved(awards>=MAX_AWARDS?'SEARCH_LIMIT':stats.unmet.length?'MINIMUM_DOSE_UNRESOLVED':'MINIMUM_DAY_VISITS_UNRESOLVED',stats);
     const rows=options.filter(o=>counts.get(o.id)>0)
         .map(o=>({optionId:o.id,sets:counts.get(o.id)}));
+    if(stats.unmet.length||stats.unmetDays?.length||awards>=MAX_AWARDS){
+        if(awards<MAX_AWARDS)onStranded?.(rows,stats);
+        return unresolved(awards>=MAX_AWARDS?'SEARCH_LIMIT':stats.unmet.length?'MINIMUM_DOSE_UNRESOLVED':'MINIMUM_DAY_VISITS_UNRESOLVED',stats);
+    }
     const audit=auditConstructedWeek(input,rows);
     if(audit.status!=='pass')return unresolved('INDEPENDENT_AUDIT_FAILED',{...stats,audit});
     return {status:'constructed_for_review',proposal:{rows,audit},evidence:stats};

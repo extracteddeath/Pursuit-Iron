@@ -108,7 +108,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }
             const saved=await restoreSavedConstruction(p,EXERCISES);
             if(saved.status!=='saved_construction_ready'){
-                if(!copy&&screen.hasArchivedLoadReference&&migrationChoices!==undefined){
+                if(!copy&&screen.hasArchivedConstructionReference&&migrationChoices!==undefined){
                     const review=await controller.reviewMigratedPlan({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
                         operation,volumeApproach:migrationChoices.volumeApproach,
                         allowTricepsOnLower:migrationChoices.allowTricepsOnLower},EXERCISES);

@@ -49,6 +49,28 @@ function constructSetMatchedPeakAlternative(contract,options,workingSets,allowRe
     return {...matched,proposal:{...matched.proposal,audit},
         evidence:{...matched.evidence,setMatchedPeakRetry:true}};
 }
+// A second familiar-only solve can reserve the baseline's actual focused
+// dose and achieved preferred dose up front. The temporary floors do not
+// alter the original audit or the final comparator. No relaxed acceptance
+// and no novel option is introduced by this search.
+function constructDoseMatchedPeakAlternative(contract,options,baseline,focusIds){
+    const a=baseline.proposal.audit;
+    const byId=new Map(a.ledgers.map(t=>[t.id,t.actual]));
+    const targets=contract.targets.map(t=>{
+        const actual=byId.get(t.id);
+        if(!Number.isSafeInteger(actual))return t;
+        if(t.id.startsWith('fatigue.'))return {...t,max:Math.min(t.max,actual),
+            preferred:Math.min(t.preferred,actual)};
+        const min=Math.max(t.min,focusIds.has(t.id)?actual:Math.min(t.preferred,actual));
+        return {...t,min,preferred:Math.max(t.preferred,min)};
+    });
+    if(targets.some(t=>t.min>t.preferred||t.preferred>t.max))return null;
+    const candidate=constructSetMatchedPeakAlternative({...contract,targets},options,a.workingSets,true);
+    if(candidate.status!=='constructed_for_review')return null;
+    const audit=auditConstructedWeek({...contract,options},candidate.proposal.rows);
+    if(audit.status!=='pass'||audit.workingSets!==a.workingSets)return null;
+    return {...candidate,proposal:{...candidate.proposal,audit},evidence:{...candidate.evidence,doseMatchedPeakRetry:true}};
+}
 export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedClockTradeoff=false}={}){
     if(baseline.status!=='constructed_for_review'||!prior.size)return baseline;
     const familiar=new Set([...prior.values()].map(v=>v.exerciseId));
@@ -56,11 +78,12 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     const unfamiliar=result=>result.proposal.rows.filter(r=>!familiar.has(byId.get(r.optionId).exerciseId)&&!byId.get(r.optionId).requiredSets).length;
     const originalNovel=unfamiliar(baseline);
     if(!originalNovel)return baseline;
-    const candidate=constructSetMatchedPeakAlternative(contract,
-        contract.options.filter(o=>o.requiredSets||o.balanceProtected||familiar.has(o.exerciseId)),
+    const options=contract.options.filter(o=>o.requiredSets||o.balanceProtected||familiar.has(o.exerciseId));
+    let candidate=constructSetMatchedPeakAlternative(contract,options,
         baseline.proposal.audit.workingSets,boundedClockTradeoff);
     const record=(result,reason,selected=false)=>({...result,evidence:{...result.evidence,
         familiarPeak:{reason,selected,baselineNovel:originalNovel,selectedNovel:unfamiliar(result)}}});
+    const compare=candidate=>{
     if(candidate.status!=='constructed_for_review')return record(baseline,candidate.reason);
     const a=baseline.proposal.audit,b=candidate.proposal.audit;
     const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
@@ -79,6 +102,14 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     if(spread(b)>spread(a)&&(!boundedClockTradeoff||!acceptablePeakSpread(a,b)))return record(baseline,'DAY_BALANCE_REGRESSED');
     if(unfamiliar(candidate)>=originalNovel)return record(baseline,'NO_NOVELTY_IMPROVEMENT');
     return record(candidate,'FAMILIAR_ALTERNATIVE_SELECTED',true);
+    };
+    const first=compare(candidate);
+    if(first.evidence?.familiarPeak?.selected||!boundedClockTradeoff||
+        !['PREFERRED_DOSE_REDUCED','FOCUS_DOSE_REDUCED'].includes(first.evidence?.familiarPeak?.reason))return first;
+    const matched=constructDoseMatchedPeakAlternative(contract,options,baseline,focusIds);
+    if(!matched)return first;
+    const second=compare(matched);
+    return second.evidence?.familiarPeak?.selected?second:first;
 }
 
 export function constructCycle(input){

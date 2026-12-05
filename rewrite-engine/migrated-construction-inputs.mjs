@@ -1,0 +1,105 @@
+import {verifyLibraryMaterialization} from './legacy-library-stage.mjs';
+import {captureLegacyAppSource} from './legacy-app-source.mjs';
+import {compileAutomaticIntent} from './automatic-intent.mjs';
+import {fingerprint} from './plan-operations.mjs';
+import {EXERCISES as LEGACY_EXERCISES} from '../modules/engine-api.js';
+const fail=(reason,detail=null)=>({status:'migrated_construction_unresolved',reason,detail});
+const clone=structuredClone,same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const sorted=a=>[...new Set(a)].sort();
+
+// Construct phase templates from reviewed archived athlete intent and
+// current audited executable topology. Never infer an individualized
+// volume approach from the incumbent's ambiguous "standard" setting.
+export async function reviewMigratedConstruction(workspace,{planId,expectedWorkspaceRevision,volumeApproach,allowTricepsOnLower}={},catalog){
+    try{
+        if(workspace?.revision!==expectedWorkspaceRevision||workspace.activeWorkout||
+            !['minimalist','balanced','high_volume'].includes(volumeApproach)||typeof allowTricepsOnLower!=='boolean')
+            return fail('EXACT_MIGRATED_CONSTRUCTION_CHOICES_REQUIRED');
+        if(!workspace.legacyLibraryMaterialization||!await verifyLibraryMaterialization(workspace))
+            return fail('VERIFIED_MATERIALIZED_LIBRARY_REQUIRED');
+        const plan=workspace.plans.find(p=>p.id===planId);
+        const stage=workspace.legacyLibraryStage;
+        const result=stage.batch.results.find(r=>r.newPlanId===planId&&r.status==='suffix_reviewed');
+        if(!plan||!result||plan.continuous||plan.archivedBlocks?.length||plan.legacyPercentageMigration||
+            plan.preferences.reviewedDoseBounds?.length||plan.preferences.reviewedStrengthContinuity)
+            return fail('MIGRATED_PLAN_REQUIRES_DEDICATED_REVIEW');
+        const sourcePlan=result.candidate.plan;
+        const mapping=result.candidate.mapping;
+        if(plan.weeks.length!==sourcePlan.weeks.length||
+            plan.weeks.some((w,i)=>w.id!==sourcePlan.weeks[i].id||w.blockId!==sourcePlan.weeks[i].blockId||
+                w.phase!==sourcePlan.weeks[i].phase||!same(w.sessions.map(s=>[s.dayId,s.intent]),sourcePlan.weeks[i].sessions.map(s=>[s.dayId,s.intent]))))
+            return fail('MIGRATED_TOPOLOGY_CHANGED');
+        const archive=stage.archive,storage={getItem:k=>k==='wpb:v1'?archive.store:k==='wpb:live'?archive.live:null};
+        const captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog:LEGACY_EXERCISES});
+        if(captured.status!=='legacy_app_source_ready'||captured.packet.rawFingerprint!==stage.inventory.rawFingerprint)
+            return fail('MIGRATED_SOURCE_ARCHIVE_UNRESOLVED');
+        const source=captured.packet.source.input;
+        const programs=result.kind==='cycle'?source.programs:[source.program];
+        const groups=[];
+        for(const week of plan.weeks){
+            if(groups.at(-1)?.[0].blockId!==week.blockId)groups.push([]);
+            groups.at(-1).push(week);
+        }
+        let common=null,athlete=null,bounds=null;const phases=[],evidence=[];
+        for(const group of groups){
+            const first=group[0],legacyId=mapping.find(m=>m.weekId===first.id)?.legacyProgramId;
+            const original=programs.find(p=>p.id===legacyId),r=original?.nextEngine?.request;
+            const split=original?.nextEngine?.program?.split?.family;
+            if(!r||!split||!['novice','intermediate','advanced'].includes(r.athlete?.experience)||
+                !r.goal?.musclePriorities||r.preferences?.athleteResponse||r.preferences?.responseCapacityScale!==undefined||
+                r.customExercises?.length||r.preferences?.progressionStyle&&r.preferences.progressionStyle!=='auto')
+                return fail('MIGRATED_ATHLETE_OR_ADVANCED_INTENT_REVIEW_REQUIRED',legacyId);
+            if(group.some(w=>mapping.find(m=>m.weekId===w.id)?.legacyProgramId!==legacyId||
+                w.audit?.status!=='pass'||w.constructionLimits?.schemaVersion!==1))
+                return fail('MIGRATED_BLOCK_AUDIT_REQUIRED',first.blockId);
+            const a={experience:r.athlete.experience,volumeApproach,musclePriorities:clone(r.goal.musclePriorities)};
+            if(athlete&&!same(athlete,a))return fail('MIGRATED_BLOCK_ATHLETE_INTENT_CONFLICT');
+            athlete=a;
+            const policy=first.constructionLimits.swapPolicy;
+            const c={equipment:sorted(policy.equipment),excludedExerciseIds:sorted(policy.excludedExerciseIds),
+                allowBodyweight:policy.allowBodyweight,allowSupersets:policy.allowSupersets===true};
+            if(common&&!same(common,c))return fail('MIGRATED_BLOCK_ELIGIBILITY_CONFLICT');
+            common=c;
+            const days=first.sessions.map(s=>{
+                const limits=group.map(w=>w.constructionLimits.days.find(d=>d.dayId===s.dayId));
+                const stocks=group.map(w=>w.constructionLimits.swapPolicy.dayEquipment.find(d=>d.dayId===s.dayId));
+                if(limits.some(x=>!x)||stocks.some(x=>!x)||stocks.some(x=>!same(sorted(x.equipment),sorted(stocks[0].equipment)))||
+                    limits.some(x=>x.overheadSeconds!==limits[0].overheadSeconds))
+                    throw Error('MIGRATED_DAY_CONSTRAINT_CONFLICT');
+                return {id:s.dayId,intent:s.intent,maximumSeconds:Math.min(...limits.map(x=>x.maximumSeconds)),
+                    overheadSeconds:limits[0].overheadSeconds,minVisits:Math.max(...limits.map(x=>x.minVisits)),
+                    maxVisits:Math.min(...limits.map(x=>x.maxVisits)),maxBarbellVisits:Math.min(...limits.map(x=>x.maxBarbellVisits)),
+                    equipmentOverride:sorted(stocks[0].equipment)};
+            });
+            // Do not infer strength preferences from lift names. Use the
+            // actual reviewed day/exercise/role practice of this block,
+            // requiring the same identities in every week.
+            const anchorsFor=w=>w.sessions.flatMap(s=>s.exercises.filter(e=>['primary_strength','secondary_strength'].includes(e.prescription.role))
+                .map(e=>({dayId:s.dayId,exerciseId:e.exerciseId,role:e.prescription.role,sets:e.sets})));
+            const anchors=anchorsFor(first),identity=rows=>rows.map(({dayId,exerciseId,role})=>[dayId,exerciseId,role]);
+            if(group.some(w=>!same(identity(anchorsFor(w)),identity(anchors))))
+                return fail('MIGRATED_STRENGTH_EXPOSURE_CONFLICT',first.blockId);
+            // Any varying recovery/window budget requires a separate
+            // review; the original caps are never broadened.
+            if(group.some(w=>!same(w.constructionLimits.swapPolicy.recoveryBudgets??[],policy.recoveryBudgets??[])||
+                !same(w.constructionLimits.swapPolicy.muscleWindowBudgets??[],policy.muscleWindowBudgets??[])))
+                return fail('MIGRATED_BLOCK_RECOVERY_CONSTRAINT_CONFLICT');
+            const compiled=compileAutomaticIntent({catalog,athlete:a,split,days,...c,allowTricepsOnLower,
+                strengthExposureMode:'auto',phases:[{id:first.blockId,phase:first.phase,weeks:group.length,
+                    anchors,maximumAccessorySets:volumeApproach==='high_volume'?5:4,
+                    recoveryBudgets:clone(policy.recoveryBudgets??[]),muscleWindowBudgets:clone(policy.muscleWindowBudgets??[]),
+                    allowSplitChangeFromPrevious:phases.length>0&&!same(phases.at(-1).days.map(d=>[d.id,d.intent]),days.map(d=>[d.id,d.intent]))}]});
+            if(compiled.status!=='automatic_intent_compiled')return fail('MIGRATED_AUTOMATIC_INTENT_UNRESOLVED',compiled);
+            if(bounds&&!same(bounds,compiled.contract.athleteDoseBounds))return fail('MIGRATED_BLOCK_DOSE_CONFLICT');
+            bounds=compiled.contract.athleteDoseBounds;
+            phases.push(compiled.contract.phases[0]);
+            evidence.push({blockId:first.blockId,legacyProgramId:legacyId,split,days:days.map(d=>d.id),weeks:group.length,
+                anchors,maximumSeconds:days.map(d=>d.maximumSeconds)});
+        }
+        return {status:'migrated_construction_ready',construction:{kind:'explicit',preferences:clone(plan.preferences),
+            input:{policyVersion:'explicit-phase-curves-v1',catalog:clone(catalog),...common,athleteDoseBounds:bounds,phases}},
+            evidence:{sourceFingerprint:stage.inventory.rawFingerprint,workspaceRevision:workspace.revision,
+                planRevision:plan.revision,planFingerprint:await fingerprint(plan),athlete,allowTricepsOnLower,blocks:evidence},
+            mayAutoApply:false};
+    }catch(e){return fail(e?.message??'MIGRATED_CONSTRUCTION_FAILED');}
+}

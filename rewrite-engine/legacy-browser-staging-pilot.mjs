@@ -296,6 +296,54 @@ try{
                                 'blocked inventory preserves unfinished workout');
                         }finally{localStorage.removeItem('wpb:live');}
                     }finally{root.unmount();host.remove();}
+                    if(verifyStartup){
+                        // A canonical fresh document opens the exclusive
+                        // review route, not the incumbent application.
+                        await owner.release();
+                        const frame=document.createElement('iframe');
+                        frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
+                        frame.src='/startup/index.html#engine-transfer-review';document.body.append(frame);
+                        const waitFrame=async(predicate,message)=>{
+                            const until=performance.now()+20000;
+                            while(performance.now()<until){
+                                const doc=frame.contentDocument,win=frame.contentWindow;
+                                if(win?.__pursuitBootError)throw Error(win.__pursuitBootError);
+                                const value=win?.__pursuitMounted&&predicate(doc);
+                                if(value)return value;
+                                await new Promise(r=>setTimeout(r,30));
+                            }
+                            throw Error(message+' '+frame.contentDocument?.body?.textContent?.slice(-1200));
+                        };
+                        try{
+                            await waitFrame(doc=>doc.querySelector('[data-exclusive-transfer-review]'),'canonical exclusive transfer review');
+                            check(!frame.contentDocument.querySelector('[data-view-frame]'),'incumbent application never mounted');
+                            const competing=createAppStorageOwnership(navigator.locks);
+                            try{
+                                let refused=false;
+                                try{await competing.acquire();}catch(e){refused=e.code==='APP_STORAGE_BUSY';}
+                                check(refused,'exclusive transfer review holds origin lock');
+                            }finally{await competing.release();}
+                            const readButton=()=>[...frame.contentDocument.querySelectorAll('button')].find(b=>b.textContent==='Review saved training'&&!b.disabled);
+                            (await waitFrame(readButton,'canonical review button')).click();
+                            await waitFrame(doc=>doc.body.textContent.includes('2 saved training sources · 1 history records'),'canonical transfer inventory');
+                            check(localStorage.getItem('wpb:v1')===two&&JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory),
+                                'exclusive route leaves source and database untouched');
+                            // Leave the isolated route without executing
+                            // incumbent autosave in this migration fixture.
+                            const back=[...frame.contentDocument.querySelectorAll('button')].find(b=>b.textContent==='Return to current training');
+                            check(back&&!back.disabled,'return to training is available');
+                        }finally{
+                            frame.remove();
+                            const until=performance.now()+5000;
+                            while(true){
+                                try{await owner.acquire();break;}
+                                catch(error){if(error.code!=='APP_STORAGE_BUSY'||performance.now()>until)throw error;
+                                    await new Promise(r=>setTimeout(r,30));}
+                            }
+                        }
+                        check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,
+                            'closing exclusive route preserves incumbent source and releases lock');
+                    }
                     db=await open();check(await db.initializeEmpty({accepted:true}),'initialize full-library staging workspace');
                     other=await open();
                     const binding={legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}};
@@ -524,7 +572,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,canonicalExclusiveTransferReview:verifyStartup,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));

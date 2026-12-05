@@ -17,7 +17,7 @@ import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBa
 import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
-import {reviewPlanOperation} from './plan-operations.mjs';
+import {reviewPlanOperation,fingerprint} from './plan-operations.mjs';
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
@@ -26,7 +26,7 @@ import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {projectWorkoutClock} from './workout-clock.mjs';
-import {startScheduledWorkout,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
+import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
     reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo} from './scheduled-workout.mjs';
 
@@ -142,6 +142,27 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             return {status:'training_history_ready',workspaceRevision:w.revision,
                 workouts,total:snapshots.length,offset,limit,hasMore:offset+limit<snapshots.length,
                 archive,activeWorkout:!!w.activeWorkout};
+        },
+        // Dry-run the same historical correction reducer that owns commit.
+        // Preserve recorded flags/unit; the UI can only change load/reps/RIR.
+        async reviewHistoryCorrection({workspaceRevision,workoutId,workoutRevision,rowId,id,at,actual}={}){
+            const w=await store.read();
+            if(w.revision!==workspaceRevision||w.activeWorkout)return refused('HISTORY_CORRECTION_VIEW_STALE_OR_ACTIVE');
+            const snapshot=w.finishedWorkouts?.find(s=>s.workoutId===workoutId);
+            const row=snapshot?.rows.find(r=>r.id===rowId);
+            if(!row||snapshot.revision!==workoutRevision||row.status!=='performed'||!row.actual||
+                !actual||typeof actual.load!=='number'||!Number.isSafeInteger(actual.reps)||
+                !(actual.rir===null||Number.isSafeInteger(actual.rir)))
+                return refused('EXACT_HISTORY_ACTUAL_REQUIRED');
+            const request={expectedWorkspaceRevision:workspaceRevision,event:{
+                id,at,workoutId,expectedRevision:workoutRevision,type:'correct_finished_actual',rowId,
+                before:clone(row.actual),actual:{...clone(row.actual),load:actual.load,reps:actual.reps,rir:actual.rir}}};
+            const result=applyScheduledWorkoutEvent(w,request);
+            if(result.status!=='training_ready')return result;
+            if(result.reason!=='HISTORY_ACTUAL_CORRECTED'||result.performance?.status!=='performance_review')
+                return refused('HISTORY_CORRECTION_REVIEW_UNAVAILABLE');
+            const proposal={request,correction:result.correction};
+            return {status:'history_correction_review',proposal,approvalFingerprint:await fingerprint(proposal)};
         },
         async readLibrary(){
             const w=await store.read();

@@ -1,6 +1,6 @@
 import {ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {verifyLibraryMaterialization} from './legacy-library-stage.mjs';
+import {verifyLibraryMaterialization,verifyInitialTransferAssemblyReceipt} from './legacy-library-stage.mjs';
 
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const hex=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
@@ -26,7 +26,7 @@ export async function verifyBrowserEngineAuthority(workspace){
     try{
         const a=workspace?.engineAuthority;
         if(a===undefined)return true;
-        if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||
+        if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||!await verifyInitialTransferAssemblyReceipt(workspace)||
             a.schemaVersion!==1||a.owner!=='rewrite'||!key(a.operationId)||
             !hex(a.approvalFingerprint)||a.materializationFingerprint!==workspace.legacyLibraryMaterialization?.integrityFingerprint||
             a.sourceFingerprint!==workspace.legacyLibraryStage?.inventory.rawFingerprint||
@@ -65,7 +65,7 @@ export async function reviewBrowserEngineHandoff(workspace,storage,ownership,{op
         if(!owned(ownership)||!key(operationId))return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
         ownership.require();
         if(!ownership.writable()||workspace?.activeWorkout||workspace?.engineAuthority!==undefined||
-            !workspace?.legacyLibraryMaterialization||!await verifyLibraryMaterialization(workspace))
+            !workspace?.legacyLibraryMaterialization||!await verifyLibraryMaterialization(workspace)||!await verifyInitialTransferAssemblyReceipt(workspace))
             return fail('INACTIVE_MATERIALIZED_LIBRARY_REQUIRED');
         // A rehearsal that already trained on a separate branch of history
         // is not a valid initial production handoff.

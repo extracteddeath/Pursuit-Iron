@@ -1603,6 +1603,12 @@ export function RewriteTrainingScreen({session}){
                 h('h3',null,'Time-constrained training alternative'),
                 h('p',null,'The original reference program could not be constructed within your selected time. This alternative prioritizes balanced coverage and focused work without changing your available time, required lifts or equipment. Estimated targets are not measured biological requirements.'),
                 h('p',null,'Review the actual weekly shortfalls and exercise prescriptions before accepting. You can cancel and change duration or priorities instead.'),
+                visibleSettings.proposal.transition.constrainedSessionReview.taperReview&&h('p',{'data-constrained-taper-review':true},
+                    'Peak working sets: '+visibleSettings.proposal.transition.constrainedSessionReview.taperReview.beforeSets+' before peak → '+
+                    visibleSettings.proposal.transition.constrainedSessionReview.taperReview.actualPeakSets.join(' → ')+'. '+
+                    (visibleSettings.proposal.transition.constrainedSessionReview.taperReview.status==='reference_curve_taper_unresolved'?
+                        'The reference taper could not fit the current coverage and lift requirements. Review your peak preferences, available time and required lifts before accepting.':
+                        'The planned reduction is shown here; actual recovery still needs to guide training.')),
                 visibleSettings.proposal.transition.constrainedSessionReview.weeks.map(w=>h('details',{key:w.absoluteWeek,open:w.absoluteWeek===1},
                     h('summary',null,'Week '+w.absoluteWeek+' · '+w.workingSets+' working sets · '+w.shortfalls.length+' reference shortfalls'),
                     h('ul',null,w.shortfalls.map(t=>h('li',{key:t.id},label(t.id.replaceAll('.',' '))+': '+(t.actual/1000)+' / '+(t.referenceMinimum/1000)+' estimated minimum; preferred '+(t.preferred/1000))))))),

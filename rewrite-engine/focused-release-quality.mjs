@@ -71,5 +71,37 @@ for(const minutes of durations){
             directFrequency:Object.fromEntries(focused.map(m=>[m,w.frequency[m]])),dayMinutes:w.days.map(d=>d.minutes)})),
         transitions:q.transitions,provisionalNearMissReview:r.assumptions?.provisionalNearMissReview??null,compactPullDosePolicy:r.assumptions?.compactPullDosePolicy??null,extendedChestSelection:r.assumptions?.extendedChestSelection??null,selectedChestPolicy:r.assumptions?.productiveChestSelection?.policy??null}));
 }
+// A deliberately separate, bounded schedule comparison. Do not count a
+// rearranged lift placement as success for the original athlete request.
+if(split==='full_body'&&count===3){
+    const variations=[
+        {id:'primary_squat_day2',anchors:anchors.map(a=>a.exerciseId==='back_squat'&&a.role==='primary_strength'?{...a,dayId:'d2'}:a)},
+        {id:'secondary_incline_day3',anchors:anchors.map(a=>a.exerciseId==='back_squat'&&a.role==='primary_strength'?{...a,dayId:'d2'}:
+            a.exerciseId==='incline_db_press'?{...a,dayId:'d3'}:a)}
+    ];
+    for(const variant of variations){
+        const choices={name:'Short full-body lift placement review',operation:'create_cycle',split,count,minutes:40,
+            experience:'advanced',volumeApproach:'high_volume',musclePriorities,equipment:[...BUILDER_EQUIPMENT],
+            barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,allowSupersets:false,includeWarmups:false,
+            strengthStyle:'top_backoff',anchors:variant.anchors,excludedExerciseIds:['conventional_deadlift','barbell_ohp'],phases};
+        const n=normalizeBuilderChoices(choices);
+        const r=n.status==='builder_ready'?planAutomaticCycle({...n.input,catalog:EXERCISES},{allowConstrainedReview:true}):n;
+        const weeks=r.proposal?.weeks;
+        const requested=anchors.map(a=>[a.exerciseId,a.sets,a.role].join(':')).sort();
+        const moved=variant.anchors.map(a=>[a.exerciseId,a.sets,a.role].join(':')).sort();
+        if(JSON.stringify(requested)!==JSON.stringify(moved))throw Error('Lift claim changed in schedule comparison');
+        const review=weeks?.map(w=>({phase:w.phase,absoluteWeek:w.absoluteWeek,sets:w.audit.workingSets,
+            days:w.audit.days.map(d=>({dayId:d.dayId,seconds:d.seconds})),audit:w.audit.status,
+            direct:Object.fromEntries(focused.map(m=>[m,(w.audit.ledgers.find(t=>t.id==='direct.'+m)?.actual??0)/1000])),
+            anchorClaimsPreserved:n.input.phases.find(p=>p.phase===w.phase).anchors.every(a=>
+                w.sessions.find(s=>s.dayId===a.dayId)?.exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets>=a.sets))}));
+        if(review?.some(w=>w.audit!=='pass'||!w.anchorClaimsPreserved||w.days.some(d=>d.seconds>2400)))
+            throw Error('Invalid reviewed placement candidate');
+        const e=r.constrainedSessionAttempt?.detail?.result?.evidence;
+        console.log('SHORT_PLACEMENT_COMPARISON',JSON.stringify({id:variant.id,anchors:variant.anchors,status:r.status,
+            reason:r.reason,constrained:!!r.assumptions?.constrainedSessionReview,
+            unmet:e?.unmet,joint:e?.jointCoverageAttempt?.evidence?.unmet,review}));
+    }
+}
 console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations,constrainedReviews}));
 if(unresolved||violations||constrainedReviews)process.exitCode=1;

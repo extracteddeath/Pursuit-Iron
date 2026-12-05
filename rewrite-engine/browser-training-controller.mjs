@@ -117,6 +117,32 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             return projectWorkoutClock(clockView.state,clockView.anchor,clone(sample));
         },
         async compareBlocks(request){request=clone(request);return reviewPlanComparison({...request,workspace:await store.read()});},
+        // One revision-bound history page from the durable owner. Legacy
+        // records remain separately labelled archival evidence, not replayed
+        // actuals or invented progression receipts.
+        async readHistory({offset=0,archiveOffset=0,limit=20}={}){
+            if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(archiveOffset)||archiveOffset<0||
+                !Number.isSafeInteger(limit)||limit<1||limit>50)return refused('INVALID_HISTORY_PAGE');
+            const w=await store.read(),snapshots=w.finishedWorkouts??[];
+            const ids=new Set(snapshots.map(s=>s.workoutId));
+            if(ids.size!==snapshots.length)return refused('DUPLICATE_FINISHED_WORKOUT');
+            const ordered=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId));
+            const workouts=[];
+            for(const snapshot of ordered.slice(offset,offset+limit)){
+                const r=restoreWorkout(snapshot);
+                if(r.status!=='session_ready'||r.state.status!=='finished'||JSON.stringify(r.state)!==JSON.stringify(snapshot))
+                    return refused('FINISHED_WORKOUT_REPLAY_REQUIRED');
+                const state=r.state;
+                workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,
+                    planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,
+                    rows:clone(state.rows)});
+            }
+            const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit});
+            if(archive.status!=='archived_history_ready')return archive;
+            return {status:'training_history_ready',workspaceRevision:w.revision,
+                workouts,total:snapshots.length,offset,limit,hasMore:offset+limit<snapshots.length,
+                archive,activeWorkout:!!w.activeWorkout};
+        },
         async readLibrary(){
             const w=await store.read();
             return {workspaceRevision:w.revision,plans:clone(w.plans),

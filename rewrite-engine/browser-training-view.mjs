@@ -1110,6 +1110,11 @@ function BuilderForm({busy,onReview,failedReview}){
                 t.candidateCount!==undefined&&h('div',null,t.candidateCount===0?'No eligible exercise options in this allocation.':
                     t.availableCount+' of '+t.candidateCount+' candidate options have remaining capacity.',
                     Object.entries(t.blockedBy??{}).length>0&&h('small',null,' Limits: '+Object.entries(t.blockedBy).map(([k,n])=>label(k)+' ('+n+')').join(', ')))))),
+            failure.constrainedCoverage&&h('div',{'data-constrained-capacity-failure':true},
+                h('p',null,'Even the reduced-reference alternative could not maintain the selected coverage within the available capacity. Required lifts have not been removed.'),
+                failure.competingCoverage?.length>0&&h('details',null,h('summary',null,'Competing muscle coverage in the alternate allocation'),
+                    h('ul',null,failure.competingCoverage.map(t=>h('li',{key:t.id},
+                        label(t.id.replaceAll('.',' '))+': '+t.achieved+' / '+t.required+' coverage sets'))))),
             failure.days.length>0&&h('ul',null,failure.days.map(d=>h('li',{key:d.id},label(d.id)+' · '+d.achieved+' of '+d.required+' required visits'))),
             failure.sessionCapacity?.length>0&&h('div',{'data-builder-session-capacity':true},
                 h('h4',null,'Session capacity in the closest attempted allocation'),

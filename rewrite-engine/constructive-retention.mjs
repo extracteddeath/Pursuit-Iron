@@ -25,6 +25,33 @@ export function retainedIds(week){
 // was selected; advanced techniques need their original compile context.
 export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}){
     const owned=retainedIds(source),seed=policy.seedRetainedRoster===true&&preserveDose;
+    if(seed&&policy.preserveRetainedFractionalDose===true){
+        // The archive recorded actual per-week visit caps, which may
+        // change through a taper. A block-wide minimum cap can refuse
+        // a perfectly valid earlier roster. Reuse only the audited
+        // original day's exact limits and stock; never relax the source.
+        const limits=source.constructionLimits,swap=limits?.swapPolicy;
+        if(limits?.schemaVersion!==1||source.audit?.status!=='pass'||!swap||
+            !Array.isArray(limits.days)||!Array.isArray(swap.dayEquipment)||
+            !same([...new Set(swap.equipment)].sort(),[...new Set(policy.equipment)].sort())||
+            !same([...new Set(swap.excludedExerciseIds)].sort(),[...new Set(policy.excludedExerciseIds)].sort())||
+            swap.allowBodyweight!==policy.allowBodyweight)
+            return fail('MIGRATED_SEEDED_CLOCK_CONTRACT_REQUIRED');
+        const days=[];
+        for(const d of policy.days){
+            const original=limits.days.find(x=>x.dayId===d.id),stock=swap.dayEquipment.find(x=>x.dayId===d.id);
+            if(!original||!stock||!same([...new Set(stock.equipment)].sort(),
+                [...new Set(d.equipmentOverride??policy.equipment)].sort()))
+                return fail('MIGRATED_SEEDED_DAY_CONTRACT_MISMATCH',d.id);
+            days.push({...d,maximumSeconds:original.maximumSeconds,overheadSeconds:original.overheadSeconds,
+                minVisits:original.minVisits,maxVisits:original.maxVisits,maxBarbellVisits:original.maxBarbellVisits,
+                equipmentOverride:structuredClone(stock.equipment)});
+        }
+        if(days.length!==limits.days.length)return fail('MIGRATED_SEEDED_DAY_CONTRACT_MISMATCH');
+        policy={...policy,days,recoveryBudgets:structuredClone(swap.recoveryBudgets??[]),
+            muscleWindowBudgets:structuredClone(swap.muscleWindowBudgets??[]),
+            allowSupersets:swap.allowSupersets===true,pairs:structuredClone(swap.pairs??[])};
+    }
     if(seed&&source.sessions.some(s=>s.exercises.some(e=>
         e.prescription?.legacyPercentageReference||e.prescription?.percentageProtocol||
         e.prescription?.strengthScheme||e.prescription?.straightCurve)))

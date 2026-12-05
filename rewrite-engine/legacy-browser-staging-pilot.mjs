@@ -134,7 +134,7 @@ try{
         const context=await browser.createBrowserContext(),page=await context.newPage();
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
-        const result=await page.evaluate(async()=>{
+        const result=await page.evaluate(async({verifyStartup})=>{
             const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
             const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
             const {captureLegacySettings,reviewLegacyGymStock}=await import('/rewrite-engine/legacy-settings.mjs');
@@ -336,6 +336,57 @@ try{
                         'discard only inactive candidate, never the new incumbent source');
                 }finally{localStorage.setItem('wpb:v1',raw);}
                 check((await store.initializeReviewedTransfer(command)).status==='initial_transfer_saved','fresh reviewed save after cancellation');
+                if(verifyStartup){
+                    // A normal cold startup (no hash) must detect the
+                    // inactive receipt before incumbent hydration, even
+                    // when the prior transfer document no longer exists.
+                    const savedBeforeUI=await store.read();
+                    store.close();await owner.release();
+                    const frame=document.createElement('iframe');
+                    frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
+                    frame.src='/startup/index.html';document.body.append(frame);
+                    const waitFrame=async(predicate,message)=>{
+                        const until=performance.now()+25000;
+                        while(performance.now()<until){
+                            const doc=frame.contentDocument,win=frame.contentWindow;
+                            if(win?.__pursuitBootError)throw Error(win.__pursuitBootError);
+                            const value=win?.__pursuitMounted&&predicate(doc);
+                            if(value)return value;
+                            await new Promise(r=>setTimeout(r,30));
+                        }
+                        throw Error(message+' '+frame.contentDocument?.body?.textContent?.slice(-1600));
+                    };
+                    const click=async label=>{
+                        const b=await waitFrame(doc=>[...doc.querySelectorAll('button')].find(b=>b.textContent===label&&!b.disabled),label);
+                        b.click();
+                    };
+                    try{
+                        await waitFrame(doc=>doc.querySelector('[data-saved-initial-transfer-recovery]'),'cold saved transfer recovery');
+                        check(!frame.contentDocument.querySelector('[data-view-frame]')&&localStorage.getItem('wpb:v1')===raw,
+                            'cold inactive transfer never hydrates incumbent or changes original bytes');
+                        await click('Review discard');
+                        await click('Keep saved transfer');
+                        await waitFrame(doc=>[...doc.querySelectorAll('button')].some(b=>b.textContent==='Review discard'),'cancel discard review');
+                        check(JSON.stringify(await inspectExistingEngineWorkspace(indexedDB))===JSON.stringify(savedBeforeUI),
+                            'cancel discard leaves exact saved candidate');
+                        await click('Review discard');await click('Confirm discard and return to training');
+                        await waitFrame(doc=>doc.querySelector('[data-tab="home"]'),'return to incumbent after discard');
+                        check(await inspectExistingEngineWorkspace(indexedDB)===null,'only reviewed inactive candidate discarded');
+                        const resumed=JSON.parse(localStorage.getItem('wpb:v1'));
+                        check(resumed.saved.some(p=>p.id===savedPlan.id)&&resumed.history.some(h=>h.id==='historic')&&
+                            String(resumed.bodyweight)==='195','original saved program, log and profile retained');
+                    }finally{
+                        frame.remove();
+                        const until=performance.now()+5000;
+                        while(true){try{await owner.acquire();break;}
+                            catch(error){if(error.code!=='APP_STORAGE_BUSY'||performance.now()>until)throw error;await new Promise(r=>setTimeout(r,30));}}
+                    }
+                    // Fixture-only reset of known input after the real
+                    // incumbent autosave, for independent authority check.
+                    localStorage.setItem('wpb:v1',raw);store=await open();
+                    check((await store.initializeReviewedTransfer(command)).status==='initial_transfer_saved',
+                        'recreate disposable approved candidate for authority test');
+                }
                 const again=await store.read();
                 const reviewedHandoff=await reviewBrowserEngineHandoff(again,localStorage,owner,{operationId:'atomic-handoff-review'});
                 check(reviewedHandoff.status==='engine_handoff_review','exact atomic assembly eligible for authority review but not activated');
@@ -360,11 +411,11 @@ try{
                 check(activeBackup.status==='encrypted_backup_ready'&&
                     (await reviewWorkspaceRestore(activated,activeBackup.backup,password)).status==='workspace_restore_review',
                     'activated assembly retains reviewed backup compatibility');
-                return {revision:w.revision,combinedRevision:combined.revision,combinedSettingsAndLibrary:true,atomicAssemblyReviewed:true,atomicPersistence:true,coldDiscard:true,atomicAuthorityAssignment:true,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
+                return {revision:w.revision,combinedRevision:combined.revision,combinedSettingsAndLibrary:true,atomicAssemblyReviewed:true,atomicPersistence:true,coldDiscard:true,atomicAuthorityAssignment:true,canonicalInactiveTransferRecovery:verifyStartup,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
                     legacyUnchanged:localStorage.getItem('wpb:v1')===raw&&localStorage.getItem('wpb:live')===null};
             }finally{store?.close();owner.release();}
-        });
-        assert.equal(result.revision,3);assert.equal(result.combinedRevision,5);assert.equal(result.combinedSettingsAndLibrary,true);assert.equal(result.atomicAssemblyReviewed,true);assert.equal(result.atomicPersistence,true);assert.equal(result.coldDiscard,true);assert.equal(result.atomicAuthorityAssignment,true);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
+        },{verifyStartup});
+        assert.equal(result.revision,3);assert.equal(result.combinedRevision,5);assert.equal(result.combinedSettingsAndLibrary,true);assert.equal(result.atomicAssemblyReviewed,true);assert.equal(result.atomicPersistence,true);assert.equal(result.coldDiscard,true);assert.equal(result.atomicAuthorityAssignment,true);assert.equal(result.canonicalInactiveTransferRecovery,verifyStartup);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
         console.log('REWRITE_LEGACY_SETTINGS_IMPORT',JSON.stringify(result));await context.close();
     }
     for(const percentage of [false,true]){

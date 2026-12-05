@@ -124,7 +124,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1',
                         ...(manualRange?{manualRirRange:[lo,hi]}:{}),
                         ...(effort.profile?{legacyEffortProfile:effort.profile}: {}),
-                        ...(technique.protocol?{advancedTechnique:technique.protocol}: {}),
+                        ...(technique.protocol?{advancedTechnique:technique.protocol,techniqueContext:{source:'authored',phase:w.phase,
+                            experience:program.nextEngine.request.athlete.experience}}: {}),
                         ...(pct?{legacyPercentageReference:structuredClone(pct)}:{})};
                     if(row.protected||effort.profile||technique.protocol||pct)protectedSlotIds.push(row.slotId);
                     if(pct)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'percentageReference',

@@ -1,9 +1,9 @@
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
-import {verifyLibraryMaterialization} from './legacy-library-stage.mjs';
+import {verifyLibraryMaterialization,reviewInitialTransferAssembly,verifyInitialTransferAssemblyReceipt,reviewSavedInitialTransfer} from './legacy-library-stage.mjs';
 import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
 
-import {ENGINE_WORKSPACE_DB} from '../modules/app-storage-ownership.js';
+import {ENGINE_WORKSPACE_DB,ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
 export const REWRITE_WORKSPACE_DB=ENGINE_WORKSPACE_DB;
 const STORE='workspace',KEY='current';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
@@ -106,7 +106,24 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
                 fail('MATERIALIZED_LIBRARY_ARCHIVE_IMMUTABLE');
         }else if(newMigration!==undefined&&!await verifyLibraryMaterialization(next))
             fail('INVALID_LIBRARY_MATERIALIZATION_RECEIPT');
+        // The exact reviewed initial assembly may only be installed by the
+        // dedicated empty-store transaction below; retain its provenance.
+        const oldAssembly=prior.workspace.initialTransferAssembly,newAssembly=next.initialTransferAssembly;
+        if(oldAssembly!==undefined&&JSON.stringify(oldAssembly)!==JSON.stringify(newAssembly))
+            fail('INITIAL_TRANSFER_ASSEMBLY_IMMUTABLE');
+        if(newAssembly!==undefined&&oldAssembly===undefined)
+            fail('INVALID_INITIAL_TRANSFER_ASSEMBLY_ASSIGNMENT');
         const oldAuthority=prior.workspace.engineAuthority,newAuthority=next.engineAuthority;
+        if(oldAssembly!==undefined&&oldAuthority===undefined){
+            // Inactive initial transfers are not a training workspace.
+            // The sole permitted CAS is the exact authority assignment;
+            // all other writes require discard and a fresh reviewed save.
+            const {revision:nextRevision,engineAuthority:assigned,...nextBase}=next;
+            const {revision:priorRevision,...priorBase}=prior.workspace;
+            if(restoring||!assigned||!await verifyInitialTransferAssemblyReceipt(prior.workspace)||
+                JSON.stringify(priorBase)!==JSON.stringify(nextBase))
+                fail('INACTIVE_INITIAL_TRANSFER_WRITE_LOCK');
+        }
         // Once assigned, even a restore cannot silently erase or replace
         // this device's owner. Cross-device adoption is a separate review.
         if(oldAuthority!==undefined){
@@ -135,6 +152,68 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
                 if(prior!==null){finish(false);return;}
                 store.add(raw,KEY);finish(true);
             });
+        },
+        // Replay the entire approved assembly before one strict transaction.
+        // No empty workspace, partial import, or existing snapshot replacement.
+        async initializeReviewedTransfer({storage,request,review,approval}={}){
+            const refuse=reason=>({status:'initial_transfer_persistence_unresolved',reason,mayActivate:false});
+            try{
+                current();
+                if(review?.status!=='initial_transfer_assembly_review'||approval?.accepted!==true||
+                    approval.fingerprint!==review.approvalFingerprint||
+                    await fingerprint(review.proposal)!==review.approvalFingerprint)
+                    return refuse('EXACT_INITIAL_TRANSFER_APPROVAL_REQUIRED');
+                const fresh=await reviewInitialTransferAssembly(storage,{...structuredClone(request),ownership});
+                if(fresh.status!=='initial_transfer_assembly_review'||fresh.approvalFingerprint!==review.approvalFingerprint)
+                    return refuse(fresh.reason??'INITIAL_TRANSFER_ASSEMBLY_STALE');
+                const next={...fresh.workspace,initialTransferAssembly:{proposal:fresh.proposal,approvalFingerprint:fresh.approvalFingerprint}};
+                if(!await verifyInitialTransferAssemblyReceipt(next))return refuse('INVALID_INITIAL_TRANSFER_RECEIPT');
+                const raw=await encode(next),archive=next.legacyLibraryStage.archive;
+                const exactSource=()=>storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null&&
+                    storage.getItem('wpb:v1')===archive.store&&storage.getItem('wpb:live')===archive.live;
+                if(!exactSource())return refuse('LEGACY_LIBRARY_INVENTORY_STALE');
+                return await transaction('readwrite',(prior,store,finish)=>{
+                    if(!exactSource()){finish(refuse('LEGACY_LIBRARY_INVENTORY_STALE'));return;}
+                    if(prior!==null){
+                        finish(prior===raw?{status:'initial_transfer_already_saved',workspace:structuredClone(next),mayActivate:false}:
+                            refuse('EXISTING_WORKSPACE_REQUIRES_REVIEW'));return;
+                    }
+                    store.add(raw,KEY);finish({status:'initial_transfer_saved',workspace:structuredClone(next),mayActivate:false});
+                });
+            }catch(error){return refuse(error?.code??'INITIAL_TRANSFER_PERSISTENCE_RESULT_UNKNOWN');}
+        },
+        async reviewSavedTransfer(storage){
+            try{
+                const prior=await decode(await readRaw());
+                if(!prior)return {status:'no_saved_initial_transfer',mayActivate:false};
+                return await reviewSavedInitialTransfer(prior.workspace,storage,ownership);
+            }catch(error){return {status:'saved_initial_transfer_unresolved',reason:error?.code??'INACTIVE_TRANSFER_REVIEW_FAILED',mayActivate:false};}
+        },
+        // Discard only the reviewed inactive migration. Never delete the
+        // database, legacy source, a fenced workspace, or training history.
+        async discardReviewedTransfer({storage,review,approval}={}){
+            const refuse=reason=>({status:'initial_transfer_discard_unresolved',reason,mayActivate:false});
+            try{
+                current();
+                if(review?.status!=='saved_initial_transfer_review'||approval?.accepted!==true||
+                    approval.fingerprint!==review.reviewFingerprint||
+                    await fingerprint(review.proposal)!==review.reviewFingerprint)
+                    return refuse('EXACT_INITIAL_TRANSFER_DISCARD_APPROVAL_REQUIRED');
+                const prior=await decode(await readRaw());
+                if(!prior)return refuse('NO_SAVED_INITIAL_TRANSFER');
+                const source={store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')};
+                const fresh=await reviewSavedInitialTransfer(prior.workspace,storage,ownership);
+                if(fresh.status!=='saved_initial_transfer_review'||fresh.reviewFingerprint!==review.reviewFingerprint)
+                    return refuse(fresh.reason??'INACTIVE_TRANSFER_REVIEW_STALE');
+                const exactSource=()=>storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null&&
+                    storage.getItem('wpb:v1')===source.store&&storage.getItem('wpb:live')===source.live;
+                if(await fingerprint(source)!==fresh.proposal.sourceFingerprint||!exactSource())
+                    return refuse('INACTIVE_TRANSFER_REVIEW_STALE');
+                return await transaction('readwrite',(actual,store,finish)=>{
+                    if(actual!==prior.raw||!exactSource()){finish(refuse('INACTIVE_TRANSFER_REVIEW_STALE'));return;}
+                    store.delete(KEY);finish({status:'initial_transfer_discarded',mayActivate:false});
+                });
+            }catch(error){return refuse(error?.code??'INITIAL_TRANSFER_DISCARD_RESULT_UNKNOWN');}
         },
         async read(){
             const decoded=await decode(await readRaw());

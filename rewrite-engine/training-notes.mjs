@@ -29,6 +29,16 @@ export function readTrainingNotes(w,scope){
             (a.id<b.id?-1:a.id>b.id?1:0));
     return {status:'training_notes_ready',workspaceRevision:w.revision,notes:structuredClone(notes)};
 }
+// Select once from the same durable revision as the workout projection.
+// One note scan for all active movements, never a storage read per set.
+export function readPinnedWorkoutNotes(w,exerciseIds){
+    if(!validState(w)||!Array.isArray(exerciseIds)||exerciseIds.some(id=>!key(id)))
+        return fail('INVALID_NOTE_SCOPE_OR_STATE');
+    const ids=new Set(exerciseIds);
+    const notes=(w.trainingNotes??[]).filter(n=>!n.deleted&&n.pinned&&n.scope.kind==='exercise'&&ids.has(n.scope.exerciseId))
+        .sort((a,b)=>b.updatedAt-a.updatedAt||a.id.localeCompare(b.id));
+    return {status:'pinned_workout_notes_ready',workspaceRevision:w.revision,notes:structuredClone(notes)};
+}
 // Notes are independent athlete-owned metadata. Never feed note prose
 // into progression, PRs, fatigue, plan generation or receipt evidence.
 // Explicit feedback has a separate structured owner.

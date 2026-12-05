@@ -293,13 +293,21 @@ export async function runBrowserWorkspacePilot(){
             scope:exerciseScope,text:'Modified after backup',pinned:false,
             expectedWorkspaceRevision:raceResult.revision,expectedNoteRevision:1,at:Date.parse(today+'T18:00Z')});
         check(modified.status==='training_note_ready',JSON.stringify(modified));
-        const safety=await controller.exportBackup(password);
-        const restore=await controller.reviewRestore(exported.backup,password);
+        const dataSession=createTrainingScreenSession(controller,{today:()=>today,
+            clock:()=>({wallMs:Date.parse(today+'T18:00Z'),elapsedMs:0,timebaseId:'data-screen'}),newId:()=>crypto.randomUUID()});
+        const dataScreen=await dataSession.select(p.id);
+        const safety=await dataSession.exportBackup({workspaceRevision:dataScreen.workspaceRevision,password});
+        check(safety.status==='encrypted_backup_ready','screen safety backup');
+        const restore=await dataSession.reviewRestore({workspaceRevision:dataScreen.workspaceRevision,backup:exported.backup,password});
         check(restore.status==='workspace_restore_review',JSON.stringify(restore));
         check(restore.proposal.after.finishedWorkouts===1&&restore.proposal.after.notes===1&&
             restore.proposal.after.gyms===1&&restore.proposal.after.injuryReports===1&&restore.proposal.after.injuryAdjustments===2,'restore preview counts');
-        const restored=await controller.restoreBackup({backup:exported.backup,password,review:restore,
-            approval:{accepted:true,fingerprint:restore.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
+        const restoreArgs={workspaceRevision:dataScreen.workspaceRevision,backup:exported.backup,password,
+            fingerprint:restore.approvalFingerprint,safetyBackup:safety.backup,safetyPassword:password,accepted:true};
+        check((await dataSession.acceptRestore({...restoreArgs,safetySaved:false})).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED',
+            'screen requires safety copy confirmation');
+        check(same(modified.workspace,await store.read()),'screen restore preview and refusal are read only');
+        const restored=await dataSession.acceptRestore({...restoreArgs,safetySaved:true});
         check(restored.status==='workspace_restored'&&!restored.notifyNewPR,JSON.stringify(restored));
         store.close();store=await open();controller=createBrowserTrainingController(store);
         const final=await store.read();
@@ -312,13 +320,20 @@ export async function runBrowserWorkspacePilot(){
         check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'legacy keys untouched');
         const shared=await controller.exportSharedWeek({planId:p.id,weekId:p.weeks[0].id,title:'Shared triceps'});
         check(shared.status==='program_share_ready',JSON.stringify(shared));
-        const shareReview=await controller.reviewPlan({operation:'import_shared_week',expectedWorkspaceRevision:final.revision,
-            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-shared',code:shared.code,repeatWeeks:2,equipment:['cable'],
-            allowBodyweight:false,allowSupersets:false,includeWarmups:false,maximumSessionSeconds:1800,calendar:{}});
+        let shareIds=0;
+        const shareSession=createTrainingScreenSession(controller,{today:()=>today,
+            clock:()=>({wallMs:Date.parse(today+'T18:00Z'),elapsedMs:0,timebaseId:'share-screen'}),
+            newId:()=>++shareIds===1?'browser-shared':'browser-share-import'});
+        await shareSession.select(p.id);
+        const exportedFromScreen=await shareSession.exportProgramShare({workspaceRevision:final.revision,kind:'week',weekId:p.weeks[0].id,title:'Shared triceps'});
+        check(exportedFromScreen.status==='program_share_ready'&&exportedFromScreen.code===shared.code,'exact screen share code');
+        const shareReview=await shareSession.reviewProgramShare({workspaceRevision:final.revision,
+            code:shared.code,repeatWeeks:2,equipment:['cable'],
+            allowBodyweight:false,allowSupersets:false,includeWarmups:false,maximumSessionSeconds:1800});
         check(shareReview.status==='operation_review',JSON.stringify(shareReview));
         check(same(final,await store.read()),'share review read only');
         const shareApproval={accepted:true,fingerprint:shareReview.approvalFingerprint};
-        const imported=await controller.acceptPlan(shareReview,shareApproval,'browser-share-import');
+        const imported=await shareSession.acceptPlanSettings(shareApproval);
         check(imported.status==='transaction_committed',JSON.stringify(imported));
         const sharedSnapshot=await store.read();
         check(sharedSnapshot.plans.length===final.plans.length+1&&same(sharedSnapshot.plans[0],final.plans[0])&&
@@ -490,6 +505,19 @@ export async function runBrowserWorkspacePilot(){
                 'visual equipment review and consent issue the exact canonical targets');
             check(host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'visual workout shows exact issued row count');
             const clockRow=w.activeWorkout.rows[0];
+            (await waitFor(()=>button('Show last performance'),'last performance control')).click();
+            await waitFor(()=>host.querySelector('[data-last-performance]'),'last-performance display');
+            check([...host.querySelectorAll('[data-last-performance]')].every(e=>e.textContent.includes('No verified matching previous set')),
+                'fresh machine does not inherit actuals from previous machines');
+            check(same(w,await store.read()),'last performance view is read only');
+            (await waitFor(()=>button('Show targets'),'target display control')).click();
+            (await waitFor(()=>button('Focus mode'),'focus control')).click();
+            await waitFor(()=>button('Show all exercises'),'focused workout');
+            check([...host.querySelectorAll('[data-row-id]')].every(e=>w.activeWorkout.rows.find(r=>r.id===e.dataset.rowId)?.identity.slotId===clockRow.identity.slotId),
+                'focus displays only current slot without changing issuance');
+            (await waitFor(()=>button('Show all exercises'),'exit focus')).click();
+            await waitFor(()=>host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'all rows restored');
+            check(same(w,await store.read()),'focus mode is presentation only');
             uiSample=sample(1000);
             check((await visual.select('other-plan')).reason==='ACTIVE_WORKOUT_OWNS_SELECTION','screen cannot switch active workout');
             check((await visual.event({workspaceRevision:w.revision-1,workoutRevision:w.activeWorkout.revision,type:'complete',
@@ -510,6 +538,10 @@ export async function runBrowserWorkspacePilot(){
             form.requestSubmit();
             await waitFor(()=>rowElement(clockRow.id)?.getAttribute('data-row-status')==='performed','visual set completion');
             const saved=await store.read();
+            if(clockRow.kind==='working'&&saved.activeWorkout.rows.some(r=>r.kind==='working'&&r.position===clockRow.position+1)){
+                const previousRir=await waitFor(()=>host.querySelector('[data-previous-set-rir]'),'previous RIR visible');
+                check(previousRir.textContent==='Previous set RIR: 2','previous set uses actual recorded RIR');
+            }
             check(saved.activeWorkout.rows.find(r=>r.id===clockRow.id)?.actual?.reps===12,
                 'visual set actual persisted through controller');
             const initialClock=await controller.reviewClock(sample(1000));
@@ -540,8 +572,36 @@ export async function runBrowserWorkspacePilot(){
         check(early.reason==='STALE_OR_EARLY_REST_ALERT','early alert cannot be acknowledged');
         const due=await controller.reviewRestAlert(sample(expiry),initialAlert.schedule);
         check(due.dueAlert?.id===initialAlert.schedule.id,'exact timer expiry survives reopen');
-        const ack=await controller.acknowledgeRestAlert({expectedWorkspaceRevision:w.revision,clockSample:sample(expiry),alertId:due.dueAlert.id});
-        check(ack.status==='training_ready','durable alert acknowledgement');
+        // Mount at the reviewed deadline after reopening. Verify the alert
+        // is a visible read-only projection until explicitly acknowledged.
+        uiSample=sample(expiry);
+        const alertSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>uiSample,
+            newId:()=> 'browser-alert-'+(++visualIds)});
+        await alertSession.select(p.id);
+        const alertHost=document.createElement('div');document.body.append(alertHost);
+        const alertRoot=createRoot(alertHost);
+        const waitAlert=async(predicate,message)=>{
+            const until=globalThis.performance.now()+5000;
+            while(globalThis.performance.now()<until){
+                const value=predicate();if(value)return value;
+                await new Promise(resolve=>setTimeout(resolve,20));
+            }
+            throw Error(message+' '+alertHost.textContent);
+        };
+        try{
+            alertRoot.render(createElement(RewriteTrainingScreen,{session:alertSession}));
+            await waitAlert(()=>alertHost.querySelector('[data-rest-alert]'),'rest completion shown on reopened workout');
+            check(same(w,await store.read()),'expiry alone makes no durable training write');
+            const acknowledge=await waitAlert(()=>[...alertHost.querySelectorAll('button')].find(b=>
+                b.textContent==='Acknowledge rest alert'&&!b.disabled),'explicit rest acknowledgement');
+            acknowledge.click();
+            await waitAlert(()=>!alertHost.querySelector('[data-rest-alert]'),'acknowledged alert disappears');
+            const acknowledged=await store.read();
+            check(acknowledged.revision===w.revision+1&&acknowledged.restAlertAcknowledgedId===due.dueAlert.id&&
+                same(acknowledged.activeWorkout,w.activeWorkout),'acknowledgement persists exactly without changing rows or timer');
+            await new Promise(resolve=>setTimeout(resolve,1100));
+            check(!alertHost.querySelector('[data-rest-alert]')&&same(acknowledged,await store.read()),'next timer sample does not duplicate acknowledgement');
+        }finally{alertRoot.unmount();alertHost.remove();}
         w=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(!(await controller.reviewRestAlert(sample(expiry+1000),initialAlert.schedule)).dueAlert,
@@ -570,10 +630,76 @@ export async function runBrowserWorkspacePilot(){
         const end=await controller.event({...command('finish',{at:endClock.logicalNow}),clockSample:endSample});
         check(end.status==='training_ready'&&end.workspace.activeWorkout===null&&!end.workspace.workoutClockAnchor&&
             end.workspace.finishedWorkouts.length===2,'clock-aware finish clears active timer authority and persists history');
+        // Exercise the actual Program-screen removal transaction against a
+        // separate fixed cycle, retaining the two finished workouts above.
+        const deloadConstruction=structuredClone(construction);
+        const productive=deloadConstruction.input.phases[0];
+        productive.minimumPreviousSetRatioPermille=0;
+        productive.maximumPreviousSetRatioPermille=null;
+        deloadConstruction.input.phases.push({...structuredClone(productive),id:'recovery',phase:'recovery',weeks:1});
+        const beforeDeloadCreate=await store.read();
+        const deloadReview=await controller.reviewPlan({operation:'create_cycle',
+            expectedWorkspaceRevision:beforeDeloadCreate.revision,targetPolicyVersion:'rewrite-v1',
+            newPlanId:'browser-deload-cycle',preferences:prefs,construction:deloadConstruction,
+            calendar:{},recordConstructionRecipe:true});
+        check(deloadReview.status==='operation_review',JSON.stringify(deloadReview));
+        const deloadCreated=await controller.acceptPlan(deloadReview,
+            {accepted:true,fingerprint:deloadReview.approvalFingerprint},'browser-deload-create');
+        check(deloadCreated.status==='transaction_committed',JSON.stringify(deloadCreated));
+        const deloadBaseline=await store.read();
+        const deloadPlan=deloadBaseline.plans.find(x=>x.id==='browser-deload-cycle');
+        check(deloadPlan?.weeks.length===3&&deloadPlan.weeks.at(-1).phase==='recovery','fixed cycle has terminal deload');
+        const deloadSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>endSample,
+            newId:()=> 'browser-deload-'+(++visualIds)});
+        await deloadSession.select(deloadPlan.id);
+        const deloadHost=document.createElement('div');document.body.append(deloadHost);
+        const deloadRoot=createRoot(deloadHost);
+        const deloadButton=text=>[...deloadHost.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+        const waitDeload=async(predicate,message)=>{
+            const until=globalThis.performance.now()+10000;
+            while(globalThis.performance.now()<until){
+                const value=predicate();if(value)return value;
+                await new Promise(resolve=>setTimeout(resolve,20));
+            }
+            throw Error(message+' '+deloadHost.textContent);
+        };
+        try{
+            deloadRoot.render(createElement(RewriteTrainingScreen,{session:deloadSession}));
+            (await waitDeload(()=>deloadButton('Program'),'deload Program navigation')).click();
+            (await waitDeload(()=>deloadButton('Review final deload removal'),'deload review')).click();
+            await waitDeload(()=>deloadButton('Remove reviewed deload'),'deload removal preview');
+            check(deloadHost.textContent.includes('3 → 0 working sets (removed)')&&
+                same(deloadBaseline,await store.read()),'deload preview displays exact removed dose without writing');
+            (await waitDeload(()=>deloadButton('Cancel review'),'cancel deload review')).click();
+            await waitDeload(()=>deloadButton('Review final deload removal')&&!deloadHost.querySelector('[data-settings-review]'),'cancelled deload review');
+            check(same(deloadBaseline,await store.read()),'cancellation preserves cycle');
+            (await waitDeload(()=>deloadButton('Review final deload removal'),'review removal again')).click();
+            (await waitDeload(()=>deloadButton('Remove reviewed deload'),'approve deload removal')).click();
+            await waitDeload(()=>deloadButton('Undo last settings change')&&!deloadHost.querySelector('[data-settings-review]'),'deload committed');
+            const removed=await store.read(),shortened=removed.plans.find(x=>x.id===deloadPlan.id);
+            check(same(shortened.weeks,deloadPlan.weeks.slice(0,-1))&&
+                same(removed.finishedWorkouts,deloadBaseline.finishedWorkouts)&&
+                same(removed.coachingReceipts,deloadBaseline.coachingReceipts)&&
+                same(removed.plans.filter(x=>x.id!==deloadPlan.id),deloadBaseline.plans.filter(x=>x.id!==deloadPlan.id)),
+                'removal retains productive weeks, other plans and actual workout evidence');
+            const shortenedRecipe=await restoreSavedConstruction(shortened,EXERCISES);
+            check(shortenedRecipe.status==='saved_construction_ready'&&shortenedRecipe.construction.input.phases.length===1,
+                'removed deload cannot silently return during reconstruction');
+            check(!deloadButton('Review final deload removal'),'no duplicate removal action');
+            (await waitDeload(()=>deloadButton('Undo last settings change'),'undo deload')).click();
+            await waitDeload(()=>deloadButton('Review final deload removal')&&!deloadButton('Undo last settings change'),'deload undo');
+            const restored=await store.read(),restoredPlan=restored.plans.find(x=>x.id===deloadPlan.id);
+            check(same(restoredPlan.weeks,deloadPlan.weeks)&&same(restoredPlan.calendar,deloadPlan.calendar)&&
+                same(restoredPlan.constructionRecipe,deloadPlan.constructionRecipe)&&
+                same(restored.finishedWorkouts,deloadBaseline.finishedWorkouts),'undo restores exact weeks, calendar and construction recipe');
+        }finally{deloadRoot.unmount();deloadHost.remove();}
+        const afterDeload=await store.read();
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(afterDeload,await store.read()),'deload undo survives cold reopen');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,clockedWorkoutJourney:true,clockedPreview:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

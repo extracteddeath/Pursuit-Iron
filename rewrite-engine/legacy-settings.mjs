@@ -107,3 +107,75 @@ export async function reviewLegacyGymStock(capture){
             requiresCanonicalMovementBindings:true};
     }catch{return fail('LEGACY_GYM_STOCK_REVIEW_FAILED');}
 }
+
+// Read-only settings decision inventory bound to the reviewed calendar
+// and source epoch. Do not turn the current display unit into a historical
+// measurement unit or supply invented load inventory defaults.
+export async function reviewInitialTransferSettings(storage,{ownership,baseCatalog,inventoryFingerprint,choices,
+    programmingFingerprint,continuityFingerprint,today,sourceCalendars}={}){
+    try{
+        const owned=()=>typeof ownership?.writable==='function'&&ownership.writable()&&
+            storage.getItem('wpb:engine-authority-v1')===null;
+        if(!owned())return fail('LEGACY_SOURCE_OWNERSHIP_REQUIRED');
+        ownership.require();
+        const original=raw(storage);
+        const {reviewInitialTransferContinuity}=await import('./legacy-library-stage.mjs');
+        const continuity=await reviewInitialTransferContinuity(storage,{ownership,baseCatalog,inventoryFingerprint,
+            choices,programmingFingerprint,today,sourceCalendars});
+        if(continuity.status!=='initial_transfer_continuity_review'||continuity.reviewFingerprint!==continuityFingerprint)
+            return fail(continuity.reason??'TRANSFER_CONTINUITY_REVIEW_STALE');
+        const {prepareInitialTransferProgramming}=await import('./legacy-app-source.mjs');
+        const prepared=await prepareInitialTransferProgramming(storage,{ownership,baseCatalog,inventoryFingerprint,choices});
+        if(prepared.status!=='initial_transfer_prepared'||prepared.batch.reviewFingerprint!==programmingFingerprint)
+            return fail('TRANSFER_PROGRAMMING_REVIEW_STALE');
+        const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+        const required=new Map();
+        for(const r of prepared.batch.packet.results.filter(r=>r.status==='suffix_reviewed'))
+            for(const w of r.candidate.plan.weeks)for(const s of w.sessions)for(const e of s.exercises){
+                if(!required.has(e.exerciseId))required.set(e.exerciseId,new Set());
+                if(e.prescription?.legacyLoadingConvention)required.get(e.exerciseId).add(e.prescription.legacyLoadingConvention);
+            }
+        const movementChoices=EXERCISES.map(e=>({id:e.id,name:e.name??e.id}));
+        const requiredMovements=[...required.keys()].sort().map(id=>({
+            ...(movementChoices.find(e=>e.id===id)??{id,name:id}),loadingConventions:[...required.get(id)].sort()
+        }));
+        const captured=await captureLegacySettings(storage);
+        if(captured.status!=='legacy_settings_captured')return captured;
+        const stock=await reviewLegacyGymStock(captured);
+        if(stock.status!=='legacy_gym_stock_review')return stock;
+        const data=JSON.parse(original.store),empty=x=>x===null||x===undefined||x==='';
+        if(!Array.isArray(data.bwLog??[])||!object(data.measurements??{})||
+            Object.values(data.measurements??{}).some(x=>!Array.isArray(x)))
+            return fail('LEGACY_PROFILE_FIELDS_REQUIRE_REVIEW');
+        const weights=data.bwLog??[],measurements=Object.entries(data.measurements??{}).flatMap(([site,rows])=>
+            rows.map(r=>({site,observedAt:r?.date,value:r?.v,unit:r?.unit??null})));
+        const profilePresent=['bodyweight','sex','birth','age'].some(k=>!empty(data[k]))||
+            weights.length>0||Object.keys(data.measurements??{}).length>0;
+        const missingWeightUnits=weights.filter(r=>empty(r?.unit)).map(r=>({observedAt:r?.date,value:r?.w}));
+        const missingMeasurementUnits=measurements.filter(r=>empty(r.unit)).map(({site,observedAt,value})=>({site,observedAt,value}));
+        const blockers=[];
+        const validDate=x=>Number.isSafeInteger(x)&&x>0&&x<=8640000000000000;
+        if(weights.some(r=>!validDate(r?.date)||!empty(r.unit)&&!units.includes(r.unit))||
+            measurements.some(r=>!validDate(r.observedAt)||!empty(r.unit)&&!['in','cm','lb','kg'].includes(r.unit)))
+            blockers.push('LEGACY_PROFILE_SOURCE_REPAIR_REQUIRED');
+        if(!empty(data.bodyweight)&&!empty(data.unit)&&!units.includes(data.unit))
+            blockers.push('LEGACY_PROFILE_DISPLAY_UNIT_SOURCE_REPAIR_REQUIRED');
+        if(stock.gyms.some(g=>g.issues.some(i=>i.kind==='rack')))
+            blockers.push('LEGACY_RACK_SOURCE_REPAIR_REQUIRED');
+        const proposal={schemaVersion:1,sourceFingerprint:captured.packet.sourceFingerprint,continuityFingerprint,
+            gym:{defaultGymId:stock.defaultGymId,gyms:stock.gyms.map(({gymId,label,equipment,stocks,machineVariants,issues})=>
+                ({gymId,label,equipment,stocks,machineVariants,issues}))},
+            requiredMovements,movementChoices,
+            injuries:{count:captured.packet.injuryLog.length},
+            profile:{present:profilePresent,currentWeight:empty(data.bodyweight)?null:{value:data.bodyweight,unit:data.unit??null},
+                reference:data.sex??null,birth:data.birth??null,age:data.age??null,
+                needsBirthReview:empty(data.birth)&&!empty(data.age),needsProfileUnit:!empty(data.bodyweight)&&empty(data.unit),
+                weightCount:weights.length,measurementCount:measurements.length,missingWeightUnits,missingMeasurementUnits},
+            blockers,mayWrite:false};
+        const reviewFingerprint=await fingerprint(proposal);
+        if(!owned()||!sameSource(original,raw(storage))||captured.packet.sourceFingerprint!==await fingerprint(original))
+            return fail('LEGACY_SETTINGS_SOURCE_STALE');
+        return {status:'initial_transfer_settings_review',proposal,reviewFingerprint,mayWrite:false,activationBlocked:true};
+    }catch{return fail('LEGACY_SETTINGS_REVIEW_FAILED');}
+}
+function sameSource(a,b){return a.store===b.store&&a.live===b.live;}

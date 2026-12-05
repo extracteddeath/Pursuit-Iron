@@ -7,6 +7,17 @@ const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const fail=(reason,detail=null)=>({status:'legacy_app_source_unresolved',reason,detail,packet:null});
 const STORE_KEY='wpb:v1',LIVE_KEY='wpb:live';
 const readRaw=storage=>({store:storage.getItem(STORE_KEY),live:storage.getItem(LIVE_KEY)});
+// A loop is not a fixed cycle. Even a completed round can have queued
+// settings and continuation obligations. Never reinterpret a coach as
+// fixed training merely because all current blocks can be captured.
+function continuousCycleIssue(cycle){
+    const snap=cycle?.nextEngineCycle;
+    if(snap?.autoCoach!==undefined||snap?.pendingPreferences!==undefined||
+        cycle?.templateId==='auto_coach'||snap?.templateId==='auto_coach')
+        return 'AUTO_COACH_CONTINUATION_REQUIRES_REVIEW';
+    if(cycle?.onComplete==='loop')return 'LOOP_CYCLE_CONTINUATION_REQUIRES_REVIEW';
+    return null;
+}
 
 // Compatibility with the ACTUAL saved-app container. Read only; no
 // mutation, fallback backend, active program switch, or React hydration.
@@ -52,6 +63,8 @@ export async function captureLegacyAppSource(storage,{sourceId,kind,baseCatalog}
         }else{
             const cycle=cycles.find(c=>c.id===sourceId);
             if(!cycle)return fail('LEGACY_APP_CYCLE_MISSING');
+            const continuationIssue=continuousCycleIssue(cycle);
+            if(continuationIssue)return fail(continuationIssue);
             ids=cycle.blockIds;active=saved.find(p=>p.id===ids[cycle.activeBlock]);
             input={cycle,programs:saved.filter(p=>ids.includes(p.id)||p.cycleId===cycle.id),
                 legacyExercises,history,issuedSessions:[]};
@@ -124,6 +137,8 @@ export async function reviewLegacyLibraryInventory(storage,{ownership}={}){
                 issues.push('CYCLE_TOPOLOGY_REQUIRES_REVIEW');
             if(cycle.engineSource!=='pursuit-next'||ids.some(id=>byId.has(id)&&unsupported(byId.get(id))))
                 issues.push('CYCLE_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW');
+            const continuationIssue=continuousCycleIssue(cycle);
+            if(continuationIssue)issues.push(continuationIssue);
             for(const id of ids)if(byId.has(id))claimed.add(id);
             sources.push({kind:'cycle',id:cycle.id,programIds:[...ids],issues,missing,conflicting,unlisted});
         }
@@ -131,6 +146,7 @@ export async function reviewLegacyLibraryInventory(storage,{ownership}={}){
             const issues=[];
             if(p.cycleId)issues.push('UNMAPPED_LINKED_PROGRAM');
             if(unsupported(p))issues.push('PROGRAM_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW');
+            if(p.config?.endless===true)issues.push('ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW');
             sources.push({kind:'program',id:p.id,programIds:[p.id],issues});
         }
         const sourceByProgram=new Map();
@@ -277,5 +293,125 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
             // consent to activate or permission to discard any raw data.
             activationBlocked:true,mayWrite:false};
         return {status:'legacy_library_candidates_reviewed',packet,reviewFingerprint:await fingerprint(packet)};
+    }catch(error){return fail('LEGACY_LIBRARY_CANDIDATE_REVIEW_FAILED',String(error?.message??error));}
+}
+
+// Presentation-only preflight for the incumbent data/backup screen.
+// Do not expose the raw archive or confuse inventory coverage with an
+// approved migration candidate. Labels are read from the same raw epoch.
+export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
+    try{
+        const original=readRaw(storage);
+        const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+        if(inventory.status!=='legacy_library_inventory_ready')return inventory;
+        if(await fingerprint(original)!==inventory.packet.rawFingerprint||
+            !ownership.writable()||!sameRaw(original,readRaw(storage)))
+            return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        const parsed=JSON.parse(original.store),p=inventory.packet;
+        const sources=p.sources.map(s=>{
+            const saved=(s.kind==='cycle'?parsed.cycles:parsed.saved)?.find(x=>x?.id===s.id);
+            const name=typeof saved?.name==='string'&&saved.name.trim()?saved.name.trim():
+                typeof saved?.config?.name==='string'&&saved.config.name.trim()?saved.config.name.trim():s.id;
+            return {kind:s.kind,id:s.id,name,programCount:s.programIds.length,historyRows:s.historyRows,
+                current:p.activeSource?.kind===s.kind&&p.activeSource?.id===s.id,issues:[...s.issues]};
+        });
+        return {status:'initial_transfer_inventory_ready',sources,history:structuredClone(p.history),
+            draftCount:p.drafts.length,customExerciseCount:p.customExerciseCount,gymCount:p.gymCount,
+            blockers:structuredClone(p.blockers),inventoryFingerprint:inventory.inventoryFingerprint,
+            activationBlocked:true,mayWrite:false};
+    }catch(error){return fail('LEGACY_LIBRARY_INVENTORY_FAILED',String(error?.message??error));}
+}
+function sameRaw(a,b){return a.store===b.store&&a.live===b.live;}
+
+// Preview every source from the exact inventory the user saw. This first
+// supported route preserves ordinary fixed-plan programming; advanced
+// representations without an explicit contract remain unresolved.
+// The preview never initializes or writes the replacement database.
+export async function prepareInitialTransferProgramming(storage,{ownership,baseCatalog,inventoryFingerprint,choices}={}){
+    try{
+        const original=readRaw(storage);
+        const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+        if(inventory.status!=='legacy_library_inventory_ready')return inventory;
+        const p=inventory.packet;
+        if(inventory.inventoryFingerprint!==inventoryFingerprint||
+            await fingerprint(original)!==p.rawFingerprint||!ownership.writable())
+            return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        if(p.blockers.length)return fail('LEGACY_LIBRARY_BLOCKERS_REQUIRE_RESOLUTION');
+        const identity=x=>JSON.stringify([x.kind,x.sourceId??x.id]);
+        if(!Array.isArray(choices)||!choices.length||choices.length!==p.sources.length||
+            new Set(choices.map(identity)).size!==choices.length||
+            p.sources.some(s=>!choices.some(q=>identity(q)===identity(s))))
+            return fail('EXACT_LIBRARY_SOURCE_MAPPING_REQUIRED');
+        const parsed=parseStoredData(original.store),requests=[];
+        for(const s of p.sources){
+            const q=choices.find(q=>identity(q)===identity(s));
+            if(q.disposition==='archive_completed_cycle'){
+                if(s.kind!=='cycle')return fail('COMPLETED_CYCLE_ARCHIVE_REQUIRES_INACTIVE_SOURCE');
+                requests.push({kind:s.kind,sourceId:s.id,disposition:q.disposition});continue;
+            }
+            if(q.disposition!=='migrate_suffix'||!['include_unstarted','include_remaining'].includes(q.currentWeekMode)||
+                !['lower','upper','exact_only'].includes(q.engineRirResolution)||typeof q.includeWarmups!=='boolean'||
+                (q.manualRirMode!==undefined&&q.manualRirMode!=='preserve_range')||
+                (q.effortProfileMode!==undefined&&q.effortProfileMode!=='reviewed_profile')||
+                (q.techniqueMigrationMode!==undefined&&q.techniqueMigrationMode!=='reviewed_replacement')||
+                (q.pairTransitionSeconds!==undefined&&(!Number.isSafeInteger(q.pairTransitionSeconds)||q.pairTransitionSeconds<5||q.pairTransitionSeconds>120))||
+                (q.currentWeekMode==='include_remaining'&&(typeof q.currentWeekTimeZone!=='string'||!q.currentWeekTimeZone)))
+                return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
+            const programs=s.programIds.map(id=>parsed.saved.find(x=>x.id===id));
+            const saved= s.kind==='cycle'?parsed.cycles.find(c=>c.id===s.id):programs[0];
+            const split=programs[0]?.config?.split;
+            const planId='legacy:'+s.kind+':'+(await fingerprint([s.kind,s.id])).slice(0,40);
+            requests.push({kind:s.kind,sourceId:s.id,disposition:q.disposition,newPlanId:planId,
+                targetPolicyVersion:'rewrite-v1',currentWeekMode:q.currentWeekMode,
+                ...(q.currentWeekMode==='include_remaining'?{currentWeekTimeZone:q.currentWeekTimeZone}:{}),
+                engineRirResolution:q.engineRirResolution,
+                ...(q.manualRirMode!==undefined?{manualRirMode:q.manualRirMode}:{}),
+                ...(q.effortProfileMode!==undefined?{effortProfileMode:q.effortProfileMode}:{}),
+                ...(q.techniqueMigrationMode!==undefined?{techniqueMigrationMode:q.techniqueMigrationMode}:{}),
+                ...(q.pairTransitionSeconds!==undefined?{pairTransitionSeconds:q.pairTransitionSeconds}:{}),preferences:{
+                    name:typeof saved?.name==='string'&&saved.name.trim()?saved.name:s.id,
+                    ...(typeof split==='string'&&programs.every(x=>x.config?.split===split)?{split}:{}),
+                    includeWarmups:q.includeWarmups,allowSupersets:programs.every(x=>x.nextEngine?.request?.restrictions?.allowSupersets===true&&!x.config?.noSupersets)
+                }});
+        }
+        const batch=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
+        if(batch.status!=='legacy_library_candidates_reviewed')return batch;
+        if(!ownership.writable()||!sameRaw(original,readRaw(storage)))return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        return {status:'initial_transfer_prepared',inventory,requests,batch};
+    }catch(error){return fail('LEGACY_LIBRARY_CANDIDATE_REVIEW_FAILED',String(error?.message??error));}
+}
+export async function reviewInitialTransferProgramming(storage,options={}){
+    try{
+        const prepared=await prepareInitialTransferProgramming(storage,options);
+        if(prepared.status!=='initial_transfer_prepared')return prepared;
+        const {inventory,batch}=prepared;
+        const inventoryFingerprint=inventory.inventoryFingerprint;
+        const sources=batch.packet.results.map(r=>{
+            const entry={kind:r.kind,id:r.sourceId,status:r.status};
+            if(r.status==='source_unresolved')return {...entry,reason:r.reason,
+                detailReason:typeof r.detail?.reason==='string'?r.detail.reason:null};
+            if(r.status==='completed_cycle_archived')return {...entry,historyRows:r.evidence.historyRows};
+            return {...entry,protectedThrough:r.protectedThrough,
+                weeks:r.candidate.plan.weeks.map((w,i)=>({legacyWeek:r.candidate.mapping[i].legacyAbsoluteWeek,
+                    phase:w.phase,workingSets:w.audit.workingSets,
+                    sessions:w.sessions.map(s=>({dayId:s.dayId,workingSets:s.exercises.reduce((n,e)=>n+e.sets,0)}))})),
+                representationChanges:r.candidate.representationChanges.length,
+                preservedRepresentations:r.candidate.plan.weeks.flatMap((w,i)=>w.sessions.flatMap(s=>s.exercises.flatMap(e=>{
+                    const p=e.prescription,where={legacyWeek:r.candidate.mapping[i].legacyAbsoluteWeek,dayId:s.dayId,slotId:e.slotId};
+                    return [...(p.manualRirRange?[{...where,field:'manual RIR range',value:p.manualRirRange}]:[]),
+                        ...(p.legacyEffortProfile?[{...where,field:'progressive RIR profile',value:p.legacyEffortProfile.ranges}]:[])];
+                }))),
+                representationDetails:r.candidate.representationChanges.map(c=>({
+                    legacyWeek:c.absoluteWeek,dayId:c.dayId??null,slotId:c.slotId??null,field:c.field,
+                    ...(c.before!==undefined?{before:structuredClone(c.before)}:{}),
+                    ...(c.after!==undefined?{after:structuredClone(c.after)}:{}),
+                    ...(c.transitionSeconds!==undefined?{transitionSeconds:c.transitionSeconds,legacySavings:c.legacySavings,rewriteSavings:c.rewriteSavings}:{}),
+                    ...(c.conditionalOnActualRir!==undefined?{conditionalOnActualRir:c.conditionalOnActualRir}:{}),
+                    ...(c.originalCue!==undefined?{originalCue:c.originalCue}:{})
+                }))};
+        });
+        return {status:'initial_transfer_programming_review',inventoryFingerprint,reviewFingerprint:batch.reviewFingerprint,
+            sources,reviewedSources:batch.packet.reviewedSources,unresolvedSources:batch.packet.unresolvedSources,
+            activationBlocked:true,mayWrite:false};
     }catch(error){return fail('LEGACY_LIBRARY_CANDIDATE_REVIEW_FAILED',String(error?.message??error));}
 }

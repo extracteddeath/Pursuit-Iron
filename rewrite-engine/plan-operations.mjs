@@ -359,6 +359,22 @@ async function reviewPlanOperationOnce(workspace,request){
             const record={policyVersion:'manual-deload-removal-v1',reason:q.reason.trim(),
                 blockId:q.blockId,removedWeekIds:[...ids],sourceRevision:source.revision};
             next.deloadRemovalHistory=[...structuredClone(source.deloadRemovalHistory??[]),record];
+            // Retain exact saved provenance only when the original recipe was
+            // current and its final phase maps one-to-one to the removed block.
+            // Otherwise leave the stale recipe fenced by restoreSavedConstruction.
+            const recipe=source.constructionRecipe,phases=recipe?.input?.phases;
+            if(recipe?.schemaVersion===1&&['automatic','explicit'].includes(recipe.kind)&&
+                recipe.policyVersion===source.policyVersion&&key(recipe.catalogFingerprint)&&
+                recipe.preferencesFingerprint===await fingerprint(source.preferences)&&
+                recipe.inputFingerprint===await fingerprint(recipe.input)&&
+                recipe.executionFingerprint===await fingerprint(source.weeks.map(executable))&&
+                Array.isArray(phases)&&phases.length>1&&phases.at(-1)?.id===q.blockId&&
+                phases.at(-1).phase==='recovery'&&phases.at(-1).weeks===removed.length&&
+                phases.slice(0,-1).every(p=>p.id!==q.blockId)){
+                const input={...structuredClone(recipe.input),phases:structuredClone(phases.slice(0,-1))};
+                next.constructionRecipe={...structuredClone(recipe),input,
+                    inputFingerprint:await fingerprint(input),executionFingerprint:await fingerprint(next.weeks.map(executable))};
+            }
             if(!validatePlanHistory(next)||!validateCalendar(next))return fail('DELOAD_REMOVAL_CALENDAR_OR_HISTORY_CONFLICT');
             return await envelopeReview(workspace,request,source,next,removed.map(w=>({
                 kind:'remove_planned_deload',weekId:w.id,absoluteWeek:w.absoluteWeek,
@@ -962,7 +978,22 @@ async function reviewPlanOperationOnce(workspace,request){
         if(isEdit&&source.policyVersion===plan.policyVersion&&
             proposed.every((w,i)=>same(executable(w),executable(source.weeks[i]))))
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
-        if(request.recordConstructionRecipe===true&&op!=='swap_exercise')
+        if(request.recordConstructionRecipe===true&&op==='swap_exercise'){
+            // A new recipe must describe the entire original block.
+            // A partial swap must not claim the original block-wide
+            // template reproduces the modified executable history.
+            const q=request.exerciseSwap,ids=q.weekIds??[q.weekId],block=source.weeks.find(w=>w.id===ids[0])?.blockId;
+            const blockWeeks=source.weeks.filter(w=>w.blockId===block);
+            const prior=await restoreSavedConstruction(source,request.construction.input.catalog);
+            if(prior.status!=='saved_construction_ready'||prior.construction.kind!=='explicit'||
+                !blockWeeks.length||!same(blockWeeks.map(w=>w.id),ids)||blockWeeks.some(w=>w.status!=='planned'))
+                return fail('SWAP_RECIPE_REQUIRES_ENTIRE_UNISSUED_EXPLICIT_BLOCK');
+            const expected=structuredClone(prior.construction),visit=expected.input.phases.find(p=>p.id===block)?.visits.find(v=>v.id===q.slotId&&v.dayId===q.dayId);
+            if(!visit||q.prescriptionMode!==undefined)return fail('SWAP_RECIPE_EXACT_VISIT_REQUIRED');
+            visit.exerciseId=q.exerciseId;
+            if(!same(expected,request.construction))return fail('SWAP_RECIPE_CHANGED_UNRELATED_CONSTRUCTION');
+            plan.constructionRecipe=await captureConstructionRecipe(plan,request.construction);
+        }else if(request.recordConstructionRecipe===true&&op!=='swap_exercise')
             plan.constructionRecipe=await captureConstructionRecipe(plan,request.construction);
         // Carry the exact pre-construction request, not derived mutable
         // solver state. A reviewed plan must be reproducible at commit.

@@ -1,6 +1,6 @@
 import {ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {verifyLibraryMaterialization} from './legacy-library-stage.mjs';
+import {verifyLibraryMaterialization,verifyInitialTransferAssemblyReceipt} from './legacy-library-stage.mjs';
 
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const hex=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
@@ -26,7 +26,7 @@ export async function verifyBrowserEngineAuthority(workspace){
     try{
         const a=workspace?.engineAuthority;
         if(a===undefined)return true;
-        if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||
+        if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||!await verifyInitialTransferAssemblyReceipt(workspace)||
             a.schemaVersion!==1||a.owner!=='rewrite'||!key(a.operationId)||
             !hex(a.approvalFingerprint)||a.materializationFingerprint!==workspace.legacyLibraryMaterialization?.integrityFingerprint||
             a.sourceFingerprint!==workspace.legacyLibraryStage?.inventory.rawFingerprint||
@@ -65,13 +65,17 @@ export async function reviewBrowserEngineHandoff(workspace,storage,ownership,{op
         if(!owned(ownership)||!key(operationId))return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
         ownership.require();
         if(!ownership.writable()||workspace?.activeWorkout||workspace?.engineAuthority!==undefined||
-            !workspace?.legacyLibraryMaterialization||!await verifyLibraryMaterialization(workspace))
+            !workspace?.legacyLibraryMaterialization||!await verifyLibraryMaterialization(workspace)||!await verifyInitialTransferAssemblyReceipt(workspace))
             return fail('INACTIVE_MATERIALIZED_LIBRARY_REQUIRED');
         // A rehearsal that already trained on a separate branch of history
         // is not a valid initial production handoff.
         if((workspace.finishedWorkouts??[]).length||(workspace.coachingReceipts??[]).length)
             return fail('REWRITE_HISTORY_ALREADY_STARTED');
         const m=workspace.legacyLibraryMaterialization;
+        // Initial handoff must authorize the exact materialized library,
+        // not a subsequently edited or restored rehearsal.
+        if(workspace.revision!==m.materializedAtRevision)
+            return fail('MATERIALIZED_LIBRARY_CHANGED_BEFORE_HANDOFF');
         if(await fingerprint(rawSource(storage))!==m.sourceFingerprint)return fail('ARCHIVED_INCUMBENT_SOURCE_CHANGED');
         const proposal={schemaVersion:1,operationId,workspaceRevision:workspace.revision,
             workspaceFingerprint:await fingerprint(workspace),materializationFingerprint:m.integrityFingerprint,
@@ -79,6 +83,26 @@ export async function reviewBrowserEngineHandoff(workspace,storage,ownership,{op
         const approvalFingerprint=await fingerprint(proposal),fence=readFence(storage);
         if(fence&&!same(fence,markerFor({...proposal,approvalFingerprint})))return fail('DIFFERENT_ENGINE_HANDOFF_PENDING');
         return {status:'engine_handoff_review',proposal,approvalFingerprint,mayAutoApply:false};
+    }catch(error){return fail('ENGINE_HANDOFF_REVIEW_FAILED',String(error?.message??error));}
+}
+// Reconstruct the original exact approval after a crash. The existing
+// marker supplies the operation identity; the normal review verifies the
+// current workspace and source against its approval fingerprint.
+// This is read-only and cannot initiate a new transfer.
+export async function reviewPendingBrowserEngineHandoff(workspace,storage,ownership){
+    try{
+        if(!owned(ownership))return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
+        ownership.require();
+        if(!ownership.writable())return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
+        const fence=readFence(storage);
+        if(!fence)return fail('ENGINE_AUTHORITY_FENCE_MISSING');
+        if(workspace?.engineAuthority!==undefined)return fail('ENGINE_AUTHORITY_ALREADY_ASSIGNED');
+        const review=await reviewBrowserEngineHandoff(workspace,storage,ownership,{operationId:fence.operationId});
+        if(review.status!=='engine_handoff_review')return review;
+        if(!same(fence,markerFor({...review.proposal,approvalFingerprint:review.approvalFingerprint}))||
+            !same(fence,readFence(storage))||!owned(ownership))
+            return fail('ENGINE_HANDOFF_REVIEW_STALE');
+        return review;
     }catch(error){return fail('ENGINE_HANDOFF_REVIEW_FAILED',String(error?.message??error));}
 }
 export async function commitBrowserEngineHandoff(store,storage,ownership,{operationId,review,approval}={}){
@@ -104,10 +128,15 @@ export async function commitBrowserEngineHandoff(store,storage,ownership,{operat
             materializationFingerprint:p.materializationFingerprint,activatedAtRevision:current.revision+1};
         const next={...structuredClone(current),revision:current.revision+1,
             engineAuthority:{...payload,integrityFingerprint:await fingerprint(payload)}};
-        if(!await verifyBrowserEngineAuthority(next)||!owned(ownership)||
-            await fingerprint(rawSource(storage))!==p.sourceFingerprint)return fail('ENGINE_HANDOFF_SOURCE_CHANGED');
+        if(!await verifyBrowserEngineAuthority(next))return fail('ENGINE_HANDOFF_SOURCE_CHANGED');
+        const sourceAtCommit=rawSource(storage);
+        if(await fingerprint(sourceAtCommit)!==p.sourceFingerprint||!same(rawSource(storage),sourceAtCommit))
+            return fail('ENGINE_HANDOFF_SOURCE_CHANGED');
         const marker=markerFor(payload),existing=readFence(storage);
         if(existing&&!same(existing,marker))return fail('DIFFERENT_ENGINE_HANDOFF_PENDING');
+        // Hashing is asynchronous; the exclusive lease may have been lost
+        // during it. Recheck immediately before the first irreversible write.
+        if(!owned(ownership))return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
         if(!existing)storage.setItem(ENGINE_AUTHORITY_FENCE_KEY,JSON.stringify(marker));
         if(!same(readFence(storage),marker)||!owned(ownership))return fail('ENGINE_AUTHORITY_FENCE_NOT_DURABLE');
         const swapped=await store.compareAndSwap({revision:current.revision,fingerprint:p.workspaceFingerprint},next);

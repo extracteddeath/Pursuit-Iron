@@ -1,5 +1,5 @@
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {captureLegacyAppSource,reviewCompletedLegacyCycleArchive,reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {captureLegacyAppSource,reviewCompletedLegacyCycleArchive,reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory,prepareInitialTransferProgramming} from './legacy-app-source.mjs';
 import {initializeCalendar,calendarToday,switchCalendarMode,dayNumber} from './training-calendar.mjs';
 const fail=(reason,detail=null)=>({status:'library_stage_unresolved',reason,detail});
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
@@ -162,19 +162,9 @@ function reviewedLegacySchedule(captured,candidate,plan,choice,today){
     return switchCalendarMode(plan,{today,mode:'strict',anchorDate:choice.anchorDate,
         patterns:[...patterns].map(([dayId,offset])=>({dayId,offset}))});
 }
-export async function reviewLibraryCutoverContinuity(workspace,storage,{ownership,baseCatalog,requests,today,calendarChoices}={}){
+// Both preflight and durable materialization use the same cursor and calendar checks.
+async function reviewCandidateContinuity(workspace,storage,{ownership,baseCatalog,inventory,rebuilt,today,calendarChoices}){
     const refuse=(reason,detail=null)=>({status:'library_cutover_unresolved',reason,detail,mayActivate:false});
-    try{
-        const stage=workspace?.legacyLibraryStage;
-        if(!validBase(workspace)||!stage||!await verifyLibraryStageArchive(workspace))
-            return refuse('VERIFIED_INACTIVE_LIBRARY_STAGE_REQUIRED');
-        if(!ownerReady(ownership))return refuse('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
-        ownership.require();
-        const inventory={status:'legacy_library_inventory_ready',packet:stage.inventory,
-            inventoryFingerprint:stage.batch.inventoryFingerprint};
-        const rebuilt=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
-        if(rebuilt.status!=='legacy_library_candidates_reviewed'||!equal(rebuilt.packet,stage.batch))
-            return refuse('STAGED_LIBRARY_REPLAY_MISMATCH',rebuilt.reason??null);
         const planned=rebuilt.packet.results.filter(r=>r.status==='suffix_reviewed');
         if(calendarChoices!==undefined&&(!Array.isArray(calendarChoices)||calendarChoices.length!==planned.length||
             calendarChoices.some(c=>!c||!key(c.planId)||!['flexible','strict'].includes(c.mode)||
@@ -222,14 +212,69 @@ export async function reviewLibraryCutoverContinuity(workspace,storage,{ownershi
         const current=await verifyLegacyLibraryInventory(storage,inventory,{ownership});
         if(current.status!=='legacy_library_inventory_verified'||!ownerReady(ownership))
             return refuse('LEGACY_LIBRARY_INVENTORY_STALE');
-        const selected=stage.inventory.activeSource;
+        const selected=inventory.packet.activeSource;
         const selectedPlanId=selected?sources.find(s=>s.sourceId===selected.id&&s.kind===selected.kind)?.newPlanId??null:null;
         if(selected&&!selectedPlanId)return refuse('CUTOVER_SELECTED_PLAN_UNRESOLVED');
+    return {status:'candidate_continuity_ready',sources,plans,selectedPlanId};
+}
+
+export async function reviewLibraryCutoverContinuity(workspace,storage,{ownership,baseCatalog,requests,today,calendarChoices}={}){
+    const refuse=(reason,detail=null)=>({status:'library_cutover_unresolved',reason,detail,mayActivate:false});
+    try{
+        const stage=workspace?.legacyLibraryStage;
+        if(!validBase(workspace)||!stage||!await verifyLibraryStageArchive(workspace))
+            return refuse('VERIFIED_INACTIVE_LIBRARY_STAGE_REQUIRED');
+        if(!ownerReady(ownership))return refuse('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
+        ownership.require();
+        const inventory={status:'legacy_library_inventory_ready',packet:stage.inventory,
+            inventoryFingerprint:stage.batch.inventoryFingerprint};
+        const rebuilt=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
+        if(rebuilt.status!=='legacy_library_candidates_reviewed'||!equal(rebuilt.packet,stage.batch))
+            return refuse('STAGED_LIBRARY_REPLAY_MISMATCH',rebuilt.reason??null);
+        const continuity=await reviewCandidateContinuity(workspace,storage,{ownership,baseCatalog,inventory,rebuilt,today,calendarChoices});
+        if(continuity.status!=='candidate_continuity_ready')return continuity;
+        const {sources,plans,selectedPlanId}=continuity;
         const proposal={schemaVersion:1,workspaceRevision:workspace.revision,workspaceFingerprint:await fingerprint(workspace),
             stageFingerprint:stage.integrityFingerprint,sourceFingerprint:stage.inventory.rawFingerprint,
             today,selectedPlanId,sources,plans,activationBlocked:true};
         return {status:'library_cutover_continuity_review',proposal,reviewFingerprint:await fingerprint(proposal),
             mayActivate:false,mayAutoApply:false};
+    }catch(error){return refuse('LIBRARY_CUTOVER_REVIEW_FAILED',String(error?.message??error));}
+}
+
+
+// Preflight calendar continuity without creating an archive or initializing
+// IndexedDB. Rebuild the exact reviewed candidate and reject stale choices.
+export async function reviewInitialTransferContinuity(storage,{ownership,baseCatalog,inventoryFingerprint,choices,
+    programmingFingerprint,today,sourceCalendars}={}){
+    const refuse=(reason,detail=null)=>({status:'initial_transfer_continuity_unresolved',reason,detail,activationBlocked:true,mayWrite:false});
+    try{
+        const prepared=await prepareInitialTransferProgramming(storage,{ownership,baseCatalog,inventoryFingerprint,choices});
+        if(prepared.status!=='initial_transfer_prepared')return refuse(prepared.reason??'TRANSFER_PROGRAMMING_UNRESOLVED');
+        const {inventory,batch,requests}=prepared;
+        if(batch.reviewFingerprint!==programmingFingerprint)return refuse('TRANSFER_PROGRAMMING_REVIEW_STALE');
+        if(batch.packet.unresolvedSources||batch.packet.inventoryBlockers.length)
+            return refuse('COMPLETE_RESOLVED_LIBRARY_REQUIRED');
+        if(dayNumber(today)===null)return refuse('EXPLICIT_REVIEW_DATE_REQUIRED');
+        const planned=requests.filter(r=>r.disposition!=='archive_completed_cycle');
+        const identity=q=>JSON.stringify([q.kind,q.sourceId]);
+        if(!Array.isArray(sourceCalendars)||sourceCalendars.length!==planned.length||
+            new Set(sourceCalendars.map(identity)).size!==sourceCalendars.length||
+            planned.some(r=>!sourceCalendars.some(c=>identity(c)===identity(r)))||
+            sourceCalendars.some(c=>!['strict','flexible'].includes(c.mode)||
+                (c.mode==='strict'?dayNumber(c.anchorDate)===null:c.anchorDate!==undefined)))
+            return refuse('EXACT_CALENDAR_CHOICES_REQUIRED');
+        const calendarChoices=planned.map(r=>{
+            const c=sourceCalendars.find(c=>identity(c)===identity(r));
+            return {planId:r.newPlanId,mode:c.mode,...(c.mode==='strict'?{anchorDate:c.anchorDate}:{})};
+        });
+        const result=await reviewCandidateContinuity({revision:0,plans:[],history:[],activeWorkout:null},storage,
+            {ownership,baseCatalog,inventory,rebuilt:batch,today,calendarChoices});
+        if(result.status!=='candidate_continuity_ready')return refuse(result.reason,result.detail);
+        const proposal={inventoryFingerprint,programmingFingerprint,today,sourceCalendars:structuredClone(sourceCalendars),
+            selectedPlanId:result.selectedPlanId,sources:result.sources};
+        return {status:'initial_transfer_continuity_review',...proposal,reviewFingerprint:await fingerprint(proposal),
+            activationBlocked:true,mayWrite:false};
     }catch(error){return refuse('LIBRARY_CUTOVER_REVIEW_FAILED',String(error?.message??error));}
 }
 
@@ -349,4 +394,153 @@ export async function commitReviewedLibraryMaterialization(store,storage,{owners
         }
         return {status:'library_materialized',workspace:next,mayActivate:false};
     }catch(error){return refuse('LIBRARY_MATERIALIZATION_RESULT_UNKNOWN',String(error?.message??error));}
+}
+
+// Build an initial transfer entirely in memory using the same reviewed
+// imports and CAS commands as the durable workspace. No partial settings,
+// archive or plan write can survive a refused review. This capability is
+// not an activation command and deliberately has no database handle.
+export async function reviewInitialTransferAssembly(storage,{ownership,baseCatalog,inventoryFingerprint,choices,
+    programmingFingerprint,continuityFingerprint,today,sourceCalendars,settings,operationId}={}){
+    const refuse=(reason,detail=null)=>({status:'initial_transfer_assembly_unresolved',reason,detail,mayWrite:false,activationBlocked:true});
+    try{
+        if(!ownerReady(ownership)||!key(operationId)||operationId.length>120||
+            !settings||typeof settings!=='object'||Array.isArray(settings)||
+            !Object.hasOwn(settings,'gym')||!Object.hasOwn(settings,'profile')||typeof settings.injuries!=='boolean')
+            return refuse('EXACT_TRANSFER_SETTINGS_CHOICES_REQUIRED');
+        const original=rawOf(storage);
+        if(storage.getItem('wpb:engine-authority-v1')!==null)return refuse('ENGINE_AUTHORITY_FENCE_PRESENT');
+        const stillCurrent=()=>ownerReady(ownership)&&equal(original,rawOf(storage))&&storage.getItem('wpb:engine-authority-v1')===null;
+        const preflight=await reviewInitialTransferContinuity(storage,{ownership,baseCatalog,inventoryFingerprint,choices,
+            programmingFingerprint,today,sourceCalendars});
+        if(preflight.status!=='initial_transfer_continuity_review')return refuse(preflight.reason,preflight.detail);
+        if(preflight.reviewFingerprint!==continuityFingerprint)return refuse('TRANSFER_CONTINUITY_REVIEW_STALE');
+        const prepared=await prepareInitialTransferProgramming(storage,{ownership,baseCatalog,inventoryFingerprint,choices});
+        if(prepared.status!=='initial_transfer_prepared'||prepared.batch.reviewFingerprint!==programmingFingerprint)
+            return refuse('TRANSFER_PROGRAMMING_REVIEW_STALE');
+        const {inventory,requests}=prepared;
+        const {captureLegacySettings}=await import('./legacy-settings.mjs');
+        const {reviewCapturedLegacyGyms,commitCapturedLegacyGyms}=await import('./captured-gym-import.mjs');
+        const {reviewCapturedLegacyInjuries,commitCapturedLegacyInjuries}=await import('./captured-injury-import.mjs');
+        const {reviewLegacyProfileImport,commitLegacyProfileImport}=await import('./legacy-profile-import.mjs');
+        const capture=await captureLegacySettings(storage);
+        if(capture.status!=='legacy_settings_captured'||capture.packet.sourceFingerprint!==inventory.packet.rawFingerprint||!stillCurrent())
+            return refuse(capture.reason??'LEGACY_SETTINGS_SOURCE_STALE');
+        const data=JSON.parse(original.store),hasValue=x=>x!==null&&x!==undefined&&x!=='';
+        const hasProfile=['bodyweight','sex','birth','age'].some(k=>hasValue(data[k]))||
+            (data.bwLog??[]).length>0||Object.keys(data.measurements??{}).length>0;
+        const hasGyms=capture.packet.gyms.length>0,hasInjuries=capture.packet.injuryLog.length>0;
+        if((hasGyms?(!settings.gym||typeof settings.gym!=='object'):settings.gym!==null)||
+            (hasProfile?(!settings.profile||typeof settings.profile!=='object'):settings.profile!==null)||
+            settings.injuries!==hasInjuries)
+            return refuse('COMPLETE_SOURCE_SETTINGS_REVIEW_REQUIRED',{hasGyms,hasInjuries,hasProfile});
+        let workspace={revision:0,plans:[],history:[],activeWorkout:null};
+        const store={
+            read:async()=>structuredClone(workspace),
+            compareAndSwap:async(expected,next)=>{
+                if(!stillCurrent()||expected.revision!==workspace.revision||
+                    expected.fingerprint!==await fingerprint(workspace)||next.revision!==workspace.revision+1||
+                    !validateWorkspace(next)||!stillCurrent())return false;
+                workspace=structuredClone(next);return true;
+            }
+        };
+        const approve=review=>({accepted:true,fingerprint:review.approvalFingerprint??review.reviewFingerprint});
+        if(hasGyms){
+            const request={...structuredClone(settings.gym),operationId:operationId+':gym',expectedWorkspaceRevision:workspace.revision};
+            const review=await reviewCapturedLegacyGyms(workspace,storage,ownership,capture,request);
+            if(review.status!=='captured_gym_import_review')return refuse(review.reason??'GYM_SETTINGS_UNRESOLVED',review.detail);
+            const applied=await commitCapturedLegacyGyms(store,storage,ownership,{capture,request,review,approval:approve(review)});
+            if(applied.status!=='legacy_gym_import_ready')return refuse(applied.reason??'GYM_SETTINGS_UNRESOLVED');
+        }
+        if(hasInjuries){
+            const id=operationId+':injuries',review=await reviewCapturedLegacyInjuries(workspace,storage,ownership,capture,id);
+            if(review.status!=='captured_injury_import_review')return refuse(review.reason??'INJURY_SETTINGS_UNRESOLVED',review.detail);
+            const applied=await commitCapturedLegacyInjuries(store,storage,ownership,{capture,operationId:id,review,approval:approve(review)});
+            if(applied.status!=='legacy_injury_import_ready')return refuse(applied.reason??'INJURY_SETTINGS_UNRESOLVED');
+        }
+        if(hasProfile){
+            const request={...structuredClone(settings.profile),operationId:operationId+':profile',expectedWorkspaceRevision:workspace.revision};
+            const review=await reviewLegacyProfileImport(workspace,storage,ownership,capture,request);
+            if(review.status!=='legacy_profile_import_review')return refuse(review.reason??'PROFILE_SETTINGS_UNRESOLVED',review.detail);
+            const applied=await commitLegacyProfileImport(store,storage,ownership,{capture,request,review,approval:approve(review)});
+            if(applied.status!=='legacy_profile_imported')return refuse(applied.reason??'PROFILE_SETTINGS_UNRESOLVED');
+        }
+        const stage=await reviewLibraryStage(workspace,storage,{ownership,inventory,baseCatalog,requests});
+        if(stage.status!=='library_stage_review')return refuse(stage.reason??'LIBRARY_STAGE_UNRESOLVED');
+        const staged=await commitLibraryStage(store,storage,{ownership,inventory,baseCatalog,requests,review:stage,
+            approval:approve(stage),operationId:operationId+':stage'});
+        if(staged.status!=='library_stage_committed')return refuse(staged.reason??'LIBRARY_STAGE_UNRESOLVED');
+        const calendarChoices=requests.filter(q=>q.disposition!=='archive_completed_cycle').map(q=>{
+            const c=sourceCalendars.find(x=>x.kind===q.kind&&x.sourceId===q.sourceId);
+            return {planId:q.newPlanId,mode:c.mode,...(c.mode==='strict'?{anchorDate:c.anchorDate}:{})};
+        });
+        const continuity=await reviewLibraryCutoverContinuity(workspace,storage,{ownership,baseCatalog,requests,today,calendarChoices});
+        if(continuity.status!=='library_cutover_continuity_review'||
+            !equal(continuity.proposal.sources,preflight.sources)||continuity.proposal.selectedPlanId!==preflight.selectedPlanId)
+            return refuse(continuity.reason??'TRANSFER_CONTINUITY_REVIEW_STALE');
+        const materialized=await commitReviewedLibraryMaterialization(store,storage,{ownership,baseCatalog,requests,today,calendarChoices,
+            review:continuity,approval:approve(continuity),operationId:operationId+':materialize'});
+        if(materialized.status!=='library_materialized'||!await verifyLibraryMaterialization(workspace)||!stillCurrent())
+            return refuse(materialized.reason??'TRANSFER_ASSEMBLY_UNRESOLVED');
+        const proposal={schemaVersion:1,operationId,inventoryFingerprint,programmingFingerprint,continuityFingerprint,
+            sourceFingerprint:inventory.packet.rawFingerprint,workspaceFingerprint:await fingerprint(workspace),
+            workspaceRevision:workspace.revision,materializationFingerprint:workspace.legacyLibraryMaterialization.integrityFingerprint,
+            settings:{gym:hasGyms,injuries:hasInjuries,profile:hasProfile},selectedPlanId:preflight.selectedPlanId,
+            planCount:workspace.plans.length,archivedHistoryCount:inventory.packet.history.total,activationBlocked:true};
+        const approvalFingerprint=await fingerprint(proposal);
+        if(!stillCurrent())return refuse('LEGACY_LIBRARY_INVENTORY_STALE');
+        return {status:'initial_transfer_assembly_review',proposal,approvalFingerprint,workspace:structuredClone(workspace),
+            mayWrite:false,activationBlocked:true};
+    }catch(error){return refuse('TRANSFER_ASSEMBLY_FAILED',String(error?.message??error));}
+}
+
+// A receipt records the exact initial assembly approval, separate from
+// subsequent training history. Before first authority or discard, the
+// entire original assembled workspace must still match it byte-for-byte
+// in canonical representation. An activated workspace cannot be discarded.
+export async function verifyInitialTransferAssemblyReceipt(workspace){
+    try{
+        const r=workspace?.initialTransferAssembly;
+        if(r===undefined)return true;
+        const {approvalFingerprint,proposal}=r??{};
+        if(!proposal||proposal.schemaVersion!==1||!key(proposal.operationId)||
+            proposal.activationBlocked!==true||await fingerprint(proposal)!==approvalFingerprint||
+            proposal.workspaceRevision!==workspace.legacyLibraryMaterialization?.materializedAtRevision||
+            proposal.materializationFingerprint!==workspace.legacyLibraryMaterialization?.integrityFingerprint||
+            proposal.sourceFingerprint!==workspace.legacyLibraryStage?.inventory?.rawFingerprint||
+            proposal.selectedPlanId!==workspace.legacyLibraryMaterialization?.selectedPlanId||
+            proposal.planCount!==workspace.legacyLibraryMaterialization?.plans.length||
+            proposal.archivedHistoryCount!==workspace.legacyLibraryStage?.inventory?.history.total||
+            !Number.isSafeInteger(workspace.revision)||workspace.revision<proposal.workspaceRevision||
+            !await verifyLibraryMaterialization(workspace))return false;
+        if(workspace.revision===proposal.workspaceRevision){
+            const {initialTransferAssembly,...assembled}=workspace;
+            if(await fingerprint(assembled)!==proposal.workspaceFingerprint||
+                workspace.engineAuthority!==undefined||workspace.activeWorkout||
+                (workspace.finishedWorkouts??[]).length||(workspace.coachingReceipts??[]).length)
+                return false;
+        }
+        return true;
+    }catch{return false;}
+}
+export async function reviewSavedInitialTransfer(workspace,storage,ownership){
+    const refuse=reason=>({status:'saved_initial_transfer_unresolved',reason,mayWrite:false,mayActivate:false});
+    try{
+        if(!ownerReady(ownership)||storage.getItem('wpb:engine-authority-v1')!==null)
+            return refuse('INACTIVE_TRANSFER_LEASE_REQUIRED');
+        const r=workspace?.initialTransferAssembly;
+        if(!r||workspace.engineAuthority!==undefined||workspace.revision!==r.proposal?.workspaceRevision||
+            !await verifyInitialTransferAssemblyReceipt(workspace))
+            return refuse('EXACT_INACTIVE_INITIAL_TRANSFER_REQUIRED');
+        const source=rawOf(storage),sourceMatches=equal(source,workspace.legacyLibraryStage.archive);
+        const proposal={schemaVersion:1,operationId:r.proposal.operationId,assemblyApprovalFingerprint:r.approvalFingerprint,
+            workspaceRevision:workspace.revision,workspaceFingerprint:await fingerprint(workspace),
+            sourceFingerprint:await fingerprint(source),sourceMatches,planCount:r.proposal.planCount,
+            archivedHistoryCount:r.proposal.archivedHistoryCount,selectedPlanId:r.proposal.selectedPlanId,
+            settings:structuredClone(r.proposal.settings),mayActivate:false};
+        const reviewFingerprint=await fingerprint(proposal);
+        if(!ownerReady(ownership)||storage.getItem('wpb:engine-authority-v1')!==null||!equal(source,rawOf(storage)))
+            return refuse('INACTIVE_TRANSFER_REVIEW_STALE');
+        return {status:'saved_initial_transfer_review',proposal,reviewFingerprint,mayWrite:false,mayActivate:false};
+    }catch{return refuse('INACTIVE_TRANSFER_REVIEW_FAILED');}
 }

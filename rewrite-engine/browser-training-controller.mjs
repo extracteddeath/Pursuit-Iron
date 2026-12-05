@@ -1,7 +1,7 @@
-import {readTrainingProfile,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
+import {readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
-import {readInjuryJournal,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
+import {readInjuryJournal,applyInjuryEvent,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
 import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCatalogInjuryAdjustment} from './injury-catalog.mjs';
 import {reviewInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment.mjs';
 import {reviewStrengthClub} from './strength-club.mjs';
@@ -14,10 +14,12 @@ import {projectStrengthStandards,projectStrengthStandardsTrend,projectStrengthSc
 import {reviewPlanComparison} from './plan-comparison.mjs';
 import {reviewPlateLoading} from './load-inventory.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
-import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
+import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote} from './training-notes.mjs';
+import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
-import {reviewPlanOperation} from './plan-operations.mjs';
+import {reviewPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
+import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
@@ -25,13 +27,53 @@ import {calendarToday} from './training-calendar.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
-import {projectWorkoutClock} from './workout-clock.mjs';
-import {startScheduledWorkout,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
+import {projectWorkoutClock,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
+import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
     reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo} from './scheduled-workout.mjs';
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
+// Display-only actuals. Never feed these into load selection. Match the
+// physical equipment and exact working-set position; do not merge sessions
+// or copy a different machine's numbers. Bound interactive history replay.
+const performanceScope=r=>JSON.stringify([r.identity.exerciseId,r.identity.gymId,
+    r.identity.equipmentInstanceId,r.identity.attachmentId,r.target.unit]);
+function previousWorkoutActuals(w,active){
+    const scopes=new Set(active.rows.filter(r=>r.kind==='working').map(performanceScope)),last=new Map();
+    const snapshots=w.finishedWorkouts??[];
+    if(!Array.isArray(snapshots)||snapshots.some(s=>!s||!Number.isFinite(s.finishedAt)||!Array.isArray(s.rows)))
+        return {status:'previous_actuals_unresolved'};
+    const recent=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId)).slice(0,120);
+    for(const snapshot of recent){
+        if(!scopes.size)break;
+        if(!snapshot.rows.some(r=>r.kind==='working'&&r.status==='performed'&&r.identity&&r.target&&scopes.has(performanceScope(r))))continue;
+        const replay=restoreWorkout(snapshot);
+        if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot))
+            return {status:'previous_actuals_unresolved'};
+        const matches=new Map();
+        for(const r of replay.state.rows){
+            if(r.kind!=='working'||r.status!=='performed')continue;
+            const scope=performanceScope(r);
+            if(!scopes.has(scope))continue;
+            const rows=matches.get(scope)??[];rows.push(r);matches.set(scope,rows);
+        }
+        for(const [scope,rows] of matches){
+            // Multiple visits at the same equipment are ambiguous for
+            // position-based comparison. Withhold rather than guess.
+            const unique=new Set(rows.map(r=>r.position)).size===rows.length;
+            last.set(scope,unique?{workoutId:snapshot.workoutId,finishedAt:snapshot.finishedAt,rows}:null);
+            scopes.delete(scope);
+        }
+    }
+    const byRowId=Object.fromEntries(active.rows.filter(r=>r.kind==='working').flatMap(r=>{
+        const visit=last.get(performanceScope(r)),prior=visit?.rows.find(x=>x.position===r.position);
+        return prior?[[r.id,{workoutId:visit.workoutId,finishedAt:visit.finishedAt,actual:clone(prior.actual)}]]:[];
+    }));
+    return {status:'previous_actuals_ready',byRowId,historyLimit:120,limited:snapshots.length>120,
+        coverage:referenceOnlyHistoryCoverage(w)};
+}
 
 // The web UI's rewrite-side boundary. No numerical prescriptions are
 // synthesized here. All review and mutation commands delegate to the
@@ -67,7 +109,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             if(replay.status!=='session_ready')return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
             active=replay.state;
         }
-        return {status:'training_view_ready',workspaceRevision:w.revision,
+        const pinnedNotes=active?readPinnedWorkoutNotes(w,[...new Set(active.rows.map(r=>r.identity.exerciseId))]):null;
+        const previousActuals=active?previousWorkoutActuals(w,active):null;
+        return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,previousActuals,
             planRevision:plan.revision,plan:clone(plan),calendar,
             mode:trainingModeView(plan),
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,
@@ -94,7 +138,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
-        if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor)};
+        if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
         return {status:'training_screen_ready',workspaceRevision:w.revision,library,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
@@ -110,13 +154,122 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         // screen snapshot. Every mutating event still reads durable data
         // and verifies the clock/revision again before compare-and-swap.
         async projectScreenClock({workspaceRevision,workoutRevision,sample}={}){
-            if(typeof store.assertCurrent!=='function')return reviewScheduledWorkoutClock(await store.read(),clone(sample));
+            if(typeof store.assertCurrent!=='function'){
+                const w=await store.read();
+                if(w.revision!==workspaceRevision||w.activeWorkout?.revision!==workoutRevision)return refused('WORKOUT_CLOCK_VIEW_STALE');
+                return {...reviewScheduledWorkoutClock(w,clone(sample)),restAlert:reviewScheduledRestAlert(w,clone(sample)).dueAlert??null,
+                    workspaceRevision,workoutRevision};
+            }
             store.assertCurrent();
             if(!clockView||clockView.workspaceRevision!==workspaceRevision||clockView.state.revision!==workoutRevision)
                 return refused('WORKOUT_CLOCK_VIEW_STALE');
-            return projectWorkoutClock(clockView.state,clockView.anchor,clone(sample));
+            const projection=projectWorkoutClock(clockView.state,clockView.anchor,clone(sample));
+            const alert=reconcileRestAlert(reviewRestAlert(clockView.state,clockView.anchor,clone(sample)),null,clockView.acknowledgedId);
+            return {...projection,restAlert:alert.dueAlert??null,workspaceRevision,workoutRevision};
         },
         async compareBlocks(request){request=clone(request);return reviewPlanComparison({...request,workspace:await store.read()});},
+        // One revision-bound history page from the durable owner. Legacy
+        // records remain separately labelled archival evidence, not replayed
+        // actuals or invented progression receipts.
+        async readPerformanceDashboard({scope=null}={}){
+            const w=await store.read();
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            if(performance.status!=='performance_review')return performance;
+            const scopes=Object.keys(performance.records).sort().map(id=>{
+                const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(id);
+                return {id,exerciseId,gymId,equipmentInstanceId,attachmentId,unit};
+            });
+            if(scope!==null&&!scopes.some(s=>s.id===scope))return refused('PERFORMANCE_SCOPE_UNAVAILABLE');
+            const selected=scope===null?null:scopes.find(s=>s.id===scope);
+            const plateaus=[];
+            if(selected)for(const [id,result] of Object.entries(performance.plateaus)){
+                const [planId,slot,phase]=JSON.parse(id);
+                const [recordScope,dayId,slotId]=JSON.parse(slot);
+                if(recordScope===scope)plateaus.push({id,planId,dayId,slotId,phase,...clone(result)});
+            }
+            const series=selected?performance.strengthEvidence.filter(e=>e.scope===scope):[];
+            const events=selected?performance.events.filter(e=>e.scope===scope):[];
+            return {status:'performance_dashboard_ready',workspaceRevision:w.revision,
+                scopes,selected,records:selected?clone(performance.records[scope]):{},
+                strengthEvidence:series.slice(-30),strengthEvidenceTotal:series.length,
+                events:events.slice(-30).reverse(),eventTotal:events.length,plateaus,
+                historyCoverage:clone(performance.historyCoverage)};
+        },
+        async readStrengthDashboard({asOf,timeZone,catalog,displayUnit='lb',liftSelections={},standardSelections={},equivalentScopes=[]}={}){
+            const w=await store.read(),finished=w.finishedWorkouts??[];
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            if(performance.status!=='performance_review')return performance;
+            const profile=readTrainingProfile(w,asOf);
+            if(profile.status!=='training_profile_ready')return profile;
+            if(finished.some(s=>s.finishedAt>asOf))return refused('STRENGTH_PROFILE_TIME_PRECEDES_HISTORY');
+            const bodyWeight=profile.bodyWeight??undefined;
+            const lifts=projectStrengthProfile(performance,{selections:liftSelections,displayUnit,bodyWeight});
+            const lifted=reviewStrengthClub(finished,{unit:displayUnit,mode:'lifted'});
+            const estimated=reviewStrengthClub(finished,{unit:displayUnit,mode:'estimated'});
+            if(lifts.status!=='strength_profile_ready')return lifts;
+            if(lifted.status!=='strength_club_review')return lifted;
+            if(estimated.status!=='strength_club_review')return estimated;
+            const ids=new Set(finished.map(s=>s.workoutId));
+            const unmatched=new Set((w.coachingReceipts??[]).filter(r=>!ids.has(r.workoutId)).map(r=>r.workoutId));
+            const reference=referenceOnlyHistoryCoverage(w);
+            if(reference.rawRecords===null)return refused('RAW_HISTORY_COVERAGE_UNRESOLVED');
+            const achievements=reviewAchievements(finished,{timeZone,catalog,bodyWeight,
+                unmatchedHistoryCount:unmatched.size+reference.rawRecords,archivedHistoryCount:reference.archivedRecords});
+            if(achievements.status!=='achievements_ready')return achievements;
+            const options=savedStrengthOptions(w,{asOf,selections:standardSelections,equivalentScopes,displayUnit});
+            const standards=options.status==='saved_strength_options_ready'?
+                projectStrengthStandards(performance,options.options):options;
+            const trend=standards.status==='strength_standards_ready'?
+                projectStrengthStandardsTrend(performance,options.options):null;
+            return {status:'strength_dashboard_ready',workspaceRevision:w.revision,displayUnit,
+                lifts,lifted,estimated,achievements,standards,trend,
+                profile:{bodyWeight:profile.bodyWeight,reference:profile.settings.reference,age:profile.age},
+                historyCoverage:clone(performance.historyCoverage)};
+        },
+        async readHistory({offset=0,archiveOffset=0,limit=20}={}){
+            if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(archiveOffset)||archiveOffset<0||
+                !Number.isSafeInteger(limit)||limit<1||limit>50)return refused('INVALID_HISTORY_PAGE');
+            const w=await store.read(),snapshots=w.finishedWorkouts??[];
+            const ids=new Set(snapshots.map(s=>s.workoutId));
+            if(ids.size!==snapshots.length)return refused('DUPLICATE_FINISHED_WORKOUT');
+            const ordered=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId));
+            const workouts=[];
+            for(const snapshot of ordered.slice(offset,offset+limit)){
+                const r=restoreWorkout(snapshot);
+                if(r.status!=='session_ready'||r.state.status!=='finished'||JSON.stringify(r.state)!==JSON.stringify(snapshot))
+                    return refused('FINISHED_WORKOUT_REPLAY_REQUIRED');
+                const state=r.state;
+                workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,
+                    planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,
+                    rows:clone(state.rows)});
+            }
+            const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit});
+            if(archive.status!=='archived_history_ready')return archive;
+            return {status:'training_history_ready',workspaceRevision:w.revision,
+                workouts,total:snapshots.length,offset,limit,hasMore:offset+limit<snapshots.length,
+                archive,activeWorkout:!!w.activeWorkout};
+        },
+        // Dry-run the same historical correction reducer that owns commit.
+        // Preserve recorded flags/unit; the UI can only change load/reps/RIR.
+        async reviewHistoryCorrection({workspaceRevision,workoutId,workoutRevision,rowId,id,at,actual}={}){
+            const w=await store.read();
+            if(w.revision!==workspaceRevision||w.activeWorkout)return refused('HISTORY_CORRECTION_VIEW_STALE_OR_ACTIVE');
+            const snapshot=w.finishedWorkouts?.find(s=>s.workoutId===workoutId);
+            const row=snapshot?.rows.find(r=>r.id===rowId);
+            if(!row||snapshot.revision!==workoutRevision||row.status!=='performed'||!row.actual||
+                !actual||typeof actual.load!=='number'||!Number.isSafeInteger(actual.reps)||
+                !(actual.rir===null||Number.isSafeInteger(actual.rir)))
+                return refused('EXACT_HISTORY_ACTUAL_REQUIRED');
+            const request={expectedWorkspaceRevision:workspaceRevision,event:{
+                id,at,workoutId,expectedRevision:workoutRevision,type:'correct_finished_actual',rowId,
+                before:clone(row.actual),actual:{...clone(row.actual),load:actual.load,reps:actual.reps,rir:actual.rir}}};
+            const result=applyScheduledWorkoutEvent(w,request);
+            if(result.status!=='training_ready')return result;
+            if(result.reason!=='HISTORY_ACTUAL_CORRECTED'||result.performance?.status!=='performance_review')
+                return refused('HISTORY_CORRECTION_REVIEW_UNAVAILABLE');
+            const proposal={request,correction:result.correction};
+            return {status:'history_correction_review',proposal,approvalFingerprint:await fingerprint(proposal)};
+        },
         async readLibrary(){
             const w=await store.read();
             return {workspaceRevision:w.revision,plans:clone(w.plans),
@@ -176,6 +329,73 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         async readArchivedHistory(request){
             return readArchivedLegacyHistory(await store.read(),clone(request));
         },
+        async readExerciseAlternatives({workspaceRevision,planId,weekId,dayId,slotId,catalog,asOf,gymId=null}={}){
+            const w=await store.read(),p=w.plans.find(x=>x.id===planId);
+            if(w.revision!==workspaceRevision||!p||w.activeWorkout)return refused('SWAP_VIEW_STALE_OR_ACTIVE');
+            const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
+            if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
+            const saved=await restoreSavedConstruction(p,catalog);
+            if(saved.status!=='saved_construction_ready')return saved;
+            const input=saved.construction.input;
+            const day=(saved.construction.kind==='explicit'?input.phases?.find(x=>x.id===week.blockId)?.days:input.days)?.find(x=>x.id===dayId);
+            const equipment=day?.equipmentOverride??input.equipment;
+            if(!day||!Array.isArray(equipment)||typeof input.allowBodyweight!=='boolean')
+                return refused('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+            const registry=readGymRegistry(w);
+            if(registry.status!=='gym_registry_ready')return registry;
+            const gym=registry.registry.gyms.find(g=>g.active&&g.id===(gymId??registry.registry.defaultGymId));
+            if(gymId!==null&&!gym)return refused('ACTIVE_GYM_REQUIRED');
+            // Rank exact default equipment only. Do not join historical
+            // receipts across gyms or use a guessed load/attachment.
+            const bindings=gym?gym.movements.flatMap(m=>{
+                const v=m.variants.find(x=>x.active&&x.id===m.defaultId),stock=gym.stocks.find(s=>s.id===v?.stockId);
+                return v&&stock?[{exerciseId:m.exerciseId,gymId:gym.id,equipmentInstanceId:v.id,
+                    attachmentId:v.defaultAttachmentId,unit:stock.inventory.unit}]:[];
+            }):[];
+            const review=reviewExerciseAlternatives({workspace:w,planId,weekId,dayId,slotId,catalog,
+                equipment,allowBodyweight:input.allowBodyweight,excludedExerciseIds:input.excludedExerciseIds??[],bindings,asOf,
+                ...(canReplaceRecordedSwap(row,week,row.exerciseId)?{replaceRecordedExerciseId:row.exerciseId}:{})});
+            if(review.status!=='swap_review_ready')return review;
+            return {...review,gyms:registry.registry.gyms.filter(g=>g.active).map(g=>({id:g.id,label:g.label})),
+                gymId:gym?.id??null,registeredCandidateIds:bindings.map(b=>b.exerciseId),
+                sourceWorkingSets:row.sets,prescription:clone(row.prescription),
+                replacementScope:saved.construction.kind==='explicit'&&
+                    p.weeks.filter(x=>x.blockId===week.blockId).every(x=>x.status==='planned'&&
+                        x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId))?
+                    'entire_unissued_explicit_block':null};
+        },
+        async reviewSavedExerciseSwap({workspaceRevision,planId,weekId,dayId,slotId,exerciseId,catalog,asOf,gymId=null}={}){
+            const w=await store.read(),p=w.plans.find(x=>x.id===planId);
+            if(w.revision!==workspaceRevision||!p||w.activeWorkout)return refused('SWAP_VIEW_STALE_OR_ACTIVE');
+            const saved=await restoreSavedConstruction(p,catalog);
+            if(saved.status!=='saved_construction_ready')return saved;
+            if(saved.construction.kind!=='explicit')return refused('AUTOMATIC_RECIPE_SWAP_CONSTRUCTION_REVIEW_REQUIRED');
+            const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
+            if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
+            const weeks=p.weeks.filter(x=>x.blockId===week.blockId);
+            if(!weeks.length||weeks.some(x=>x.status!=='planned'||!x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId)))
+                return refused('ENTIRE_UNISSUED_EXPLICIT_BLOCK_REQUIRED');
+            const construction=clone(saved.construction);
+            const phase=construction.input.phases.find(x=>x.id===week.blockId),visit=phase?.visits.find(v=>v.id===slotId&&v.dayId===dayId);
+            if(!visit||visit.exerciseId!==row.exerciseId||phase.weeks!==weeks.length)return refused('SAVED_SWAP_VISIT_REQUIRED');
+            const registry=readGymRegistry(w);
+            if(registry.status!=='gym_registry_ready')return registry;
+            const gym=registry.registry.gyms.find(g=>g.active&&g.id===(gymId??registry.registry.defaultGymId));
+            if(gymId!==null&&!gym)return refused('ACTIVE_GYM_REQUIRED');
+            const bindings=gym?gym.movements.flatMap(m=>{
+                const v=m.variants.find(x=>x.active&&x.id===m.defaultId),stock=gym.stocks.find(s=>s.id===v?.stockId);
+                return v&&stock?[{exerciseId:m.exerciseId,gymId:gym.id,equipmentInstanceId:v.id,
+                    attachmentId:v.defaultAttachmentId,unit:stock.inventory.unit}]:[];
+            }):[];
+            const recorded=weeks.every(x=>canReplaceRecordedSwap(x.sessions.find(s=>s.dayId===dayId)?.exercises.find(e=>e.slotId===slotId),x,row.exerciseId));
+            visit.exerciseId=exerciseId;
+            const weekIds=weeks.map(x=>x.id);
+            return reviewPlanOperation(w,{operation:'swap_exercise',sourcePlanId:p.id,expectedWorkspaceRevision:workspaceRevision,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:weekIds,
+                construction,recordConstructionRecipe:true,
+                exerciseSwap:{weekIds,dayId,slotId,exerciseId,asOf,bindings,
+                    ...(recorded?{replaceRecordedExerciseId:row.exerciseId}:{})}});
+        },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
         async reviewMigratedPlan(request,catalog){
             request=clone(request);catalog=clone(catalog);
@@ -206,8 +426,18 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             const w=await store.read();
             // Review the exact same clock-aware issuance owner that commits
             // the transaction. The proposed clock anchor remains read-only.
-            const r=request?.clockSample!==undefined?
+            const project=()=>request?.clockSample!==undefined?
                 applyClockedScheduledTraining(w,request,'start'):startScheduledWorkout(w,request);
+            let r=project();
+            // Obtain the short-session review from the actual issuance
+            // inputs, including warmups and protected work. Nothing is
+            // committed here: the screen still requires explicit approval
+            // of the complete resulting workout before calling start().
+            if(request.shortSession?.accepted===false&&request.shortSession.review===undefined&&
+                r.reason==='EXACT_SHORT_SESSION_REVIEW_REQUIRED'&&r.detail?.status==='short_session_review'){
+                request.shortSession={...request.shortSession,accepted:true,review:clone(r.detail)};
+                r=project();
+            }
             if(r.status!=='training_ready')return r;
             return {status:'workout_start_review',workspaceRevision:w.revision,
                 request,issuance:clone(r.workspace.activeWorkout.issuance),
@@ -218,6 +448,18 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         async event(request){return commitScheduledTraining(store,clone(request),'event');},
         async feedback(request){return commitScheduledTraining(store,clone(request),'exercise_feedback');},
         async acknowledgeRestAlert(request){return commitScheduledTraining(store,clone(request),'rest_alert_ack');},
+        async reviewWorkoutAdvice({workspaceRevision,workoutRevision,slotId,sample}={}){
+            const w=await store.read();
+            if(w.revision!==workspaceRevision||w.activeWorkout?.revision!==workoutRevision)
+                return refused('WORKOUT_VIEW_STALE');
+            const replay=restoreWorkout(w.activeWorkout);
+            if(replay.status!=='session_ready')return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+            const projection=reviewScheduledWorkoutClock(w,sample);
+            if(projection.status!=='workout_clock_ready')return projection;
+            return {status:'workout_advice_ready',workspaceRevision,workoutRevision,slotId,
+                live:reviewLiveAdjustment(replay.state,slotId),
+                rest:reviewAdaptiveRest(replay.state,slotId,projection.logicalNow)};
+        },
         async reviewClock(sample){sample=clone(sample);return reviewScheduledWorkoutClock(await store.read(),sample);},
         async reviewRestAlert(sample,previous){sample=clone(sample);previous=clone(previous);
             return reviewScheduledRestAlert(await store.read(),sample,previous);},
@@ -227,8 +469,50 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         async exportBackup(password){return createEncryptedWorkspaceBackup(await store.read(),password);},
         async reviewRestore(backup,password){return reviewWorkspaceRestore(await store.read(),backup,password);},
         async restoreBackup(request){return restoreWorkspaceBackup(store,clone(request));},
+        async readWorkoutNotes({workoutId,exerciseId=null}={}){
+            const w=await store.read();
+            const snapshot=w.activeWorkout?.workoutId===workoutId?w.activeWorkout:
+                (w.finishedWorkouts??[]).find(s=>s.workoutId===workoutId);
+            if(!snapshot)return refused('WORKOUT_NOT_AVAILABLE');
+            const replay=restoreWorkout(snapshot);
+            if(replay.status!=='session_ready')return replay;
+            const state=replay.state;
+            const exercises=[...new Set(state.rows.map(r=>r.identity.exerciseId))];
+            if(exerciseId!==null&&!exercises.includes(exerciseId))return refused('WORKOUT_EXERCISE_NOT_AVAILABLE');
+            const scope=exerciseId===null?{kind:'session',workoutId}:{kind:'exercise',exerciseId};
+            const notes=readTrainingNotes(w,scope);
+            if(notes.status!=='training_notes_ready')return notes;
+            const index=exerciseFeedbackIndex(w.exerciseFeedbackEvents);
+            if(index.status!=='feedback_index_ready')return index;
+            const performed=state.status==='finished'?[...new Map(state.rows.filter(r=>r.kind==='working'&&r.status==='performed')
+                .map(r=>[r.identity.slotId,{slotId:r.identity.slotId,exerciseId:r.identity.exerciseId}])).values()]:[];
+            const feedback=performed.map(r=>({...r,event:clone(index.latest.get(JSON.stringify([workoutId,r.slotId]))??null)}));
+            return {status:'workout_notes_ready',workspaceRevision:w.revision,workoutId,exerciseId,scope,exercises,
+                notes:notes.notes,feedback,finished:state.status==='finished'};
+        },
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
         async saveNote(request){return commitTrainingNote(store,clone(request));},
+        async readProfileDashboard({asOf,displayUnit='lb'}={}){
+            const w=await store.read(),profile=readTrainingProfile(w,asOf);
+            if(profile.status!=='training_profile_ready')return profile;
+            const weight=projectBodyWeightTrend(w,{displayUnit});
+            if(weight.status!=='bodyweight_trend_ready')return weight;
+            const measurements=[...new Set(profile.bodyMeasurements.map(r=>r.site))].map(site=>
+                projectBodyMeasurementTrend(w,{site,displayUnit:profile.bodyMeasurements.find(r=>r.site===site).measurement.unit}));
+            if(measurements.some(r=>r.status!=='body_measurement_trend_ready'))return refused('BODY_MEASUREMENT_TREND_UNRESOLVED');
+            return {status:'profile_dashboard_ready',workspaceRevision:w.revision,profile,weight,measurements,displayUnit,activeWorkout:!!w.activeWorkout};
+        },
+        async reviewProfileChange({workspaceRevision,id,at,type,value,previousEventId}={}){
+            const w=await store.read();
+            if(w.revision!==workspaceRevision||w.activeWorkout)return refused('PROFILE_VIEW_STALE_OR_ACTIVE');
+            const request={expectedWorkspaceRevision:workspaceRevision,event:{id,at,type,value:clone(value),previousEventId}};
+            const result=await applyProfileEvent(w,request);
+            if(result.status!=='profile_event_ready')return result;
+            const after=readTrainingProfile(result.workspace,at);
+            if(after.status!=='training_profile_ready')return after;
+            const proposal={request,after:{settings:after.settings,bodyWeight:after.bodyWeight,bodyWeightSource:after.bodyWeightSource,age:after.age}};
+            return {status:'profile_change_review',proposal,approvalFingerprint:await fingerprint(proposal)};
+        },
         async readTrainingProfile(asOf){return readTrainingProfile(await store.read(),asOf);},
         async saveProfileEvent(request){return commitProfileEvent(store,clone(request));},
         async bodyWeightTrend(options){return projectBodyWeightTrend(await store.read(),clone(options));},
@@ -286,6 +570,30 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},
         async reviewStagedCalibration(request){return reviewStagedLegacyCalibration(await store.read(),clone(request));},
         async acceptStagedCalibration(request,review,approval){return acceptStagedLegacyCalibration(await store.read(),clone(request),clone(review),clone(approval));},
+        async readInjuryDashboard(){
+            const w=await store.read(),journal=readInjuryJournal(w);
+            if(journal.status!=='injury_journal_ready')return journal;
+            const latest=new Map(journal.history.map(e=>[e.injuryId,e]));
+            const restrictions=w.activeWorkout?reviewCatalogInjuryRestrictions(w):null;
+            const adjustment=(w.injuryAdjustmentJournal??[]).at(-1);
+            const undoOperationId=w.activeWorkout&&adjustment?.action==='apply'&&
+                adjustment.workoutId===w.activeWorkout.workoutId&&adjustment.workoutRevision===w.activeWorkout.revision?
+                adjustment.operationId:null;
+            return {status:'injury_dashboard_ready',workspaceRevision:w.revision,
+                reports:[...latest.values()].filter(e=>e.action!=='remove').reverse(),active:journal.active,
+                restrictions,undoOperationId,activeWorkout:!!w.activeWorkout};
+        },
+        async reviewInjuryChange({workspaceRevision,event}={}){
+            const w=await store.read();
+            if(w.revision!==workspaceRevision)return refused('INJURY_VIEW_STALE');
+            const request={expectedWorkspaceRevision:workspaceRevision,event:clone(event)};
+            const result=await applyInjuryEvent(w,request);
+            if(result.status!=='injury_event_ready')return result;
+            const after=readInjuryJournal(result.workspace);
+            const restrictions=w.activeWorkout?reviewCatalogInjuryRestrictions(result.workspace):null;
+            const proposal={request,active:after.active,restrictions};
+            return {status:'injury_change_review',proposal,approvalFingerprint:await fingerprint(proposal)};
+        },
         async readInjuries(){return readInjuryJournal(await store.read());},
         async reviewLegacyInjuries(request){return reviewLegacyInjuryImport(await store.read(),clone(request));},
         async importLegacyInjuries(args){return commitLegacyInjuryImport(store,clone(args));},

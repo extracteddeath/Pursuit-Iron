@@ -4,6 +4,8 @@ import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from 'react/jsx-run
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, BarChart3, RefreshCw, Save, Share2, Smartphone, Upload } from 'lucide-react';
 import { UiAction, UiChoice, UiField } from './ui-primitives.js';
+import { appStorageOwnership } from './app-storage-ownership.js';
+import { InitialTransferSettingsPanel } from './initial-transfer-settings.js';
 
 // Counts and omissions come directly from the importer. Ask about units only when
 // the source omits them; choosing a unit re-runs the existing preview callback.
@@ -75,7 +77,227 @@ function RestorePreview({ preview, unit, csvUnit, onUnit }) {
     ] }) : preview.msg });
 }
 
-export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExport, onBackupSaved, onExportCSV, onExportBodyCSV, onImport, onPreviewImport }) {
+// A readiness inventory is not a transfer approval or a backup. Read the
+// persisted snapshot under the current app lease, and never initialize a
+// rewrite workspace here. All unsupported dispositions remain visible.
+export function EngineTransferInventory({isolated=false,onOpenTransferReview,readSettings,reviewAssembly,saveAssembly,onSaved,onBusyChange,readInventory=async()=>{
+    const {reviewInitialLegacyTransfer}=await import('../rewrite-engine/legacy-app-source.mjs');
+    return reviewInitialLegacyTransfer(globalThis.localStorage,{ownership:appStorageOwnership});
+},readProgramming=async request=>{
+    const {reviewInitialTransferProgramming}=await import('../rewrite-engine/legacy-app-source.mjs');
+    const {EXERCISES}=await import('./engine-api.js');
+    return reviewInitialTransferProgramming(globalThis.localStorage,{...request,ownership:appStorageOwnership,baseCatalog:EXERCISES});
+},readContinuity=async request=>{
+    const {reviewInitialTransferContinuity}=await import('../rewrite-engine/legacy-library-stage.mjs');
+    const {EXERCISES}=await import('./engine-api.js');
+    return reviewInitialTransferContinuity(globalThis.localStorage,{...request,ownership:appStorageOwnership,baseCatalog:EXERCISES});
+}}={}){
+    const [result,setResult]=useState(null),[busy,setBusy]=useState(false);
+    const [entryError,setEntryError]=useState(null);
+    const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
+    const [calendars,setCalendars]=useState({}),[continuity,setContinuity]=useState(null);
+    const [reviewedIntent,setReviewedIntent]=useState(null);
+    const [continuityIntent,setContinuityIntent]=useState(null),[settingsReview,setSettingsReview]=useState(null);
+    const [settingsBusy,setSettingsBusy]=useState(false);
+    const clearSettings=()=>{setContinuityIntent(null);setSettingsReview(null);};
+    const resetContinuity=()=>{setCalendars({});setContinuity(null);setReviewedIntent(null);clearSettings();};
+    const chooseCalendar=(s,field,value)=>{
+        setCalendars(old=>({...old,[sourceKey(s)]:{...old[sourceKey(s)],[field]:value}}));
+        setContinuity(null);clearSettings();
+    };
+    const sourceKey=s=>JSON.stringify([s.kind,s.id]);
+    const choose=(s,field,value)=>{
+        setChoices(old=>({...old,[sourceKey(s)]:{...old[sourceKey(s)],[field]:value}}));
+        setProgramming(null);resetContinuity();
+    };
+    const formatReason=s=>String(s??'').replaceAll('_',' ').toLowerCase();
+    const select=(label,value,options,onChange)=>_jsxs('label',{children:[
+        label,_jsx(UiField,{as:'select',value:value??'',disabled:busy||settingsBusy,onChange:e=>onChange(e.target.value),
+            children:[_jsx('option',{value:'',disabled:true,children:'Choose…'}),...options.map(([v,t])=>_jsx('option',{value:v,children:t},v))]})
+    ]});
+    const preview=async()=>{
+        if(running.current)return;
+        running.current=true;setBusy(true);setProgramming(null);resetContinuity();
+        const id=++request.current;
+        try{
+            const intent={inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
+                const c=choices[sourceKey(s)]??{};
+                const {manualRirMode,effortProfileMode,techniqueMigrationMode,pairTransitionSeconds,...ordinary}=c;
+                return {kind:s.kind,sourceId:s.id,...ordinary,...(c.disposition==='migrate_suffix'?{
+                    ...(manualRirMode==='preserve_range'?{manualRirMode}:{}),
+                    ...(effortProfileMode==='reviewed_profile'?{effortProfileMode}:{}),
+                    ...(techniqueMigrationMode==='reviewed_replacement'?{techniqueMigrationMode}:{}),
+                    ...(pairTransitionSeconds!==undefined&&pairTransitionSeconds!==''?{pairTransitionSeconds:Number(pairTransitionSeconds)}:{}),
+                    includeWarmups:c.includeWarmups==='yes',...(c.currentWeekMode==='include_remaining'?{
+                        currentWeekTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}: {})
+                }:{})};
+            })};
+            const r=await readProgramming(intent);
+            if(request.current===id){setProgramming(r);setReviewedIntent(intent);}
+        }catch{if(request.current===id)setProgramming({status:'unavailable',reason:'Programming review could not be read.'});}
+        finally{if(request.current===id){running.current=false;setBusy(false);}}
+    };
+    const reviewCalendar=async()=>{
+        if(running.current||!reviewedIntent)return;
+        running.current=true;setBusy(true);setContinuity(null);clearSettings();
+        const id=++request.current;
+        try{
+            const d=new Date(),today=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+            const sourceCalendars=programming.sources.filter(s=>s.status==='suffix_reviewed').map(s=>{
+                const c=calendars[sourceKey(s)];
+                return {kind:s.kind,sourceId:s.id,mode:c.mode,...(c.mode==='strict'?{anchorDate:c.anchorDate}:{})};
+            });
+            const input={...reviewedIntent,programmingFingerprint:programming.reviewFingerprint,today,sourceCalendars};
+            const r=await readContinuity(input);
+            if(request.current===id){setContinuity(r);if(r.status==='initial_transfer_continuity_review')setContinuityIntent({...input,continuityFingerprint:r.reviewFingerprint});}
+        }catch{if(request.current===id)setContinuity({status:'unavailable',reason:'Calendar review could not be read.'});}
+        finally{if(request.current===id){running.current=false;setBusy(false);}}
+    };
+    const reviewSettings=async()=>{
+        if(running.current||settingsBusy||!continuityIntent||!readSettings)return;
+        running.current=true;setBusy(true);setSettingsReview(null);
+        const id=++request.current;
+        try{
+            const r=await readSettings(continuityIntent);
+            if(request.current===id)setSettingsReview(r);
+        }catch{if(request.current===id)setSettingsReview({status:'unavailable',reason:'Settings review could not be read.'});}
+        finally{if(request.current===id){running.current=false;setBusy(false);}}
+    };
+    const request=useRef(0),running=useRef(false);
+    useEffect(()=>{onBusyChange?.(busy||settingsBusy);return ()=>onBusyChange?.(false);},[busy,settingsBusy,onBusyChange]);
+    useEffect(()=>()=>{request.current++;running.current=false;},[]);
+    const review=async()=>{
+        if(running.current)return;
+        running.current=true;setBusy(true);setResult(null);setChoices({});setProgramming(null);resetContinuity();
+        const id=++request.current;
+        try{
+            const r=await readInventory();
+            if(request.current===id)setResult(r);
+        }catch{
+            if(request.current===id)setResult({status:'unavailable',reason:'Inventory could not be read.'});
+        }finally{if(request.current===id){running.current=false;setBusy(false);}}
+    };
+    const ready=result?.status==='initial_transfer_inventory_ready';
+    const canPreview=ready&&result.sources.length>0&&!result.blockers.length&&result.sources.every(s=>{
+        const c=choices[sourceKey(s)];
+        return c?.disposition==='archive_completed_cycle'&&s.kind==='cycle'||
+            c?.disposition==='migrate_suffix'&&c.currentWeekMode&&c.engineRirResolution&&c.includeWarmups;
+    });
+    const calendarReady=programming?.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0&&reviewedIntent;
+    const calendarSources=calendarReady?programming.sources.filter(s=>s.status==='suffix_reviewed'):[];
+    const canReviewCalendar=calendarReady&&calendarSources.every(s=>{
+        const c=calendars[sourceKey(s)];
+        return c?.mode==='flexible'||c?.mode==='strict'&&c.anchorDate;
+    });
+    const reviewLocked=busy||settingsBusy;
+    return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
+        _jsx('strong',{children:'Engine transfer readiness'}),
+        _jsx('p',{children:'Review the saved training on this device. This does not transfer anything or change the current engine.'}),
+        !isolated&&onOpenTransferReview&&_jsx(UiAction,{variant:'tonal',disabled:busy,onClick:async()=>{
+            if(running.current)return;
+            running.current=true;setBusy(true);setEntryError(null);
+            const id=++request.current;
+            try{
+                const r=await onOpenTransferReview();
+                if(request.current===id&&!r?.ok)setEntryError(r?.msg??'Transfer review could not open.');
+            }catch{if(request.current===id)setEntryError('Transfer review could not open.');}
+            finally{if(request.current===id){running.current=false;setBusy(false);}}
+        },children:'Open exclusive transfer review'}),
+        entryError&&_jsx('p',{role:'alert',children:entryError}),
+        _jsx(UiAction,{variant:'tonal',disabled:reviewLocked,onClick:review,children:busy?'Reviewing saved training…':result?'Review again':'Review saved training'}),
+        result&&_jsxs('div',{role:'status',className:'wpb-backup-review',children:ready?[
+            _jsx('strong',{children:result.sources.length+' saved training sources · '+result.history.total+' history records'}),
+            _jsx('p',{children:result.gymCount+' gyms · '+result.customExerciseCount+' custom exercises · '+result.draftCount+' drafts'}),
+            _jsx('ul',{children:result.sources.map(s=>_jsxs('li',{children:[
+                s.name+' · '+s.kind+(s.current?' · Current':''),
+                ' · '+s.programCount+' program'+(s.programCount===1?'':'s'),
+                s.issues.length?_jsx('p',{children:'Needs review: '+s.issues.map(x=>x.replaceAll('_',' ').toLowerCase()).join('; ')}):null
+            ]},s.kind+':'+s.id))}),
+            result.history.deletedOrUnknownSource>0&&_jsx('p',{children:result.history.deletedOrUnknownSource+' history records reference deleted or unknown programs and require archive preservation.'}),
+            result.blockers.length>0&&_jsx('ul',{children:result.blockers.map((b,i)=>_jsx('li',{children:b.reason.replaceAll('_',' ').toLowerCase()},i))}),
+            !result.blockers.length&&result.sources.length>0&&_jsxs('div',{children:[
+                _jsx('h3',{children:'Review remaining programming'}),
+                _jsx('p',{children:'Choose how each saved source should be reviewed. A partial week uses this device’s local time zone. Unsupported prescriptions remain blocked; no data will be transferred.'}),
+                ...result.sources.map(s=>{
+                    const c=choices[sourceKey(s)]??{};
+                    return _jsxs('fieldset',{children:[
+                        _jsx('legend',{children:s.name}),
+                        select('Source disposition',c.disposition,[['migrate_suffix','Preserve remaining training'],...(s.kind==='cycle'?[['archive_completed_cycle','Archive completed inactive cycle']]:[])],v=>choose(s,'disposition',v)),
+                        c.disposition==='migrate_suffix'&&_jsxs(_Fragment,{children:[
+                            select('Current week',c.currentWeekMode,[['include_unstarted','Entire week is unstarted'],['include_remaining','Keep recorded sessions; review remaining days']],v=>choose(s,'currentWeekMode',v)),
+                            select('Engine effort ranges',c.engineRirResolution,[['upper','Use upper RIR (more reserve)'],['lower','Use lower RIR (less reserve)'],['exact_only','Require exact RIR']],v=>choose(s,'engineRirResolution',v)),
+                            select('Warm-up checklist',c.includeWarmups,[['yes','Include'],['no','Do not include']],v=>choose(s,'includeWarmups',v)),
+                            _jsxs('details',{children:[
+                                _jsx('summary',{children:'Advanced saved prescriptions'}),
+                                _jsx('p',{children:'Leave unsupported representations blocked unless you explicitly review the supported equivalent. The preview will show changes; saved actuals stay archived.'}),
+                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.manualRirMode==='preserve_range',disabled:reviewLocked,onChange:e=>choose(s,'manualRirMode',e.target.checked?'preserve_range':undefined)}),' Preserve manually authored RIR ranges']}),
+                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.effortProfileMode==='reviewed_profile',disabled:reviewLocked,onChange:e=>choose(s,'effortProfileMode',e.target.checked?'reviewed_profile':undefined)}),' Review saved progressive RIR effort profiles']}),
+                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.techniqueMigrationMode==='reviewed_replacement',disabled:reviewLocked,onChange:e=>choose(s,'techniqueMigrationMode',e.target.checked?'reviewed_replacement':undefined)}),' Review supported replacement intensifier protocols']}),
+                                _jsxs('label',{children:['Superset transition seconds (only for saved compatible pairs)',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:c.pairTransitionSeconds??'',disabled:reviewLocked,onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
+                            ]})
+                        ]})
+                    ]},sourceKey(s));
+                }),
+                _jsx(UiAction,{variant:'tonal',disabled:reviewLocked||!canPreview,onClick:preview,children:'Review candidate programming'}),
+                programming&&_jsxs('div',{'data-transfer-programming-review':true,children:programming.status==='initial_transfer_programming_review'?[
+                    _jsx('strong',{children:programming.reviewedSources+' reviewed · '+programming.unresolvedSources+' unresolved'}),
+                    ...programming.sources.map(s=>_jsxs('div',{children:[
+                        _jsx('h4',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
+                        s.status==='source_unresolved'?_jsx('p',{children:'Blocked: '+formatReason(s.reason)+(s.detailReason?' — '+formatReason(s.detailReason):'')}):
+                        s.status==='completed_cycle_archived'?_jsx('p',{children:'Completed inactive cycle: archive only'}):
+                        _jsxs('div',{children:[
+                            _jsx('p',{children:s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),
+                            s.preservedRepresentations?.length>0&&_jsxs('details',{'data-preserved-advanced-representations':true,children:[
+                                _jsx('summary',{children:s.preservedRepresentations.length+' preserved authored or positional effort prescriptions'}),
+                                _jsx('ul',{children:s.preservedRepresentations.map((c,i)=>_jsx('li',{children:'Original week '+c.legacyWeek+' · '+c.slotId+' · '+c.field+': '+JSON.stringify(c.value)},i))})
+                            ]}),
+                            s.representationDetails?.length>0&&_jsxs('details',{children:[
+                                _jsx('summary',{children:'Inspect exact representation changes'}),
+                                _jsx('ul',{children:s.representationDetails.map((c,i)=>_jsxs('li',{children:[
+                                    'Original week '+c.legacyWeek+' · '+(c.slotId??c.dayId??'session')+' · '+formatReason(c.field),
+                                    c.before!==undefined&&_jsx('div',{children:'Saved: '+JSON.stringify(c.before)}),
+                                    c.after!==undefined&&_jsx('div',{children:'Replacement: '+JSON.stringify(c.after)}),
+                                    c.transitionSeconds!==undefined&&_jsx('div',{children:'Transition '+c.transitionSeconds+'s · saved clock overlap '+c.legacySavings+'s → reviewed overlap '+c.rewriteSavings+'s'}),
+                                    c.conditionalOnActualRir!==undefined&&_jsx('div',{children:'Optional extension requires actual final RIR ≤ '+c.conditionalOnActualRir})
+                                ]},i))})
+                            ]}),
+                            _jsx('ul',{children:s.weeks.map(w=>_jsx('li',{children:'Original week '+w.legacyWeek+' · '+formatReason(w.phase)+' · '+w.workingSets+' sets ('+w.sessions.map(d=>d.workingSets).join(' / ')+')'},w.legacyWeek))})
+                        ]})
+                    ]},sourceKey(s)))
+                ]:_jsx('p',{role:'alert',children:formatReason(programming.reason)})}),
+                calendarReady&&_jsxs('div',{'data-transfer-calendar-choices':true,children:[
+                    _jsx('h3',{children:'Review next workouts'}),
+                    _jsx('p',{children:'Choose a flexible or saved weekday schedule for every remaining plan. Strict schedules require the first remaining week’s start date.'}),
+                    ...calendarSources.map(s=>{
+                        const c=calendars[sourceKey(s)]??{};
+                        return _jsxs('fieldset',{children:[
+                            _jsx('legend',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
+                            select('Schedule mode',c.mode,[['flexible','Flexible — train in order on available days'],['strict','Strict — preserve saved weekdays']],v=>chooseCalendar(s,'mode',v)),
+                            c.mode==='strict'&&_jsxs('label',{children:['First remaining week starts',_jsx(UiField,{type:'date',value:c.anchorDate??'',disabled:busy||settingsBusy,onChange:e=>chooseCalendar(s,'anchorDate',e.target.value)})]})
+                        ]},sourceKey(s));
+                    }),
+                    _jsx(UiAction,{variant:'tonal',disabled:reviewLocked||!canReviewCalendar,onClick:reviewCalendar,children:'Review calendar continuity'}),
+                    continuity&&_jsxs('div',{'data-transfer-continuity-review':true,children:continuity.status==='initial_transfer_continuity_review'?[
+                        _jsx('strong',{children:'Next workout continuity verified'}),
+                        ...continuity.sources.map(s=>_jsxs('div',{children:[
+                            _jsx('h4',{children:result.sources.find(x=>x.kind===s.kind&&x.id===s.sourceId)?.name??s.sourceId}),
+                            s.status==='completed_cycle_archived'?_jsx('p',{children:'Archive only'}):
+                                _jsx('p',{children:'Next original week '+s.next.weekIndex+' · '+(s.calendar.nextDate??'Flexible date')+' · '+s.calendar.mode+' · '+s.workingSets+' planned sets'+(s.newPlanId===continuity.selectedPlanId?' · Current plan':'')})
+                        ]},s.kind+':'+s.sourceId)),
+                        _jsx('p',{children:'Review only — your current training engine and saved workouts remain unchanged.'}),
+                        isolated&&readSettings&&_jsx(UiAction,{variant:'tonal',disabled:reviewLocked,onClick:reviewSettings,children:settingsReview?'Review settings again':'Review saved settings'})
+                    ]:_jsx('p',{role:'alert',children:formatReason(continuity.reason)+(continuity.detail?.reason?' — '+formatReason(continuity.detail.reason):'')})})
+                ]}),
+                isolated&&settingsReview&&(settingsReview.status==='initial_transfer_settings_review'&&continuityIntent&&reviewAssembly&&saveAssembly?
+                    _jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy},settingsReview.reviewFingerprint):
+                    _jsx('p',{role:'alert',children:formatReason(settingsReview.reason)}))
+            ]}),
+            _jsx('p',{children:'The current engine remains active. A separate reviewed authority assignment is required to activate the replacement.'})
+        ]:_jsx('p',{children:'Readiness review unavailable: '+String(result.reason??'Unknown reason')})}),
+        result&&_jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>{setResult(null);setChoices({});setProgramming(null);resetContinuity();},children:'Close readiness review'})
+    ]});
+}
+export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExport, onBackupSaved, onExportCSV, onExportBodyCSV, onImport, onPreviewImport, onOpenTransferReview }) {
     const [transfer, setTransfer] = useState(null);
     const [transferBusy, setTransferBusy] = useState(false);
     const transferBusyRef = useRef(false);
@@ -248,6 +470,7 @@ export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExpor
             _jsx('h2', { className: 'wpb-settings-title', children: 'Backup & restore' }) }),
         _jsx('p', { className: 'wpb-backup-intro', children: 'Your training data stays on this device. Save a backup periodically so you can recover it or move it to another device.' }),
         backup === null && _jsxs(_Fragment, { children: [
+            _jsx(EngineTransferInventory,{onOpenTransferReview}),
             _jsxs('div', { className: 'wpb-backup-device-note', children: [
                 _jsxs('div', { className: 'wpb-backup-device-title', children: [_jsx(Smartphone, { size: 15, 'aria-hidden': true }), 'Using two devices?'] }),
                 _jsx('div', { children: 'Restores merge safely instead of replacing your log. Move the backup between devices whenever you want them to share the same history.' })

@@ -5,9 +5,23 @@ import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
+const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
+let startupNetworkBlocked=false;
 const server=createServer(async(req,res)=>{
     try{
-        const path=new URL(req.url,'http://127.0.0.1').pathname;
+        const url=new URL(req.url,'http://127.0.0.1'),pathname=url.pathname;
+        if(verifyStartup&&req.method==='POST'&&pathname==='/__startup-network'){
+            startupNetworkBlocked=url.searchParams.get('blocked')==='1';
+            res.writeHead(204,{'Cache-Control':'no-store'});res.end();return;
+        }
+        // Scope the real installed shell to a subdirectory. The fixture
+        // document shares origin storage but is outside the worker scope,
+        // so registration cannot accidentally replace its test entry.
+        const startup=verifyStartup&&pathname.startsWith('/startup/');
+        if(startup&&startupNetworkBlocked){
+            res.writeHead(503,{'Cache-Control':'no-store'});res.end('Startup network disabled for cold-cache verification');return;
+        }
+        const path=startup?pathname.slice('/startup'.length):pathname;
         if(path==='/'){
             res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
             res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Isolated migration browser acceptance</title><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom/client":"/vendor/react-dom-client.js","lucide-react":"/vendor/lucide-react.js"}}</script>');
@@ -16,7 +30,10 @@ const server=createServer(async(req,res)=>{
         const file=resolve(root,'.'+decodeURIComponent(path));
         if(!file.startsWith(root+sep))throw Error('path');
         const body=await readFile(file);
-        res.writeHead(200,{'Content-Type':['.js','.mjs'].includes(extname(file))?'text/javascript; charset=utf-8':'application/json','Cache-Control':'no-store'});
+        const types={'.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8',
+            '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png',
+            '.ico':'image/x-icon','.webmanifest':'application/manifest+json'};
+        res.writeHead(200,{'Content-Type':types[extname(file)]??'application/json','Cache-Control':'no-store'});
         res.end(body);
     }catch{res.writeHead(404);res.end();}
 });
@@ -47,13 +64,77 @@ try{
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
+    // Verify the real incumbent Settings navigation, queued-save boundary,
+    // refusal of live workout data, and return from the exclusive route.
+    // Use a separate context: the later replacement-only coverage fixture
+    // must never execute the incumbent RootApp.
+    if(verifyStartup){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            const origin='http://127.0.0.1:'+server.address().port;
+            await page.goto(origin+'/',{waitUntil:'load'});
+            const sourceId=await page.evaluate(async()=>{
+                const api=await import('/modules/engine-api.js');
+                const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
+                const p=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
+                    config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
+                    makeId:ids('incumbent-transfer-navigation')}).program;
+                localStorage.setItem('wpb:v1',JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],
+                    drafts:{},custom:[],pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',seenIntro:999,seenWhatsNew:999}));
+                return p.id;
+            });
+            await page.goto(origin+'/startup/index.html',{waitUntil:'load'});
+            const visible=selector=>page.waitForSelector(selector,{visible:true,timeout:20000});
+            const clickText=async(label,scope='button')=>{
+                await page.waitForFunction((label,scope)=>[...document.querySelectorAll(scope)].some(b=>b.textContent.trim()===label&&!b.disabled),{timeout:20000},label,scope);
+                await page.evaluate((label,scope)=>[...document.querySelectorAll(scope)].find(b=>b.textContent.trim()===label&&!b.disabled).click(),label,scope);
+            };
+            await visible('[data-tab="profile"]');
+            await page.click('[data-tab="profile"]');
+            await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-you-settings-row')].some(b=>b.textContent.includes('Data & backup')),{timeout:20000});
+            await page.evaluate(()=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.textContent.includes('Data & backup')).click());
+            await visible('[data-settings-page="data"]');
+            // Inject a saved live-workout marker without changing the
+            // current component state. The exact storage boundary must
+            // still refuse navigation, and must not clear the marker.
+            const unfinished='{"workoutId":"boundary-fixture"}';
+            await page.evaluate(raw=>localStorage.setItem('wpb:live',raw),unfinished);
+            await clickText('Open exclusive transfer review');
+            await page.waitForFunction(()=>document.querySelector('[data-engine-transfer-inventory] [role="alert"]')?.textContent.includes('unfinished workout'),{timeout:20000});
+            assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:live')),unfinished);
+            assert.equal(new URL(page.url()).hash,'');
+            await page.evaluate(()=>localStorage.removeItem('wpb:live'));
+            const before=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+            await new Promise(r=>setTimeout(r,50));
+            await clickText('Open exclusive transfer review');
+            await visible('[data-exclusive-transfer-review]');
+            const during=await page.evaluate(()=>({raw:JSON.parse(localStorage.getItem('wpb:v1')),live:localStorage.getItem('wpb:live')}));
+            assert.ok(during.raw.savedAt>before.savedAt,'latest save committed before review navigation');
+            assert.deepEqual(during.raw.saved,before.saved,'saved programs preserved');
+            assert.deepEqual(during.raw.history,before.history,'history preserved');
+            assert.equal(during.raw.pinnedId,sourceId);
+            assert.equal(during.live,null);
+            assert.equal(await page.evaluate(()=>!!document.querySelector('[data-view-frame]')),false);
+            await clickText('Review saved training');
+            await page.waitForFunction(()=>document.body.textContent.includes('1 saved training sources · 0 history records'),{timeout:20000});
+            await clickText('Return to current training');
+            await visible('[data-tab="home"]');
+            assert.equal(new URL(page.url()).hash,'');
+            const after=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+            assert.deepEqual(after.saved,during.raw.saved);
+            assert.deepEqual(after.history,during.raw.history);
+            assert.equal(after.pinnedId,sourceId);
+            console.log('REWRITE_INCUMBENT_TRANSFER_ENTRY',JSON.stringify({queuedSave:true,liveRefusal:true,exclusiveReview:true,returnToTraining:true}));
+        }finally{await context.close();}
+    }
     // Independent actual saved-app settings migration with origin ownership
     // and durable IndexedDB. No production app routing or source writes.
     {
         const context=await browser.createBrowserContext(),page=await context.newPage();
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
-        const result=await page.evaluate(async()=>{
+        const result=await page.evaluate(async({verifyStartup})=>{
             const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
             const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
             const {captureLegacySettings,reviewLegacyGymStock}=await import('/rewrite-engine/legacy-settings.mjs');
@@ -64,11 +145,17 @@ try{
             const {reviewCapturedLegacyInjuries,commitCapturedLegacyInjuries}=await import('/rewrite-engine/captured-injury-import.mjs');
             const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('/rewrite-engine/workspace-backup.mjs');
             const check=(v,m)=>{if(!v)throw Error(m);};
+            const api=await import('/modules/engine-api.js');
+            const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
+            const savedPlan=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
+                config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
+                makeId:ids('settings-migration-program')}).program;
             const old={id:'home',name:'Home',equipment:['smith','barbell','dumbbell','machine'],limitUnit:'lb',inventory:{dumbbell:[5,12.5,25]},
                 barWeights:{unit:'lb',barbell:35,smith:0},platePairs:{lb:{45:0,25:2,5:1}},
                 machineVariants:{'machine-press':{defaultId:'A',legacyHistoryMachineId:'B',instances:[
                     {id:'A',label:'A',active:true,loading:{increment:5}},{id:'B',label:'B',active:true}]}}};
-            const raw=JSON.stringify({v:13,unit:'lb',bodyweight:'195',sex:'male',birth:'1990-12-02',birthEst:true,
+            const raw=JSON.stringify({v:api.STORE_VERSION,saved:[savedPlan],cycles:[],custom:[],drafts:{},pinnedId:savedPlan.id,
+                unit:'lb',bodyweight:'195',sex:'male',birth:'1990-12-02',birthEst:true,
                 bwLog:[{date:Date.parse('2026-11-15T12:00Z'),w:90.718474,unit:'kg'},{date:Date.parse('2026-11-22T12:00Z'),w:190,unit:'lb'}],
                 measurements:{waist:[{date:Date.parse('2026-11-15T12:00Z'),v:30,unit:'lb'},{date:Date.parse('2026-11-22T12:00Z'),v:80,unit:'cm'}],arms:[{date:Date.parse('2026-11-15T12:00Z'),v:35}]},
                 gyms:[old],activeGymId:'home',history:[{id:'historic',gymId:'home',date:100,unit:'lb',perf:{'machine-press':{sets:[
@@ -115,16 +202,220 @@ try{
                 check(w.injuryEvents[0].report.impact==='reduce'&&w.legacyInjuryImports[0].source[0].adjustments.length===1,'persisted injury history');
                 const historical=await reviewCapturedLegacyMachineHistory(w,localStorage,owner,capture,{gymId:'home',exerciseId:'machine_press',legacyExerciseId:'machine-press',equipmentInstanceId:'B'});
                 check(historical.status==='legacy_machine_history_ready'&&historical.records.length===1&&historical.records[0].load===40&&historical.records[0].recordedMachineInstanceId==='__legacy_machine__'&&!historical.mayAuthorizeLoad,'legacy virtual association after cold reopen');
+                // Assemble the same source in memory, without changing the
+                // already persisted settings workspace or the original data.
+                const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('/rewrite-engine/legacy-app-source.mjs');
+                const {reviewInitialTransferContinuity,reviewInitialTransferAssembly}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                const initialInventory=await reviewInitialLegacyTransfer(localStorage,{ownership:owner});
+                const initialChoices=[{kind:'program',sourceId:savedPlan.id,disposition:'migrate_suffix',
+                    currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:false}];
+                const initialRequest={ownership:owner,baseCatalog:api.EXERCISES,inventoryFingerprint:initialInventory.inventoryFingerprint,choices:initialChoices};
+                const initialProgramming=await reviewInitialTransferProgramming(localStorage,initialRequest);
+                check(initialProgramming.status==='initial_transfer_programming_review'&&initialProgramming.unresolvedSources===0,JSON.stringify(initialProgramming));
+                const initialContinuityRequest={...initialRequest,programmingFingerprint:initialProgramming.reviewFingerprint,today:'2026-12-05',
+                    sourceCalendars:[{kind:'program',sourceId:savedPlan.id,mode:'flexible'}]};
+                const initialContinuity=await reviewInitialTransferContinuity(localStorage,initialContinuityRequest);
+                check(initialContinuity.status==='initial_transfer_continuity_review',JSON.stringify(initialContinuity));
+                const assemblyRequest={...initialContinuityRequest,continuityFingerprint:initialContinuity.reviewFingerprint,
+                    operationId:'complete-settings-assembly',settings:{gym:q,injuries:true,profile:pq}};
+                const refused=await reviewInitialTransferAssembly(localStorage,{...assemblyRequest,settings:{...assemblyRequest.settings,profile:null}});
+                check(refused.reason==='COMPLETE_SOURCE_SETTINGS_REVIEW_REQUIRED','cannot silently omit source profile');
+                const badUnits=await reviewInitialTransferAssembly(localStorage,{...assemblyRequest,settings:{...assemblyRequest.settings,
+                    profile:{...pq,missingMeasurementUnits:[]}}});
+                check(badUnits.reason==='LEGACY_MEASUREMENT_UNIT_REQUIRES_REVIEW','failed profile assembly writes no partial gym or injury import');
+                const assembly=await reviewInitialTransferAssembly(localStorage,assemblyRequest);
+                check(assembly.status==='initial_transfer_assembly_review'&&assembly.workspace.revision===5&&
+                    assembly.workspace.plans.length===1&&assembly.workspace.legacyLibraryStage.archive.store===raw&&
+                    assembly.workspace.engineAuthority===undefined,JSON.stringify({status:assembly.status,reason:assembly.reason,detail:assembly.detail}));
+                check(JSON.stringify(assembly.workspace.gymRegistry)===JSON.stringify(w.gymRegistry)&&
+                    JSON.stringify(assembly.workspace.profileEvents)===JSON.stringify(w.profileEvents)&&
+                    JSON.stringify(assembly.workspace.injuryEvents)===JSON.stringify(w.injuryEvents),
+                    'assembled exact settings match individually imported records');
+                const repeated=await reviewInitialTransferAssembly(localStorage,assemblyRequest);
+                check(repeated.approvalFingerprint===assembly.approvalFingerprint,'assembled review deterministically replays exact approval');
+                check(JSON.stringify(await store.read())===JSON.stringify(w)&&localStorage.getItem('wpb:v1')===raw,
+                    'both failed and successful in-memory assembly leave durable storage unchanged');
                 const password='isolated browser migration passphrase';
                 const backup=await createEncryptedWorkspaceBackup(w,password);
                 check(backup.status==='encrypted_backup_ready',JSON.stringify(backup));
                 const restored=await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,password);
                 check(restored.status==='workspace_restore_review'&&restored.proposal.after.bodyMeasurements===3,JSON.stringify(restored));
-                return {revision:w.revision,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
+                // Use the very same original bytes and imported settings
+                // to materialize the reviewed plan. Settings must precede
+                // materialization so its initial authority revision binds
+                // them, rather than silently changing that revision later.
+                const binding={legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}};
+                const migration=createBrowserTrainingController(store,binding);
+                const inventory=await migration.inspectLegacyLibrary();
+                check(inventory.status==='legacy_library_inventory_ready'&&inventory.packet.sources.length===1,
+                    'settings and saved plan inventoried together '+JSON.stringify(inventory));
+                const requests=[{kind:'program',sourceId:savedPlan.id,newPlanId:'settings-migrated-plan',
+                    currentWeekMode:'include_unstarted',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
+                    preferences:{name:'Settings migration fixture',includeWarmups:false,split:savedPlan.config.split}}];
+                const stageReview=await migration.reviewLegacyLibraryStage({inventory,requests});
+                check(stageReview.status==='library_stage_review',JSON.stringify(stageReview));
+                const staged=await migration.acceptLegacyLibraryStage({inventory,requests,review:stageReview,
+                    approval:{accepted:true,fingerprint:stageReview.approvalFingerprint},operationId:'settings-library-stage'});
+                check(staged.status==='library_stage_committed',JSON.stringify(staged));
+                const today='2026-12-05',calendarChoices=[{planId:requests[0].newPlanId,mode:'flexible'}];
+                const continuity=await migration.reviewLegacyCutover({requests,today,calendarChoices});
+                check(continuity.status==='library_cutover_continuity_review',JSON.stringify(continuity));
+                const materialized=await migration.materializeReviewedLegacyLibrary({requests,today,calendarChoices,
+                    review:continuity,approval:{accepted:true,fingerprint:continuity.reviewFingerprint},operationId:'settings-library-materialize'});
+                check(materialized.status==='library_materialized',JSON.stringify(materialized));
+                store.close();store=await open();
+                const combined=await store.read();
+                const unchanged=Object.keys(w).filter(k=>!['revision','plans'].includes(k));
+                check(unchanged.every(k=>JSON.stringify(combined[k])===JSON.stringify(w[k])),
+                    'all previously imported settings and receipts preserved across stage and materialization');
+                check(combined.revision===5&&combined.plans.length===1&&combined.legacyLibraryStage.archive.store===raw,
+                    'combined materialized settings and source archive');
+                const {reviewBrowserEngineHandoff}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                const handoff=await reviewBrowserEngineHandoff(combined,localStorage,owner,{operationId:'settings-authority-review'});
+                check(handoff.status==='engine_handoff_review','same settings revision eligible for exact authority review '+JSON.stringify(handoff));
+                check(combined.engineAuthority===undefined,'settings migration rehearsal did not activate replacement');
+                // Exact initial persistence may never overwrite an existing
+                // workspace. Then reset ONLY this disposable test database
+                // to exercise the real empty-store transaction.
+                const {ownership:unused,...persistRequest}=assemblyRequest;
+                const command={storage:localStorage,request:persistRequest,review:assembly,
+                    approval:{accepted:true,fingerprint:assembly.approvalFingerprint}};
+                check((await store.initializeReviewedTransfer(command)).reason==='EXISTING_WORKSPACE_REQUIRES_REVIEW'&&
+                    JSON.stringify(await store.read())===JSON.stringify(combined),'existing workspace never replaced');
+                store.close();
+                const {REWRITE_WORKSPACE_DB}=await import('/rewrite-engine/browser-workspace-store.mjs');
+                await new Promise((resolve,reject)=>{
+                    const request=indexedDB.deleteDatabase(REWRITE_WORKSPACE_DB);
+                    request.onsuccess=resolve;request.onerror=()=>reject(request.error);
+                    request.onblocked=()=>reject(Error('disposable fixture reset blocked'));
+                });
+                const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
+                store=await open();
+                check((await store.initializeReviewedTransfer({...command,approval:{accepted:true,fingerprint:'wrong'}})).reason===
+                    'EXACT_INITIAL_TRANSFER_APPROVAL_REQUIRED','wrong initial approval refused');
+                check(await inspectExistingEngineWorkspace(indexedDB)===null,'no partial snapshot after rejected approval');
+                localStorage.setItem('wpb:v1',JSON.stringify({...JSON.parse(raw),savedAt:10001}));
+                try{
+                    check((await store.initializeReviewedTransfer(command)).status==='initial_transfer_persistence_unresolved'&&
+                        await inspectExistingEngineWorkspace(indexedDB)===null,'stale source refuses initial write');
+                }finally{localStorage.setItem('wpb:v1',raw);}
+                const saved=await store.initializeReviewedTransfer(command);
+                check(saved.status==='initial_transfer_saved'&&saved.workspace.revision===5&&
+                    saved.workspace.engineAuthority===undefined&&localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null,
+                    'single atomic save, never activate '+JSON.stringify({status:saved.status,reason:saved.reason}));
+                check((await store.initializeReviewedTransfer(command)).status==='initial_transfer_already_saved','exact duplicate is idempotent');
+                store.close();await owner.release();await owner.acquire();store=await open();
+                const cold=await store.read(),coldReview=await store.reviewSavedTransfer(localStorage);
+                check(JSON.stringify(cold)===JSON.stringify(saved.workspace)&&coldReview.status==='saved_initial_transfer_review'&&coldReview.proposal.sourceMatches,
+                    'cold reopen preserves complete atomic receipt');
+                const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+                let immutable=false;
+                try{const altered={...cold,revision:cold.revision+1};delete altered.initialTransferAssembly;
+                    await store.compareAndSwap({revision:cold.revision,fingerprint:await fingerprint(cold)},altered);
+                }catch(error){immutable=error.code==='INITIAL_TRANSFER_ASSEMBLY_IMMUTABLE';}
+                check(immutable,'ordinary CAS cannot remove assembly receipt');
+                let locked=false;
+                try{await store.compareAndSwap({revision:cold.revision,fingerprint:await fingerprint(cold)},{...cold,revision:cold.revision+1});}
+                catch(error){locked=error.code==='INACTIVE_INITIAL_TRANSFER_WRITE_LOCK';}
+                check(locked,'inactive saved transfer cannot be edited or advanced');
+                const discard={storage:localStorage,review:coldReview,approval:{accepted:true,fingerprint:coldReview.reviewFingerprint}};
+                check((await store.discardReviewedTransfer({...discard,approval:{accepted:true,fingerprint:'wrong'}})).reason===
+                    'EXACT_INITIAL_TRANSFER_DISCARD_APPROVAL_REQUIRED','discard requires exact review');
+                const later=JSON.stringify({...JSON.parse(raw),savedAt:10002});
+                localStorage.setItem('wpb:v1',later);
+                try{
+                    check((await store.discardReviewedTransfer(discard)).reason==='INACTIVE_TRANSFER_REVIEW_STALE','new source requires new discard review');
+                    const stale=await store.reviewSavedTransfer(localStorage);
+                    check(stale.status==='saved_initial_transfer_review'&&!stale.proposal.sourceMatches,'inactive old candidate explicitly reported stale');
+                    const staleDiscard={storage:localStorage,review:stale,approval:{accepted:true,fingerprint:stale.reviewFingerprint}};
+                    localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'interrupted-fixture');
+                    try{check((await store.discardReviewedTransfer(staleDiscard)).status==='initial_transfer_discard_unresolved','never discard fenced workspace');}
+                    finally{localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);}
+                    check((await store.discardReviewedTransfer(staleDiscard)).status==='initial_transfer_discarded'&&
+                        localStorage.getItem('wpb:v1')===later&&await inspectExistingEngineWorkspace(indexedDB)===null,
+                        'discard only inactive candidate, never the new incumbent source');
+                }finally{localStorage.setItem('wpb:v1',raw);}
+                check((await store.initializeReviewedTransfer(command)).status==='initial_transfer_saved','fresh reviewed save after cancellation');
+                if(verifyStartup){
+                    // A normal cold startup (no hash) must detect the
+                    // inactive receipt before incumbent hydration, even
+                    // when the prior transfer document no longer exists.
+                    const savedBeforeUI=await store.read();
+                    store.close();await owner.release();
+                    const frame=document.createElement('iframe');
+                    frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
+                    frame.src='/startup/index.html';document.body.append(frame);
+                    const waitFrame=async(predicate,message)=>{
+                        const until=performance.now()+25000;
+                        while(performance.now()<until){
+                            const doc=frame.contentDocument,win=frame.contentWindow;
+                            if(win?.__pursuitBootError)throw Error(win.__pursuitBootError);
+                            const value=win?.__pursuitMounted&&predicate(doc);
+                            if(value)return value;
+                            await new Promise(r=>setTimeout(r,30));
+                        }
+                        throw Error(message+' '+frame.contentDocument?.body?.textContent?.slice(-1600));
+                    };
+                    const click=async label=>{
+                        const b=await waitFrame(doc=>[...doc.querySelectorAll('button')].find(b=>b.textContent===label&&!b.disabled),label);
+                        b.click();
+                    };
+                    try{
+                        await waitFrame(doc=>doc.querySelector('[data-saved-initial-transfer-recovery]'),'cold saved transfer recovery');
+                        check(!frame.contentDocument.querySelector('[data-view-frame]')&&localStorage.getItem('wpb:v1')===raw,
+                            'cold inactive transfer never hydrates incumbent or changes original bytes');
+                        await click('Review discard');
+                        await click('Keep saved transfer');
+                        await waitFrame(doc=>[...doc.querySelectorAll('button')].some(b=>b.textContent==='Review discard'),'cancel discard review');
+                        check(JSON.stringify(await inspectExistingEngineWorkspace(indexedDB))===JSON.stringify(savedBeforeUI),
+                            'cancel discard leaves exact saved candidate');
+                        await click('Review discard');await click('Confirm discard and return to training');
+                        await waitFrame(doc=>doc.querySelector('[data-tab="home"]'),'return to incumbent after discard');
+                        check(await inspectExistingEngineWorkspace(indexedDB)===null,'only reviewed inactive candidate discarded');
+                        const resumed=JSON.parse(localStorage.getItem('wpb:v1'));
+                        check(resumed.saved.some(p=>p.id===savedPlan.id)&&resumed.history.some(h=>h.id==='historic')&&
+                            String(resumed.bodyweight)==='195','original saved program, log and profile retained');
+                    }finally{
+                        frame.remove();
+                        const until=performance.now()+5000;
+                        while(true){try{await owner.acquire();break;}
+                            catch(error){if(error.code!=='APP_STORAGE_BUSY'||performance.now()>until)throw error;await new Promise(r=>setTimeout(r,30));}}
+                    }
+                    // Fixture-only reset of known input after the real
+                    // incumbent autosave, for independent authority check.
+                    localStorage.setItem('wpb:v1',raw);store=await open();
+                    check((await store.initializeReviewedTransfer(command)).status==='initial_transfer_saved',
+                        'recreate disposable approved candidate for authority test');
+                }
+                const again=await store.read();
+                const reviewedHandoff=await reviewBrowserEngineHandoff(again,localStorage,owner,{operationId:'atomic-handoff-review'});
+                check(reviewedHandoff.status==='engine_handoff_review','exact atomic assembly eligible for authority review but not activated');
+                const checkedBackup=await createEncryptedWorkspaceBackup(again,password);
+                check(checkedBackup.status==='encrypted_backup_ready','exact atomic assembly backup');
+                check((await reviewWorkspaceRestore(again,checkedBackup.backup,password)).reason==='INACTIVE_INITIAL_TRANSFER_RESTORE_REQUIRES_DISPOSITION',
+                    'inactive assembly cannot be silently restored at different revision');
+                // The ONLY permitted next write is the reviewed authority
+                // assignment. Exercise it here, on disposable browser data.
+                const {commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                const adopted=await commitBrowserEngineHandoff(store,localStorage,owner,{operationId:'atomic-handoff-review',
+                    review:reviewedHandoff,approval:{accepted:true,fingerprint:reviewedHandoff.approvalFingerprint}});
+                check(adopted.status==='engine_handoff_committed',JSON.stringify(adopted));
+                store.close();store=await open();
+                const activated=await store.read();
+                check(activated.revision===6&&JSON.stringify(activated.initialTransferAssembly)===JSON.stringify(again.initialTransferAssembly)&&
+                    (await resolveBrowserEngineAuthority(activated,localStorage,owner)).status==='rewrite_authority_ready',
+                    'initial assembly receipt survives exact authority assignment and cold reopen');
+                check((await store.discardReviewedTransfer(discard)).status==='initial_transfer_discard_unresolved'&&
+                    JSON.stringify(await store.read())===JSON.stringify(activated),'activated workspace cannot be discarded');
+                const activeBackup=await createEncryptedWorkspaceBackup(activated,password);
+                check(activeBackup.status==='encrypted_backup_ready'&&
+                    (await reviewWorkspaceRestore(activated,activeBackup.backup,password)).status==='workspace_restore_review',
+                    'activated assembly retains reviewed backup compatibility');
+                return {revision:w.revision,combinedRevision:combined.revision,combinedSettingsAndLibrary:true,atomicAssemblyReviewed:true,atomicPersistence:true,coldDiscard:true,atomicAuthorityAssignment:true,canonicalInactiveTransferRecovery:verifyStartup,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
                     legacyUnchanged:localStorage.getItem('wpb:v1')===raw&&localStorage.getItem('wpb:live')===null};
             }finally{store?.close();owner.release();}
-        });
-        assert.equal(result.revision,3);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
+        },{verifyStartup});
+        assert.equal(result.revision,3);assert.equal(result.combinedRevision,5);assert.equal(result.combinedSettingsAndLibrary,true);assert.equal(result.atomicAssemblyReviewed,true);assert.equal(result.atomicPersistence,true);assert.equal(result.coldDiscard,true);assert.equal(result.atomicAuthorityAssignment,true);assert.equal(result.canonicalInactiveTransferRecovery,verifyStartup);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
         console.log('REWRITE_LEGACY_SETTINGS_IMPORT',JSON.stringify(result));await context.close();
     }
     for(const percentage of [false,true]){
@@ -132,7 +423,26 @@ try{
     const page=await context.newPage();
     await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
     await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
-    const initial=await page.evaluate(async(percentage)=>{
+    // Record actual V8 calls from the installed app separately from the fixture
+    // page, which legitimately uses the incumbent engine to create old data.
+    const profiler=verifyStartup&&!percentage?await page.createCDPSession():null;
+    if(profiler){
+        await profiler.send('Profiler.enable');
+        await profiler.send('Profiler.startPreciseCoverage',{callCount:true,detailed:false});
+        await page.exposeFunction('verifyGeneratorExecution',async()=>{
+            const {result}=await profiler.send('Profiler.takePreciseCoverage');
+            const called=(file,name)=>result.some(script=>script.url.endsWith(file)&&script.functions.some(fn=>
+                fn.functionName===name&&fn.ranges[0].count>0));
+            assert.ok(called('/startup/rewrite-engine/construct-cycle.mjs','constructCycle'),'installed app ran replacement cycle constructor');
+            assert.ok(called(new URL('/modules/next-engine/app-shell-adapter.js',page.url()).href,'generateNextProgramForShell'),
+                'coverage observed incumbent generation in source fixture');
+            const forbidden=new Set(['RootApp','generateNextProgramForShell','generateNextCycleForShell','generateForecastRefreshForShell']);
+            for(const script of result.filter(script=>script.url.includes('/startup/modules/')))
+                for(const fn of script.functions.filter(fn=>forbidden.has(fn.functionName)))
+                    assert.equal(fn.ranges[0].count,0,'installed app executed '+fn.functionName);
+        });
+    }
+    const initial=await page.evaluate(async({percentage,verifyStartup})=>{
         const api=await import('/modules/engine-api.js');
         const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
         const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
@@ -171,6 +481,407 @@ try{
                 let db,other;
                 const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
                 try{
+                    // The actual Data & backup inventory component uses
+                    // the same read-only source owner as the migration.
+                    const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('/rewrite-engine/legacy-app-source.mjs');
+                    const {reviewInitialTransferContinuity}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                    const {EngineTransferInventory}=await import('/modules/backup-restore-panel.js');
+                    const {createElement}=await import('react');
+                    const {createRoot}=await import('react-dom/client');
+                    const {inspectExistingEngineWorkspace:probeInitial}=await import('/modules/app-storage-ownership.js');
+                    const beforeInventory=await probeInitial(indexedDB);
+                    const host=document.createElement('div');document.body.append(host);
+                    const root=createRoot(host);
+                    const readInventory=()=>reviewInitialLegacyTransfer(localStorage,{ownership:owner});
+                    const waitInventory=async(predicate,message)=>{
+                        const until=performance.now()+10000;
+                        while(performance.now()<until){
+                            const value=predicate();if(value)return value;
+                            await new Promise(r=>setTimeout(r,25));
+                        }
+                        throw Error(message+' '+host.textContent);
+                    };
+                    const btn=name=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled);
+                    try{
+                        const readProgramming=q=>reviewInitialTransferProgramming(localStorage,{...q,ownership:owner,baseCatalog:api.EXERCISES});
+                        const readContinuity=q=>reviewInitialTransferContinuity(localStorage,{...q,ownership:owner,baseCatalog:api.EXERCISES});
+                        root.render(createElement(EngineTransferInventory,{readInventory,readProgramming,readContinuity}));
+                        (await waitInventory(()=>btn('Review saved training'),'initial transfer inventory')).click();
+                        await waitInventory(()=>host.textContent.includes('2 saved training sources · 1 history records'),'inventory counts');
+                        check(host.textContent.includes('Current')&&host.textContent.includes('deleted or unknown programs')&&
+                            host.textContent.includes('The current engine remains active.'),'visible current plan, archive and activation boundaries');
+                        check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory)&&
+                            localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,
+                            'initial readiness review leaves existing database and source untouched');
+                        check(btn('Review candidate programming')===undefined,'explicit choices required before candidate review');
+                        const change=(field,value)=>{
+                            field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}));
+                        };
+                        const fields=()=>[...host.querySelectorAll('fieldset')];
+                        check(fields().length===2,'each source has distinct migration choices');
+                        for(let i=0;i<2;i++){
+                            change(fields()[i].querySelector('select'),'migrate_suffix');
+                            await waitInventory(()=>fields()[i].querySelectorAll('select').length===4,'migration choices rendered');
+                            for(const [j,value] of [[1,'include_unstarted'],[2,'upper'],[3,'no']])
+                                change(fields()[i].querySelectorAll('select')[j],value);
+                        }
+                        (await waitInventory(()=>btn('Review candidate programming'),'review candidates')).click();
+                        const candidatePanel=await waitInventory(()=>host.querySelector('[data-transfer-programming-review]'),'candidate preview');
+                        check(candidatePanel.textContent.includes('2 reviewed · 0 unresolved')&&
+                            candidatePanel.textContent.includes('Original week 1')&&candidatePanel.textContent.includes('Original week 2'),
+                            'all exact candidate weeks shown '+candidatePanel.textContent);
+                        check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory)&&
+                            localStorage.getItem('wpb:v1')===two,'candidate preview never writes data');
+                        const calendarFields=()=>[...host.querySelectorAll('[data-transfer-calendar-choices] fieldset select')];
+                        check(calendarFields().length===2&&!btn('Review calendar continuity'),'each plan requires an explicit calendar choice');
+                        for(const field of calendarFields())change(field,'flexible');
+                        (await waitInventory(()=>btn('Review calendar continuity'),'review next workouts')).click();
+                        const calendarPanel=await waitInventory(()=>host.querySelector('[data-transfer-continuity-review]'),'continuity preview');
+                        check(calendarPanel.textContent.includes('Next workout continuity verified')&&
+                            calendarPanel.textContent.includes('Next original week 1')&&calendarPanel.textContent.includes('Current plan'),
+                            'calendar continuity preserves original cursor and current selection '+calendarPanel.textContent);
+                        check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory)&&
+                            localStorage.getItem('wpb:v1')===two,'calendar preview never writes data');
+                        const firstInventory=await readInventory();
+                        const sourceChoices=firstInventory.sources.map(s=>({kind:s.kind,sourceId:s.id,disposition:'migrate_suffix',
+                            currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:false}));
+                        const reviewed=await readProgramming({inventoryFingerprint:firstInventory.inventoryFingerprint,choices:sourceChoices});
+                        const continuityIntent={inventoryFingerprint:firstInventory.inventoryFingerprint,choices:sourceChoices,
+                            programmingFingerprint:reviewed.reviewFingerprint,today:'2026-12-05',
+                            sourceCalendars:firstInventory.sources.map(s=>({kind:s.kind,sourceId:s.id,mode:'flexible'}))};
+                        check((await readContinuity({...continuityIntent,programmingFingerprint:'stale'})).reason===
+                            'TRANSFER_PROGRAMMING_REVIEW_STALE','wrong programming approval cannot review continuity');
+                        check((await readContinuity({...continuityIntent,sourceCalendars:[]})).reason===
+                            'EXACT_CALENDAR_CHOICES_REQUIRED','missing calendar choices rejected');
+                        localStorage.setItem('wpb:v1',JSON.stringify({...JSON.parse(two),savedAt:1001}));
+                        try{
+                            check((await readProgramming({inventoryFingerprint:firstInventory.inventoryFingerprint,choices:sourceChoices})).reason===
+                                'LEGACY_LIBRARY_INVENTORY_STALE','stale source prevents preview');
+                            check((await readContinuity(continuityIntent)).reason==='LEGACY_LIBRARY_INVENTORY_STALE','stale source prevents calendar approval');
+                        }finally{localStorage.setItem('wpb:v1',two);}
+                        (await waitInventory(()=>btn('Close readiness review'),'close readiness')).click();
+                        await waitInventory(()=>btn('Review saved training'),'closed inventory');
+                        const activeSource=JSON.stringify({workoutId:'unfinished-fixture'});
+                        localStorage.setItem('wpb:live',activeSource);
+                        try{
+                            (await waitInventory(()=>btn('Review saved training'),'review active source')).click();
+                            await waitInventory(()=>host.textContent.includes('active legacy workout requires resolution'),'active workout blocker visible');
+                            check(localStorage.getItem('wpb:live')===activeSource&&localStorage.getItem('wpb:v1')===two,
+                                'blocked inventory preserves unfinished workout');
+                        }finally{localStorage.removeItem('wpb:live');}
+                    }finally{root.unmount();host.remove();}
+                    if(verifyStartup){
+                        // A canonical fresh document opens the exclusive
+                        // review route, not the incumbent application.
+                        // Use a populated source here; the lower-level
+                        // fixture below continues to use the original two.
+                        const measuredAt=Date.parse('2026-11-22T12:00Z');
+                        // A completed prior week with exact issued slot
+                        // evidence is the only historical source allowed
+                        // to calibrate the first remaining workout.
+                        const {captureLegacyProgram}=await import('/rewrite-engine/legacy-capture.mjs');
+                        const captured=await captureLegacyProgram({program:p,legacyExercises:api.EXERCISES});
+                        check(captured.status==='legacy_capture_ready','capture prior week fixture');
+                        const [priorWeek,nextWeek]=captured.packet.weeks,firstDay=priorWeek.sessions[0];
+                        const candidate=nextWeek.sessions[0].exercises.find(e=>{
+                            const prior=firstDay.exercises.find(r=>r.slotId===e.slotId&&r.exerciseId===e.exerciseId&&r.legacyExerciseId===e.legacyExerciseId);
+                            return prior&&prior.sets>=e.sets&&prior.resolvedCell.role===e.resolvedCell.role&&
+                                prior.resolvedCell.progressionStyle===e.resolvedCell.progressionStyle&&
+                                ['double','dynamic','linear','ladder'].includes(e.resolvedCell.progressionStyle)&&
+                                !prior.resolvedCell.tech&&!e.resolvedCell.tech&&!prior.resolvedCell.effortProfile&&!e.resolvedCell.effortProfile&&
+                                e.exerciseId!=='machine_press'&&typeof e.resolvedCell.reps==='string'&&typeof e.resolvedCell.rir==='string';
+                        });
+                        check(candidate,'comparable ordinary prior slot fixture');
+                        // Use the exact displayed loading convention from
+                        // the source definition, not a current stock guess.
+                        const saved=p.nextEngine.request;
+                        const mode=candidate.projectedPrescription.displayLoadingMode??p.nextEngine.displayLoadingModes?.[candidate.exerciseId]??
+                            resolveLoadingMode(candidate.exerciseId,saved.equipment.available,saved.equipment.loading);
+                        const calibration=mode==='barbell_total'?45:mode==='smith_total'?10:mode==='dumbbell_per_hand'?25:40;
+                        const numericRange=x=>String(x).match(/\d+/g).map(Number);
+                        const history=priorWeek.sessions.map((day,i)=>{
+                            const slots=day.exercises.map(r=>({legacyId:r.legacyExerciseId,prescription:{
+                                schemaVersion:1,exerciseId:r.exerciseId,engineVersion:p.engineSourceVersion,
+                                sets:r.sets,reps:r.resolvedCell.reps,rir:r.resolvedCell.rir,rest:r.resolvedCell.rest,
+                                role:r.resolvedCell.role,progressionStyle:r.resolvedCell.progressionStyle}}));
+                            const selected=i===0?day.exercises.find(e=>e.slotId===candidate.slotId):day.exercises[0];
+                            const q=slots[day.exercises.indexOf(selected)].prescription;
+                            return {id:'reviewed-prior-day-'+i,programId:p.id,dayId:day.dayId,weekIndex:1,
+                                date:measuredAt+i*86400000,unit:'lb',gymId:'migration-gym',
+                                issuedRoster:{schemaVersion:1,programId:p.id,dayId:day.dayId,weekIndex:1,slots},
+                                perf:{[selected.legacyExerciseId]:{prescription:q,machineInstanceId:'reviewed',attachmentId:'none',loadingMode:mode,
+                                    sets:Array.from({length:q.sets},(_,j)=>({done:true,w:calibration,r:Math.max(...numericRange(candidate.resolvedCell.reps)),
+                                        rir:Math.max(...numericRange(candidate.resolvedCell.rir)),rirReported:true,workingSetIndex:j}))}}};
+                        });
+                        const historyCount=history.length+1;
+                        check(api.nextSessionCursor(p,history).weekIndex===2,'prior completed week advances incumbent cursor');
+                        // A separate non-current saved program retains
+                        // manually authored RIR and positional effort.
+                        const advanced=structuredClone(second);
+                        const {markUserPrescriptionOverride}=await import('/modules/next-engine/shell-projection.js');
+                        const advancedDay=advanced.days[0],manualSlot=advancedDay.id+':0';
+                        advanced.overrides[manualSlot]=markUserPrescriptionOverride(advanced.overrides[manualSlot],'rir','1–3');
+                        const effortSlot=nextWeek.sessions[0].exercises.find(e=>e.slotId!==manualSlot&&e.sets>=2&&
+                            ['hypertrophy_isolation','hypertrophy_compound'].includes(e.resolvedCell.role)&&!e.protected);
+                        check(effortSlot,'compatible positional effort slot');
+                        advanced.nextWeekPrescriptions[effortSlot.slotId][2].rir=[1,3];
+                        advanced.nextWeekPrescriptions[effortSlot.slotId][2].effortProfile='progressive_rir_v1';
+                        const reviewSource=JSON.stringify({...JSON.parse(two),saved:[p,advanced],history:[...JSON.parse(two).history,...history],bodyweight:'190',sex:'male',birth:'1990-12-02',birthEst:false,
+                            measurements:{waist:[{date:measuredAt,v:32}]},
+                            injuryLog:[{id:'migration-injury',part:'biceps',region:'elbow',level:'sharp',impact:'reduce',side:'right',at:100,adjustments:[]}],
+                            activeGymId:'migration-gym',gyms:[{id:'migration-gym',name:'Migration fixture gym',
+                                equipment:config.equipment,limitUnit:'lb',inventory:{dumbbell:[5,10,15,20,25,35,50]},
+                                barWeights:{unit:'lb',barbell:35,smith:0},platePairs:{lb:{45:2,25:2,5:2}},
+                                machineVariants:{'machine-press':{defaultId:'A',legacyHistoryMachineId:'B',instances:[
+                                    {id:'A',label:'A',active:true,loading:{increment:5}},{id:'B',label:'B',active:true}]}}}]});
+                        localStorage.setItem('wpb:v1',reviewSource);
+                        await owner.release();
+                        const frame=document.createElement('iframe');
+                        frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
+                        frame.src='/startup/index.html#engine-transfer-review';document.body.append(frame);
+                        const waitFrame=async(predicate,message)=>{
+                            const until=performance.now()+20000;
+                            while(performance.now()<until){
+                                const doc=frame.contentDocument,win=frame.contentWindow;
+                                if(win?.__pursuitBootError)throw Error(win.__pursuitBootError);
+                                const value=win?.__pursuitMounted&&predicate(doc);
+                                if(value)return value;
+                                await new Promise(r=>setTimeout(r,30));
+                            }
+                            throw Error(message+' '+frame.contentDocument?.body?.textContent?.slice(-1200));
+                        };
+                        try{
+                            await waitFrame(doc=>doc.querySelector('[data-exclusive-transfer-review]'),'canonical exclusive transfer review');
+                            check(!frame.contentDocument.querySelector('[data-view-frame]'),'incumbent application never mounted');
+                            // Import the singleton into the canonical
+                            // review document to prove it cannot write.
+                            const incumbentSingleton=await frame.contentWindow.eval("import('/startup/modules/app-storage-ownership.js').then(m=>m.appStorageOwnership)");
+                            check(!incumbentSingleton.writable(),'private review lock does not grant incumbent writer access');
+                            const bootstrap=await frame.contentWindow.eval("import('/startup/rewrite-engine/browser-training-bootstrap.mjs')");
+                            const competingReview=await bootstrap.openExclusiveTransferReview({storage:localStorage,indexedDB,locks:navigator.locks,baseCatalog:api.EXERCISES});
+                            check(competingReview.reason==='APP_STORAGE_BUSY','second review cannot acquire the exclusive lock');
+                            const competing=createAppStorageOwnership(navigator.locks);
+                            try{
+                                let refused=false;
+                                try{await competing.acquire();}catch(e){refused=e.code==='APP_STORAGE_BUSY';}
+                                check(refused,'exclusive transfer review holds origin lock');
+                            }finally{await competing.release();}
+                            const readButton=()=>[...frame.contentDocument.querySelectorAll('button')].find(b=>b.textContent==='Review saved training'&&!b.disabled);
+                            (await waitFrame(readButton,'canonical review button')).click();
+                            await waitFrame(doc=>doc.body.textContent.includes('2 saved training sources · '+historyCount+' history records'),'canonical transfer inventory');
+                            check(localStorage.getItem('wpb:v1')===reviewSource&&JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory),
+                                'exclusive route leaves source and database untouched');
+                            // Leave the isolated route without executing
+                            // incumbent autosave in this migration fixture.
+                            const back=[...frame.contentDocument.querySelectorAll('button')].find(b=>b.textContent==='Return to current training');
+                            check(back&&!back.disabled,'return to training is available');
+                            const changeField=(field,value)=>{
+                                const win=frame.contentWindow,proto=field.tagName==='SELECT'?win.HTMLSelectElement.prototype:win.HTMLInputElement.prototype;
+                                Object.getOwnPropertyDescriptor(proto,'value').set.call(field,value);
+                                field.dispatchEvent(new win.Event(field.tagName==='SELECT'?'change':'input',{bubbles:true}));
+                            };
+                            const click=async name=>{
+                                (await waitFrame(doc=>[...doc.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
+                            };
+                            for(let i=0;i<2;i++){
+                                const field=await waitFrame(doc=>doc.querySelectorAll('[data-engine-transfer-inventory] fieldset')[i],'source choice');
+                                changeField(field.querySelector('select'),'migrate_suffix');
+                                const expanded=await waitFrame(doc=>{const f=doc.querySelectorAll('[data-engine-transfer-inventory] fieldset')[i];
+                                    return f?.querySelectorAll('select').length===4?f:null;},'source detail choices');
+                                for(const [j,value] of [[1,'include_unstarted'],[2,'upper'],[3,'no']])changeField(expanded.querySelectorAll('select')[j],value);
+                            }
+                            await click('Review candidate programming');
+                            await waitFrame(doc=>doc.querySelector('[data-transfer-programming-review]')?.textContent.includes('1 reviewed · 1 unresolved'),'advanced saved prescription refuses implicit conversion');
+                            const advancedField=()=>frame.contentDocument.querySelectorAll('[data-engine-transfer-inventory] fieldset')[1];
+                            for(const name of ['Preserve manually authored RIR ranges','Review saved progressive RIR effort profiles']){
+                                const input=[...advancedField().querySelectorAll('label')].find(l=>l.textContent.includes(name))?.querySelector('input[type="checkbox"]');
+                                check(input,'advanced review choice '+name);input.click();
+                                await new Promise(r=>setTimeout(r,30));
+                            }
+                            await click('Review candidate programming');
+                            const advancedReview=await waitFrame(doc=>doc.querySelector('[data-preserved-advanced-representations]'),'advanced representation review');
+                            check(advancedReview.textContent.includes('manual RIR range: [1,3]')&&advancedReview.textContent.includes('progressive RIR profile:'),
+                                'manual and positional effort visibly preserved');
+                            await waitFrame(doc=>doc.querySelector('[data-transfer-calendar-choices]'),'calendar choices');
+                            for(const field of frame.contentDocument.querySelectorAll('[data-transfer-calendar-choices] fieldset select'))changeField(field,'flexible');
+                            await click('Review calendar continuity');
+                            await click('Review saved settings');
+                            const settings=await waitFrame(doc=>doc.querySelector('[data-initial-transfer-settings]'),'actual settings review');
+                            check(settings.textContent.includes('Migration fixture gym')&&settings.textContent.includes('1 saved injury records')&&
+                                settings.textContent.includes('1 measurements'),'populated source settings explicitly shown');
+                            const labeled=(scope,name)=>[...scope.querySelectorAll('label')].find(l=>l.textContent.startsWith(name))?.querySelector('input,select');
+                            const settingsScope=()=>frame.contentDocument.querySelector('[data-initial-transfer-settings]');
+                            const setLabel=async(scope,name,value)=>{
+                                const input=await waitFrame(()=>labeled(scope(),name),'field '+name);
+                                changeField(input,value);
+                                await new Promise(r=>setTimeout(r,20));
+                            };
+                            const gymScope=()=>settingsScope().querySelector('[data-transfer-gym]');
+                            await setLabel(settingsScope,'Preserve injury history','yes');
+                            await setLabel(settingsScope,'Preserve profile and history','yes');
+                            await click('Review complete transfer');
+                            await waitFrame(doc=>[...doc.querySelectorAll('[data-initial-transfer-settings] [role="alert"]')].some(n=>
+                                n.textContent.includes('Choose every missing historical measurement unit')),'missing historical unit refusal');
+                            await setLabel(settingsScope,'waist ','in');
+                            const newStock=await waitFrame(()=>[...gymScope().querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent==='Add actual available load inventory'),'add stock');
+                            newStock.open=true;
+                            const stockScope=()=>newStock;
+                            await setLabel(stockScope,'Inventory name','Reviewed stack');
+                            await setLabel(stockScope,'Inventory type','grid');
+                            await setLabel(stockScope,'Weight unit','lb');
+                            await setLabel(stockScope,'Minimum','5');
+                            await setLabel(stockScope,'Maximum','100');
+                            await setLabel(stockScope,'Increment','5');
+                            await click('Add reviewed inventory');
+                            const machine=()=>gymScope().querySelector('[data-transfer-machine="machine-press"]');
+                            await setLabel(machine,'Canonical movement','machine_press');
+                            const stack=await waitFrame(()=>[...machine().querySelector('[data-transfer-machine-variant="A"] select').options].find(o=>o.textContent.startsWith('Reviewed stack'))?.value,'new stack option');
+                            for(const variant of ['A','B']){
+                                const scope=()=>machine().querySelector('[data-transfer-machine-variant="'+variant+'"]');
+                                await setLabel(scope,'Actual inventory',stack);
+                                await setLabel(scope,'Attachment ID','none');
+                            }
+                            const shared=()=>gymScope().querySelector('[data-shared-stock-review]');
+                            shared().open=true;
+                            const free=()=>[...gymScope().querySelectorAll('[data-transfer-movement][data-transfer-load-conventions="barbell_total"]')];
+                            if(free().length){
+                                await setLabel(shared,'Load convention','barbell_total');
+                                await setLabel(shared,'Verified shared inventory','bar:barbell');
+                                await setLabel(shared,'Shared physical equipment name','Fixture barbell');
+                                await setLabel(shared,'Shared attachment ID','none');
+                                await click('Assign reviewed shared stock');
+                                await waitFrame(()=>free().every(n=>n.querySelector('select').value==='bar:barbell'),'shared stock assigned only to matching movements');
+                            }
+                            for(const movement of [...gymScope().querySelectorAll('[data-transfer-movement]')]){
+                                const movementId=movement.getAttribute('data-transfer-movement'),convention=movement.getAttribute('data-transfer-load-conventions');
+                                const scope=()=>gymScope().querySelector('[data-transfer-movement="'+movementId+'"]');
+                                if(scope().querySelector('select').value)continue;
+                                const stockId=convention==='barbell_total'?'bar:barbell':convention==='smith_total'?'bar:smith':
+                                    convention==='dumbbell_per_hand'?'rack:dumbbell':stack;
+                                await setLabel(scope,'Actual inventory',stockId);
+                                await setLabel(scope,'Physical equipment name','Fixture '+movementId);
+                                await setLabel(scope,'Attachment ID','none');
+                            }
+                            await click('Review complete transfer');
+                            await waitFrame(doc=>doc.querySelector('[data-initial-assembly-review]'),'actual assembly review');
+                            check(await probeInitial(indexedDB)===null&&localStorage.getItem('wpb:v1')===reviewSource,'assembly review is read only');
+                            await click('Cancel complete review');
+                            await waitFrame(doc=>!doc.querySelector('[data-initial-assembly-review]'),'cancel complete review');
+                            check(await probeInitial(indexedDB)===null,'cancelled review never initializes storage');
+                            await click('Review complete transfer');
+                            await click('Save reviewed inactive transfer');
+                            await waitFrame(doc=>doc.querySelector('[data-saved-initial-transfer-recovery]'),'saved candidate opens cold recovery');
+                            const assembled=await probeInitial(indexedDB);
+                            check(assembled?.initialTransferAssembly&&assembled.plans.length===2&&assembled.engineAuthority===undefined&&
+                                localStorage.getItem('wpb:v1')===reviewSource,'actual complete reviewed save preserves original source');
+                            const savedAdvanced=assembled.plans.find(plan=>plan.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription.legacyEffortProfile))));
+                            check(savedAdvanced&&savedAdvanced.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.slotId===manualSlot&&
+                                JSON.stringify(e.prescription.manualRirRange)===JSON.stringify([1,3])&&e.prescription.ownership.rir==='user')))&&
+                                savedAdvanced.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.slotId===effortSlot.slotId&&
+                                    e.prescription.legacyEffortProfile?.profile==='progressive_rir_v1'))),'atomic saved candidate preserves reviewed manual and positional effort');
+                            const importedGym=assembled.gymRegistry?.gyms.find(g=>g.id==='migration-gym');
+                            check(importedGym?.stocks.find(s=>s.id==='bar:smith')?.inventory.barWeight===0&&
+                                importedGym.movements.find(m=>m.exerciseId==='machine_press')?.legacyHistoryMachineId==='B'&&
+                                importedGym.movements.find(m=>m.exerciseId==='machine_press')?.defaultId==='A'&&
+                                assembled.profileEvents.some(e=>e.type==='body_measurement'&&e.value.measurement.unit==='in')&&
+                                assembled.injuryEvents.length===1,'rendered transfer retains exact gym identities, units and injury history');
+                            check(!frame.contentDocument.querySelector('[data-view-frame]'),'saved candidate never mounts incumbent');
+                            const {ENGINE_AUTHORITY_FENCE_KEY,ENGINE_WORKSPACE_DB}=await import('/modules/app-storage-ownership.js');
+                            await click('Review engine activation');
+                            const activation=await waitFrame(doc=>doc.querySelector('[data-initial-activation-review]'),'actual activation review');
+                            check(activation.textContent.includes('Current plan:')&&activation.textContent.includes('Next workout:')&&
+                                activation.textContent.includes('2 training plans · '+historyCount+' archived history records'),'review shows exact current plan and next workout');
+                            check(localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null&&
+                                JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(assembled),'activation preview does not write authority');
+                            await click('Cancel activation review');
+                            await waitFrame(doc=>!doc.querySelector('[data-initial-activation-review]'),'cancel activation review');
+                            check(localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null&&
+                                JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(assembled),'activation cancellation preserves inactive candidate');
+                            await click('Review engine activation');
+                            await click('Activate reviewed engine');
+                            const first=await waitFrame(doc=>doc.querySelector('[data-next-session]'),'actual reviewed activation opens replacement Home');
+                            const activated=await probeInitial(indexedDB);
+                            check(activated.engineAuthority?.owner==='rewrite'&&activated.revision===assembled.revision+1&&
+                                activated.engineAuthority.operationId.startsWith('activate:')&&
+                                JSON.stringify(activated.initialTransferAssembly)===JSON.stringify(assembled.initialTransferAssembly)&&
+                                localStorage.getItem('wpb:v1')===reviewSource&&localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null,
+                                'exact activation changes authority only');
+                            const selected=activated.plans.find(p=>p.id===activated.legacyLibraryMaterialization.selectedPlanId);
+                            const {calendarToday}=await import('/rewrite-engine/training-calendar.mjs');
+                            const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+                            const due=calendarToday(selected,today);
+                            check(first.dataset.nextSession===due.next.dayId,'actual next workout matches approved calendar');
+                            await click('Review workout');
+                            const form=await waitFrame(doc=>[...doc.querySelectorAll('form')].find(f=>f.querySelector('[name="sessionDuration"]')),'first replacement workout equipment');
+                            const next=selected.weeks.find(w=>w.id===due.next.weekId).sessions.find(s=>s.dayId===due.next.dayId);
+                            const {resolveLoadInventory}=await import('/rewrite-engine/load-inventory.mjs');
+                            const calibrated=next.exercises.find(e=>e.slotId===candidate.slotId);
+                            check(calibrated&&selected.legacyCurrentWeekBoundary===undefined,'first remaining week contains archived comparable slot');
+                            const archivedField=()=>[...form.querySelectorAll('input[type="number"]')].find(x=>x.name===calibrated.slotId);
+                            const archivedScope=()=>archivedField().closest('div');
+                            const archivedButton=()=>[...archivedScope().querySelectorAll('button')].find(b=>b.textContent==='Review archived starting load'&&!b.disabled);
+                            (await waitFrame(archivedButton,'review actual archived starting load')).click();
+                            const historicalReview=await waitFrame(doc=>doc.querySelector('[data-archived-load-review]'),'historical calibration review');
+                            check(historicalReview.textContent.includes('Recorded comparable load: '+calibration+' lb'),'review holds observed load');
+                            await click('Keep manual calibration');
+                            await waitFrame(doc=>!doc.querySelector('[data-archived-load-review]'),'cancel archived calibration');
+                            check(archivedField().value===''&&JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(activated),'archived review cancel changes no training');
+                            (await waitFrame(archivedButton,'review historical load again')).click();
+                            await click('Use reviewed starting load');
+                            await waitFrame(()=>Number(archivedField().value)===calibration,'explicit archived load applied to starting input');
+                            check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(activated),'accepting archived load only prepares calibration');
+                            for(const e of next.exercises){
+                                if(e.slotId===calibrated.slotId)continue;
+                                const m=importedGym.movements.find(m=>m.exerciseId===e.exerciseId);
+                                const variant=m.variants.find(v=>v.id===m.defaultId);
+                                const inventory=importedGym.stocks.find(s=>s.id===variant.stockId).inventory;
+                                const available=resolveLoadInventory(inventory).loads;
+                                const load=available.find(n=>n>0)??available[0];
+                                const field=[...form.querySelectorAll('input[type="number"]')].find(x=>x.name===e.slotId);
+                                check(field,'exact reviewed equipment binding for '+e.slotId);
+                                changeField(field,String(load/100));
+                            }
+                            await click('Review prescribed sets');
+                            const firstPreview=await waitFrame(doc=>doc.querySelector('[data-preview-row]'),'first workout prescribed targets');
+                            check(firstPreview&&JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(activated),
+                                'workout preview preserves active workspace before start');
+                            await click('Start reviewed workout');
+                            await waitFrame(doc=>doc.querySelector('[data-row-id]'),'first actual issued workout');
+                            const started=await probeInitial(indexedDB);
+                            check(started.activeWorkout?.rows.filter(r=>r.kind==='working'&&r.identity.slotId===calibrated.slotId).every(r=>r.target.load===calibration)&&
+                                started.activeWorkout.rows.some(r=>r.kind==='working'&&r.identity.slotId===calibrated.slotId),
+                                'first migrated workout preserves reviewed actual load without an invented increase');
+                            check(started.activeWorkout&&started.activeWorkout.issuance.planId===selected.id&&
+                                started.activeWorkout.rows.filter(r=>r.kind==='working').length===next.exercises.reduce((n,e)=>n+e.sets,0)&&
+                                localStorage.getItem('wpb:v1')===reviewSource,
+                                'actual issued first workout matches remaining saved prescription and preserves original source');
+                            // This is a disposable browser fixture, not a
+                            // production rollback. Remove the active test
+                            // document before resetting its isolated DB.
+                        }finally{
+                            frame.remove();
+                            const until=performance.now()+5000;
+                            while(true){
+                                try{await owner.acquire();break;}
+                                catch(error){if(error.code!=='APP_STORAGE_BUSY'||performance.now()>until)throw error;
+                                    await new Promise(r=>setTimeout(r,30));}
+                            }
+                        }
+                        check(localStorage.getItem('wpb:v1')===reviewSource&&localStorage.getItem('wpb:live')===null,
+                            'closing exclusive route preserves incumbent source and releases lock');
+                        // Only disposable test data in this isolated
+                        // browser context is reset for the independent
+                        // lower-level fixture. Production has no rollback.
+                        const {ENGINE_AUTHORITY_FENCE_KEY,ENGINE_WORKSPACE_DB}=await import('/modules/app-storage-ownership.js');
+                        await new Promise((resolve,reject)=>{
+                            const reset=indexedDB.deleteDatabase(ENGINE_WORKSPACE_DB);
+                            reset.onsuccess=resolve;reset.onerror=()=>reject(reset.error);
+                            reset.onblocked=()=>reject(Error('disposable activation fixture reset blocked'));
+                        });
+                        localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
+                        check(await probeInitial(indexedDB)===null,'disposable activation fixture reset');
+                        localStorage.setItem('wpb:v1',two);
+                    }
                     db=await open();check(await db.initializeEmpty({accepted:true}),'initialize full-library staging workspace');
                     other=await open();
                     const binding={legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}};
@@ -226,8 +937,14 @@ try{
                     check(receipt.status==='library_materialization_ready'&&receipt.receipt.selectedPlanId===continuity.proposal.selectedPlanId,
                         'durable migration receipt');
                     const {ENGINE_AUTHORITY_FENCE_KEY,incumbentAuthorityAvailable,reviewIncumbentStartup}=await import('/modules/app-storage-ownership.js');
-                    const {reviewBrowserEngineHandoff,commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
-                    const handoffReview=await reviewBrowserEngineHandoff(await db.read(),localStorage,owner,{operationId:'browser-authority'});
+                    const {reviewBrowserEngineHandoff,reviewPendingBrowserEngineHandoff,commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                    const initialMaterialized=await db.read();
+                    const edited=structuredClone(initialMaterialized);edited.revision++;
+                    check((await reviewBrowserEngineHandoff(edited,localStorage,owner,{operationId:'browser-authority'})).reason===
+                        'MATERIALIZED_LIBRARY_CHANGED_BEFORE_HANDOFF','later workspace revision cannot claim initial handoff');
+                    check((await reviewPendingBrowserEngineHandoff(initialMaterialized,localStorage,owner)).reason===
+                        'ENGINE_AUTHORITY_FENCE_MISSING','pending review cannot initiate a handoff');
+                    const handoffReview=await reviewBrowserEngineHandoff(initialMaterialized,localStorage,owner,{operationId:'browser-authority'});
                     check(handoffReview.status==='engine_handoff_review',JSON.stringify(handoffReview));
                     const handoff={operationId:'browser-authority',review:handoffReview,
                         approval:{accepted:true,fingerprint:handoffReview.approvalFingerprint}};
@@ -241,6 +958,25 @@ try{
                     const openAuthorized=()=>openAuthorizedRewriteTraining({storage:localStorage,indexedDB,ownership:owner});
                     check(!(await openAuthorized()).allowRewrite,'unassigned rewrite bootstrap refused');
                     check((await startup()).status==='incumbent_startup_ready','staged workspace does not claim incumbent startup');
+                    // Simulate the document losing its lease during the second
+                    // source fingerprint (after the fresh handoff review).
+                    // The real staged workspace and source must remain untouched.
+                    let leaseValid=true,sourceReads=0,casAttempts=0;
+                    const revokedOwner={require:()=>owner.require(),writable:()=>leaseValid&&owner.writable()};
+                    const revokingStorage={
+                        getItem(key){
+                            const value=localStorage.getItem(key);
+                            if(key==='wpb:live'&&++sourceReads===2)leaseValid=false;
+                            return value;
+                        },
+                        setItem:(key,value)=>localStorage.setItem(key,value)
+                    };
+                    const revoked=await commitBrowserEngineHandoff({
+                        read:()=>db.read(),compareAndSwap:async()=>{casAttempts++;return false;}
+                    },revokingStorage,revokedOwner,handoff);
+                    check(revoked.reason==='ENGINE_AUTHORITY_LEASE_REQUIRED'&&sourceReads>=2&&casAttempts===0&&
+                        incumbentAuthorityAvailable(localStorage),'lease lost during source hash cannot write a fence or attempt CAS');
+                    check((await db.read()).revision===materialized.workspace.revision,'revoked handoff preserves materialized revision');
                     // Interrupt only the database commit after the durable
                     // fence write. Recovery must refuse both training owners.
                     const interrupted=await commitBrowserEngineHandoff({read:()=>db.read(),compareAndSwap:async()=>false},
@@ -250,8 +986,72 @@ try{
                     const pending=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
                     check(!pending.allowLegacy&&!pending.allowRewrite,'interrupted handoff blocks both owners');
                     check((await startup()).reason==='ENGINE_AUTHORITY_FENCE_PRESENT','incumbent startup fenced before CAS');
-                    const committed=await commitBrowserEngineHandoff(db,localStorage,owner,handoff);
-                    check(committed.status==='engine_handoff_committed'&&committed.allowRewrite&&!committed.allowLegacy,JSON.stringify(committed));
+                    // Lose the original in-memory review and reopen the
+                    // actual database. Recover only the exact saved approval.
+                    db.close();await owner.release();await owner.acquire();db=await open();
+                    const pendingReview=await reviewPendingBrowserEngineHandoff(await db.read(),localStorage,owner);
+                    check(pendingReview.status==='engine_handoff_review'&&
+                        pendingReview.approvalFingerprint===handoffReview.approvalFingerprint,'cold handoff review recovers exact saved approval');
+                    const changedFence=JSON.parse(localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY));
+                    const wrongStorage={getItem:key=>key===ENGINE_AUTHORITY_FENCE_KEY?
+                        JSON.stringify({...changedFence,approvalFingerprint:'0'.repeat(64)}):localStorage.getItem(key)};
+                    check((await reviewPendingBrowserEngineHandoff(await db.read(),wrongStorage,owner)).status===
+                        'engine_authority_unresolved','incorrect saved approval cannot resume transfer');
+                    const resumed={operationId:pendingReview.proposal.operationId,review:pendingReview,
+                        approval:{accepted:true,fingerprint:pendingReview.approvalFingerprint}};
+                    // Exercise actual startup recovery rather than a direct
+                    // transaction retry in the finalized application rehearsal.
+                    if(verifyStartup){
+                        const before=await db.read(),marker=localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+                        db.close();await owner.release();
+                        const frame=document.createElement('iframe');
+                        frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
+                        frame.src='/startup/index.html';document.body.append(frame);
+                        const wait=async(predicate,message)=>{
+                            const until=performance.now()+20000;
+                            while(performance.now()<until){
+                                const doc=frame.contentDocument,win=frame.contentWindow;
+                                if(win?.__pursuitBootError)throw Error(win.__pursuitBootError);
+                                const value=win?.__pursuitMounted&&predicate(doc);
+                                if(value)return value;
+                                await new Promise(r=>setTimeout(r,30));
+                            }
+                            throw Error(message+' '+frame.contentDocument?.body?.textContent?.slice(-1800));
+                        };
+                        const button=name=>doc=>[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name&&!b.disabled);
+                        const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                        try{
+                            (await wait(button('Review interrupted transfer'),'startup recovery available')).click();
+                            await wait(button('Finish reviewed transfer'),'exact transfer reviewed');
+                            check(frame.contentDocument.querySelector('[data-engine-transfer-review]')?.textContent.includes('2 training plans and 1 archived history records'),
+                                'review shows exact migrated inventory counts');
+                            check(JSON.stringify(await inspectExistingEngineWorkspace(indexedDB))===JSON.stringify(before)&&
+                                localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===marker,'review does not change workspace or marker');
+                            (await wait(button('Cancel review'),'cancel transfer review')).click();
+                            await wait(button('Review interrupted transfer'),'review cancelled');
+                            check(JSON.stringify(await inspectExistingEngineWorkspace(indexedDB))===JSON.stringify(before),'cancel does not complete transfer');
+                            (await wait(button('Review interrupted transfer'),'review again')).click();
+                            (await wait(button('Finish reviewed transfer'),'confirm exact transfer')).click();
+                            await wait(doc=>doc.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[0].id,'recovered replacement route');
+                            check(!frame.contentDocument.querySelector('.wpb-storage-gate')&&localStorage.getItem('wpb:v1')===two&&
+                                localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===marker,'confirmed recovery mounts replacement and preserves source and marker');
+                        }finally{
+                            frame.remove();
+                            const until=performance.now()+5000;
+                            while(true){
+                                try{await owner.acquire();break;}
+                                catch(error){if(error.code!=='APP_STORAGE_BUSY'||performance.now()>until)throw error;
+                                    await new Promise(r=>setTimeout(r,30));}
+                            }
+                            db=await open();
+                        }
+                        const recovered=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
+                        check(recovered.status==='rewrite_authority_ready'&&recovered.receipt.approvalFingerprint===pendingReview.approvalFingerprint,
+                            'canonical recovery completed exact original approval');
+                    }else{
+                        const committed=await commitBrowserEngineHandoff(db,localStorage,owner,resumed);
+                        check(committed.status==='engine_handoff_committed'&&committed.allowRewrite&&!committed.allowLegacy,JSON.stringify(committed));
+                    }
                     check((await commitBrowserEngineHandoff(db,localStorage,owner,handoff)).status==='engine_handoff_already_applied','handoff retry');
                     const authorized=await openAuthorized();
                     check(authorized.status==='rewrite_bootstrap_ready'&&authorized.selectedPlanId===continuity.proposal.selectedPlanId,'authorized replacement bootstrap');
@@ -260,7 +1060,7 @@ try{
                     check(view.status==='training_view_ready'&&view.canStart&&view.nextSession.session.dayId===p.days[0].id,'correct migrated workout');
                     const start={expectedWorkspaceRevision:view.workspaceRevision,expectedPlanRevision:view.planRevision,
                         planId,today,sessionId:view.calendar.next.id,workoutId:'library-rehearsal-workout',
-                        issuedAt:Date.parse(today+'T15:00:00Z'),equipment:view.nextSession.session.exercises.map(e=>({
+                        issuedAt:Date.parse(today+'T00:00:00Z'),equipment:view.nextSession.session.exercises.map(e=>({
                             slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,
                             attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,40,45]},calibrationLoad:40}))};
                     const issued=await training.start(start);
@@ -310,7 +1110,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,canonicalExclusiveTransferReview:verifyStartup,canonicalInitialAssemblySave:verifyStartup,canonicalPopulatedSettingsSave:verifyStartup,canonicalInitialActivation:verifyStartup,canonicalMigratedFirstWorkout:verifyStartup,canonicalArchivedLoadContinuity:verifyStartup,canonicalAdvancedEffortMigration:verifyStartup,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));
@@ -368,6 +1168,441 @@ try{
                         }finally{root.unmount();host.remove();}
                         authorityEvidence.fencedColdRoute=true;
                         authorityEvidence.renderedColdRoute=true;
+                        if(verifyStartup){
+                            await routed.close();routed=null;
+                            // Load the canonical HTML and modules/main.js in
+                            // a real second document, not a manually mounted
+                            // replacement component. The first document is
+                            // deliberately not holding the lease.
+                            const boot=async(expect)=>{
+                                const frame=document.createElement('iframe');
+                                frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
+                                frame.src='/startup/index.html';document.body.append(frame);
+                                try{
+                                    const until=performance.now()+20000;
+                                    while(performance.now()<until){
+                                        const win=frame.contentWindow,doc=frame.contentDocument;
+                                        if(win?.__pursuitMounted&&expect(doc))return frame;
+                                        if(win?.__pursuitBootError)throw Error(win.__pursuitBootError);
+                                        await new Promise(r=>setTimeout(r,30));
+                                    }
+                                    throw Error('Canonical startup did not reach expected route: '+frame.contentDocument?.body?.textContent?.slice(-1800));
+                                }catch(error){frame.remove();throw error;}
+                            };
+                            const releaseFrame=async frame=>{
+                                frame.remove();
+                                // Browser navigation releases its exclusive
+                                // lock; verify this before another boot.
+                                const until=performance.now()+5000;
+                                while(performance.now()<until){
+                                    const probe=createAppStorageOwnership(navigator.locks);
+                                    try{await probe.acquire();await probe.release();return;}
+                                    catch(error){await probe.release();if(error.code!=='APP_STORAGE_BUSY')throw error;}
+                                    await new Promise(r=>setTimeout(r,30));
+                                }
+                                throw Error('Canonical document retained the storage lease');
+                            };
+                            let frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
+                            try{
+                                check(!frame.contentDocument.querySelector('.wpb-storage-gate'),'verified fence uses replacement entry');
+                                const competing=await boot(doc=>doc?.querySelector('[data-storage-busy="true"]'));
+                                competing.remove();
+                                check(localStorage.getItem('wpb:v1')===two,'canonical startup did not rewrite incumbent source');
+                                const sw=frame.contentWindow.navigator.serviceWorker,until=performance.now()+20000;
+                                while(!sw.controller&&performance.now()<until)await new Promise(r=>setTimeout(r,30));
+                                const reg=await sw.getRegistration();
+                                check(!!reg?.active&&!!sw.controller,'finalized service worker installed and controls startup');
+                                const cache=await caches.match('/startup/rewrite-engine/browser-training-entry.mjs');
+                                check(cache?.ok,'replacement entry actually cached');
+                            }finally{await releaseFrame(frame);}
+                            localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
+                            frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&!doc.querySelector('[data-next-session]'));
+                            await releaseFrame(frame);
+                            localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
+                            frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&doc.body.textContent.includes('ENGINE_AUTHORITY_FENCE_MISSING'));
+                            await releaseFrame(frame);
+                            localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                            // Make every network request for the installed
+                            // shell fail. A new document must boot from the
+                            // actual service worker cache, not a warm JS heap.
+                            await fetch('/__startup-network?blocked=1',{method:'POST'});
+                            try{
+                                frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
+                                try{
+                                    check(!!frame.contentWindow.navigator.serviceWorker.controller,'offline cold startup is controlled');
+                                    const doc=frame.contentDocument;
+                                    const historyTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='History');
+                                    check(historyTab&&!historyTab.disabled,'offline canonical History tab');
+                                    historyTab.click();
+                                    const historyDeadline=performance.now()+10000;
+                                    while(!doc.querySelector('[data-training-history]')&&performance.now()<historyDeadline)
+                                        await new Promise(r=>setTimeout(r,30));
+                                    check(doc.querySelector('[data-history-workout="library-rehearsal-workout"]'),'actual completed workout appears offline');
+                                    check(doc.querySelectorAll('[data-history-row]').length===rowCount,'actual historical rows match completed workout');
+                                    check(doc.querySelector('[data-archived-history-ordinal="0"]')&&doc.body.textContent.includes('reference-only'),
+                                        'archived deleted-plan record remains separately visible');
+                                    // The history projection renders before the trailing
+                                    // screen refresh clears aria-busy. Wait for an actual
+                                    // enabled form, as a user would, before submitting.
+                                    const editableDeadline=performance.now()+10000;
+                                    while(doc.querySelector('main')?.getAttribute('aria-busy')==='true'&&performance.now()<editableDeadline)
+                                        await new Promise(r=>setTimeout(r,30));
+                                    const original=completed.finishedWorkouts[0].rows.find(r=>r.status==='performed'&&r.kind==='working');
+                                    const form=[...doc.querySelectorAll('[data-history-edit]')].find(f=>f.dataset.historyEdit===original.id);
+                                    check(!!form,'historical edit form available');
+                                    form.closest('details').open=true;
+                                    form.closest('[data-history-workout]').querySelector('details').open=true;
+                                    const reps=original.actual.reps===100?99:original.actual.reps+1;
+                                    const repsField=form.querySelector('[name="reps"]');
+                                    check(repsField&&!repsField.disabled&&![...form.elements].some(e=>e.disabled),
+                                        'historical correction form enabled');
+                                    repsField.value=String(reps);
+                                    repsField.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+                                    check(form.checkValidity(),'historical correction form valid');
+                                    form.requestSubmit();
+                                    const reviewDeadline=performance.now()+10000;
+                                    while(!doc.querySelector('[data-history-correction-review]')&&performance.now()<reviewDeadline)
+                                        await new Promise(r=>setTimeout(r,30));
+                                    const approve=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed correction');
+                                    check(!!approve,'actual correction reviewed: '+doc.querySelector('main')?.innerText?.slice(0,1800));
+                                    // The canonical iframe owns the exclusive lease. Use
+                                    // the existing read-only startup probe for test
+                                    // observation, never the released owner's store.
+                                    const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                                    const probe=()=>inspectExistingEngineWorkspace(indexedDB);
+                                    check(JSON.stringify(await probe())===JSON.stringify(completed),'review does not write history');
+                                    const approveDeadline=performance.now()+10000;
+                                    while(approve.disabled&&performance.now()<approveDeadline)await new Promise(r=>setTimeout(r,30));
+                                    check(!approve.disabled,'review approval enabled');
+                                    approve.click();
+                                    const commitDeadline=performance.now()+10000;
+                                    let corrected;
+                                    while(performance.now()<commitDeadline){
+                                        corrected=await probe();
+                                        if(corrected?.revision===completed.revision+1)break;
+                                        await new Promise(r=>setTimeout(r,30));
+                                    }
+                                    const saved=corrected.finishedWorkouts[0],changed=saved.rows.find(r=>r.id===original.id);
+                                    check(corrected.revision===completed.revision+1&&changed.actual.reps===reps,'exact historical actual persisted offline');
+                                    check(JSON.stringify(saved.issuance)===JSON.stringify(completed.finishedWorkouts[0].issuance)&&
+                                        saved.finishedAt===completed.finishedWorkouts[0].finishedAt&&
+                                        JSON.stringify(corrected.plans)===JSON.stringify(completed.plans),'correction preserves issuance, completion and plans');
+                                    check(JSON.stringify(saved.events.slice(0,-1))===JSON.stringify(completed.finishedWorkouts[0].events),
+                                        'correction appends audit event');
+                                    // Use the same corrected durable snapshot for the
+                                    // actual progress page. No archived record may
+                                    // become a verified lifetime PR.
+                                    const waitReady=async predicate=>{
+                                        const end=performance.now()+10000;
+                                        while(performance.now()<end){
+                                            if(doc.querySelector('main')?.getAttribute('aria-busy')==='false'&&predicate())return;
+                                            await new Promise(r=>setTimeout(r,30));
+                                        }
+                                        throw Error('Progress page did not reach expected state: '+doc.querySelector('main')?.innerText?.slice(0,1500));
+                                    };
+                                    await waitReady(()=>!doc.querySelector('[data-history-correction-review]'));
+                                    const progress=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Progress');
+                                    check(progress&&!progress.disabled,'progress tab available offline');
+                                    progress.click();
+                                    await waitReady(()=>doc.querySelector('[data-performance-dashboard]'));
+                                    const scope=JSON.stringify(['exerciseId','gymId','equipmentInstanceId','attachmentId']
+                                        .map(k=>original.identity[k]).concat(original.actual.unit));
+                                    const select=doc.querySelector('[data-performance-scope]');
+                                    check([...select.options].some(o=>o.value===scope),'exact corrected equipment scope available');
+                                    select.value=scope;
+                                    select.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+                                    await waitReady(()=>doc.querySelector('[data-performance-metric="heaviestLoad"]'));
+                                    const {reviewScheduledPerformance}=await import('/rewrite-engine/scheduled-workout.mjs');
+                                    const expected=reviewScheduledPerformance(corrected,{includeStrengthEvidence:true});
+                                    const metric=expected.records[scope].heaviestLoad.value/100;
+                                    check(doc.querySelector('[data-performance-metric="heaviestLoad"]').innerText.includes(
+                                        metric.toLocaleString(undefined,{maximumFractionDigits:2})+' '+original.actual.unit),
+                                        'rendered PR is canonical corrected record');
+                                    check(doc.querySelector('[data-performance-coverage]').innerText.includes('not verified lifetime PRs'),
+                                        'archive coverage explicitly limits PR claims');
+                                    check(JSON.stringify(await probe())===JSON.stringify(corrected),'progress reads do not mutate history');
+                                    const strengthTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Strength');
+                                    check(strengthTab&&!strengthTab.disabled,'strength tab available offline');
+                                    strengthTab.click();
+                                    await waitReady(()=>doc.querySelector('[data-strength-dashboard]'));
+                                    const {reviewAchievements}=await import('/rewrite-engine/achievements.mjs');
+                                    const expectedLevel=reviewAchievements(corrected.finishedWorkouts,{
+                                        timeZone:frame.contentWindow.Intl.DateTimeFormat().resolvedOptions().timeZone,
+                                        catalog:api.EXERCISES,archivedHistoryCount:1}).level.level;
+                                    check(doc.querySelector('[data-achievement-level]').dataset.achievementLevel===String(expectedLevel),
+                                        'actual replay-derived level is rendered');
+                                    check(doc.querySelector('[data-strength-club]').innerText.includes('Partial total:')&&
+                                        doc.querySelector('[data-strength-club]').innerText.includes('All three lifts are required'),
+                                        'missing lifts cannot award club membership');
+                                    check(doc.querySelector('[data-standards-unavailable]')&&doc.querySelector('main').innerText.includes('not your complete lifetime level'),
+                                        'missing reference and archived history remain explicit');
+                                    check(JSON.stringify(await probe())===JSON.stringify(corrected),'strength and achievement projections are read-only');
+                                    const clickTab=async(name,selector)=>{
+                                        const tab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
+                                        check(tab&&!tab.disabled,name+' tab available');tab.click();
+                                        await waitReady(()=>doc.querySelector(selector));
+                                    };
+                                    const changeField=(field,value)=>{
+                                        const proto=field.tagName==='SELECT'?frame.contentWindow.HTMLSelectElement.prototype:
+                                            field.tagName==='TEXTAREA'?frame.contentWindow.HTMLTextAreaElement.prototype:frame.contentWindow.HTMLInputElement.prototype;
+                                        Object.getOwnPropertyDescriptor(proto,'value').set.call(field,String(value));
+                                        field.dispatchEvent(new frame.contentWindow.Event(field.tagName==='SELECT'?'change':'input',{bubbles:true}));
+                                    };
+                                    await clickTab('Profile','[data-profile-dashboard]');
+                                    const formProfile=doc.querySelector('[data-profile-settings]');
+                                    changeField(formProfile.querySelector('[name="reference"]'),'unadjusted');
+                                    changeField(formProfile.querySelector('[name="override"]'),'185');
+                                    await new Promise(r=>setTimeout(r,50));
+                                    formProfile.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-profile-review]'));
+                                    check(JSON.stringify(await probe())===JSON.stringify(corrected),'profile review does not persist');
+                                    const applyProfile=async()=>{
+                                        const button=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed profile change');
+                                        check(button&&!button.disabled,'profile approval available');button.click();
+                                        await waitReady(()=>!doc.querySelector('[data-profile-review]'));
+                                    };
+                                    await applyProfile();
+                                    const profiled=await probe();
+                                    check(profiled.revision===corrected.revision+1&&profiled.profileEvents.at(-1).value.reference==='unadjusted'&&
+                                        profiled.profileEvents.at(-1).value.bodyWeightOverride.value===185,'profile settings persisted exactly');
+                                    const weigh=doc.querySelector('[data-profile-observation="weigh_in"]');
+                                    changeField(weigh.querySelector('[name="value"]'),'186');
+                                    await new Promise(r=>setTimeout(r,50));weigh.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-profile-review]'));
+                                    await applyProfile();
+                                    const weighed=await probe();
+                                    check(weighed.revision===profiled.revision+1&&weighed.profileEvents.at(-1).type==='weigh_in'&&
+                                        weighed.profileEvents.at(-1).value.mass.value===186,'dated weigh-in persisted');
+                                    const measure=doc.querySelector('[data-profile-observation="body_measurement"]');
+                                    changeField(measure.querySelector('[name="value"]'),'80');
+                                    await new Promise(r=>setTimeout(r,50));measure.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-profile-review]'));
+                                    await applyProfile();
+                                    const measured=await probe();
+                                    check(measured.revision===weighed.revision+1&&measured.profileEvents.at(-1).type==='body_measurement'&&
+                                        measured.profileEvents.at(-1).value.measurement.value===80,'body measurement persisted');
+                                    check(JSON.stringify(measured.plans)===JSON.stringify(corrected.plans)&&
+                                        JSON.stringify(measured.finishedWorkouts)===JSON.stringify(corrected.finishedWorkouts),'profile edits preserve training');
+                                    await clickTab('Strength','[data-strength-dashboard]');
+                                    check(doc.querySelector('[data-strength-score]')&&!doc.querySelector('[data-standards-unavailable]'),
+                                        'saved athlete profile unlocks strength standards');
+                                    await clickTab('Gyms','[data-gym-dashboard]');
+                                    const gymForm=doc.querySelector('[data-add-gym]');
+                                    changeField(gymForm.querySelector('[name="gymName"]'),'Offline secondary gym');
+                                    await new Promise(r=>setTimeout(r,50));gymForm.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-gym-select]')?.selectedOptions[0]?.textContent==='Offline secondary gym');
+                                    const addStock=doc.querySelector('[data-add-stock]');
+                                    changeField(addStock.querySelector('[name="stockName"]'),'Offline bar');
+                                    changeField(addStock.querySelector('[name="stockKind"]'),'barbell');
+                                    await waitReady(()=>[...addStock.querySelectorAll('button')].some(b=>b.textContent==='Add inventory'&&!b.disabled));
+                                    addStock.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-stock-editor]'));
+                                    const reviewGymButton=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Review gym changes');
+                                    check(reviewGymButton&&!reviewGymButton.disabled,'gym draft can be reviewed');reviewGymButton.click();
+                                    await waitReady(()=>doc.querySelector('[data-gym-review]'));
+                                    check(JSON.stringify(await probe())===JSON.stringify(measured),'gym review is read-only');
+                                    const approveGym=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed gym changes');
+                                    check(approveGym&&!approveGym.disabled,'gym approval available');approveGym.click();
+                                    await waitReady(()=>doc.querySelector('[data-gym-dashboard]')&&!doc.querySelector('[data-gym-review]'));
+                                    const gymSaved=await probe();
+                                    check(gymSaved.revision===measured.revision+1&&gymSaved.gymRegistry.gyms.some(g=>g.label==='Offline secondary gym'),
+                                        'new gym persisted offline');
+                                    check((measured.gymRegistry?.gyms??[]).every(g=>gymSaved.gymRegistry.gyms.some(x=>JSON.stringify(x)===JSON.stringify(g)))&&
+                                        JSON.stringify(gymSaved.finishedWorkouts)===JSON.stringify(measured.finishedWorkouts)&&
+                                        JSON.stringify(gymSaved.plans)===JSON.stringify(measured.plans),'gym addition preserves existing machine identities and training');
+                                    const addedGym=gymSaved.gymRegistry.gyms.find(g=>g.label==='Offline secondary gym');
+                                    check(addedGym.stocks.length===1&&addedGym.stocks[0].inventory.kind==='barbell'&&
+                                        addedGym.stocks[0].inventory.barWeight===45,'reviewed bar inventory persisted');
+                                    changeField(doc.querySelector('[data-gym-select]'),addedGym.id);
+                                    await waitReady(()=>[...doc.querySelector('[data-plate-stock]').options].some(o=>o.value===addedGym.stocks[0].id));
+                                    changeField(doc.querySelector('[data-plate-stock]'),addedGym.stocks[0].id);
+                                    changeField(doc.querySelector('[data-plate-target]'),'45');
+                                    const calculate=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Calculate plates');
+                                    await waitReady(()=>!calculate.disabled);
+                                    calculate.click();
+                                    await waitReady(()=>doc.querySelector('[data-plate-result]'));
+                                    check(doc.querySelector('[data-plate-result]').innerText.includes('Exact load available')&&
+                                        doc.querySelector('[data-plate-result]').innerText.includes('45 lb'),'saved bar calculator returns exact physical load');
+                                    check(JSON.stringify(await probe())===JSON.stringify(gymSaved),'plate calculation does not mutate training');
+                                    await clickTab('Recovery','[data-injury-dashboard]');
+                                    const injuryForm=doc.querySelector('[data-injury-form="new"]');
+                                    changeField(injuryForm.querySelector('[name="region"]'),'elbow');
+                                    changeField(injuryForm.querySelector('[name="level"]'),'sharp');
+                                    await waitReady(()=>injuryForm.querySelector('[name="impact"]').value==='skip');
+                                    injuryForm.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-injury-review]'));
+                                    check(JSON.stringify(await probe())===JSON.stringify(gymSaved),'injury review is read-only');
+                                    const approveInjury=async()=>{
+                                        const button=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed injury change');
+                                        check(button&&!button.disabled,'injury approval available');button.click();
+                                        await waitReady(()=>doc.querySelector('[data-injury-dashboard]')&&!doc.querySelector('[data-injury-review]'));
+                                    };
+                                    await approveInjury();
+                                    const injured=await probe(),report=injured.injuryEvents.at(-1);
+                                    check(injured.revision===gymSaved.revision+1&&report.report.region==='elbow'&&report.report.impact==='skip',
+                                        'exact injury restriction persisted');
+                                    const entry=doc.querySelector('[data-injury-entry]');
+                                    entry.querySelector('details').open=true;
+                                    [...entry.querySelectorAll('button')].find(b=>b.textContent.trim()==='Mark resolved').click();
+                                    await waitReady(()=>doc.querySelector('[data-injury-review]'));
+                                    await approveInjury();
+                                    const resolved=await probe();
+                                    check(resolved.revision===injured.revision+1&&resolved.injuryEvents.at(-1).action==='resolve'&&
+                                        resolved.injuryEvents.at(-1).previousEventId===report.id,'resolution preserves report lineage');
+                                    check(JSON.stringify(resolved.plans)===JSON.stringify(gymSaved.plans)&&
+                                        JSON.stringify(resolved.finishedWorkouts)===JSON.stringify(gymSaved.finishedWorkouts),'report and resolution preserve training history');
+                                    await clickTab('Data','[data-workspace-backup]');
+                                    const backupPanel=()=>doc.querySelector('[data-workspace-backup]');
+                                    const password='offline browser backup verification';
+                                    const exportPassword=backupPanel().querySelector('input[type="password"]');
+                                    const buttonInPanel=name=>[...backupPanel().querySelectorAll('button')].find(b=>b.textContent.trim()===name);
+                                    changeField(exportPassword,password);
+                                    await waitReady(()=>!buttonInPanel('Prepare encrypted backup').disabled);
+                                    buttonInPanel('Prepare encrypted backup').click();
+                                    await waitReady(()=>backupPanel().querySelector('[data-encrypted-backup-ready] a[download]'));
+                                    const download=backupPanel().querySelector('[data-encrypted-backup-ready] a[download]');
+                                    const bytes=await (await fetch(download.href)).text();
+                                    await clickTab('History','[data-training-history]');
+                                    const notesButton=[...doc.querySelector('[data-history-workout]').querySelectorAll('button')]
+                                        .find(b=>b.textContent.trim()==='Notes and feedback');
+                                    notesButton.click();
+                                    await waitReady(()=>doc.querySelector('[data-workout-notes]'));
+                                    const noteForm=doc.querySelector('[data-note-form="new"]');
+                                    changeField(noteForm.querySelector('[name="noteText"]'),'Offline session note');
+                                    await waitReady(()=>!noteForm.querySelector('button').disabled);
+                                    noteForm.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-saved-note]'));
+                                    const noted=await probe();
+                                    check(noted.revision===resolved.revision+1&&noted.trainingNotes.some(n=>n.text==='Offline session note'&&
+                                        n.scope.workoutId===saved.workoutId),'session note saved exactly');
+                                    const notesScope=doc.querySelector('[data-note-scope]');
+                                    changeField(notesScope,original.identity.exerciseId);
+                                    await waitReady(()=>doc.querySelector('[data-note-form="new"] [name="pinned"]'));
+                                    const pinForm=doc.querySelector('[data-note-form="new"]');
+                                    changeField(pinForm.querySelector('[name="noteText"]'),'Offline pinned exercise note');
+                                    pinForm.querySelector('[name="pinned"]').click();
+                                    await waitReady(()=>!pinForm.querySelector('button').disabled&&pinForm.querySelector('[name="pinned"]').checked);
+                                    pinForm.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-saved-note]')?.innerText.includes('Pinned exercise note'));
+                                    const pinned=await probe();
+                                    check(pinned.revision===noted.revision+1&&pinned.trainingNotes.some(n=>n.pinned&&
+                                        n.scope.exerciseId===original.identity.exerciseId),'pinned exercise note saved exactly');
+                                    const feedbackForm=[...doc.querySelectorAll('[data-exercise-feedback]')].find(f=>f.dataset.exerciseFeedback===original.identity.slotId);
+                                    check(!!feedbackForm,'performed exercise feedback form available');
+                                    changeField(feedbackForm.querySelector('[name="stimulus"]'),'high');
+                                    await waitReady(()=>!feedbackForm.querySelector('button').disabled);
+                                    feedbackForm.requestSubmit();
+                                    await waitReady(()=>[...doc.querySelectorAll('button')].some(b=>b.textContent.trim()==='Clear feedback'));
+                                    const feedbackSaved=await probe();
+                                    check(feedbackSaved.revision===pinned.revision+1&&feedbackSaved.exerciseFeedbackEvents.at(-1).feedback.stimulus==='high'&&
+                                        feedbackSaved.exerciseFeedbackEvents.at(-1).slotId===original.identity.slotId,'structured feedback saved exactly');
+                                    check(JSON.stringify(feedbackSaved.plans)===JSON.stringify(resolved.plans)&&
+                                        JSON.stringify(feedbackSaved.finishedWorkouts)===JSON.stringify(resolved.finishedWorkouts)&&
+                                        JSON.stringify(feedbackSaved.coachingReceipts)===JSON.stringify(resolved.coachingReceipts),'notes and feedback preserve prescriptions and actual evidence');
+                                    await clickTab('Data','[data-workspace-backup]');
+                                    const panel=backupPanel();
+                                    const restorePassword=panel.querySelectorAll('input[type="password"]')[1];
+                                    const input=panel.querySelector('input[type="file"]');
+                                    const chooseFile=file=>{
+                                        const transfer=new frame.contentWindow.DataTransfer();
+                                        transfer.items.add(file);
+                                        input.files=transfer.files;
+                                        input.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+                                    };
+                                    const slow=new frame.contentWindow.File(['older selection'],'first.json');
+                                    let completeOlderRead;
+                                    slow.text=()=>new Promise(resolve=>{completeOlderRead=resolve;});
+                                    chooseFile(slow);
+                                    check(typeof completeOlderRead==='function','first backup read started');
+                                    chooseFile(new frame.contentWindow.File([bytes],'selected.json'));
+                                    await waitReady(()=>panel.textContent.includes('Encrypted file loaded locally.'));
+                                    completeOlderRead('older selection');
+                                    changeField(restorePassword,password);
+                                    await waitReady(()=>!buttonInPanel('Review restore').disabled);
+                                    buttonInPanel('Review restore').click();
+                                    await waitReady(()=>panel.querySelector('[data-restore-review]'));
+                                    check(buttonInPanel('Replace workspace with reviewed backup').disabled,'replacement requires a saved safety copy');
+                                    check(JSON.stringify(await probe())===JSON.stringify(feedbackSaved),'offline backup export and restore review preserve workspace');
+                                    const reviewPanel=panel.querySelector('[data-restore-review]');
+                                    changeField(reviewPanel.querySelector('input[type="password"]'),password);
+                                    await waitReady(()=>!buttonInPanel('Prepare current safety copy').disabled);
+                                    buttonInPanel('Prepare current safety copy').click();
+                                    await waitReady(()=>reviewPanel.querySelector('a[download]'));
+                                    const safetyLink=reviewPanel.querySelector('a[download]');
+                                    check((await (await fetch(safetyLink.href)).text()).length>0,'encrypted safety copy downloadable offline');
+                                    safetyLink.click();
+                                    const savedSafety=reviewPanel.querySelector('input[type="checkbox"]');
+                                    await waitReady(()=>!savedSafety.disabled);
+                                    savedSafety.click();
+                                    await waitReady(()=>!buttonInPanel('Replace workspace with reviewed backup').disabled);
+                                    buttonInPanel('Replace workspace with reviewed backup').click();
+                                    await waitReady(()=>!doc.querySelector('[data-workspace-backup]'));
+                                    const restored=await probe(),expectedRestore=structuredClone(resolved);
+                                    delete expectedRestore.operationUndo;
+                                    expectedRestore.revision=feedbackSaved.revision+1;
+                                    check(JSON.stringify(restored)===JSON.stringify(expectedRestore),'offline restore recovers exact earlier workspace with a new revision');
+                                    const buttonNamed=name=>[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
+                                    buttonNamed('Program').click();
+                                    await waitReady(()=>buttonNamed('Create plan'));
+                                    buttonNamed('Create plan').click();
+                                    await waitReady(()=>buttonNamed('Review new plan'));
+                                    const builder=buttonNamed('Review new plan').form;
+                                    const field=name=>[...builder.querySelectorAll('label')].find(l=>l.firstChild.textContent===name)?.querySelector('input,select');
+                                    changeField(field('Plan name'),'Offline taper verification');
+                                    changeField(field('Training mode'),'create_cycle');
+                                    changeField(field('Phase 1'),'strength_accumulation');
+                                    buttonNamed('Add block').click();
+                                    await waitReady(()=>field('Phase 2'));
+                                    changeField(field('Phase 2'),'peak');
+                                    builder.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-settings-review]'));
+                                    check(JSON.stringify(await probe())===JSON.stringify(restored),'offline cycle preview preserves existing plan');
+                                    const previews=[...doc.querySelectorAll('[data-reviewed-week]')].map(details=>({
+                                        week:Number(details.dataset.reviewedWeek),phase:details.querySelector('summary').textContent,
+                                        rows:[...details.querySelectorAll('li')].map(li=>li.textContent)
+                                    }));
+                                    buttonNamed('Apply reviewed plan').click();
+                                    await waitReady(()=>!doc.querySelector('[data-settings-review]'));
+                                    const created=await probe(),cycle=created.plans.find(p=>p.preferences.name==='Offline taper verification');
+                                    check(cycle?.kind==='cycle'&&created.plans.length===restored.plans.length+1,'reviewed cycle saved separately');
+                                    check(previews.length===cycle.weeks.length,'all reviewed weeks are shown');
+                                    for(const [i,w] of cycle.weeks.entries()){
+                                        const preview=previews[i];
+                                        const savedRows=w.sessions.flatMap(day=>day.exercises.map(e=>
+                                            e.exerciseId.replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase())+' · '+e.sets+' sets'));
+                                        check(preview.week===w.absoluteWeek&&preview.phase.toLowerCase().startsWith(w.phase.replaceAll('_',' '))&&
+                                            JSON.stringify(preview.rows)===JSON.stringify(savedRows),'reviewed phase and rows match saved week '+w.absoluteWeek);
+                                    }
+                                    const doses=phase=>cycle.weeks.filter(w=>w.phase===phase).map(w=>w.sessions.reduce((n,s)=>
+                                        n+s.exercises.reduce((total,e)=>total+e.sets,0),0));
+                                    const strengthDose=doses('strength_accumulation'),peakDose=doses('peak');
+                                    check(strengthDose.length===4&&peakDose.length===4&&peakDose[0]<strengthDose.at(-1)&&
+                                        peakDose.at(-1)<peakDose[0]&&peakDose.every((dose,i)=>dose>0&&(!i||dose<=peakDose[i-1])),
+                                        'offline strength to peak workload '+JSON.stringify({strengthDose,peakDose}));
+                                    check(JSON.stringify(created.finishedWorkouts)===JSON.stringify(restored.finishedWorkouts),'new cycle preserves migrated history');
+                                    await window.verifyGeneratorExecution();
+                                    authorityEvidence.offlineCycleWorkingSets={strengthDose,peakDose};
+                                    authorityEvidence.canonicalOfflineBackupRestore=true;
+                                    authorityEvidence.canonicalOfflineNotesFeedback=true;
+                                    authorityEvidence.canonicalOfflineInjury=true;
+                                    authorityEvidence.canonicalOfflineGym=true;
+                                    authorityEvidence.canonicalOfflineProfile=true;
+                                    authorityEvidence.canonicalOfflineStrength=true;
+                                    authorityEvidence.canonicalOfflineProgress=true;
+                                    authorityEvidence.canonicalOfflineHistoryCorrection=true;
+                                    authorityEvidence.canonicalOfflineHistory=true;
+                                    check(localStorage.getItem('wpb:v1')===two,'offline startup preserves source bytes');
+                                }finally{await releaseFrame(frame);}
+                            }finally{await fetch('/__startup-network?blocked=0',{method:'POST'});}
+                            const registrations=await navigator.serviceWorker.getRegistrations();
+                            for(const reg of registrations.filter(r=>new URL(r.scope).pathname==='/startup/'))await reg.unregister();
+                            authorityEvidence.canonicalOfflineStartup=true;
+                            authorityEvidence.canonicalStartup=true;
+                            authorityEvidence.canonicalBusyRecovery=true;
+                            authorityEvidence.canonicalCorruptFenceRecovery=true;
+                            authorityEvidence.canonicalMissingFenceRecovery=true;
+                            authorityEvidence.canonicalRetry=true;
+                        }
                     }finally{
                         await routed?.close?.();
                         localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
@@ -546,8 +1781,9 @@ try{
             return {percentage,recovery,authorityEvidence,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
                 workingSets:plan.weeks[0].audit.workingSets,totalSets,sourceSets,percentageReferences:references.length,race:race.map(x=>x.status)};
         }finally{owner.release();}
-    },percentage);
+    },{percentage,verifyStartup});
     await page.reload({waitUntil:'load'});
+    if(profiler)await profiler.detach();
     const reopened=await page.evaluate(async(initial)=>{
         const api=await import('/modules/engine-api.js');
         const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
@@ -595,6 +1831,9 @@ try{
         assert.equal(initial.workingSets,71);
         assert.ok(initial.authorityEvidence?.performedSets>0);
         assert.equal(initial.authorityEvidence.coldAuthority,true);
+        if(verifyStartup)for(const key of ['canonicalStartup','canonicalBusyRecovery','canonicalCorruptFenceRecovery',
+            'canonicalMissingFenceRecovery','canonicalRetry','canonicalOfflineStartup'])
+            assert.equal(initial.authorityEvidence[key],true,key);
         console.log('REWRITE_ENGINE_AUTHORITY_BROWSER',JSON.stringify(initial.authorityEvidence));
     }
     else assert.ok(initial.percentageReferences>0);

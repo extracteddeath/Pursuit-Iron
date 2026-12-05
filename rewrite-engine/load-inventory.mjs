@@ -96,3 +96,25 @@ export function reviewPlateLoading(input,target){
         // The upper option is informational only, never authorized load.
         mayAutoApply:false};
 }
+
+// A saved load convention is not interchangeable with a different
+// physical loading basis. Exact/grid inventories may represent explicitly
+// reviewed fixed weights; a stock list alone cannot prove its physical
+// identity. Reject definite contradictions without inferring new history.
+export function legacyStockCompatible(stock,conventions){
+    if(!stock||!Array.isArray(conventions)||!conventions.length||
+        conventions.some(c=>!['barbell_total','smith_total','dumbbell_per_hand','machine_stack','cable_stack','bodyweight'].includes(c)))
+        return false;
+    const i=stock.inventory,r=resolveLoadInventory(i);
+    if(r.status!=='inventory_ready')return false;
+    // One default stock cannot silently stand for different physical
+    // conventions across the remaining saved prescriptions.
+    if(new Set(conventions).size!==1)return false;
+    const mode=conventions[0];
+    if(mode==='bodyweight')return i.kind==='exact'&&r.loads.length===1&&r.loads[0]===0;
+    if(!r.loads.some(x=>x>0))return false;
+    if(i.kind==='barbell')return mode==='barbell_total';
+    if(i.kind==='smith')return mode==='smith_total';
+    if(stock.id==='rack:dumbbell')return mode==='dumbbell_per_hand';
+    return ['exact','grid'].includes(i.kind);
+}

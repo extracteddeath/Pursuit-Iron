@@ -1,5 +1,5 @@
 import {verifyLegacyProfileArchive} from './legacy-profile-import.mjs';
-import {verifyLibraryStageArchive,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
+import {verifyLibraryStageArchive,verifyLibraryMaterialization,verifyInitialTransferAssemblyReceipt} from './legacy-library-stage.mjs';
 import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
@@ -46,6 +46,7 @@ async function inspect(w){
     if(!await verifyLegacyProfileArchive(w))return fail('INVALID_LEGACY_PROFILE_ARCHIVE');
     if(!await verifyLibraryStageArchive(w))return fail('INVALID_LEGACY_LIBRARY_STAGE');
     if(!await verifyLibraryMaterialization(w))return fail('INVALID_LEGACY_LIBRARY_MATERIALIZATION');
+    if(!await verifyInitialTransferAssemblyReceipt(w))return fail('INVALID_INITIAL_TRANSFER_ASSEMBLY_RECEIPT');
     if(!await verifyBrowserEngineAuthority(w))return fail('INVALID_ENGINE_AUTHORITY_RECEIPT');
     if(injuryJournalIndex(w.injuryEvents).status!=='injury_index_ready')return fail('INVALID_INJURY_HISTORY');
     if(!verifyInjuryAdjustmentHistory(w))return fail('INVALID_INJURY_ADJUSTMENT_HISTORY');
@@ -104,6 +105,7 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(trainingProfileIndex(current.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_CURRENT_TRAINING_PROFILE_HISTORY');
     if(!await verifyLegacyProfileArchive(current))return fail('INVALID_CURRENT_LEGACY_PROFILE_ARCHIVE');
     if(!await verifyLibraryStageArchive(current))return fail('INVALID_CURRENT_LEGACY_LIBRARY_STAGE');
+    if(!await verifyInitialTransferAssemblyReceipt(current))return fail('INVALID_CURRENT_INITIAL_TRANSFER_ASSEMBLY_RECEIPT');
     if(injuryJournalIndex(current.injuryEvents).status!=='injury_index_ready')return fail('INVALID_CURRENT_INJURY_HISTORY');
     if(!verifyInjuryAdjustmentHistory(current))return fail('INVALID_CURRENT_INJURY_ADJUSTMENT_HISTORY');
     if(!validGymWorkspace(current))return fail('INVALID_CURRENT_GYM_REGISTRY_HISTORY');
@@ -111,6 +113,23 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(!await verifyLegacyGymArchive(current))return fail('INVALID_CURRENT_LEGACY_GYM_ARCHIVE');
     const imported=await decrypt(backup,password);
     if(imported.status!=='backup_integrity_ready')return imported;
+    // Match the browser store's immutable owner/archive contract before
+    // presenting destructive restore consent. Cross-device adoption is
+    // not a normal restore and must not appear to be eligible.
+    const incoming=imported.workspace;
+    // An inactive transfer's exact assembly may not be restored at an
+    // artificial later revision or used to replace a different workspace.
+    if(current.initialTransferAssembly!==undefined&&JSON.stringify(current.initialTransferAssembly)!==JSON.stringify(incoming.initialTransferAssembly)||
+        incoming.initialTransferAssembly!==undefined&&current.initialTransferAssembly===undefined)
+        return fail('RESTORE_INITIAL_TRANSFER_ASSEMBLY_MISMATCH');
+    if(current.initialTransferAssembly!==undefined&&current.engineAuthority===undefined)
+        return fail('INACTIVE_INITIAL_TRANSFER_RESTORE_REQUIRES_DISPOSITION');
+    if(current.engineAuthority!==undefined){
+        if(JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority)||
+            JSON.stringify(current.legacyLibraryMaterialization)!==JSON.stringify(incoming.legacyLibraryMaterialization)||
+            JSON.stringify(current.legacyLibraryStage)!==JSON.stringify(incoming.legacyLibraryStage))
+            return fail('RESTORE_ENGINE_AUTHORITY_MISMATCH');
+    }else if(incoming.engineAuthority!==undefined)return fail('RESTORE_ENGINE_AUTHORITY_ADOPTION_REQUIRED');
     const proposal={policyVersion:'workspace-restore-v1',currentRevision:current.revision,
         currentFingerprint:await fingerprint(current),sourceFingerprint:imported.fingerprint,
         encryptedFileFingerprint:await fingerprint(backup),before:summary(current),after:imported.summary,

@@ -190,7 +190,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
                 scopeWeekIds:scope,construction:mapped.construction,recordConstructionRecipe:true,
                 retentionMode:'constructive'};
             const first=await reviewPlanOperation(w,q);
-            if(first.status!=='operation_unresolved'||!['CONSTRUCTION_UNRESOLVED','DOSE_REDUCTION_REQUIRES_REVIEW','PROTECTED_PROGRAMMING_CHANGED'].includes(first.reason))return first;
+            if(mapped.construction.input.seedRetainedRoster===true||first.status!=='operation_unresolved'||
+                !['CONSTRUCTION_UNRESOLVED','DOSE_REDUCTION_REQUIRES_REVIEW','PROTECTED_PROGRAMMING_CHANGED'].includes(first.reason))return first;
             const seeded=await reviewPlanOperation(w,{...q,construction:{...q.construction,input:{...q.construction.input,
                 seedRetainedRoster:true,seedAccessoryCap:request.volumeApproach==='high_volume'?5:4}}});
             return seeded.status==='operation_unresolved'?{...first,seededAttempt:{reason:seeded.reason,detail:seeded.detail}}:seeded;

@@ -151,6 +151,40 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
                 }
                 if(attempts>=96)break;
             }
+            // Two substitutions can compensate for one another's dose or
+            // fatigue differences. When no single legal step remains, try
+            // simultaneous same-day replacements of the remaining novel
+            // visits. Only complete proposals reach the original auditor.
+            if(!best&&novel.length>=2){
+                const moves=novel.map(row=>{
+                    const from=byId.get(row.optionId);
+                    return options.filter(o=>o.dayId===from.dayId&&familiar.has(o.exerciseId)&&
+                        !o.requiredSets&&!o.balanceProtected&&
+                        (selected.get(o.id)??0)+row.sets>=o.minimumVisitSets&&
+                        (selected.get(o.id)??0)+row.sets<=o.maximumSets)
+                        .sort((x,y)=>{
+                            const distance=o=>contract.targets.reduce((n,t)=>n+Math.abs((from.credits[t.id]??0)-(o.credits[t.id]??0)),0);
+                            return distance(x)-distance(y)||lex(x.id,y.id);
+                        }).slice(0,6).map(to=>({from:row.optionId,to:to.id,sets:row.sets}));
+                });
+                outer:for(let i=0;i<moves.length;i++)for(let j=i+1;j<moves.length;j++){
+                    for(const x of moves[i])for(const y of moves[j]){
+                        if(attempts>=192)break outer;
+                        attempts++;
+                        const counts=new Map(selected);
+                        counts.delete(x.from);counts.delete(y.from);
+                        for(const m of [x,y])counts.set(m.to,(counts.get(m.to)??0)+m.sets);
+                        if([...counts].some(([id,n])=>n>byId.get(id).maximumSets))continue;
+                        const rows=[...counts].map(([optionId,sets])=>({optionId,sets})).sort((x,y)=>lex(x.optionId,y.optionId));
+                        const audit=auditConstructedWeek(contract,rows);
+                        if(audit.status!=='pass')continue;
+                        const result={...current,proposal:{rows,audit}};
+                        if(refusal(result)||unfamiliar(result)>=unfamiliar(current))continue;
+                        if(!best||unfamiliar(result)<unfamiliar(best)||
+                            (unfamiliar(result)===unfamiliar(best)&&deficit(audit)<deficit(best.proposal.audit)))best=result;
+                    }
+                }
+            }
             if(!best)break;
             current=best;
         }

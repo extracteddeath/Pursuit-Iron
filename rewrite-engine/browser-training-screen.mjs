@@ -577,6 +577,17 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }
             catch(error){return refuse(error?.code??error?.message??'TRAINING_CLOCK_READ_FAILED');}
         },
+        acknowledgeRestAlert:({workspaceRevision,workoutRevision,alertId}={})=>exclusive(async()=>{
+            const current=await read(),active=current?.view?.activeWorkout;
+            if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
+                return refuse('REST_ALERT_VIEW_STALE');
+            const sample=clock();
+            const review=await controller.reviewRestAlert(sample);
+            if(review.dueAlert?.id!==alertId)return refuse('STALE_OR_EARLY_REST_ALERT');
+            const result=await controller.acknowledgeRestAlert({expectedWorkspaceRevision:workspaceRevision,clockSample:sample,alertId});
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
         reviewWorkoutAdvice:({workspaceRevision,workoutRevision,slotId}={})=>exclusive(async()=>{
             adviceReview=null;
             const current=await read(),active=current?.view?.activeWorkout;

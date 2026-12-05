@@ -165,7 +165,7 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
             let minimum=t.min;
             for(const phase of phases){
                 const group=groups.find(g=>g[0].blockId===phase.id);
-                const curve=phase.targetCurves?.[t.id]??phase.doseCurve;
+                const curve=phase.targetMinimumCurves?.[t.id]??phase.targetCurves?.[t.id]??phase.doseCurve;
                 for(const [i,w] of group.entries()){
                     const scale=group.length===1?curve.entryPermille:
                         Math.round((curve.entryPermille*(group.length-1-i)+curve.exitPermille*i)/(group.length-1));

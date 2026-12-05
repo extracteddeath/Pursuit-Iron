@@ -613,6 +613,39 @@ try{
                             // incumbent autosave in this migration fixture.
                             const back=[...frame.contentDocument.querySelectorAll('button')].find(b=>b.textContent==='Return to current training');
                             check(back&&!back.disabled,'return to training is available');
+                            const changeField=(field,value)=>{
+                                field.value=value;field.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+                            };
+                            const click=async name=>{
+                                (await waitFrame(doc=>[...doc.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
+                            };
+                            for(let i=0;i<2;i++){
+                                const field=await waitFrame(doc=>doc.querySelectorAll('[data-engine-transfer-inventory] fieldset')[i],'source choice');
+                                changeField(field.querySelector('select'),'migrate_suffix');
+                                const expanded=await waitFrame(doc=>{const f=doc.querySelectorAll('[data-engine-transfer-inventory] fieldset')[i];
+                                    return f?.querySelectorAll('select').length===4?f:null;},'source detail choices');
+                                for(const [j,value] of [[1,'include_unstarted'],[2,'upper'],[3,'no']])changeField(expanded.querySelectorAll('select')[j],value);
+                            }
+                            await click('Review candidate programming');
+                            await waitFrame(doc=>doc.querySelector('[data-transfer-calendar-choices]'),'calendar choices');
+                            for(const field of frame.contentDocument.querySelectorAll('[data-transfer-calendar-choices] fieldset select'))changeField(field,'flexible');
+                            await click('Review calendar continuity');
+                            await click('Review saved settings');
+                            const settings=await waitFrame(doc=>doc.querySelector('[data-initial-transfer-settings]'),'actual settings review');
+                            check(settings.textContent.includes('No saved gyms')&&settings.textContent.includes('No saved profile records'),'missing settings explicitly shown');
+                            await click('Review complete transfer');
+                            await waitFrame(doc=>doc.querySelector('[data-initial-assembly-review]'),'actual assembly review');
+                            check(await probeInitial(indexedDB)===null&&localStorage.getItem('wpb:v1')===two,'assembly review is read only');
+                            await click('Cancel complete review');
+                            await waitFrame(doc=>!doc.querySelector('[data-initial-assembly-review]'),'cancel complete review');
+                            check(await probeInitial(indexedDB)===null,'cancelled review never initializes storage');
+                            await click('Review complete transfer');
+                            await click('Save reviewed inactive transfer');
+                            await waitFrame(doc=>doc.querySelector('[data-saved-initial-transfer-recovery]'),'saved candidate opens cold recovery');
+                            const assembled=await probeInitial(indexedDB);
+                            check(assembled?.initialTransferAssembly&&assembled.plans.length===2&&assembled.engineAuthority===undefined&&
+                                localStorage.getItem('wpb:v1')===two,'actual complete reviewed save preserves original source');
+                            check(!frame.contentDocument.querySelector('[data-view-frame]'),'saved candidate never mounts incumbent');
                         }finally{
                             frame.remove();
                             const until=performance.now()+5000;
@@ -624,6 +657,16 @@ try{
                         }
                         check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,
                             'closing exclusive route preserves incumbent source and releases lock');
+                        // Dispose only the actual saved inactive candidate
+                        // before the independent lower-level fixture.
+                        const cleanup=await open();
+                        try{
+                            const review=await cleanup.reviewSavedTransfer(localStorage);
+                            check(review.status==='saved_initial_transfer_review'&&review.proposal.sourceMatches,'review saved UI fixture');
+                            check((await cleanup.discardReviewedTransfer({storage:localStorage,review,
+                                approval:{accepted:true,fingerprint:review.reviewFingerprint}})).status==='initial_transfer_discarded','discard UI fixture exactly');
+                        }finally{cleanup.close();}
+                        check(await probeInitial(indexedDB)===null,'fresh snapshot available after exact discard');
                     }
                     db=await open();check(await db.initializeEmpty({accepted:true}),'initialize full-library staging workspace');
                     other=await open();
@@ -853,7 +896,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,canonicalExclusiveTransferReview:verifyStartup,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,canonicalExclusiveTransferReview:verifyStartup,canonicalInitialAssemblySave:verifyStartup,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));

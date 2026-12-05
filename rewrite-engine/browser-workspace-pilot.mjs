@@ -458,8 +458,22 @@ export async function runBrowserWorkspacePilot(){
             [...s.options].some(o=>o.value===value));
         const rowElement=id=>[...host.querySelectorAll('[data-row-id]')].find(n=>n.getAttribute('data-row-id')===id);
         try{
+            // Rebind while a prior mount read is still outstanding.
+            // This reproduces the effect cleanup/replay race even in the
+            // production React bundle (which does not double-run effects).
+            let entered=false,releaseRead;
+            const gate=new Promise(resolve=>{releaseRead=resolve;});
+            const delayed={...visual,read:async()=>{entered=true;await gate;return visual.read();}};
+            const beforeMount=await store.read();
+            root.render(createElement(RewriteTrainingScreen,{session:delayed}));
+            await waitFor(()=>entered,'first mounted read is pending');
             root.render(createElement(RewriteTrainingScreen,{session:visual}));
-            (await waitFor(()=>button('Review workout'),'home workout review')).click();
+            // Let React commit the second render while the first read is
+            // genuinely pending. Both screen generations are read only.
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            releaseRead();
+            (await waitFor(()=>button('Review workout'),'remounted home workout review')).click();
+            check(same(beforeMount,await store.read()),'remount cannot write or leave a stale busy lock');
             const machine=await waitFor(()=>selectByOption('cable-c'),'registered machine selection');
             machine.value='cable-c';machine.dispatchEvent(new Event('change',{bubbles:true}));
             const calibration=await waitFor(()=>{

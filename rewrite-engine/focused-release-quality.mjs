@@ -1,0 +1,68 @@
+// Independent release audit of the real builder -> automatic constructor.
+// Every declared split/frequency is run with the same focused athlete and
+// equipment across the supported duration buckets. Unresolved constraints
+// are recorded, never substituted with a different plan or reduced intent.
+import {BUILDER_SPLITS,BUILDER_EQUIPMENT,builderDays,normalizeBuilderChoices} from './browser-builder-choices.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {planAutomaticCycle} from './automatic-intent.mjs';
+import {measureProgramming,measurePrescriptions} from './programming-quality.mjs';
+import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {performance} from 'node:perf_hooks';
+const [split,countText]=process.argv.slice(2),count=Number(countText);
+if(!BUILDER_SPLITS[split]?.includes(count))throw Error('Unsupported audit split/frequency');
+const durations=[40,60,90,120,150];
+const phases=['hypertrophy_accumulation','strength_accumulation','peak'].map((phase,i)=>({phase,weeks:[4,3,3][i]}));
+const musclePriorities={chest:'high',triceps:'specialization',biceps:'high',traps:'high',forearms:'high',front_delts:'maintenance'};
+const focused=['chest','triceps','biceps','traps','forearms','lats','upper_back'];
+const days=builderDays(split,count);
+const upper=days.filter(d=>['upper','push','full'].includes(d.intent)),lower=days.filter(d=>['lower','legs','full'].includes(d.intent));
+const anchors=[{dayId:upper[0].id,exerciseId:'barbell_bench',sets:3,role:'primary_strength'},
+    {dayId:lower[0].id,exerciseId:'back_squat',sets:3,role:'primary_strength'},
+    ...(upper.length>1?[{dayId:upper[1].id,exerciseId:'incline_db_press',sets:3,role:'secondary_strength'}]:[]),
+    ...(lower.length>1?[{dayId:lower.at(-1).id,exerciseId:'back_squat',sets:3,role:'secondary_strength'}]:[])];
+let unresolved=0,violations=0;
+for(const minutes of durations){
+    const choices={name:'Focused quality audit',operation:'create_cycle',split,count,minutes,experience:'advanced',volumeApproach:'high_volume',
+        musclePriorities,equipment:[...BUILDER_EQUIPMENT],barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,
+        allowSupersets:false,includeWarmups:false,strengthStyle:'top_backoff',anchors,
+        excludedExerciseIds:['conventional_deadlift','barbell_ohp'],phases};
+    const normalized=normalizeBuilderChoices(choices);
+    const start=performance.now();
+    const r=normalized.status==='builder_ready'?planAutomaticCycle({...normalized.input,catalog:EXERCISES}):normalized;
+    const ms=Math.round(performance.now()-start);
+    if(r.status!=='cycle_constructed_for_review'){
+        unresolved++;
+        console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:r.status,reason:r.reason,detail:r.detail,ms}));
+        continue;
+    }
+    const weeks=r.proposal.weeks.map(w=>({phase:w.phase,days:w.sessions.map(s=>({intent:s.intent,
+        minutes:w.audit.days.find(d=>d.dayId===s.dayId).seconds/60,
+        exercises:s.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.prescription.role,prescription:e.prescription}))}))}));
+    const input=normalized.input;
+    const q=measureProgramming(weeks,{catalog:EXERCISES,focus:focused,intents:days.map(d=>d.intent),
+        maximumMinutes:minutes,barbellCap:2,excluded:input.excludedExerciseIds,equipment:input.equipment,
+        eligible:catalogExerciseEligible,anchorsByPhase:Object.fromEntries(input.phases.map(p=>[p.phase,p.anchors.map(a=>({
+            day:days.findIndex(d=>d.id===a.dayId),id:a.exerciseId,minimumSets:a.sets}))]))});
+    const prescriptions=measurePrescriptions(weeks,EXERCISES),issues=[];
+    for(const k of ['singleSetAccessoryVisits','invalidSetRows','unknownVisits','duplicateVisits','excludedVisits',
+        'unavailableVisits','barbellCapViolations','timeCapViolations','emptySessions','scheduleMismatchWeeks','missingAnchorClaims'])
+        if(q.summary[k])issues.push({kind:k,count:q.summary[k]});
+    if(prescriptions.summary.invalidRows)issues.push({kind:'invalidPrescriptions',count:prescriptions.summary.invalidRows});
+    for(const [i,w] of r.proposal.weeks.entries()){
+        if(w.audit.status!=='pass')issues.push({kind:'audit',week:i+1});
+        for(const muscle of focused){
+            const l=w.audit.ledgers.find(t=>t.id==='direct.'+muscle);
+            if(!l||l.actual!==1000*q.weeks[i].direct[muscle])issues.push({kind:'directLedgerMismatch',muscle,week:i+1});
+        }
+        if(i&&w.phase==='peak'&&w.audit.workingSets>r.proposal.weeks[i-1].audit.workingSets)
+            issues.push({kind:'peakIncreasesWork',week:i+1});
+    }
+    violations+=issues.length;
+    console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:'generated',ms,issues,
+        weeks:q.weeks.map(w=>({week:w.week,phase:w.phase,sets:w.workingSets,
+            direct:Object.fromEntries(focused.map(m=>[m,w.direct[m]])),creditedLats:w.fractional.lats,
+            directFrequency:Object.fromEntries(focused.map(m=>[m,w.frequency[m]])),dayMinutes:w.days.map(d=>d.minutes)})),
+        transitions:q.transitions,selectedChestPolicy:r.assumptions?.productiveChestSelection?.policy??null}));
+}
+console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations}));
+if(unresolved||violations)process.exitCode=1;

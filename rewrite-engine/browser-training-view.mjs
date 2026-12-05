@@ -388,7 +388,7 @@ export function RewriteTrainingScreen({session}){
                     ['optimize','refresh','restart','duplicate'].map(op=>action(label(op),()=>reviewReconstruction(op),
                         busy||!!active||(['optimize','refresh'].includes(op)&&!v.plan.weeks.some(w=>w.status==='planned')),
                         'tonal',{key:op}))):
-                screen.hasArchivedLoadReference?
+                screen.hasArchivedConstructionReference?
                     h(MigratedPlanReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!v.plan.weeks.some(w=>w.status==='planned'),onReview:reviewReconstruction}):
                     h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.'))),
         v&&page==='Program'&&screen.hasArchivedLoadReference&&section('Original archived plan',

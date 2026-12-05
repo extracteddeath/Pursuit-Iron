@@ -1420,4 +1420,37 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     const changed=await reviewLegacyLibraryInventory(storage,{ownership});
     const blocked=await reviewLegacyContinuousTransfer(storage,{...options,inventoryFingerprint:changed.inventoryFingerprint});
     assert.equal(blocked.reason,'ENDLESS_RECOVERY_ROTATION_NOT_VERIFIED');
+    // Two chronological completed waves deliberately repeat week
+    // numbers. The original rows stay in the archive; none are mistaken
+    // for activity in the next unstarted wave or certified as new receipts.
+    const {shellDayForWeek}=await import('../modules/next-engine/shell-projection.js');
+    const {endlessWaveBoundary}=await import('../modules/engine-api.js');
+    const defs=Object.fromEntries(EXERCISES.map(e=>[e.id,e])),history=[];
+    for(let wave=0;wave<2;wave++)for(let week=1;week<=program.config.weeks+1;week++)for(const authored of program.days){
+        const day=shellDayForWeek(program,authored,week);
+        const issuedRoster=snapshotIssuedShellRoster(program,day,week,defs);
+        assert.ok(issuedRoster);
+        const perf=Object.fromEntries(issuedRoster.slots.map(row=>[row.legacyId,{prescription:row.prescription,
+            sets:Array.from({length:row.prescription.sets},()=>({done:true,w:40,r:Math.max(...String(row.prescription.reps).match(/\\d+/g).map(Number)),
+                rir:2,rirReported:true}))}]));
+        history.push({id:'wave-log-'+history.length,programId:program.id,weekIndex:week,dayId:day.id,
+            date:Date.parse('2026-10-01T12:00Z')+history.length*86400000,unit:'lb',issuedRoster,perf});
+    }
+    assert.ok(endlessWaveBoundary(program,history),'exact source recovery rotation');
+    const completedRaw=JSON.stringify({...blob,history});data.set('wpb:v1',completedRaw);
+    const finished=await reviewLegacyLibraryInventory(storage,{ownership});
+    const next=await reviewLegacyContinuousTransfer(storage,{...options,inventoryFingerprint:finished.inventoryFingerprint});
+    assert.equal(next.status,'legacy_continuous_transfer_review',JSON.stringify({reason:next.reason,detail:next.detail}));
+    assert.equal(next.proposal.boundary.kind,'verified_recovery_rotation');
+    assert.equal(next.proposal.archivedHistoryCount,history.length);
+    assert.equal(next.proposal.historyFingerprint,await fingerprint(history));
+    assert.equal(next.proposal.cursor.weekIndex,1);
+    assert.deepEqual(next.proposal.plan.weeks,r.proposal.plan.weeks);
+    assert.equal(data.get('wpb:v1'),completedRaw);
+    assert.equal(next.activationBlocked,true);
+    const corrupt=structuredClone(history);delete corrupt[0].issuedRoster;
+    data.set('wpb:v1',JSON.stringify({...blob,history:corrupt}));
+    const bad=await reviewLegacyLibraryInventory(storage,{ownership});
+    assert.equal((await reviewLegacyContinuousTransfer(storage,{...options,inventoryFingerprint:bad.inventoryFingerprint})).reason,
+        'ENDLESS_RECOVERY_ROTATION_NOT_VERIFIED');
 });

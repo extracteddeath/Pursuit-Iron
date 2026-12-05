@@ -7,6 +7,17 @@ const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const fail=(reason,detail=null)=>({status:'legacy_app_source_unresolved',reason,detail,packet:null});
 const STORE_KEY='wpb:v1',LIVE_KEY='wpb:live';
 const readRaw=storage=>({store:storage.getItem(STORE_KEY),live:storage.getItem(LIVE_KEY)});
+// A loop is not a fixed cycle. Even a completed round can have queued
+// settings and continuation obligations. Never reinterpret a coach as
+// fixed training merely because all current blocks can be captured.
+function continuousCycleIssue(cycle){
+    const snap=cycle?.nextEngineCycle;
+    if(snap?.autoCoach!==undefined||snap?.pendingPreferences!==undefined||
+        cycle?.templateId==='auto_coach'||snap?.templateId==='auto_coach')
+        return 'AUTO_COACH_CONTINUATION_REQUIRES_REVIEW';
+    if(cycle?.onComplete==='loop')return 'LOOP_CYCLE_CONTINUATION_REQUIRES_REVIEW';
+    return null;
+}
 
 // Compatibility with the ACTUAL saved-app container. Read only; no
 // mutation, fallback backend, active program switch, or React hydration.
@@ -52,6 +63,8 @@ export async function captureLegacyAppSource(storage,{sourceId,kind,baseCatalog}
         }else{
             const cycle=cycles.find(c=>c.id===sourceId);
             if(!cycle)return fail('LEGACY_APP_CYCLE_MISSING');
+            const continuationIssue=continuousCycleIssue(cycle);
+            if(continuationIssue)return fail(continuationIssue);
             ids=cycle.blockIds;active=saved.find(p=>p.id===ids[cycle.activeBlock]);
             input={cycle,programs:saved.filter(p=>ids.includes(p.id)||p.cycleId===cycle.id),
                 legacyExercises,history,issuedSessions:[]};
@@ -124,6 +137,8 @@ export async function reviewLegacyLibraryInventory(storage,{ownership}={}){
                 issues.push('CYCLE_TOPOLOGY_REQUIRES_REVIEW');
             if(cycle.engineSource!=='pursuit-next'||ids.some(id=>byId.has(id)&&unsupported(byId.get(id))))
                 issues.push('CYCLE_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW');
+            const continuationIssue=continuousCycleIssue(cycle);
+            if(continuationIssue)issues.push(continuationIssue);
             for(const id of ids)if(byId.has(id))claimed.add(id);
             sources.push({kind:'cycle',id:cycle.id,programIds:[...ids],issues,missing,conflicting,unlisted});
         }
@@ -131,6 +146,7 @@ export async function reviewLegacyLibraryInventory(storage,{ownership}={}){
             const issues=[];
             if(p.cycleId)issues.push('UNMAPPED_LINKED_PROGRAM');
             if(unsupported(p))issues.push('PROGRAM_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW');
+            if(p.config?.endless===true)issues.push('ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW');
             sources.push({kind:'program',id:p.id,programIds:[p.id],issues});
         }
         const sourceByProgram=new Map();

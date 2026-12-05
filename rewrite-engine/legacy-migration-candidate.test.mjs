@@ -1116,8 +1116,32 @@ test('staged legacy load review uses exact saved source and physical inventory, 
     assert.deepEqual(await db.read(),applied.workspace);
     const undone=await editing.undoPlanSettings({workspaceRevision:applied.workspace.revision,accepted:true});
     assert.equal(undone.status,'transaction_undone',JSON.stringify(undone.reason));
-    assert.deepEqual(undone.workspace.plans,changed.plans);
+    // Undo restores exact executable content but advances revision to
+    // invalidate stale approvals and commands.
+    assert.equal(undone.workspace.plans[0].revision,applied.workspace.plans[0].revision+1);
+    assert.deepEqual(undone.workspace.plans.map(p=>({...p,revision:changed.plans.find(q=>q.id===p.id).revision})),changed.plans);
     assert.deepEqual(undone.workspace.coachingReceipts,changed.coachingReceipts);
     console.log('MIGRATED_OPTIMIZE_PERSISTENCE',JSON.stringify({before:oldPlan.weeks[0].audit.workingSets,
         after:applied.workspace.plans[0].weeks[0].audit.workingSets,repeat:repeat.status,undo:true}));
+
+    // The ordinary migrated plan starts at legacy Week 2. Recover
+    // BOTH original weeks into a new plan, without resurrecting history.
+    const restartUI=fresh(),restartState=await restartUI.select(options.newPlanId);
+    const restart=await restartUI.reviewReconstruction({workspaceRevision:restartState.workspaceRevision,
+        operation:'restart_archived',calendar:{mode:'flexible'},migrationChoices:{engineRirResolution:'upper'}});
+    assert.equal(restart.status,'operation_review',JSON.stringify(restart));
+    assert.equal(restart.proposal.plan.weeks.length,2);
+    assert.deepEqual(restart.proposal.plan.weeks.map(w=>w.audit.workingSets),firstCapture.packet.weeks.map(w=>w.workingSets));
+    assert.ok(restart.proposal.plan.weeks.every(w=>w.status==='planned'&&w.audit.status==='pass'));
+    assert.ok(restart.proposal.plan.calendar.entries.every(e=>e.status==='planned'));
+    assert.deepEqual(await db.read(),undone.workspace);
+    const restarted=await restartUI.acceptPlanSettings({accepted:true,fingerprint:restart.approvalFingerprint});
+    assert.equal(restarted.status,'transaction_committed',JSON.stringify(restarted.reason));
+    assert.deepEqual(restarted.workspace.plans[0],undone.workspace.plans[0]);
+    assert.deepEqual(restarted.workspace.coachingReceipts,undone.workspace.coachingReceipts);
+    assert.deepEqual(restarted.workspace.plans[1],restart.proposal.plan);
+    const restartUndo=await restartUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
+    assert.equal(restartUndo.status,'transaction_undone',JSON.stringify(restartUndo.reason));
+    assert.deepEqual(restartUndo.workspace.plans,undone.workspace.plans);
+    console.log('ARCHIVED_RESTART_ACTUAL',JSON.stringify({suffixWeeks:1,restoredWeeks:2,originalRetained:true,undo:true}));
 });

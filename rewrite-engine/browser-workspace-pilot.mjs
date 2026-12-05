@@ -77,6 +77,70 @@ export async function runBrowserWorkspacePilot(){
         const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
         check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
         w=await store.read();p=w.plans[0];
+        // Exercise the actual automatic builder form, not the explicit
+        // fixture above. Match a validated novice/full-body intent.
+        {
+            const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+            const {createElement}=await import('react');
+            const {createRoot}=await import('react-dom/client');
+            const host=document.createElement('div');document.body.append(host);
+            const root=createRoot(host);
+            const waitFor=async(predicate,message)=>{
+                const until=globalThis.performance.now()+30000;
+                while(globalThis.performance.now()<until){
+                    const result=predicate();if(result)return result;
+                    await new Promise(resolve=>setTimeout(resolve,30));
+                }
+                throw Error(message+' '+host.textContent);
+            };
+            const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+            const field=text=>[...host.querySelectorAll('label')].find(l=>l.firstChild?.textContent===text)?.querySelector('input,select');
+            const change=(el,value)=>{
+                // React's controlled input value tracker observes real
+                // browser setter/event semantics, not direct state writes.
+                const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+                Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(value));
+                el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));
+            };
+            const baseline=structuredClone(w);
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session:recipeUI}));
+                (await waitFor(()=>button('Program'),'builder program navigation')).click();
+                (await waitFor(()=>button('Create plan'),'open real builder')).click();
+                change(await waitFor(()=>field('Plan name'),'name field'),'Browser automatic plan');
+                change(field('Experience'),'novice');change(field('Volume approach'),'minimalist');
+                change(field('Weekly split'),'full_body');
+                await waitFor(()=>field('Weekly split')?.value==='full_body','full body choice');
+                change(field('Days per week'),3);change(field('Maximum minutes per workout'),60);
+                change(field('Weeks'),2);
+                const chooseLift=async(day,exercise)=>{
+                    change(field('Training day'),day);change(field('Exercise'),exercise);
+                    (await waitFor(()=>button('Add lift exposure'),'add explicit lift')).click();
+                    await waitFor(()=>host.textContent.includes(day+' · '+exercise.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())),
+                        'lift exposure recorded');
+                };
+                await chooseLift('d1','barbell_bench');
+                await chooseLift('d1','back_squat');
+                await chooseLift('d2','incline_db_press');
+                await chooseLift('d3','back_squat');
+                (await waitFor(()=>button('Review new plan'),'review builder choices')).click();
+                await waitFor(()=>button('Apply reviewed plan'),'actual automatic construction preview');
+                check(same(baseline,await store.read()),'builder review does not write');
+                (await waitFor(()=>button('Apply reviewed plan'),'apply builder review')).click();
+                await waitFor(()=>button('Undo last settings change'),'builder commit');
+                const created=await store.read(),plan=created.plans.find(x=>x.preferences.name==='Browser automatic plan');
+                check(plan?.constructionRecipe?.kind==='automatic'&&plan.weeks.length===2&&
+                    plan.weeks.every(x=>x.audit.status==='pass'&&x.sessions.length===3)&&
+                    plan.preferences.experience==='novice'&&plan.preferences.volumeApproach==='minimalist'&&
+                    same(created.plans.find(x=>x.id===p.id),p),
+                    'actual builder persists audited automatic plan without modifying original');
+                check((await restoreSavedConstruction(plan,EXERCISES)).status==='saved_construction_ready','builder recipe supports reconstruction');
+                (await waitFor(()=>button('Undo last settings change'),'undo newly created plan')).click();
+                await waitFor(()=>!button('Undo last settings change')&&button('Create plan'),'builder undo');
+                w=await store.read();p=w.plans[0];
+                check(w.plans.length===1&&same(w.plans[0],baseline.plans[0]),'builder undo restores original library');
+            }finally{root.unmount();host.remove();}
+        }
         const gym={id:'g',label:'Browser gym',active:true,equipment:['cable'],
             stocks:[{id:'cable-stock',label:'Cable stack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
             movements:[{exerciseId:'overhead_cable_triceps',defaultId:'cable-a',variants:[{id:'cable-a',label:'Cable A',active:true,

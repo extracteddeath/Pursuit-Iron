@@ -514,6 +514,78 @@ function HistoryActualEditor({row,busy,onReview}){
             disabled:busy,defaultValue:row.actual.rir??''})),
         action('Review correction',undefined,busy,'tonal',{type:'submit'}));
 }
+function BackupDownload({bytes,name,onOffered}){
+    const [url,setUrl]=useState(null);
+    useEffect(()=>{
+        if(!bytes){setUrl(null);return;}
+        const next=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
+        setUrl(next);return ()=>URL.revokeObjectURL(next);
+    },[bytes]);
+    return url?h('a',{href:url,download:name,onClick:onOffered},'Download encrypted backup'):null;
+}
+function BackupSummary({summary}){
+    return h('dl',null,Object.entries(summary).map(([key,value])=>h('div',{key},
+        h('dt',null,label(key)),h('dd',null,typeof value==='boolean'?(value?'Yes':'No'):String(value)))));
+}
+function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
+    const [password,setPassword]=useState(''),[exported,setExported]=useState(null),
+        [backup,setBackup]=useState(''),[restorePassword,setRestorePassword]=useState(''),
+        [review,setReview]=useState(null),[safety,setSafety]=useState(null),[safetyPassword,setSafetyPassword]=useState(''),
+        [offered,setOffered]=useState(false),[saved,setSaved]=useState(false),[fileError,setFileError]=useState('');
+    const revision=screen.workspaceRevision,locked=busy||screen.selectionLocked;
+    const resetReview=()=>{setReview(null);setSafety(null);setOffered(false);setSaved(false);};
+    const exact=review?.proposal.currentRevision===revision;
+    const safetyExact=safety?.summary.revision===revision;
+    const validPassword=s=>s.length>=12&&s.length<=1024;
+    const pass=(title,value,set,disabled=locked)=>h('label',null,title,h(UiField,{type:'password',value,disabled,autoComplete:'new-password',maxLength:1024,onChange:e=>set(e.target.value)}));
+    return h('div',{'data-workspace-backup':true},
+        section('Encrypted backup',h('div',null,
+            h('p',null,'Backups include local training plans, actuals and personal records. Keep the encrypted file and its passphrase separately. Lost passphrases cannot be recovered.'),
+            screen.selectionLocked&&h('p',null,'Finish your active workout before exporting or restoring a workspace.'),
+            pass('Backup passphrase (12 or more characters)',password,setPassword),
+            action('Prepare encrypted backup',()=>run(()=>session.exportBackup({workspaceRevision:revision,password}),result=>{
+                if(result.status==='encrypted_backup_ready'){setExported(result);setPassword('');}
+            }),locked||!validPassword(password),'primary'),
+            exported&&h('div',{'data-encrypted-backup-ready':true},
+                h('p',null,'Encrypted snapshot of revision '+exported.summary.revision),
+                h(BackupSummary,{summary:exported.summary}),
+                h(BackupDownload,{bytes:exported.backup,name:'pursuit-iron-'+exported.summary.revision+'.json'}),
+                action('Clear prepared backup',()=>setExported(null),busy)))),
+        section('Restore encrypted backup',h('div',null,
+            h('p',null,'Restore replaces this workspace rather than merging it. A matching engine authority is required. Cross-device adoption is not available here.'),
+            h('label',null,'Encrypted backup file',h(UiField,{type:'file',accept:'.json,application/json',disabled:locked,onChange:async e=>{
+                const file=e.target.files?.[0];resetReview();setBackup('');setRestorePassword('');setFileError('');
+                if(!file)return;
+                if(file.size>45*1024*1024){setFileError('Backup exceeds supported file size.');return;}
+                try{setBackup(await file.text());}catch{setFileError('Could not read backup file.');}
+            }})),
+            fileError&&h('p',{role:'status'},fileError),
+            backup&&h('p',null,'Encrypted file loaded locally.'),
+            pass('Passphrase for selected file',restorePassword,v=>{setRestorePassword(v);resetReview();}),
+            action('Review restore',()=>{resetReview();return run(()=>session.reviewRestore({workspaceRevision:revision,backup,password:restorePassword}),result=>{
+                if(result.status==='workspace_restore_review')setReview(result);
+            });},locked||!backup||!validPassword(restorePassword)),
+            review&&!exact&&h('p',null,'Workspace changed. Review the restore again.'),
+            exact&&h('div',{'data-restore-review':true},
+                h('h4',null,'Current workspace'),h(BackupSummary,{summary:review.proposal.before}),
+                h('h4',null,'Replacement workspace'),h(BackupSummary,{summary:review.proposal.after}),
+                h('p',null,'Current data and undo history will be replaced. Save an encrypted safety copy before approving.'),
+                pass('Safety-copy passphrase (12 or more characters)',safetyPassword,v=>{setSafetyPassword(v);setSafety(null);setOffered(false);setSaved(false);}),
+                action('Prepare current safety copy',()=>run(()=>session.exportBackup({workspaceRevision:revision,password:safetyPassword}),result=>{
+                    if(result.status==='encrypted_backup_ready'){setSafety(result);setOffered(false);setSaved(false);}
+                }),locked||!validPassword(safetyPassword)),
+                safetyExact&&h('div',null,
+                    h(BackupDownload,{bytes:safety.backup,name:'pursuit-iron-safety-'+revision+'.json',onOffered:()=>setOffered(true)}),
+                    h('label',null,h(UiField,{type:'checkbox',disabled:locked||!offered,checked:saved,onChange:e=>setSaved(e.target.checked)}),'I saved the safety copy and know its passphrase.')),
+                action('Replace workspace with reviewed backup',()=>run(()=>session.acceptRestore({workspaceRevision:revision,
+                    backup,password:restorePassword,safetyBackup:safety.backup,safetyPassword,fingerprint:review.approvalFingerprint,
+                    accepted:true,safetySaved:saved}),result=>{
+                    if(result.status==='workspace_restored'){
+                        resetReview();setBackup('');setRestorePassword('');setSafetyPassword('');setExported(null);onRestored();
+                    }else if(result.reason!=='RESTORE_PERSISTENCE_RESULT_UNKNOWN')resetReview();
+                }),locked||!safetyExact||!saved,'primary'),
+                action('Cancel restore review',()=>{resetReview();setRestorePassword('');setSafetyPassword('');},busy)))));
+}
 function WorkoutAdvicePanel({review,busy,onAccept,onClose}){
     return h('div',{'data-workout-advice':true},
         h('h4',null,'Current workout coaching'),
@@ -1218,7 +1290,7 @@ export function RewriteTrainingScreen({session}){
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
-        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery'].map(n=>
+        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery','Data'].map(n=>
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         dueRestAlert&&h(UiCard,{className:'wpb-rewrite-card','data-rest-alert':true},
@@ -1226,7 +1298,7 @@ export function RewriteTrainingScreen({session}){
                 'Next: '+label(active.rows.find(r=>r.id===dueRestAlert.nextRowId).identity.exerciseId):'Ready for your next set')),
             action('Acknowledge rest alert',acknowledgeRest,busy,'primary')),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery','Notes','Workout equipment','Alternatives'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery','Notes','Workout equipment','Alternatives','Data'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -1404,6 +1476,12 @@ export function RewriteTrainingScreen({session}){
         page==='Progress'&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
             h(PerformancePanel,{dashboard,busy,onScope:loadDashboard}):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
+        page==='Data'&&screen&&h(WorkspaceBackupPanel,{session,screen,busy,run,onRestored:()=>{
+            setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setUndoRevision(null);
+            setSettingsReview(null);setHistory(null);setDashboard(null);setStrength(null);setProfile(null);
+            setGymDashboard(null);setInjuries(null);setWorkoutNotes(null);setAlternatives(null);
+            setMessage('Workspace restored.');setPage('Home');
+        }}),
         page==='Alternatives'&&(alternatives&&alternatives.workspaceRevision===screen?.workspaceRevision?
             h(ExerciseAlternativesPanel,{dashboard:alternatives,busy,onBack:()=>changePage('Plan'),
                 onGym:gymId=>loadAlternatives(alternatives.weekId,alternatives.dayId,alternatives.slotId,gymId),

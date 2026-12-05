@@ -303,19 +303,31 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.equal(badCutover.reason,'CUTOVER_NEXT_SESSION_MISMATCH',JSON.stringify(badCutover));
     assert.equal(badCutover.detail.cursor.weekIndex,1);
     assert.equal(badCutover.detail.candidate.weekIndex,2);
-    const fullOptions={...options,requests:options.requests.map(q=>({...q,currentWeekMode:'include_unstarted'}))};
-    const fullDb={revision:0,plans:[],history:[],activeWorkout:null};
+    const fullOptions={...options,requests:options.requests.map(q=>({...q,currentWeekMode:'include_unstarted'})),
+        replaceStageFingerprint:checkpoint.legacyLibraryStage.integrityFingerprint};
+    // Correct the staged database, not a fresh empty one. Its raw archive
+    // and prior revision must survive, and old reviews cannot be reused.
+    const fullDb=structuredClone(checkpoint);
     const fullStore={read:async()=>structuredClone(fullDb),compareAndSwap:async(expected,next)=>{
         if(expected.revision!==fullDb.revision||expected.fingerprint!==await fingerprint(fullDb))return false;
         Object.assign(fullDb,structuredClone(next));return true;
     }};
-    const fullReview=await reviewLibraryStage(fullDb,storage,fullOptions);
+    const controller=createBrowserTrainingController(fullStore,{legacyMigration:{storage,ownership,baseCatalog:EXERCISES}});
+    assert.equal((await controller.reviewLegacyLibraryStage({...fullOptions,replaceStageFingerprint:'wrong'})).reason,'EXACT_PRIOR_LIBRARY_STAGE_REQUIRED');
+    const fullReview=await controller.reviewLegacyLibraryStage(fullOptions);
     assert.equal(fullReview.status,'library_stage_review',JSON.stringify(fullReview.detail));
-    const fullStage=await commitLibraryStage(fullStore,storage,{...fullOptions,review:fullReview,
-        approval:{accepted:true,fingerprint:fullReview.approvalFingerprint},operationId:'cutover-full-stage'});
+    assert.equal(fullReview.proposal.replacesStageFingerprint,checkpoint.legacyLibraryStage.integrityFingerprint);
+    const fullCommand={...fullOptions,review:fullReview,
+        approval:{accepted:true,fingerprint:fullReview.approvalFingerprint},operationId:'cutover-full-stage'};
+    const fullStage=await controller.acceptLegacyLibraryStage(fullCommand);
     assert.equal(fullStage.status,'library_stage_committed',JSON.stringify(fullStage.detail));
+    assert.equal(fullDb.revision,checkpoint.revision+1);
+    assert.equal(fullDb.legacyLibraryStage.archive.store,checkpoint.legacyLibraryStage.archive.store);
+    assert.equal(fullDb.legacyLibraryStage.replacesStageFingerprint,checkpoint.legacyLibraryStage.integrityFingerprint);
+    assert.equal((await controller.acceptLegacyLibraryStage(fullCommand)).status,'library_stage_already_applied');
+    assert.equal((await commitLibraryStage(fullStore,storage,command)).reason,'LIBRARY_STAGE_ALREADY_EXISTS');
     const beforeCutover=structuredClone(fullDb);
-    const continuity=await reviewLibraryCutoverContinuity(fullDb,storage,{...fullOptions,today:'2026-12-02'});
+    const continuity=await controller.reviewLegacyCutover({requests:fullOptions.requests,today:'2026-12-02'});
     assert.equal(continuity.status,'library_cutover_continuity_review',JSON.stringify(continuity.detail??continuity));
     assert.equal(continuity.mayActivate,false);
     assert.equal(continuity.proposal.selectedPlanId,fullOptions.requests[0].newPlanId);
@@ -325,6 +337,14 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
         assert.equal(entry.next.dayId,program.days[0].id);
         assert.equal(entry.workingSets,capture.packet.weeks.reduce((n,w)=>n+w.workingSets,0));
     }
+    assert.deepEqual(fullDb,beforeCutover);
+    const archivedHistory=await controller.readArchivedHistory({programId:'deleted-program',limit:1});
+    assert.equal(archivedHistory.status,'archived_history_ready',JSON.stringify(archivedHistory));
+    assert.equal(archivedHistory.total,1);
+    assert.deepEqual(archivedHistory.records,[{ordinal:0,record:cleanLibrary.history[0],replayVerified:false,mayAuthorizeLoad:false}]);
+    assert.equal((await controller.readArchivedHistory({offset:1,limit:1})).records.length,0);
+    assert.equal((await controller.readArchivedHistory({programId:program.id})).total,0);
+    assert.deepEqual(fullDb.history,[]);
     assert.deepEqual(fullDb,beforeCutover);
     assert.equal((await reviewLibraryCutoverContinuity(fullDb,storage,{...options,today:'2026-12-02'})).reason,'STAGED_LIBRARY_REPLAY_MISMATCH');
     const corrupted=structuredClone(checkpoint);corrupted.legacyLibraryStage.archive.store+=' ';

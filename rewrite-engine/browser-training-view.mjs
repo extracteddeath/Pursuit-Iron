@@ -44,6 +44,75 @@ function WorkoutRow({row,busy,onEvent}){
             ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
 }
+const metricNames={heaviestLoad:'Heaviest load',estimated1RM:'Estimated 1RM',totalLoadVolume:'Total load volume',
+    highestSetVolume:'Highest set volume',totalReps:'Total reps',workingSets:'Working sets'};
+function recordMetric(metric,unit){
+    const [kind,key]=metric.split(':');
+    if(kind==='repsAtLoad')return 'Most reps at '+Number(key)/100+' '+unit;
+    if(kind==='loadAtReps')return 'Heaviest load for '+key+' reps';
+    return metricNames[metric]??label(metric);
+}
+function recordValue(metric,value,unit){
+    const count=['totalReps','workingSets'].includes(metric)||metric.startsWith('repsAtLoad:');
+    return (count?value:value/100).toLocaleString(undefined,{maximumFractionDigits:2})+
+        (count?'':metric.endsWith('Volume')?' '+unit+' × reps':' '+unit);
+}
+function StrengthEvidenceChart({points,unit}){
+    if(!points.length)return h('p',null,'No eligible strength estimates yet.');
+    const values=points.map(p=>p.estimated1RM/100);
+    const low=Math.min(...values),high=Math.max(...values),span=high-low||1;
+    const x=i=>points.length===1?160:20+280*i/(points.length-1);
+    const y=value=>high===low?65:108-86*(value-low)/span;
+    return h('div',null,
+        h('svg',{viewBox:'0 0 320 130',width:'100%',role:'img','aria-label':'Estimated one-rep max across recorded exposures, '+unit},
+            h('path',{d:'M20 15 V108 H300',stroke:'currentColor',opacity:.25,fill:'none'}),
+            h('polyline',{points:values.map((v,i)=>x(i)+','+y(v)).join(' '),stroke:'currentColor',strokeWidth:2,fill:'none'}),
+            values.map((v,i)=>h('circle',{key:i,cx:x(i),cy:y(v),r:3,fill:'currentColor'}))),
+        h('p',null,'First: '+recordValue('estimated1RM',points[0].estimated1RM,unit)+' · Latest: '+recordValue('estimated1RM',points.at(-1).estimated1RM,unit)),
+        h('details',null,h('summary',null,'View exact chart values'),
+            h('ul',null,points.map(p=>h('li',{key:p.workoutId},
+                new Date(p.completedAt).toLocaleDateString()+' · '+recordValue('estimated1RM',p.estimated1RM,unit))))));
+}
+function PerformancePanel({dashboard,busy,onScope}){
+    const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
+    const date=v=>new Date(v).toLocaleDateString();
+    return h('div',{'data-performance-dashboard':true},
+        section('Training progress',h('div',null,
+            h('p',{'data-performance-coverage':true},partial?
+                'Verified replacement-engine history only. Earlier archived or unmatched records are not included; these are not verified lifetime PRs.':
+                'Records derived from available replay-verified workouts.'),
+            h('p',null,d.historyCoverage.replayedWorkouts+' verified workouts'),
+            h('label',null,'Movement and equipment',h(UiField,{as:'select',value:s?.id??'',disabled:busy,
+                'data-performance-scope':true,onChange:e=>onScope(e.target.value||null)},
+                h('option',{value:''},'Choose exact movement and equipment'),
+                d.scopes.map(v=>h('option',{key:v.id,value:v.id},
+                    (EXERCISES.find(e=>e.id===v.exerciseId)?.name??label(v.exerciseId))+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit)))),
+            !d.scopes.length&&h('p',null,'Complete a workout to begin tracking performance.'))),
+        s&&section('Best verified performances',h('div',null,
+            h('dl',null,Object.entries(d.records).filter(([m])=>Object.hasOwn(metricNames,m)).map(([m,r])=>
+                h('div',{key:m,'data-performance-metric':m},h('dt',null,recordMetric(m,s.unit)),
+                    h('dd',null,recordValue(m,r.value,s.unit)+' · '+date(r.completedAt))))),
+            h('details',null,h('summary',null,'Rep-specific and load-specific records'),
+                h('dl',null,Object.entries(d.records).filter(([m])=>!Object.hasOwn(metricNames,m)).map(([m,r])=>
+                    h('div',{key:m},h('dt',null,recordMetric(m,s.unit)),h('dd',null,recordValue(m,r.value,s.unit)))))))),
+        s&&section('Estimated strength trend',h('div',null,
+            h('p',null,'Epley estimate from actual performed sets of 1–10 reps, not a tested maximum. Showing '+d.strengthEvidence.length+' of '+d.strengthEvidenceTotal+' exposures.'),
+            h(StrengthEvidenceChart,{points:d.strengthEvidence,unit:s.unit}))),
+        s&&section('Record improvements',h('div',null,
+            h('p',null,'Showing '+d.events.length+' of '+d.eventTotal+' verified improvements.'),
+            !d.events.length&&h('p',null,'No verified improvements beyond the initial baseline yet.'),
+            h('ul',null,d.events.map(e=>h('li',{key:e.id},
+                date(e.completedAt)+' · '+recordMetric(e.metric,s.unit)+': '+recordValue(e.metric,e.previous,s.unit)+' → '+recordValue(e.metric,e.value,s.unit)))))),
+        s&&section('Progression and plateau review',h('div',null,
+            h('p',null,'Comparable exposure windows are kept separate by plan, training day and effort. These observations never automatically change the plan.'),
+            !d.plateaus.length&&h('p',null,'No comparable exposure window yet.'),
+            d.plateaus.map(p=>h(UiCard,{key:p.id,className:'wpb-rewrite-card','data-plateau-status':p.status},
+                h('h3',null,label(p.dayId)+' · '+label(p.phase)),
+                h('p',null,label(p.status)+(p.trend?' · '+label(p.trend):'')),
+                p.exposures!==undefined&&h('p',null,p.exposures+' comparable exposures'),
+                p.gains?.length>0&&h('p',null,'Improved: '+p.gains.map(m=>recordMetric(m,s.unit)).join(', ')),
+                p.declines?.length>0&&h('p',null,'Declined: '+p.declines.map(m=>recordMetric(m,s.unit)).join(', ')))))));
+}
 function HistoryActualEditor({row,busy,onReview}){
     return h('form',{'data-history-edit':row.id,onSubmit:e=>{
         e.preventDefault();
@@ -281,7 +350,8 @@ export function RewriteTrainingScreen({session}){
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
-        [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null);
+        [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
+        [dashboard,setDashboard]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -316,7 +386,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -360,10 +430,15 @@ export function RewriteTrainingScreen({session}){
         workspaceRevision:screen.workspaceRevision,offset,archiveOffset}),result=>{
         setHistory(result.status==='training_history_ready'?result:null);setHistoryCorrection(null);
     });
+    const loadDashboard=(scope=null)=>run(()=>session.readPerformanceDashboard({
+        workspaceRevision:screen.workspaceRevision,scope}),result=>{
+        setDashboard(result.status==='performance_dashboard_ready'?result:null);
+    });
     const changePage=name=>{
         setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
+        if(name==='Progress'&&screen){setDashboard(null);void loadDashboard();}
     };
     const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
@@ -465,11 +540,11 @@ export function RewriteTrainingScreen({session}){
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
-        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History'].map(n=>
+        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress'].map(n=>
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&!['Workout','History'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History','Progress'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -609,6 +684,9 @@ export function RewriteTrainingScreen({session}){
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
             }),busy,'primary'))),
+        page==='Progress'&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
+            h(PerformancePanel,{dashboard,busy,onScope:loadDashboard}):
+            h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
         page==='History'&&(history?.workspaceRevision===screen?.workspaceRevision&&history?
             h(HistoryPanel,{history,busy,onPage:loadHistory,onReview:reviewHistoryCorrection,
                 review:historyCorrection?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?historyCorrection:null,

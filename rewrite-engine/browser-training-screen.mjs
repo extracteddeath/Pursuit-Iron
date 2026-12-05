@@ -185,6 +185,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 legacyReview=null;preview=null;
                 await read();
                 if(!startable())return refuse('NEXT_WORKOUT_NOT_READY');
+                const context={planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:today()};
                 const exercises=screen.view.nextSession.session.exercises;
                 if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
                 const inventory=await controller.readGyms();
@@ -206,9 +207,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                         request,review:await controller.reviewGymBinding(request)};
                 }));
                 const current=await controller.readTrainingScreen({planId:selected,today:today()});
-                if(current.status!=='training_screen_ready'||current.workspaceRevision!==screen.workspaceRevision)
+                if(current.status!=='training_screen_ready'||current.workspaceRevision!==screen.workspaceRevision||
+                    current.selectedPlanId!==context.planId||current.view.calendar.next?.id!==context.sessionId||
+                    !current.view.canStart||today()!==context.today)
                     return refuse('WORKOUT_REVIEW_STALE');
-                return {status:'screen_equipment_review',workspaceRevision:screen.workspaceRevision,bindings};
+                return {status:'screen_equipment_review',workspaceRevision:screen.workspaceRevision,...context,bindings};
             });
         },
         reviewArchivedLoad:({workspaceRevision,slotId,selection}={})=>exclusive(async()=>{
@@ -234,10 +237,13 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
             return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
         }),
-        reviewStart:({workspaceRevision,calibrations,selections=[]}={})=>exclusive(async()=>{
-            preview=null;
+        reviewStart:({workspaceRevision,calibrations,selections=[],equipmentContext}={})=>exclusive(async()=>{
+            preview=null;legacyReview=null;
             await read();
-            if(!startable()||screen.workspaceRevision!==workspaceRevision)return refuse('WORKOUT_REVIEW_STALE');
+            if(!startable()||screen.workspaceRevision!==workspaceRevision||
+                (equipmentContext!==undefined&&(equipmentContext.planId!==screen.selectedPlanId||
+                    equipmentContext.sessionId!==screen.view.calendar.next?.id||equipmentContext.today!==today())))
+                return refuse('WORKOUT_REVIEW_STALE');
             if(!Array.isArray(calibrations))return refuse('CALIBRATION_REVIEW_REQUIRED');
             const exercises=screen.view.nextSession.session.exercises,ids=new Set(calibrations.map(c=>c?.slotId));
             if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');

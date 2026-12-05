@@ -210,7 +210,7 @@ export function RewriteTrainingScreen({session}){
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({});
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
-    function run(command,after){
+    function run(command,after,resultIsScreen=false){
         if(pending.current)return pending.current.promise;
         const token=generation.current,job={promise:null};
         pending.current=job;setBusy(true);setMessage('');
@@ -221,7 +221,7 @@ export function RewriteTrainingScreen({session}){
                 if(result?.reason&&!['training_ready','workout_start_review','screen_equipment_review','training_screen_ready','training_screen_selection_required'].includes(result.status))
                     setMessage(label(result.reason));
                 if(after)after(result);
-                const next=await session.read();
+                const next=resultIsScreen?result:await session.read();
                 if(token===generation.current){
                     setScreen(next);
                     if(next.status==='training_screen_ready'&&next.selectionLocked&&!screen?.selectionLocked)setPage('Workout');
@@ -245,7 +245,7 @@ export function RewriteTrainingScreen({session}){
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);
         async function open(){
             if(pending.current)await pending.current.promise;
-            if(token===generation.current)await run(()=>session.read());
+            if(token===generation.current)await run(()=>session.read(),undefined,true);
         }
         void open();
         return ()=>{generation.current++;};

@@ -296,13 +296,14 @@ export function constructCycle(input){
                     const old=retained.get(e.slotId);
                     if(!old)continue;
                     const a=old.exercise;
-                    if(old.dayId!==session.dayId||a.exerciseId!==e.exerciseId||a.sets!==e.sets||
+                    if(old.dayId!==session.dayId||a.exerciseId!==e.exerciseId||
+                        (old.seeded===true?(e.sets<a.sets||e.sets>old.maximumSets||JSON.stringify(a.prescription)!==JSON.stringify(e.prescription)):a.sets!==e.sets)||
                         a.activeSeconds!==e.activeSeconds||a.setupSeconds!==e.setupSeconds||
                         a.prescription.restSeconds!==e.prescription.restSeconds||
                         a.prescription.role!==e.prescription.role||
                         JSON.stringify(a.prescription.advancedTechnique??null)!==JSON.stringify(e.prescription.advancedTechnique??null))
                         return fail('RETAINED_REALIZATION_MISMATCH',{...where,slotId:e.slotId},completed);
-                    session.exercises[i]=structuredClone(a);retained.delete(e.slotId);
+                    session.exercises[i]=old.seeded===true?{...structuredClone(a),sets:e.sets}:structuredClone(a);retained.delete(e.slotId);
                 }
                 if(retained.size)return fail('RETAINED_REALIZATION_MISSING',where,completed);
             }

@@ -5,12 +5,15 @@ const fail=reason=>({status:'legacy_technique_unresolved',reason});
 // A saved RIR 3 target is not a command to perform an extension. It can
 // retain the optional protocol: runtime still requires a verified final
 // actual RIR <= 2 and eligible earlier working sets. No target is lowered.
+// A single existing straight set can be an optional extension base on
+// archived restart only; fresh automatic selection remains multi-set.
+// Never invent or remove straight working sets to migrate the technique.
 export function reviewLegacyTechnique(row,{mode,exercise,phase,experience,rir}={}){
     if(!row.technique&&!row.sourceTechnique)return {status:'legacy_technique_ready',protocol:null};
     const old=row.sourceTechnique,type=old?.type;
     if(mode!=='reviewed_replacement'||!old||old.appliesTo!=='last_set'||
         !['myo_reps','drop_set','lengthened_partials'].includes(type)||
-        row.protected||row.effortProfile||row.supersetGroup||row.sets<2||
+        row.protected||row.effortProfile||row.supersetGroup||!Number.isSafeInteger(row.sets)||row.sets<1||row.sets>20||
         !['double','dynamic','linear'].includes(row.progressionStyle)||
         !Number.isSafeInteger(rir)||rir<0||rir>3)
         return {...fail('LEGACY_TECHNIQUE_CONTEXT_REVIEW_REQUIRED'),detail:{

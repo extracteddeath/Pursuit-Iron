@@ -127,8 +127,29 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
         owner=createAppStorageOwnership(locks,{authorityAvailable:()=>incumbentAuthorityAvailable(storage)});
         await owner.acquire();
         const decision=await reviewIncumbentStartup({storage,indexedDB,ownership:owner});
-        if(decision.status!=='incumbent_startup_ready'){
+        if(!['incumbent_startup_ready','initial_transfer_pending'].includes(decision.status)){
             await owner.release();return refused(decision.reason);
+        }
+        if(decision.status==='initial_transfer_pending'){
+            const withSaved=async(action)=>{
+                let store;
+                try{
+                    if(!owner.writable())return refused('TRANSFER_REVIEW_LEASE_REQUIRED');
+                    const existing=await inspectExistingEngineWorkspace(indexedDB);
+                    if(!existing?.initialTransferAssembly||!owner.writable())
+                        return refused('EXACT_INACTIVE_INITIAL_TRANSFER_REQUIRED');
+                    store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
+                    return await action(store);
+                }catch(error){return refused(error?.code??'INACTIVE_TRANSFER_REVIEW_FAILED');}
+                finally{store?.close();}
+            };
+            const reviewSavedTransfer=()=>withSaved(store=>store.reviewSavedTransfer(storage));
+            const savedTransfer=await reviewSavedTransfer();
+            if(!owner.writable()){await owner.release();return refused('TRANSFER_REVIEW_LEASE_REQUIRED');}
+            return {status:'exclusive_transfer_review_ready',allowLegacy:false,allowRewrite:false,savedTransfer,
+                reviewSavedTransfer,
+                discardSavedTransfer:({review,approval}={})=>withSaved(store=>store.discardReviewedTransfer({storage,review,approval})),
+                close:()=>owner.release()};
         }
         const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('./legacy-app-source.mjs');
         const {reviewInitialTransferContinuity}=await import('./legacy-library-stage.mjs');

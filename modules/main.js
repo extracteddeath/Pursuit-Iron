@@ -8,6 +8,7 @@ import "./wizard-stability.js";
 import { appStorageOwnership, reviewIncumbentStartup } from "./app-storage-ownership.js";
 import { installAppMotion } from "./ui-motion.js";
 import { installNoticeLayout } from "./ui-layout.js";
+import { UiAction } from "./ui-primitives.js";
 /* Startup is not complete when createRoot().render() RETURNS — React/Preact may commit later.
    M44 marked __pursuitMounted too early, which could suppress the pre-mount fallback while the
    first render was still capable of failing. This sentinel runs only after a real commit. */
@@ -37,7 +38,7 @@ function AuthorityRecovery({reason,onRetry}) {
             _jsx("p", { children: "This window has not changed your saved training or unfinished workout." }),
             !busy&&_jsx("p", { children: "If an engine transfer was interrupted, use a compatible recovery build. Do not clear site data." }),
             !busy&&_jsx("p", { children: reason }),
-            _jsx("button", { type: "button", className:"wpb-primary-action", onClick:onRetry, children: "Try again" })] });
+            _jsx(UiAction, { variant: "primary", className:"wpb-primary-action", onClick:onRetry, children: "Try again" })] });
 }
 const root=createRoot(rootEl);
 let bootPending=false;

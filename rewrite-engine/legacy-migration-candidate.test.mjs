@@ -1261,7 +1261,7 @@ test('full archived multi-block restart from a strength suffix preserves actual 
     console.log('MULTIBLOCK_ARCHIVED_OPTIMIZE',JSON.stringify({status:reviewed.status,reason:reviewed.reason,
         detail:reviewed.detail??null,seededAttempt:reviewed.seededAttempt??null,
         before:full.weeks.map(w=>w.audit.workingSets),after:reviewed.proposal?.plan.weeks.map(w=>w.audit.workingSets)}));
-    assert.ok(['operation_review','operation_unchanged'].includes(reviewed.status),JSON.stringify(reviewed));
+    assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
     if(reviewed.status==='operation_review'){
         const next=reviewed.proposal.plan;
         assert.equal(next.weeks.length,full.weeks.length);
@@ -1278,4 +1278,26 @@ test('full archived multi-block restart from a strength suffix preserves actual 
         assert.ok(reviewed.proposal.diff.some(d=>d.proposedSets>d.previousSets));
     }
     assert.deepEqual(await db.read(),accepted.workspace);
+    const committed=await ui.acceptPlanSettings({accepted:true,fingerprint:reviewed.approvalFingerprint});
+    assert.equal(committed.status,'transaction_committed',JSON.stringify(committed.reason));
+    const optimized=committed.workspace.plans.find(p=>p.id===full.id);
+    assert.deepEqual(optimized,reviewed.proposal.plan);
+    assert.deepEqual(committed.workspace.plans[0],original);
+    assert.equal(committed.workspace.legacyLibraryStage.archive.store,raw);
+    assert.deepEqual(committed.workspace.coachingReceipts,accepted.workspace.coachingReceipts);
+    const reopened=createTrainingScreenSession(createBrowserTrainingController(db),{today:()=>today,
+        clock:()=>({timebaseId:'multi-cold',wallMs:Date.parse(today+'T12:00Z'),elapsedMs:0}),newId:()=> 'multi-cold-'+(++count)});
+    const cold=await reopened.select(full.id);
+    assert.deepEqual(cold.view.plan,optimized);
+    const repeat=await reopened.reviewReconstruction({workspaceRevision:cold.workspaceRevision,operation:'optimize'});
+    assert.equal(repeat.status,'operation_unchanged',JSON.stringify(repeat));
+    assert.deepEqual(await db.read(),committed.workspace);
+    const copy=await reopened.reviewReconstruction({workspaceRevision:cold.workspaceRevision,operation:'restart',calendar:{mode:'flexible'}});
+    assert.equal(copy.status,'operation_review',JSON.stringify(copy));
+    assert.ok(copy.proposal.plan.id!==full.id&&copy.proposal.plan.weeks.every(w=>w.status==='planned'));
+    assert.deepEqual(copy.proposal.plan.weeks.map(w=>w.sessions),optimized.weeks.map(w=>w.sessions));
+    assert.deepEqual(copy.proposal.plan.weeks.map(w=>w.audit.workingSets),optimized.weeks.map(w=>w.audit.workingSets));
+    assert.deepEqual(await db.read(),committed.workspace);
+    console.log('MULTIBLOCK_ARCHIVED_PERSISTENCE',JSON.stringify({committed:true,cold:true,repeat:repeat.status,
+        restartPreserved:true,sets:optimized.weeks.map(w=>w.audit.workingSets)}));
 });

@@ -20,6 +20,13 @@ function sessionOutline(session){
     return h('ul',null,session.exercises.map(e=>h('li',{key:e.slotId},
         label(e.exerciseId)+' · '+e.sets+' sets')));
 }
+function ReviewedWeekRoster({week}){
+    if(!week)return null;
+    return h('details',{'data-reviewed-week':week.absoluteWeek},
+        h('summary',null,label(week.phase)+' · View workouts'),
+        week.sessions.map(s=>h('div',{key:s.dayId},
+            h('h4',null,s.label??label(s.dayId)),sessionOutline(s))));
+}
 function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false}){
     const done=row.status==='performed',editable=row.status==='pending'||done&&row.kind!=='extension';
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
@@ -1434,6 +1441,7 @@ export function RewriteTrainingScreen({session}){
                         r.conditionalOnActualRir!==undefined&&h('p',null,'Optional extension only if the verified final working set is at RIR '+r.conditionalOnActualRir+' or less and the base exposure is eligible.'))))),
             reconstruction?h('div',null,visibleSettings.proposal.diff.map(d=>h(UiCard,{key:d.week,className:'wpb-rewrite-card'},
                 h('h3',null,'Week '+d.week),
+                h(ReviewedWeekRoster,{week:visibleSettings.proposal.plan.weeks.find(w=>w.absoluteWeek===d.week)}),
                 h('p',null,d.previousSets+' → '+d.proposedSets+' working sets'),
                 h('p',null,(d.added?.length??0)+' added · '+(d.removed?.length??0)+' removed · '+(d.changed?.length??0)+' changed slots'),
                 d.removed?.length?h('p',null,'Removed: '+d.removed.map(label).join(', ')):null,

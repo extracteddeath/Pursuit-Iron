@@ -149,6 +149,25 @@ try{
     const page=await context.newPage();
     await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
     await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+    // Record actual V8 calls from the installed app separately from the fixture
+    // page, which legitimately uses the incumbent engine to create old data.
+    const profiler=verifyStartup&&!percentage?await page.createCDPSession():null;
+    if(profiler){
+        await profiler.send('Profiler.enable');
+        await profiler.send('Profiler.startPreciseCoverage',{callCount:true,detailed:false});
+        await page.exposeFunction('verifyGeneratorExecution',async()=>{
+            const {result}=await profiler.send('Profiler.takePreciseCoverage');
+            const called=(file,name)=>result.some(script=>script.url.endsWith(file)&&script.functions.some(fn=>
+                fn.functionName===name&&fn.ranges[0].count>0));
+            assert.ok(called('/startup/rewrite-engine/construct-cycle.mjs','constructCycle'),'installed app ran replacement cycle constructor');
+            assert.ok(called(new URL('/modules/next-engine/app-shell-adapter.js',page.url()).href,'generateNextProgramForShell'),
+                'coverage observed incumbent generation in source fixture');
+            const forbidden=new Set(['RootApp','generateNextProgramForShell','generateNextCycleForShell','generateForecastRefreshForShell']);
+            for(const script of result.filter(script=>script.url.includes('/startup/modules/')))
+                for(const fn of script.functions.filter(fn=>forbidden.has(fn.functionName)))
+                    assert.equal(fn.ranges[0].count,0,'installed app executed '+fn.functionName);
+        });
+    }
     const initial=await page.evaluate(async({percentage,verifyStartup})=>{
         const api=await import('/modules/engine-api.js');
         const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
@@ -777,6 +796,47 @@ try{
                                     delete expectedRestore.operationUndo;
                                     expectedRestore.revision=feedbackSaved.revision+1;
                                     check(JSON.stringify(restored)===JSON.stringify(expectedRestore),'offline restore recovers exact earlier workspace with a new revision');
+                                    const buttonNamed=name=>[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
+                                    buttonNamed('Program').click();
+                                    await waitReady(()=>buttonNamed('Create plan'));
+                                    buttonNamed('Create plan').click();
+                                    await waitReady(()=>buttonNamed('Review new plan'));
+                                    const builder=buttonNamed('Review new plan').form;
+                                    const field=name=>[...builder.querySelectorAll('label')].find(l=>l.firstChild.textContent===name)?.querySelector('input,select');
+                                    changeField(field('Plan name'),'Offline taper verification');
+                                    changeField(field('Training mode'),'create_cycle');
+                                    changeField(field('Phase 1'),'strength_accumulation');
+                                    buttonNamed('Add block').click();
+                                    await waitReady(()=>field('Phase 2'));
+                                    changeField(field('Phase 2'),'peak');
+                                    builder.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-settings-review]'));
+                                    check(JSON.stringify(await probe())===JSON.stringify(restored),'offline cycle preview preserves existing plan');
+                                    const previews=[...doc.querySelectorAll('[data-reviewed-week]')].map(details=>({
+                                        week:Number(details.dataset.reviewedWeek),phase:details.querySelector('summary').textContent,
+                                        rows:[...details.querySelectorAll('li')].map(li=>li.textContent)
+                                    }));
+                                    buttonNamed('Apply reviewed plan').click();
+                                    await waitReady(()=>!doc.querySelector('[data-settings-review]'));
+                                    const created=await probe(),cycle=created.plans.find(p=>p.preferences.name==='Offline taper verification');
+                                    check(cycle?.kind==='cycle'&&created.plans.length===restored.plans.length+1,'reviewed cycle saved separately');
+                                    check(previews.length===cycle.weeks.length,'all reviewed weeks are shown');
+                                    for(const [i,w] of cycle.weeks.entries()){
+                                        const preview=previews[i];
+                                        const savedRows=w.sessions.flatMap(day=>day.exercises.map(e=>
+                                            e.exerciseId.replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase())+' · '+e.sets+' sets'));
+                                        check(preview.week===w.absoluteWeek&&preview.phase.toLowerCase().startsWith(w.phase.replaceAll('_',' '))&&
+                                            JSON.stringify(preview.rows)===JSON.stringify(savedRows),'reviewed phase and rows match saved week '+w.absoluteWeek);
+                                    }
+                                    const doses=phase=>cycle.weeks.filter(w=>w.phase===phase).map(w=>w.sessions.reduce((n,s)=>
+                                        n+s.exercises.reduce((total,e)=>total+e.sets,0),0));
+                                    const strengthDose=doses('strength_accumulation'),peakDose=doses('peak');
+                                    check(strengthDose.length===4&&peakDose.length===4&&peakDose[0]<strengthDose.at(-1)&&
+                                        peakDose.at(-1)<peakDose[0]&&peakDose.every((dose,i)=>dose>0&&(!i||dose<=peakDose[i-1])),
+                                        'offline strength to peak workload '+JSON.stringify({strengthDose,peakDose}));
+                                    check(JSON.stringify(created.finishedWorkouts)===JSON.stringify(restored.finishedWorkouts),'new cycle preserves migrated history');
+                                    await window.verifyGeneratorExecution();
+                                    authorityEvidence.offlineCycleWorkingSets={strengthDose,peakDose};
                                     authorityEvidence.canonicalOfflineBackupRestore=true;
                                     authorityEvidence.canonicalOfflineNotesFeedback=true;
                                     authorityEvidence.canonicalOfflineInjury=true;
@@ -978,6 +1038,7 @@ try{
         }finally{owner.release();}
     },{percentage,verifyStartup});
     await page.reload({waitUntil:'load'});
+    if(profiler)await profiler.detach();
     const reopened=await page.evaluate(async(initial)=>{
         const api=await import('/modules/engine-api.js');
         const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');

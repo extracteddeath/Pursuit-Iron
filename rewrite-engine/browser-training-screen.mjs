@@ -9,7 +9,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -178,6 +178,54 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='performance_dashboard_ready'&&result.workspaceRevision!==workspaceRevision)
                 return refuse('PERFORMANCE_VIEW_STALE');
             return result;
+        }),
+        readInjuryDashboard:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.workspaceRevision!==workspaceRevision)return refuse('INJURY_VIEW_STALE');
+            const result=await controller.readInjuryDashboard();
+            if(result.status==='injury_dashboard_ready'&&result.workspaceRevision!==workspaceRevision)return refuse('INJURY_VIEW_STALE');
+            return result;
+        }),
+        reviewInjuryChange:({workspaceRevision,action,report,injuryId,previousEventId=null}={})=>exclusive(async()=>{
+            injuryReview=null;injuryAdjustment=null;
+            const current=await read();
+            if(current?.workspaceRevision!==workspaceRevision)return refuse('INJURY_VIEW_STALE');
+            const event={id:newId(),injuryId:injuryId??newId(),previousEventId,at:clock().wallMs,action,
+                report:action==='report'?structuredClone(report):null};
+            const result=await controller.reviewInjuryChange({workspaceRevision,event});
+            if(result.status==='injury_change_review')injuryReview=structuredClone(result);
+            return result;
+        }),
+        acceptInjuryChange:({fingerprint,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!injuryReview||fingerprint!==injuryReview.approvalFingerprint)return refuse('EXACT_INJURY_APPROVAL_REQUIRED');
+            const result=await controller.saveInjury(injuryReview.proposal.request);
+            if(!['injury_event_ready','injury_already_applied'].includes(result.status)){
+                if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')injuryReview=null;
+                return result;
+            }
+            injuryReview=null;await read();
+            return {...result,dashboard:await controller.readInjuryDashboard()};
+        }),
+        reviewInjuryWorkoutChange:({workspaceRevision,action,slotIds,sourceOperationId}={})=>exclusive(async()=>{
+            injuryAdjustment=null;injuryReview=null;
+            const current=await read();
+            if(current?.workspaceRevision!==workspaceRevision||!current.selectionLocked)return refuse('INJURY_WORKOUT_VIEW_STALE');
+            const request={operationId:newId(),expectedWorkspaceRevision:workspaceRevision,action,
+                ...(action==='apply'?{slotIds:structuredClone(slotIds)}:{sourceOperationId})};
+            const review=await controller.reviewCatalogInjuryAdjustment(request);
+            if(review.status==='injury_adjustment_review')injuryAdjustment={request,review:structuredClone(review)};
+            return review;
+        }),
+        acceptInjuryWorkoutChange:({fingerprint,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!injuryAdjustment||fingerprint!==injuryAdjustment.review.approvalFingerprint)return refuse('EXACT_INJURY_ADJUSTMENT_APPROVAL_REQUIRED');
+            const result=await controller.applyCatalogInjuryAdjustment({...injuryAdjustment,
+                approval:{accepted:true,fingerprint},clockSample:clock()});
+            if(!['injury_adjustment_ready','injury_adjustment_already_applied'].includes(result.status)){
+                if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')injuryAdjustment=null;
+                return result;
+            }
+            injuryAdjustment=null;await read();
+            return {...result,dashboard:await controller.readInjuryDashboard()};
         }),
         readGymDashboard:({workspaceRevision}={})=>exclusive(async()=>{
             const current=await read();

@@ -1,6 +1,6 @@
 import {verifyLegacyProfileArchive} from './legacy-profile-import.mjs';
 import {verifyLibraryStageArchive,verifyLibraryMaterialization,verifyInitialTransferAssemblyReceipt} from './legacy-library-stage.mjs';
-import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
+import {verifyBrowserEngineAuthority,verifyFreshAuthorityGenesis} from './browser-engine-authority.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
@@ -113,10 +113,13 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(!await verifyLegacyGymArchive(current))return fail('INVALID_CURRENT_LEGACY_GYM_ARCHIVE');
     const imported=await decrypt(backup,password);
     if(imported.status!=='backup_integrity_ready')return imported;
-    // Match the browser store's immutable owner/archive contract before
-    // presenting destructive restore consent. Cross-device adoption is
-    // not a normal restore and must not appear to be eligible.
+    // A different fresh-device authority may be adopted only into an
+    // exact empty local genesis. A migrated archive has a different
+    // source/fence contract and is never eligible for this shortcut.
     const incoming=imported.workspace;
+    const adoptFresh= current.engineAuthority?.kind==='fresh'&&incoming.engineAuthority?.kind==='fresh'&&
+        JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority)&&
+        await verifyFreshAuthorityGenesis(current);
     // An inactive transfer's exact assembly may not be restored at an
     // artificial later revision or used to replace a different workspace.
     if(current.initialTransferAssembly!==undefined&&JSON.stringify(current.initialTransferAssembly)!==JSON.stringify(incoming.initialTransferAssembly)||
@@ -125,7 +128,7 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(current.initialTransferAssembly!==undefined&&current.engineAuthority===undefined)
         return fail('INACTIVE_INITIAL_TRANSFER_RESTORE_REQUIRES_DISPOSITION');
     if(current.engineAuthority!==undefined){
-        if(JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority)||
+        if((!adoptFresh&&JSON.stringify(current.engineAuthority)!==JSON.stringify(incoming.engineAuthority))||
             JSON.stringify(current.legacyLibraryMaterialization)!==JSON.stringify(incoming.legacyLibraryMaterialization)||
             JSON.stringify(current.legacyLibraryStage)!==JSON.stringify(incoming.legacyLibraryStage))
             return fail('RESTORE_ENGINE_AUTHORITY_MISMATCH');
@@ -133,7 +136,9 @@ export async function reviewWorkspaceRestore(current,backup,password){
     const proposal={policyVersion:'workspace-restore-v1',currentRevision:current.revision,
         currentFingerprint:await fingerprint(current),sourceFingerprint:imported.fingerprint,
         encryptedFileFingerprint:await fingerprint(backup),before:summary(current),after:imported.summary,
-        unmatchedReceipts:imported.unmatchedReceipts,discardsCurrentUndo:true,mayAutoApply:false};
+        unmatchedReceipts:imported.unmatchedReceipts,discardsCurrentUndo:true,mayAutoApply:false,
+        ...(adoptFresh?{freshDeviceAdoption:{sourceAuthority:structuredClone(incoming.engineAuthority),
+            destinationAuthority:structuredClone(current.engineAuthority)}}:{})};
     return {status:'workspace_restore_review',proposal,approvalFingerprint:await fingerprint(proposal)};
 }
 export async function restoreWorkspaceBackup(store,{backup,password,review,approval,safetyBackup,safetyPassword}={}){
@@ -156,6 +161,19 @@ export async function restoreWorkspaceBackup(store,{backup,password,review,appro
         if(imported.status!=='backup_integrity_ready'||imported.fingerprint!==fresh.proposal.sourceFingerprint)
             return fail('BACKUP_CHANGED_DURING_RESTORE');
         const next=structuredClone(imported.workspace);
+        if(fresh.proposal.freshDeviceAdoption){
+            // Exact source and destination receipts are bound to review;
+            // retain the local origin owner, not the foreign device marker.
+            const adoption=fresh.proposal.freshDeviceAdoption;
+            if(!await verifyFreshAuthorityGenesis(current)||
+                JSON.stringify(adoption.sourceAuthority)!==JSON.stringify(next.engineAuthority)||
+                JSON.stringify(adoption.destinationAuthority)!==JSON.stringify(current.engineAuthority))
+                return fail('FRESH_DEVICE_ADOPTION_STALE');
+            next.engineAuthority=structuredClone(current.engineAuthority);
+            const evidence={schemaVersion:1,sourceAuthority:adoption.sourceAuthority,
+                sourceFingerprint:imported.fingerprint,approvalFingerprint:fresh.approvalFingerprint};
+            next.freshBackupAdoption={...evidence,integrityFingerprint:await fingerprint(evidence)};
+        }
         next.revision=Math.max(current.revision,next.revision)+1;
         if(!Number.isSafeInteger(next.revision)||next.revision>=Number.MAX_SAFE_INTEGER)return fail('RESTORE_REVISION_EXHAUSTED');
         delete next.operationUndo;

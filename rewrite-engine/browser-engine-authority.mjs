@@ -52,7 +52,16 @@ export async function verifyBrowserEngineAuthority(workspace){
             if(!validateWorkspace(workspace)||workspace.legacyLibraryMaterialization!==undefined||
                 workspace.legacyLibraryStage!==undefined||workspace.initialTransferAssembly!==undefined)return false;
             const genesis=await createFreshAuthorityGenesis(a.operationId);
-            return same(a,genesis.engineAuthority)&&(workspace.revision!==0||await verifyFreshAuthorityGenesis(workspace));
+            if(!same(a,genesis.engineAuthority)||workspace.revision===0&&!await verifyFreshAuthorityGenesis(workspace))return false;
+            const adoption=workspace.freshBackupAdoption;
+            if(adoption!==undefined){
+                const {integrityFingerprint,...evidence}=adoption;
+                if(evidence.schemaVersion!==1||!hex(evidence.sourceFingerprint)||!hex(evidence.approvalFingerprint)||
+                    evidence.sourceAuthority?.kind!=='fresh'||evidence.sourceAuthority.operationId===a.operationId||
+                    !same(evidence.sourceAuthority,(await createFreshAuthorityGenesis(evidence.sourceAuthority.operationId)).engineAuthority)||
+                    await fingerprint(evidence)!==integrityFingerprint)return false;
+            }
+            return true;
         }
         if(a.kind!==undefined)return false;
         if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||!await verifyInitialTransferAssemblyReceipt(workspace)||

@@ -91,7 +91,9 @@ export function describeBuilderConstructionFailure(result){
     if(!construction||construction.reason!=='WEEK_CONSTRUCTION_REFUSED')return null;
     const original=construction.detail;
     const alternative=construction.compactPullDoseAttempt?.detail;
-    const candidates=[original,alternative,construction.compactCorePlacementAttempt?.detail].filter(d=>Array.isArray(d?.result?.evidence?.unmet));
+    const candidates=[original,alternative,construction.compactCorePlacementAttempt?.detail,
+        construction.provisionalDirectFloorAttempt?.detail,construction.compactShoulderPlacementAttempt?.detail,
+        construction.compactRoundedShoulderPlacementAttempt?.detail].filter(d=>Array.isArray(d?.result?.evidence?.unmet));
     if(!candidates.length)return null;
     const last=candidates.sort((a,b)=>(b.absoluteWeek??0)-(a.absoluteWeek??0)||
         a.result.evidence.unmet.reduce((n,t)=>n+t.minimum-t.actual,0)-

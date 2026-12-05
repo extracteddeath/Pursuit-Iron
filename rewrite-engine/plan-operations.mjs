@@ -316,7 +316,8 @@ async function reviewPlanOperationOnce(workspace,request){
             if(compiled.status!=='archived_restart_ready')return fail(compiled.reason,compiled.detail);
             return envelopeReview(workspace,request,source,compiled.plan,
                 compiled.plan.weeks.map(w=>summarize(null,w,compiled.catalog)),null,
-                {archivedRestartRequest:structuredClone(request),sourceFingerprint:compiled.sourceFingerprint});
+                {archivedRestartRequest:structuredClone(request),sourceFingerprint:compiled.sourceFingerprint,
+                    representationChanges:compiled.representationChanges});
         }
         if(op==='import_shared_week'||op==='import_shared_cycle'){
             if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');

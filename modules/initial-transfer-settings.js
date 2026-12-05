@@ -14,7 +14,30 @@ const loads=x=>x.split(',').map(s=>s.trim()).filter(Boolean).map(Number);
 const num=x=>x.trim()===''?null:Number(x);
 const id=()=>crypto.randomUUID();
 const safeDate=t=>Number.isFinite(t)?new Date(t).toLocaleDateString():String(t??'Unknown date');
-const stockChoices=g=>g.stocks.map(s=>[s.id,s.label+' ('+s.inventory.unit+')']);
+const stockChoices=g=>g.stocks.map(s=>[s.id,s.label+' ('+s.inventory.unit+' · '+label(s.inventory.kind)+')']);
+const sharedLoadConventions=['barbell_total','dumbbell_per_hand','smith_total'];
+function SharedStockAssignment({gym,required,mapped,disabled,onApply}){
+    const [convention,setConvention]=useState(''),[stockId,setStockId]=useState('');
+    const [name,setName]=useState(''),[attachment,setAttachment]=useState('');
+    // Deliberately fill only unconfigured movements with one exact
+    // convention. Never apply to saved variants, machine/cable stacks,
+    // or overwrite a movement-specific choice.
+    const remaining=required.filter(m=>!mapped.has(m.id)&&m.loadingConventions?.length===1&&
+        m.loadingConventions[0]===convention&&!Object.values(gym.bindings[m.id]??{}).some(Boolean));
+    const available=gym.stocks.filter(s=>convention==='barbell_total'?s.inventory.kind==='barbell':
+        convention==='smith_total'?s.inventory.kind==='smith':
+        convention==='dumbbell_per_hand'?['exact','grid'].includes(s.inventory.kind):false);
+    const ready=remaining.length&&available.some(s=>s.id===stockId)&&name.trim()&&attachment.trim();
+    return h('details',{'data-shared-stock-review':true},h('summary',null,'Assign a verified shared free-weight inventory'),
+        h('p',null,'Use only when these movements genuinely share the same physical equipment and attachment. Already configured movements and saved machine identities are not changed.'),
+        select('Load convention',convention,sharedLoadConventions.map(c=>[c,label(c)]),v=>{setConvention(v);setStockId('');},disabled),
+        select('Verified shared inventory',stockId,stockChoices({...gym,stocks:available}),setStockId,disabled),
+        field('Shared physical equipment name',name,setName,disabled),
+        field('Shared attachment ID',attachment,setAttachment,disabled),
+        h('p',null,remaining.length+' unconfigured movements: '+remaining.map(m=>m.name).join(', ')),
+        action('Assign reviewed shared stock',()=>onApply(Object.fromEntries(remaining.map(m=>[m.id,{stockId,name:name.trim(),attachment:attachment.trim()}]))),
+            disabled||!ready));
+}
 function StockSummary({stock}){
     const i=stock.inventory;
     return h('p',null,stock.label+' · '+(i.kind==='grid'?i.minimum+'–'+i.maximum+' in '+i.increment+' increments':
@@ -51,29 +74,31 @@ function GymReview({source,gym,required,movements,disabled,onChange}){
         source.issues.map(issue=>{
             const key=JSON.stringify([issue.kind,issue.id]),c=gym.resolutions[key]??{};
             const change=patch=>update({resolutions:{...gym.resolutions,[key]:{...c,...patch}}});
-            return h('fieldset',{key},h('legend',null,label(issue.kind)+' · '+issue.id),
+            return h('fieldset',{key,'data-transfer-stock-issue':issue.kind+':'+issue.id},h('legend',null,label(issue.kind)+' · '+issue.id),
                 h('p',null,reason(issue.reason)+(issue.value!==undefined?' · '+issue.value+' '+(issue.unit??''):'')),
                 select('Reviewed inventory',c.stockId,stockChoices(gym),stockId=>change({stockId}),disabled),
                 field('How you verified the stock',c.note??'',note=>change({note}),disabled));
         }),
         source.machineVariants.map(m=>{
             const c=gym.machineChoices[m.exerciseId]??{};
-            return h('fieldset',{key:m.exerciseId},h('legend',null,'Saved machine: '+m.exerciseId),
+            return h('fieldset',{key:m.exerciseId,'data-transfer-machine':m.exerciseId},h('legend',null,'Saved machine: '+m.exerciseId),
                 select('Canonical movement',c.exerciseId,movements.map(x=>[x.id,x.name]),exerciseId=>changeMapping(m.exerciseId,{exerciseId}),disabled),
                 h('p',null,'Saved default: '+(m.defaultId??'none')+' · History association: '+(m.legacyHistoryMachineId??'none')),
                 m.instances.map(v=>{
                     const q=c.variants?.[v.id]??{};
-                    return h('div',{key:v.id},h('strong',null,v.label+(v.active===false?' (retired)':'')),
+                    return h('div',{key:v.id,'data-transfer-machine-variant':v.id},h('strong',null,v.label+(v.active===false?' (retired)':'')),
                         v.loading&&h('p',null,'Saved loading: '+Object.entries(v.loading).map(([k,val])=>k+' '+val).join(', ')),
                         select('Actual inventory',q.stockId,stockChoices(gym),stockId=>changeVariant(m.exerciseId,v.id,{stockId}),disabled),
                         field('Attachment ID (e.g. none, rope, straight-bar)',q.attachment??'',attachment=>changeVariant(m.exerciseId,v.id,{attachment}),disabled));
                 }));
         }),
+        h(SharedStockAssignment,{gym,required,mapped,disabled,onApply:bindings=>update({bindings:{...gym.bindings,...bindings}})}),
         h('details',null,h('summary',null,'Remaining workout movements · '+required.filter(m=>!mapped.has(m.id)).length),
             h('p',null,'Choose a physical inventory and attachment for each movement you use at this gym. All remaining movements must be configured at the default gym. A bodyweight-only inventory can explicitly contain zero.'),
             required.filter(m=>!mapped.has(m.id)).map(m=>{
                 const c=gym.bindings[m.id]??{},change=patch=>update({bindings:{...gym.bindings,[m.id]:{...c,...patch}}});
-                return h('fieldset',{key:m.id},h('legend',null,m.name),
+                return h('fieldset',{key:m.id,'data-transfer-movement':m.id,'data-transfer-load-conventions':m.loadingConventions?.join(',')??''},h('legend',null,m.name),
+                    h('p',null,'Saved load convention: '+(m.loadingConventions??[]).map(label).join(' / ')),
                     select('Actual inventory',c.stockId,stockChoices(gym),stockId=>change({stockId}),disabled),
                     field('Physical equipment name',c.name??'',name=>change({name}),disabled),
                     field('Attachment ID',c.attachment??'',attachment=>change({attachment}),disabled));

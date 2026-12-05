@@ -18,6 +18,8 @@ import {reviewLegacyStage,commitLegacyStage,discardLegacyStage} from './legacy-m
 import {fingerprint} from './plan-operations.mjs';
 import {captureLegacyAppSource,verifyLegacyAppSource,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory,reviewLegacyLibraryCandidates} from './legacy-app-source.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
+import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive} from './legacy-library-stage.mjs';
+import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore} from './workspace-backup.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 
 export async function ordinaryFixture(seed=7010){
@@ -259,6 +261,37 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.equal(all.packet.unresolvedSources,0);
     assert.equal(all.packet.activationBlocked,true);
     assert.equal(data.get('wpb:v1'),JSON.stringify(cleanLibrary));
+    // The entire reviewed library and the exact original bytes travel
+    // together in a single CAS. Staging cannot activate any candidate.
+    const options={...requestBoth,inventory:cleanInventory};
+    let checkpoint={revision:0,plans:[],history:[],activeWorkout:null},writes=0;
+    const stageStore={read:async()=>structuredClone(checkpoint),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==checkpoint.revision||expected.fingerprint!==await fingerprint(checkpoint))return false;
+        checkpoint=JSON.parse(JSON.stringify(next));writes++;return true;
+    }};
+    const stage=await reviewLibraryStage(checkpoint,storage,options);
+    assert.equal(stage.status,'library_stage_review',JSON.stringify(stage.detail));
+    const command={...options,review:stage,approval:{accepted:true,fingerprint:stage.approvalFingerprint},operationId:'batch-stage'};
+    assert.equal((await commitLibraryStage(stageStore,storage,{...command,approval:{accepted:false}})).reason,'EXACT_LIBRARY_STAGE_APPROVAL_REQUIRED');
+    assert.equal(writes,0);
+    const staged=await commitLibraryStage(stageStore,storage,command);
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify(staged.detail));
+    assert.equal(writes,1);assert.equal(checkpoint.plans.length,0);
+    assert.deepEqual(checkpoint.history,[]);assert.equal(checkpoint.activeWorkout,null);
+    assert.equal(checkpoint.legacyLibraryStage.archive.store,JSON.stringify(cleanLibrary));
+    assert.equal(checkpoint.legacyLibraryStage.batch.results.length,2);
+    assert.equal(await verifyLibraryStageArchive(checkpoint),true);
+    assert.equal((await commitLibraryStage(stageStore,storage,command)).status,'library_stage_already_applied');
+    assert.equal(writes,1);
+    const corrupted=structuredClone(checkpoint);corrupted.legacyLibraryStage.archive.store+=' ';
+    assert.equal(await verifyLibraryStageArchive(corrupted),false);
+    const password='isolated library archive test';
+    assert.equal((await createEncryptedWorkspaceBackup(corrupted,password)).reason,'INVALID_LEGACY_LIBRARY_STAGE');
+    const encrypted=await createEncryptedWorkspaceBackup(checkpoint,password);
+    assert.equal(encrypted.status,'encrypted_backup_ready',JSON.stringify(encrypted));
+    const restored=await reviewWorkspaceRestore({revision:0,plans:[]},encrypted.backup,password);
+    assert.equal(restored.status,'workspace_restore_review',JSON.stringify(restored));
+    assert.equal(restored.proposal.after.stagedLegacySources,2);
     assert.equal((await reviewLegacyLibraryCandidates(storage,{...requestBoth,inventory:cleanInventory,
         requests:requestBoth.requests.map(r=>({...r,newPlanId:'duplicate'}))})).reason,'EXACT_LIBRARY_SOURCE_MAPPING_REQUIRED');
     owned=false;

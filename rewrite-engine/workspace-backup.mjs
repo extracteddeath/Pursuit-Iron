@@ -1,5 +1,5 @@
 import {verifyLegacyProfileArchive} from './legacy-profile-import.mjs';
-import {verifyLibraryStageArchive} from './legacy-library-stage.mjs';
+import {verifyLibraryStageArchive,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
@@ -44,6 +44,7 @@ async function inspect(w){
     if(trainingProfileIndex(w.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_TRAINING_PROFILE_HISTORY');
     if(!await verifyLegacyProfileArchive(w))return fail('INVALID_LEGACY_PROFILE_ARCHIVE');
     if(!await verifyLibraryStageArchive(w))return fail('INVALID_LEGACY_LIBRARY_STAGE');
+    if(!await verifyLibraryMaterialization(w))return fail('INVALID_LEGACY_LIBRARY_MATERIALIZATION');
     if(injuryJournalIndex(w.injuryEvents).status!=='injury_index_ready')return fail('INVALID_INJURY_HISTORY');
     if(!verifyInjuryAdjustmentHistory(w))return fail('INVALID_INJURY_ADJUSTMENT_HISTORY');
     if(!validGymWorkspace(w))return fail('INVALID_GYM_REGISTRY_HISTORY');

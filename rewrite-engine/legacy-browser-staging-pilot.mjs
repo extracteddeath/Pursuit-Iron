@@ -177,7 +177,8 @@ try{
                     const inventory=await controller.inspectLegacyLibrary();
                     check(inventory.status==='legacy_library_inventory_ready'&&inventory.packet.history.deletedOrUnknownSource===1,JSON.stringify(inventory));
                     const requests=[p,second].map((program,i)=>({kind:'program',sourceId:program.id,newPlanId:'batch-migrated-'+i,
-                        targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',preferences:{includeWarmups:false,split:program.config.split}}));
+                        currentWeekMode:'include_unstarted',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
+                        preferences:{includeWarmups:false,split:program.config.split}}));
                     const opts={inventory,requests};
                     const review=await controller.reviewLegacyLibraryStage(opts);
                     check(review.status==='library_stage_review',JSON.stringify(review));
@@ -203,8 +204,54 @@ try{
                     const restore=await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,pass);
                     check(restore.status==='workspace_restore_review'&&restore.proposal.after.stagedLegacySources===2,JSON.stringify(restore));
                     check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,'original source unchanged');
-                    console.log('REWRITE_LIBRARY_STAGE_BROWSER',JSON.stringify({sources:2,archivedDeletedSourceRecords:1,revision:reopened.revision,
-                        coldReopen:true,duplicateCommitPrevented:true,encryptedArchive:true,activationBlocked:true}));
+                    const today='2026-12-05',calendarChoices=requests.map(q=>({planId:q.newPlanId,mode:'flexible'}));
+                    const continuity=await rebound.reviewLegacyCutover({requests,today,calendarChoices});
+                    check(continuity.status==='library_cutover_continuity_review'&&continuity.mayActivate===false,JSON.stringify(continuity));
+                    check(continuity.proposal.selectedPlanId===requests[0].newPlanId,'selected migrated plan preserved');
+                    // This process runs in a disposable browser context on
+                    // loopback, not the production app origin. Exercise
+                    // the exact reviewed executable library with real CAS
+                    // before designing the production activation command.
+                    const rehearsal={...structuredClone(reopened),revision:reopened.revision+1,
+                        plans:structuredClone(continuity.proposal.plans)};
+                    check(await db.compareAndSwap({revision:reopened.revision,fingerprint:await fingerprint(reopened)},rehearsal),
+                        'isolated reviewed library materialization');
+                    const planId=continuity.proposal.selectedPlanId,view=await rebound.readView({planId,today});
+                    check(view.status==='training_view_ready'&&view.canStart&&view.nextSession.session.dayId===p.days[0].id,'correct migrated workout');
+                    const start={expectedWorkspaceRevision:view.workspaceRevision,expectedPlanRevision:view.planRevision,
+                        planId,today,sessionId:view.calendar.next.id,workoutId:'library-rehearsal-workout',
+                        issuedAt:Date.parse(today+'T15:00:00Z'),equipment:view.nextSession.session.exercises.map(e=>({
+                            slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,
+                            attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,40,45]},calibrationLoad:40}))};
+                    const issued=await rebound.start(start);
+                    check(issued.status==='training_ready',JSON.stringify(issued));
+                    let running=await db.read();
+                    const rowCount=running.activeWorkout.rows.length;
+                    check(rowCount===view.nextSession.session.exercises.reduce((n,e)=>n+e.sets,0),'issued exact working sets');
+                    const commandFor=(w,type,extra={})=>({expectedWorkspaceRevision:w.revision,today,event:{
+                        id:w.activeWorkout.workoutId+':'+(w.activeWorkout.revision+1),workoutId:w.activeWorkout.workoutId,
+                        expectedRevision:w.activeWorkout.revision,at:w.activeWorkout.lastEventAt+1000,type,...extra}});
+                    for(const row of [...running.activeWorkout.rows]){
+                        const r=await rebound.event(commandFor(running,'complete',{rowId:row.id,actual:{
+                            load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:'lb'}}));
+                        check(r.status==='training_ready',JSON.stringify(r));running=await db.read();
+                    }
+                    const finished=await rebound.event(commandFor(running,'finish'));
+                    check(finished.status==='training_ready',JSON.stringify(finished));
+                    const completed=await db.read();
+                    check(completed.activeWorkout===null&&completed.finishedWorkouts.length===1&&
+                        completed.coachingReceipts.reduce((n,r)=>n+r.sets.length,0)===rowCount,'exact completed workout saved');
+                    db.close();db=await open();
+                    const finalController=createBrowserTrainingController(db,binding);
+                    const after=await finalController.readView({planId,today});
+                    check(after.status==='training_view_ready'&&after.nextSession.session.dayId===p.days[1].id,'next original workout after cold reopen');
+                    check(JSON.stringify(await db.read())===JSON.stringify(completed),'completed rehearsal exact cold reopen');
+                    check((await finalController.readArchivedHistory({programId:'deleted-program'})).records[0].record.id==='archived-orphan',
+                        'archived history survives new training');
+                    check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,'source unchanged through actual training');
+                    console.log('REWRITE_LIBRARY_STAGE_BROWSER',JSON.stringify({sources:2,archivedDeletedSourceRecords:1,revision:completed.revision,
+                        coldReopen:true,duplicateCommitPrevented:true,encryptedArchive:true,controllerBinding:true,
+                        isolatedLibraryWorkout:true,performedSets:rowCount,activationBlocked:true}));
                 }finally{db?.close();other?.close();localStorage.setItem('wpb:v1',raw);}
             }
             const sourceReview=await captureLegacyAppSource(localStorage,{sourceId:p.id,kind:'program',baseCatalog:api.EXERCISES});

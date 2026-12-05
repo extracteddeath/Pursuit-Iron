@@ -55,7 +55,7 @@ function AuthorityRecovery({reason,onRetry}) {
         "data-storage-busy": busy, "aria-labelledby":"storage-gate-title",
         children: [_jsx("h1", { id:"storage-gate-title", children: busy?"Already open elsewhere":pending?"Engine transfer interrupted":"Training workspace unavailable" }),
             _jsx("p", { role: "status", children: busy?"Pursuit Iron is already open in another tab or app window. Use that window, or close it and try again here.":"The app could not establish exclusive access to your training data." }),
-            _jsx("p", { children: "This window has not changed your saved training or unfinished workout." }),
+            _jsx("p", { children: "The original training archive and unfinished workout are protected. An interrupted authority assignment may require recovery." }),
             !busy&&_jsx("p", { children: pending?"Your previous transfer can be reviewed before it is resumed. Do not clear site data.":"If an engine transfer was interrupted, use a compatible recovery build. Do not clear site data." }),
             pending&&review&&_jsxs("div",{ "data-engine-transfer-review":true,children:[
                 _jsx("h2",{children:"Review interrupted transfer"}),
@@ -82,21 +82,40 @@ function leaveTransferReview(){
 function SavedTransferRecovery({transfer}){
     const [review,setReview]=React.useState(transfer.savedTransfer);
     const [confirm,setConfirm]=React.useState(false);
-    const [busy,setBusy]=React.useState(false);
-    const [notice,setNotice]=React.useState(null);
+    const [activation,setActivation]=React.useState(null),[activationIntent,setActivationIntent]=React.useState(null);
+    const [busy,setBusy]=React.useState(false),[notice,setNotice]=React.useState(null);
     const running=React.useRef(false);
     const ready=review?.status==="saved_initial_transfer_review";
-    const run=async(discard)=>{
+    const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
+    const resetActivation=()=>{setActivation(null);setActivationIntent(null);};
+    const run=async(action)=>{
         if(running.current)return;
         running.current=true;setBusy(true);setNotice(null);
         try{
-            if(discard){
+            if(action==='discard'){
                 const r=await transfer.discardSavedTransfer({review,approval:{accepted:true,fingerprint:review.reviewFingerprint}});
                 if(r.status==="initial_transfer_discarded"){leaveTransferReview();return;}
-                setNotice(r.reason??"TRANSFER_DISCARD_FAILED");setConfirm(false);
+                setNotice(r.reason??"TRANSFER_DISCARD_FAILED");setConfirm(false);resetActivation();
                 setReview(await transfer.reviewSavedTransfer());
-            }else{setReview(await transfer.reviewSavedTransfer());setConfirm(false);}
-        }catch{setNotice("TRANSFER_RECOVERY_FAILED");setConfirm(false);}
+            }else if(action==='review_activation'){
+                const request={savedReviewFingerprint:review.reviewFingerprint,today:localToday()};
+                const r=await transfer.reviewActivation(request);
+                if(r.status==='initial_transfer_activation_review'){setActivation(r);setActivationIntent(request);setConfirm(false);}
+                else {setNotice(r.reason??'ACTIVATION_REVIEW_FAILED');setReview(await transfer.reviewSavedTransfer());}
+            }else if(action==='activate'){
+                if(!activation||activationIntent.today!==localToday()){
+                    setNotice('The date has changed. Review activation again.');resetActivation();return;
+                }
+                const r=await transfer.activateReviewed({request:activationIntent,review:activation,
+                    approval:{accepted:true,fingerprint:activation.approvalFingerprint}});
+                if(r.status==='initial_transfer_activated'||r.reloadRequired){leaveTransferReview();return;}
+                setNotice(r.reason??'ACTIVATION_FAILED');resetActivation();
+                setReview(await transfer.reviewSavedTransfer());
+            }else{setReview(await transfer.reviewSavedTransfer());setConfirm(false);resetActivation();}
+        }catch{
+            if(action==='activate'&&globalThis.localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null){leaveTransferReview();return;}
+            setNotice("TRANSFER_RECOVERY_FAILED");setConfirm(false);resetActivation();
+        }
         finally{running.current=false;setBusy(false);}
     };
     return _jsxs("section",{className:"wpb-backup-review","data-saved-initial-transfer-recovery":true,children:[
@@ -105,14 +124,26 @@ function SavedTransferRecovery({transfer}){
         ready?_jsxs("div",{children:[
             _jsx("p",{children:review.proposal.planCount+" training plans · "+review.proposal.archivedHistoryCount+" archived history records"}),
             _jsx("p",{children:review.proposal.sourceMatches?"The original saved data still matches the approved transfer.":"The original data has changed. This inactive transfer must be discarded and reviewed again."}),
-            _jsx("p",{children:"Discarding removes only this inactive replacement candidate. Your original training data is kept."}),
-            confirm?_jsxs("div",{children:[
-                _jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>run(true),children:"Confirm discard and return to training"}),
+            activation?_jsxs('div',{'data-initial-activation-review':true,children:[
+                _jsx('h3',{children:'Review engine activation'}),
+                _jsx('p',{children:activation.proposal.planCount+' training plans · '+activation.proposal.archivedHistoryCount+' archived history records'}),
+                _jsx('p',{children:'Current plan: '+(activation.proposal.selectedPlan?.name??'Choose a plan after activation')}),
+                activation.proposal.nextWorkout&&_jsx('p',{children:'Next workout: '+(activation.proposal.nextWorkout.intent??'Training session')+' · '+activation.proposal.nextWorkout.workingSets+' working sets'+(activation.proposal.nextWorkout.issueEligible?'':' · Calendar review required before starting')}),
+                !activation.proposal.hasGymRegistry&&_jsx('p',{children:'Equipment setup is required before starting a workout.'}),
+                _jsx('p',{children:'This switches training to the replacement engine on this device. The original archive is preserved, but the old engine will no longer open. If activation is interrupted, reopen the app to recover the reviewed transfer.'}),
+                _jsx(UiAction,{variant:'primary',disabled:busy,onClick:()=>run('activate'),children:'Activate reviewed engine'}),
+                _jsx(UiAction,{disabled:busy,onClick:resetActivation,children:'Cancel activation review'})
+            ]}):confirm?_jsxs("div",{children:[
+                _jsx("p",{children:"Discarding removes only this inactive replacement candidate. Your original training data is kept."}),
+                _jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>run('discard'),children:"Confirm discard and return to training"}),
                 _jsx(UiAction,{disabled:busy,onClick:()=>setConfirm(false),children:"Keep saved transfer"})
-            ]}):_jsx(UiAction,{variant:"tonal",disabled:busy,onClick:()=>setConfirm(true),children:"Review discard"})
+            ]}):_jsxs("div",{children:[
+                review.proposal.sourceMatches&&_jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>run('review_activation'),children:"Review engine activation"}),
+                _jsx(UiAction,{variant:"tonal",disabled:busy,onClick:()=>setConfirm(true),children:"Review discard"})
+            ]})
         ]}):_jsx("p",{role:"alert",children:"The saved transfer could not be verified. Do not clear site data. "+(review?.reason??"")}),
         notice&&_jsx("p",{role:"alert",children:notice}),
-        _jsx(UiAction,{variant:"tonal",disabled:busy,onClick:()=>run(false),children:"Review saved transfer again"})
+        _jsx(UiAction,{variant:"tonal",disabled:busy,onClick:()=>run('refresh'),children:"Review saved transfer again"})
     ]});
 }
 function TransferReviewPage({Inventory,transfer}){

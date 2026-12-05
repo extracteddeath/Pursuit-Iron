@@ -27,7 +27,7 @@ import {calendarToday} from './training-calendar.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
-import {projectWorkoutClock} from './workout-clock.mjs';
+import {projectWorkoutClock,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
@@ -138,7 +138,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
-        if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor)};
+        if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
         return {status:'training_screen_ready',workspaceRevision:w.revision,library,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
@@ -154,11 +154,18 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         // screen snapshot. Every mutating event still reads durable data
         // and verifies the clock/revision again before compare-and-swap.
         async projectScreenClock({workspaceRevision,workoutRevision,sample}={}){
-            if(typeof store.assertCurrent!=='function')return reviewScheduledWorkoutClock(await store.read(),clone(sample));
+            if(typeof store.assertCurrent!=='function'){
+                const w=await store.read();
+                if(w.revision!==workspaceRevision||w.activeWorkout?.revision!==workoutRevision)return refused('WORKOUT_CLOCK_VIEW_STALE');
+                return {...reviewScheduledWorkoutClock(w,clone(sample)),restAlert:reviewScheduledRestAlert(w,clone(sample)).dueAlert??null,
+                    workspaceRevision,workoutRevision};
+            }
             store.assertCurrent();
             if(!clockView||clockView.workspaceRevision!==workspaceRevision||clockView.state.revision!==workoutRevision)
                 return refused('WORKOUT_CLOCK_VIEW_STALE');
-            return projectWorkoutClock(clockView.state,clockView.anchor,clone(sample));
+            const projection=projectWorkoutClock(clockView.state,clockView.anchor,clone(sample));
+            const alert=reconcileRestAlert(reviewRestAlert(clockView.state,clockView.anchor,clone(sample)),null,clockView.acknowledgedId);
+            return {...projection,restAlert:alert.dueAlert??null,workspaceRevision,workoutRevision};
         },
         async compareBlocks(request){request=clone(request);return reviewPlanComparison({...request,workspace:await store.read()});},
         // One revision-bound history page from the durable owner. Legacy

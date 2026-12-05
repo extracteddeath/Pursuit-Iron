@@ -16,7 +16,7 @@ import {reviewPlateLoading} from './load-inventory.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
-import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory} from './legacy-library-stage.mjs';
+import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday} from './training-calendar.mjs';
@@ -120,6 +120,19 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
             return reviewLibraryCutoverContinuity(await store.read(),migration.storage,
                 {ownership:migration.ownership,baseCatalog:migration.baseCatalog,requests:clone(requests),today,calendarChoices:clone(calendarChoices)});
+        },
+        async materializeReviewedLegacyLibrary({requests,today,calendarChoices,review,approval,operationId}={}){
+            if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
+            return commitReviewedLibraryMaterialization(store,migration.storage,{
+                ownership:migration.ownership,baseCatalog:migration.baseCatalog,requests:clone(requests),today,
+                calendarChoices:clone(calendarChoices),review:clone(review),approval:clone(approval),operationId});
+        },
+        async readLegacyLibraryMaterialization(){
+            const w=await store.read();
+            if(!w.legacyLibraryMaterialization)return {status:'library_materialization_absent'};
+            if(!await verifyLibraryMaterialization(w))return refused('LEGACY_LIBRARY_MATERIALIZATION_INTEGRITY_REQUIRED');
+            return {status:'library_materialization_ready',receipt:clone(w.legacyLibraryMaterialization),
+                productionActivation:false,mayActivate:false};
         },
         async readArchivedHistory(request){
             return readArchivedLegacyHistory(await store.read(),clone(request));

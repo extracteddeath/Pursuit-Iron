@@ -1599,6 +1599,15 @@ export function RewriteTrainingScreen({session}){
         page==='Program'&&visibleSettings&&section(removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+            (visibleSettings.proposal.transition?.provisionalNearMissReview||visibleSettings.proposal.transition?.provisionalDirectFloorQuantization)&&
+                h('div',{'data-reference-volume-review':true},
+                    h('h3',null,'Estimated volume adjustments'),
+                    h('p',null,'These are small changes to provisional coaching targets, not to measured biological minimums. Your preferred training volume, time, equipment and explicit requirements remain in force. Review the actual weekly work below before applying.'),
+                    visibleSettings.proposal.transition.provisionalNearMissReview&&h('ul',null,
+                        visibleSettings.proposal.transition.provisionalNearMissReview.entries.map(e=>h('li',{key:e.absoluteWeek+':'+e.id},
+                            'Week '+e.absoluteWeek+' · '+label(e.id.replaceAll('.',' '))+': '+(e.minimum/1000)+' → '+(e.actual/1000)+' reference sets'))),
+                    visibleSettings.proposal.transition.provisionalDirectFloorQuantization&&h('p',null,
+                        'Whole-set reference floors: '+visibleSettings.proposal.transition.provisionalDirectFloorQuantization.targetIds.map(id=>label(id.replaceAll('.',' '))).join(', '))),
             visibleSettings.proposal.operation==='restart_archived'&&visibleSettings.proposal.transition?.representationChanges?.length>0&&
                 h('details',{open:true},h('summary',null,'Archived prescription conversions'),
                     h('ul',null,visibleSettings.proposal.transition.representationChanges.map((r,i)=>h('li',{key:i},

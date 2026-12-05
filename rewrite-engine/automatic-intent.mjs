@@ -316,7 +316,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false}={})
     // Do not propagate this to novice, short-session or unrelated splits.
     const focusedChest=input.athlete.experience==='advanced'&&input.athlete.volumeApproach==='high_volume'&&
         input.athlete.musclePriorities.chest==='high'&&['ulppl','pplul'].includes(input.split)&&
-        input.days?.length===5&&input.days.every(d=>d?.maximumSeconds>=5400)&&
+        Array.isArray(input.days)&&input.days.length===5&&input.days.every(d=>d?.maximumSeconds>=5400)&&
+        Array.isArray(input.equipment)&&['barbell','bench','rack','dumbbell','cable','machine','inclinebench'].every(e=>input.equipment.includes(e))&&
         !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id.endsWith('.chest'));
     if(focusedChest){
         const direct=athlete.bounds.find(t=>t.id==='direct.chest');

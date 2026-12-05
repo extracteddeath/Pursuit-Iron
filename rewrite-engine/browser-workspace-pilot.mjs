@@ -53,6 +53,10 @@ export async function runBrowserWorkspacePilot(){
             'exact creation request restored from durable recipe');
         check((await restoreSavedConstruction(p,EXERCISES.slice(1))).reason==='SAVED_CONSTRUCTION_STALE',
             'mismatched catalog cannot regenerate');
+        const alteredRecipe=structuredClone(p);
+        alteredRecipe.constructionRecipe.input.phases[0].weeks++;
+        check((await restoreSavedConstruction(alteredRecipe,EXERCISES)).reason==='SAVED_CONSTRUCTION_STALE',
+            'altered saved input cannot regenerate');
         const recipeMutation=structuredClone(p);recipeMutation.weeks[0].sessions[0].exercises[0].sets++;
         check((await restoreSavedConstruction(recipeMutation,EXERCISES)).reason==='SAVED_CONSTRUCTION_STALE',
             'unreviewed programming change cannot reuse recipe');

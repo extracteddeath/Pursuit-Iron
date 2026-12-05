@@ -613,6 +613,58 @@ test('adaptive rest is independently opted in, replayable and changes only the e
     assert.equal(reviewAdaptiveRest(compromised,slot,state.lastEventAt).status,'rest_hold');
 });
 
+test('screen coaching review accepts exact clocked advice without changing issued targets or actuals',async()=>{
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    let current=setup();current.plans[0].preferences.liveAdjustmentEnabled=true;
+    current.plans[0].preferences.adaptiveRestEnabled=true;
+    const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=structuredClone(next);return true;
+    }};
+    const controller=createBrowserTrainingController(store),request=startReq(current),wall=request.issuedAt;
+    let elapsedMs=0,ids=0;
+    const clock=()=>({elapsedMs,wallMs:wall+elapsedMs,timebaseId:'screen-advice-clock'});
+    assert.equal((await controller.start({...request,clockSample:clock()})).status,'training_ready');
+    const session=createTrainingScreenSession(controller,{clock,today:()=>request.today,newId:()=> 'advice-event-'+(++ids)});
+    let screen=await session.read();
+    assert.equal(screen.status,'training_screen_ready');
+    const slot=current.activeWorkout.rows[0].identity.slotId;
+    for(let i=0;i<2;i++){
+        elapsedMs+=1000;const row=current.activeWorkout.rows[i];
+        const result=await session.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,
+            type:'complete',rowId:row.id,actual:{load:row.target.load,reps:6,rir:0,unit:'lb'}});
+        assert.equal(result.status,'training_ready',JSON.stringify(result));
+    }
+    const before=structuredClone(current);
+    const context=()=>({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision});
+    const review=await session.reviewWorkoutAdvice({...context(),slotId:slot});
+    assert.equal(review.status,'workout_advice_ready',JSON.stringify(review));
+    assert.equal(review.rest.status,'rest_review');
+    assert.equal(review.live.status,'live_review');
+    assert.deepEqual(current,before);
+    assert.equal((await session.acceptWorkoutAdvice({...context(),kind:'rest',adviceId:review.rest.advice.id,accepted:false})).reason,
+        'EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+    elapsedMs+=1000;
+    const rest=await session.acceptWorkoutAdvice({...context(),kind:'rest',adviceId:review.rest.advice.id,accepted:true});
+    assert.equal(rest.status,'training_ready',JSON.stringify(rest));
+    assert.equal(current.activeWorkout.timer.deadline,before.activeWorkout.timer.deadline+30000);
+    assert.deepEqual(current.activeWorkout.rows.map(r=>r.issuedTarget),before.activeWorkout.rows.map(r=>r.issuedTarget));
+    assert.deepEqual(current.activeWorkout.rows.map(r=>r.actual),before.activeWorkout.rows.map(r=>r.actual));
+    const fresh=await session.reviewWorkoutAdvice({...context(),slotId:slot});
+    assert.equal(fresh.live.status,'live_review');
+    assert.equal(fresh.rest.status,'rest_hold');
+    assert.equal((await session.acceptWorkoutAdvice({...context(),kind:'live',adviceId:review.live.advice.id,accepted:true})).reason,
+        'EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+    elapsedMs+=1000;
+    const changed=await session.acceptWorkoutAdvice({...context(),kind:'live',adviceId:fresh.live.advice.id,accepted:true});
+    assert.equal(changed.status,'training_ready',JSON.stringify(changed));
+    assert.equal(current.activeWorkout.rows[2].target.load,before.activeWorkout.rows[2].target.load-2.5);
+    assert.deepEqual(current.activeWorkout.rows.map(r=>r.issuedTarget),before.activeWorkout.rows.map(r=>r.issuedTarget));
+    assert.deepEqual(current.activeWorkout.rows.map(r=>r.actual),before.activeWorkout.rows.map(r=>r.actual));
+    assert.deepEqual(current.plans,before.plans);
+});
+
 test('finished straight-set history corrections append an audit event and rebuild records atomically',async()=>{
     let w=setup();
     for(const [date,id] of [['2026-12-01','history-first'],['2026-12-03','history-other'],['2026-12-05','history-second']]){

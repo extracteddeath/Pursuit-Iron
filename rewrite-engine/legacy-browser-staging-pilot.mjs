@@ -614,7 +614,7 @@ try{
             const raw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],
                 cycles:[],history:[],custom:[],drafts:{},pinnedId:p.id,unit:'lb',warmupCard:false});
             localStorage.setItem('wpb:v1',raw);
-            let authorityEvidence=null;
+            let authorityEvidence=null,portableMigrated=null;
             if(!percentage){
                 // Exercise the full-library checkpoint in the actual browser
                 // database, not only the unit-test in-memory CAS adapter.
@@ -1261,6 +1261,12 @@ try{
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));
+                    if(verifyStartup){
+                        const transferPassword='migrated backup portability fixture';
+                        const exported=await finalController.exportBackup(transferPassword);
+                        check(exported.status==='encrypted_backup_ready','portable migrated encrypted source');
+                        portableMigrated={backup:exported.backup,workspace:completed};
+                    }
                     check((await finalController.reviewRestore(completedBackup.backup,pass)).status==='workspace_restore_review',
                         'completed materialized library backup review');
                     check((await finalController.readArchivedHistory({programId:'deleted-program'})).records[0].record.id==='archived-orphan',
@@ -1925,10 +1931,84 @@ try{
                 check(sourceRejected&&localStorage.getItem(LEGACY_SHADOW_CHECKPOINT_KEY)===saved,'shadow stale source changed checkpoint');
                 recovery={contract:derived.contract,workspaceFingerprint:latest.workspaceFingerprint,bytes:saved.length,commands:commands.length,appendMs,timings,finishedWorkouts:weekSessions,workingSets:expectedSets};
             }
-            return {percentage,recovery,authorityEvidence,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
+            return {percentage,recovery,authorityEvidence,portableMigrated,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
                 workingSets:plan.weeks[0].audit.workingSets,totalSets,sourceSets,percentageReferences:references.length,race:race.map(x=>x.status)};
         }finally{owner.release();}
     },{percentage,verifyStartup});
+    const portable=initial.portableMigrated;
+    delete initial.portableMigrated;
+    if(portable){
+        const destination=await browser.createBrowserContext(),target=await destination.newPage();
+        const origin='http://127.0.0.1:'+server.address().port;
+        try{
+            await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await target.goto(origin+'/startup/index.html',{waitUntil:'load'});
+            await target.waitForSelector('.wpb-rewrite-training',{visible:true,timeout:30000});
+            const read=()=>target.evaluate(async()=>{
+                const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
+                return {workspace:await inspectExistingEngineWorkspace(indexedDB),marker:localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY),
+                    legacy:localStorage.getItem('wpb:v1'),live:localStorage.getItem('wpb:live')};
+            });
+            const click=async title=>{
+                await target.waitForFunction(title=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===title&&!b.disabled),{timeout:30000},title);
+                await target.evaluate(title=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled).click(),title);
+            };
+            const password=async title=>target.evaluate(title=>{
+                const field=[...document.querySelectorAll('label')].find(l=>l.textContent===title).querySelector('input');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'migrated backup portability fixture');
+                field.dispatchEvent(new Event('input',{bubbles:true}));
+            },title);
+            const before=await read();
+            assert.equal(before.workspace.revision,0);
+            await click('Data');
+            await target.waitForSelector('[data-workspace-backup]');
+            await target.evaluate(bytes=>{
+                const input=document.querySelector('[data-workspace-backup] input[type=file]');
+                const transfer=new DataTransfer();
+                transfer.items.add(new File([bytes],'migrated-transfer.json',{type:'application/json'}));
+                input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+            },portable.backup);
+            await password('Passphrase for selected file');
+            await click('Review restore');
+            await target.waitForSelector('[data-fresh-device-adoption]',{visible:true,timeout:30000});
+            assert.deepEqual(await read(),before);
+            await password('Safety-copy passphrase (12 or more characters)');
+            await click('Prepare current safety copy');
+            await target.waitForSelector('[data-restore-review] a[download]');
+            await target.click('[data-restore-review] a[download]');
+            await target.click('[data-restore-review] input[type=checkbox]');
+            await click('Replace workspace with reviewed backup');
+            await target.waitForFunction(()=>!document.querySelector('[data-restore-review]'),{timeout:30000});
+            const restored=await read(),source=portable.workspace;
+            assert.equal(restored.marker,before.marker);
+            assert.equal(restored.legacy,null);assert.equal(restored.live,null);
+            assert.deepEqual(restored.workspace.engineAuthority,before.workspace.engineAuthority);
+            for(const field of ['plans','history','finishedWorkouts','coachingReceipts','legacyLibraryStage','legacyLibraryMaterialization','initialTransferAssembly'])
+                assert.deepEqual(restored.workspace[field],source[field],field);
+            assert.deepEqual(restored.workspace.freshBackupAdoption.legacyAuthority,source.engineAuthority);
+            await target.reload({waitUntil:'load'});
+            await target.waitForSelector('[data-next-session]',{visible:true,timeout:30000});
+            assert.deepEqual(await read(),restored);
+            const archive=await target.evaluate(async()=>{
+                const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                const {readArchivedLegacyHistory}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                return readArchivedLegacyHistory(await inspectExistingEngineWorkspace(indexedDB),{programId:'deleted-program'});
+            });
+            assert.equal(archive.records[0].record.id,'archived-orphan');
+            // A second transfer from this adopted device must retain the original
+            // migration receipt, not treat it as a new legacy data source.
+            const forwarded=await target.evaluate(async()=>{
+                const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                const {createFreshAuthorityGenesis}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('/rewrite-engine/workspace-backup.mjs');
+                const backup=await createEncryptedWorkspaceBackup(await inspectExistingEngineWorkspace(indexedDB),'forwarded backup fixture');
+                return reviewWorkspaceRestore(await createFreshAuthorityGenesis('third-fixture-device'),backup.backup,'forwarded backup fixture');
+            });
+            assert.equal(forwarded.status,'workspace_restore_review');
+            assert.deepEqual(forwarded.proposal.freshDeviceAdoption.legacyAuthority,source.engineAuthority);
+            console.log('REWRITE_MIGRATED_BACKUP_ADOPTION_BROWSER',JSON.stringify({reviewed:true,archivePreserved:true,completedHistoryPreserved:true,localAuthorityPreserved:true,coldReopen:true,forwardedReview:true}));
+        }finally{await destination.close();}
+    }
     await page.reload({waitUntil:'load'});
     if(profiler)await profiler.detach();
     const reopened=await page.evaluate(async(initial)=>{

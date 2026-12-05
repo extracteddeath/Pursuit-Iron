@@ -15,7 +15,7 @@ function sessionOutline(session){
         label(e.exerciseId)+' · '+e.sets+' sets')));
 }
 function WorkoutRow({row,busy,onEvent}){
-    const done=row.status==='performed',editable=row.status==='pending'||done;
+    const done=row.status==='performed',editable=row.status==='pending'||done&&row.kind!=='extension';
     return h(UiCard,{as:'section','data-row-id':row.id,'data-row-status':row.status,className:'wpb-rewrite-card'},
         h('h3',null,label(row.identity.exerciseId)+' · '+(row.position??row.kind)),
         h('p',{'data-target':true},target(row.target)),
@@ -35,8 +35,9 @@ function WorkoutRow({row,busy,onEvent}){
         h('label',null,'RIR (optional)',h(UiField,{name:'rir',type:'number',min:0,max:10,step:1,
             disabled:busy,defaultValue:(row.actual??row.target).rir??''})),
         action(done?'Save actual':'Complete set',undefined,busy,'primary',{type:'submit'})),
-        row.status==='pending'&&action('Skip set',()=>onEvent('skip',row.id),busy),
-        (done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
+        row.status==='pending'&&action(row.kind==='extension'?'Stop extensions':'Skip set',
+            ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
+        row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
 }
 export function RewriteTrainingScreen({session}){
     const [screen,setScreen]=useState(null),[page,setPage]=useState('Home'),
@@ -111,6 +112,8 @@ export function RewriteTrainingScreen({session}){
         workoutRevision:active.revision,type,rowId,actual}),result=>{
         if(type==='finish'&&result.status==='training_ready'){setPage('Home');setPreview(null);setEquipment(null);}
     });
+    const adjustRest=(remainingSeconds,dismiss=false)=>run(()=>session.adjustRest({workspaceRevision:screen.workspaceRevision,
+        workoutRevision:active.revision,timer:active.timer,remainingSeconds,dismiss}));
     const recover=choice=>run(()=>session.recoverClock({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,choice,accepted:true}));
     const v=screen?.view,next=v?.nextSession;
@@ -195,7 +198,18 @@ export function RewriteTrainingScreen({session}){
             section('Rest timer',h('div',null,
                 h('p',{'data-rest-timer':true},clock?.status==='workout_clock_ready'?
                     (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'):
-                    'Clock review required'),
+                    (clock?.reason?label(clock.reason):'Clock review required')),
+                clock?.status==='workout_clock_ready'&&active.timer&&h('div',null,
+                    !active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&
+                        h('form',{key:JSON.stringify(active.timer),onSubmit:e=>{
+                            e.preventDefault();
+                            const value=new FormData(e.currentTarget).get('remainingSeconds');
+                            if(value!==null&&value!=='')void adjustRest(Number(value));
+                        }},
+                        h('label',null,'Set remaining rest (seconds)',h(UiField,{name:'remainingSeconds',type:'number',
+                            min:0,max:900,step:1,required:true,disabled:busy,defaultValue:clock.remainingSeconds})),
+                        action('Apply rest time',undefined,busy,'tonal',{type:'submit'})),
+                    action('Dismiss rest',()=>adjustRest(undefined,true),busy)),
                 clock?.status==='workout_clock_unresolved'&&h('div',null,
                     h('p',null,label(clock.reason)),
                     action('Restart remaining rest',()=>recover('restart_remaining'),busy),

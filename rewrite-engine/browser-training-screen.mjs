@@ -3,6 +3,7 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
 import {restoreSavedConstruction} from './plan-operations.mjs';
+import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
@@ -107,6 +108,24 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const review=await controller.reviewPlan(request);
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
+        }),
+        reviewNextBlock:({workspaceRevision}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            await read();
+            if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
+                return refuse('RENEWAL_VIEW_STALE');
+            if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
+            const p=screen.view.plan;
+            if(!p.continuous)return refuse('CONTINUOUS_PLAN_REQUIRED');
+            if(p.weeks.some(w=>w.status!=='completed'))return refuse('TRAINING_BOUNDARY_NOT_COMPLETED');
+            const inputs=await deriveBrowserRenewalInputs(p,EXERCISES,'renewal-'+newId());
+            if(inputs.status!=='renewal_inputs_ready')return inputs;
+            const result=await controller.reviewRenewal({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,asOf:clock().wallMs,
+                templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,
+                restorationConstraints:inputs.restorationConstraints});
+            if(result.status==='renewal_review_ready')planReview={review:structuredClone(result.review),id:newId()};
+            return result;
         }),
         acceptPlanSettings:({fingerprint,accepted}={})=>exclusive(async()=>{
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)

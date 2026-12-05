@@ -505,6 +505,20 @@ test('completed scheduled workouts emit new performance records once and expose 
     assert.deepEqual(first.result.performance.events,[]);
     start('2026-12-03','other-movement');w=complete(w).result.workspace;
     start('2026-12-05','record-second');
+    // The exact same session must still save its measured records when
+    // older archived history is not yet comparable. Only the all-time
+    // alert is withheld, rather than losing today's work.
+    const partial=structuredClone(w);
+    partial.history=[{id:'old-legacy-workout',programId:'old-program',date:1000}];
+    const partialFinish=complete(partial).result;
+    assert.equal(partialFinish.status,'training_ready');
+    assert.ok(partialFinish.performance.events.some(e=>e.metric==='heaviestLoad'));
+    assert.equal(partialFinish.performance.prNotifications.coverage,'unknown_legacy_scope');
+    assert.deepEqual(partialFinish.performance.prNotifications.notifications,[]);
+    assert.ok(partialFinish.performance.prNotifications.withheldEventIds.length>0);
+    assert.deepEqual(partialFinish.workspace.history,partial.history);
+    assert.equal(partialFinish.performance.historyCoverage.referenceOnly.rawRecords,1);
+    assert.equal(partialFinish.performance.historyCoverage.scope,'replay_history_only');
     const finish=complete(w);w=finish.result.workspace;
     assert.equal(finish.result.performance.status,'performance_review');
     assert.ok(finish.result.performance.events.some(e=>e.metric==='heaviestLoad'));

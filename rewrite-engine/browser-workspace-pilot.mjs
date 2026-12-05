@@ -286,10 +286,80 @@ export async function runBrowserWorkspacePilot(){
         check((await controller.bodyMeasurementTrend({site:'waist'})).rows.length===1,'measurement removal keeps other observations');
         check(same(measurementWorkspace.plans,finalShare.plans)&&same(measurementWorkspace.finishedWorkouts,finalShare.finishedWorkouts)&&
             same(measurementWorkspace.coachingReceipts,finalShare.coachingReceipts),'profile mutations do not alter programming or workout history');
+        // Continue the same actual plan in a clock-aware workout. This is
+        // the browser controller/IndexedDB boundary, not a memory-only test.
+        w=await store.read();p=w.plans.find(x=>x.id==='browser-plan');
+        today='2026-12-09';
+        const secondNext=calendarToday(p,today).next;
+        check(secondNext,'second session available');
+        const secondSlot=p.weeks.find(x=>x.id===secondNext.weekId).sessions.find(s=>s.dayId===secondNext.dayId).exercises[0];
+        const secondBinding=await controller.reviewGymBinding({slotId:secondSlot.slotId,exerciseId:secondSlot.exerciseId});
+        check(secondBinding.status==='gym_binding_ready',JSON.stringify(secondBinding));
+        const wall=Date.parse(today+'T15:00Z');
+        const sample=(elapsedMs,wallMs=wall+elapsedMs,timebaseId='browser-clock-a')=>({elapsedMs,wallMs,timebaseId});
+        const clockStart={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
+            workoutId:'browser-workout-clock',sessionId:secondNext.id,today,issuedAt:wall,
+            equipment:[{...secondBinding.binding,calibrationLoad:40}],clockSample:sample(0)};
+        const clockPreview=await controller.reviewStart(clockStart);
+        check(clockPreview.status==='workout_start_review'&&clockPreview.clockAnchor&&clockPreview.mayAutoApply===false,JSON.stringify(clockPreview));
+        check(same(w,await store.read()),'clocked start preview is read only');
+        check((await controller.reviewStart({...clockStart,clockSample:sample(1)})).reason==='EXACT_ISSUANCE_CLOCK_SAMPLE_REQUIRED',
+            'clocked preview rejects mismatched issuance sample');
+        const clockIssued=await controller.start(clockStart);
+        check(clockIssued.status==='training_ready'&&same(clockIssued.workspace.workoutClockAnchor,clockPreview.clockAnchor)&&
+            same(clockIssued.workspace.activeWorkout.rows,clockPreview.rows),'clocked review matches committed start');
+        w=await store.read();
+        const clockRow=w.activeWorkout.rows[0],clockComplete={...command('complete',{rowId:clockRow.id,
+            actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}}),clockSample:sample(1000)};
+        check((await controller.event(clockComplete)).status==='training_ready','clocked completion');
+        w=await store.read();
+        const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(1000));
+        check(initialAlert.schedule&&w.activeWorkout.timer,'rest scheduled from exact completion');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(await store.read(),clockSnapshot),'clock anchor and timer survive cold reopen');
+        const rolled=await controller.reviewClock(sample(31000,wall-3600000));
+        check(rolled.status==='workout_clock_ready'&&rolled.wallDiscontinuity&&rolled.remainingSeconds>0,
+            'wall rollback cannot extend or expire rest incorrectly');
+        const expiry=initialAlert.schedule.deadlineElapsedMs;
+        const early=await controller.acknowledgeRestAlert({expectedWorkspaceRevision:w.revision,clockSample:sample(31000),
+            alertId:initialAlert.schedule.id});
+        check(early.reason==='STALE_OR_EARLY_REST_ALERT','early alert cannot be acknowledged');
+        const due=await controller.reviewRestAlert(sample(expiry),initialAlert.schedule);
+        check(due.dueAlert?.id===initialAlert.schedule.id,'exact timer expiry survives reopen');
+        const ack=await controller.acknowledgeRestAlert({expectedWorkspaceRevision:w.revision,clockSample:sample(expiry),alertId:due.dueAlert.id});
+        check(ack.status==='training_ready','durable alert acknowledgement');
+        w=await store.read();
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(!(await controller.reviewRestAlert(sample(expiry+1000),initialAlert.schedule)).dueAlert,
+            'cold reopen cannot reissue acknowledged alert');
+        const recoverySample=sample(100,wall+3600000,'browser-clock-b');
+        const clockRecovery=await controller.reviewClockRecovery(recoverySample,'restart_remaining');
+        check(clockRecovery.status==='workout_clock_recovery_review'&&clockRecovery.measuredElapsedTime===false,JSON.stringify(clockRecovery));
+        const recoveryCommand={...command('recover_clock',{at:clockRecovery.at,recovery:clockRecovery,approved:true}),clockSample:recoverySample};
+        const recovered=await controller.event(recoveryCommand);
+        check(recovered.status==='training_ready'&&same(recovered.workspace.activeWorkout.rows,w.activeWorkout.rows),
+            'explicit clock recovery does not change issued or actual rows');
+        w=await store.read();
+        let elapsed=recoverySample.elapsedMs;
+        for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
+            elapsed+=1000;
+            const s=sample(elapsed,recoverySample.wallMs+elapsed-recoverySample.elapsedMs,'browser-clock-b');
+            const projected=await controller.reviewClock(s);
+            const q={...command('complete',{at:projected.logicalNow,rowId:row.id,
+                actual:{load:row.issuedTarget.load,unit:'lb',reps:12,rir:2}}),clockSample:s};
+            check((await controller.event(q)).status==='training_ready','clocked completion after explicit recovery');
+            w=await store.read();
+        }
+        elapsed+=1000;
+        const endSample=sample(elapsed,recoverySample.wallMs+elapsed-recoverySample.elapsedMs,'browser-clock-b');
+        const endClock=await controller.reviewClock(endSample);
+        const end=await controller.event({...command('finish',{at:endClock.logicalNow}),clockSample:endSample});
+        check(end.status==='training_ready'&&end.workspace.activeWorkout===null&&!end.workspace.workoutClockAnchor&&
+            end.workspace.finishedWorkouts.length===2,'clock-aware finish clears active timer authority and persists history');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,clockedWorkoutJourney:true,clockedPreview:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

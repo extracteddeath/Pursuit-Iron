@@ -659,6 +659,34 @@ try{
                                     check(doc.querySelector('[data-plate-result]').innerText.includes('Exact load available')&&
                                         doc.querySelector('[data-plate-result]').innerText.includes('45 lb'),'saved bar calculator returns exact physical load');
                                     check(JSON.stringify(await probe())===JSON.stringify(gymSaved),'plate calculation does not mutate training');
+                                    await clickTab('Recovery','[data-injury-dashboard]');
+                                    const injuryForm=doc.querySelector('[data-injury-form="new"]');
+                                    changeField(injuryForm.querySelector('[name="region"]'),'elbow');
+                                    changeField(injuryForm.querySelector('[name="level"]'),'sharp');
+                                    await waitReady(()=>injuryForm.querySelector('[name="impact"]').value==='skip');
+                                    injuryForm.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-injury-review]'));
+                                    check(JSON.stringify(await probe())===JSON.stringify(gymSaved),'injury review is read-only');
+                                    const approveInjury=async()=>{
+                                        const button=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed injury change');
+                                        check(button&&!button.disabled,'injury approval available');button.click();
+                                        await waitReady(()=>doc.querySelector('[data-injury-dashboard]')&&!doc.querySelector('[data-injury-review]'));
+                                    };
+                                    await approveInjury();
+                                    const injured=await probe(),report=injured.injuryEvents.at(-1);
+                                    check(injured.revision===gymSaved.revision+1&&report.report.region==='elbow'&&report.report.impact==='skip',
+                                        'exact injury restriction persisted');
+                                    const entry=doc.querySelector('[data-injury-entry]');
+                                    entry.querySelector('details').open=true;
+                                    [...entry.querySelectorAll('button')].find(b=>b.textContent.trim()==='Mark resolved').click();
+                                    await waitReady(()=>doc.querySelector('[data-injury-review]'));
+                                    await approveInjury();
+                                    const resolved=await probe();
+                                    check(resolved.revision===injured.revision+1&&resolved.injuryEvents.at(-1).action==='resolve'&&
+                                        resolved.injuryEvents.at(-1).previousEventId===report.id,'resolution preserves report lineage');
+                                    check(JSON.stringify(resolved.plans)===JSON.stringify(gymSaved.plans)&&
+                                        JSON.stringify(resolved.finishedWorkouts)===JSON.stringify(gymSaved.finishedWorkouts),'report and resolution preserve training history');
+                                    authorityEvidence.canonicalOfflineInjury=true;
                                     authorityEvidence.canonicalOfflineGym=true;
                                     authorityEvidence.canonicalOfflineProfile=true;
                                     authorityEvidence.canonicalOfflineStrength=true;

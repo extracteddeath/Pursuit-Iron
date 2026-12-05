@@ -427,7 +427,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         ...(continuity?{reviewedStrengthContinuity:structuredClone(continuity)}:{})},
         ...(input.strengthExposureMode==='auto'?{exposureAssignments}:{}),
         contract:{...input,policyVersion:'explicit-phase-curves-v1',
-            athleteDoseBounds:athlete.bounds,phases,provisionalDirectFloorQuantization:undefined}};
+            athleteDoseBounds:athlete.bounds,phases,provisionalDirectFloorQuantization:undefined,provisionalNearMissReview:undefined}};
 }
 // Compare actual constructed cycles, not preferred target counts. The
 // reference is the previously verified rewrite policy, not the incumbent
@@ -679,6 +679,34 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
                 }
             }
         }
+    }
+    // Fresh non-compact short-session requests with only numerical
+    // reference near misses can retry the exact observed week. This is
+    // deliberately not a global volume reduction; preferred targets,
+    // explicit curves, continuity and fractional credits remain intact.
+    if(!compactPull&&ordinary.reason==='WEEK_CONSTRUCTION_REFUSED'&&compiled.status==='automatic_intent_compiled'&&
+        input.days.every(d=>d.maximumSeconds>=3600&&d.maximumSeconds<=5400)&&
+        !input.predecessorWeek&&!input.retentionWeeks?.length&&!input.lockedWeeks?.length&&!input.swapRetentionWeeks?.length&&
+        !input.athlete.reviewedDoseBounds?.length&&!input.reviewedStrengthContinuity){
+        const entries=[],attempts=[];
+        let failed=ordinary;
+        for(let step=0;step<3;step++){
+            const detail=failed.detail;
+            const near=detail?.result?.evidence?.candidateCapacity?.deficits;
+            if(failed.reason!=='WEEK_CONSTRUCTION_REFUSED'||!Number.isInteger(detail?.absoluteWeek)||!near?.length||
+                near.some(t=>t.actual<=0||t.minimum<=t.actual||
+                    (t.id.startsWith('direct.')?(t.actual%1000!==0||t.minimum-t.actual>500):
+                    t.id.startsWith('fractional.')?t.minimum-t.actual>250:true)||
+                    entries.some(e=>e.absoluteWeek===detail.absoluteWeek&&e.id===t.id)))break;
+            entries.push(...near.map(t=>({absoluteWeek:detail.absoluteWeek,id:t.id,actual:t.actual,minimum:t.minimum})));
+            if(entries.length>24)break;
+            const review={kind:'observed_reference_near_miss_v1',entries:structuredClone(entries)};
+            const candidate=run({...compiled,contract:{...compiled.contract,provisionalNearMissReview:review}});
+            if(candidate.status==='cycle_constructed_for_review')return {...candidate,
+                assumptions:{...candidate.assumptions,provisionalNearMissReview:review}};
+            attempts.push({review,reason:candidate.reason,detail:candidate.detail});failed=candidate;
+        }
+        if(attempts.length)ordinary={...ordinary,provisionalNearMissAttempts:attempts};
     }
     // Retry a diagnosed compact-PPL shoulder deficit, including when it
     // competes for the same pull-day capacity as direct upper-back work.

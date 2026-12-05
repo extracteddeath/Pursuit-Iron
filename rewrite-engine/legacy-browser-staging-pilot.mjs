@@ -687,6 +687,17 @@ try{
                                         resolved.injuryEvents.at(-1).previousEventId===report.id,'resolution preserves report lineage');
                                     check(JSON.stringify(resolved.plans)===JSON.stringify(gymSaved.plans)&&
                                         JSON.stringify(resolved.finishedWorkouts)===JSON.stringify(gymSaved.finishedWorkouts),'report and resolution preserve training history');
+                                    await clickTab('Data','[data-workspace-backup]');
+                                    const backupPanel=()=>doc.querySelector('[data-workspace-backup]');
+                                    const password='offline browser backup verification';
+                                    const exportPassword=backupPanel().querySelector('input[type="password"]');
+                                    const buttonInPanel=name=>[...backupPanel().querySelectorAll('button')].find(b=>b.textContent.trim()===name);
+                                    changeField(exportPassword,password);
+                                    await waitReady(()=>!buttonInPanel('Prepare encrypted backup').disabled);
+                                    buttonInPanel('Prepare encrypted backup').click();
+                                    await waitReady(()=>backupPanel().querySelector('[data-encrypted-backup-ready] a[download]'));
+                                    const download=backupPanel().querySelector('[data-encrypted-backup-ready] a[download]');
+                                    const bytes=await (await fetch(download.href)).text();
                                     await clickTab('History','[data-training-history]');
                                     const notesButton=[...doc.querySelector('[data-history-workout]').querySelectorAll('button')]
                                         .find(b=>b.textContent.trim()==='Notes and feedback');
@@ -724,6 +735,49 @@ try{
                                     check(JSON.stringify(feedbackSaved.plans)===JSON.stringify(resolved.plans)&&
                                         JSON.stringify(feedbackSaved.finishedWorkouts)===JSON.stringify(resolved.finishedWorkouts)&&
                                         JSON.stringify(feedbackSaved.coachingReceipts)===JSON.stringify(resolved.coachingReceipts),'notes and feedback preserve prescriptions and actual evidence');
+                                    await clickTab('Data','[data-workspace-backup]');
+                                    const panel=backupPanel();
+                                    const restorePassword=panel.querySelectorAll('input[type="password"]')[1];
+                                    const input=panel.querySelector('input[type="file"]');
+                                    const chooseFile=file=>{
+                                        const transfer=new frame.contentWindow.DataTransfer();
+                                        transfer.items.add(file);
+                                        input.files=transfer.files;
+                                        input.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+                                    };
+                                    const slow=new frame.contentWindow.File(['older selection'],'first.json');
+                                    let completeOlderRead;
+                                    slow.text=()=>new Promise(resolve=>{completeOlderRead=resolve;});
+                                    chooseFile(slow);
+                                    check(typeof completeOlderRead==='function','first backup read started');
+                                    chooseFile(new frame.contentWindow.File([bytes],'selected.json'));
+                                    await waitReady(()=>panel.textContent.includes('Encrypted file loaded locally.'));
+                                    completeOlderRead('older selection');
+                                    changeField(restorePassword,password);
+                                    await waitReady(()=>!buttonInPanel('Review restore').disabled);
+                                    buttonInPanel('Review restore').click();
+                                    await waitReady(()=>panel.querySelector('[data-restore-review]'));
+                                    check(buttonInPanel('Replace workspace with reviewed backup').disabled,'replacement requires a saved safety copy');
+                                    check(JSON.stringify(await probe())===JSON.stringify(feedbackSaved),'offline backup export and restore review preserve workspace');
+                                    const reviewPanel=panel.querySelector('[data-restore-review]');
+                                    changeField(reviewPanel.querySelector('input[type="password"]'),password);
+                                    await waitReady(()=>!buttonInPanel('Prepare current safety copy').disabled);
+                                    buttonInPanel('Prepare current safety copy').click();
+                                    await waitReady(()=>reviewPanel.querySelector('a[download]'));
+                                    const safetyLink=reviewPanel.querySelector('a[download]');
+                                    check((await (await fetch(safetyLink.href)).text()).length>0,'encrypted safety copy downloadable offline');
+                                    safetyLink.click();
+                                    const savedSafety=reviewPanel.querySelector('input[type="checkbox"]');
+                                    await waitReady(()=>!savedSafety.disabled);
+                                    savedSafety.click();
+                                    await waitReady(()=>!buttonInPanel('Replace workspace with reviewed backup').disabled);
+                                    buttonInPanel('Replace workspace with reviewed backup').click();
+                                    await waitReady(()=>!doc.querySelector('[data-workspace-backup]'));
+                                    const restored=await probe(),expectedRestore=structuredClone(resolved);
+                                    delete expectedRestore.operationUndo;
+                                    expectedRestore.revision=feedbackSaved.revision+1;
+                                    check(JSON.stringify(restored)===JSON.stringify(expectedRestore),'offline restore recovers exact earlier workspace with a new revision');
+                                    authorityEvidence.canonicalOfflineBackupRestore=true;
                                     authorityEvidence.canonicalOfflineNotesFeedback=true;
                                     authorityEvidence.canonicalOfflineInjury=true;
                                     authorityEvidence.canonicalOfflineGym=true;

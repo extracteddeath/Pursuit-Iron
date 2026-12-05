@@ -591,6 +591,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
     const revision=screen.workspaceRevision,locked=busy||screen.selectionLocked;
     const resetReview=()=>{setReview(null);setSafety(null);setOffered(false);setSaved(false);};
     const exact=review?.proposal.currentRevision===revision;
+    const selectedFileRead=useRef(0);
     const safetyExact=safety?.summary.revision===revision;
     const validPassword=s=>s.length>=12&&s.length<=1024;
     const pass=(title,value,set,disabled=locked)=>h('label',null,title,h(UiField,{type:'password',value,disabled,autoComplete:'new-password',maxLength:1024,onChange:e=>set(e.target.value)}));
@@ -610,10 +611,16 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
         section('Restore encrypted backup',h('div',null,
             h('p',null,'Restore replaces this workspace rather than merging it. A matching engine authority is required. Cross-device adoption is not available here.'),
             h('label',null,'Encrypted backup file',h(UiField,{type:'file',accept:'.json,application/json',disabled:locked,onChange:async e=>{
+                const readId=++selectedFileRead.current;
                 const file=e.target.files?.[0];resetReview();setBackup('');setRestorePassword('');setFileError('');
                 if(!file)return;
                 if(file.size>45*1024*1024){setFileError('Backup exceeds supported file size.');return;}
-                try{setBackup(await file.text());}catch{setFileError('Could not read backup file.');}
+                try{
+                    const bytes=await file.text();
+                    if(readId===selectedFileRead.current)setBackup(bytes);
+                }catch{
+                    if(readId===selectedFileRead.current)setFileError('Could not read backup file.');
+                }
             }})),
             fileError&&h('p',{role:'status'},fileError),
             backup&&h('p',null,'Encrypted file loaded locally.'),

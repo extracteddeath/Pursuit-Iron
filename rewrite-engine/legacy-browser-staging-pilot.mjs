@@ -466,6 +466,18 @@ try{
                                 frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
                                 try{
                                     check(!!frame.contentWindow.navigator.serviceWorker.controller,'offline cold startup is controlled');
+                                    const doc=frame.contentDocument;
+                                    const historyTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='History');
+                                    check(historyTab&&!historyTab.disabled,'offline canonical History tab');
+                                    historyTab.click();
+                                    const historyDeadline=performance.now()+10000;
+                                    while(!doc.querySelector('[data-training-history]')&&performance.now()<historyDeadline)
+                                        await new Promise(r=>setTimeout(r,30));
+                                    check(doc.querySelector('[data-history-workout="library-rehearsal-workout"]'),'actual completed workout appears offline');
+                                    check(doc.querySelectorAll('[data-history-row]').length===rowCount,'actual historical rows match completed workout');
+                                    check(doc.querySelector('[data-archived-history-ordinal="0"]')&&doc.body.textContent.includes('reference-only'),
+                                        'archived deleted-plan record remains separately visible');
+                                    authorityEvidence.canonicalOfflineHistory=true;
                                     check(localStorage.getItem('wpb:v1')===two,'offline startup preserves source bytes');
                                 }finally{await releaseFrame(frame);}
                             }finally{await fetch('/__startup-network?blocked=0',{method:'POST'});}

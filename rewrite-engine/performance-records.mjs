@@ -172,10 +172,10 @@ export function reviewFinishedPerformance(snapshots,options){
 // Several independently earned metrics in one movement/workout become
 // one stable notification; incomplete older scope coverage is explicitly
 // withheld rather than claiming an unverified all-time personal record.
-export function reviewPRNotifications({events,workoutId,unmatchedReceipts=[]}={}){
-    if(!Array.isArray(events)||!key(workoutId)||!Array.isArray(unmatchedReceipts))
+export function reviewPRNotifications({events,workoutId,unmatchedReceipts=[],unknownHistoricalCoverage=false}={}){
+    if(!Array.isArray(events)||!key(workoutId)||!Array.isArray(unmatchedReceipts)||typeof unknownHistoricalCoverage!=='boolean')
         return {status:'pr_notifications_unresolved',reason:'INVALID_PR_NOTIFICATION_INPUT'};
-    const unknown=unmatchedReceipts.some(r=>!['lb','kg'].includes(r?.unit)||
+    const unknown=unknownHistoricalCoverage||unmatchedReceipts.some(r=>!['lb','kg'].includes(r?.unit)||
         !['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(r.identity?.[k])));
     const incomplete=new Set(unknown?[]:unmatchedReceipts.map(scope));
     const groups=new Map(),withheld=[];
@@ -188,4 +188,18 @@ export function reviewPRNotifications({events,workoutId,unmatchedReceipts=[]}={}
     }
     return {status:'pr_notifications_ready',notifications:[...groups.values()],
         withheldEventIds:withheld,coverage:unknown?'unknown_legacy_scope':incomplete.size?'partial_scope_coverage':'available_replay_history'};
+}
+
+// Archived/raw workouts have not been independently replayed. Keep their
+// presence distinct from verified new records and scoped receipt-only
+// history. Unknown coverage cannot establish an all-time personal best.
+export function referenceOnlyHistoryCoverage(workspace){
+    const known=new Set((workspace.finishedWorkouts??[]).map(w=>w.workoutId));
+    const receiptOnly=new Set((workspace.coachingReceipts??[]).filter(r=>!known.has(r.workoutId)).map(r=>r.workoutId));
+    const raw=(workspace.history??[]).filter(r=>!known.has(r?.workoutId??r?.id)&&!receiptOnly.has(r?.workoutId??r?.id)).length;
+    const stage=workspace.legacyLibraryStage,count=stage?.inventory?.history?.total;
+    const archived=stage===undefined?0:Number.isSafeInteger(count)&&count>=0?count:null;
+    // Counts may overlap after a reviewed import; never claim an exact
+    // deduplicated lifetime total when the identities are not comparable.
+    return {rawRecords:raw,archivedRecords:archived,unknown:raw>0||archived===null||archived>0};
 }

@@ -210,6 +210,7 @@ try{
                     // The actual Data & backup inventory component uses
                     // the same read-only source owner as the migration.
                     const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('/rewrite-engine/legacy-app-source.mjs');
+                    const {reviewInitialTransferContinuity}=await import('/rewrite-engine/legacy-library-stage.mjs');
                     const {EngineTransferInventory}=await import('/modules/backup-restore-panel.js');
                     const {createElement}=await import('react');
                     const {createRoot}=await import('react-dom/client');
@@ -229,7 +230,8 @@ try{
                     const btn=name=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled);
                     try{
                         const readProgramming=q=>reviewInitialTransferProgramming(localStorage,{...q,ownership:owner,baseCatalog:api.EXERCISES});
-                        root.render(createElement(EngineTransferInventory,{readInventory,readProgramming}));
+                        const readContinuity=q=>reviewInitialTransferContinuity(localStorage,{...q,ownership:owner,baseCatalog:api.EXERCISES});
+                        root.render(createElement(EngineTransferInventory,{readInventory,readProgramming,readContinuity}));
                         (await waitInventory(()=>btn('Review saved training'),'initial transfer inventory')).click();
                         await waitInventory(()=>host.textContent.includes('2 saved training sources · 1 history records'),'inventory counts');
                         check(host.textContent.includes('Current')&&host.textContent.includes('deleted or unknown programs')&&
@@ -256,13 +258,32 @@ try{
                             'all exact candidate weeks shown '+candidatePanel.textContent);
                         check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory)&&
                             localStorage.getItem('wpb:v1')===two,'candidate preview never writes data');
+                        const calendarFields=()=>[...host.querySelectorAll('[data-transfer-calendar-choices] fieldset select')];
+                        check(calendarFields().length===2&&!btn('Review calendar continuity'),'each plan requires an explicit calendar choice');
+                        for(const field of calendarFields())change(field,'flexible');
+                        (await waitInventory(()=>btn('Review calendar continuity'),'review next workouts')).click();
+                        const calendarPanel=await waitInventory(()=>host.querySelector('[data-transfer-continuity-review]'),'continuity preview');
+                        check(calendarPanel.textContent.includes('Next workout continuity verified')&&
+                            calendarPanel.textContent.includes('Next original week 1')&&calendarPanel.textContent.includes('Current plan'),
+                            'calendar continuity preserves original cursor and current selection '+calendarPanel.textContent);
+                        check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory)&&
+                            localStorage.getItem('wpb:v1')===two,'calendar preview never writes data');
                         const firstInventory=await readInventory();
                         const sourceChoices=firstInventory.sources.map(s=>({kind:s.kind,sourceId:s.id,disposition:'migrate_suffix',
                             currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:false}));
+                        const reviewed=await readProgramming({inventoryFingerprint:firstInventory.inventoryFingerprint,choices:sourceChoices});
+                        const continuityIntent={inventoryFingerprint:firstInventory.inventoryFingerprint,choices:sourceChoices,
+                            programmingFingerprint:reviewed.reviewFingerprint,today:'2026-12-05',
+                            sourceCalendars:firstInventory.sources.map(s=>({kind:s.kind,sourceId:s.id,mode:'flexible'}))};
+                        check((await readContinuity({...continuityIntent,programmingFingerprint:'stale'})).reason===
+                            'TRANSFER_PROGRAMMING_REVIEW_STALE','wrong programming approval cannot review continuity');
+                        check((await readContinuity({...continuityIntent,sourceCalendars:[]})).reason===
+                            'EXACT_CALENDAR_CHOICES_REQUIRED','missing calendar choices rejected');
                         localStorage.setItem('wpb:v1',JSON.stringify({...JSON.parse(two),savedAt:1001}));
                         try{
                             check((await readProgramming({inventoryFingerprint:firstInventory.inventoryFingerprint,choices:sourceChoices})).reason===
                                 'LEGACY_LIBRARY_INVENTORY_STALE','stale source prevents preview');
+                            check((await readContinuity(continuityIntent)).reason==='LEGACY_LIBRARY_INVENTORY_STALE','stale source prevents calendar approval');
                         }finally{localStorage.setItem('wpb:v1',two);}
                         (await waitInventory(()=>btn('Close readiness review'),'close readiness')).click();
                         await waitInventory(()=>btn('Review saved training'),'closed inventory');
@@ -503,7 +524,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));

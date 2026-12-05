@@ -122,7 +122,12 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         try{
             const intent={inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
                 const c=choices[sourceKey(s)]??{};
-                return {kind:s.kind,sourceId:s.id,...c,...(c.disposition==='migrate_suffix'?{
+                const {manualRirMode,effortProfileMode,techniqueMigrationMode,pairTransitionSeconds,...ordinary}=c;
+                return {kind:s.kind,sourceId:s.id,...ordinary,...(c.disposition==='migrate_suffix'?{
+                    ...(manualRirMode==='preserve_range'?{manualRirMode}:{}),
+                    ...(effortProfileMode==='reviewed_profile'?{effortProfileMode}:{}),
+                    ...(techniqueMigrationMode==='reviewed_replacement'?{techniqueMigrationMode}:{}),
+                    ...(pairTransitionSeconds!==undefined&&pairTransitionSeconds!==''?{pairTransitionSeconds:Number(pairTransitionSeconds)}:{}),
                     includeWarmups:c.includeWarmups==='yes',...(c.currentWeekMode==='include_remaining'?{
                         currentWeekTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}: {})
                 }:{})};
@@ -221,7 +226,15 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         c.disposition==='migrate_suffix'&&_jsxs(_Fragment,{children:[
                             select('Current week',c.currentWeekMode,[['include_unstarted','Entire week is unstarted'],['include_remaining','Keep recorded sessions; review remaining days']],v=>choose(s,'currentWeekMode',v)),
                             select('Engine effort ranges',c.engineRirResolution,[['upper','Use upper RIR (more reserve)'],['lower','Use lower RIR (less reserve)'],['exact_only','Require exact RIR']],v=>choose(s,'engineRirResolution',v)),
-                            select('Warm-up checklist',c.includeWarmups,[['yes','Include'],['no','Do not include']],v=>choose(s,'includeWarmups',v))
+                            select('Warm-up checklist',c.includeWarmups,[['yes','Include'],['no','Do not include']],v=>choose(s,'includeWarmups',v)),
+                            _jsxs('details',{children:[
+                                _jsx('summary',{children:'Advanced saved prescriptions'}),
+                                _jsx('p',{children:'Leave unsupported representations blocked unless you explicitly review the supported equivalent. The preview will show changes; saved actuals stay archived.'}),
+                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.manualRirMode==='preserve_range',disabled:reviewLocked,onChange:e=>choose(s,'manualRirMode',e.target.checked?'preserve_range':undefined)}),' Preserve manually authored RIR ranges']}),
+                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.effortProfileMode==='reviewed_profile',disabled:reviewLocked,onChange:e=>choose(s,'effortProfileMode',e.target.checked?'reviewed_profile':undefined)}),' Review saved progressive RIR effort profiles']}),
+                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.techniqueMigrationMode==='reviewed_replacement',disabled:reviewLocked,onChange:e=>choose(s,'techniqueMigrationMode',e.target.checked?'reviewed_replacement':undefined)}),' Review supported replacement intensifier protocols']}),
+                                _jsxs('label',{children:['Superset transition seconds (only for saved compatible pairs)',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:c.pairTransitionSeconds??'',disabled:reviewLocked,onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
+                            ]})
                         ]})
                     ]},sourceKey(s));
                 }),
@@ -234,6 +247,16 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         s.status==='completed_cycle_archived'?_jsx('p',{children:'Completed inactive cycle: archive only'}):
                         _jsxs('div',{children:[
                             _jsx('p',{children:s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),
+                            s.representationDetails?.length>0&&_jsxs('details',{children:[
+                                _jsx('summary',{children:'Inspect exact representation changes'}),
+                                _jsx('ul',{children:s.representationDetails.map((c,i)=>_jsxs('li',{children:[
+                                    'Original week '+c.legacyWeek+' · '+(c.slotId??c.dayId??'session')+' · '+formatReason(c.field),
+                                    c.before!==undefined&&_jsx('div',{children:'Saved: '+JSON.stringify(c.before)}),
+                                    c.after!==undefined&&_jsx('div',{children:'Replacement: '+JSON.stringify(c.after)}),
+                                    c.transitionSeconds!==undefined&&_jsx('div',{children:'Transition '+c.transitionSeconds+'s · saved clock overlap '+c.legacySavings+'s → reviewed overlap '+c.rewriteSavings+'s'}),
+                                    c.conditionalOnActualRir!==undefined&&_jsx('div',{children:'Optional extension requires actual final RIR ≤ '+c.conditionalOnActualRir})
+                                ]},i))})
+                            ]}),
                             _jsx('ul',{children:s.weeks.map(w=>_jsx('li',{children:'Original week '+w.legacyWeek+' · '+formatReason(w.phase)+' · '+w.workingSets+' sets ('+w.sessions.map(d=>d.workingSets).join(' / ')+')'},w.legacyWeek))})
                         ]})
                     ]},sourceKey(s)))

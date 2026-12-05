@@ -10,7 +10,10 @@ export function reviewLegacyTechnique(row,{mode,exercise,phase,experience,rir}={
         row.protected||row.effortProfile||row.supersetGroup||row.sets<2||
         !['double','dynamic','linear'].includes(row.progressionStyle)||
         !Number.isSafeInteger(rir)||rir<0||rir>2)
-        return fail('LEGACY_TECHNIQUE_CONTEXT_REVIEW_REQUIRED');
+        return {...fail('LEGACY_TECHNIQUE_CONTEXT_REVIEW_REQUIRED'),detail:{
+            mode:mode??null,type:type??null,appliesTo:old?.appliesTo??null,protected:row.protected===true,
+            effortProfile:row.effortProfile??null,paired:!!row.supersetGroup,sets:row.sets,
+            progressionStyle:row.progressionStyle,rir,exerciseId:row.exerciseId,role:row.role,phase}};
     const next=compileTechnique(exercise,row.role,phase,experience,type);
     if(next.status!=='technique_compiled')return fail(next.reason);
     const legacySeconds={myo_reps:75,drop_set:60,lengthened_partials:45}[type];

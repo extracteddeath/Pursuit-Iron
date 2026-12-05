@@ -1,4 +1,4 @@
-import {ENGINE_AUTHORITY_FENCE_KEY,inspectExistingEngineWorkspace,createAppStorageOwnership} from '../modules/app-storage-ownership.js';
+import {ENGINE_AUTHORITY_FENCE_KEY,inspectExistingEngineWorkspace,createAppStorageOwnership,incumbentAuthorityAvailable,reviewIncumbentStartup} from '../modules/app-storage-ownership.js';
 import {resolveBrowserEngineAuthority,reviewPendingBrowserEngineHandoff,commitBrowserEngineHandoff} from './browser-engine-authority.mjs';
 import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -115,4 +115,36 @@ export async function finishFencedRewriteRecovery(platform={},approval){
             {status:'rewrite_recovery_completed',allowLegacy:false,allowRewrite:false}:
             refused(result.reason??'ENGINE_HANDOFF_RECOVERY_FAILED');
     });
+}
+
+// Exclusive preflight capability. The incumbent singleton never owns this
+// lock. Keep the owner private and expose only review commands, so no
+// incumbent storage writer or training controller can share this route.
+export async function openExclusiveTransferReview({storage,indexedDB,locks,baseCatalog}={}){
+    let owner;
+    try{
+        if(!Array.isArray(baseCatalog))return refused('LEGACY_CATALOG_REQUIRED');
+        owner=createAppStorageOwnership(locks,{authorityAvailable:()=>incumbentAuthorityAvailable(storage)});
+        await owner.acquire();
+        const decision=await reviewIncumbentStartup({storage,indexedDB,ownership:owner});
+        if(decision.status!=='incumbent_startup_ready'){
+            await owner.release();return refused(decision.reason);
+        }
+        const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('./legacy-app-source.mjs');
+        const {reviewInitialTransferContinuity}=await import('./legacy-library-stage.mjs');
+        if(!owner.writable()){await owner.release();return refused('ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');}
+        const run=async(fn,request={})=>{
+            if(!owner.writable())return refused('TRANSFER_REVIEW_LEASE_REQUIRED');
+            const result=await fn(storage,{...request,ownership:owner,baseCatalog});
+            return owner.writable()?result:refused('TRANSFER_REVIEW_LEASE_REQUIRED');
+        };
+        return {status:'exclusive_transfer_review_ready',allowLegacy:false,allowRewrite:false,
+            readInventory:()=>run(reviewInitialLegacyTransfer),
+            readProgramming:request=>run(reviewInitialTransferProgramming,request),
+            readContinuity:request=>run(reviewInitialTransferContinuity,request),
+            close:()=>owner.release()};
+    }catch(error){
+        await owner?.release();
+        return refused(error?.code??error?.message??'TRANSFER_REVIEW_STARTUP_FAILED');
+    }
 }

@@ -335,6 +335,10 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
             }
             if(q.disposition!=='migrate_suffix'||!['include_unstarted','include_remaining'].includes(q.currentWeekMode)||
                 !['lower','upper','exact_only'].includes(q.engineRirResolution)||typeof q.includeWarmups!=='boolean'||
+                (q.manualRirMode!==undefined&&q.manualRirMode!=='preserve_range')||
+                (q.effortProfileMode!==undefined&&q.effortProfileMode!=='reviewed_profile')||
+                (q.techniqueMigrationMode!==undefined&&q.techniqueMigrationMode!=='reviewed_replacement')||
+                (q.pairTransitionSeconds!==undefined&&(!Number.isSafeInteger(q.pairTransitionSeconds)||q.pairTransitionSeconds<0||q.pairTransitionSeconds>120))||
                 (q.currentWeekMode==='include_remaining'&&(typeof q.currentWeekTimeZone!=='string'||!q.currentWeekTimeZone)))
                 return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
             const programs=s.programIds.map(id=>parsed.saved.find(x=>x.id===id));
@@ -344,7 +348,11 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
             requests.push({kind:s.kind,sourceId:s.id,disposition:q.disposition,newPlanId:planId,
                 targetPolicyVersion:'rewrite-v1',currentWeekMode:q.currentWeekMode,
                 ...(q.currentWeekMode==='include_remaining'?{currentWeekTimeZone:q.currentWeekTimeZone}:{}),
-                engineRirResolution:q.engineRirResolution,preferences:{
+                engineRirResolution:q.engineRirResolution,
+                ...(q.manualRirMode!==undefined?{manualRirMode:q.manualRirMode}:{}),
+                ...(q.effortProfileMode!==undefined?{effortProfileMode:q.effortProfileMode}:{}),
+                ...(q.techniqueMigrationMode!==undefined?{techniqueMigrationMode:q.techniqueMigrationMode}:{}),
+                ...(q.pairTransitionSeconds!==undefined?{pairTransitionSeconds:q.pairTransitionSeconds}:{}),preferences:{
                     name:typeof saved?.name==='string'&&saved.name.trim()?saved.name:s.id,
                     ...(typeof split==='string'&&programs.every(x=>x.config?.split===split)?{split}:{}),
                     includeWarmups:q.includeWarmups,allowSupersets:programs.every(x=>x.nextEngine?.request?.restrictions?.allowSupersets===true&&!x.config?.noSupersets)
@@ -371,7 +379,15 @@ export async function reviewInitialTransferProgramming(storage,options={}){
                 weeks:r.candidate.plan.weeks.map((w,i)=>({legacyWeek:r.candidate.mapping[i].legacyAbsoluteWeek,
                     phase:w.phase,workingSets:w.audit.workingSets,
                     sessions:w.sessions.map(s=>({dayId:s.dayId,workingSets:s.exercises.reduce((n,e)=>n+e.sets,0)}))})),
-                representationChanges:r.candidate.representationChanges.length};
+                representationChanges:r.candidate.representationChanges.length,
+                representationDetails:r.candidate.representationChanges.map(c=>({
+                    legacyWeek:c.absoluteWeek,dayId:c.dayId??null,slotId:c.slotId??null,field:c.field,
+                    ...(c.before!==undefined?{before:structuredClone(c.before)}:{}),
+                    ...(c.after!==undefined?{after:structuredClone(c.after)}:{}),
+                    ...(c.transitionSeconds!==undefined?{transitionSeconds:c.transitionSeconds,legacySavings:c.legacySavings,rewriteSavings:c.rewriteSavings}:{}),
+                    ...(c.conditionalOnActualRir!==undefined?{conditionalOnActualRir:c.conditionalOnActualRir}:{}),
+                    ...(c.originalCue!==undefined?{originalCue:c.originalCue}:{})
+                }))};
         });
         return {status:'initial_transfer_programming_review',inventoryFingerprint,reviewFingerprint:batch.reviewFingerprint,
             sources,reviewedSources:batch.packet.reviewedSources,unresolvedSources:batch.packet.unresolvedSources,

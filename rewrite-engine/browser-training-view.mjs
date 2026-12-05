@@ -483,7 +483,7 @@ export function RewriteTrainingScreen({session}){
                     h('details',{open:true},h('summary',null,visibleSettings.proposal.diff.length+' reviewed changes'),
                         h('ul',null,visibleSettings.proposal.diff.map((d,i)=>h('li',{key:i},
                             label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')+
-                            (d.availability?' · '+label(d.availability):''))))))),
+                            (d.availability?' · '+label(d.availability):''))))),
             action(reconstruction?'Apply reviewed plan':'Apply reviewed settings',applySettings,busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
         page==='Program'&&undoRevision===screen?.workspaceRevision&&action('Undo last settings change',undoSettings,busy),

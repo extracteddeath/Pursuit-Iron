@@ -359,6 +359,22 @@ async function reviewPlanOperationOnce(workspace,request){
             const record={policyVersion:'manual-deload-removal-v1',reason:q.reason.trim(),
                 blockId:q.blockId,removedWeekIds:[...ids],sourceRevision:source.revision};
             next.deloadRemovalHistory=[...structuredClone(source.deloadRemovalHistory??[]),record];
+            // Retain exact saved provenance only when the original recipe was
+            // current and its final phase maps one-to-one to the removed block.
+            // Otherwise leave the stale recipe fenced by restoreSavedConstruction.
+            const recipe=source.constructionRecipe,phases=recipe?.input?.phases;
+            if(recipe?.schemaVersion===1&&['automatic','explicit'].includes(recipe.kind)&&
+                recipe.policyVersion===source.policyVersion&&key(recipe.catalogFingerprint)&&
+                recipe.preferencesFingerprint===await fingerprint(source.preferences)&&
+                recipe.inputFingerprint===await fingerprint(recipe.input)&&
+                recipe.executionFingerprint===await fingerprint(source.weeks.map(executable))&&
+                Array.isArray(phases)&&phases.length>1&&phases.at(-1)?.id===q.blockId&&
+                phases.at(-1).phase==='recovery'&&phases.at(-1).weeks===removed.length&&
+                phases.slice(0,-1).every(p=>p.id!==q.blockId)){
+                const input={...structuredClone(recipe.input),phases:structuredClone(phases.slice(0,-1))};
+                next.constructionRecipe={...structuredClone(recipe),input,
+                    inputFingerprint:await fingerprint(input),executionFingerprint:await fingerprint(next.weeks.map(executable))};
+            }
             if(!validatePlanHistory(next)||!validateCalendar(next))return fail('DELOAD_REMOVAL_CALENDAR_OR_HISTORY_CONFLICT');
             return await envelopeReview(workspace,request,source,next,removed.map(w=>({
                 kind:'remove_planned_deload',weekId:w.id,absoluteWeek:w.absoluteWeek,

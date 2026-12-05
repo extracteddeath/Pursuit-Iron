@@ -44,7 +44,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload}={})=>exclusive(async()=>{
             planReview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -62,6 +62,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(!calendar||!['set_mode','move_session','shift_remaining','skip','restore_skipped','redistribute_available'].includes(calendar.action))
                     return refuse('INVALID_CALENDAR_ACTION');
                 request={...request,operation:'reschedule_calendar',calendar:{...structuredClone(calendar),today:today()}};
+            }else if(kind==='remove_planned_deload'){
+                if(typeof deload?.blockId!=='string'||typeof deload?.reason!=='string'||!deload.reason.trim())
+                    return refuse('EXPLICIT_DELOAD_REMOVAL_REQUIRED');
+                request={...request,operation:'remove_planned_deload',deload:structuredClone(deload)};
             }else return refuse('INVALID_PLAN_SETTINGS_KIND');
             const review=await controller.reviewPlan(request);
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 const preferences={split:'upper_lower',focus:['triceps'],allowSupersets:false};
 const workspace=()=>({revision:0,plans:[],history:[{id:'history-1',actual:100}],activeWorkout:{id:'issued-1'}});
@@ -285,7 +285,7 @@ test('explicit removal of unissued terminal deload preserves every productive we
     const base=c.input.phases[0];
     c.input.phases.push({...structuredClone(base),id:'recovery',phase:'recovery',weeks:1});
     for(const calendar of [{},{anchorDate:'2026-12-07',patterns:[{dayId:'upper',offset:0}]}]){
-        const built=await reviewPlanOperation(original,request(original,'create_cycle',{construction:c,calendar}));
+        const built=await reviewPlanOperation(original,request(original,'create_cycle',{construction:c,calendar,recordConstructionRecipe:true}));
         assert.equal(built.status,'operation_review',JSON.stringify(built.detail));
         const w=(await accept(original,built)).workspace,p=w.plans[0],last=p.weeks.at(-1);
         const q={operation:'remove_planned_deload',expectedWorkspaceRevision:w.revision,
@@ -295,6 +295,9 @@ test('explicit removal of unissued terminal deload preserves every productive we
         assert.equal(r.status,'operation_review',JSON.stringify(r));
         assert.deepEqual(r.proposal.plan.weeks,p.weeks.slice(0,-1));
         assert.deepEqual(r.proposal.plan.calendar.entries,p.calendar.entries.filter(e=>e.weekId!==last.id));
+        const restored=await restoreSavedConstruction(r.proposal.plan,EXERCISES);
+        assert.equal(restored.status,'saved_construction_ready',JSON.stringify(restored));
+        assert.deepEqual(restored.construction.input.phases,c.input.phases.slice(0,-1));
         assert.equal(r.proposal.diff[0].previousSets,3);
         assert.equal(r.proposal.diff[0].proposedSets,0);
         assert.equal(r.mayAutoApply,false);
@@ -318,6 +321,7 @@ test('explicit removal of unissued terminal deload preserves every productive we
         assert.equal(undo.status,'transaction_undone',JSON.stringify(undo));
         assert.deepEqual(saved.plans[0].weeks,p.weeks);
         assert.deepEqual(saved.plans[0].calendar,p.calendar);
+        assert.deepEqual(saved.plans[0].constructionRecipe,p.constructionRecipe);
         const busy=structuredClone(w);busy.activeWorkout={workoutId:'active'};
         assert.equal((await reviewPlanOperation(busy,q)).reason,'ACTIVE_WORKOUT_LOCK');
         const manual=structuredClone(w);manual.plans[0].weeks.at(-1).protectedSlotIds=['upper:extension'];

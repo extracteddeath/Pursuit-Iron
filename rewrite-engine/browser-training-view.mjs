@@ -1357,6 +1357,12 @@ export function RewriteTrainingScreen({session}){
     const visibleSettings=settingsReview?.proposal.workspaceRevision===screen?.workspaceRevision&&
         (settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId||settingsReview?.proposal.sourcePlanId===null)?settingsReview:null;
     const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','restart_archived','create_program','create_cycle','create_continuous','advance_continuous'].includes(visibleSettings.proposal.operation);
+    const removalReview=visibleSettings?.proposal.operation==='remove_planned_deload';
+    const lastPlanWeek=v?.plan.weeks.at(-1);
+    const finalRecovery=lastPlanWeek?.phase==='recovery'&&v.plan.weeks.some(w=>w.blockId!==lastPlanWeek.blockId)&&
+        v.plan.weeks.filter(w=>w.blockId===lastPlanWeek.blockId).every(w=>w.phase==='recovery'&&w.status==='planned')&&
+        !v.plan.continuous&&!v.plan.archivedBlocks?.length&&!v.plan.peakEvent&&!v.plan.legacyPercentageMigration&&
+        !v.plan.trainingMaxBases?.length&&!v.plan.percentageRecalibrations?.length;
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
@@ -1420,6 +1426,11 @@ export function RewriteTrainingScreen({session}){
                     h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.'))),
         v&&page==='Program'&&screen.hasArchivedLoadReference&&section('Original archived plan',
             h(ArchivedRestartReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction})),
+        v&&page==='Program'&&finalRecovery&&section('Final deload',h('div',null,
+            h('p',null,'Review removal of the final unissued recovery block. Completed training stays intact; dependent or protected work cannot be removed.'),
+            action('Review final deload removal',()=>reviewSettings({kind:'remove_planned_deload',
+                deload:{blockId:lastPlanWeek.blockId,reason:'Athlete chose to remove the final deload'}}),
+                busy||!!active||!!visibleSettings,'tonal'))),
         v&&page==='Program'&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active,onReview:reviewSettings})),
         v&&page==='Program'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
@@ -1428,8 +1439,8 @@ export function RewriteTrainingScreen({session}){
                 action('Review next training block',reviewNextBlock,busy,'primary'))),
         v&&page==='Program'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active,onReview:reviewSettings})),
-        page==='Program'&&visibleSettings&&section(reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
-            h('p',null,reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
+        page==='Program'&&visibleSettings&&section(removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
+            h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
             visibleSettings.proposal.operation==='restart_archived'&&visibleSettings.proposal.transition?.representationChanges?.length>0&&
                 h('details',{open:true},h('summary',null,'Archived prescription conversions'),
@@ -1459,6 +1470,8 @@ export function RewriteTrainingScreen({session}){
                             return h('li',{key:day.dayId},label(day.dayId)+': '+(prior?prior.workingSets+' → ':'')+day.workingSets+
                                 ' working sets; '+(prior?prior.singleSetAccessories+' → ':'')+day.singleSetAccessories+' one-set accessories');
                         })))))):
+            removalReview?h('ul',null,visibleSettings.proposal.diff.map(d=>h('li',{key:d.weekId},
+                'Week '+d.absoluteWeek+' · '+d.previousSets+' → '+d.proposedSets+' working sets (removed)'))):
             visibleSettings.proposal.operation==='configure_continuous'?
                 h('ul',null,Object.entries(visibleSettings.proposal.plan.continuous.permissions).map(([id,value])=>
                     h('li',{key:id},label(id)+': '+(value?'Allowed':'Not allowed')))):
@@ -1470,7 +1483,7 @@ export function RewriteTrainingScreen({session}){
                         h('ul',null,visibleSettings.proposal.diff.map((d,i)=>h('li',{key:i},
                             label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')+
                             (d.availability?' · '+label(d.availability):'')))))),
-            action(reconstruction?'Apply reviewed plan':'Apply reviewed settings',applySettings,busy,'primary'),
+            action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',applySettings,busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
         ['Program','Plan'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(page==='Program'?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',

@@ -573,6 +573,18 @@ try{
                     if(verifyStartup){
                         // A canonical fresh document opens the exclusive
                         // review route, not the incumbent application.
+                        // Use a populated source here; the lower-level
+                        // fixture below continues to use the original two.
+                        const measuredAt=Date.parse('2026-11-22T12:00Z');
+                        const reviewSource=JSON.stringify({...JSON.parse(two),bodyweight:'190',sex:'male',birth:'1990-12-02',birthEst:false,
+                            measurements:{waist:[{date:measuredAt,v:32}]},
+                            injuryLog:[{id:'migration-injury',part:'biceps',region:'elbow',level:'sharp',impact:'reduce',side:'right',at:100,adjustments:[]}],
+                            activeGymId:'migration-gym',gyms:[{id:'migration-gym',name:'Migration fixture gym',
+                                equipment:config.equipment,limitUnit:'lb',inventory:{dumbbell:[5,10,15,20,25,35,50]},
+                                barWeights:{unit:'lb',barbell:35,smith:0},platePairs:{lb:{45:2,25:2,5:2}},
+                                machineVariants:{'machine-press':{defaultId:'A',legacyHistoryMachineId:'B',instances:[
+                                    {id:'A',label:'A',active:true,loading:{increment:5}},{id:'B',label:'B',active:true}]}}}]});
+                        localStorage.setItem('wpb:v1',reviewSource);
                         await owner.release();
                         const frame=document.createElement('iframe');
                         frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
@@ -607,14 +619,16 @@ try{
                             const readButton=()=>[...frame.contentDocument.querySelectorAll('button')].find(b=>b.textContent==='Review saved training'&&!b.disabled);
                             (await waitFrame(readButton,'canonical review button')).click();
                             await waitFrame(doc=>doc.body.textContent.includes('2 saved training sources · 1 history records'),'canonical transfer inventory');
-                            check(localStorage.getItem('wpb:v1')===two&&JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory),
+                            check(localStorage.getItem('wpb:v1')===reviewSource&&JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory),
                                 'exclusive route leaves source and database untouched');
                             // Leave the isolated route without executing
                             // incumbent autosave in this migration fixture.
                             const back=[...frame.contentDocument.querySelectorAll('button')].find(b=>b.textContent==='Return to current training');
                             check(back&&!back.disabled,'return to training is available');
                             const changeField=(field,value)=>{
-                                field.value=value;field.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+                                const win=frame.contentWindow,proto=field.tagName==='SELECT'?win.HTMLSelectElement.prototype:win.HTMLInputElement.prototype;
+                                Object.getOwnPropertyDescriptor(proto,'value').set.call(field,value);
+                                field.dispatchEvent(new win.Event(field.tagName==='SELECT'?'change':'input',{bubbles:true}));
                             };
                             const click=async name=>{
                                 (await waitFrame(doc=>[...doc.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
@@ -632,10 +646,64 @@ try{
                             await click('Review calendar continuity');
                             await click('Review saved settings');
                             const settings=await waitFrame(doc=>doc.querySelector('[data-initial-transfer-settings]'),'actual settings review');
-                            check(settings.textContent.includes('No saved gyms')&&settings.textContent.includes('No saved profile records'),'missing settings explicitly shown');
+                            check(settings.textContent.includes('Migration fixture gym')&&settings.textContent.includes('1 saved injury records')&&
+                                settings.textContent.includes('1 measurements'),'populated source settings explicitly shown');
+                            const labeled=(scope,name)=>[...scope.querySelectorAll('label')].find(l=>l.textContent.startsWith(name))?.querySelector('input,select');
+                            const settingsScope=()=>frame.contentDocument.querySelector('[data-initial-transfer-settings]');
+                            const setLabel=async(scope,name,value)=>{
+                                const input=await waitFrame(()=>labeled(scope(),name),'field '+name);
+                                changeField(input,value);
+                                await new Promise(r=>setTimeout(r,20));
+                            };
+                            const gymScope=()=>settingsScope().querySelector('[data-transfer-gym]');
+                            await setLabel(settingsScope,'Preserve injury history','yes');
+                            await setLabel(settingsScope,'Preserve profile and history','yes');
+                            await click('Review complete transfer');
+                            await waitFrame(doc=>[...doc.querySelectorAll('[data-initial-transfer-settings] [role="alert"]')].some(n=>
+                                n.textContent.includes('Choose every missing historical measurement unit')),'missing historical unit refusal');
+                            await setLabel(settingsScope,'waist ','in');
+                            const newStock=await waitFrame(()=>[...gymScope().querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent==='Add actual available load inventory'),'add stock');
+                            newStock.open=true;
+                            const stockScope=()=>newStock;
+                            await setLabel(stockScope,'Inventory name','Reviewed stack');
+                            await setLabel(stockScope,'Inventory type','grid');
+                            await setLabel(stockScope,'Weight unit','lb');
+                            await setLabel(stockScope,'Minimum','5');
+                            await setLabel(stockScope,'Maximum','100');
+                            await setLabel(stockScope,'Increment','5');
+                            await click('Add reviewed inventory');
+                            const machine=()=>gymScope().querySelector('[data-transfer-machine="machine-press"]');
+                            await setLabel(machine,'Canonical movement','machine_press');
+                            const stack=await waitFrame(()=>[...machine().querySelector('[data-transfer-machine-variant="A"] select').options].find(o=>o.textContent.startsWith('Reviewed stack'))?.value,'new stack option');
+                            for(const variant of ['A','B']){
+                                const scope=()=>machine().querySelector('[data-transfer-machine-variant="'+variant+'"]');
+                                await setLabel(scope,'Actual inventory',stack);
+                                await setLabel(scope,'Attachment ID','none');
+                            }
+                            const shared=()=>gymScope().querySelector('[data-shared-stock-review]');
+                            shared().open=true;
+                            const free=()=>[...gymScope().querySelectorAll('[data-transfer-movement][data-transfer-load-conventions="barbell_total"]')];
+                            if(free().length){
+                                await setLabel(shared,'Load convention','barbell_total');
+                                await setLabel(shared,'Verified shared inventory','bar:barbell');
+                                await setLabel(shared,'Shared physical equipment name','Fixture barbell');
+                                await setLabel(shared,'Shared attachment ID','none');
+                                await click('Assign reviewed shared stock');
+                                await waitFrame(()=>free().every(n=>n.querySelector('select').value==='bar:barbell'),'shared stock assigned only to matching movements');
+                            }
+                            for(const movement of [...gymScope().querySelectorAll('[data-transfer-movement]')]){
+                                const movementId=movement.getAttribute('data-transfer-movement'),convention=movement.getAttribute('data-transfer-load-conventions');
+                                const scope=()=>gymScope().querySelector('[data-transfer-movement="'+movementId+'"]');
+                                if(scope().querySelector('select').value)continue;
+                                const stockId=convention==='barbell_total'?'bar:barbell':convention==='smith_total'?'bar:smith':
+                                    convention==='dumbbell_per_hand'?'rack:dumbbell':stack;
+                                await setLabel(scope,'Actual inventory',stockId);
+                                await setLabel(scope,'Physical equipment name','Fixture '+movementId);
+                                await setLabel(scope,'Attachment ID','none');
+                            }
                             await click('Review complete transfer');
                             await waitFrame(doc=>doc.querySelector('[data-initial-assembly-review]'),'actual assembly review');
-                            check(await probeInitial(indexedDB)===null&&localStorage.getItem('wpb:v1')===two,'assembly review is read only');
+                            check(await probeInitial(indexedDB)===null&&localStorage.getItem('wpb:v1')===reviewSource,'assembly review is read only');
                             await click('Cancel complete review');
                             await waitFrame(doc=>!doc.querySelector('[data-initial-assembly-review]'),'cancel complete review');
                             check(await probeInitial(indexedDB)===null,'cancelled review never initializes storage');
@@ -644,7 +712,13 @@ try{
                             await waitFrame(doc=>doc.querySelector('[data-saved-initial-transfer-recovery]'),'saved candidate opens cold recovery');
                             const assembled=await probeInitial(indexedDB);
                             check(assembled?.initialTransferAssembly&&assembled.plans.length===2&&assembled.engineAuthority===undefined&&
-                                localStorage.getItem('wpb:v1')===two,'actual complete reviewed save preserves original source');
+                                localStorage.getItem('wpb:v1')===reviewSource,'actual complete reviewed save preserves original source');
+                            const importedGym=assembled.gymRegistry?.gyms.find(g=>g.id==='migration-gym');
+                            check(importedGym?.stocks.find(s=>s.id==='bar:smith')?.inventory.barWeight===0&&
+                                importedGym.movements.find(m=>m.exerciseId==='machine_press')?.legacyHistoryMachineId==='B'&&
+                                importedGym.movements.find(m=>m.exerciseId==='machine_press')?.defaultId==='A'&&
+                                assembled.profileEvents.some(e=>e.type==='body_measurement'&&e.value.measurement.unit==='in')&&
+                                assembled.injuryEvents.length===1,'rendered transfer retains exact gym identities, units and injury history');
                             check(!frame.contentDocument.querySelector('[data-view-frame]'),'saved candidate never mounts incumbent');
                         }finally{
                             frame.remove();
@@ -655,7 +729,7 @@ try{
                                     await new Promise(r=>setTimeout(r,30));}
                             }
                         }
-                        check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,
+                        check(localStorage.getItem('wpb:v1')===reviewSource&&localStorage.getItem('wpb:live')===null,
                             'closing exclusive route preserves incumbent source and releases lock');
                         // Dispose only the actual saved inactive candidate
                         // before the independent lower-level fixture.
@@ -667,6 +741,7 @@ try{
                                 approval:{accepted:true,fingerprint:review.reviewFingerprint}})).status==='initial_transfer_discarded','discard UI fixture exactly');
                         }finally{cleanup.close();}
                         check(await probeInitial(indexedDB)===null,'fresh snapshot available after exact discard');
+                        localStorage.setItem('wpb:v1',two);
                     }
                     db=await open();check(await db.initializeEmpty({accepted:true}),'initialize full-library staging workspace');
                     other=await open();
@@ -896,7 +971,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,canonicalExclusiveTransferReview:verifyStartup,canonicalInitialAssemblySave:verifyStartup,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,canonicalExclusiveTransferReview:verifyStartup,canonicalInitialAssemblySave:verifyStartup,canonicalPopulatedSettingsSave:verifyStartup,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));

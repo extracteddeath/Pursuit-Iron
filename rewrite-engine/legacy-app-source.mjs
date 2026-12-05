@@ -87,3 +87,94 @@ export async function verifyLegacyAppSource(storage,review){
         return {status:'legacy_app_source_verified',mayWrite:false};
     }catch(error){return fail('LEGACY_APP_SOURCE_FAILED',String(error?.message??error));}
 }
+
+// A selected-source migration is not a library cutover. Inventory every
+// program and cycle, history (including deleted-program history), drafts,
+// custom definitions and settings in the exact source before claiming
+// complete coverage. This is read-only evidence, not activation or load
+// authorization. Unknown/unsupported sources are visible, never dropped.
+export async function reviewLegacyLibraryInventory(storage,{ownership}={}){
+    try{
+        if(typeof storage?.getItem!=='function'||typeof ownership?.require!=='function'||
+            typeof ownership?.writable!=='function')return fail('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
+        ownership.require();
+        if(!ownership.writable())return fail('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
+        const raw=readRaw(storage);
+        if(typeof raw.store!=='string')return fail('LEGACY_APP_STORE_REQUIRED');
+        let live=null;
+        if(raw.live!==null){try{live=JSON.parse(raw.live);}catch{return fail('LEGACY_LIVE_STATE_UNREADABLE');}}
+        const parsed=parseStoredData(raw.store),saved=parsed.saved??[],cycles=parsed.cycles??[],history=parsed.history??[];
+        if(saved.some(p=>!key(p?.id))||cycles.some(c=>!key(c?.id))||
+            new Set(saved.map(p=>p.id)).size!==saved.length||
+            new Set(cycles.map(c=>c.id)).size!==cycles.length)
+            return fail('AMBIGUOUS_LEGACY_APP_IDENTITIES');
+        const byId=new Map(saved.map(p=>[p.id,p])),claimed=new Set(),sources=[],blockers=[];
+        if(live!==null)blockers.push({reason:'ACTIVE_LEGACY_WORKOUT_REQUIRES_RESOLUTION'});
+        const drafts=Object.keys(parsed.drafts??{}).sort();
+        if(drafts.length)blockers.push({reason:'LEGACY_UNSAVED_PROGRAM_DRAFTS',ids:drafts});
+        const unsupported=p=>p.engineSource!=='pursuit-next'||!p.nextEngine?.request||p.config?.endless===true;
+        for(const cycle of cycles){
+            const ids=cycle.blockIds,missing=ids.filter(id=>!byId.has(id)),
+                conflicting=ids.filter(id=>claimed.has(id)||byId.get(id)?.cycleId!==cycle.id),
+                unlisted=saved.filter(p=>p.cycleId===cycle.id&&!ids.includes(p.id)).map(p=>p.id);
+            const issues=[];
+            if(!ids.length||new Set(ids).size!==ids.length||missing.length||conflicting.length||unlisted.length)
+                issues.push('CYCLE_TOPOLOGY_REQUIRES_REVIEW');
+            if(cycle.engineSource!=='pursuit-next'||ids.some(id=>byId.has(id)&&unsupported(byId.get(id))))
+                issues.push('CYCLE_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW');
+            for(const id of ids)if(byId.has(id))claimed.add(id);
+            sources.push({kind:'cycle',id:cycle.id,programIds:[...ids],issues,missing,conflicting,unlisted});
+        }
+        for(const p of saved.filter(p=>!claimed.has(p.id))){
+            const issues=[];
+            if(p.cycleId)issues.push('UNMAPPED_LINKED_PROGRAM');
+            if(unsupported(p))issues.push('PROGRAM_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW');
+            sources.push({kind:'program',id:p.id,programIds:[p.id],issues});
+        }
+        const sourceByProgram=new Map();
+        for(const s of sources)for(const id of s.programIds){
+            if(!sourceByProgram.has(id))sourceByProgram.set(id,[]);
+            sourceByProgram.get(id).push({kind:s.kind,id:s.id});
+        }
+        const historyCoverage={savedSource:0,deletedOrUnknownSource:0,ambiguousSource:0};
+        for(const entry of history){
+            const mapped=byId.has(entry.programId)?sourceByProgram.get(entry.programId)??[]:[];
+            if(mapped.length===1)historyCoverage.savedSource++;
+            else if(mapped.length>1)historyCoverage.ambiguousSource++;
+            else historyCoverage.deletedOrUnknownSource++;
+        }
+        for(const s of sources){
+            if(s.issues.length)blockers.push({kind:s.kind,id:s.id,reason:'LEGACY_SOURCE_REQUIRES_REVIEW',issues:s.issues});
+            s.historyRows=history.filter(h=>s.programIds.includes(h.programId)).length;
+        }
+        const pinnedId=parsed.pinnedId??null;
+        const activeSource=pinnedId===null?null:(sourceByProgram.get(pinnedId)??[]);
+        if(pinnedId!==null&&(!byId.has(pinnedId)||activeSource.length!==1))
+            blockers.push({reason:'PINNED_PROGRAM_IDENTITY_UNRESOLVED',id:pinnedId});
+        if(historyCoverage.ambiguousSource)
+            blockers.push({reason:'LEGACY_HISTORY_SOURCE_AMBIGUOUS',count:historyCoverage.ambiguousSource});
+        // The raw store is the rollback/archive authority. No legacy
+        // summary is converted into a replay-verified training receipt.
+        const rawFingerprint=await fingerprint(raw);
+        const after=readRaw(storage);
+        if(!ownership.writable()||after.store!==raw.store||after.live!==raw.live)
+            return fail('LEGACY_LIBRARY_SOURCE_CHANGED_DURING_CAPTURE');
+        const packet={schemaVersion:1,rawFingerprint,pinnedId,activeSource:activeSource?.length===1?activeSource[0]:null,
+            sources,history:{total:history.length,...historyCoverage,requiresArchive:history.length>0},
+            drafts,customExerciseCount:(parsed.custom??[]).length,gymCount:(parsed.gyms??[]).length,
+            sourceFields:Object.keys(JSON.parse(raw.store)).sort(),blockers,
+            activationBlocked:true,mayWrite:false};
+        return {status:'legacy_library_inventory_ready',packet,inventoryFingerprint:await fingerprint(packet)};
+    }catch(error){return fail('LEGACY_LIBRARY_INVENTORY_FAILED',String(error?.message??error));}
+}
+
+export async function verifyLegacyLibraryInventory(storage,review,options){
+    try{
+        if(review?.status!=='legacy_library_inventory_ready'||await fingerprint(review.packet)!==review.inventoryFingerprint)
+            return fail('LEGACY_LIBRARY_INVENTORY_TAMPERED');
+        const fresh=await reviewLegacyLibraryInventory(storage,options);
+        if(fresh.status!=='legacy_library_inventory_ready')return fresh;
+        if(fresh.inventoryFingerprint!==review.inventoryFingerprint)return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        return {status:'legacy_library_inventory_verified',activationBlocked:true,mayWrite:false};
+    }catch(error){return fail('LEGACY_LIBRARY_INVENTORY_FAILED',String(error?.message??error));}
+}

@@ -53,8 +53,8 @@ export async function runBrowserWorkspacePilot(){
             'exact creation request restored from durable recipe');
         check((await restoreSavedConstruction(p,EXERCISES.slice(1))).reason==='SAVED_CONSTRUCTION_STALE',
             'mismatched catalog cannot regenerate');
-        const modified=structuredClone(p);modified.weeks[0].sessions[0].exercises[0].sets++;
-        check((await restoreSavedConstruction(modified,EXERCISES)).reason==='SAVED_CONSTRUCTION_STALE',
+        const recipeMutation=structuredClone(p);recipeMutation.weeks[0].sessions[0].exercises[0].sets++;
+        check((await restoreSavedConstruction(recipeMutation,EXERCISES)).reason==='SAVED_CONSTRUCTION_STALE',
             'unreviewed programming change cannot reuse recipe');
         let recipeIds=0;
         const recipeUI=createTrainingScreenSession(controller,{today:()=>today,

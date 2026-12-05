@@ -9,7 +9,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -178,6 +178,55 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='performance_dashboard_ready'&&result.workspaceRevision!==workspaceRevision)
                 return refuse('PERFORMANCE_VIEW_STALE');
             return result;
+        }),
+        readWorkoutNotes:({workspaceRevision,workoutId,exerciseId=null}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
+            const result=await controller.readWorkoutNotes({workoutId,exerciseId});
+            if(result.status==='workout_notes_ready'&&result.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
+            return result;
+        }),
+        saveWorkoutNote:({workspaceRevision,workoutId,exerciseId=null,noteId=null,noteRevision=0,action,text,pinned=false}={})=>exclusive(async()=>{
+            const choices={workspaceRevision,workoutId,exerciseId,noteId,noteRevision,action,text,pinned};
+            const key=JSON.stringify(choices);
+            let request;
+            if(noteRetry?.key===key)request=noteRetry.request;
+            else{
+                const current=await read();
+                if(current?.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
+                const view=await controller.readWorkoutNotes({workoutId,exerciseId});
+                if(view.status!=='workout_notes_ready'||view.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
+                if(noteId!==null&&!view.notes.some(n=>n.id===noteId&&n.revision===noteRevision))return refuse('NOTE_VIEW_STALE');
+                if(!['save','delete'].includes(action)||action==='delete'&&noteId===null)return refuse('INVALID_NOTE_ACTION');
+                request={operationId:newId(),noteId:noteId??newId(),expectedNoteRevision:noteRevision,
+                    expectedWorkspaceRevision:workspaceRevision,at:clock().wallMs,scope:view.scope,action,
+                    ...(action==='save'?{text,pinned}:{})};
+                noteRetry={key,request};
+            }
+            const result=await controller.saveNote(request);
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')noteRetry=null;
+            if(!['training_note_ready','training_note_already_applied'].includes(result.status))return result;
+            await read();return {...result,dashboard:await controller.readWorkoutNotes({workoutId,exerciseId})};
+        }),
+        saveWorkoutFeedback:({workspaceRevision,workoutId,exerciseId=null,slotId,previousEventId=null,feedback}={})=>exclusive(async()=>{
+            const key=JSON.stringify({workspaceRevision,workoutId,exerciseId,slotId,previousEventId,feedback});
+            let request;
+            if(feedbackRetry?.key===key)request=feedbackRetry.request;
+            else{
+                const current=await read();
+                if(current?.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('FEEDBACK_VIEW_STALE_OR_ACTIVE');
+                const view=await controller.readWorkoutNotes({workoutId,exerciseId});
+                if(view.status!=='workout_notes_ready'||view.workspaceRevision!==workspaceRevision||
+                    !view.feedback.some(r=>r.slotId===slotId&&(r.event?.id??null)===previousEventId))
+                    return refuse('FEEDBACK_VIEW_STALE');
+                request={expectedWorkspaceRevision:workspaceRevision,event:{id:newId(),workoutId,slotId,
+                    previousEventId,at:clock().wallMs,feedback:structuredClone(feedback)}};
+                feedbackRetry={key,request};
+            }
+            const result=await controller.feedback(request);
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')feedbackRetry=null;
+            if(result.status!=='training_ready')return result;
+            await read();return {...result,dashboard:await controller.readWorkoutNotes({workoutId,exerciseId})};
         }),
         readInjuryDashboard:({workspaceRevision}={})=>exclusive(async()=>{
             const current=await read();

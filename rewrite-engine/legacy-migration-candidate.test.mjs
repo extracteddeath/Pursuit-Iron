@@ -1044,6 +1044,30 @@ test('staged legacy load review uses exact saved source and physical inventory, 
     assert.equal((await screen.acceptArchivedLoad({accepted:true,fingerprint:reviewed.approvalFingerprint})).binding.calibrationLoad,40);
     assert.deepEqual(await db.read(),materialized.workspace);
     assert.equal((await screen.reviewArchivedLoad({...query,selection:{...selection,equipmentInstanceId:'B'}})).status,'staged_calibration_unresolved');
+    const {reviewMigratedConstruction}=await import('./migrated-construction-inputs.mjs');
+    const {EXERCISES:canonical}=await import('../modules/next-engine/exercise-db.js');
+    const choices={planId:options.newPlanId,expectedWorkspaceRevision:state.workspaceRevision,
+        volumeApproach:'balanced',allowTricepsOnLower:false};
+    assert.equal((await reviewMigratedConstruction(materialized.workspace,{...choices,volumeApproach:undefined},canonical)).reason,
+        'EXACT_MIGRATED_CONSTRUCTION_CHOICES_REQUIRED');
+    const mapped=await reviewMigratedConstruction(materialized.workspace,choices,canonical);
+    assert.equal(mapped.status,'migrated_construction_ready',JSON.stringify(mapped));
+    assert.equal(mapped.evidence.athlete.volumeApproach,'balanced');
+    assert.equal(mapped.evidence.blocks[0].progressionMethod,'double');
+    assert.deepEqual(mapped.construction.input.phases[0].days.map(d=>d.id),week.sessions.map(d=>d.dayId));
+    const migratedReview=await screen.reviewReconstruction({workspaceRevision:state.workspaceRevision,operation:'optimize',
+        migrationChoices:{volumeApproach:'balanced',allowTricepsOnLower:false}});
+    // A mapped input is not a promise that every retained plan is
+    // constructible. Either return an independently audited proposal
+    // preserving every dose/owned row, or a concrete construction refusal.
+    assert.ok(['operation_review','operation_unchanged','operation_unresolved'].includes(migratedReview.status),JSON.stringify(migratedReview));
+    if(migratedReview.status==='operation_review'){
+        assert.ok(migratedReview.proposal.plan.weeks.every(w=>w.audit.status==='pass'));
+        assert.ok(migratedReview.proposal.diff.every(d=>d.proposedSets>=d.previousSets));
+        assert.equal((await screen.acceptPlanSettings({accepted:false,fingerprint:migratedReview.approvalFingerprint})).reason,
+            'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    }
+    assert.deepEqual(await db.read(),materialized.workspace);
     const stale=await screen.reviewArchivedLoad(query);
     assert.equal(stale.status,'staged_calibration_review');
     db.mutate(w=>{w.revision++;});

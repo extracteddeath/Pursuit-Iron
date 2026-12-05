@@ -359,3 +359,76 @@ test('PI5 portable amplifiers preserve canonical protocols, consent, timing and 
     assert.ok(next.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>r.issuedTarget.load===40));
     assert.deepEqual(next.workspace.finishedWorkouts,w.finishedWorkouts);
 });
+
+
+test('PI5 percentage sharing preserves a complete 5/3/1 wave and requires a fresh local registered training max',async()=>{
+    const {compilePercentagePrescription}=await import('./percentage-prescription.mjs');
+    const p={id:'private-wave',kind:'cycle',revision:1,policyVersion:'rewrite-v1',preferences:{},weeks:[]};
+    for(let n=1;n<=4;n++){
+        const protocol=compilePercentagePrescription({scheme:'531',blockId:'private-block',week:n,weeks:4,phase:'strength_accumulation'});
+        const reps=protocol.rows.map(r=>r.reps);
+        p.weeks.push({id:'private-week-'+n,absoluteWeek:n,weekInBlock:n,blockId:'private-block',phase:protocol.phase,status:'planned',
+            protectedSlotIds:[],sessions:[{dayId:'private-day',exercises:[{slotId:'private-bench',exerciseId:'barbell_bench',
+                sets:protocol.rows.length,activeSeconds:40,setupSeconds:90,prescription:{role:'primary_strength',reps:[Math.min(...reps),Math.max(...reps)],
+                    rir:Math.min(...protocol.rows.map(r=>r.rir)),restSeconds:180,progressionMethod:'percentage',loadingMode:'external_load',
+                    progressionSelection:{status:'method_selected',method:'percentage',source:'manual',reason:'AUTHORED_PERCENTAGE_PROTOCOL'},
+                    percentageProtocol:protocol}}]}]});
+    }
+    p.trainingMaxBases=[{approved:true,planId:p.id,blockId:'private-block',kind:'training_max',
+        identity:{exerciseId:'barbell_bench',slotId:'private-bench',gymId:'private-gym',equipmentInstanceId:'private-rack',attachmentId:'none'},
+        revision:'private-revision',approvedAt:1000,load:237.5,unit:'lb'}];
+    const share=await exportSharedCycle(p,'Portable wave',{includeSpecialized:true});
+    assert.equal(share.status,'program_cycle_share_ready',JSON.stringify(share));
+    assert.ok(!JSON.stringify(share.payload).includes('private-'));
+    assert.ok(!JSON.stringify(share.payload).includes('237.5'));
+    const q={...cycleRequest(share.code),equipment:['barbell','bench','rack'],maximumSessionSeconds:3600};
+    assert.equal((await compileSharedCycleImport(q)).reason,'EXPLICIT_RECIPIENT_PERCENTAGE_CONSENT_REQUIRED');
+    const request={...q,allowPercentageProtocols:true};
+    const compiled=await compileSharedCycleImport(request);
+    assert.equal(compiled.status,'shared_program_compiled',JSON.stringify(compiled));
+    assert.deepEqual(compiled.plan.trainingMaxBases,[]);
+    const weeks=compiled.plan.weeks;
+    assert.deepEqual(weeks.map(w=>w.sessions[0].exercises[0].prescription.percentageProtocol.rows),
+        p.weeks.map(w=>w.sessions[0].exercises[0].prescription.percentageProtocol.rows));
+    assert.equal(weeks[3].sessions[0].exercises[0].prescription.percentageProtocol.deload,true);
+    const changed=structuredClone(p);changed.weeks[1].sessions[0].exercises[0].prescription.percentageProtocol.rows[0].permille=999;
+    assert.equal((await exportSharedCycle(changed,'Bad table',{includeSpecialized:true})).reason,'SPECIALIZED_SHARED_PERCENTAGE_REVIEW_REQUIRED');
+    const initial={revision:0,plans:[],coachingReceipts:[],finishedWorkouts:[]};
+    const review=await reviewPlanOperation(initial,request);
+    assert.equal(review.status,'operation_review',JSON.stringify(review));
+    const applied=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    let w=applied.workspace;
+    const identity={exerciseId:'barbell_bench',slotId:weeks[0].sessions[0].exercises[0].slotId,gymId:'recipient-gym',
+        equipmentInstanceId:'recipient-rack',attachmentId:'none'};
+    const inventory={kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5};
+    const start=(date,n)=>{
+        const plan=w.plans[0],next=calendarToday(plan,date).next;
+        return startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId:plan.id,
+            workoutId:'portable-wave-'+n,sessionId:next.id,today:date,issuedAt:Date.parse(date+'T15:00Z'),equipment:[{...identity,inventory}]});
+    };
+    assert.equal(start('2026-12-01',1).reason,'REGISTERED_TRAINING_MAX_REQUIRED');
+    const tm=await reviewPlanOperation(w,{operation:'configure_training_max',sourcePlanId:w.plans[0].id,expectedPlanRevision:w.plans[0].revision,
+        expectedWorkspaceRevision:w.revision,targetPolicyVersion:'rewrite-v1',trainingMax:{action:'initialize',blockId:weeks[0].blockId,
+            revision:'local-basis',asOf:Date.parse('2026-12-01T14:00Z'),identity,load:200,unit:'lb',inventory}});
+    assert.equal(tm.status,'operation_review',JSON.stringify(tm));
+    const saved=await applyPlanOperation(w,tm,{accepted:true,fingerprint:tm.approvalFingerprint});
+    assert.equal(saved.status,'operation_applied_for_persistence',JSON.stringify(saved));w=saved.workspace;
+    const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22'];
+    const tops=[];
+    for(const [i,date] of dates.entries()){
+        const issued=start(date,i+1);
+        assert.equal(issued.status,'training_ready',JSON.stringify(issued));w=issued.workspace;
+        const rows=w.activeWorkout.rows.filter(r=>r.kind==='working');
+        tops.push(rows.at(-1).issuedTarget.load);
+        const apply=(type,extra={})=>{
+            const s=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:date,
+                event:{id:s.workoutId+':'+(s.revision+1),workoutId:s.workoutId,type,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result));w=result.workspace;
+        };
+        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:'lb'}});
+        apply('finish');
+    }
+    assert.deepEqual(tops,[170,180,190,120]);
+    assert.equal(w.finishedWorkouts.length,4);assert.ok(w.plans[0].weeks.every(w=>w.status==='completed'));
+});

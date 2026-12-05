@@ -32,7 +32,7 @@ for(const minutes of durations){
     const ms=Math.round(performance.now()-start);
     if(r.status!=='cycle_constructed_for_review'){
         unresolved++;
-        console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:r.status,reason:r.reason,detail:r.detail,compactPullDoseAttempt:r.compactPullDoseAttempt,compactCorePlacementAttempt:r.compactCorePlacementAttempt,provisionalDirectFloorAttempt:r.provisionalDirectFloorAttempt,compactShoulderPlacementAttempt:r.compactShoulderPlacementAttempt,compactRoundedShoulderPlacementAttempt:r.compactRoundedShoulderPlacementAttempt,ms}));
+        console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:r.status,reason:r.reason,detail:r.detail,compactPullDoseAttempt:r.compactPullDoseAttempt,compactCorePlacementAttempt:r.compactCorePlacementAttempt,provisionalDirectFloorAttempt:r.provisionalDirectFloorAttempt,compactShoulderPlacementAttempt:r.compactShoulderPlacementAttempt,compactRoundedShoulderPlacementAttempt:r.compactRoundedShoulderPlacementAttempt,provisionalNearMissAttempts:r.provisionalNearMissAttempts,ms}));
         continue;
     }
     const weeks=r.proposal.weeks.map(w=>({phase:w.phase,days:w.sessions.map(s=>({intent:s.intent,
@@ -62,7 +62,7 @@ for(const minutes of durations){
         weeks:q.weeks.map(w=>({week:w.week,phase:w.phase,sets:w.workingSets,
             direct:Object.fromEntries(focused.map(m=>[m,w.direct[m]])),creditedLats:w.fractional.lats,
             directFrequency:Object.fromEntries(focused.map(m=>[m,w.frequency[m]])),dayMinutes:w.days.map(d=>d.minutes)})),
-        transitions:q.transitions,compactPullDosePolicy:r.assumptions?.compactPullDosePolicy??null,extendedChestSelection:r.assumptions?.extendedChestSelection??null,selectedChestPolicy:r.assumptions?.productiveChestSelection?.policy??null}));
+        transitions:q.transitions,provisionalNearMissReview:r.assumptions?.provisionalNearMissReview??null,compactPullDosePolicy:r.assumptions?.compactPullDosePolicy??null,extendedChestSelection:r.assumptions?.extendedChestSelection??null,selectedChestPolicy:r.assumptions?.productiveChestSelection?.policy??null}));
 }
 console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations}));
 if(unresolved||violations)process.exitCode=1;

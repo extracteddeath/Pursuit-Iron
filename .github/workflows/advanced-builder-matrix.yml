@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'rewrite-engine/advanced-builder-matrix.mjs'
+      - 'rewrite-engine/automatic-intent.mjs'
+      - 'rewrite-engine/construct-week.mjs'
+      - 'rewrite-engine/construct-cycle.mjs'
+      - 'rewrite-engine/browser-builder-choices.mjs'
       - '.github/workflows/advanced-builder-matrix.yml'
 permissions:
   contents: read

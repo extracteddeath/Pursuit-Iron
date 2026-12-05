@@ -32,7 +32,7 @@ for(const q of cases){
     const input={...normalized.input,catalog:EXERCISES},r=planAutomaticCycle(input);
     const ms=Math.round(performance.now()-t);
     if(r.status!=='cycle_constructed_for_review'){
-        unresolved++;console.log('ADVANCED_MATRIX',JSON.stringify({...q,status:r.status,reason:r.reason,detail:r.detail,ms}));continue;
+        unresolved++;console.log('ADVANCED_MATRIX',JSON.stringify({...q,status:r.status,reason:r.reason,detail:r.detail,compactPullAttempt:r.compactPullAttempt,ms}));continue;
     }
     generated++;
     const weeks=r.proposal.weeks;
@@ -64,7 +64,7 @@ for(const q of cases){
     console.log('ADVANCED_MATRIX',JSON.stringify({...q,status:Object.keys(hard).length?'quality_blocked':'constructed',ms,hard,novelPeak,
         weekly:measured.weeks.map(w=>({phase:w.phase,sets:w.workingSets,maxMinutes:Math.max(...w.days.map(d=>d.minutes)),
             direct:Object.fromEntries(focus.map(m=>[m,w.direct[m]]))})),transitions:measured.transitions,
-        selectedPolicy:r.assumptions?.productiveChestSelection?.policy??null}));
+        selectedPolicy:r.assumptions?.productiveChestSelection?.policy??null,compactPullPlacement:r.assumptions?.compactPullPlacement??null}));
 }
 console.log('ADVANCED_MATRIX_SUMMARY',JSON.stringify({cases:cases.length,generated,unresolved,violations,acceptance:unresolved||violations?'blocked':'structural_pass',limitations:['full gym only','representative frequencies','no individual outcome inference','time estimates not stopwatch','novel peak identities require review']}));
 if(unresolved||violations)process.exitCode=1;

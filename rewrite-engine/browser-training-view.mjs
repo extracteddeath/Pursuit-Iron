@@ -1254,7 +1254,7 @@ export function RewriteTrainingScreen({session}){
                             (d.availability?' · '+label(d.availability):'')))))),
             action(reconstruction?'Apply reviewed plan':'Apply reviewed settings',applySettings,busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
-        ['Program','Plan'].includes(page)&&undoRevision===screen?.workspaceRevision&&action('Undo last plan change',undoSettings,busy),
+        ['Program','Plan'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(page==='Program'?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
             h('form',{onSubmit:reviewStart},equipment.bindings.map(b=>{
                 const current=b.review.binding;

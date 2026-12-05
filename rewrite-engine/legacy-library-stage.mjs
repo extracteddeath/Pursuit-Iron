@@ -67,6 +67,9 @@ export async function verifyLibraryStageArchive(w){
 export async function reviewLibraryStage(workspace,storage,{ownership,inventory,baseCatalog,requests,replaceStageFingerprint}={}){
     try{
         if(!validBase(workspace))return fail('EMPTY_INACTIVE_UNSTAGED_PLAN_LIBRARY_REQUIRED');
+        if(!ownerReady(ownership))return fail('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
+        ownership.require();
+        if(!ownership.writable())return fail('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
         const prior=workspace.legacyLibraryStage;
         if(prior!==undefined){
             // A staged suffix can fail the later cursor review. Permit an
@@ -78,8 +81,6 @@ export async function reviewLibraryStage(workspace,storage,{ownership,inventory,
                 !equal(prior.archive,rawOf(storage)))
                 return fail('LIBRARY_RESTAGE_ORIGINAL_SOURCE_CHANGED');
         }else if(replaceStageFingerprint!==undefined)return fail('EXACT_PRIOR_LIBRARY_STAGE_REQUIRED');
-        if(!ownerReady(ownership))return fail('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
-        ownership.require();
         const batch=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
         if(batch.status!=='legacy_library_candidates_reviewed')return batch;
         if(batch.packet.unresolvedSources||batch.packet.inventoryBlockers.length)
@@ -190,4 +191,32 @@ export async function reviewLibraryCutoverContinuity(workspace,storage,{ownershi
         return {status:'library_cutover_continuity_review',proposal,reviewFingerprint:await fingerprint(proposal),
             mayActivate:false,mayAutoApply:false};
     }catch(error){return refuse('LIBRARY_CUTOVER_REVIEW_FAILED',String(error?.message??error));}
+}
+
+// Exact archived history is a separate, reference-only view. Keep the
+// saved units, raw set flags, notes and deleted-program records. Never
+// synthesize workout receipts or include these rows in automatic progression.
+export async function readArchivedLegacyHistory(workspace,{offset=0,limit=50,programId}={}){
+    const refused=(reason)=>({status:'archived_history_unresolved',reason});
+    try{
+        if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>200||
+            (programId!==undefined&&!key(programId)))return refused('INVALID_ARCHIVED_HISTORY_QUERY');
+        const stage=workspace?.legacyLibraryStage;
+        if(!stage)return {status:'archived_history_ready',records:[],total:0,offset,hasMore:false,referenceOnly:true};
+        if(!await verifyLibraryStageArchive(workspace))return refused('LEGACY_LIBRARY_STAGE_INTEGRITY_REQUIRED');
+        const raw=JSON.parse(stage.archive.store),history=raw.history??[];
+        if(!Array.isArray(history)||history.length!==stage.inventory.history.total)
+            return refused('ARCHIVED_HISTORY_COVERAGE_MISMATCH');
+        // Retain the original ordinal even for repeated/missing legacy IDs.
+        // No deduplication, guessed dates, or inferred units.
+        const matching=[];
+        for(const [ordinal,record] of history.entries()){
+            if(programId!==undefined&&record?.programId!==programId)continue;
+            matching.push({ordinal,record});
+        }
+        return {status:'archived_history_ready',sourceFingerprint:stage.inventory.rawFingerprint,
+            records:matching.slice(offset,offset+limit).map(({ordinal,record})=>({
+                ordinal,record:structuredClone(record),replayVerified:false,mayAuthorizeLoad:false})),
+            total:matching.length,offset,hasMore:offset+limit<matching.length,referenceOnly:true};
+    }catch{return refused('ARCHIVED_HISTORY_READ_FAILED');}
 }

@@ -64,6 +64,70 @@ try{
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
+    // Verify the real incumbent Settings navigation, queued-save boundary,
+    // refusal of live workout data, and return from the exclusive route.
+    // Use a separate context: the later replacement-only coverage fixture
+    // must never execute the incumbent RootApp.
+    if(verifyStartup){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            const origin='http://127.0.0.1:'+server.address().port;
+            await page.goto(origin+'/',{waitUntil:'load'});
+            const sourceId=await page.evaluate(async()=>{
+                const api=await import('/modules/engine-api.js');
+                const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
+                const p=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
+                    config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
+                    makeId:ids('incumbent-transfer-navigation')}).program;
+                localStorage.setItem('wpb:v1',JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],
+                    drafts:{},custom:[],pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',seenIntro:999,seenWhatsNew:999}));
+                return p.id;
+            });
+            await page.goto(origin+'/startup/index.html',{waitUntil:'load'});
+            const visible=selector=>page.waitForSelector(selector,{visible:true,timeout:20000});
+            const clickText=async(label,scope='button')=>{
+                await page.waitForFunction((label,scope)=>[...document.querySelectorAll(scope)].some(b=>b.textContent.trim()===label&&!b.disabled),{timeout:20000},label,scope);
+                await page.evaluate((label,scope)=>[...document.querySelectorAll(scope)].find(b=>b.textContent.trim()===label&&!b.disabled).click(),label,scope);
+            };
+            await visible('[data-tab="profile"]');
+            await page.click('[data-tab="profile"]');
+            await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-you-settings-row')].some(b=>b.textContent.includes('Data & backup')),{timeout:20000});
+            await page.evaluate(()=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.textContent.includes('Data & backup')).click());
+            await visible('[data-settings-page="data"]');
+            // Inject a saved live-workout marker without changing the
+            // current component state. The exact storage boundary must
+            // still refuse navigation, and must not clear the marker.
+            const unfinished='{"workoutId":"boundary-fixture"}';
+            await page.evaluate(raw=>localStorage.setItem('wpb:live',raw),unfinished);
+            await clickText('Open exclusive transfer review');
+            await page.waitForFunction(()=>document.querySelector('[data-engine-transfer-inventory] [role="alert"]')?.textContent.includes('unfinished workout'),{timeout:20000});
+            assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:live')),unfinished);
+            assert.equal(new URL(page.url()).hash,'');
+            await page.evaluate(()=>localStorage.removeItem('wpb:live'));
+            const before=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+            await new Promise(r=>setTimeout(r,50));
+            await clickText('Open exclusive transfer review');
+            await visible('[data-exclusive-transfer-review]');
+            const during=await page.evaluate(()=>({raw:JSON.parse(localStorage.getItem('wpb:v1')),live:localStorage.getItem('wpb:live')}));
+            assert.ok(during.raw.savedAt>before.savedAt,'latest save committed before review navigation');
+            assert.deepEqual(during.raw.saved,before.saved,'saved programs preserved');
+            assert.deepEqual(during.raw.history,before.history,'history preserved');
+            assert.equal(during.raw.pinnedId,sourceId);
+            assert.equal(during.live,null);
+            assert.equal(await page.evaluate(()=>!!document.querySelector('[data-view-frame]')),false);
+            await clickText('Review saved training');
+            await page.waitForFunction(()=>document.body.textContent.includes('1 saved training sources · 0 history records'),{timeout:20000});
+            await clickText('Return to current training');
+            await visible('[data-tab="home"]');
+            assert.equal(new URL(page.url()).hash,'');
+            const after=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
+            assert.deepEqual(after.saved,during.raw.saved);
+            assert.deepEqual(after.history,during.raw.history);
+            assert.equal(after.pinnedId,sourceId);
+            console.log('REWRITE_INCUMBENT_TRANSFER_ENTRY',JSON.stringify({queuedSave:true,liveRefusal:true,exclusiveReview:true,returnToTraining:true}));
+        }finally{await context.close();}
+    }
     // Independent actual saved-app settings migration with origin ownership
     // and durable IndexedDB. No production app routing or source writes.
     {

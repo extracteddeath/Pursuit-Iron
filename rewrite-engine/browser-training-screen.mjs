@@ -117,7 +117,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // may race a set command; callers discard projections for old rows.
         reviewClock:async()=>{
             if(pending)return refuse('TRAINING_COMMAND_PENDING');
-            try{return await controller.reviewClock(clock());}
+            try{
+                const active=screen?.view?.activeWorkout;
+                if(active&&typeof controller.projectScreenClock==='function')return await controller.projectScreenClock({
+                    workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,sample:clock()});
+                return await controller.reviewClock(clock());
+            }
             catch(error){return refuse(error?.code??error?.message??'TRAINING_CLOCK_READ_FAILED');}
         },
         event:({workspaceRevision,workoutRevision,type,rowId,actual}={})=>exclusive(async()=>{

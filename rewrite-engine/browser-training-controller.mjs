@@ -49,9 +49,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         migration.ownership.require();
         return migration.ownership.writable();
     }
-    async function readView(request){
-        const {planId,today}=clone(request??{});
-        const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
+    function projectView(w,request){
+        const {planId,today}=request??{};
+        const plan=w.plans.find(p=>p.id===planId);
         if(!plan)return refused('SELECTED_PLAN_REQUIRED');
         const calendar=calendarToday(plan,today);
         if(calendar.status!=='calendar_ready')return refused(calendar.reason,calendar);
@@ -73,10 +73,31 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             canStart:!active&&calendar.issueEligible,
             canResume:!!active};
     }
+    async function readView(request){return projectView(await store.read(),clone(request));}
+    // Home, Plan and Workout derive from one durable snapshot. A running
+    // workout owns selection even if the screen requested a different plan.
+    async function readTrainingScreen({planId,today}={}){
+        const w=await store.read();
+        const activeId=w.activeWorkout?.issuance?.planId;
+        const requested=activeId??planId??w.legacyLibraryMaterialization?.selectedPlanId??null;
+        const library=w.plans.map(p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
+            name:p.preferences?.name??p.name??p.id,split:p.preferences?.split??null,
+            weeks:p.weeks.length,mode:trainingModeView(p)}));
+        if(!requested||!w.plans.some(p=>p.id===requested)){
+            if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
+            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library};
+        }
+        const view=projectView(w,{planId:requested,today});
+        if(view.status!=='training_view_ready')return view;
+        return {status:'training_screen_ready',workspaceRevision:w.revision,library,
+            selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,
+            workoutClockAnchor:w.workoutClockAnchor?clone(w.workoutClockAnchor):null};
+    }
     // Review does not alter the store, and the returned proposal is not a
     // grant of consent. Exact revision-bound acceptance stays in CAS.
     return Object.freeze({
         readView,
+        readTrainingScreen,
         async compareBlocks(request){request=clone(request);return reviewPlanComparison({...request,workspace:await store.read()});},
         async readLibrary(){
             const w=await store.read();

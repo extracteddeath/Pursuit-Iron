@@ -769,8 +769,9 @@ test('saved engine-owned progressive effort profile preserves original ownership
 for(const scenario of [
     {type:'drop_set',cue:'Drop set',legacySeconds:60,rewriteSeconds:90,loads:[70,50],rests:[10,10]},
     {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20]},
+    {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20],targetRir:3},
     {type:'lengthened_partials',cue:'Lengthened partials',legacySeconds:45,rewriteSeconds:25,loads:[90],rests:[0]}
-])test('reviewed legacy '+scenario.type+' conversion and full runtime retain all straight sets',async()=>{
+])test('reviewed legacy '+scenario.type+' at RIR '+(scenario.targetRir??2)+' conversion and full runtime retain all straight sets',async()=>{
     let chosen=null;
     // Search bounded deterministic real generated rosters, not an invented
     // catalog exercise or a fabricated legacy prescription/clock.
@@ -787,7 +788,7 @@ for(const scenario of [
     }
     assert.ok(chosen,'generated compatible fixture required for '+scenario.type);
     const {current,p,original,s,e,seed}=chosen,cell=p.nextWeekPrescriptions[e.slotId][2];
-    cell.rir=[2,2];cell.tech=scenario.cue;
+    cell.rir=[scenario.targetRir??2,scenario.targetRir??2];cell.tech=scenario.cue;
     const capture=await captureLegacyProgram(current);
     assert.equal(capture.status,'legacy_capture_ready');
     const intent={currentWeekIndex:1,newPlanId:'technique-migrated',targetPolicyVersion:'rewrite-v1',
@@ -799,6 +800,7 @@ for(const scenario of [
     assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
     const week=r.proposal.plan.weeks[0],row=week.sessions.find(x=>x.dayId===s.dayId).exercises.find(x=>x.slotId===e.slotId);
     assert.equal(row.sets,e.sets);
+    assert.equal(row.prescription.rir,scenario.targetRir??2);
     assert.equal(week.audit.workingSets,original.packet.weeks[1].workingSets);
     assert.ok(week.protectedSlotIds.includes(e.slotId));
     const diff=r.proposal.representationChanges.find(c=>c.field==='advancedTechnique'&&c.slotId===e.slotId);
@@ -858,8 +860,16 @@ for(const scenario of [
                     stopChecked=true;
                 }
             }else ordinary++;
+            if(final&&scenario.targetRir===3){
+                const noExtension=apply(eventFor('complete',{rowId:x.id,actual:{load:90,
+                    reps:x.issuedTarget.reps,rir:3,unit:'lb'}}));
+                assert.equal(noExtension.status,'training_ready',JSON.stringify(noExtension));
+                assert.equal(noExtension.workspace.activeWorkout.rows.filter(r=>r.kind==='extension').length,0);
+                assert.equal(noExtension.workspace.activeWorkout.rows.find(r=>r.id===x.id).extensionResolution,'VERIFIED_FINAL_WORKING_SET_REQUIRED');
+                assert.equal(x.issuedTarget.rir,3);
+            }
             const event=eventFor('complete',{rowId:x.id,actual:{load:final?90:x.issuedTarget.load,
-                reps:x.issuedTarget.reps,rir:x.issuedTarget.rir,unit:'lb'}});
+                reps:x.issuedTarget.reps,rir:final?2:x.issuedTarget.rir,unit:'lb'}});
             const result=apply(event);
             assert.equal(result.status,'training_ready',JSON.stringify(result));
             state=JSON.parse(JSON.stringify(result.workspace));

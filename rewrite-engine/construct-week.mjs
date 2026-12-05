@@ -74,6 +74,13 @@ function cost(o,n){return n===0?0:o.setupSeconds+n*o.activeSeconds+(n-1)*o.restS
 export function constructWeek(input){
     const model=normalize(input);
     if(!model)return invalid('INVALID_WEEK_CONTRACT');
+    // Separate allocation policy for an explicitly reviewed constrained
+    // request. One coverage-first, time-normalized construction; do not
+    // confuse its soft reference objectives with hard executable minima.
+    if(input.allocationPolicy==='capacity_balanced_v1'){
+        const result=constructCandidate(input,model,new Map(),model.days.some(d=>d.minVisits>0),undefined,true,true);
+        return result.status==='constructed_for_review'?balanceWorkload(input,model,result):result;
+    }
     // Keep partial rows private; only the final independently audited exchange
     // may become a proposal. Ordinary and existing alternative successes win.
     const stranded=[];
@@ -413,7 +420,7 @@ function balanceWorkload(input,model,result){
         workloadBalance:{moves,beforeSeconds:start,afterSeconds:audit.days.map(d=>d.seconds)}}};
 }
 
-function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,timeDensity=false){
+function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,timeDensity=false,capacityBalanced=false){
     const {days,targets,options,pairs}=model;
     // All paired visits are mandatory, exact and reserved before any
     // optional awards. Their fixed time saving cannot change during search.
@@ -437,7 +444,16 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             const t=targetById.get(key),old=dose.get(key),next=old+n*credit;
             if(next>t.max)return null;
             minimumGain+=t.weight*(emphasis.get(key)??1)*(Math.min(next,t.min)-Math.min(old,t.min));
-            preferredGain+=t.weight*(Math.min(next,t.preferred)-Math.min(old,t.preferred));
+            if(capacityBalanced&&t.preferred>0){
+                // Concave normalized utility: initial useful sets earn
+                // more than late sets on already well-covered muscles.
+                // Direct and regional ledgers support coverage but do not
+                // triple-count the same anatomical stimulus. These are
+                // coaching utility weights, not biological response curves.
+                const a=Math.min(old,t.preferred),b=Math.min(next,t.preferred);
+                const family=t.id.startsWith('fractional.')?100:t.id.startsWith('direct.')?(t.weight>=3?100:55):40;
+                preferredGain+=t.weight*family*(b-a)*(2*t.preferred-a-b)/t.preferred/t.preferred;
+            }else preferredGain+=t.weight*(Math.min(next,t.preferred)-Math.min(old,t.preferred));
         }
         if(before===0)for(const [key,credit] of o.extensionCredits){
             const regular=o.credits.find(([k])=>k===key)?.[1]??0;

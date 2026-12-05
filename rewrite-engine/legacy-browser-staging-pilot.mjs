@@ -6,9 +6,22 @@ import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
 const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
+let startupNetworkBlocked=false;
 const server=createServer(async(req,res)=>{
     try{
-        const path=new URL(req.url,'http://127.0.0.1').pathname;
+        const url=new URL(req.url,'http://127.0.0.1'),pathname=url.pathname;
+        if(verifyStartup&&req.method==='POST'&&pathname==='/__startup-network'){
+            startupNetworkBlocked=url.searchParams.get('blocked')==='1';
+            res.writeHead(204,{'Cache-Control':'no-store'});res.end();return;
+        }
+        // Scope the real installed shell to a subdirectory. The fixture
+        // document shares origin storage but is outside the worker scope,
+        // so registration cannot accidentally replace its test entry.
+        const startup=verifyStartup&&pathname.startsWith('/startup/');
+        if(startup&&startupNetworkBlocked){
+            res.writeHead(503,{'Cache-Control':'no-store'});res.end('Startup network disabled for cold-cache verification');return;
+        }
+        const path=startup?pathname.slice('/startup'.length):pathname;
         if(path==='/'){
             res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
             res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Isolated migration browser acceptance</title><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom/client":"/vendor/react-dom-client.js","lucide-react":"/vendor/lucide-react.js"}}</script>');
@@ -381,7 +394,7 @@ try{
                             const boot=async(expect)=>{
                                 const frame=document.createElement('iframe');
                                 frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
-                                frame.src='/index.html';document.body.append(frame);
+                                frame.src='/startup/index.html';document.body.append(frame);
                                 try{
                                     const until=performance.now()+20000;
                                     while(performance.now()<until){
@@ -412,9 +425,12 @@ try{
                                 const competing=await boot(doc=>doc?.querySelector('[data-storage-busy="true"]'));
                                 competing.remove();
                                 check(localStorage.getItem('wpb:v1')===two,'canonical startup did not rewrite incumbent source');
-                                await frame.contentWindow.navigator.serviceWorker.ready;
-                                const reg=await frame.contentWindow.navigator.serviceWorker.getRegistration();
-                                check(!!reg?.active,'finalized service worker installed');
+                                const sw=frame.contentWindow.navigator.serviceWorker,until=performance.now()+20000;
+                                while(!sw.controller&&performance.now()<until)await new Promise(r=>setTimeout(r,30));
+                                const reg=await sw.getRegistration();
+                                check(!!reg?.active&&!!sw.controller,'finalized service worker installed and controls startup');
+                                const cache=await caches.match('/startup/rewrite-engine/browser-training-entry.mjs');
+                                check(cache?.ok,'replacement entry actually cached');
                             }finally{await releaseFrame(frame);}
                             localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
                             frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&!doc.querySelector('[data-next-session]'));
@@ -423,14 +439,20 @@ try{
                             frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&doc.body.textContent.includes('ENGINE_AUTHORITY_FENCE_MISSING'));
                             await releaseFrame(frame);
                             localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
-                            frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
-                            await releaseFrame(frame);
-                            // The worker controls the fixture document once
-                            // activated. Remove it after testing so later
-                            // isolated staging assertions retain their
-                            // intentionally simple test-server entry.
+                            // Make every network request for the installed
+                            // shell fail. A new document must boot from the
+                            // actual service worker cache, not a warm JS heap.
+                            await fetch('/__startup-network?blocked=1',{method:'POST'});
+                            try{
+                                frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
+                                try{
+                                    check(!!frame.contentWindow.navigator.serviceWorker.controller,'offline cold startup is controlled');
+                                    check(localStorage.getItem('wpb:v1')===two,'offline startup preserves source bytes');
+                                }finally{await releaseFrame(frame);}
+                            }finally{await fetch('/__startup-network?blocked=0',{method:'POST'});}
                             const registrations=await navigator.serviceWorker.getRegistrations();
-                            for(const reg of registrations)await reg.unregister();
+                            for(const reg of registrations.filter(r=>new URL(r.scope).pathname==='/startup/'))await reg.unregister();
+                            authorityEvidence.canonicalOfflineStartup=true;
                             authorityEvidence.canonicalStartup=true;
                             authorityEvidence.canonicalBusyRecovery=true;
                             authorityEvidence.canonicalCorruptFenceRecovery=true;
@@ -664,6 +686,9 @@ try{
         assert.equal(initial.workingSets,71);
         assert.ok(initial.authorityEvidence?.performedSets>0);
         assert.equal(initial.authorityEvidence.coldAuthority,true);
+        if(verifyStartup)for(const key of ['canonicalStartup','canonicalBusyRecovery','canonicalCorruptFenceRecovery',
+            'canonicalMissingFenceRecovery','canonicalRetry','canonicalOfflineStartup'])
+            assert.equal(initial.authorityEvidence[key],true,key);
         console.log('REWRITE_ENGINE_AUTHORITY_BROWSER',JSON.stringify(initial.authorityEvidence));
     }
     else assert.ok(initial.percentageReferences>0);

@@ -693,7 +693,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 constructionInput.retainProtectedPredecessor=true;
         }
         const result=request.construction.kind==='automatic'?
-            planAutomaticCycle(constructionInput):planCycle(constructionInput);
+            planAutomaticCycle(constructionInput,{allowConstrainedReview:!source&&['create_program','create_cycle','create_continuous'].includes(op)}):planCycle(constructionInput);
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);
         const weeks=result.proposal.weeks;
         if(weeks.some(w=>(!w.historicalSource&&(w.prescriptionStatus!=='prescribed_for_review'||w.audit.status!=='pass'))||!bySlot(w)))
@@ -1000,6 +1000,7 @@ async function reviewPlanOperationOnce(workspace,request){
         return await envelopeReview(workspace,request,source,plan,diff,scope,swapEvidence?
             {exerciseSwap:swapEvidence,swapRequest:structuredClone(request)}:
             {constructionRequest:structuredClone(request),
+                ...(result.assumptions?.constrainedSessionReview?{constrainedSessionReview:structuredClone(result.assumptions.constrainedSessionReview)}:{}),
                 ...(result.assumptions?.provisionalNearMissReview?{provisionalNearMissReview:structuredClone(result.assumptions.provisionalNearMissReview)}:{}),
                 ...(result.assumptions?.provisionalDirectFloorQuantization?{provisionalDirectFloorQuantization:structuredClone(result.assumptions.provisionalDirectFloorQuantization)}:{})});
     }catch(e){return fail('OPERATION_CONTRACT_INVALID',String(e?.message??e));}

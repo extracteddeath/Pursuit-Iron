@@ -42,7 +42,8 @@ export function RewriteTrainingScreen({session}){
     const [screen,setScreen]=useState(null),[page,setPage]=useState('Home'),
         [busy,setBusy]=useState(false),[message,setMessage]=useState(''),
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),
-        [clock,setClock]=useState(null);
+        [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
+        [comparison,setComparison]=useState(null);
     const pending=useRef(false),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     async function run(command,after){
@@ -58,7 +59,7 @@ export function RewriteTrainingScreen({session}){
             const next=await session.read();
             if(token===generation.current){
                 setScreen(next);
-                if(next.status==='training_screen_ready'&&next.selectionLocked)setPage('Workout');
+                if(next.status==='training_screen_ready'&&next.selectionLocked&&!screen?.selectionLocked)setPage('Workout');
                 if(next.reason)setMessage(label(next.reason));
             }
         }catch(error){if(token===generation.current)setMessage(label(error?.message??'Training command failed'));}
@@ -86,7 +87,7 @@ export function RewriteTrainingScreen({session}){
         return ()=>{stopped=true;clearInterval(timer);};
     },[session,active?.workoutId,active?.revision]);
     const changePage=name=>{setPage(name);setPreview(null);setEquipment(null);};
-    const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);});
+    const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
         setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);
     });
@@ -113,10 +114,15 @@ export function RewriteTrainingScreen({session}){
     const recover=choice=>run(()=>session.recoverClock({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,choice,accepted:true}));
     const v=screen?.view,next=v?.nextSession;
+    const week=v?.plan.weeks.find(w=>w.id===(planWeek??next?.weekId))??v?.plan.weeks.at(-1);
+    const compared=comparison?.workspaceRevision===screen?.workspaceRevision&&comparison?.planId===screen?.selectedPlanId?comparison:null;
+    const reviewComparison=()=>run(()=>session.comparePlan({workspaceRevision:screen.workspaceRevision}),result=>{
+        setComparison(result.status==='plan_comparison_ready'?result:null);
+    });
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
-        h('nav',{'aria-label':'Training screens'},['Home','Plan','Workout'].map(n=>
+        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout'].map(n=>
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
@@ -129,9 +135,30 @@ export function RewriteTrainingScreen({session}){
                 active?action('Resume workout',()=>changePage('Workout'),busy,'primary'):
                     v.canStart?action('Review workout',()=>reviewEquipment(),busy,'primary'):
                         h('p',null,next?'Not scheduled for today':'No remaining workouts'))),
-        v&&page==='Plan'&&section('Training plan',h('div',null,v.plan.weeks.map(week=>
-            h('section',{key:week.id},h('h3',null,'Week '+week.absoluteWeek+' · '+label(week.phase)),
-                week.sessions.map(day=>h('div',{key:day.dayId,'data-plan-session':day.dayId},h('h4',null,label(day.dayId)),sessionOutline(day))))))),
+        v&&page==='Plan'&&week&&section('Weekly training plan',h('div',null,
+            h('label',null,'Training week',h(UiField,{as:'select',value:week.id,disabled:busy,onChange:e=>setPlanWeek(e.target.value)},
+                v.plan.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+label(w.phase))))),
+            h('h3',null,'Week '+week.absoluteWeek+' · '+label(week.phase)),
+            week.sessions.map(day=>h('section',{key:day.dayId,'data-plan-session':day.dayId},
+                h('h4',null,label(day.dayId)),sessionOutline(day))))),
+        v&&page==='Program'&&section('Program and cycle',h('div',null,
+            h('p',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
+            v.mode.coaching&&h('p',null,'Coaching: '+label(v.mode.coaching.state)),
+            [...new Set(v.plan.weeks.map(w=>w.blockId))].map(blockId=>{
+                const weeks=v.plan.weeks.filter(w=>w.blockId===blockId);
+                return h('p',{key:blockId},label(weeks[0].phase)+' · '+weeks.length+' weeks');
+            }),
+            action('Compare training blocks',reviewComparison,busy,'primary'),
+            compared&&h('div',{'data-block-comparison':true},
+                h('p',null,'Planned working sets per week. Observed values include complete verified weeks only.'),
+                compared.blocks.map(b=>h(UiCard,{key:b.blockId,className:'wpb-rewrite-card'},
+                    h('h3',null,label(b.phase)),
+                    h('p',null,'Planned: '+b.plannedAverageWorkingSets+' working sets/week'),
+                    h('p',null,b.observedAverageWorkingSets===null?'Observed: not enough completed data':
+                        'Observed: '+b.observedAverageWorkingSets+' working sets/week'),
+                    h('p',null,b.completedObservedWeeks+' of '+b.weekCount+' verified weeks'),
+                    h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
+                        .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),
         equipment&&page==='Home'&&!active&&section('Equipment and starting loads',
             h('form',{onSubmit:reviewStart},equipment.bindings.map(b=>{
                 const current=b.review.binding;

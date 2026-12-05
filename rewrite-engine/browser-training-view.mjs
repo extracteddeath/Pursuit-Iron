@@ -2,6 +2,7 @@ import {createElement as h,useEffect,useRef,useState} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag} from '../modules/ui-primitives.js';
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
+import {addCalendarDays} from './training-calendar.mjs';
 import {normalizeBuilderChoices,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
@@ -65,6 +66,10 @@ function ScheduleSettings({view,busy,onReview}){
     const [anchor,setAnchor]=useState(calendar.today);
     const [offsets,setOffsets]=useState(()=>Object.fromEntries((plan.calendar.patterns??[]).map(p=>[p.dayId,p.offset])));
     const [date,setDate]=useState(calendar.next?.date??calendar.today);
+    const [horizon,setHorizon]=useState(14),[available,setAvailable]=useState([]);
+    const horizonEnd=addCalendarDays(calendar.today,horizon-1);
+    const days=Array.from({length:horizon},(_,i)=>addCalendarDays(calendar.today,i));
+    const selected=available.filter(d=>days.includes(d));
     return h('div',null,
         h('form',{onSubmit:e=>{
             e.preventDefault();
@@ -87,7 +92,17 @@ function ScheduleSettings({view,busy,onReview}){
         }},
             h('label',null,'Move next workout and remaining schedule',h(UiField,{type:'date',required:true,min:calendar.today,
                 value:date,disabled:busy,onChange:e=>setDate(e.target.value)})),
-            action('Review reschedule',undefined,busy,'tonal',{type:'submit'})));
+            action('Review reschedule',undefined,busy,'tonal',{type:'submit'})),
+        calendar.mode==='strict'&&calendar.next?.status==='planned'&&h('details',null,
+            h('summary',null,'Train on available dates'),
+            h('p',null,'Choose dates you can train. The review keeps the existing workout order and spacing. Sessions after your selected horizon are provisional.'),
+            h('label',null,'Availability window',h(UiField,{as:'select',value:horizon,disabled:busy,onChange:e=>setHorizon(Number(e.target.value))},
+                [7,14,28].map(n=>h('option',{key:n,value:n},n+' days')))),
+            h('div',{className:'wpb-rewrite-availability'},days.map(d=>h('label',{key:d},h(UiField,{
+                type:'checkbox',checked:selected.includes(d),disabled:busy,onChange:e=>setAvailable(old=>
+                    e.target.checked?[...new Set([...old,d])]:old.filter(x=>x!==d))}),d))),
+            action('Review available dates',()=>onReview({kind:'calendar',calendar:{action:'redistribute_available',
+                sessionId:calendar.next.id,horizonEnd,availableDates:selected}}),busy||!selected.length,'tonal')));
 }
 
 function ArchivedRestartReview({busy,onReview}){
@@ -461,8 +476,14 @@ export function RewriteTrainingScreen({session}){
             visibleSettings.proposal.operation==='configure_continuous'?
                 h('ul',null,Object.entries(visibleSettings.proposal.plan.continuous.permissions).map(([id,value])=>
                     h('li',{key:id},label(id)+': '+(value?'Allowed':'Not allowed')))):
-                h('ul',null,visibleSettings.proposal.diff.slice(0,12).map((d,i)=>h('li',{key:i},
-                    label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')))),
+                h('div',null,
+                    visibleSettings.proposal.transition?.redistribution&&h('p',{'data-availability-review':true},
+                        visibleSettings.proposal.transition.redistribution.confirmedSessions+' sessions fit confirmed dates; '+
+                        visibleSettings.proposal.transition.redistribution.provisionalSessions+' provisional sessions after the horizon.'),
+                    h('details',{open:true},h('summary',null,visibleSettings.proposal.diff.length+' reviewed changes'),
+                        h('ul',null,visibleSettings.proposal.diff.map((d,i)=>h('li',{key:i},
+                            label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')+
+                            (d.availability?' · '+label(d.availability):''))))))),
             action(reconstruction?'Apply reviewed plan':'Apply reviewed settings',applySettings,busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
         page==='Program'&&undoRevision===screen?.workspaceRevision&&action('Undo last settings change',undoSettings,busy),

@@ -78,7 +78,7 @@ export function constructWeek(input){
     // may become a proposal. Ordinary and existing alternative successes win.
     const stranded=[];
     let bestDiagnostic=null;
-    const run=(emphasis,reserveDays=false)=>constructCandidate(input,model,emphasis,reserveDays,(rows,stats)=>{
+    const run=(emphasis,reserveDays=false,timeDensity=false)=>constructCandidate(input,model,emphasis,reserveDays,(rows,stats)=>{
         const deficit=sum(stats.unmet.map(t=>t.minimum-t.actual));
         const dayDeficit=sum((stats.unmetDays??[]).map(d=>d.minimum-d.actual));
         if(!bestDiagnostic||dayDeficit<bestDiagnostic.dayDeficit||
@@ -89,7 +89,7 @@ export function constructWeek(input){
             if(!stranded.some(s=>JSON.stringify(s.rows)===JSON.stringify(rows)))
                 stranded.push({rows,stats,deficit});
         }
-    });
+    },timeDensity);
     const first=run(new Map());
     if(first.status==='constructed_for_review')return balanceWorkload(input,model,first);
     if(!['MINIMUM_DOSE_UNRESOLVED','MINIMUM_DAY_VISITS_UNRESOLVED'].includes(first.reason))return first;
@@ -152,6 +152,17 @@ export function constructWeek(input){
     for(const seed of stranded.sort((a,b)=>a.deficit-b.deficit).slice(0,3)){
         const redistributed=redistributeStrandedSets(input,model,seed,true);
         if(redistributed)return balanceWorkload(input,model,withEvidence(redistributed));
+    }
+    // The ordinary minimum-gain rule rewards a two-set new visit more
+    // than a one-set increment even when setup/rest make it less efficient.
+    // On short-session failure, try one cost-normalized minimum-gain
+    // allocation. Preserve all bounds and independent auditing; successful
+    // ordinary, exchange and redistribution paths remain untouched.
+    if(model.days.every(d=>d.maximumSeconds<=5400)){
+        const efficient=run(new Map(),model.days.some(d=>d.minVisits>0),true);
+        attempts.push(efficient.evidence);
+        if(efficient.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence({...efficient,
+            evidence:{...efficient.evidence,minimumGainPolicy:'time_density_v1'}}));
     }
     const failed=withEvidence(first);
     return bestDiagnostic?{...failed,evidence:{...failed.evidence,
@@ -402,7 +413,7 @@ function balanceWorkload(input,model,result){
         workloadBalance:{moves,beforeSeconds:start,afterSeconds:audit.days.map(d=>d.seconds)}}};
 }
 
-function constructCandidate(input,model,emphasis,reserveDays=false,onStranded){
+function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,timeDensity=false){
     const {days,targets,options,pairs}=model;
     // All paired visits are mandatory, exact and reserved before any
     // optional awards. Their fixed time saving cannot change during search.
@@ -458,6 +469,10 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded){
     function better(a,b){
         if(!b)return true;
         if(a.dayGain!==b.dayGain)return a.dayGain>b.dayGain;
+        if(timeDensity){
+            const left=a.minimumGain*Math.max(1,b.extra),right=b.minimumGain*Math.max(1,a.extra);
+            if(left!==right)return left>right;
+        }
         if(a.minimumGain!==b.minimumGain)return a.minimumGain>b.minimumGain;
         const bonus=x=>input.preferRosterContinuity===true&&x.o.retained?115:100;
         const left=a.preferredGain*b.extra*bonus(a),right=b.preferredGain*a.extra*bonus(b);

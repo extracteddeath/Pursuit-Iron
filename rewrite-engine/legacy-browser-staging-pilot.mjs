@@ -296,7 +296,7 @@ try{
                     check(view.status==='training_view_ready'&&view.canStart&&view.nextSession.session.dayId===p.days[0].id,'correct migrated workout');
                     const start={expectedWorkspaceRevision:view.workspaceRevision,expectedPlanRevision:view.planRevision,
                         planId,today,sessionId:view.calendar.next.id,workoutId:'library-rehearsal-workout',
-                        issuedAt:Date.parse(today+'T15:00:00Z'),equipment:view.nextSession.session.exercises.map(e=>({
+                        issuedAt:Date.parse(today+'T00:00:00Z'),equipment:view.nextSession.session.exercises.map(e=>({
                             slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,
                             attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,40,45]},calibrationLoad:40}))};
                     const issued=await training.start(start);
@@ -477,6 +477,36 @@ try{
                                     check(doc.querySelectorAll('[data-history-row]').length===rowCount,'actual historical rows match completed workout');
                                     check(doc.querySelector('[data-archived-history-ordinal="0"]')&&doc.body.textContent.includes('reference-only'),
                                         'archived deleted-plan record remains separately visible');
+                                    const original=completed.finishedWorkouts[0].rows.find(r=>r.status==='performed'&&r.kind==='working');
+                                    const form=[...doc.querySelectorAll('[data-history-edit]')].find(f=>f.dataset.historyEdit===original.id);
+                                    check(!!form,'historical edit form available');
+                                    form.closest('details').open=true;
+                                    form.closest('[data-history-workout]').querySelector('details').open=true;
+                                    const reps=original.actual.reps===100?99:original.actual.reps+1;
+                                    form.querySelector('[name="reps"]').value=String(reps);
+                                    form.requestSubmit();
+                                    const reviewDeadline=performance.now()+10000;
+                                    while(!doc.querySelector('[data-history-correction-review]')&&performance.now()<reviewDeadline)
+                                        await new Promise(r=>setTimeout(r,30));
+                                    const approve=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed correction');
+                                    check(!!approve,'actual correction reviewed: '+doc.body.textContent.slice(-1800));
+                                    check(JSON.stringify(await db.read())===JSON.stringify(completed),'review does not write history');
+                                    approve.click();
+                                    const commitDeadline=performance.now()+10000;
+                                    let corrected;
+                                    while(performance.now()<commitDeadline){
+                                        corrected=await db.read();
+                                        if(corrected.revision===completed.revision+1)break;
+                                        await new Promise(r=>setTimeout(r,30));
+                                    }
+                                    const saved=corrected.finishedWorkouts[0],changed=saved.rows.find(r=>r.id===original.id);
+                                    check(corrected.revision===completed.revision+1&&changed.actual.reps===reps,'exact historical actual persisted offline');
+                                    check(JSON.stringify(saved.issuance)===JSON.stringify(completed.finishedWorkouts[0].issuance)&&
+                                        saved.finishedAt===completed.finishedWorkouts[0].finishedAt&&
+                                        JSON.stringify(corrected.plans)===JSON.stringify(completed.plans),'correction preserves issuance, completion and plans');
+                                    check(JSON.stringify(saved.events.slice(0,-1))===JSON.stringify(completed.finishedWorkouts[0].events),
+                                        'correction appends audit event');
+                                    authorityEvidence.canonicalOfflineHistoryCorrection=true;
                                     authorityEvidence.canonicalOfflineHistory=true;
                                     check(localStorage.getItem('wpb:v1')===two,'offline startup preserves source bytes');
                                 }finally{await releaseFrame(frame);}

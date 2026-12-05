@@ -274,11 +274,76 @@ try{
                 const handoff=await reviewBrowserEngineHandoff(combined,localStorage,owner,{operationId:'settings-authority-review'});
                 check(handoff.status==='engine_handoff_review','same settings revision eligible for exact authority review '+JSON.stringify(handoff));
                 check(combined.engineAuthority===undefined,'settings migration rehearsal did not activate replacement');
-                return {revision:w.revision,combinedRevision:combined.revision,combinedSettingsAndLibrary:true,atomicAssemblyReviewed:true,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
+                // Exact initial persistence may never overwrite an existing
+                // workspace. Then reset ONLY this disposable test database
+                // to exercise the real empty-store transaction.
+                const {ownership:unused,...persistRequest}=assemblyRequest;
+                const command={storage:localStorage,request:persistRequest,review:assembly,
+                    approval:{accepted:true,fingerprint:assembly.approvalFingerprint}};
+                check((await store.initializeReviewedTransfer(command)).reason==='EXISTING_WORKSPACE_REQUIRES_REVIEW'&&
+                    JSON.stringify(await store.read())===JSON.stringify(combined),'existing workspace never replaced');
+                store.close();
+                const {REWRITE_WORKSPACE_DB}=await import('/rewrite-engine/browser-workspace-store.mjs');
+                await new Promise((resolve,reject)=>{
+                    const request=indexedDB.deleteDatabase(REWRITE_WORKSPACE_DB);
+                    request.onsuccess=resolve;request.onerror=()=>reject(request.error);
+                    request.onblocked=()=>reject(Error('disposable fixture reset blocked'));
+                });
+                const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
+                store=await open();
+                check((await store.initializeReviewedTransfer({...command,approval:{accepted:true,fingerprint:'wrong'}})).reason===
+                    'EXACT_INITIAL_TRANSFER_APPROVAL_REQUIRED','wrong initial approval refused');
+                check(await inspectExistingEngineWorkspace(indexedDB)===null,'no partial snapshot after rejected approval');
+                localStorage.setItem('wpb:v1',JSON.stringify({...JSON.parse(raw),savedAt:10001}));
+                try{
+                    check((await store.initializeReviewedTransfer(command)).status==='initial_transfer_persistence_unresolved'&&
+                        await inspectExistingEngineWorkspace(indexedDB)===null,'stale source refuses initial write');
+                }finally{localStorage.setItem('wpb:v1',raw);}
+                const saved=await store.initializeReviewedTransfer(command);
+                check(saved.status==='initial_transfer_saved'&&saved.workspace.revision===5&&
+                    saved.workspace.engineAuthority===undefined&&localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null,
+                    'single atomic save, never activate '+JSON.stringify({status:saved.status,reason:saved.reason}));
+                check((await store.initializeReviewedTransfer(command)).status==='initial_transfer_already_saved','exact duplicate is idempotent');
+                store.close();await owner.release();await owner.acquire();store=await open();
+                const cold=await store.read(),coldReview=await store.reviewSavedTransfer(localStorage);
+                check(JSON.stringify(cold)===JSON.stringify(saved.workspace)&&coldReview.status==='saved_initial_transfer_review'&&coldReview.proposal.sourceMatches,
+                    'cold reopen preserves complete atomic receipt');
+                const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+                let immutable=false;
+                try{const altered={...cold,revision:cold.revision+1};delete altered.initialTransferAssembly;
+                    await store.compareAndSwap({revision:cold.revision,fingerprint:await fingerprint(cold)},altered);
+                }catch(error){immutable=error.code==='INITIAL_TRANSFER_ASSEMBLY_IMMUTABLE';}
+                check(immutable,'ordinary CAS cannot remove assembly receipt');
+                const discard={storage:localStorage,review:coldReview,approval:{accepted:true,fingerprint:coldReview.reviewFingerprint}};
+                check((await store.discardReviewedTransfer({...discard,approval:{accepted:true,fingerprint:'wrong'}})).reason===
+                    'EXACT_INITIAL_TRANSFER_DISCARD_APPROVAL_REQUIRED','discard requires exact review');
+                const later=JSON.stringify({...JSON.parse(raw),savedAt:10002});
+                localStorage.setItem('wpb:v1',later);
+                try{
+                    check((await store.discardReviewedTransfer(discard)).reason==='INACTIVE_TRANSFER_REVIEW_STALE','new source requires new discard review');
+                    const stale=await store.reviewSavedTransfer(localStorage);
+                    check(stale.status==='saved_initial_transfer_review'&&!stale.proposal.sourceMatches,'inactive old candidate explicitly reported stale');
+                    const staleDiscard={storage:localStorage,review:stale,approval:{accepted:true,fingerprint:stale.reviewFingerprint}};
+                    localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'interrupted-fixture');
+                    try{check((await store.discardReviewedTransfer(staleDiscard)).status==='initial_transfer_discard_unresolved','never discard fenced workspace');}
+                    finally{localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);}
+                    check((await store.discardReviewedTransfer(staleDiscard)).status==='initial_transfer_discarded'&&
+                        localStorage.getItem('wpb:v1')===later&&await inspectExistingEngineWorkspace(indexedDB)===null,
+                        'discard only inactive candidate, never the new incumbent source');
+                }finally{localStorage.setItem('wpb:v1',raw);}
+                check((await store.initializeReviewedTransfer(command)).status==='initial_transfer_saved','fresh reviewed save after cancellation');
+                const again=await store.read();
+                check((await reviewBrowserEngineHandoff(again,localStorage,owner,{operationId:'atomic-handoff-review'})).status==='engine_handoff_review',
+                    'exact atomic assembly eligible for authority review but not activated');
+                const checkedBackup=await createEncryptedWorkspaceBackup(again,password);
+                check(checkedBackup.status==='encrypted_backup_ready','exact atomic assembly backup');
+                check((await reviewWorkspaceRestore(again,checkedBackup.backup,password)).reason==='INACTIVE_INITIAL_TRANSFER_RESTORE_REQUIRES_DISPOSITION',
+                    'inactive assembly cannot be silently restored at different revision');
+                return {revision:w.revision,combinedRevision:combined.revision,combinedSettingsAndLibrary:true,atomicAssemblyReviewed:true,atomicPersistence:true,coldDiscard:true,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
                     legacyUnchanged:localStorage.getItem('wpb:v1')===raw&&localStorage.getItem('wpb:live')===null};
             }finally{store?.close();owner.release();}
         });
-        assert.equal(result.revision,3);assert.equal(result.combinedRevision,5);assert.equal(result.combinedSettingsAndLibrary,true);assert.equal(result.atomicAssemblyReviewed,true);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
+        assert.equal(result.revision,3);assert.equal(result.combinedRevision,5);assert.equal(result.combinedSettingsAndLibrary,true);assert.equal(result.atomicAssemblyReviewed,true);assert.equal(result.atomicPersistence,true);assert.equal(result.coldDiscard,true);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
         console.log('REWRITE_LEGACY_SETTINGS_IMPORT',JSON.stringify(result));await context.close();
     }
     for(const percentage of [false,true]){

@@ -104,9 +104,32 @@ try{
             await page.waitForFunction(()=>!document.querySelector('[data-settings-review]')&&document.body.textContent.includes('Fresh install verification'),{timeout:30000});
             const saved=await probe();
             assert.equal(saved.workspace.plans.length,1);
+            assert.equal(saved.workspace.selectedTrainingPlanId,saved.workspace.plans[0].id);
             assert.equal(saved.workspace.plans[0].preferences.name,'Fresh install verification');
             assert.deepEqual(saved.marker,genesis.marker);
             assert.equal(saved.old,null);assert.equal(saved.live,null);
+            // Create a second plan, then explicitly select the first.
+            // Cold reopen must show its real next session, not a library-only screen.
+            await clickText('Create plan');
+            await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
+            await page.evaluate(()=>{
+                const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Second fresh plan');
+                field.dispatchEvent(new Event('input',{bubbles:true}));
+                field.dispatchEvent(new Event('change',{bubbles:true}));
+            });
+            await page.evaluate(()=>[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit());
+            await visible('[data-settings-review]');await clickText('Apply reviewed plan');
+            await page.waitForFunction(()=>!document.querySelector('[data-settings-review]')&&document.body.textContent.includes('Second fresh plan'),{timeout:30000});
+            const second=await probe();
+            assert.equal(second.workspace.plans.length,2);
+            assert.equal(second.workspace.selectedTrainingPlanId,second.workspace.plans[1].id);
+            await clickText('Fresh install verification');
+            await page.waitForFunction(()=>document.querySelector('main header')?.textContent.includes('Fresh install verification'),{timeout:30000});
+            const selected=await probe();
+            assert.equal(selected.workspace.selectedTrainingPlanId,saved.workspace.plans[0].id);
+            assert.deepEqual(selected.workspace.plans,second.workspace.plans);
+            assert.deepEqual(selected.workspace.history,second.workspace.history);
             await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
             await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:30000});
             await page.evaluate(()=>fetch('/__startup-network?blocked=1',{method:'POST'}));
@@ -115,7 +138,8 @@ try{
                 await visible('.wpb-rewrite-training');
                 await page.waitForFunction(()=>document.body.textContent.includes('Fresh install verification'),{timeout:30000});
                 const reopened=await probe();
-                assert.deepEqual(reopened,saved);
+                assert.deepEqual(reopened,selected);
+                await visible('[data-next-session]');
             }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
             // Losing a marker after actual training-plan creation must not
             // manufacture new authority or silently open the old engine.
@@ -123,9 +147,9 @@ try{
             await page.reload({waitUntil:'load'});
             await visible('.wpb-storage-gate');
             const refused=await probe();
-            assert.deepEqual(refused.workspace,saved.workspace);assert.equal(refused.marker,null);
+            assert.deepEqual(refused.workspace,selected.workspace);assert.equal(refused.marker,null);
             assert.equal(refused.old,null);assert.equal(refused.live,null);
-            console.log('REWRITE_FRESH_INSTALL_BROWSER',JSON.stringify({freshAuthority:true,firstPlan:true,offlineReopen:true,missingFenceBlocked:true,legacyUntouched:true}));
+            console.log('REWRITE_FRESH_INSTALL_BROWSER',JSON.stringify({freshAuthority:true,firstPlan:true,durableSelection:true,offlineReopen:true,missingFenceBlocked:true,legacyUntouched:true}));
         }finally{await context.close();}
     }
     // Verify the real incumbent Settings navigation, queued-save boundary,

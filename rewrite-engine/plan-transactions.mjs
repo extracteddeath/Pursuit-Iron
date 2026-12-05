@@ -15,7 +15,7 @@ const replay=(w,r)=>({status:'transaction_already_applied',receipt:structuredClo
 // writing the supplied replacement, including the transaction journal.
 // A false result means nothing was written. A thrown/unknown result is
 // recoverable by re-reading the durable operation ID, never by regenerating.
-export async function commitPlanReview(store,review,approval,operationId){
+export async function commitPlanReview(store,review,approval,operationId,{selectPlan=false}={}){
     if(!hasStore(store)||!key(operationId)||approval?.accepted!==true||
         !key(review?.approvalFingerprint)||approval.fingerprint!==review.approvalFingerprint)
         return fail('INVALID_COMMIT_REQUEST');
@@ -32,10 +32,15 @@ export async function commitPlanReview(store,review,approval,operationId){
         const receipt={id:operationId,kind:'commit',operation:review.proposal.operation,planId,
             approvalFingerprint:review.approvalFingerprint,workspaceRevision:next.revision};
         next.operationJournal=[...structuredClone(journal(current)),receipt];
+        // Browser creation and plan acceptance select their resulting plan
+        // in the same CAS, not a second write after the review is saved.
+        if(selectPlan)next.selectedTrainingPlanId=planId;
         // Only the latest inverse is retained. It is scoped to one plan,
         // never a replacement of history, active workout or preferences
         // outside that plan.
         next.operationUndo={commitId:operationId,planId,before:structuredClone(before),
+            ...(selectPlan?{selectionBefore:{present:Object.hasOwn(current,'selectedTrainingPlanId'),
+                id:current.selectedTrainingPlanId??null}}:{}),
             afterRevision:next.revision,afterPayloadFingerprint:await fingerprint(payload(next))};
         const swapped=await store.compareAndSwap({revision:current.revision,
             fingerprint:await fingerprint(current)},next);
@@ -69,6 +74,10 @@ export async function undoPlanCommit(store,request){
             const restored={...structuredClone(inverse.before),revision:actual.revision+1};
             next.plans=next.plans.map(p=>p.id===inverse.planId?restored:p);
         }else next.plans=next.plans.filter(p=>p.id!==inverse.planId);
+        if(inverse.selectionBefore){
+            if(inverse.selectionBefore.present)next.selectedTrainingPlanId=inverse.selectionBefore.id;
+            else delete next.selectedTrainingPlanId;
+        }else if(!next.plans.some(p=>p.id===next.selectedTrainingPlanId))delete next.selectedTrainingPlanId;
         next.revision++;
         delete next.operationUndo;
         const receipt={id:request.undoId,kind:'undo',commitId:request.operationId,

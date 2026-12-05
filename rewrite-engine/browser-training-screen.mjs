@@ -14,6 +14,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
+        else if(screen.status==='training_screen_selection_required')selected=null;
         return screen;
     }
     async function exclusive(command){
@@ -38,7 +39,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     return Object.freeze({
         read:()=>exclusive(read),
         select:planId=>exclusive(async()=>{
+            if(!screen)await read();
             if(screen?.selectionLocked)return refuse('ACTIVE_WORKOUT_OWNS_SELECTION');
+            const result=await controller.selectTrainingPlan({planId,expectedWorkspaceRevision:screen?.workspaceRevision});
+            if(result.status!=='training_selection_ready')return result;
             preview=null;planReview=null;lastCommit=null;legacyReview=null;selected=planId;return read();
         }),
         // These metadata operations retain existing executable weeks.
@@ -221,7 +225,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
                 return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
             const {review,id}=planReview;
-            const result=await controller.acceptPlan(review,{accepted:true,fingerprint},id);
+            const result=await controller.acceptPlan(review,{accepted:true,fingerprint},id,{selectPlan:true});
             if(['transaction_committed','transaction_already_applied'].includes(result.status)){
                 lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId(),previousSelected:selected};
                 selected=result.receipt.planId;

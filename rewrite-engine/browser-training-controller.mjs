@@ -128,7 +128,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         clockView=null;
         const w=await store.read();
         const activeId=w.activeWorkout?.issuance?.planId;
-        const requested=activeId??planId??w.legacyLibraryMaterialization?.selectedPlanId??null;
+        const validId=id=>w.plans.some(p=>p.id===id)?id:null;
+        const requested=activeId??validId(planId)??validId(w.selectedTrainingPlanId)??
+            validId(w.legacyLibraryMaterialization?.selectedPlanId)??(w.plans.length===1?w.plans[0].id:null);
         const library=w.plans.map(p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
             name:p.preferences?.name??p.name??p.id,split:p.preferences?.split??null,
             weeks:p.weeks.length,mode:trainingModeView(p)}));
@@ -150,6 +152,28 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
     return Object.freeze({
         readView,
         readTrainingScreen,
+        // Selecting a plan changes only durable presentation preference.
+        // Issued workouts own their plan; stale selection cannot overwrite it.
+        async selectTrainingPlan({planId,expectedWorkspaceRevision}={}){
+            try{
+                const current=await store.read();
+                if(current.activeWorkout)return refused('ACTIVE_WORKOUT_OWNS_SELECTION');
+                if(current.revision!==expectedWorkspaceRevision)return refused('TRAINING_SELECTION_STALE');
+                if(!current.plans.some(p=>p.id===planId))return refused('SELECTED_PLAN_REQUIRED');
+                // Re-selecting the only plan (or the durable migrated default)
+                // need not dirty the workspace or expire an otherwise valid review.
+                const implicit=current.selectedTrainingPlanId===undefined&&
+                    (current.legacyLibraryMaterialization?.selectedPlanId===planId||
+                        current.plans.length===1&&current.plans[0].id===planId);
+                if(current.selectedTrainingPlanId===planId||implicit)
+                    return {status:'training_selection_ready',workspaceRevision:current.revision};
+                const next={...clone(current),revision:current.revision+1,selectedTrainingPlanId:planId};
+                delete next.operationUndo;
+                const swapped=await store.compareAndSwap({revision:current.revision,fingerprint:await fingerprint(current)},next);
+                return swapped===true?{status:'training_selection_ready',workspaceRevision:next.revision}:
+                    refused('CONCURRENT_WORKSPACE_CHANGE');
+            }catch(error){return refused(error?.code??'TRAINING_SELECTION_PERSISTENCE_UNKNOWN');}
+        },
         // Display-only timer projection from the already replay-verified
         // screen snapshot. Every mutating event still reads durable data
         // and verifies the clock/revision again before compare-and-swap.
@@ -417,8 +441,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             return seeded.status==='operation_unresolved'?{...first,seededAttempt:{reason:seeded.reason,detail:seeded.detail}}:seeded;
         },
         async reviewRenewal(request){request=clone(request);return reviewContinuousRenewal(await store.read(),request);},
-        async acceptPlan(review,approval,operationId){
-            return commitPlanReview(store,clone(review),clone(approval),operationId);
+        async acceptPlan(review,approval,operationId,{selectPlan=false}={}){
+            return commitPlanReview(store,clone(review),clone(approval),operationId,{selectPlan});
         },
         async undoPlan(request){return undoPlanCommit(store,clone(request));},
         async reviewStart(request){

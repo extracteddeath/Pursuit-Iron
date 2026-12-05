@@ -1251,4 +1251,31 @@ test('full archived multi-block restart from a strength suffix preserves actual 
     assert.equal(accepted.workspace.legacyLibraryStage.archive.store,raw);
     console.log('MULTIBLOCK_ARCHIVED_RESTART',JSON.stringify({suffix:original.weeks.map(w=>[w.phase,w.audit.workingSets]),
         full:full.weeks.map(w=>[w.phase,w.audit.workingSets]),historyPreserved:true}));
+    // Restart is not complete parity until the entire restored cycle is
+    // eligible for replacement-engine improvement. Never silently drop
+    // its advanced prescriptions or flatten the original taper.
+    const current=await ui.read();
+    assert.equal(current.selectedPlanId,full.id);
+    const reviewed=await ui.reviewReconstruction({workspaceRevision:current.workspaceRevision,operation:'optimize',
+        migrationChoices:{volumeApproach:'high_volume',allowTricepsOnLower:true}});
+    console.log('MULTIBLOCK_ARCHIVED_OPTIMIZE',JSON.stringify({status:reviewed.status,reason:reviewed.reason,
+        detail:reviewed.detail??null,seededAttempt:reviewed.seededAttempt??null,
+        before:full.weeks.map(w=>w.audit.workingSets),after:reviewed.proposal?.plan.weeks.map(w=>w.audit.workingSets)}));
+    assert.ok(['operation_review','operation_unchanged'].includes(reviewed.status),JSON.stringify(reviewed));
+    if(reviewed.status==='operation_review'){
+        const next=reviewed.proposal.plan;
+        assert.equal(next.weeks.length,full.weeks.length);
+        assert.deepEqual(next.weeks.map(w=>w.phase),full.weeks.map(w=>w.phase));
+        assert.ok(next.weeks.every(w=>w.audit.status==='pass'));
+        assert.ok(reviewed.proposal.diff.every(d=>d.proposedSets>=d.previousSets&&d.doseComparison.ledger.every(t=>t.after>=t.before)));
+        for(const [i,w] of full.weeks.entries())for(const day of w.sessions)for(const e of day.exercises.filter(e=>
+            e.prescription.advancedTechnique||e.prescription.role.endsWith('_strength')||w.protectedSlotIds?.includes(e.slotId))){
+            const retained=next.weeks[i].sessions.find(s=>s.dayId===day.dayId)?.exercises.find(r=>r.slotId===e.slotId);
+            assert.deepEqual(retained,e,'Retain protected prescription in every phase');
+        }
+        assert.deepEqual(next.weeks.filter(w=>w.phase==='peak').map(w=>w.audit.workingSets),
+            full.weeks.filter(w=>w.phase==='peak').map(w=>w.audit.workingSets),'Original productive taper is not inflated');
+        assert.ok(reviewed.proposal.diff.some(d=>d.proposedSets>d.previousSets));
+    }
+    assert.deepEqual(await db.read(),accepted.workspace);
 });

@@ -120,6 +120,30 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         // One revision-bound history page from the durable owner. Legacy
         // records remain separately labelled archival evidence, not replayed
         // actuals or invented progression receipts.
+        async readPerformanceDashboard({scope=null}={}){
+            const w=await store.read();
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            if(performance.status!=='performance_review')return performance;
+            const scopes=Object.keys(performance.records).sort().map(id=>{
+                const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(id);
+                return {id,exerciseId,gymId,equipmentInstanceId,attachmentId,unit};
+            });
+            if(scope!==null&&!scopes.some(s=>s.id===scope))return refused('PERFORMANCE_SCOPE_UNAVAILABLE');
+            const selected=scope===null?null:scopes.find(s=>s.id===scope);
+            const plateaus=[];
+            if(selected)for(const [id,result] of Object.entries(performance.plateaus)){
+                const [planId,slot,phase]=JSON.parse(id);
+                const [recordScope,dayId,slotId]=JSON.parse(slot);
+                if(recordScope===scope)plateaus.push({id,planId,dayId,slotId,phase,...clone(result)});
+            }
+            const series=selected?performance.strengthEvidence.filter(e=>e.scope===scope):[];
+            const events=selected?performance.events.filter(e=>e.scope===scope):[];
+            return {status:'performance_dashboard_ready',workspaceRevision:w.revision,
+                scopes,selected,records:selected?clone(performance.records[scope]):{},
+                strengthEvidence:series.slice(-30),strengthEvidenceTotal:series.length,
+                events:events.slice(-30).reverse(),eventTotal:events.length,plateaus,
+                historyCoverage:clone(performance.historyCoverage)};
+        },
         async readHistory({offset=0,archiveOffset=0,limit=20}={}){
             if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(archiveOffset)||archiveOffset<0||
                 !Number.isSafeInteger(limit)||limit<1||limit>50)return refused('INVALID_HISTORY_PAGE');

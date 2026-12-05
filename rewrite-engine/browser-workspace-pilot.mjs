@@ -352,8 +352,8 @@ export async function runBrowserWorkspacePilot(){
         const host=document.createElement('div');document.body.append(host);
         const root=createRoot(host);
         const waitFor=async(predicate,message)=>{
-            const until=performance.now()+5000;
-            while(performance.now()<until){
+            const until=globalThis.performance.now()+5000;
+            while(globalThis.performance.now()<until){
                 const result=predicate();if(result)return result;
                 await new Promise(resolve=>setTimeout(resolve,20));
             }

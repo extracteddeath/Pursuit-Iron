@@ -103,7 +103,12 @@ export function describeBuilderConstructionFailure(result){
         Array.isArray(capacity.deficits)&&Array.isArray(capacity.days);
     const deficitSource=nearest?capacity.deficits:e.unmet;
     const deficits=deficitSource.filter(t=>typeof t.id==='string'&&Number.isFinite(t.actual)&&Number.isFinite(t.minimum)&&t.minimum>t.actual)
-        .map(t=>({id:t.id,achieved:t.actual/1000,required:t.minimum/1000,
+        .map(t=>({id:t.id,achieved:t.actual/1000,
+            // Direct credits are indivisible; a strict floor of 6.054
+            // requires seven executable sets. Do not round the hard bound
+            // downward or pretend the athlete performed a partial set.
+            required:t.id.startsWith('direct.')?Math.ceil(t.minimum/1000):t.minimum/1000,
+            ...(t.id.startsWith('direct.')?{calculatedMinimum:t.minimum/1000}:{}),
             ...(nearest?{candidateCount:t.candidateCount,availableCount:t.availableCount,
                 blockedBy:{...t.blockedBy},dayIds:[...new Set((t.candidates??[]).map(c=>c.dayId))]}:{})}));
     const sessionCapacity=nearest?capacity.days.map(d=>({id:d.dayId,usedMinutes:Math.round(d.seconds/60*10)/10,

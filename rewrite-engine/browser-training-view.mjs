@@ -1017,15 +1017,28 @@ function MigratedPlanReview({busy,onReview}){
         ['optimize','refresh'].map(operation=>action('Review '+label(operation),()=>onReview(operation,{
             volumeApproach,allowTricepsOnLower:triceps==='yes'}),busy||!volumeApproach||!triceps,'tonal',{key:operation})));
 }
-function BuilderForm({busy,onReview}){
+function ConstructionFailure({result}){
+    if(result?.reason!=='CONSTRUCTION_UNRESOLVED')return null;
+    const failed=result.detail,week=failed?.detail;
+    const unmet=week?.result?.evidence?.unmet??[];
+    const days=week?.result?.evidence?.unmetDays??[];
+    return h('div',{'data-construction-failure':true,role:'status',className:'wpb-rewrite-support'},
+        h('h3',null,'These choices need adjustment'),
+        h('p',null,'No program was saved. The generator could not find a plan satisfying the requested time, equipment, lifts and volume together. This is a search result, not proof that no such plan can exist.'),
+        week?.absoluteWeek&&h('p',null,'First unresolved week: '+week.absoluteWeek),
+        unmet.length>0&&h('ul',null,unmet.map(t=>h('li',{key:t.id},label(t.id.replaceAll('.',' '))+': '+(t.actual/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' found; '+(t.minimum/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' required'))),
+        days.length>0&&h('ul',null,days.map(t=>h('li',{key:t.dayId},label(t.dayId)+': '+t.actual+' exercise visits found; '+t.minimum+' required'))),
+        h('p',null,'Try more time, a different training frequency or an explicitly lower volume approach. Your original choices stay selected until you change them.'));
+}
+function BuilderForm({busy,onReview,failure,onClearFailure}){
     const [q,setQ]=useState(()=>({name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
         volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
         musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,
-        liveAdjustmentEnabled:false,adaptiveRestEnabled:false,
+        liveAdjustmentEnabled:false,adaptiveRestEnabled:false,allowCompactPullIsolation:false,
         strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]}));
     const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
     const [lift,setLift]=useState({dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'});
-    const update=(k,value)=>setQ(old=>({...old,[k]:value}));
+    const update=(k,value)=>{onClearFailure?.();setQ(old=>({...old,[k]:value}));};
     const choose=(title,value,options,onChange)=>h('label',null,title,h(UiField,{as:'select',value,disabled:busy,
         onChange:e=>onChange(e.target.value)},options.map(o=>h('option',{key:o.value,value:o.value},o.label))));
     const values=xs=>xs.map(value=>({value,label:label(value)}));
@@ -1045,7 +1058,7 @@ function BuilderForm({busy,onReview}){
     });
     const phaseChange=(i,k,v)=>setQ(old=>({...old,phases:old.phases.map((p,j)=>i===j?{...p,[k]:v}:p)}));
     const lifts=EXERCISES.filter(e=>e.flags?.compound&&!e.flags?.bodyweight&&!q.excludedExerciseIds.includes(e.id)).map(e=>({value:e.id,label:e.name??label(e.id)}));
-    return h('form',{onSubmit:e=>{
+    return h('form',{onChange:()=>onClearFailure?.(),onSubmit:e=>{
         e.preventDefault();const normalized=normalizeBuilderChoices(q);
         if(normalized.status!=='builder_ready'){setError(label(normalized.reason));return;}
         setError('');onReview(normalized);
@@ -1066,6 +1079,9 @@ function BuilderForm({busy,onReview}){
         BUILDER_EQUIPMENT.map(id=>h('label',{key:id},h(UiField,{type:'checkbox',checked:q.equipment.includes(id),disabled:busy,
             onChange:e=>update('equipment',e.target.checked?[...q.equipment,id]:q.equipment.filter(x=>x!==id))}),label(id))),
         toggle('Allow bodyweight exercises','allowBodyweight'),toggle('Allow triceps on lower days','allowTricepsOnLower'),
+        q.split==='ppl'&&q.count===3&&q.experience==='advanced'&&q.volumeApproach==='high_volume'&&q.minutes>=120&&
+            h('div',null,toggle('Allow extra pull isolation on push or leg days if needed','allowCompactPullIsolation'),
+                h('p',{className:'wpb-rewrite-support'},'Optional capacity review. The main push, pull and legs sessions stay in order. Additional curl, trap or straight-arm lat isolation may appear on another day if the ordinary plan cannot meet direct targets. Review the exact workouts before saving.')),
         toggle('Allow supersets','allowSupersets'),toggle('Include warm-ups','includeWarmups'),
         toggle('Review live target adjustments','liveAdjustmentEnabled'),toggle('Review adaptive rest','adaptiveRestEnabled'),
         h('h3',null,'Muscle priorities'),
@@ -1099,6 +1115,7 @@ function BuilderForm({busy,onReview}){
         !rotation&&q.operation!=='create_program'&&action('Add block',()=>update('phases',[...q.phases,{phase:'strength_accumulation',weeks:4}]),busy||q.phases.length>=8),
         h('p',null,'New plans use flexible scheduling. Strict dates can be reviewed in Program settings.'),
         error&&h('p',{role:'status'},error),
+        h(ConstructionFailure,{result:failure}),
         action('Review new plan',undefined,busy,'primary',{type:'submit'}));
 }
 
@@ -1109,7 +1126,7 @@ export function RewriteTrainingScreen({session}){
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
         [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),
-        [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
+        [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),[builderFailure,setBuilderFailure]=useState(null),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
         [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
@@ -1153,7 +1170,7 @@ export function RewriteTrainingScreen({session}){
         // before opening the new generation; never leave busy stuck.
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
-        setComparison(null);setSettingsReview(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');
+        setComparison(null);setSettingsReview(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setBuilderFailure(null);
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
@@ -1427,9 +1444,10 @@ export function RewriteTrainingScreen({session}){
         });
     };
     const reviewCreation=choices=>{
-        setSettingsReview(null);
+        setSettingsReview(null);setBuilderFailure(null);
         return run(()=>session.reviewCreatePlan({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
+            else if(result.reason==='CONSTRUCTION_UNRESOLVED')setBuilderFailure(result);
         });
     };
     const reviewReconstruction=(operation,migrationChoices)=>{
@@ -1542,8 +1560,8 @@ export function RewriteTrainingScreen({session}){
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),
         screen&&page==='Program'&&section('Create training plan',h('div',null,
-            action(builderOpen?'Close builder':'Create plan',()=>{setBuilderOpen(!builderOpen);setSettingsReview(null);},busy||!!active,'primary'),
-            builderOpen&&!active&&h(BuilderForm,{busy:busy||!!visibleSettings,onReview:reviewCreation}))),
+            action(builderOpen?'Close builder':'Create plan',()=>{setBuilderOpen(!builderOpen);setSettingsReview(null);setBuilderFailure(null);},busy||!!active,'primary'),
+            builderOpen&&!active&&h(BuilderForm,{busy:busy||!!visibleSettings,onReview:reviewCreation,failure:builderFailure,onClearFailure:()=>setBuilderFailure(null)}))),
         v&&page==='Program'&&section('Program management',h('div',null,
             v.plan.constructionRecipe?
                 h('div',null,
@@ -1572,6 +1590,7 @@ export function RewriteTrainingScreen({session}){
         page==='Program'&&visibleSettings&&section(removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+            reconstruction&&visibleSettings.proposal.plan.preferences?.allowCompactPullIsolation===true&&h('p',null,'Additional pull isolation on other days was explicitly permitted. Check the actual reviewed exercise placement.'),
             visibleSettings.proposal.operation==='restart_archived'&&visibleSettings.proposal.transition?.representationChanges?.length>0&&
                 h('details',{open:true},h('summary',null,'Archived prescription conversions'),
                     h('ul',null,visibleSettings.proposal.transition.representationChanges.map((r,i)=>h('li',{key:i},

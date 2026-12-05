@@ -135,3 +135,34 @@ Stop discretionary feature expansion. Complete B–E in order of actual dependen
 - HIGH_VOLUME_CONTINUITY_OPERATION_PARITY: five operations, entry 130 total and 13 direct chest, actual history retained. Selected productive chest policy improves eight tested cases subject to exact dose/roster checks; narrower configurations preserve reference where unsafe. Some long ULPPL cases still contain a familiar-peak limitation inherited from the reference; do not claim universal superiority.
 - New regional comparison UI consumes existing planned and actual comparison ledgers; direct and credited columns, no zero substitution for incomplete observed weeks. Offline journey and exact row comparison pending.
 - Remaining acceptance: actual user backup rehearsal on target Android phone; full old-vs-new route/feature inventory and matched 40–120+ quality matrix; legacy b1078 disposition and retirement of reachable incumbent generation after approved handoff; visual parity, theme selection ownership, workout screen polish, on-device latency/cache-update verification. No release or native APK.
+
+
+## December 5, feature evidence reconciliation (not release approval)
+- a5afab5 workflow 47573394240 all six passed, offline regional comparison exact row checks and peak-block navigation.
+- f7a6d95 workflow 47573570457 all six passed, 482/482 kernel, 271 runtime assets and 115 rewrite modules cached, fresh non-neon Graphite and persistent light/dark palette verified in canonical browser. Incumbent theme source contract checks still require separate execution.
+- c6bb2cd workflow 47573911830 all six passed. Today Game Plan and exact preview explanations tested against saved/issued rows, existing offline migrated journeys passed. Historical issuance decision provenance is not stored in the active-workout view; disclose that rather than invent it.
+- d67aefc, 47574021476 diagnostic: 40 advanced full-gym builder profiles (8 split/frequency shapes × 5 budgets). 22 constructed, 18 unresolved, 0 structural violations among constructed. Quality gate BLOCKED. 47574021393 independent existing suite 6/6; that does not override failed matrix.
+- 45541c3, 47574235672 diagnostic: 24 constructed, 16 unresolved, 0 structural violations. 3-day PPL 120/150 gained capacity through extra pull isolation; still has novel peak movements and chest dose only 8 in hypertrophy. 150-minute ULPPL/PPLUL chest 14/15/16/16, lat 12, no novel peak work. All 40-minute and most 60-minute configurations remain unresolved. Do not confuse a finite heuristic search failure with mathematical infeasibility.
+- Next candidate makes cross-day isolation explicit opt-in, reports actual construction shortfalls without automatic preference changes, and retries dose-matched familiar peak. Needs exact-head matrix and UI verification. Production unchanged.
+
+| Gate | Concrete current browser/engine evidence | Remaining acceptance |
+|---|---|---|
+| F01 | Fresh first reviewed plan, offline custom strength/peak cycle, canonical migration; public builder normalizes required lifts | 16 unresolved advanced cases, other frequencies/equipment/goal and feasibility review |
+| F02 | Direct lats independently counted, focused chest policy, weekly regional comparison | Balanced focused dose and limited-time capacity, unfamiliar peak identities, complete regional matrix |
+| F03 | Reviewed create/optimize/refresh/restart/duplicate, exact commit and undo, archived load/recipe continuity, 5-operation high-volume parity | Actual app bulk upgrades, original authored finisher preservation and all migrated operations |
+| F04 | Four-workout Auto Coach renewal, consented recovery/restoration and cold reopen | Long phase-rotating continuous cycles, preference editing and broader legacy Endless adoption |
+| F05 | Verified equipment-specific calibration and issuance replay, progression kernel | Actual trajectories at all phase transitions, exact manual/percentage/rep-bridge UI breadth |
+| F06–07 | Canonical offline Progress and history correction, performance and plateau projection | Complete legacy PR notification/plateau and multi-marker action coverage on target device |
+| F08 | Browser clocked journey, rest recovery, active cold resume | Real Android background/suspension and alert behavior; browser cannot guarantee closed-app alarms |
+| F09–12 | Canonical advanced effort migration, injury, notes/feedback and final deload removal | Authored finisher, rest-pause selection and full amplifier/feedback lifecycle; independent recovery/experiment usage |
+| F13–14 | Machine switch, exact stock and gym association, offline gym, equipment undo | Full custom exercise catalog and legacy variant swap parity, plate tool on target |
+| F15 | Flexible/strict schedule engine and shorter-session review route | Actual short/missed/event/availability journeys across the full app |
+| F16 | Fresh and migrated backup portability with immutable archive, completed rows, notes and correction | Actual user backup and active-workout backup disposition |
+| F17 | Offline Strength/Progress/Profile, regional volume, Game Plan and explanation | Remaining chart/analytics parity and historical load-review explanation provenance |
+| F18 | Actual clocked rows, Focus/Target/Last/previous RIR, notes and equipment | Full mobile workout polish, finishers and warmup/extension control breadth |
+| F19 | Compact switcher, direct block navigation, distinct Plan and Program, saved selection | Full optimize/restart banner and bulk integration |
+| F20 | Repeatable paired benchmarks, 482 kernel regression checks | Physical device latency/memory/long histories, infeasible search responsiveness |
+| F21 | Native remains separate | No APK or native release until its own gates |
+| F22 | 271 hashed runtime files, actual mobile Chromium offline worker startup and backup restore | Physical Android airplane mode, cache-update/rollback and full release rehearsal |
+
+These are evidence-linked partial dispositions, not completed feature signoffs. Keep all applicable requirements open until their remaining user-facing paths pass. No new discretionary features.

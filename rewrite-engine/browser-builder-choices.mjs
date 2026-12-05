@@ -44,6 +44,7 @@ export function normalizeBuilderChoices(q){
         return fail('INVALID_LIFT_SELECTION');
     if(!Array.isArray(q.excludedExerciseIds)||q.excludedExerciseIds.some(id=>typeof id!=='string'||!id)||
         new Set(q.excludedExerciseIds).size!==q.excludedExerciseIds.length)return fail('INVALID_EXCLUSIONS');
+    if(q.anchors.some(a=>q.excludedExerciseIds.includes(a.exerciseId)))return fail('REQUIRED_LIFT_EXCLUDED');
     const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
         focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m])),

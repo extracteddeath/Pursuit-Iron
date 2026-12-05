@@ -962,7 +962,22 @@ async function reviewPlanOperationOnce(workspace,request){
         if(isEdit&&source.policyVersion===plan.policyVersion&&
             proposed.every((w,i)=>same(executable(w),executable(source.weeks[i]))))
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
-        if(request.recordConstructionRecipe===true&&op!=='swap_exercise')
+        if(request.recordConstructionRecipe===true&&op==='swap_exercise'){
+            // A new recipe must describe the entire original block.
+            // A partial swap must not claim the original block-wide
+            // template reproduces the modified executable history.
+            const q=request.exerciseSwap,ids=q.weekIds??[q.weekId],block=source.weeks.find(w=>w.id===ids[0])?.blockId;
+            const blockWeeks=source.weeks.filter(w=>w.blockId===block);
+            const prior=await restoreSavedConstruction(source,catalog);
+            if(prior.status!=='saved_construction_ready'||prior.construction.kind!=='explicit'||
+                !blockWeeks.length||!same(blockWeeks.map(w=>w.id),ids)||blockWeeks.some(w=>w.status!=='planned'))
+                return fail('SWAP_RECIPE_REQUIRES_ENTIRE_UNISSUED_EXPLICIT_BLOCK');
+            const expected=structuredClone(prior.construction),visit=expected.input.phases.find(p=>p.id===block)?.visits.find(v=>v.id===q.slotId&&v.dayId===q.dayId);
+            if(!visit||q.prescriptionMode!==undefined)return fail('SWAP_RECIPE_EXACT_VISIT_REQUIRED');
+            visit.exerciseId=q.exerciseId;
+            if(!same(expected,request.construction))return fail('SWAP_RECIPE_CHANGED_UNRELATED_CONSTRUCTION');
+            plan.constructionRecipe=await captureConstructionRecipe(plan,request.construction);
+        }else if(request.recordConstructionRecipe===true&&op!=='swap_exercise')
             plan.constructionRecipe=await captureConstructionRecipe(plan,request.construction);
         // Carry the exact pre-construction request, not derived mutable
         // solver state. A reviewed plan must be reproducible at commit.

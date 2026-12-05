@@ -4,7 +4,7 @@ import {measureProgramming,measureReferenceDose,measurePrescriptions} from './pr
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planAutomaticCycle,compileAutomaticIntent,referenceAthleteBounds} from './automatic-intent.mjs';
 import {compileCyclePolicy,planCycle} from './phase-policy.mjs';
-import {commonIntentFixture} from './benchmark-fixture.mjs';
+import {commonIntentFixture,focusedCycleFixture} from './benchmark-fixture.mjs';
 import {generateNextProgramForShell,generateNextCycleForShell,EXERCISES,captureShellVolumeSnapshot} from '../modules/engine-api.js';
 import {shellConfigToNextRequest} from '../modules/next-engine/app-shell-adapter.js';
 import {performance} from 'node:perf_hooks';
@@ -277,7 +277,14 @@ for(const {split,minutes,lengths} of productiveChestCases)test('productive chest
     const a=chest(old),b=chest(candidate),h=lengths[0],s=lengths[1],end=h+s;
     const retention=Object.fromEntries(f.options.focus.filter(m=>m!=='chest').map(m=>[m,
         Math.round(1000*candidate.summary.focusDirectTotals[m]/old.summary.focusDirectTotals[m])]));
-    const report={split,minutes,lengths,baselineChest:a,candidateChest:b,baselineFocus:old.summary.focusDirectTotals,
+    const peakNovel=r=>r.proposal.weeks.flatMap((w,i,all)=>{
+        if(w.phase!=='peak'||!i)return [];
+        const familiar=new Set(all[i-1].sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)));
+        return [{week:i+1,novel:w.sessions.flatMap(s=>s.exercises.filter(e=>!e.prescription.role.endsWith('_strength')&&!familiar.has(e.exerciseId))
+            .map(e=>[s.dayId,e.exerciseId])),evidence:w.evidence?.familiarPeak??null}];
+    });
+    const report={split,minutes,lengths,baselinePeakNovel:peakNovel(baseline),candidatePeakNovel:peakNovel(result),
+        baselineChest:a,candidateChest:b,baselineFocus:old.summary.focusDirectTotals,
         candidateFocus:candidate.summary.focusDirectTotals,retention,baselineSets:old.weeks.map(w=>w.workingSets),
         candidateSets:candidate.weeks.map(w=>w.workingSets),transition:candidate.transitions,
         violations:dose.violations,summary:candidate.summary};
@@ -325,4 +332,43 @@ test('productive chest phase experiment remains scoped and never replaces author
     assert.ok(shortPolicy.contract.phases.find(p=>p.phase==='hypertrophy_accumulation').targetMinimumCurves?.['direct.chest']);
     assert.equal(shortPolicy.contract.phases.find(p=>p.phase==='strength_accumulation').targetMinimumCurves,undefined);
     assert.equal(shortPolicy.contract.phases.find(p=>p.phase==='peak').targetMinimumCurves,undefined);
+});
+
+// Diagnostic only: separate the effect of the productive policy from
+// differences in the fixture's exact equipment and exclusion universe.
+// The production 18-week novelty assertion remains unchanged.
+for(const minutes of [90,120])test('focused chest actual peak roster diagnostic '+minutes,()=>{
+    const raw=focusedCycleFixture(minutes).input;
+    const summarize=r=>{
+        if(r.status!=='cycle_constructed_for_review')return {status:r.status,reason:r.reason};
+        const weeks=r.proposal.weeks,defs=new Map(raw.catalog.map(e=>[e.id,e]));
+        return {status:r.status,chest:weeks.map(w=>w.sessions.flatMap(s=>s.exercises)
+            .reduce((n,e)=>n+(defs.get(e.exerciseId).muscles.chest?.credit===1?e.sets:0),0)),
+            peak:weeks.flatMap((w,i)=>{
+                if(w.phase!=='peak'||!i)return [];
+                const familiar=new Set(weeks[i-1].sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)));
+                return [{week:i+1,sets:w.audit.workingSets,novel:w.sessions.flatMap(s=>s.exercises
+                    .filter(e=>!e.prescription.role.endsWith('_strength')&&!familiar.has(e.exerciseId))
+                    .map(e=>[s.dayId,e.exerciseId])),familiarPeak:w.evidence?.familiarPeak??null}];
+            })};
+    };
+    const before=planAutomaticCycle(raw,{focusedChestPhaseExperiment:false});
+    const compiled=compileAutomaticIntent(raw);
+    const after=planCycle(compiled.contract);
+    const variants=[];
+    // Use the prior strength curve independently of productive hypertrophy,
+    // and the prior hypertrophy curve independently of strength, to
+    // identify which change actually produces the roster regression.
+    const reference=compileAutomaticIntent(raw,{focusedChestPhaseExperiment:false}).contract;
+    for(const phaseName of ['hypertrophy_accumulation','strength_accumulation']){
+        const trial=structuredClone(compiled.contract);
+        const phase=trial.phases.find(p=>p.phase===phaseName),old=reference.phases.find(p=>p.phase===phaseName);
+        for(const k of ['targetCurves','targetMinimumCurves']){
+            if(old[k]===undefined)delete phase[k];else phase[k]=structuredClone(old[k]);
+        }
+        variants.push({restorePhase:phaseName,result:summarize(planCycle(trial))});
+    }
+    console.log('FOCUSED_PEAK_POLICY_DIAGNOSTIC',JSON.stringify({minutes,reference:summarize(before),candidate:summarize(after),variants}));
+    assert.equal(before.status,'cycle_constructed_for_review');
+    assert.equal(after.status,'cycle_constructed_for_review');
 });

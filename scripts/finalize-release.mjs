@@ -1,7 +1,6 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
-import { withPreloads } from './module-graph.mjs';
+import { withPreloads, releaseRuntimeFiles } from './module-graph.mjs';
 
 // Finalize the CURRENT manifest only. Historical milestone scripts and workflows cannot rewrite
 // this release, and this command never commits or pushes generated changes.
@@ -18,11 +17,7 @@ if (process.argv.includes('--next-build')) {
 }
 manifest.uiMilestone = manifest.uiMilestone.replace(/^Build \d+\b/, `Build ${manifest.build}`);
 profile.uiMilestone = manifest.uiMilestone;
-const walkJs = directory => fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
-    const file = path.posix.join(directory, entry.name);
-    return entry.isDirectory() ? walkJs(file) : file.endsWith('.js') ? [file] : [];
-});
-const runtimeFiles = [...walkJs('modules').filter(file => file !== 'modules/App.js'), ...walkJs('vendor')].sort();
+const runtimeFiles = releaseRuntimeFiles(read('index.html'));
 
 write('modules/App.js', read('modules/App.js').replace(/const __BUILD__='\d+'/g, `const __BUILD__='${manifest.build}'`));
 write('index.html', withPreloads(read('index.html').replace(/build(:|=)'\d+'/g, `build$1'${manifest.build}'`)));

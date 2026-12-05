@@ -113,6 +113,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const request={operation,expectedWorkspaceRevision:workspaceRevision,sourcePlanId:p.id,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
                 construction:saved.construction,recordConstructionRecipe:true,
+                ...(saved.construction.input.seedRetainedRoster===true?{retentionMode:'constructive'}:{}),
                 ...(copy?{newPlanId:newId(),calendar:structuredClone(calendar)}:{scopeWeekIds:scope})};
             const review=await controller.reviewPlan(request);
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};

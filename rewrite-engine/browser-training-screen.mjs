@@ -87,7 +87,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        reviewReconstruction:({workspaceRevision,operation,calendar}={})=>exclusive(async()=>{
+        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -97,7 +97,16 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('INVALID_RECONSTRUCTION_OPERATION');
             const p=screen.view.plan,copy=['restart','duplicate'].includes(operation);
             const saved=await restoreSavedConstruction(p,EXERCISES);
-            if(saved.status!=='saved_construction_ready')return saved;
+            if(saved.status!=='saved_construction_ready'){
+                if(!copy&&screen.hasArchivedLoadReference&&migrationChoices!==undefined){
+                    const review=await controller.reviewMigratedPlan({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
+                        operation,volumeApproach:migrationChoices.volumeApproach,
+                        allowTricepsOnLower:migrationChoices.allowTricepsOnLower},EXERCISES);
+                    if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+                    return review;
+                }
+                return saved;
+            }
             if(copy&&!calendar)return refuse('COPY_SCHEDULE_REVIEW_REQUIRED');
             const scope=p.weeks.filter(w=>w.status==='planned').map(w=>w.id);
             if(!copy&&!scope.length)return refuse('NO_UNISSUED_WEEKS');

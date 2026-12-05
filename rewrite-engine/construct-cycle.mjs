@@ -49,39 +49,6 @@ function constructSetMatchedPeakAlternative(contract,options,workingSets,allowRe
     return {...matched,proposal:{...matched.proposal,audit},
         evidence:{...matched.evidence,setMatchedPeakRetry:true}};
 }
-// The ordinary solver optimizes soft targets; it may find a familiar
-// roster that misses a comparator even though a feasible quality-matched
-// alternative exists. Turn the existing acceptance evidence into temporary
-// search bounds, then re-audit against the untouched executable contract.
-function constructQualityMatchedPeakAlternative(contract,options,baseline,focusIds){
-    const before=baseline.proposal.audit,workingSets=before.workingSets;
-    if(!integer(workingSets,1,600)||contract.targets.length>=100)return null;
-    const id='construction.peak_working_sets';
-    if(contract.targets.some(t=>t.id===id))return null;
-    const actual=new Map(before.ledgers.map(t=>[t.id,t.actual]));
-    const rows=new Map(baseline.proposal.rows.map(r=>[r.optionId,r.sets]));
-    const targets=contract.targets.map(t=>{
-        const observed=actual.get(t.id);
-        if(t.id.startsWith('fatigue.')){
-            const max=Math.min(t.max,observed);
-            return {...t,max,preferred:Math.min(t.preferred,max)};
-        }
-        const min=Math.max(t.min,focusIds.has(t.id)?observed:Math.min(t.preferred,observed));
-        return {...t,min,preferred:Math.max(t.preferred,min)};
-    });
-    const constrainedOptions=options.flatMap(o=>{
-        if(!o.requiredSets&&!o.balanceProtected)return [{...o,credits:{...o.credits,[id]:1000}}];
-        const sets=rows.get(o.id)??0;
-        return sets?[{...o,requiredSets:sets,maximumSets:sets,credits:{...o.credits,[id]:1000}}]:[];
-    });
-    const matched=constructWeek({...contract,options:constrainedOptions,
-        targets:[...targets,{id,min:workingSets*1000,preferred:workingSets*1000,max:workingSets*1000,weight:1}]});
-    if(matched.status!=='constructed_for_review')return matched;
-    const audit=auditConstructedWeek(contract,matched.proposal.rows);
-    if(audit.status!=='pass'||audit.workingSets!==workingSets)return null;
-    return {...matched,proposal:{...matched.proposal,audit},
-        evidence:{...matched.evidence,qualityMatchedPeakRetry:true}};
-}
 export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedClockTradeoff=false}={}){
     if(baseline.status!=='constructed_for_review'||!prior.size)return baseline;
     const familiar=new Set([...prior.values()].map(v=>v.exerciseId));
@@ -89,122 +56,29 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     const unfamiliar=result=>result.proposal.rows.filter(r=>!familiar.has(byId.get(r.optionId).exerciseId)&&!byId.get(r.optionId).requiredSets).length;
     const originalNovel=unfamiliar(baseline);
     if(!originalNovel)return baseline;
-    const options=contract.options.filter(o=>o.requiredSets||o.balanceProtected||familiar.has(o.exerciseId));
-    const a=baseline.proposal.audit;
+    const candidate=constructSetMatchedPeakAlternative(contract,
+        contract.options.filter(o=>o.requiredSets||o.balanceProtected||familiar.has(o.exerciseId)),
+        baseline.proposal.audit.workingSets,boundedClockTradeoff);
+    const record=(result,reason,selected=false)=>({...result,evidence:{...result.evidence,
+        familiarPeak:{reason,selected,baselineNovel:originalNovel,selectedNovel:unfamiliar(result)}}});
+    if(candidate.status!=='constructed_for_review')return record(baseline,candidate.reason);
+    const a=baseline.proposal.audit,b=candidate.proposal.audit;
+    const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
     const beforeRows=new Map(baseline.proposal.rows.map(r=>[r.optionId,r.sets]));
+    const afterRows=new Map(candidate.proposal.rows.map(r=>[r.optionId,r.sets]));
+    if(contract.options.some(o=>(o.requiredSets||o.balanceProtected)&&
+        (beforeRows.get(o.id)??0)!==(afterRows.get(o.id)??0)))return record(baseline,'PROTECTED_SLOT_CHANGED');
+    if(a.ledgers.some(t=>t.id.startsWith('fatigue.')&&actual.get(t.id)>t.actual))return record(baseline,'FATIGUE_INCREASED');
     const deficit=audit=>audit.ledgers.reduce((n,t)=>n+Math.max(0,t.preferred-t.actual)*(contract.targets.find(x=>x.id===t.id)?.weight??1),0);
+    if(a.workingSets!==b.workingSets)return record(baseline,'WORKING_SET_COUNT_CHANGED');
+    if(a.ledgers.some(t=>focusIds.has(t.id)&&actual.get(t.id)<t.actual))return record(baseline,'FOCUS_DOSE_REDUCED');
+    if(deficit(b)>deficit(a))return record(baseline,'PREFERRED_DOSE_REDUCED');
+    if(b.days.reduce((n,d)=>n+d.seconds,0)>a.days.reduce((n,d)=>n+d.seconds,0))return record(baseline,'TOTAL_TIME_INCREASED');
+    // Preserve the verified daily clock balance as well as total duration.
     const spread=audit=>Math.max(...audit.days.map(d=>d.seconds))-Math.min(...audit.days.map(d=>d.seconds));
-    const refusal=candidate=>{
-        if(candidate?.status!=='constructed_for_review')return candidate?.reason??'QUALITY_MATCH_UNRESOLVED';
-        const b=candidate.proposal.audit,actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
-        const afterRows=new Map(candidate.proposal.rows.map(r=>[r.optionId,r.sets]));
-        if(contract.options.some(o=>(o.requiredSets||o.balanceProtected)&&
-            (beforeRows.get(o.id)??0)!==(afterRows.get(o.id)??0)))return 'PROTECTED_SLOT_CHANGED';
-        if(a.ledgers.some(t=>t.id.startsWith('fatigue.')&&actual.get(t.id)>t.actual))return 'FATIGUE_INCREASED';
-        if(a.workingSets!==b.workingSets)return 'WORKING_SET_COUNT_CHANGED';
-        if(a.ledgers.some(t=>focusIds.has(t.id)&&actual.get(t.id)<t.actual))return 'FOCUS_DOSE_REDUCED';
-        if(deficit(b)>deficit(a))return 'PREFERRED_DOSE_REDUCED';
-        if(b.days.reduce((n,d)=>n+d.seconds,0)>a.days.reduce((n,d)=>n+d.seconds,0))return 'TOTAL_TIME_INCREASED';
-        if(spread(b)>spread(a)&&(!boundedClockTradeoff||!acceptablePeakSpread(a,b)))return 'DAY_BALANCE_REGRESSED';
-        if(unfamiliar(candidate)>=originalNovel)return 'NO_NOVELTY_IMPROVEMENT';
-        return null;
-    };
-    const record=(result,reason,selected=false,qualityRetry=null)=>({...result,evidence:{...result.evidence,
-        familiarPeak:{reason,selected,baselineNovel:originalNovel,selectedNovel:unfamiliar(result),
-            ...(qualityRetry?{qualityRetry}:{})}}});
-    // Preserve the already audited baseline and try bounded, same-day
-    // replacements of novel visits. This avoids reconstructing unrelated
-    // rows and gives a feasible familiar roster a second search route.
-    // All proposals pass the independent original audit and comparators.
-    const localReplacement=()=>{
-        let current=baseline,attempts=0;
-        const lex=(x,y)=>x<y?-1:x>y?1:0;
-        for(let pass=0;pass<3&&unfamiliar(current)>0;pass++){
-            const selected=new Map(current.proposal.rows.map(r=>[r.optionId,r.sets]));
-            const novel=current.proposal.rows.filter(r=>{
-                const o=byId.get(r.optionId);
-                return !familiar.has(o.exerciseId)&&!o.requiredSets&&!o.balanceProtected;
-            });
-            let best=null;
-            for(const row of novel){
-                const from=byId.get(row.optionId);
-                const alternatives=options.filter(o=>o.dayId===from.dayId&&familiar.has(o.exerciseId)&&
-                    !o.requiredSets&&!o.balanceProtected&&
-                    (selected.get(o.id)??0)+row.sets>=o.minimumVisitSets&&
-                    (selected.get(o.id)??0)+row.sets<=o.maximumSets);
-                // Prefer an exact credit match and a comparable clock cost
-                // before less similar legal replacements. No fuzzy identity.
-                const distance=o=>contract.targets.reduce((n,t)=>n+Math.abs((from.credits[t.id]??0)-(o.credits[t.id]??0)),0);
-                alternatives.sort((x,y)=>distance(x)-distance(y)||lex(x.id,y.id));
-                for(const to of alternatives.slice(0,12)){
-                    if(attempts>=96)break;
-                    attempts++;
-                    const rows=current.proposal.rows.filter(r=>r.optionId!==row.optionId&&r.optionId!==to.id);
-                    rows.push({optionId:to.id,sets:(selected.get(to.id)??0)+row.sets});
-                    rows.sort((x,y)=>lex(x.optionId,y.optionId));
-                    const audit=auditConstructedWeek(contract,rows);
-                    if(audit.status!=='pass')continue;
-                    const result={...current,proposal:{rows,audit}};
-                    if(refusal(result)||unfamiliar(result)>=unfamiliar(current))continue;
-                    if(!best||unfamiliar(result)<unfamiliar(best)||
-                        deficit(audit)<deficit(best.proposal.audit))best=result;
-                }
-                if(attempts>=96)break;
-            }
-            // Two substitutions can compensate for one another's dose or
-            // fatigue differences. When no single legal step remains, try
-            // simultaneous same-day replacements of the remaining novel
-            // visits. Only complete proposals reach the original auditor.
-            if(!best&&novel.length>=2){
-                const moves=novel.map(row=>{
-                    const from=byId.get(row.optionId);
-                    return options.filter(o=>o.dayId===from.dayId&&familiar.has(o.exerciseId)&&
-                        !o.requiredSets&&!o.balanceProtected&&
-                        (selected.get(o.id)??0)+row.sets>=o.minimumVisitSets&&
-                        (selected.get(o.id)??0)+row.sets<=o.maximumSets)
-                        .sort((x,y)=>{
-                            const distance=o=>contract.targets.reduce((n,t)=>n+Math.abs((from.credits[t.id]??0)-(o.credits[t.id]??0)),0);
-                            return distance(x)-distance(y)||lex(x.id,y.id);
-                        }).slice(0,6).map(to=>({from:row.optionId,to:to.id,sets:row.sets}));
-                });
-                outer:for(let i=0;i<moves.length;i++)for(let j=i+1;j<moves.length;j++){
-                    for(const x of moves[i])for(const y of moves[j]){
-                        if(attempts>=192)break outer;
-                        attempts++;
-                        const counts=new Map(selected);
-                        counts.delete(x.from);counts.delete(y.from);
-                        for(const m of [x,y])counts.set(m.to,(counts.get(m.to)??0)+m.sets);
-                        if([...counts].some(([id,n])=>n>byId.get(id).maximumSets))continue;
-                        const rows=[...counts].map(([optionId,sets])=>({optionId,sets})).sort((x,y)=>lex(x.optionId,y.optionId));
-                        const audit=auditConstructedWeek(contract,rows);
-                        if(audit.status!=='pass')continue;
-                        const result={...current,proposal:{rows,audit}};
-                        if(refusal(result)||unfamiliar(result)>=unfamiliar(current))continue;
-                        if(!best||unfamiliar(result)<unfamiliar(best)||
-                            (unfamiliar(result)===unfamiliar(best)&&deficit(audit)<deficit(best.proposal.audit)))best=result;
-                    }
-                }
-            }
-            if(!best)break;
-            current=best;
-        }
-        return current===baseline?null:{...current,evidence:{...current.evidence,peakReplacementAttempts:attempts}};
-    };
-    const candidate=constructSetMatchedPeakAlternative(contract,options,a.workingSets,boundedClockTradeoff);
-    const reason=refusal(candidate);
-    if(!reason)return record(candidate,'FAMILIAR_ALTERNATIVE_SELECTED',true);
-    // One additional bounded search only for actual dose-quality failures.
-    // No existing comparator is relaxed; the successful original result
-    // remains the fallback if the stricter search cannot find an alternative.
-    if(boundedClockTradeoff&&['FOCUS_DOSE_REDUCED','PREFERRED_DOSE_REDUCED'].includes(reason)){
-        const matched=constructQualityMatchedPeakAlternative(contract,options,baseline,focusIds);
-        const retry=refusal(matched);
-        if(!retry)return record(matched,'FAMILIAR_ALTERNATIVE_SELECTED',true,'QUALITY_MATCHED');
-        const repaired=localReplacement();
-        if(repaired)return record(repaired,'FAMILIAR_ALTERNATIVE_SELECTED',true,'AUDITED_LOCAL_REPLACEMENT');
-        return record(baseline,reason,false,retry);
-    }
-    return record(baseline,reason);
+    if(spread(b)>spread(a)&&(!boundedClockTradeoff||!acceptablePeakSpread(a,b)))return record(baseline,'DAY_BALANCE_REGRESSED');
+    if(unfamiliar(candidate)>=originalNovel)return record(baseline,'NO_NOVELTY_IMPROVEMENT');
+    return record(candidate,'FAMILIAR_ALTERNATIVE_SELECTED',true);
 }
 
 export function constructCycle(input){

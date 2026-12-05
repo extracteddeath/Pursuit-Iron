@@ -20,7 +20,7 @@ import {calendarToday} from './training-calendar.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
-import {startScheduledWorkout,commitScheduledTraining,reviewScheduledPerformance,
+import {startScheduledWorkout,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
     reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo} from './scheduled-workout.mjs';
 
@@ -76,14 +76,16 @@ export function createBrowserTrainingController(store){
         async undoPlan(request){return undoPlanCommit(store,clone(request));},
         async reviewStart(request){
             request=clone(request);
-            const w=await store.read(),r=startScheduledWorkout(w,request);
-            // Clocked issuance is committed only by the clock-aware
-            // transaction owner. Don't expose an unclocked approximation.
-            if(request?.clockSample!==undefined)return refused('CLOCKED_START_REVIEW_REQUIRES_CLOCK_AUTHORITY');
+            const w=await store.read();
+            // Review the exact same clock-aware issuance owner that commits
+            // the transaction. The proposed clock anchor remains read-only.
+            const r=request?.clockSample!==undefined?
+                applyClockedScheduledTraining(w,request,'start'):startScheduledWorkout(w,request);
             if(r.status!=='training_ready')return r;
             return {status:'workout_start_review',workspaceRevision:w.revision,
                 request,issuance:clone(r.workspace.activeWorkout.issuance),
-                rows:clone(r.workspace.activeWorkout.rows),mayAutoApply:false};
+                rows:clone(r.workspace.activeWorkout.rows),
+                ...(r.workspace.workoutClockAnchor?{clockAnchor:clone(r.workspace.workoutClockAnchor)}:{}),mayAutoApply:false};
         },
         async start(request){return commitScheduledTraining(store,clone(request),'start');},
         async event(request){return commitScheduledTraining(store,clone(request),'event');},

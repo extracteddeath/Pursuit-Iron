@@ -1938,7 +1938,16 @@ function trimForecastPeakWeekOverhang(candidate,source,predecessor,legacyExercis
         let before=snapshot(current,week);
         const priorWeek=snapshot(current,week-1);
         if(!before||before.missing||!priorWeek||priorWeek.missing)continue;
-        const ceiling=Math.min(count(priorWeek),Math.floor(realizedEntry*(1-.18*(week-1)/(weeks-1))+.0001));
+        // Keep the opening ceiling, but use the verified strength exit as
+        // an additional reference for the final taper. The historical
+        // focused forecast acceptance expects roughly five eighths of
+        // that exit dose. This is a soft ceiling, not a mandatory cut;
+        // the executable muscle, coverage and recovery guards still win.
+        const finalPreference=Math.round(count(predecessor)*5/8);
+        const progress=(week-1)/(weeks-1);
+        const predecessorCeiling=Math.round(realizedEntry+(finalPreference-realizedEntry)*progress);
+        const ceiling=Math.min(count(priorWeek),predecessorCeiling,
+            Math.floor(realizedEntry*(1-.18*progress)+.0001));
         const limit=Math.max(0,count(before)-ceiling);
         for(let step=0;step<limit;step++){
             const recovery=assessWeeklyRecovery(before.sessions,request);
@@ -1956,7 +1965,15 @@ function trimForecastPeakWeekOverhang(candidate,source,predecessor,legacyExercis
                     // still veto a cut that loses useful minimum stimulus.
                     if(e.sets===2){
                         const def=exerciseMap.get(e.exerciseId);
-                        return !e.supersetGroup&&!!def&&Object.keys(def.muscles).every(m=>!focused.has(m)||(def.muscles[m]?.credit??0)<1);
+                        if(!def||Object.keys(def.muscles).some(m=>focused.has(m)&&(def.muscles[m]?.credit??0)>=1))return false;
+                        if(!e.supersetGroup)return true;
+                        // An ordinary generated pair can retain one
+                        // remaining round with its two-set partner. Never
+                        // change an authored/user-owned partner.
+                        const pair=day.exercises.filter(row=>row.supersetGroup===e.supersetGroup);
+                        const partner=pair.find(row=>row!==e);
+                        return pair.length===2&&partner&&!partner.advancedTechnique&&owned(partner)&&
+                            ['hypertrophy_compound','hypertrophy_isolation'].includes(partner.role)&&partner.sets<=2;
                     }
                     if(!e.supersetGroup)return true;
                     // An already generated pair remains intact when removing

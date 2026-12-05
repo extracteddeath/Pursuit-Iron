@@ -31,14 +31,43 @@ const rootEl = document.getElementById("root");
 // only when a durable fence already exists; no migration is initiated here.
 function AuthorityRecovery({reason,onRetry}) {
     const busy=reason==="APP_STORAGE_BUSY";
+    const pending=reason==="ENGINE_AUTHORITY_HANDOFF_INCOMPLETE";
+    const [review,setReview]=React.useState(null);
+    const [working,setWorking]=React.useState(false);
+    const [notice,setNotice]=React.useState(null);
+    const inFlight=React.useRef(false);
+    async function recover(finish){
+        if(inFlight.current)return;
+        inFlight.current=true;setWorking(true);setNotice(null);
+        try{
+            const {reviewFencedRewriteRecovery,finishFencedRewriteRecovery}=await import("../rewrite-engine/browser-training-bootstrap.mjs");
+            const platform={storage:globalThis.localStorage,indexedDB:globalThis.indexedDB,locks:globalThis.navigator?.locks};
+            const result=finish?await finishFencedRewriteRecovery(platform,{
+                accepted:true,fingerprint:review.approvalFingerprint,operationId:review.operationId
+            }):await reviewFencedRewriteRecovery(platform);
+            if(result.status==="rewrite_recovery_review")setReview(result);
+            else if(result.status==="rewrite_recovery_completed"){setReview(null);onRetry();}
+            else {setReview(null);setNotice(result.reason??"ENGINE_HANDOFF_RECOVERY_FAILED");}
+        }catch(error){setReview(null);setNotice(error?.code??error?.message??"ENGINE_HANDOFF_RECOVERY_FAILED");}
+        finally{inFlight.current=false;setWorking(false);}
+    }
     return _jsxs("section", { className: "wpb-storage-gate",
         "data-storage-busy": busy, "aria-labelledby":"storage-gate-title",
-        children: [_jsx("h1", { id:"storage-gate-title", children: busy?"Already open elsewhere":"Training workspace unavailable" }),
+        children: [_jsx("h1", { id:"storage-gate-title", children: busy?"Already open elsewhere":pending?"Engine transfer interrupted":"Training workspace unavailable" }),
             _jsx("p", { role: "status", children: busy?"Pursuit Iron is already open in another tab or app window. Use that window, or close it and try again here.":"The app could not establish exclusive access to your training data." }),
             _jsx("p", { children: "This window has not changed your saved training or unfinished workout." }),
-            !busy&&_jsx("p", { children: "If an engine transfer was interrupted, use a compatible recovery build. Do not clear site data." }),
+            !busy&&_jsx("p", { children: pending?"Your previous transfer can be reviewed before it is resumed. Do not clear site data.":"If an engine transfer was interrupted, use a compatible recovery build. Do not clear site data." }),
+            pending&&review&&_jsxs("div",{ "data-engine-transfer-review":true,children:[
+                _jsx("h2",{children:"Review interrupted transfer"}),
+                _jsx("p",{children:review.planCount+" training plans and "+review.archivedHistoryCount+" archived history records."}),
+                _jsx("p",{children:"This finishes the previously approved transfer. The original training archive will remain unchanged."}),
+                _jsx(UiAction,{variant:"primary",disabled:working,onClick:()=>recover(true),children:"Finish reviewed transfer"}),
+                _jsx(UiAction,{disabled:working,onClick:()=>setReview(null),children:"Cancel review"})
+            ]}),
+            pending&&!review&&_jsx(UiAction,{variant:"primary",disabled:working,onClick:()=>recover(false),children:"Review interrupted transfer"}),
+            notice&&_jsx("p",{role:"alert",children:notice}),
             !busy&&_jsx("p", { children: reason }),
-            _jsx(UiAction, { variant: "primary", className:"wpb-primary-action", onClick:onRetry, children: "Try again" })] });
+            _jsx(UiAction, { variant: "primary", className:"wpb-primary-action", disabled:working, onClick:()=>{setReview(null);setNotice(null);onRetry();}, children: "Try again" })] });
 }
 const root=createRoot(rootEl);
 let bootPending=false;

@@ -115,10 +115,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
                     ...(r.protectedThrough!==undefined?{protectedThrough:r.protectedThrough}:{})})),
                 activationBlocked:true,mayActivate:false};
         },
-        async reviewLegacyCutover({requests,today}={}){
+        async reviewLegacyCutover({requests,today,calendarChoices}={}){
             if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
             return reviewLibraryCutoverContinuity(await store.read(),migration.storage,
-                {ownership:migration.ownership,baseCatalog:migration.baseCatalog,requests:clone(requests),today});
+                {ownership:migration.ownership,baseCatalog:migration.baseCatalog,requests:clone(requests),today,calendarChoices:clone(calendarChoices)});
         },
         async readArchivedHistory(request){
             return readArchivedLegacyHistory(await store.read(),clone(request));

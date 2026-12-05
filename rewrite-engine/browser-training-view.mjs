@@ -113,6 +113,79 @@ function PerformancePanel({dashboard,busy,onScope}){
                 p.gains?.length>0&&h('p',null,'Improved: '+p.gains.map(m=>recordMetric(m,s.unit)).join(', ')),
                 p.declines?.length>0&&h('p',null,'Declined: '+p.declines.map(m=>recordMetric(m,s.unit)).join(', ')))))));
 }
+function StrengthDashboard({dashboard:d,busy,onReview}){
+    const [unit,setUnit]=useState(d.displayUnit),[mode,setMode]=useState('lifted');
+    const [liftSelections,setLifts]=useState(()=>Object.fromEntries(Object.entries(d.lifts.lifts).map(([k,r])=>[k,r.scope])));
+    const [standards,setStandards]=useState(()=>Object.fromEntries(Object.entries(d.standards.choices??{}).map(([k,rows])=>
+        [k,d.standards.selected?.find(r=>rows.some(v=>v.scope===r.scope))?.scope??null])));
+    const [equivalents,setEquivalents]=useState(()=>d.standards.selected?.filter(r=>r.crossExerciseEstimate).map(r=>r.scope)??[]);
+    const n=v=>v===null||v===undefined?'Not available':Number(v).toLocaleString(undefined,{maximumFractionDigits:2});
+    const load=v=>v===null||v===undefined?'Not available':n(v)+' '+d.displayUnit;
+    const identity=i=>[i.gymId,i.equipmentInstanceId,i.attachmentId,i.unit].join(' / ');
+    const club=mode==='lifted'?d.lifted:d.estimated,a=d.achievements;
+    const selectedStandards=Object.values(standards).filter(Boolean);
+    const partial=d.historyCoverage.scope==='replay_history_only';
+    return h('div',{'data-strength-dashboard':true},
+        section('Strength and achievements',h('div',null,
+            h('p',null,partial?'Verified replacement-engine records only; earlier history is not included in these totals or levels.':'Based on available replay-verified workouts.'),
+            h('label',null,'Display units',h(UiField,{as:'select',value:unit,disabled:busy,onChange:e=>setUnit(e.target.value)},
+                ['lb','kg'].map(v=>h('option',{key:v,value:v},v)))),
+            h('p',null,'Choose comparable equipment below, then review to update the strength projections.'))),
+        section('Strength profile',h('div',null,
+            Object.entries(d.lifts.choices).map(([id,choices])=>h('div',{key:id},
+                h('label',null,label(id),h(UiField,{as:'select',value:liftSelections[id]??'',disabled:busy,
+                    onChange:e=>setLifts(old=>({...old,[id]:e.target.value||null}))},
+                    h('option',{value:''},'Not selected'),
+                    choices.map(c=>h('option',{key:c.scope,value:c.scope},identity(c.identity))))),
+                h('p',null,'Actual single: '+load(d.lifts.lifts[id].actualSingle?.load)),
+                h('p',null,'Estimated 1RM: '+load(d.lifts.lifts[id].estimated1RM?.load)))),
+            h('p',{'data-bench-squat-total':true},'Bench + squat: '+load(d.lifts.benchSquatTotal.actual)+' actual / '+load(d.lifts.benchSquatTotal.estimate)+' estimated'),
+            h('p',null,'Three-lift total: '+load(d.lifts.threeLiftTotal.actual)+' actual / '+load(d.lifts.threeLiftTotal.estimate)+' estimated'),
+            h('p',null,'These are combined best training lifts, not competition totals. Deadlift is optional for the bench + squat view.'))),
+        section('Strength Standards',h('div',null,
+            d.standards.status!=='strength_standards_ready'?h('p',{'data-standards-unavailable':true},
+                'Standards unavailable: '+label(d.standards.reason)+'. A reviewed bodyweight and reference profile are required.'):
+                h('div',null,
+                    h('p',null,'Pursuit heuristic strength score, not a population percentile or competition standard.'),
+                    h('p',{'data-strength-score':true},'Score: '+(d.standards.overall===null?'Select comparable lifts':n(d.standards.overall)+' / 100 · '+d.standards.overallLevel)),
+                    d.standards.missingPatterns.length>0&&h('p',null,'Missing movement patterns: '+d.standards.missingPatterns.join(', ')),
+                    Object.entries(d.standards.choices).map(([id,choices])=>h('div',{key:id},
+                        h('label',null,label(id),h(UiField,{as:'select',value:standards[id]??'',disabled:busy,
+                            onChange:e=>setStandards(old=>({...old,[id]:e.target.value||null}))},
+                            h('option',{value:''},'Not selected'),
+                            choices.map(c=>h('option',{key:c.scope,value:c.scope},identity(c.identity)+(c.crossExerciseEstimate?' · estimated equivalence':''))))),
+                        choices.filter(c=>c.crossExerciseEstimate&&standards[id]===c.scope).map(c=>h('label',{key:c.scope},
+                            h(UiField,{type:'checkbox',checked:equivalents.includes(c.scope),disabled:busy,onChange:e=>
+                                setEquivalents(old=>e.target.checked?[...new Set([...old,c.scope])]:old.filter(v=>v!==c.scope))}),
+                            'Confirm comparable load convention for estimated equivalence')))),
+                    d.standards.selected.map(r=>h('p',{key:r.scope},label(r.identity.exerciseId)+' · '+r.level+' · '+n(r.sourceLoad)+' '+r.unit+
+                        (r.nextMilestone?' · Next '+r.nextMilestone.level+': '+n(r.nextMilestone.load)+' '+r.unit:''))),
+                    d.trend?.status==='strength_standards_trend_ready'&&h('p',null,d.trend.points.length+' verified strength-score trend observations.')),
+            action('Review strength selections',()=>onReview({displayUnit:unit,liftSelections,
+                standardSelections:standards,equivalentScopes:equivalents.filter(v=>selectedStandards.includes(v))}),busy,'primary'))),
+        section('1,000-pound club',h('div',{'data-strength-club':true},
+            h('div',null,['lifted','estimated'].map(v=>h(UiChoice,{key:v,selected:mode===v,disabled:busy,onClick:()=>setMode(v)},label(v)))),
+            h('p',null,mode==='lifted'?'Heaviest actual performed working-set loads, not necessarily singles.':'Estimated best 1RM from performed reps.'),
+            club.rows.map(r=>h('p',{key:r.id},r.label+': '+(r.has?load(r.val):'No verified lift'))),
+            h('p',{'data-club-total':true},(club.complete?'Total: ':'Partial total: ')+load(club.total)),
+            h('progress',{max:100,value:club.thousandPct,'aria-label':'Progress towards 1,000 pounds'}),
+            h('p',null,club.complete?(club.inThousand?'1,000-pound threshold reached in this view.':load(club.thousandRemaining)+' remaining'):
+                'All three lifts are required to establish a club total.')),
+        ),
+        section('Level and milestones',h('div',{'data-achievement-level':a.level.level},
+            h('h3',null,'Level '+a.level.level+' · '+a.level.title),
+            h('p',null,a.level.xp+' XP · '+a.level.xpIntoLevel+' / '+a.level.xpForLevel+' to next level'),
+            h('progress',{max:1,value:a.level.progress,'aria-label':'Experience to next level'}),
+            h('p',null,a.milestones.filter(m=>m.done).length+' of '+a.milestones.length+' milestones earned in verified history'),
+            a.coverage==='partial_replay_history'&&h('p',null,'Partial history: this is not your complete lifetime level.'),
+            h('p',null,'Reporting zone: '+(a.timeZone??'Not available')+' · Tonnage in lb × reps.'),
+            [...new Set(a.milestones.map(m=>m.category))].map(category=>h('details',{key:category},
+                h('summary',null,category),
+                a.milestones.filter(m=>m.category===category).map(m=>h('div',{key:m.id,'data-milestone-id':m.id},
+                    h('h4',null,m.label+' · '+m.xp+' XP'),
+                    h('p',null,m.description),
+                    h('p',null,m.value===null?'Evidence unavailable':(m.done?'Earned · ':'')+n(m.value)+' / '+n(m.target)))))))));
+}
 function HistoryActualEditor({row,busy,onReview}){
     return h('form',{'data-history-edit':row.id,onSubmit:e=>{
         e.preventDefault();
@@ -351,7 +424,7 @@ export function RewriteTrainingScreen({session}){
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
-        [dashboard,setDashboard]=useState(null);
+        [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     function run(command,after,resultIsScreen=false){
@@ -386,7 +459,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -434,11 +507,16 @@ export function RewriteTrainingScreen({session}){
         workspaceRevision:screen.workspaceRevision,scope}),result=>{
         setDashboard(result.status==='performance_dashboard_ready'?result:null);
     });
+    const loadStrength=(choices={})=>run(()=>session.readStrengthDashboard({
+        workspaceRevision:screen.workspaceRevision,...choices}),result=>{
+        setStrength(result.status==='strength_dashboard_ready'?result:null);
+    });
     const changePage=name=>{
         setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
         if(name==='Progress'&&screen){setDashboard(null);void loadDashboard();}
+        if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
     };
     const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
@@ -540,11 +618,11 @@ export function RewriteTrainingScreen({session}){
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
-        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress'].map(n=>
+        h('nav',{'aria-label':'Training screens'},['Home','Plan','Program','Workout','History','Progress','Strength'].map(n=>
             h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
         message&&h('p',{role:'status'},message),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&!['Workout','History','Progress'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
+        screen&&!['Workout','History','Progress','Strength'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
@@ -684,6 +762,9 @@ export function RewriteTrainingScreen({session}){
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
             }),busy,'primary'))),
+        page==='Strength'&&(strength&&strength.workspaceRevision===screen?.workspaceRevision?
+            h(StrengthDashboard,{dashboard:strength,busy,onReview:loadStrength}):
+            h('div',null,h('p',null,'Strength has not been loaded.'),action('Load strength dashboard',()=>loadStrength(),busy||!screen))),
         page==='Progress'&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
             h(PerformancePanel,{dashboard,busy,onScope:loadDashboard}):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),

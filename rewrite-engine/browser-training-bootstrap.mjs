@@ -1,7 +1,9 @@
 import {ENGINE_AUTHORITY_FENCE_KEY,inspectExistingEngineWorkspace,createAppStorageOwnership,incumbentAuthorityAvailable,reviewIncumbentStartup} from '../modules/app-storage-ownership.js';
-import {resolveBrowserEngineAuthority,reviewPendingBrowserEngineHandoff,commitBrowserEngineHandoff} from './browser-engine-authority.mjs';
+import {resolveBrowserEngineAuthority,reviewBrowserEngineHandoff,reviewPendingBrowserEngineHandoff,commitBrowserEngineHandoff} from './browser-engine-authority.mjs';
 import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {calendarToday} from './training-calendar.mjs';
+import {fingerprint} from './plan-operations.mjs';
 
 const refused=(reason)=>({status:'rewrite_bootstrap_unresolved',reason,allowLegacy:false,allowRewrite:false});
 // A separate production entry point can open this controller only after
@@ -124,14 +126,26 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
     let owner;
     try{
         if(!Array.isArray(baseCatalog))return refused('LEGACY_CATALOG_REQUIRED');
-        owner=createAppStorageOwnership(locks,{authorityAvailable:()=>incumbentAuthorityAvailable(storage)});
+        // Only the private review owner may traverse the exact fence it
+        // is about to write. The incumbent singleton remains fenced.
+        let permittedHandoff=null;
+        const guard=()=>{
+            const marker=storage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+            if(!permittedHandoff)return marker===null;
+            return (marker===null||marker===permittedHandoff.marker)&&
+                storage.getItem('wpb:v1')===permittedHandoff.store&&storage.getItem('wpb:live')===permittedHandoff.live;
+        };
+        owner=createAppStorageOwnership(locks,{authorityAvailable:guard});
         await owner.acquire();
         const decision=await reviewIncumbentStartup({storage,indexedDB,ownership:owner});
         if(!['incumbent_startup_ready','initial_transfer_pending'].includes(decision.status)){
             await owner.release();return refused(decision.reason);
         }
         if(decision.status==='initial_transfer_pending'){
+            let working=false;
             const withSaved=async(action)=>{
+                if(working||permittedHandoff)return refused('TRANSFER_DISPOSITION_ALREADY_IN_PROGRESS');
+                working=true;
                 let store;
                 try{
                     if(!owner.writable())return refused('TRANSFER_REVIEW_LEASE_REQUIRED');
@@ -141,13 +155,82 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
                     store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
                     return await action(store);
                 }catch(error){return refused(error?.code??'INACTIVE_TRANSFER_REVIEW_FAILED');}
-                finally{store?.close();}
+                finally{store?.close();working=false;}
             };
             const reviewSavedTransfer=()=>withSaved(store=>store.reviewSavedTransfer(storage));
+            // A saved candidate does not authorize activation. Bind the
+            // separate review to the exact inactive receipt, current
+            // source, operation identity and a named next-workout preview.
+            const buildActivationReview=async(store,{savedReviewFingerprint,today}={})=>{
+                const saved=await store.reviewSavedTransfer(storage);
+                if(saved.status!=='saved_initial_transfer_review'||saved.reviewFingerprint!==savedReviewFingerprint)
+                    return refused('INACTIVE_TRANSFER_REVIEW_STALE');
+                if(!saved.proposal.sourceMatches)return refused('ARCHIVED_INCUMBENT_SOURCE_CHANGED');
+                if(typeof today!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(today))
+                    return refused('EXPLICIT_REVIEW_DATE_REQUIRED');
+                const w=await store.read();
+                const op='activate:'+saved.proposal.operationId;
+                const handoff=await reviewBrowserEngineHandoff(w,storage,owner,{operationId:op});
+                if(handoff.status!=='engine_handoff_review')return handoff;
+                if(saved.proposal.workspaceFingerprint!==handoff.proposal.workspaceFingerprint)
+                    return refused('INACTIVE_TRANSFER_REVIEW_STALE');
+                const plan=w.plans.find(p=>p.id===saved.proposal.selectedPlanId);
+                const calendar=plan?calendarToday(plan,today):null;
+                if(plan&&calendar?.status!=='calendar_ready')return refused('TRANSFER_NEXT_WORKOUT_UNRESOLVED');
+                const next=calendar?.next;
+                const week=plan?.weeks.find(w=>w.id===next?.weekId),session=week?.sessions.find(s=>s.dayId===next?.dayId);
+                const proposal={schemaVersion:1,savedReviewFingerprint,today,
+                    handoffFingerprint:handoff.approvalFingerprint,operationId:op,
+                    planCount:saved.proposal.planCount,archivedHistoryCount:saved.proposal.archivedHistoryCount,
+                    selectedPlan:plan?{id:plan.id,name:plan.preferences?.name??plan.id}:null,
+                    nextWorkout:session?{weekId:next.weekId,dayId:next.dayId,status:next.status,intent:session.intent,
+                        workingSets:session.exercises.reduce((n,e)=>n+e.sets,0),issueEligible:calendar.issueEligible===true}:null,
+                    hasGymRegistry:!!w.gymRegistry,mayAutoApply:false};
+                const approvalFingerprint=await fingerprint(proposal);
+                if(!owner.writable()||storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null)return refused('TRANSFER_REVIEW_LEASE_REQUIRED');
+                return {status:'initial_transfer_activation_review',proposal,approvalFingerprint,handoff,mayAutoApply:false};
+            };
+            const reviewActivation=request=>withSaved(async store=>{
+                const r=await buildActivationReview(store,request);
+                if(r.status!=='initial_transfer_activation_review')return r;
+                const {handoff,...publicReview}=r;return publicReview;
+            });
+            const activateReviewed=({request,review,approval}={})=>withSaved(async store=>{
+                if(review?.status!=='initial_transfer_activation_review'||approval?.accepted!==true||
+                    approval.fingerprint!==review.approvalFingerprint||await fingerprint(review.proposal)!==review.approvalFingerprint)
+                    return refused('EXACT_INITIAL_ACTIVATION_APPROVAL_REQUIRED');
+                const fresh=await buildActivationReview(store,request);
+                if(fresh.status!=='initial_transfer_activation_review'||fresh.approvalFingerprint!==review.approvalFingerprint)
+                    return refused(fresh.reason??'INITIAL_ACTIVATION_REVIEW_STALE');
+                const h=fresh.handoff,p=h.proposal;
+                const original={store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')};
+                const marker=JSON.stringify({schemaVersion:1,owner:'rewrite',operationId:p.operationId,
+                    materializationFingerprint:p.materializationFingerprint,sourceFingerprint:p.sourceFingerprint,
+                    approvalFingerprint:h.approvalFingerprint});
+                if(await fingerprint(original)!==p.sourceFingerprint||!owner.writable()||
+                    storage.getItem('wpb:v1')!==original.store||storage.getItem('wpb:live')!==original.live||
+                    storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null)
+                    return refused('INITIAL_ACTIVATION_REVIEW_STALE');
+                permittedHandoff={...original,marker};
+                try{
+                    const result=await commitBrowserEngineHandoff(store,storage,owner,{operationId:p.operationId,review:h,
+                        approval:{accepted:true,fingerprint:h.approvalFingerprint}});
+                    if(['engine_handoff_committed','engine_handoff_already_applied'].includes(result.status))
+                        return {status:'initial_transfer_activated',mayActivate:false,reloadRequired:true};
+                    return {...refused(result.reason??'ENGINE_HANDOFF_RESULT_UNKNOWN'),
+                        reloadRequired:storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null};
+                }catch{return {...refused('ENGINE_HANDOFF_RESULT_UNKNOWN'),reloadRequired:true};}
+                finally{
+                    // If a fence exists, never permit more review or
+                    // discard commands in this document. Cold startup
+                    // will independently verify/recover the new owner.
+                    if(storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null)permittedHandoff=null;
+                }
+            });
             const savedTransfer=await reviewSavedTransfer();
             if(!owner.writable()){await owner.release();return refused('TRANSFER_REVIEW_LEASE_REQUIRED');}
             return {status:'exclusive_transfer_review_ready',allowLegacy:false,allowRewrite:false,savedTransfer,
-                reviewSavedTransfer,
+                reviewSavedTransfer,reviewActivation,activateReviewed,
                 discardSavedTransfer:({review,approval}={})=>withSaved(store=>store.discardReviewedTransfer({storage,review,approval})),
                 close:()=>owner.release()};
         }

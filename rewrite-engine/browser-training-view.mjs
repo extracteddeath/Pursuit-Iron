@@ -1,6 +1,7 @@
 import {createElement as h,useEffect,useRef,useState} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag} from '../modules/ui-primitives.js';
 import {continuousPreset} from './continuous-policy.mjs';
+import {coachPhaseOptions} from './coach-phase.mjs';
 import {normalizeBuilderChoices,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
@@ -90,7 +91,7 @@ function ScheduleSettings({view,busy,onReview}){
 }
 
 function BuilderForm({busy,onReview}){
-    const [q,setQ]=useState(()=>({name:'',operation:'create_program',preset:'auto_coach',experience:'intermediate',
+    const [q,setQ]=useState(()=>({name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
         volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
         musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,
         strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]}));
@@ -106,7 +107,14 @@ function BuilderForm({busy,onReview}){
         onChange:e=>update(key,e.target.checked)}),title);
     const days=builderDays(q.split,q.count);
     const setSplit=split=>setQ(old=>({...old,split,count:BUILDER_SPLITS[split].includes(old.count)?old.count:BUILDER_SPLITS[split][0],anchors:[]}));
-    const setOperation=operation=>setQ(old=>({...old,operation,phases:operation==='create_program'?old.phases.slice(0,1):old.phases}));
+    const setOperation=operation=>setQ(old=>({...old,operation,goal:operation==='create_continuous'?old.goal:'manual',phases:operation==='create_program'?old.phases.slice(0,1):old.phases}));
+    const strategy=coachPhaseOptions().find(x=>x.goal===q.goal);
+    const rotation=q.operation==='create_continuous'&&!!strategy;
+    const setGoal=goal=>setQ(old=>{
+        const chosen=coachPhaseOptions().find(x=>x.goal===goal);
+        return {...old,goal,phases:chosen?chosen.phases.map(p=>({phase:p.phase,
+            weeks:p.phase==='peak'?3:p.phase==='hypertrophy_accumulation'?6:4})):old.phases};
+    });
     const phaseChange=(i,k,v)=>setQ(old=>({...old,phases:old.phases.map((p,j)=>i===j?{...p,[k]:v}:p)}));
     const lifts=EXERCISES.filter(e=>e.flags?.compound&&!e.flags?.bodyweight).map(e=>({value:e.id,label:e.name??label(e.id)}));
     return h('form',{onSubmit:e=>{
@@ -117,6 +125,8 @@ function BuilderForm({busy,onReview}){
         h('label',null,'Plan name',h(UiField,{required:true,maxLength:80,value:q.name,disabled:busy,onChange:e=>update('name',e.target.value)})),
         choose('Training mode',q.operation,[{value:'create_program',label:'Program'},{value:'create_cycle',label:'Training cycle'},{value:'create_continuous',label:'Continuous training'}],setOperation),
         q.operation==='create_continuous'&&choose('Coaching mode',q.preset,values(['guided','auto_coach']),v=>update('preset',v)),
+        q.operation==='create_continuous'&&choose('Training goal',q.goal,[{value:'manual',label:'Custom / maintain structure'},...values(coachPhaseOptions().map(x=>x.goal))],setGoal),
+        rotation&&h('p',null,'Review this rotation and its phase lengths. Future progression requires completed training evidence and approval.'),
         choose('Experience',q.experience,values(['novice','intermediate','advanced']),v=>update('experience',v)),
         choose('Volume approach',q.volumeApproach,values(['minimalist','balanced','high_volume']),v=>update('volumeApproach',v)),
         choose('Weekly split',q.split,values(Object.keys(BUILDER_SPLITS)),setSplit),
@@ -144,10 +154,11 @@ function BuilderForm({busy,onReview}){
         q.anchors.map((a,i)=>h('div',{key:a.dayId+':'+a.exerciseId},h('p',null,a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'),
             action('Remove exposure',()=>update('anchors',q.anchors.filter((_,j)=>i!==j)),busy))),
         h('h3',null,'Training blocks'),
-        q.phases.map((p,i)=>h('div',{key:i},choose('Phase '+(i+1),p.phase,values(BUILDER_PHASES),v=>phaseChange(i,'phase',v)),
-            num('Weeks',p.weeks,1,104,v=>phaseChange(i,'weeks',v)),
-            i>0&&action('Remove block',()=>update('phases',q.phases.filter((_,j)=>i!==j)),busy))),
-        q.operation!=='create_program'&&action('Add block',()=>update('phases',[...q.phases,{phase:'strength_accumulation',weeks:4}]),busy||q.phases.length>=8),
+        q.phases.map((p,i)=>h('div',{key:i},rotation?h('h4',null,label(p.phase)):choose('Phase '+(i+1),p.phase,values(BUILDER_PHASES),v=>phaseChange(i,'phase',v)),
+            num('Weeks',p.weeks,rotation?Math.max(p.phase==='peak'?2:1,strategy.phases[i].minWeeks):1,
+                rotation?strategy.phases[i].maxWeeks:104,v=>phaseChange(i,'weeks',v)),
+            !rotation&&i>0&&action('Remove block',()=>update('phases',q.phases.filter((_,j)=>i!==j)),busy))),
+        !rotation&&q.operation!=='create_program'&&action('Add block',()=>update('phases',[...q.phases,{phase:'strength_accumulation',weeks:4}]),busy||q.phases.length>=8),
         h('p',null,'New plans use flexible scheduling. Strict dates can be reviewed in Program settings.'),
         error&&h('p',{role:'status'},error),
         action('Review new plan',undefined,busy,'primary',{type:'submit'}));
@@ -321,7 +332,7 @@ export function RewriteTrainingScreen({session}){
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),
         screen&&page==='Program'&&section('Create training plan',h('div',null,
             action(builderOpen?'Close builder':'Create plan',()=>{setBuilderOpen(!builderOpen);setSettingsReview(null);},busy||!!active,'primary'),
-            builderOpen&&!active&&h(BuilderForm,{busy,onReview:reviewCreation}))),
+            builderOpen&&!active&&h(BuilderForm,{busy:busy||!!visibleSettings,onReview:reviewCreation}))),
         v&&page==='Program'&&section('Program management',h('div',null,
             v.plan.constructionRecipe?
                 h('div',null,

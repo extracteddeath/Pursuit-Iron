@@ -2,6 +2,9 @@ import {compileTechnique} from './technique-policy.mjs';
 const fail=reason=>({status:'legacy_technique_unresolved',reason});
 // A protocol replacement is an explicitly reviewed change, never exact
 // equivalence. Retain the old protocol and its clock in the review.
+// A saved RIR 3 target is not a command to perform an extension. It can
+// retain the optional protocol: runtime still requires a verified final
+// actual RIR <= 2 and eligible earlier working sets. No target is lowered.
 export function reviewLegacyTechnique(row,{mode,exercise,phase,experience,rir}={}){
     if(!row.technique&&!row.sourceTechnique)return {status:'legacy_technique_ready',protocol:null};
     const old=row.sourceTechnique,type=old?.type;
@@ -9,7 +12,7 @@ export function reviewLegacyTechnique(row,{mode,exercise,phase,experience,rir}={
         !['myo_reps','drop_set','lengthened_partials'].includes(type)||
         row.protected||row.effortProfile||row.supersetGroup||row.sets<2||
         !['double','dynamic','linear'].includes(row.progressionStyle)||
-        !Number.isSafeInteger(rir)||rir<0||rir>2)
+        !Number.isSafeInteger(rir)||rir<0||rir>3)
         return {...fail('LEGACY_TECHNIQUE_CONTEXT_REVIEW_REQUIRED'),detail:{
             mode:mode??null,type:type??null,appliesTo:old?.appliesTo??null,protected:row.protected===true,
             effortProfile:row.effortProfile??null,paired:!!row.supersetGroup,sets:row.sets,
@@ -19,5 +22,5 @@ export function reviewLegacyTechnique(row,{mode,exercise,phase,experience,rir}={
     const legacySeconds={myo_reps:75,drop_set:60,lengthened_partials:45}[type];
     return {status:'legacy_technique_ready',protocol:next.proposal,
         original:structuredClone(old),originalCue:structuredClone(row.technique),
-        legacySeconds,rewriteSeconds:next.proposal.extraSeconds};
+        legacySeconds,rewriteSeconds:next.proposal.extraSeconds,conditionalOnActualRir:2};
 }

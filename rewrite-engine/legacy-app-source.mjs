@@ -380,6 +380,11 @@ export async function reviewInitialTransferProgramming(storage,options={}){
                     phase:w.phase,workingSets:w.audit.workingSets,
                     sessions:w.sessions.map(s=>({dayId:s.dayId,workingSets:s.exercises.reduce((n,e)=>n+e.sets,0)}))})),
                 representationChanges:r.candidate.representationChanges.length,
+                preservedRepresentations:r.candidate.plan.weeks.flatMap((w,i)=>w.sessions.flatMap(s=>s.exercises.flatMap(e=>{
+                    const p=e.prescription,where={legacyWeek:r.candidate.mapping[i].legacyAbsoluteWeek,dayId:s.dayId,slotId:e.slotId};
+                    return [...(p.manualRirRange?[{...where,field:'manual RIR range',value:p.manualRirRange}]:[]),
+                        ...(p.legacyEffortProfile?[{...where,field:'progressive RIR profile',value:p.legacyEffortProfile.ranges}]:[])];
+                }))),
                 representationDetails:r.candidate.representationChanges.map(c=>({
                     legacyWeek:c.absoluteWeek,dayId:c.dayId??null,slotId:c.slotId??null,field:c.field,
                     ...(c.before!==undefined?{before:structuredClone(c.before)}:{}),

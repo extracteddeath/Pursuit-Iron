@@ -1599,6 +1599,13 @@ export function RewriteTrainingScreen({session}){
         page==='Program'&&visibleSettings&&section(removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+            visibleSettings.proposal.transition?.constrainedSessionReview&&h('div',{'data-constrained-session-review':true},
+                h('h3',null,'Time-constrained training alternative'),
+                h('p',null,'The original reference program could not be constructed within your selected time. This alternative prioritizes balanced coverage and focused work without changing your available time, required lifts or equipment. Estimated targets are not measured biological requirements.'),
+                h('p',null,'Review the actual weekly shortfalls and exercise prescriptions before accepting. You can cancel and change duration or priorities instead.'),
+                visibleSettings.proposal.transition.constrainedSessionReview.weeks.map(w=>h('details',{key:w.absoluteWeek,open:w.absoluteWeek===1},
+                    h('summary',null,'Week '+w.absoluteWeek+' · '+w.workingSets+' working sets · '+w.shortfalls.length+' reference shortfalls'),
+                    h('ul',null,w.shortfalls.map(t=>h('li',{key:t.id},label(t.id.replaceAll('.',' '))+': '+(t.actual/1000)+' / '+(t.referenceMinimum/1000)+' estimated minimum; preferred '+(t.preferred/1000)))))),
             (visibleSettings.proposal.transition?.provisionalNearMissReview||visibleSettings.proposal.transition?.provisionalDirectFloorQuantization)&&
                 h('div',{'data-reference-volume-review':true},
                     h('h3',null,'Estimated volume adjustments'),

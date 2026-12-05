@@ -1,7 +1,7 @@
 import {readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
-import {readInjuryJournal,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
+import {readInjuryJournal,applyInjuryEvent,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
 import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCatalogInjuryAdjustment} from './injury-catalog.mjs';
 import {reviewInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment.mjs';
 import {reviewStrengthClub} from './strength-club.mjs';
@@ -409,6 +409,30 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},
         async reviewStagedCalibration(request){return reviewStagedLegacyCalibration(await store.read(),clone(request));},
         async acceptStagedCalibration(request,review,approval){return acceptStagedLegacyCalibration(await store.read(),clone(request),clone(review),clone(approval));},
+        async readInjuryDashboard(){
+            const w=await store.read(),journal=readInjuryJournal(w);
+            if(journal.status!=='injury_journal_ready')return journal;
+            const latest=new Map(journal.history.map(e=>[e.injuryId,e]));
+            const restrictions=w.activeWorkout?reviewCatalogInjuryRestrictions(w):null;
+            const adjustment=(w.injuryAdjustmentJournal??[]).at(-1);
+            const undoOperationId=w.activeWorkout&&adjustment?.action==='apply'&&
+                adjustment.workoutId===w.activeWorkout.workoutId&&adjustment.workoutRevision===w.activeWorkout.revision?
+                adjustment.operationId:null;
+            return {status:'injury_dashboard_ready',workspaceRevision:w.revision,
+                reports:[...latest.values()].filter(e=>e.action!=='remove').reverse(),active:journal.active,
+                restrictions,undoOperationId,activeWorkout:!!w.activeWorkout};
+        },
+        async reviewInjuryChange({workspaceRevision,event}={}){
+            const w=await store.read();
+            if(w.revision!==workspaceRevision)return refused('INJURY_VIEW_STALE');
+            const request={expectedWorkspaceRevision:workspaceRevision,event:clone(event)};
+            const result=await applyInjuryEvent(w,request);
+            if(result.status!=='injury_event_ready')return result;
+            const after=readInjuryJournal(result.workspace);
+            const restrictions=w.activeWorkout?reviewCatalogInjuryRestrictions(result.workspace):null;
+            const proposal={request,active:after.active,restrictions};
+            return {status:'injury_change_review',proposal,approvalFingerprint:await fingerprint(proposal)};
+        },
         async readInjuries(){return readInjuryJournal(await store.read());},
         async reviewLegacyInjuries(request){return reviewLegacyInjuryImport(await store.read(),clone(request));},
         async importLegacyInjuries(args){return commitLegacyInjuryImport(store,clone(args));},

@@ -176,17 +176,30 @@ try{
             // Cold reopen must show its real next session, not a library-only screen.
             await clickText('Create plan');
             await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
-            await page.evaluate(()=>{
-                const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input');
-                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Second fresh plan');
-                field.dispatchEvent(new Event('input',{bubbles:true}));
-                field.dispatchEvent(new Event('change',{bubbles:true}));
-            });
-            await page.evaluate(()=>[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit());
-            await visible('[data-settings-review]');await clickText('Apply reviewed plan');
+            await setBuilderField('Plan name','Second fresh plan');
+            await setBuilderField('Experience','advanced');
+            await setBuilderField('Volume approach','high_volume');
+            await setBuilderField('Weekly split','ppl');
+            await setBuilderField('Days per week','3');
+            await setBuilderField('Maximum minutes per workout','40');
+            for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
+                await setBuilderField(title,value);
+            await clickText('Review new plan');
+            await visible('[data-constrained-session-review]');
+            assert.deepEqual(await probe(),saved);
+            await clickText('Apply reviewed plan');
             await page.waitForFunction(()=>!document.querySelector('[data-settings-review]')&&document.body.textContent.includes('Second fresh plan'),{timeout:30000});
             const second=await probe();
             assert.equal(second.workspace.plans.length,2);
+            assert.deepEqual(second.workspace.plans[0],saved.workspace.plans[0]);
+            const constrainedPlan=second.workspace.plans[1];
+            assert.ok(constrainedPlan.weeks.length>0);
+            for(const week of constrainedPlan.weeks){
+                assert.equal(week.audit.status,'pass');
+                assert.ok(week.audit.days.every(d=>d.seconds<=2400));
+            }
+            console.log('REWRITE_CONSTRAINED_APPROVAL_BROWSER',JSON.stringify({explicitApply:true,originalPlanUnchanged:true,
+                auditedWeeks:constrainedPlan.weeks.length,sessionCapSeconds:2400}));
             const layout=await page.evaluate(()=>{
                 const main=document.querySelector('.wpb-rewrite-training');
                 const chrome=main.querySelector('.wpb-rewrite-chrome');

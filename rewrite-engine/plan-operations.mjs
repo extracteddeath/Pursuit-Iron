@@ -1,3 +1,4 @@
+import {compileArchivedRestart} from './archived-restart.mjs';
 import {compileSharedProgramImport,compileSharedCycleImport} from './program-sharing.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
 import {deriveRecoveryConstruction} from './recovery-construction.mjs';
@@ -311,7 +312,6 @@ async function reviewPlanOperationOnce(workspace,request){
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
         if(op==='restart_archived'){
-            const {compileArchivedRestart}=await import('./archived-restart.mjs');
             const compiled=await compileArchivedRestart(workspace,source,request);
             if(compiled.status!=='archived_restart_ready')return fail(compiled.reason,compiled.detail);
             return envelopeReview(workspace,request,source,compiled.plan,

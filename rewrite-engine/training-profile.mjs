@@ -21,9 +21,11 @@ const dimension=u=>['cm','in'].includes(u)?'length':u==='percent'?'ratio':null;
 const observation=x=>fields(x,['value','unit'])&&finite(x.value)&&x.value>0&&
     (dimension(x.unit)==='length'&&x.value<=(x.unit==='cm'?1000:1000/2.54)||x.unit==='percent'&&x.value<=100);
 const compatible=(a,b)=>dimension(a)===dimension(b);
+const lengthSites=new Set(['waist','chest','arms','thighs','hips','shoulders','calves','neck','left_arm','right_arm','left_thigh','right_thigh','left_calf','right_calf']);
+const knownDimension=s=>s==='body_fat'?'ratio':lengthSites.has(s)?'length':null;
 export function trainingProfileIndex(events=[]){
     if(!Array.isArray(events)||events.length>100000)return fail('INVALID_PROFILE_HISTORY');
-    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map();let settings=blank(),previous=null,at=0;
+    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map();let settings=blank(),previous=null,at=0;
     for(const e of events){
         if(!fields(e,['id','at','type','previousEventId','value'])||!key(e.id)||ids.has(e.id)||!time(e.at)||e.at<at)
             return fail('INVALID_PROFILE_EVENT');
@@ -50,6 +52,9 @@ export function trainingProfileIndex(events=[]){
                     !site(v.site)||!observation(v.measurement)||prior&&(prior.value.site!==v.site||
                     prior.value.observedAt!==v.observedAt||!compatible(prior.value.measurement.unit,v.measurement.unit)))
                     return fail('INVALID_BODY_MEASUREMENT');
+                const d=dimension(v.measurement.unit),expected=knownDimension(v.site)??bodyScopes.get(v.site);
+                if(expected&&expected!==d)return fail('AMBIGUOUS_BODY_MEASUREMENT_SCOPE');
+                bodyScopes.set(v.site,d);
             }else if(!fields(v,['measurementId'])||prior?.type!=='body_measurement')return fail('INVALID_BODY_MEASUREMENT_REMOVAL');
             bodyMeasurements.set(v.measurementId,e);
         }else return fail('INVALID_PROFILE_EVENT_TYPE');
@@ -66,7 +71,7 @@ export function trainingProfileIndex(events=[]){
         dates.add(k);scopes.set(e.site,d);
     }
     body.sort((a,b)=>a.observedAt-b.observedAt||a.site.localeCompare(b.site));
-    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,events:clone(events)};
+    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),events:clone(events)};
 }
 function ageAt(birth,asOf){
     if(!birth)return null;
@@ -123,7 +128,8 @@ export function projectBodyMeasurementTrend(workspace,{site:requestedSite,displa
     if(index.status!=='training_profile_index_ready')return index;
     if(!site(requestedSite)||!dimension(displayUnit))return fail('INVALID_BODY_MEASUREMENT_TREND_REQUEST');
     const selected=index.bodyMeasurements.filter(x=>x.site===requestedSite);
-    if(selected.some(x=>!compatible(x.measurement.unit,displayUnit)))return fail('BODY_MEASUREMENT_DIMENSION_MISMATCH');
+    const expected=knownDimension(requestedSite)??index.bodyMeasurementDimensions[requestedSite];
+    if(expected&&expected!==dimension(displayUnit)||selected.some(x=>!compatible(x.measurement.unit,displayUnit)))return fail('BODY_MEASUREMENT_DIMENSION_MISMATCH');
     const rows=selected.map(({measurement,observedAt,measurementId,eventId})=>({measurementId,eventId,observedAt,
         value:measurement.unit===displayUnit?measurement.value:displayUnit==='cm'?measurement.value*2.54:measurement.value/2.54,unit:displayUnit}));
     const first=rows[0],last=rows.at(-1);

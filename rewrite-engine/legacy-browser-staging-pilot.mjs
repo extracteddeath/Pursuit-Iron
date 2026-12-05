@@ -235,6 +235,9 @@ try{
                         'EXACT_ENGINE_HANDOFF_APPROVAL_REQUIRED','handoff requires consent');
                     check(incumbentAuthorityAvailable(localStorage),'no fence before approval');
                     const startup=()=>reviewIncumbentStartup({storage:localStorage,indexedDB,ownership:owner});
+                    const {openAuthorizedRewriteTraining}=await import('/rewrite-engine/browser-training-bootstrap.mjs');
+                    const openAuthorized=()=>openAuthorizedRewriteTraining({storage:localStorage,indexedDB,ownership:owner});
+                    check(!(await openAuthorized()).allowRewrite,'unassigned rewrite bootstrap refused');
                     check((await startup()).status==='incumbent_startup_ready','staged workspace does not claim incumbent startup');
                     // Interrupt only the database commit after the durable
                     // fence write. Recovery must refuse both training owners.
@@ -248,14 +251,17 @@ try{
                     const committed=await commitBrowserEngineHandoff(db,localStorage,owner,handoff);
                     check(committed.status==='engine_handoff_committed'&&committed.allowRewrite&&!committed.allowLegacy,JSON.stringify(committed));
                     check((await commitBrowserEngineHandoff(db,localStorage,owner,handoff)).status==='engine_handoff_already_applied','handoff retry');
-                    const planId=continuity.proposal.selectedPlanId,view=await rebound.readView({planId,today});
+                    const authorized=await openAuthorized();
+                    check(authorized.status==='rewrite_bootstrap_ready'&&authorized.selectedPlanId===continuity.proposal.selectedPlanId,'authorized replacement bootstrap');
+                    const training=authorized.controller;
+                    const planId=authorized.selectedPlanId,view=await training.readView({planId,today});
                     check(view.status==='training_view_ready'&&view.canStart&&view.nextSession.session.dayId===p.days[0].id,'correct migrated workout');
                     const start={expectedWorkspaceRevision:view.workspaceRevision,expectedPlanRevision:view.planRevision,
                         planId,today,sessionId:view.calendar.next.id,workoutId:'library-rehearsal-workout',
                         issuedAt:Date.parse(today+'T15:00:00Z'),equipment:view.nextSession.session.exercises.map(e=>({
                             slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,
                             attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,40,45]},calibrationLoad:40}))};
-                    const issued=await rebound.start(start);
+                    const issued=await training.start(start);
                     check(issued.status==='training_ready',JSON.stringify(issued));
                     let running=await db.read();
                     const rowCount=running.activeWorkout.rows.length;
@@ -264,17 +270,19 @@ try{
                         id:w.activeWorkout.workoutId+':'+(w.activeWorkout.revision+1),workoutId:w.activeWorkout.workoutId,
                         expectedRevision:w.activeWorkout.revision,at:w.activeWorkout.lastEventAt+1000,type,...extra}});
                     for(const row of [...running.activeWorkout.rows]){
-                        const r=await rebound.event(commandFor(running,'complete',{rowId:row.id,actual:{
+                        const r=await training.event(commandFor(running,'complete',{rowId:row.id,actual:{
                             load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:'lb'}}));
                         check(r.status==='training_ready',JSON.stringify(r));running=await db.read();
                     }
-                    const finished=await rebound.event(commandFor(running,'finish'));
+                    const finished=await training.event(commandFor(running,'finish'));
                     check(finished.status==='training_ready',JSON.stringify(finished));
                     const completed=await db.read();
                     check(completed.activeWorkout===null&&completed.finishedWorkouts.length===1&&
                         completed.coachingReceipts.reduce((n,r)=>n+r.sets.length,0)===rowCount,'exact completed workout saved');
-                    db.close();db=await open();
-                    const finalController=createBrowserTrainingController(db,binding);
+                    authorized.close();db.close();db=await open();
+                    const reopenedAuthorized=await openAuthorized();
+                    check(reopenedAuthorized.status==='rewrite_bootstrap_ready','authorized cold startup');
+                    const finalController=reopenedAuthorized.controller;
                     const after=await finalController.readView({planId,today});
                     check(after.status==='training_view_ready'&&after.nextSession.session.dayId===p.days[1].id,'next original workout after cold reopen');
                     check(JSON.stringify(await db.read())===JSON.stringify(completed),'completed rehearsal exact cold reopen');
@@ -285,6 +293,10 @@ try{
                     localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
                     const damaged=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
                     check(!damaged.allowLegacy&&!damaged.allowRewrite&&!incumbentAuthorityAvailable(localStorage),'corrupt fence never falls back');
+                    let staleBlocked=false;
+                    try{await finalController.readView({planId,today});}catch(error){staleBlocked=error.code==='WORKSPACE_ENGINE_AUTHORITY_CHANGED';}
+                    check(staleBlocked,'already-open replacement controller refuses changed marker');
+                    check(!(await openAuthorized()).allowRewrite,'damaged marker cannot open replacement');
                     localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
                     localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
                     const missing=await startup();
@@ -296,7 +308,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,interruptedHandoffBlocked:true,retriedHandoff:true,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));
@@ -305,6 +317,7 @@ try{
                     check((await finalController.readArchivedHistory({programId:'deleted-program'})).records[0].record.id==='archived-orphan',
                         'archived history survives new training');
                     check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,'source unchanged through actual training');
+                    reopenedAuthorized.close();
                     console.log('REWRITE_LIBRARY_STAGE_BROWSER',JSON.stringify({sources:2,archivedDeletedSourceRecords:1,revision:completed.revision,
                         coldReopen:true,duplicateCommitPrevented:true,encryptedArchive:true,controllerBinding:true,
                         isolatedLibraryWorkout:true,performedSets:rowCount,activationBlocked:true}));

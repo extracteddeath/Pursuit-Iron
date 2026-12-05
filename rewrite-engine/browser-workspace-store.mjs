@@ -111,10 +111,19 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
         const oldAssembly=prior.workspace.initialTransferAssembly,newAssembly=next.initialTransferAssembly;
         if(oldAssembly!==undefined&&JSON.stringify(oldAssembly)!==JSON.stringify(newAssembly))
             fail('INITIAL_TRANSFER_ASSEMBLY_IMMUTABLE');
-        if(newAssembly!==undefined&&oldAssembly===undefined&&
-            (!restoring||!await verifyInitialTransferAssemblyReceipt(next)))
+        if(newAssembly!==undefined&&oldAssembly===undefined)
             fail('INVALID_INITIAL_TRANSFER_ASSEMBLY_ASSIGNMENT');
         const oldAuthority=prior.workspace.engineAuthority,newAuthority=next.engineAuthority;
+        if(oldAssembly!==undefined&&oldAuthority===undefined){
+            // Inactive initial transfers are not a training workspace.
+            // The sole permitted CAS is the exact authority assignment;
+            // all other writes require discard and a fresh reviewed save.
+            const {revision:nextRevision,engineAuthority:assigned,...nextBase}=next;
+            const {revision:priorRevision,...priorBase}=prior.workspace;
+            if(restoring||!assigned||!await verifyInitialTransferAssemblyReceipt(prior.workspace)||
+                JSON.stringify(priorBase)!==JSON.stringify(nextBase))
+                fail('INACTIVE_INITIAL_TRANSFER_WRITE_LOCK');
+        }
         // Once assigned, even a restore cannot silently erase or replace
         // this device's owner. Cross-device adoption is a separate review.
         if(oldAuthority!==undefined){

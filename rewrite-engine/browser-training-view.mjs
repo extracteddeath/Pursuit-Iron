@@ -915,8 +915,8 @@ export function RewriteTrainingScreen({session}){
         workspaceRevision:screen.workspaceRevision,workoutId,exerciseId}),result=>{
         if(result.status==='workout_notes_ready')setWorkoutNotes(result);
     });
-    const openWorkoutNotes=workoutId=>{
-        setPage('Notes');setWorkoutNotes(null);void loadWorkoutNotes(workoutId);
+    const openWorkoutNotes=(workoutId,exerciseId=null)=>{
+        setPage('Notes');setWorkoutNotes(null);void loadWorkoutNotes(workoutId,exerciseId);
     };
     const saveWorkoutNote=choices=>run(()=>session.saveWorkoutNote({workspaceRevision:screen.workspaceRevision,
         workoutId:workoutNotes.workoutId,exerciseId:workoutNotes.exerciseId,...choices}),result=>{
@@ -1237,6 +1237,16 @@ export function RewriteTrainingScreen({session}){
                     h('p',null,label(clock.reason)),
                     action('Restart remaining rest',()=>recover('restart_remaining'),busy),
                     action('Dismiss countdown',()=>recover('dismiss_countdown'),busy)))),
-            active.rows.map(row=>h(WorkoutRow,{key:row.id,row,busy,onEvent:event})),
+            screen.view.pinnedNotes?.status==='training_note_unresolved'&&h('p',null,'Pinned notes unavailable; workout prescriptions are unchanged.'),
+            active.rows.map((row,index)=>{
+                const id=row.identity.exerciseId,first=active.rows.findIndex(r=>r.identity.exerciseId===id)===index;
+                const notes=first?(screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope.exerciseId===id):[];
+                return h('div',{key:row.id},
+                    first&&h('div',{'data-workout-exercise-notes':id},
+                        notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
+                            h('p',null,'Pinned · '+label(id)),h('p',null,n.text))),
+                        action('Exercise notes',()=>openWorkoutNotes(active.workoutId,id),busy)),
+                    h(WorkoutRow,{row,busy,onEvent:event}));
+            }),
             action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary'))));
 }

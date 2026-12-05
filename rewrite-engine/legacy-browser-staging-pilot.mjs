@@ -615,7 +615,18 @@ try{
                         });
                         const historyCount=history.length+1;
                         check(api.nextSessionCursor(p,history).weekIndex===2,'prior completed week advances incumbent cursor');
-                        const reviewSource=JSON.stringify({...JSON.parse(two),history:[...JSON.parse(two).history,...history],bodyweight:'190',sex:'male',birth:'1990-12-02',birthEst:false,
+                        // A separate non-current saved program retains
+                        // manually authored RIR and positional effort.
+                        const advanced=structuredClone(second);
+                        const {markUserPrescriptionOverride}=await import('/modules/next-engine/shell-projection.js');
+                        const advancedDay=advanced.days[0],manualSlot=advancedDay.id+':0';
+                        advanced.overrides[manualSlot]=markUserPrescriptionOverride(advanced.overrides[manualSlot],'rir','1–3');
+                        const effortSlot=nextWeek.sessions[0].exercises.find(e=>e.slotId!==manualSlot&&e.sets>=2&&
+                            ['hypertrophy_isolation','hypertrophy_compound'].includes(e.resolvedCell.role)&&!e.protected);
+                        check(effortSlot,'compatible positional effort slot');
+                        advanced.nextWeekPrescriptions[effortSlot.slotId][2].rir=[1,3];
+                        advanced.nextWeekPrescriptions[effortSlot.slotId][2].effortProfile='progressive_rir_v1';
+                        const reviewSource=JSON.stringify({...JSON.parse(two),saved:[p,advanced],history:[...JSON.parse(two).history,...history],bodyweight:'190',sex:'male',birth:'1990-12-02',birthEst:false,
                             measurements:{waist:[{date:measuredAt,v:32}]},
                             injuryLog:[{id:'migration-injury',part:'biceps',region:'elbow',level:'sharp',impact:'reduce',side:'right',at:100,adjustments:[]}],
                             activeGymId:'migration-gym',gyms:[{id:'migration-gym',name:'Migration fixture gym',
@@ -680,6 +691,17 @@ try{
                                 for(const [j,value] of [[1,'include_unstarted'],[2,'upper'],[3,'no']])changeField(expanded.querySelectorAll('select')[j],value);
                             }
                             await click('Review candidate programming');
+                            await waitFrame(doc=>doc.querySelector('[data-transfer-programming-review]')?.textContent.includes('1 reviewed · 1 unresolved'),'advanced saved prescription refuses implicit conversion');
+                            const advancedField=()=>frame.contentDocument.querySelectorAll('[data-engine-transfer-inventory] fieldset')[1];
+                            for(const name of ['Preserve manually authored RIR ranges','Review saved progressive RIR effort profiles']){
+                                const input=[...advancedField().querySelectorAll('label')].find(l=>l.textContent.includes(name))?.querySelector('input[type="checkbox"]');
+                                check(input,'advanced review choice '+name);input.click();
+                                await new Promise(r=>setTimeout(r,30));
+                            }
+                            await click('Review candidate programming');
+                            const advancedReview=await waitFrame(doc=>doc.querySelector('[data-preserved-advanced-representations]'),'advanced representation review');
+                            check(advancedReview.textContent.includes('manual RIR range: [1,3]')&&advancedReview.textContent.includes('progressive RIR profile:'),
+                                'manual and positional effort visibly preserved');
                             await waitFrame(doc=>doc.querySelector('[data-transfer-calendar-choices]'),'calendar choices');
                             for(const field of frame.contentDocument.querySelectorAll('[data-transfer-calendar-choices] fieldset select'))changeField(field,'flexible');
                             await click('Review calendar continuity');
@@ -752,6 +774,11 @@ try{
                             const assembled=await probeInitial(indexedDB);
                             check(assembled?.initialTransferAssembly&&assembled.plans.length===2&&assembled.engineAuthority===undefined&&
                                 localStorage.getItem('wpb:v1')===reviewSource,'actual complete reviewed save preserves original source');
+                            const savedAdvanced=assembled.plans.find(plan=>plan.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription.legacyEffortProfile))));
+                            check(savedAdvanced&&savedAdvanced.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.slotId===manualSlot&&
+                                JSON.stringify(e.prescription.manualRirRange)===JSON.stringify([1,3])&&e.prescription.ownership.rir==='user')))&&
+                                savedAdvanced.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.slotId===effortSlot.slotId&&
+                                    e.prescription.legacyEffortProfile?.profile==='progressive_rir_v1'))),'atomic saved candidate preserves reviewed manual and positional effort');
                             const importedGym=assembled.gymRegistry?.gyms.find(g=>g.id==='migration-gym');
                             check(importedGym?.stocks.find(s=>s.id==='bar:smith')?.inventory.barWeight===0&&
                                 importedGym.movements.find(m=>m.exerciseId==='machine_press')?.legacyHistoryMachineId==='B'&&
@@ -1083,7 +1110,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,canonicalExclusiveTransferReview:verifyStartup,canonicalInitialAssemblySave:verifyStartup,canonicalPopulatedSettingsSave:verifyStartup,canonicalInitialActivation:verifyStartup,canonicalMigratedFirstWorkout:verifyStartup,canonicalArchivedLoadContinuity:verifyStartup,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,initialTransferInventory:true,initialTransferProgramming:true,initialTransferContinuity:true,canonicalExclusiveTransferReview:verifyStartup,canonicalInitialAssemblySave:verifyStartup,canonicalPopulatedSettingsSave:verifyStartup,canonicalInitialActivation:verifyStartup,canonicalMigratedFirstWorkout:verifyStartup,canonicalArchivedLoadContinuity:verifyStartup,canonicalAdvancedEffortMigration:verifyStartup,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));

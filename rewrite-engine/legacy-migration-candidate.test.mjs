@@ -1306,3 +1306,45 @@ test('full archived multi-block restart from a strength suffix preserves actual 
     console.log('MULTIBLOCK_ARCHIVED_PERSISTENCE',JSON.stringify({committed:true,cold:true,repeat:repeat.status,
         restartPreserved:true,sets:optimized.weeks.map(w=>w.audit.workingSets)}));
 });
+
+test('saved Auto Coach, loop cycles and Endless cannot silently become finite plans',async()=>{
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
+        blocks:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3}],
+        config:{...config,split:'ulppl',days:5,session:'s90',noSupersets:true},
+        adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('continuous-boundary')});
+    const ownership={require(){},writable:()=>true};
+    const makeBlob=cycle=>({v:STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[cycle],
+        history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'});
+    const data=new Map(),legacy={getItem:k=>data.get(k)??null,setItem(){throw Error('original source must not be written');}};
+    for(const [modify,reason] of [
+        [c=>{c.onComplete='loop';},'LOOP_CYCLE_CONTINUATION_REQUIRES_REVIEW'],
+        [c=>{c.onComplete='loop';c.nextEngineCycle.autoCoach={version:1,round:2,goal:'both',splitPreference:'auto'};},
+            'AUTO_COACH_CONTINUATION_REQUIRES_REVIEW'],
+        [c=>{c.nextEngineCycle.pendingPreferences={days:4,split:'auto'};},'AUTO_COACH_CONTINUATION_REQUIRES_REVIEW'],
+        [c=>{c.nextEngineCycle.autoCoach={version:9};},'AUTO_COACH_CONTINUATION_REQUIRES_REVIEW']
+    ]){
+        const cycle=structuredClone(built.cycle);modify(cycle);
+        const raw=JSON.stringify(makeBlob(cycle));data.set('wpb:v1',raw);
+        const inventory=await reviewLegacyLibraryInventory(legacy,{ownership});
+        assert.equal(inventory.status,'legacy_library_inventory_ready');
+        assert.ok(inventory.packet.sources[0].issues.includes(reason));
+        assert.ok(inventory.packet.blockers.some(b=>b.id===cycle.id&&b.issues.includes(reason)));
+        const captured=await captureLegacyAppSource(legacy,{sourceId:cycle.id,kind:'cycle',baseCatalog:EXERCISES});
+        assert.equal(captured.reason,reason);
+        const requests=[{kind:'cycle',sourceId:cycle.id,newPlanId:'finite-not-authorized',
+            targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',preferences:{includeWarmups:false}}];
+        const batch=await reviewLegacyLibraryCandidates(legacy,{ownership,inventory,baseCatalog:EXERCISES,requests});
+        assert.equal(batch.packet.unresolvedSources,1);
+        assert.equal(batch.packet.results[0].reason,'INVENTORY_SOURCE_REQUIRES_REVIEW');
+        assert.equal((await reviewLibraryStage({revision:0,plans:[],history:[],activeWorkout:null},legacy,
+            {ownership,inventory,baseCatalog:EXERCISES,requests})).reason,'COMPLETE_RESOLVED_LIBRARY_REQUIRED');
+        assert.equal(data.get('wpb:v1'),raw);
+    }
+    const {current}=await ordinaryFixture(),program=structuredClone(current.program);
+    program.config.endless=true;
+    data.set('wpb:v1',JSON.stringify({...makeBlob(built.cycle),saved:[program],cycles:[],pinnedId:program.id}));
+    const inventory=await reviewLegacyLibraryInventory(legacy,{ownership});
+    assert.ok(inventory.packet.sources[0].issues.includes('ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW'));
+    assert.equal((await captureLegacyAppSource(legacy,{sourceId:program.id,kind:'program',baseCatalog:EXERCISES})).reason,
+        'LEGACY_APP_CAPTURE_UNRESOLVED');
+});

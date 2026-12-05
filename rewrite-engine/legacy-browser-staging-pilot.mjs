@@ -477,26 +477,45 @@ try{
                                     check(doc.querySelectorAll('[data-history-row]').length===rowCount,'actual historical rows match completed workout');
                                     check(doc.querySelector('[data-archived-history-ordinal="0"]')&&doc.body.textContent.includes('reference-only'),
                                         'archived deleted-plan record remains separately visible');
+                                    // The history projection renders before the trailing
+                                    // screen refresh clears aria-busy. Wait for an actual
+                                    // enabled form, as a user would, before submitting.
+                                    const editableDeadline=performance.now()+10000;
+                                    while(doc.querySelector('main')?.getAttribute('aria-busy')==='true'&&performance.now()<editableDeadline)
+                                        await new Promise(r=>setTimeout(r,30));
                                     const original=completed.finishedWorkouts[0].rows.find(r=>r.status==='performed'&&r.kind==='working');
                                     const form=[...doc.querySelectorAll('[data-history-edit]')].find(f=>f.dataset.historyEdit===original.id);
                                     check(!!form,'historical edit form available');
                                     form.closest('details').open=true;
                                     form.closest('[data-history-workout]').querySelector('details').open=true;
                                     const reps=original.actual.reps===100?99:original.actual.reps+1;
-                                    form.querySelector('[name="reps"]').value=String(reps);
+                                    const repsField=form.querySelector('[name="reps"]');
+                                    check(repsField&&!repsField.disabled&&![...form.elements].some(e=>e.disabled),
+                                        'historical correction form enabled');
+                                    repsField.value=String(reps);
+                                    repsField.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+                                    check(form.checkValidity(),'historical correction form valid');
                                     form.requestSubmit();
                                     const reviewDeadline=performance.now()+10000;
                                     while(!doc.querySelector('[data-history-correction-review]')&&performance.now()<reviewDeadline)
                                         await new Promise(r=>setTimeout(r,30));
                                     const approve=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Apply reviewed correction');
-                                    check(!!approve,'actual correction reviewed: '+doc.body.textContent.slice(-1800));
-                                    check(JSON.stringify(await db.read())===JSON.stringify(completed),'review does not write history');
+                                    check(!!approve,'actual correction reviewed: '+doc.querySelector('main')?.innerText?.slice(0,1800));
+                                    // The canonical iframe owns the exclusive lease. Use
+                                    // the existing read-only startup probe for test
+                                    // observation, never the released owner's store.
+                                    const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                                    const probe=()=>inspectExistingEngineWorkspace(indexedDB);
+                                    check(JSON.stringify(await probe())===JSON.stringify(completed),'review does not write history');
+                                    const approveDeadline=performance.now()+10000;
+                                    while(approve.disabled&&performance.now()<approveDeadline)await new Promise(r=>setTimeout(r,30));
+                                    check(!approve.disabled,'review approval enabled');
                                     approve.click();
                                     const commitDeadline=performance.now()+10000;
                                     let corrected;
                                     while(performance.now()<commitDeadline){
-                                        corrected=await db.read();
-                                        if(corrected.revision===completed.revision+1)break;
+                                        corrected=await probe();
+                                        if(corrected?.revision===completed.revision+1)break;
                                         await new Promise(r=>setTimeout(r,30));
                                     }
                                     const saved=corrected.finishedWorkouts[0],changed=saved.rows.find(r=>r.id===original.id);

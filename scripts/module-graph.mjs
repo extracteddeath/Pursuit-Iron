@@ -35,6 +35,27 @@ export function staticModuleGraph(indexHtml, entry = 'modules/main.js') {
     return seen;
 }
 
+// The production app has a browser entry and a worker entry. Preserve
+// existing unbundled modules/vendor inventory (including lazy legacy
+// modules), plus every static dependency of these real entry points,
+// regardless of whether it lives under rewrite-engine/ or uses .mjs.
+// Unreferenced rewrite research/pilot/test modules must not be shipped.
+export function releaseRuntimeFiles(indexHtml) {
+    const walk = directory => fs.readdirSync(directory,{withFileTypes:true}).flatMap(entry=>{
+        const file=path.posix.join(directory,entry.name);
+        return entry.isDirectory()?walk(file):/\.(?:m?js)$/.test(file)?[file]:[];
+    });
+    const graph=[...staticModuleGraph(indexHtml),...staticModuleGraph(indexHtml,'modules/generation-worker.js')];
+    for(const file of graph){
+        if(!/^(?:modules|vendor|rewrite-engine)\//.test(file)||
+            !/\.(?:m?js)$/.test(file)||
+            /(?:\.test\.|-pilot\.|\/verification\/)/.test(file))
+            throw new Error('Non-production module in release import graph: '+file);
+    }
+    return [...new Set([...walk('modules'),...walk('vendor'),...graph])]
+        .filter(file=>file!=='modules/App.js').sort();
+}
+
 export function preloadBlock(indexHtml) {
     const links = staticModuleGraph(indexHtml).map(file => `    <link rel="modulepreload" href="./${file}">`);
     return [`    ${PRELOAD_START}`, ...links, `    ${PRELOAD_END}`].join('\n');

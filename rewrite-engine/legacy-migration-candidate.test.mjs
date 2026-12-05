@@ -372,6 +372,16 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.equal((await controller.readArchivedHistory({offset:1,limit:1})).records.length,0);
     assert.equal((await controller.readArchivedHistory({programId:program.id})).total,0);
     assert.deepEqual(fullDb.history,[]);
+    // An actual durably staged deleted-program record must not vanish
+    // from lifetime coverage just because it is not a replay receipt.
+    const historicalPerformance=await controller.reviewPerformance();
+    assert.equal(historicalPerformance.status,'performance_review');
+    assert.equal(historicalPerformance.historyCoverage.scope,'replay_history_only');
+    assert.deepEqual(historicalPerformance.historyCoverage.referenceOnly,{rawRecords:0,archivedRecords:1,unknown:true});
+    const achievements=await controller.achievements({});
+    assert.equal(achievements.coverage,'partial_replay_history');
+    assert.equal(achievements.archivedHistoryCount,1);
+    assert.equal(achievements.unmatchedHistoryCount,0);
     assert.deepEqual(fullDb,beforeCutover);
     assert.equal((await reviewLibraryCutoverContinuity(fullDb,storage,{...options,today:'2026-12-02'})).reason,'STAGED_LIBRARY_REPLAY_MISMATCH');
     const corrupted=structuredClone(checkpoint);corrupted.legacyLibraryStage.archive.store+=' ';

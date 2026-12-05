@@ -311,10 +311,12 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false}={})
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
     // raising the reference dose of every subsequent phase. Explicit
-    // reviewed athlete bounds remain authoritative.
+    // reviewed athlete bounds remain authoritative. Only the evaluated
+    // 120-minute full-gym profile is eligible; shorter or different budgets
+    // retain the verified reference until their own quality review passes.
     const focusedChest=input.athlete.experience==='advanced'&&input.athlete.volumeApproach==='high_volume'&&
         input.athlete.musclePriorities.chest==='high'&&['ulppl','pplul'].includes(input.split)&&
-        Array.isArray(input.days)&&input.days.length===5&&input.days.every(d=>d?.maximumSeconds>=5400)&&
+        Array.isArray(input.days)&&input.days.length===5&&input.days.every(d=>d?.maximumSeconds===7200)&&
         Array.isArray(input.equipment)&&['barbell','bench','rack','dumbbell','cable','machine','inclinebench'].every(e=>input.equipment.includes(e))&&
         !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id.endsWith('.chest'));
     const chestDirect=athlete.bounds.find(t=>t.id==='direct.chest');

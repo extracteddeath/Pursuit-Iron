@@ -157,6 +157,7 @@ try{
             const raw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],
                 cycles:[],history:[],custom:[],drafts:{},pinnedId:p.id,unit:'lb',warmupCard:false});
             localStorage.setItem('wpb:v1',raw);
+            let authorityEvidence=null;
             if(!percentage){
                 // Exercise the full-library checkpoint in the actual browser
                 // database, not only the unit-test in-memory CAS adapter.
@@ -224,6 +225,26 @@ try{
                     const receipt=await rebound.readLegacyLibraryMaterialization();
                     check(receipt.status==='library_materialization_ready'&&receipt.receipt.selectedPlanId===continuity.proposal.selectedPlanId,
                         'durable migration receipt');
+                    const {ENGINE_AUTHORITY_FENCE_KEY,incumbentAuthorityAvailable}=await import('/modules/app-storage-ownership.js');
+                    const {reviewBrowserEngineHandoff,commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                    const handoffReview=await reviewBrowserEngineHandoff(await db.read(),localStorage,owner,{operationId:'browser-authority'});
+                    check(handoffReview.status==='engine_handoff_review',JSON.stringify(handoffReview));
+                    const handoff={operationId:'browser-authority',review:handoffReview,
+                        approval:{accepted:true,fingerprint:handoffReview.approvalFingerprint}};
+                    check((await commitBrowserEngineHandoff(db,localStorage,owner,{...handoff,approval:{accepted:false}})).reason===
+                        'EXACT_ENGINE_HANDOFF_APPROVAL_REQUIRED','handoff requires consent');
+                    check(incumbentAuthorityAvailable(localStorage),'no fence before approval');
+                    // Interrupt only the database commit after the durable
+                    // fence write. Recovery must refuse both training owners.
+                    const interrupted=await commitBrowserEngineHandoff({read:()=>db.read(),compareAndSwap:async()=>false},
+                        localStorage,owner,handoff);
+                    check(interrupted.reason==='ENGINE_AUTHORITY_HANDOFF_INCOMPLETE'&&!incumbentAuthorityAvailable(localStorage),
+                        'interrupted handoff fences legacy');
+                    const pending=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
+                    check(!pending.allowLegacy&&!pending.allowRewrite,'interrupted handoff blocks both owners');
+                    const committed=await commitBrowserEngineHandoff(db,localStorage,owner,handoff);
+                    check(committed.status==='engine_handoff_committed'&&committed.allowRewrite&&!committed.allowLegacy,JSON.stringify(committed));
+                    check((await commitBrowserEngineHandoff(db,localStorage,owner,handoff)).status==='engine_handoff_already_applied','handoff retry');
                     const planId=continuity.proposal.selectedPlanId,view=await rebound.readView({planId,today});
                     check(view.status==='training_view_ready'&&view.canStart&&view.nextSession.session.dayId===p.days[0].id,'correct migrated workout');
                     const start={expectedWorkspaceRevision:view.workspaceRevision,expectedPlanRevision:view.planRevision,
@@ -255,6 +276,20 @@ try{
                     check(after.status==='training_view_ready'&&after.nextSession.session.dayId===p.days[1].id,'next original workout after cold reopen');
                     check(JSON.stringify(await db.read())===JSON.stringify(completed),'completed rehearsal exact cold reopen');
                     check((await finalController.readLegacyLibraryMaterialization()).status==='library_materialization_ready','materialization survives training');
+                    const resolved=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
+                    check(resolved.status==='rewrite_authority_ready'&&resolved.allowRewrite&&!resolved.allowLegacy,'rewrite authority survives cold reopen');
+                    const fenced=localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+                    localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
+                    const damaged=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
+                    check(!damaged.allowLegacy&&!damaged.allowRewrite&&!incumbentAuthorityAvailable(localStorage),'corrupt fence never falls back');
+                    localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                    const altered=structuredClone(completed);altered.revision++;delete altered.engineAuthority;
+                    let blocked=false;
+                    try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
+                    catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
+                    check(blocked,'ordinary workspace writes cannot remove authority');
+                    authorityEvidence={performedSets:rowCount,interruptedHandoffBlocked:true,retriedHandoff:true,
+                        coldAuthority:true,corruptFenceBlocked:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));
                     check((await finalController.reviewRestore(completedBackup.backup,pass)).status==='workspace_restore_review',
@@ -432,7 +467,7 @@ try{
                 check(sourceRejected&&localStorage.getItem(LEGACY_SHADOW_CHECKPOINT_KEY)===saved,'shadow stale source changed checkpoint');
                 recovery={contract:derived.contract,workspaceFingerprint:latest.workspaceFingerprint,bytes:saved.length,commands:commands.length,appendMs,timings,finishedWorkouts:weekSessions,workingSets:expectedSets};
             }
-            return {percentage,recovery,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
+            return {percentage,recovery,authorityEvidence,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
                 workingSets:plan.weeks[0].audit.workingSets,totalSets,sourceSets,percentageReferences:references.length,race:race.map(x=>x.status)};
         }finally{owner.release();}
     },percentage);
@@ -480,7 +515,12 @@ try{
                 originalUnchanged:true,recoveredShadow,stageBytes:localStorage.getItem(LEGACY_STAGE_KEY).length};
         }finally{owner.release();}
     },initial);
-    if(!percentage)assert.equal(initial.workingSets,71);
+    if(!percentage){
+        assert.equal(initial.workingSets,71);
+        assert.ok(initial.authorityEvidence?.performedSets>0);
+        assert.equal(initial.authorityEvidence.coldAuthority,true);
+        console.log('REWRITE_ENGINE_AUTHORITY_BROWSER',JSON.stringify(initial.authorityEvidence));
+    }
     else assert.ok(initial.percentageReferences>0);
     assert.equal(initial.totalSets,initial.sourceSets);
     assert.equal(reopened.revision,2);

@@ -1061,16 +1061,29 @@ test('staged legacy load review uses exact saved source and physical inventory, 
         detail:migratedReview.status==='operation_unresolved'?migratedReview.detail:null,
         before:materialized.workspace.plans[0].weeks.map(w=>w.audit.workingSets),
         after:migratedReview.proposal?.plan.weeks.map(w=>w.audit.workingSets)}));
-    // A mapped input is not a promise that every retained plan is
-    // constructible. Either return an independently audited proposal
-    // preserving every dose/owned row, or a concrete construction refusal.
-    assert.ok(['operation_review','operation_unchanged','operation_unresolved'].includes(migratedReview.status),JSON.stringify(migratedReview));
-    if(migratedReview.status==='operation_review'){
-        assert.ok(migratedReview.proposal.plan.weeks.every(w=>w.audit.status==='pass'));
-        assert.ok(migratedReview.proposal.diff.every(d=>d.proposedSets>=d.previousSets));
-        assert.equal((await screen.acceptPlanSettings({accepted:false,fingerprint:migratedReview.approvalFingerprint})).reason,
-            'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    // This representative ordinary migrated program must now actually
+    // improve, rather than merely returning a safe refusal.
+    assert.equal(migratedReview.status,'operation_review',JSON.stringify(migratedReview));
+    const oldPlan=materialized.workspace.plans[0],proposed=migratedReview.proposal.plan;
+    assert.equal(oldPlan.weeks[0].audit.workingSets,71);
+    assert.ok(proposed.weeks[0].audit.workingSets>oldPlan.weeks[0].audit.workingSets);
+    assert.ok(proposed.weeks.every(w=>w.audit.status==='pass'));
+    assert.ok(migratedReview.proposal.diff.every(d=>d.proposedSets>=d.previousSets&&
+        d.doseComparison.status==='dose_comparison_ready'&&d.doseComparison.ledger.every(t=>t.after>=t.before)));
+    for(const [i,w] of proposed.weeks.entries()){
+        const prior=oldPlan.weeks[i];
+        for(const [j,day] of w.sessions.entries()){
+            assert.deepEqual(day.exercises.map(e=>e.slotId),prior.sessions[j].exercises.map(e=>e.slotId));
+            assert.ok(w.audit.days.find(d=>d.id===day.dayId).seconds<=prior.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds);
+            for(const [k,row] of day.exercises.entries()){
+                const old=prior.sessions[j].exercises[k];
+                assert.deepEqual({...row,sets:old.sets},old);
+                assert.ok(row.sets>=old.sets);
+            }
+        }
     }
+    assert.equal((await screen.acceptPlanSettings({accepted:false,fingerprint:migratedReview.approvalFingerprint})).reason,
+        'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
     assert.deepEqual(await db.read(),materialized.workspace);
     const stale=await screen.reviewArchivedLoad(query);
     assert.equal(stale.status,'staged_calibration_review');
@@ -1079,4 +1092,32 @@ test('staged legacy load review uses exact saved source and physical inventory, 
     const changed=await db.read();
     assert.deepEqual(changed.coachingReceipts,[]);
     assert.deepEqual(changed.plans,materialized.workspace.plans);
+
+    // Re-review after the stale-load test advanced the revision. Use
+    // distinct operation IDs and the same durable store across cold open.
+    let nextId=0;
+    const fresh=()=>createTrainingScreenSession(createBrowserTrainingController(db),{today:()=>today,
+        clock:()=>({timebaseId:'legacy-optimize',wallMs:request.asOf,elapsedMs:0}),newId:()=> 'legacy-optimize-'+(++nextId)});
+    const editing=fresh(),current=await editing.select(options.newPlanId);
+    const review=await editing.reviewReconstruction({workspaceRevision:current.workspaceRevision,operation:'optimize',
+        migrationChoices:{volumeApproach:'balanced',allowTricepsOnLower:false}});
+    assert.equal(review.status,'operation_review',JSON.stringify(review));
+    const applied=await editing.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(applied.status,'transaction_committed',JSON.stringify(applied.reason));
+    assert.deepEqual(applied.workspace.plans[0],review.proposal.plan);
+    const {restoreSavedConstruction}=await import('./plan-operations.mjs');
+    assert.equal((await restoreSavedConstruction(applied.workspace.plans[0],canonical)).status,'saved_construction_ready');
+    const reopened=fresh(),cold=await reopened.select(options.newPlanId);
+    assert.deepEqual(cold.view.plan,applied.workspace.plans[0]);
+    const repeat=await reopened.reviewReconstruction({workspaceRevision:cold.workspaceRevision,operation:'optimize'});
+    assert.ok(['operation_review','operation_unchanged'].includes(repeat.status),JSON.stringify(repeat));
+    if(repeat.status==='operation_review')assert.ok(repeat.proposal.diff.every(d=>d.proposedSets>=d.previousSets&&
+        d.doseComparison.ledger.every(t=>t.after>=t.before)));
+    assert.deepEqual(await db.read(),applied.workspace);
+    const undone=await editing.undoPlanSettings({workspaceRevision:applied.workspace.revision,accepted:true});
+    assert.equal(undone.status,'transaction_undone',JSON.stringify(undone.reason));
+    assert.deepEqual(undone.workspace.plans,changed.plans);
+    assert.deepEqual(undone.workspace.coachingReceipts,changed.coachingReceipts);
+    console.log('MIGRATED_OPTIMIZE_PERSISTENCE',JSON.stringify({before:oldPlan.weeks[0].audit.workingSets,
+        after:applied.workspace.plans[0].weeks[0].audit.workingSets,repeat:repeat.status,undo:true}));
 });

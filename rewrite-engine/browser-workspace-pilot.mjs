@@ -343,9 +343,42 @@ export async function runBrowserWorkspacePilot(){
         check((await ui.select('other-plan')).reason==='ACTIVE_WORKOUT_OWNS_SELECTION','screen cannot switch active workout');
         check((await ui.event({workspaceRevision:w.revision-1,workoutRevision:w.activeWorkout.revision,type:'complete',
             rowId:clockRow.id,actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}})).reason==='WORKOUT_VIEW_STALE','stale screen command refused');
-        check((await ui.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',
-            rowId:clockRow.id,actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}})).status==='training_ready',
-            'screen clocked completion');
+        // Exercise the real replacement screen, not a mock or a direct
+        // controller completion. The active workspace must reopen on
+        // Workout and preserve the issued rows during navigation.
+        const {createElement}=await import('react');
+        const {createRoot}=await import('react-dom/client');
+        const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+        const host=document.createElement('div');document.body.append(host);
+        const root=createRoot(host);
+        const waitFor=async(predicate,message)=>{
+            const until=performance.now()+5000;
+            while(performance.now()<until){
+                const result=predicate();if(result)return result;
+                await new Promise(resolve=>setTimeout(resolve,20));
+            }
+            throw Error(message+' '+host.textContent);
+        };
+        const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+        const rowElement=()=>[...host.querySelectorAll('[data-row-id]')].find(n=>n.getAttribute('data-row-id')===clockRow.id);
+        try{
+            root.render(createElement(RewriteTrainingScreen,{session:ui}));
+            await waitFor(()=>rowElement()?.querySelector('form'),'active workout screen rendered');
+            check(host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'visual workout shows exact issued row count');
+            const planButton=await waitFor(()=>button('Plan'),'plan navigation');planButton.click();
+            await waitFor(()=>host.querySelector('[data-plan-session]'),'visual plan from same persisted workspace');
+            const homeButton=await waitFor(()=>button('Home'),'home navigation');homeButton.click();
+            await waitFor(()=>host.querySelector('[data-next-session]'),'visual home from same persisted workspace');
+            (await waitFor(()=>button('Resume workout'),'resume action')).click();
+            const form=await waitFor(()=>rowElement()?.querySelector('form'),'resumed set form');
+            form.elements.reps.value='12';form.elements.rir.value='2';
+            form.requestSubmit();
+            await waitFor(()=>rowElement()?.getAttribute('data-row-status')==='performed','visual set completion');
+            const saved=await store.read();
+            check(saved.activeWorkout.rows.find(r=>r.id===clockRow.id)?.actual?.reps===12,
+                'visual set actual persisted through controller');
+        }finally{root.unmount();host.remove();}
+
         w=await store.read();
         const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(1000));
         check(initialAlert.schedule&&w.activeWorkout.timer,'rest scheduled from exact completion');

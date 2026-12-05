@@ -1,0 +1,154 @@
+import {createElement as h,useEffect,useRef,useState} from 'react';
+import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag} from '../modules/ui-primitives.js';
+
+// Isolated replacement screen candidate. The controller owns all training
+// data; this component owns presentation and transient form inputs only.
+// No incumbent App.js, engine-api.js, storage access or prescription math.
+const label=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+const action=(title,onClick,disabled=false,variant='tonal',props={})=>
+    h(UiAction,{variant,onClick,disabled,...props},title);
+const target=t=>t?`${t.load} ${t.unit} · ${t.reps} reps · ${t.rir===null?'RIR not set':t.rir+' RIR'}`:'Not issued';
+const section=(title,children)=>h(UiCard,{as:'section',className:'wpb-rewrite-card'},
+    h(UiSectionTitle,null,title),children);
+function sessionOutline(session){
+    return h('ul',null,session.exercises.map(e=>h('li',{key:e.slotId},
+        label(e.exerciseId)+' · '+e.sets+' sets')));
+}
+function WorkoutRow({row,busy,onEvent}){
+    const done=row.status==='performed',editable=row.status==='pending'||done;
+    return h(UiCard,{as:'section','data-row-id':row.id,'data-row-status':row.status,className:'wpb-rewrite-card'},
+        h('h3',null,label(row.identity.exerciseId)+' · '+(row.position??row.kind)),
+        h('p',{'data-target':true},target(row.target)),
+        h(UiTag,null,label(row.status)),
+        done&&h('p',{'data-actual':true},'Actual: '+target(row.actual)),
+        editable&&h('form',{key:row.status,onSubmit:event=>{
+            event.preventDefault();
+            const f=new FormData(event.currentTarget),load=f.get('load'),reps=f.get('reps'),rir=f.get('rir');
+            if(load===null||load===''||reps===null||reps==='')return;
+            onEvent(done?'edit_actual':'complete',row.id,{load:Number(load),reps:Number(reps),
+                rir:rir===''?null:Number(rir),unit:row.target.unit});
+        }},
+        h('label',null,'Load ('+row.target.unit+')',h(UiField,{name:'load',type:'number',min:0,step:'0.01',required:true,
+            disabled:busy,defaultValue:(row.actual??row.target).load})),
+        h('label',null,'Reps',h(UiField,{name:'reps',type:'number',min:1,max:100,step:1,required:true,
+            disabled:busy,defaultValue:(row.actual??row.target).reps})),
+        h('label',null,'RIR (optional)',h(UiField,{name:'rir',type:'number',min:0,max:10,step:1,
+            disabled:busy,defaultValue:(row.actual??row.target).rir??''})),
+        action(done?'Save actual':'Complete set',undefined,busy,'primary',{type:'submit'})),
+        row.status==='pending'&&action('Skip set',()=>onEvent('skip',row.id),busy),
+        (done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
+}
+export function RewriteTrainingScreen({session}){
+    const [screen,setScreen]=useState(null),[page,setPage]=useState('Home'),
+        [busy,setBusy]=useState(false),[message,setMessage]=useState(''),
+        [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),
+        [clock,setClock]=useState(null);
+    const pending=useRef(false),generation=useRef(0);
+    const active=screen?.view?.activeWorkout;
+    async function run(command,after){
+        if(pending.current)return;
+        pending.current=true;setBusy(true);setMessage('');
+        const token=generation.current;
+        try{
+            const result=await command();
+            if(token!==generation.current)return;
+            if(result?.reason&&!['training_ready','workout_start_review','screen_equipment_review','training_screen_ready','training_screen_selection_required'].includes(result.status))
+                setMessage(label(result.reason));
+            if(after)after(result);
+            const next=await session.read();
+            if(token===generation.current){
+                setScreen(next);
+                if(next.status==='training_screen_ready'&&next.selectionLocked)setPage('Workout');
+                if(next.reason)setMessage(label(next.reason));
+            }
+        }catch(error){if(token===generation.current)setMessage(label(error?.message??'Training command failed'));}
+        finally{pending.current=false;if(token===generation.current)setBusy(false);}
+    }
+    useEffect(()=>{
+        void run(()=>session.read());
+        return ()=>{generation.current++;};
+    },[session]);
+    useEffect(()=>{
+        setClock(null);
+        if(!active)return;
+        let stopped=false,reading=false;
+        async function sample(){
+            if(stopped||reading||pending.current)return;
+            reading=true;
+            try{
+                const result=await session.reviewClock();
+                if(!stopped&&!pending.current&&result.reason!=='TRAINING_COMMAND_PENDING')setClock(result);
+            }catch{if(!stopped)setClock({status:'workout_clock_unresolved',reason:'Clock review unavailable'});}
+            finally{reading=false;}
+        }
+        void sample();
+        const timer=setInterval(sample,1000);
+        return ()=>{stopped=true;clearInterval(timer);};
+    },[session,active?.workoutId,active?.revision]);
+    const changePage=name=>{setPage(name);setPreview(null);setEquipment(null);};
+    const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);});
+    const reviewEquipment=()=>run(()=>session.reviewEquipment(),result=>{
+        setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);
+    });
+    const reviewStart=event=>{
+        event.preventDefault();
+        const data=new FormData(event.currentTarget);
+        const calibrations=equipment.bindings.flatMap(b=>{
+            const v=data.get(b.slotId);
+            return v===null||v===''?[]:[{slotId:b.slotId,load:Number(v)}];
+        });
+        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations}),
+            result=>setPreview(result.status==='workout_start_review'?result:null));
+    };
+    const event=(type,rowId,actual)=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,
+        workoutRevision:active.revision,type,rowId,actual}),result=>{
+        if(type==='finish'&&result.status==='training_ready'){setPage('Home');setPreview(null);setEquipment(null);}
+    });
+    const recover=choice=>run(()=>session.recoverClock({workspaceRevision:screen.workspaceRevision,
+        workoutRevision:active.revision,choice,accepted:true}));
+    const v=screen?.view,next=v?.nextSession;
+    const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
+    return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
+        h('header',null,h('h1',null,page),name&&h('p',null,name)),
+        h('nav',{'aria-label':'Training screens'},['Home','Plan','Workout'].map(n=>
+            h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n))),
+        message&&h('p',{role:'status'},message),
+        !screen?h('p',{role:'status'},'Opening training workspace…'):null,
+        screen&&page!=='Workout'&&section('Training library',h('div',null,screen.library?.map(p=>
+            h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
+                onClick:()=>select(p.id)},p.name)))),
+        v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
+            h('div',null,next&&h('p',{'data-next-session':next.session.dayId},'Week '+next.absoluteWeek+' · '+label(next.session.dayId)),
+                next&&sessionOutline(next.session),
+                active?action('Resume workout',()=>changePage('Workout'),busy,'primary'):
+                    v.canStart?action('Review workout',reviewEquipment,busy,'primary'):
+                        h('p',null,next?'Not scheduled for today':'No remaining workouts'))),
+        v&&page==='Plan'&&section('Training plan',h('div',null,v.plan.weeks.map(week=>
+            h('section',{key:week.id},h('h3',null,'Week '+week.absoluteWeek+' · '+label(week.phase)),
+                week.sessions.map(day=>h('div',{key:day.dayId,'data-plan-session':day.dayId},h('h4',null,label(day.dayId)),sessionOutline(day))))))),
+        equipment&&page==='Home'&&!active&&section('Equipment and starting loads',
+            h('form',{onSubmit:reviewStart},equipment.bindings.map(b=>h('div',{key:b.slotId},
+                h('p',null,label(b.exerciseId)),
+                b.review.status==='gym_binding_ready'?h('div',null,h('p',null,b.review.gymLabel+' · '+b.review.equipmentLabel),
+                    h('label',null,'Optional reviewed starting load ('+b.review.binding.inventory.unit+')',
+                        h(UiField,{name:b.slotId,type:'number',min:0,step:'0.01',disabled:busy}))):
+                    h('p',{role:'status'},label(b.review.reason)))),
+                action('Review prescribed sets',undefined,busy||equipment.bindings.some(b=>b.review.status!=='gym_binding_ready'),
+                    'primary',{type:'submit'}))),
+        preview&&page==='Home'&&!active&&section('Confirm workout',h('div',null,
+            preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},label(row.identity.exerciseId)+' · '+target(row.target))),
+            action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
+                setPreview(null);setEquipment(null);if(result.status==='training_ready')setPage('Workout');
+            }),busy,'primary'))),
+        page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
+            section('Rest timer',h('div',null,
+                h('p',{'data-rest-timer':true},clock?.status==='workout_clock_ready'?
+                    (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'):
+                    'Clock review required'),
+                clock?.status==='workout_clock_unresolved'&&h('div',null,
+                    h('p',null,label(clock.reason)),
+                    action('Restart remaining rest',()=>recover('restart_remaining'),busy),
+                    action('Dismiss countdown',()=>recover('dismiss_countdown'),busy)))),
+            active.rows.map(row=>h(WorkoutRow,{key:row.id,row,busy,onEvent:event})),
+            action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary'))));
+}

@@ -93,9 +93,10 @@ export function achievementLevel(sessions,milestones){
 // to the selected current weight and are estimated, not competition records.
 // Exact training duration is not recoverable from issue/finish wall time
 // alone; elapsed idle time must never award training-hours milestones.
-export function reviewAchievements(snapshots,{timeZone,bodyWeight,catalog,unmatchedHistoryCount=0}={}){
+export function reviewAchievements(snapshots,{timeZone,bodyWeight,catalog,unmatchedHistoryCount=0,archivedHistoryCount=0}={}){
     try{
         if(!Array.isArray(snapshots)||!Number.isSafeInteger(unmatchedHistoryCount)||unmatchedHistoryCount<0||
+            (archivedHistoryCount!==null&&(!Number.isSafeInteger(archivedHistoryCount)||archivedHistoryCount<0))||
             bodyWeight!==undefined&&(!positive(bodyWeight?.value)||!unit(bodyWeight?.unit))||
             catalog!==undefined&&(!Array.isArray(catalog)||new Set(catalog.map(e=>e?.id)).size!==catalog.length||
             catalog.some(e=>typeof e?.id!=='string'||!e.id)))return fail('INVALID_ACHIEVEMENT_REQUEST');
@@ -182,6 +183,7 @@ export function reviewAchievements(snapshots,{timeZone,bodyWeight,catalog,unmatc
         });
         return {status:'achievements_ready',milestones,level:achievementLevel(n,milestones),stats,
             timeZone:timeZone??null,tonnageUnit:'lb',strengthRatiosEstimated:true,unknownParts,unmatchedHistoryCount,
-            coverage:unmatchedHistoryCount?'partial_replay_history':'available_replay_history',mayAutoApply:false};
+            ...(archivedHistoryCount!==0?{archivedHistoryCount}:{}),
+            coverage:unmatchedHistoryCount||archivedHistoryCount!==0?'partial_replay_history':'available_replay_history',mayAutoApply:false};
     }catch{return fail('ACHIEVEMENT_REPLAY_FAILED');}
 }

@@ -58,8 +58,47 @@ export function reviewConstrainedSession(compiled,input){
             if(block.phase==='peak')week.maximumPreviousSetRatioPermille=Math.min(week.maximumPreviousSetRatioPermille??1000,1000);
         }
     }
-    const result=constructCycle(contract);
+    let result=constructCycle(contract);
     if(result.status!=='cycle_constructed_for_review')return fail(result.reason,result.detail);
+    // A time-saturated plan can satisfy a nonincrease ceiling yet never
+    // actually taper. Use the existing phase reference curve (not an
+    // invented physiological percentage) to review a lower peak cap.
+    // Preserve the full pre-peak program and all coverage/anchor claims.
+    const initialWeeks=result.proposal.weeks;
+    const firstPeak=initialWeeks.findIndex(w=>w.phase==='peak');
+    let taperReview=null;
+    if(firstPeak>0){
+        const before=initialWeeks[firstPeak-1].audit.workingSets;
+        const peak=initialWeeks.slice(firstPeak).filter(w=>w.phase==='peak');
+        const initialFinal=peak.at(-1).audit.workingSets;
+        taperReview={beforeSets:before,originalPeakSets:peak.map(w=>w.audit.workingSets),status:'existing_reduction'};
+        if(initialFinal>=before){
+            const trial=structuredClone(contract);
+            const caps=[];
+            const preferred=i=>references[i].filter(t=>t.id.startsWith('fractional.')).reduce((n,t)=>n+t.preferred,0);
+            let index=0;
+            for(const block of trial.blocks)for(const week of block.weeks){
+                if(block.phase==='peak'&&index>0&&preferred(index-1)>0){
+                    const ratio=Math.min(1000,Math.floor(preferred(index)*1000/preferred(index-1)));
+                    week.maximumPreviousSetRatioPermille=Math.min(week.maximumPreviousSetRatioPermille??1000,ratio);
+                    caps.push({absoluteWeek:index+1,ratioPermille:week.maximumPreviousSetRatioPermille});
+                }
+                index++;
+            }
+            const alternative=constructCycle(trial);
+            const next=alternative.proposal?.weeks;
+            const slots=w=>new Set(w.sessions.flatMap(s=>s.exercises.map(e=>s.dayId+':'+e.exerciseId)));
+            const novel=(list,i)=>{const old=slots(list[i-1]);return [...slots(list[i])].filter(id=>!old.has(id)).length;};
+            const safe=alternative.status==='cycle_constructed_for_review'&&next?.length===initialWeeks.length&&
+                next.every((w,i)=>w.phase!=='peak'?JSON.stringify(w.sessions)===JSON.stringify(initialWeeks[i].sessions):
+                    w.audit.status==='pass'&&w.audit.workingSets<=initialWeeks[i].audit.workingSets&&novel(next,i)<=novel(initialWeeks,i))&&
+                next.filter(w=>w.phase==='peak').at(-1).audit.workingSets<initialFinal;
+            if(safe){result=alternative;taperReview={...taperReview,status:'reference_curve_taper_selected',caps};}
+            else taperReview={...taperReview,status:'reference_curve_taper_unresolved',caps,
+                reason:alternative.reason??'PRODUCTIVE_OR_ROSTER_COMPARISON_REFUSED'};
+        }
+        taperReview.actualPeakSets=result.proposal.weeks.filter(w=>w.phase==='peak').map(w=>w.audit.workingSets);
+    }
     const weeks=result.proposal.weeks.map((w,i)=>{
         const actual=new Map(w.audit.ledgers.map(t=>[t.id,t]));
         const ledgers=references[i].filter(t=>t.min>0||t.preferred>0).map(t=>({
@@ -75,5 +114,5 @@ export function reviewConstrainedSession(compiled,input){
     return {...result,policyVersion:original.policyVersion,assumptions:{...compiled.assumptions,constrainedSessionReview:{
         kind:'capacity_balanced_v1',requiresExplicitApproval:true,
         coveragePolicy:'two_set_coverage_with_short_compound_exceptions_v2',coverageAdjustments,
-        empiricalIndividualLimits:false,weeks}}};
+        empiricalIndividualLimits:false,taperReview,weeks}}};
 }

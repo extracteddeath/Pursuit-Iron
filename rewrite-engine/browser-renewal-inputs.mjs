@@ -15,7 +15,8 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId){
             !['automatic','explicit'].includes(recipe.kind)||!recipe.input||
             recipe.policyVersion!==plan.policyVersion||
             recipe.catalogFingerprint!==await fingerprint(catalog)||
-            recipe.preferencesFingerprint!==await fingerprint(plan.preferences))
+            recipe.preferencesFingerprint!==await fingerprint(plan.preferences)||
+            recipe.inputFingerprint!==await fingerprint(recipe.input))
             return fail('REVIEWED_RENEWAL_CONSTRAINTS_REQUIRED');
         if(!exit||history.some(w=>w.status!=='completed')||!blockId||history.some(w=>w.blockId===blockId))
             return fail('TRAINING_BOUNDARY_NOT_COMPLETED');

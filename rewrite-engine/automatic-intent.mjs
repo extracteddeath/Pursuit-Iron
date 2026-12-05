@@ -306,7 +306,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,archivedSeedOnly=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -343,7 +343,13 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false}={})
         if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
             (p.maximumAccessorySets!==undefined&&!int(p.maximumAccessorySets,2,8)))
             return fail('INVALID_PHASE_INTENT',p?.id);
-        const options=automaticVisits(input,p,{compactRearDeltFallback});
+        // An audited archived roster can contain an explicitly saved
+        // lift outside automatic day-intent rules (e.g. deadlift on Pull).
+        // For migration-only seed compilation, use the reference dose
+        // policy without inventing options. Exact source rows are
+        // required later by constructive retention and catalog audit.
+        const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
+            automaticVisits(input,p,{compactRearDeltFallback});
         if(options.status!=='visits_ready')return options;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];

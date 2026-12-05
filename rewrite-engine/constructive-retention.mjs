@@ -102,7 +102,7 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         const baseline=executablePredecessor(source,catalog,targets.map(t=>t.id));
         if(baseline.status!=='predecessor_ready')return fail('SOURCE_DOSE_UNRESOLVED',baseline);
         const dose=new Map(baseline.predecessor.ledger.map(t=>[t.id,t.actual]));
-        for(const t of targets)if(t.id.startsWith('direct.')){
+        for(const t of targets)if(t.id.startsWith('direct.')||(policy.preserveRetainedFractionalDose===true&&(t.id.startsWith('fractional.')||t.id.startsWith('region.')))){
             if(dose.get(t.id)>t.max)return fail('SOURCE_DOSE_EXCEEDS_CAP',t.id);
             t.min=Math.max(t.min,dose.get(t.id));t.preferred=Math.max(t.preferred,t.min);
         }

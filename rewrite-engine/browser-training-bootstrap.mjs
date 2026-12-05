@@ -1,4 +1,4 @@
-import {ENGINE_AUTHORITY_FENCE_KEY,inspectExistingEngineWorkspace,createAppStorageOwnership,incumbentAuthorityAvailable,reviewIncumbentStartup} from '../modules/app-storage-ownership.js';
+import {ENGINE_AUTHORITY_FENCE_KEY,inspectExistingEngineWorkspace,createAppStorageOwnership,reviewIncumbentStartup} from '../modules/app-storage-ownership.js';
 import {resolveBrowserEngineAuthority,reviewBrowserEngineHandoff,reviewPendingBrowserEngineHandoff,commitBrowserEngineHandoff} from './browser-engine-authority.mjs';
 import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -132,7 +132,8 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
         const guard=()=>{
             const marker=storage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
             if(!permittedHandoff)return marker===null;
-            return (marker===null||marker===permittedHandoff.marker)&&
+            if(marker===permittedHandoff.marker)permittedHandoff.observed=true;
+            return (marker===permittedHandoff.marker||marker===null&&!permittedHandoff.observed)&&
                 storage.getItem('wpb:v1')===permittedHandoff.store&&storage.getItem('wpb:live')===permittedHandoff.live;
         };
         owner=createAppStorageOwnership(locks,{authorityAvailable:guard});
@@ -211,20 +212,20 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
                     storage.getItem('wpb:v1')!==original.store||storage.getItem('wpb:live')!==original.live||
                     storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null)
                     return refused('INITIAL_ACTIVATION_REVIEW_STALE');
-                permittedHandoff={...original,marker};
+                permittedHandoff={...original,marker,observed:false};
                 try{
                     const result=await commitBrowserEngineHandoff(store,storage,owner,{operationId:p.operationId,review:h,
                         approval:{accepted:true,fingerprint:h.approvalFingerprint}});
                     if(['engine_handoff_committed','engine_handoff_already_applied'].includes(result.status))
                         return {status:'initial_transfer_activated',mayActivate:false,reloadRequired:true};
                     return {...refused(result.reason??'ENGINE_HANDOFF_RESULT_UNKNOWN'),
-                        reloadRequired:storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null};
+                        reloadRequired:permittedHandoff.observed||storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null};
                 }catch{return {...refused('ENGINE_HANDOFF_RESULT_UNKNOWN'),reloadRequired:true};}
                 finally{
                     // If a fence exists, never permit more review or
                     // discard commands in this document. Cold startup
                     // will independently verify/recover the new owner.
-                    if(storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null)permittedHandoff=null;
+                    if(!permittedHandoff.observed&&storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null)permittedHandoff=null;
                 }
             });
             const savedTransfer=await reviewSavedTransfer();

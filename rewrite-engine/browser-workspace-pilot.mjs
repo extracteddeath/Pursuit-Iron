@@ -595,7 +595,7 @@ export async function runBrowserAutoCoachPilot(){
                 maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:['biceps','triceps'].map(m=>({id:'direct.'+m,permille:700}))}]};
         const q={operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
             newPlanId:'browser-coach',preferences,configuration:continuousPreset('auto_coach').configuration,
-            construction:{kind:'explicit',preferences,input},calendar:{}};
+            construction:{kind:'explicit',preferences,input},calendar:{},recordConstructionRecipe:true};
         const made=await controller.reviewPlan(q);check(made.status==='operation_review',JSON.stringify(made));
         const approved=r=>({accepted:true,fingerprint:r.approvalFingerprint});
         check((await controller.acceptPlan(made,approved(made),'coach-create')).status==='transaction_committed','create auto coach');
@@ -697,20 +697,55 @@ export async function runBrowserAutoCoachPilot(){
                 days:input.phases[0].days,athleteDoseBounds:input.athleteDoseBounds,...(kind==='restorationConstraints'?{weeks:1}:{})}});
         check((await controller.reviewRenewal(request(2,'recoveryConstraints'))).reason==='TRAINING_BOUNDARY_NOT_COMPLETED','premature renewal blocked');
         await perform(0,true);const second=await perform(1,true);
+        // Use the mounted replacement screen to accept the evidence-driven
+        // recovery and restoration; retain direct reviews only as an
+        // independent comparison of the proposed dose.
+        async function acceptRenderedRenewal(index,expectedSets){
+            const before=structuredClone(w);
+            const session=createTrainingScreenSession(controller,{today:()=>dates[index],
+                clock:()=>({timebaseId:'coach-renewal',wallMs:Date.parse(dates[index]+'T12:00Z'),elapsedMs:0}),
+                newId:()=> 'coach-renewal-'+(++ids)});
+            await session.select('browser-coach');
+            const host=document.createElement('div');document.body.append(host);
+            const root=createRoot(host);
+            const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+            const wait=async(predicate,message)=>{
+                const until=globalThis.performance.now()+10000;
+                while(globalThis.performance.now()<until){
+                    const result=predicate();if(result)return result;
+                    await new Promise(resolve=>setTimeout(resolve,20));
+                }
+                throw Error(message+' '+host.textContent);
+            };
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session}));
+                (await wait(()=>button('Program'),'renewal program navigation')).click();
+                (await wait(()=>button('Review next training block'),'completed-boundary renewal')).click();
+                await wait(()=>button('Apply reviewed plan'),'evidence-driven renewal preview');
+                check(host.textContent.includes('→ '+expectedSets+' working sets')&&same(before,await store.read()),
+                    'rendered renewal displays exact proposed dose and remains read only');
+                (await wait(()=>button('Apply reviewed plan'),'renewal approval')).click();
+                await wait(()=>button('Undo last settings change'),'renewal commit');
+                const after=await store.read();
+                check(after.plans[0].weeks.at(-1).audit.workingSets===expectedSets&&
+                    same(after.coachingReceipts,before.coachingReceipts)&&
+                    same(after.plans[0].weeks.slice(0,-1),before.plans[0].weeks),
+                    'rendered renewal preserves completed weeks and receipts');
+                return after;
+            }finally{root.unmount();host.remove();}
+        }
         const before=structuredClone(w),recovery=await controller.reviewRenewal(request(2,'recoveryConstraints'));
         check(recovery.status==='renewal_review_ready'&&recovery.action==='review_recovery_week'&&recovery.mayAutoApply===false,JSON.stringify(recovery));
         check(same(w,await store.read()),'recovery review read only');
         check(recovery.review.proposal.plan.weeks.at(-1).audit.workingSets===4,'recovery reduces eight sets to four');
-        check((await controller.acceptPlan(recovery.review,approved(recovery.review),'coach-recovery')).status==='transaction_committed','recovery commit');
-        w=await store.read();check(same(w.coachingReceipts,before.coachingReceipts)&&same(w.plans[0].weeks.slice(0,2),before.plans[0].weeks),'recovery preserves actual history and issued weeks');
+        w=await acceptRenderedRenewal(2,4);check(same(w.coachingReceipts,before.coachingReceipts)&&same(w.plans[0].weeks.slice(0,2),before.plans[0].weeks),'recovery preserves actual history and issued weeks');
         await reopen();
-        check((await controller.acceptPlan(recovery.review,approved(recovery.review),'coach-recovery')).status==='transaction_already_applied','no duplicate recovery block');
+        check((await controller.acceptPlan(recovery.review,approved(recovery.review),'coach-recovery')).reason==='STALE_REVIEW','old competing review cannot duplicate recovery block');
         const easy=await perform(2,false);check(easy.length===4&&easy.every(v=>v<=second[0]*.8),'recovery load and dose');
         const priorRestore=structuredClone(w),restoration=await controller.reviewRenewal(request(3,'restorationConstraints'));
         check(restoration.status==='renewal_review_ready'&&restoration.action==='review_productive_restoration',JSON.stringify(restoration));
         check(restoration.review.proposal.plan.weeks.at(-1).audit.workingSets===8,'restore productive dose, not recovery baseline');
-        check((await controller.acceptPlan(restoration.review,approved(restoration.review),'coach-return')).status==='transaction_committed','restoration commit');
-        w=await store.read();check(same(w.coachingReceipts,priorRestore.coachingReceipts),'restoration preserves receipts');
+        w=await acceptRenderedRenewal(3,8);check(same(w.coachingReceipts,priorRestore.coachingReceipts),'restoration preserves receipts');
         await reopen();await perform(3,false);
         check(w.finishedWorkouts.length===4&&w.coachingReceipts.length===8,'exactly four actual sessions and eight receipts');
         check(same(w.plans[0].weeks.map(v=>v.audit.workingSets),[8,8,4,8]),'complete dose sequence');

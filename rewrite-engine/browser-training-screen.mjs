@@ -58,7 +58,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(result.status!=='continuous_ready')return result;
                 request={...request,operation:'configure_continuous',configuration:result.configuration};
             }else if(kind==='calendar'){
-                if(!calendar||!['set_mode','move_session','shift_remaining','skip','restore_skipped'].includes(calendar.action))
+                if(!calendar||!['set_mode','move_session','shift_remaining','skip','restore_skipped','redistribute_available'].includes(calendar.action))
                     return refuse('INVALID_CALENDAR_ACTION');
                 request={...request,operation:'reschedule_calendar',calendar:{...structuredClone(calendar),today:today()}};
             }else return refuse('INVALID_PLAN_SETTINGS_KIND');

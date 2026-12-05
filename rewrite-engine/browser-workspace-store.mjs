@@ -3,7 +3,8 @@ import {restoreWorkout} from './session-runtime.mjs';
 import {verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
 
-export const REWRITE_WORKSPACE_DB='pursuit-iron-rewrite-workspace-v1';
+import {ENGINE_WORKSPACE_DB} from '../modules/app-storage-ownership.js';
+export const REWRITE_WORKSPACE_DB=ENGINE_WORKSPACE_DB;
 const STORE='workspace',KEY='current';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const valid=w=>w&&Number.isSafeInteger(w.revision)&&w.revision>=0&&
@@ -14,11 +15,14 @@ const hash=async w=>fingerprint(w);
 // Single authoritative snapshot, not a second calculation path. Explicit
 // initialization only. The app's origin ownership lock must already be held.
 // Migration/activation and backup import are separate reviewed operations.
-export async function openBrowserWorkspaceStore({indexedDB,ownership}={}){
+export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGuard}={}){
     if(typeof indexedDB?.open!=='function'||typeof ownership?.require!=='function'||
         typeof ownership?.writable!=='function')fail('WORKSPACE_STORAGE_CONTRACT_REQUIRED');
     ownership.require();
-    const owned=()=>{if(!ownership.writable())fail('WORKSPACE_OWNERSHIP_REQUIRED');};
+    const owned=()=>{
+        if(!ownership.writable())fail('WORKSPACE_OWNERSHIP_REQUIRED');
+        if(authorityGuard!==undefined&&authorityGuard()!==true)fail('WORKSPACE_ENGINE_AUTHORITY_CHANGED');
+    };
     owned();
     const db=await new Promise((resolve,reject)=>{
         const request=indexedDB.open(REWRITE_WORKSPACE_DB,1);

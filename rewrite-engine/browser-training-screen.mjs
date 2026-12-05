@@ -9,7 +9,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -178,6 +178,31 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_history_ready'&&result.workspaceRevision!==workspaceRevision)
                 return refuse('HISTORY_VIEW_STALE');
             return result;
+        }),
+        reviewHistoryCorrection:({workspaceRevision,workoutId,workoutRevision,rowId,actual}={})=>exclusive(async()=>{
+            historyReview=null;
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('HISTORY_CORRECTION_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.reviewHistoryCorrection({workspaceRevision,workoutId,workoutRevision,rowId,
+                actual:structuredClone(actual),id:newId(),at:clock().wallMs});
+            if(result.status==='history_correction_review')historyReview=structuredClone(result);
+            return result;
+        }),
+        acceptHistoryCorrection:({fingerprint,accepted,offset=0,archiveOffset=0}={})=>exclusive(async()=>{
+            if(accepted!==true||!historyReview||historyReview.approvalFingerprint!==fingerprint)
+                return refuse('EXACT_HISTORY_CORRECTION_APPROVAL_REQUIRED');
+            // Retain identical event bytes for an uncertain persistence retry.
+            const result=await controller.event(historyReview.proposal.request);
+            if(result.status!=='training_ready'){
+                if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')historyReview=null;
+                return result;
+            }
+            historyReview=null;
+            await read();
+            const history=await controller.readHistory({offset,archiveOffset});
+            return {...result,history};
         }),
         comparePlan:({workspaceRevision,blockIds}={})=>exclusive(async()=>{
             await read();

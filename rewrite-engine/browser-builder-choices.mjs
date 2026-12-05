@@ -1,4 +1,5 @@
 import {continuousPreset} from './continuous-policy.mjs';
+import {reviewCoachPhaseStrategy} from './coach-phase.mjs';
 
 // Normalize athlete-owned choices, never choose exercises or dose here.
 // Stable day identities and explicit anchors enter the same automatic
@@ -58,7 +59,19 @@ export function normalizeBuilderChoices(q){
             anchors:q.anchors.map(a=>({...a,sets:p.phase==='peak'?Math.min(2,a.sets):a.sets}))}))};
     let configuration;
     if(q.operation==='create_continuous'){
-        const r=continuousPreset(q.preset);
+        const rotate=q.goal!==undefined&&q.goal!=='manual';
+        if(rotate){
+            const strategy=reviewCoachPhaseStrategy(q.goal,q.phases);
+            if(strategy.status!=='phase_strategy_ready')return strategy;
+            // A one-week peak has no same-phase two-week evidence. The
+            // custom/manual builder still permits that fixed plan.
+            if(q.phases.some(p=>p.phase==='peak'&&p.weeks<2))
+                return fail('AUTO_ROTATION_REQUIRES_TWO_WEEK_PEAK');
+            if(q.goal!=='hypertrophy'&&!q.anchors.some(a=>a.role==='primary_strength'))
+                return fail('REVIEWED_STRENGTH_ANCHORS_REQUIRED');
+            preferences.goal=strategy.goal;preferences.phaseStrategy=strategy.phaseStrategy;
+        }
+        const r=continuousPreset(q.preset,rotate?{}:{phase:false});
         if(r.status!=='continuous_ready')return r;
         configuration=r.configuration;
     }

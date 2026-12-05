@@ -92,7 +92,34 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
             if(compiled.status!=='automatic_intent_compiled')return fail('MIGRATED_AUTOMATIC_INTENT_UNRESOLVED',compiled);
             if(bounds&&!same(bounds,compiled.contract.athleteDoseBounds))return fail('MIGRATED_BLOCK_DOSE_CONFLICT');
             bounds=compiled.contract.athleteDoseBounds;
-            phases.push(compiled.contract.phases[0]);
+            // The incumbent used positional shell slot IDs, whereas
+            // automatic options use day + canonical exercise identity.
+            // Rebind only unambiguous saved identities. Otherwise required
+            // strength practice appears twice and retention refuses it.
+            const byMovement=new Map(),bySlot=new Map();
+            for(const w of group)for(const s of w.sessions)for(const e of s.exercises){
+                const key=JSON.stringify([s.dayId,e.exerciseId]);
+                if(!byMovement.has(key))byMovement.set(key,new Set());
+                byMovement.get(key).add(e.slotId);
+                if(!bySlot.has(e.slotId))bySlot.set(e.slotId,new Set());
+                bySlot.get(e.slotId).add(key);
+            }
+            const phase=compiled.contract.phases[0];
+            phase.visits=phase.visits.map(v=>{
+                const k=JSON.stringify([v.dayId,v.exerciseId]),ids=byMovement.get(k);
+                if(ids?.size!==1)return v;
+                const id=[...ids][0];
+                if(bySlot.get(id)?.size!==1)return v;
+                const saved=group.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.slotId===id)));
+                // The exact retained prescription owns the working-set
+                // count. A generated minimum must not veto a legal old
+                // single or different weekly strength-set pattern.
+                return {...v,id,
+                    requiredSets:v.requiredSets>0?Math.min(v.requiredSets,...saved.map(e=>e.sets)):0,
+                    minimumVisitSets:Math.min(v.minimumVisitSets,...saved.map(e=>e.sets)),
+                    maximumSets:Math.max(v.maximumSets,...saved.map(e=>e.sets))};
+            });
+            phases.push(phase);
             evidence.push({blockId:first.blockId,legacyProgramId:legacyId,split,days:days.map(d=>d.id),weeks:group.length,
                 anchors,progressionMethod:r.preferences?.progressionStyle??'auto',maximumSeconds:days.map(d=>d.maximumSeconds)});
         }

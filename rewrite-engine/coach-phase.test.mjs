@@ -208,13 +208,17 @@ test('actual Auto Coach construction restores productive muscle continuity after
             assert.ok(evidence.currentSets<evidence.previousSets);
             const changed=structuredClone(w.plans[0]);
             const last=changed.weeks.at(-1);
-            // Substitute three formerly familiar accessory slots while
-            // keeping their set counts and all anchors unchanged. Rebuilt
-            // simulated receipts still match, but familiarity must fail.
-            const previousSlots=new Set(changed.weeks.at(-2).sessions.flatMap(s=>s.exercises.map(e=>e.slotId)));
-            const candidates=last.sessions.flatMap(s=>s.exercises).filter(e=>
-                !e.prescription.role.endsWith('_strength')&&previousSlots.has(e.slotId));
-            for(const [j,e] of candidates.slice(0,3).entries())e.slotId='unfamiliar:'+j;
+            // Substitute enough actually shared accessory identities to
+            // cross the existing 90% current-roster threshold on any size
+            // fixture. Keep actual set counts and every anchor unchanged.
+            const identity=(s,e)=>JSON.stringify([s.dayId,e.slotId,e.exerciseId]);
+            const previousSlots=new Set(changed.weeks.at(-2).sessions.flatMap(s=>s.exercises.map(e=>identity(s,e))));
+            const currentRows=last.sessions.flatMap(s=>s.exercises.map(e=>({s,e})));
+            const shared=currentRows.filter(({s,e})=>previousSlots.has(identity(s,e))).length;
+            const substitutions=shared-Math.ceil(currentRows.length*.9)+1;
+            const candidates=currentRows.filter(({s,e})=>!e.prescription.role.endsWith('_strength')&&previousSlots.has(identity(s,e)));
+            assert.ok(substitutions>0&&candidates.length>=substitutions,'fixture can cross existing roster comparability threshold without changing anchors');
+            for(const [j,{e}] of candidates.slice(0,substitutions).entries())e.slotId='unfamiliar:'+j;
             assert.equal(selectCoachPhase({plan:changed,receipts:receipts(changed),asOf:3000}).reason,
                 'PHASE_TRANSITION_ROSTER_NOT_COMPARABLE');
             const unaudited=structuredClone(w.plans[0]);

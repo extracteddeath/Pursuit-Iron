@@ -78,3 +78,39 @@ test('encrypted backup preserves verified original legacy injury records and ref
     const restore=await reviewWorkspaceRestore(before,exported.backup,password);
     assert.equal(restore.status,'workspace_restore_review');assert.equal(restore.proposal.after.legacyInjuryImports,1);
 });
+
+test('fresh-device adoption preserves destination authority and source actuals; populated destination refuses',async()=>{
+    const {createFreshAuthorityGenesis,verifyBrowserEngineAuthority}=await import('./browser-engine-authority.mjs');
+    const password='fresh device backup passphrase';
+    const local=await createFreshAuthorityGenesis('local-device'),foreign=await createFreshAuthorityGenesis('foreign-device');
+    const source={...foreign,revision:3,history:[{id:'source-actual'}],operationUndo:{commitId:'stale'}};
+    const encrypted=await createEncryptedWorkspaceBackup(source,password);
+    assert.equal(encrypted.status,'encrypted_backup_ready');
+    assert.equal((await reviewWorkspaceRestore({...local,revision:1},encrypted.backup,password)).reason,'RESTORE_ENGINE_AUTHORITY_MISMATCH');
+    const review=await reviewWorkspaceRestore(local,encrypted.backup,password);
+    assert.equal(review.status,'workspace_restore_review');
+    assert.deepEqual(review.proposal.freshDeviceAdoption.destinationAuthority,local.engineAuthority);
+    assert.deepEqual(review.proposal.freshDeviceAdoption.sourceAuthority,foreign.engineAuthority);
+    const safety=await createEncryptedWorkspaceBackup(local,password);
+    let current=structuredClone(local);
+    const store={async read(){return structuredClone(current);},async compareAndSwapRestore(expected,next){
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=structuredClone(next);return true;
+    }};
+    const args={backup:encrypted.backup,password,review,approval:{accepted:true,fingerprint:review.approvalFingerprint},
+        safetyBackup:safety.backup,safetyPassword:password};
+    const bad={...args,approval:{accepted:true,fingerprint:'wrong'}};
+    assert.equal((await restoreWorkspaceBackup(store,bad)).reason,'EXACT_RESTORE_APPROVAL_REQUIRED');
+    assert.deepEqual(current,local);
+    const result=await restoreWorkspaceBackup(store,args);
+    assert.equal(result.status,'workspace_restored');
+    assert.equal(result.notifyNewPR,false);
+    assert.deepEqual(current.engineAuthority,local.engineAuthority);
+    assert.deepEqual(current.history,source.history);
+    assert.equal(current.operationUndo,undefined);
+    assert.equal(current.revision,4);
+    assert.equal(await verifyBrowserEngineAuthority(current),true);
+    assert.equal(current.freshBackupAdoption.sourceFingerprint,await fingerprint(source));
+    assert.equal((await reviewWorkspaceRestore(current,encrypted.backup,password)).reason,'RESTORE_ENGINE_AUTHORITY_MISMATCH');
+    assert.equal((await createEncryptedWorkspaceBackup(current,password)).status,'encrypted_backup_ready');
+});

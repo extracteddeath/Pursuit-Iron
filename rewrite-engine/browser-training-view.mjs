@@ -616,7 +616,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
                 h(BackupDownload,{bytes:exported.backup,name:'pursuit-iron-'+exported.summary.revision+'.json'}),
                 action('Clear prepared backup',()=>setExported(null),busy)))),
         section('Restore encrypted backup',h('div',null,
-            h('p',null,'Restore replaces this workspace rather than merging it. A matching engine authority is required. Cross-device adoption is not available here.'),
+            h('p',null,'Restore replaces this workspace rather than merging it. A compatible backup from another fresh installation can be adopted only before this device has saved training or settings. Migrated-device backups require a separate transfer.'),
             h('label',null,'Encrypted backup file',h(UiField,{type:'file',accept:'.json,application/json',disabled:locked,onChange:async e=>{
                 const readId=++selectedFileRead.current;
                 const file=e.target.files?.[0];resetReview();setBackup('');setRestorePassword('');setFileError('');
@@ -639,6 +639,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
             exact&&h('div',{'data-restore-review':true},
                 h('h4',null,'Current workspace'),h(BackupSummary,{summary:review.proposal.before}),
                 h('h4',null,'Replacement workspace'),h(BackupSummary,{summary:review.proposal.after}),
+                review.proposal.freshDeviceAdoption&&h('p',{'data-fresh-device-adoption':true},'This empty device will adopt the backup’s training data while retaining its own storage authority. The original device is unchanged.'),
                 h('p',null,'Current data and undo history will be replaced. Save an encrypted safety copy before approving.'),
                 pass('Safety-copy passphrase (12 or more characters)',safetyPassword,v=>{setSafetyPassword(v);setSafety(null);setOffered(false);setSaved(false);}),
                 action('Prepare current safety copy',()=>run(()=>session.exportBackup({workspaceRevision:revision,password:safetyPassword}),result=>{

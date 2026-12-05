@@ -196,10 +196,11 @@ export function reviewPRNotifications({events,workoutId,unmatchedReceipts=[],unk
 export function referenceOnlyHistoryCoverage(workspace){
     const known=new Set((workspace.finishedWorkouts??[]).map(w=>w.workoutId));
     const receiptOnly=new Set((workspace.coachingReceipts??[]).filter(r=>!known.has(r.workoutId)).map(r=>r.workoutId));
-    const raw=(workspace.history??[]).filter(r=>!known.has(r?.workoutId??r?.id)&&!receiptOnly.has(r?.workoutId??r?.id)).length;
+    const history=workspace.history??[];
+    const raw=Array.isArray(history)?history.filter(r=>!known.has(r?.workoutId??r?.id)&&!receiptOnly.has(r?.workoutId??r?.id)).length:null;
     const stage=workspace.legacyLibraryStage,count=stage?.inventory?.history?.total;
     const archived=stage===undefined?0:Number.isSafeInteger(count)&&count>=0?count:null;
     // Counts may overlap after a reviewed import; never claim an exact
     // deduplicated lifetime total when the identities are not comparable.
-    return {rawRecords:raw,archivedRecords:archived,unknown:raw>0||archived===null||archived>0};
+    return {rawRecords:raw,archivedRecords:archived,unknown:raw===null||raw>0||archived===null||archived>0};
 }

@@ -41,8 +41,15 @@ export function compileCyclePolicy(input){
         if(!overrides||typeof overrides!=='object'||Array.isArray(overrides)||
             Object.entries(overrides).some(([id,c])=>!bounds.some(t=>t.id===id)||!validCurve(c)))
             return invalid('INVALID_TARGET_CURVE',phase.id);
+        // A reviewed phase may raise its minimum independently of its
+        // preferred target. Keep the base athlete maximum and all other
+        // target contracts unchanged; no implicit minimum override.
+        const minimumCurves=phase.targetMinimumCurves??{};
+        if(!minimumCurves||typeof minimumCurves!=='object'||Array.isArray(minimumCurves)||
+            Object.entries(minimumCurves).some(([id,c])=>!bounds.some(t=>t.id===id)||!validCurve(c)))
+            return invalid('INVALID_TARGET_MINIMUM_CURVE',phase.id);
         // One-week blocks cannot claim two different endpoint values.
-        if(phase.weeks===1&&[phase.doseCurve,...Object.values(overrides)]
+        if(phase.weeks===1&&[phase.doseCurve,...Object.values(overrides),...Object.values(minimumCurves)]
             .some(c=>c.entryPermille!==c.exitPermille))
             return invalid('AMBIGUOUS_SINGLE_WEEK_CURVE',phase.id);
         const weeks=[];
@@ -51,7 +58,8 @@ export function compileCyclePolicy(input){
             for(const t of bounds){
                 const c=Object.hasOwn(overrides,t.id)?overrides[t.id]:phase.doseCurve;
                 const scale=lerp(c.entryPermille,c.exitPermille,index,phase.weeks);
-                const min=Math.ceil(t.min*scale/1000);
+                const minimum=minimumCurves[t.id]??c;
+                const min=Math.ceil(t.min*lerp(minimum.entryPermille,minimum.exitPermille,index,phase.weeks)/1000);
                 const preferred=Math.max(min,Math.round(t.preferred*scale/1000));
                 if(preferred>t.max)return invalid('PHASE_DOSE_EXCEEDS_REVIEWED_MAXIMUM',
                     {phaseId:phase.id,week:index+1,targetId:t.id,min,preferred,maximum:t.max});

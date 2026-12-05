@@ -90,6 +90,16 @@ function ScheduleSettings({view,busy,onReview}){
             action('Review reschedule',undefined,busy,'tonal',{type:'submit'})));
 }
 
+function ArchivedRestartReview({busy,onReview}){
+    const [rir,setRir]=useState('');
+    return h('div',null,
+        h('p',null,'Restart the complete original archived plan from Week 1, including blocks already trained before migration. This creates a separate plan with flexible scheduling. It does not include later optimizations, old workouts or old skips.'),
+        h('label',null,'Archived engine RIR ranges',h(UiField,{as:'select',value:rir,disabled:busy,onChange:e=>setRir(e.target.value)},
+            h('option',{value:''},'Choose how to resolve RIR ranges'),
+            h('option',{value:'upper'},'Upper RIR (more conservative)'),h('option',{value:'lower'},'Lower RIR'),
+            h('option',{value:'exact_only'},'Exact values only'))),
+        action('Review original Week 1 restart',()=>onReview('restart_archived',{engineRirResolution:rir}),busy||!rir,'tonal'));
+}
 function MigratedPlanReview({busy,onReview}){
     const [volumeApproach,setVolume]=useState(''),[triceps,setTriceps]=useState('');
     return h('div',null,
@@ -309,7 +319,7 @@ export function RewriteTrainingScreen({session}){
     const reviewReconstruction=(operation,migrationChoices)=>{
         setSettingsReview(null);
         return run(()=>session.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation,migrationChoices,
-            ...(['restart','duplicate'].includes(operation)?{calendar:{mode:'flexible'}}:{})}),result=>{
+            ...(['restart','duplicate','restart_archived'].includes(operation)?{calendar:{mode:'flexible'}}:{})}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
             else if(result.status==='operation_unchanged')setMessage('Already up to date. No programming changes were needed.');
         });
@@ -327,7 +337,7 @@ export function RewriteTrainingScreen({session}){
     });
     const visibleSettings=settingsReview?.proposal.workspaceRevision===screen?.workspaceRevision&&
         (settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId||settingsReview?.proposal.sourcePlanId===null)?settingsReview:null;
-    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','create_program','create_cycle','create_continuous','advance_continuous'].includes(visibleSettings.proposal.operation);
+    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','restart_archived','create_program','create_cycle','create_continuous','advance_continuous'].includes(visibleSettings.proposal.operation);
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
@@ -381,6 +391,8 @@ export function RewriteTrainingScreen({session}){
                 screen.hasArchivedLoadReference?
                     h(MigratedPlanReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!v.plan.weeks.some(w=>w.status==='planned'),onReview:reviewReconstruction}):
                     h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.'))),
+        v&&page==='Program'&&screen.hasArchivedLoadReference&&section('Original archived plan',
+            h(ArchivedRestartReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction})),
         v&&page==='Program'&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active,onReview:reviewSettings})),
         v&&page==='Program'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&

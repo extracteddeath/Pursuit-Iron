@@ -177,6 +177,14 @@ export function RewriteTrainingScreen({session}){
             if(result.status==='operation_review')setSettingsReview(result);
         });
     };
+    const reviewReconstruction=operation=>{
+        setSettingsReview(null);
+        return run(()=>session.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation,
+            ...(['restart','duplicate'].includes(operation)?{calendar:{mode:'flexible'}}:{})}),result=>{
+            if(result.status==='operation_review')setSettingsReview(result);
+            else if(result.status==='operation_unchanged')setMessage('Already up to date. No programming changes were needed.');
+        });
+    };
     const applySettings=()=>run(()=>session.acceptPlanSettings({accepted:true,
         fingerprint:settingsReview.approvalFingerprint}),result=>{
         if(['transaction_committed','transaction_already_applied'].includes(result.status)){
@@ -190,6 +198,7 @@ export function RewriteTrainingScreen({session}){
     });
     const visibleSettings=settingsReview?.proposal.workspaceRevision===screen?.workspaceRevision&&
         settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId?settingsReview:null;
+    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate'].includes(visibleSettings.proposal.operation);
     const name=screen?.library?.find(p=>p.id===screen.selectedPlanId)?.name;
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('header',null,h('h1',null,page),name&&h('p',null,name)),
@@ -230,18 +239,34 @@ export function RewriteTrainingScreen({session}){
                     h('p',null,b.completedObservedWeeks+' of '+b.weekCount+' verified weeks'),
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),
+        v&&page==='Program'&&section('Program management',h('div',null,
+            v.plan.constructionRecipe?
+                h('div',null,
+                    h('p',null,'Optimize and Refresh review unissued weeks only. Restart and Duplicate create a separate plan with flexible scheduling.'),
+                    ['optimize','refresh','restart','duplicate'].map(op=>action(label(op),()=>reviewReconstruction(op),
+                        busy||!!active||(['optimize','refresh'].includes(op)&&!v.plan.weeks.some(w=>w.status==='planned')),
+                        'tonal',{key:op}))):
+                h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.'))),
         v&&page==='Program'&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active,onReview:reviewSettings})),
         v&&page==='Program'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active,onReview:reviewSettings})),
-        page==='Program'&&visibleSettings&&section('Review plan settings',h('div',{'data-settings-review':true},
-            h('p',null,'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+        page==='Program'&&visibleSettings&&section(reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
+            h('p',null,reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
+                'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+            reconstruction?h('div',null,visibleSettings.proposal.diff.map(d=>h(UiCard,{key:d.week,className:'wpb-rewrite-card'},
+                h('h3',null,'Week '+d.week),
+                h('p',null,d.previousSets+' → '+d.proposedSets+' working sets'),
+                h('p',null,(d.added?.length??0)+' added · '+(d.removed?.length??0)+' removed · '+(d.changed?.length??0)+' changed slots'),
+                d.removed?.length?h('p',null,'Removed: '+d.removed.map(label).join(', ')):null,
+                d.added?.length?h('p',null,'Added: '+d.added.map(label).join(', ')):null,
+                d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):null))):
             visibleSettings.proposal.operation==='configure_continuous'?
                 h('ul',null,Object.entries(visibleSettings.proposal.plan.continuous.permissions).map(([id,value])=>
                     h('li',{key:id},label(id)+': '+(value?'Allowed':'Not allowed')))):
                 h('ul',null,visibleSettings.proposal.diff.slice(0,12).map((d,i)=>h('li',{key:i},
                     label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')))),
-            action('Apply reviewed settings',applySettings,busy,'primary'),
+            action(reconstruction?'Apply reviewed plan':'Apply reviewed settings',applySettings,busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
         page==='Program'&&undoRevision===screen?.workspaceRevision&&action('Undo last settings change',undoSettings,busy),
         equipment&&page==='Home'&&!active&&section('Equipment and starting loads',

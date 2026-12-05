@@ -50,6 +50,19 @@ test('exact legacy future baseline is reconstructed and independently audited wi
     assert.deepEqual(request.excludedExerciseIds,[...new Set(current.program.nextEngine.request.preferences.avoidedExercises)].sort());
     assert.deepEqual(w.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])),
         old.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])));
+    // A migrated week must retain the exact constraint provenance used
+    // by protected exercise-swap review, including cold serialization.
+    const limits=JSON.parse(JSON.stringify(w)).constructionLimits;
+    assert.equal(limits.schemaVersion,1);
+    const approved=request.weekContracts[0];
+    assert.deepEqual(limits.days,approved.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds,
+        overheadSeconds:d.overheadSeconds,maxVisits:d.maxVisits,minVisits:d.minVisits??0,maxBarbellVisits:d.maxBarbellVisits})));
+    assert.deepEqual(limits.swapPolicy.dayEquipment,approved.days.map(d=>({dayId:d.id,
+        equipment:[...new Set(d.equipmentOverride??request.equipment)].sort()})));
+    assert.deepEqual(limits.swapPolicy.excludedExerciseIds,request.excludedExerciseIds);
+    assert.equal(limits.swapPolicy.allowSupersets,false);
+    assert.equal(limits.swapPolicy.allowBodyweight,request.allowBodyweight);
+    assert.deepEqual(limits.swapPolicy.pairs,approved.pairs??[]);
     assert.equal(r.proposal.mapping[0].legacyWeekIndex,2);
     assert.equal(r.proposal.activationBlocked,true);
     assert.deepEqual(current,before);
